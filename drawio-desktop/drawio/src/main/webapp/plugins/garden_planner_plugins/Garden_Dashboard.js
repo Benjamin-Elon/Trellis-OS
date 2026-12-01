@@ -2005,7 +2005,7 @@ Draw.loadPlugin(function (ui) {
         lengthsLabel.title = 'Show side lengths for every structure on the current page. This is your personal view preference.'; // NEW
         authorshipInput.dataset.trellisShowAuthorship = '1'; // NEW
         authorshipLabel.title = 'Show who created and last edited selected or hovered objects. This is your personal view preference.'; // NEW
-        nightInput.dataset.trellisNightMode = '1'; nightLabel.title = 'Use Midnight colors for Trellis dialogs and panels. Remembered for your Trellis user on this device.'; // NEW
+        nightInput.dataset.trellisNightMode = '1'; nightLabel.title = 'Use Midnight colors for the whole workspace, including the canvas and menus. Customize canvas colors in Settings → User Preferences. Remembered for your Trellis user on this device.'; // CHANGE
         nightInput.addEventListener('change', () => { window.Trellis?.ui?.dialogTheme?.setNightMode(nightInput.checked); refreshCanvasViewControls(); }); // NEW
         helpInput.dataset.trellisShowHelp = '1'; helpLabel.title = 'Show contextual help buttons throughout Trellis. Remembered for your identity on this device.'; // NEW
         helpInput.addEventListener('change', () => { graph.__trellisQuickstart?.setShowHelp(helpInput.checked); refreshCanvasViewControls(); }); // NEW
@@ -2062,6 +2062,18 @@ Draw.loadPlugin(function (ui) {
         if (!zoom) wrap.remove(); // NEW: text-formatting toolbars temporarily own this space.
         positionCanvasViewOptions(); // NEW
     } // CHANGE
+
+    /** Reconcile the shared help launcher as selection moves between supported and retired workspaces. */ // NEW
+    function refreshToolbarHelp(entry) { // NEW
+        graph.__trellisQuickstart?.addHelp(entry.leftControls, () => { // NEW
+            let cell = graph.getSelectionCell?.(); // NEW
+            while (cell) { // NEW
+                for (const [flag, section] of [['garden_module', null], ['team_module', 'team'], ['task_module', 'tasks'], ['roadmap_module', null]]) if (getCellAttr(cell, flag, '') === '1') return section; // NEW
+                cell = graph.getModel().getParent(cell); // NEW
+            } // NEW
+            return null; // NEW: Garden, Roadmap and regular modules have no standalone contextual guide.
+        }, () => ({ projectId: window.Trellis?.history?.getDiagramId?.(), gardenId: activeToolbarModule?.id || '', objectId: graph.getSelectionCell?.()?.id || '', year: activeToolbarModule ? getModuleCurrentYear(activeToolbarModule) : '' })); // NEW
+    } // NEW
 
     function ensureViewportToolbar() {
         if (viewportToolbar) return viewportToolbar;
@@ -2189,11 +2201,6 @@ Draw.loadPlugin(function (ui) {
         leftControls.appendChild(irrigationBtn);
         leftControls.appendChild(equipmentBtn);
         leftControls.appendChild(recipesBtn); // CHANGE
-        graph.__trellisQuickstart?.addHelp(leftControls, () => { // NEW: module context is resolved at click time.
-            let cell = graph.getSelectionCell?.();
-            while (cell) { for (const [flag, section] of [['garden_module', 'layout'], ['team_module', 'team'], ['task_module', 'tasks'], ['roadmap_module', 'roadmap']]) if (getCellAttr(cell, flag, '') === '1') return section; cell = graph.getModel().getParent(cell); }
-            return activeToolbarModule ? 'layout' : null; // CHANGE: regular modules have inline guidance without standalone help.
-        }, () => ({ projectId: window.Trellis?.history?.getDiagramId?.(), gardenId: activeToolbarModule?.id || '', objectId: graph.getSelectionCell?.()?.id || '', year: activeToolbarModule ? getModuleCurrentYear(activeToolbarModule) : '' })); // CHANGE
         const exchangeBtn = createToolbarButton("The Grand Exchange", "Open community seed trading and CSA", "neutral"); exchangeBtn.disabled = true; leftControls.appendChild(exchangeBtn); // CHANGE: the shared availability controller owns activation.
         if (!window.trellisMemberHub) rightActions.appendChild(messagesBtn); // CHANGE: native messaging lives in Member hub.
         rightActions.appendChild(shareBtn);
@@ -2313,6 +2320,7 @@ Draw.loadPlugin(function (ui) {
         const entry = ensureViewportToolbar();
         if (!entry) return;
         activeToolbarModule = null;
+        refreshToolbarHelp(entry); // NEW: blank contexts can retire a previous workspace's launcher.
         refreshCanvasViewControls(); // CHANGE: keep global link visibility available without an active garden.
         if (taskManagerApi() && typeof taskManagerApi().setActiveDashboardContext === "function") taskManagerApi().setActiveDashboardContext(null, null);
         entry.gardenPickerName.textContent = "Select garden…"; entry.gardenPickerBtn.setAttribute('aria-label', 'Select garden'); // CHANGE: keep an explicit prompt when no garden is active.
@@ -2345,6 +2353,7 @@ Draw.loadPlugin(function (ui) {
     function renderViewportToolbar(moduleCell) {
         const entry = ensureViewportToolbar();
         if (!entry || !moduleCell) return;
+        refreshToolbarHelp(entry); // NEW: supported Team/Task help can appear after the toolbar was built in Garden.
         const name = gardenLabel(moduleCell); entry.gardenPickerName.textContent = name; entry.gardenPickerBtn.setAttribute('aria-label', 'Select garden: ' + name); // CHANGE: rendering also refreshes renamed gardens and the full accessible name.
         entry.gardenPickerWrap.style.display = "block"; // CHANGE: switching gardens remains available during selection.
         setButtonDisabled(entry.gardenPickerBtn, false, 'Select garden: ' + name); // CHANGE: the tooltip preserves the full name when the visible label is truncated.

@@ -3,11 +3,13 @@ import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import vm from 'node:vm'; // NEW
+import { webcrypto } from 'node:crypto'; // NEW: the production preload runs with Chromium's Web Crypto API.
 
 test('Exchange IPC preserves pre-submission classification, uncertainty, and its saved-plan preview bridge', async () => { // NEW
     const listeners = new Map(), bridges = new Map(), messages = []; // NEW
     const ipcRenderer = { on(name, listener) { const group = listeners.get(name) || []; group.push(listener); listeners.set(name, group); }, removeListener() {}, send(channel, value) { messages.push({ channel, value }); } }; // NEW
     const context = { require(name) { assert.equal(name, 'electron'); return { ipcRenderer, contextBridge: { exposeInMainWorld: (name, value) => bridges.set(name, value) } }; }, process: { type: 'renderer', platform: 'win32', versions: {} }, window: { addEventListener() {}, postMessage() {} }, console: { log() {}, error() {} } }; // CHANGE
+    context.crypto = webcrypto; // NEW
     vm.runInNewContext(await fs.readFile(new URL('../src/main/electron-preload.js', import.meta.url), 'utf8'), context); // NEW
     const exchange = bridges.get('trellisExchange'); // NEW
     for (const code of ['EXCHANGE_OFFLINE', 'EXCHANGE_OUTCOME_UNCERTAIN']) { // NEW
@@ -19,4 +21,8 @@ test('Exchange IPC preserves pre-submission classification, uncertainty, and its
     const preview = bridges.get('trellisInventories').csaPreview({ garden: { diagramId: 'diagram', gardenId: 'garden' }, year: 2024 }), request = messages.at(-1).value; // NEW
     assert.equal(request.method, 'csaPreview'); assert.equal(request.payload.year, 2024); listeners.get('mainResp').forEach(receive => receive({}, { reqId: request.reqId, data: { year: 2024, sourceRevision: 'accepted' } })); // NEW
     assert.deepEqual(await preview, { year: 2024, sourceRevision: 'accepted' }); // NEW
+    for (const method of ['procurementRead', 'procurementCommand', 'procurementCatalogues', 'procurementPublish']) { // NEW
+        const payload = { garden: { diagramId: 'diagram', gardenId: 'garden' }, year: 2026 }, pending = bridges.get('trellisInventories')[method](payload), request = messages.at(-1).value; // NEW
+        assert.equal(request.method, method); assert.equal(request.payload.year, 2026); listeners.get('mainResp').forEach(receive => receive({}, { reqId: request.reqId, data: { accepted: true } })); assert.deepEqual(await pending, { accepted: true }); // NEW
+    } // NEW
 }); // NEW

@@ -1,7 +1,8 @@
 /** Inspect inventory navigation, native keyboard editing and Home/editor parity in hidden Chromium. */ // NEW
 const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
-const path = require('node:path'); // NEW
+const path = require('node:path'); // CHANGE
+const { pathToFileURL } = require('node:url'); // CHANGE: evaluated plugins resolve their production modules from a valid document base. // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
 const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'), output = path.join(project, '.test-artifacts/inventories'); // NEW
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // NEW
@@ -16,7 +17,7 @@ app.whenReady().then(async () => { // NEW
         fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
     } // NEW
     try { // NEW
-        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><body style="margin:0;background:#edf3ed;font:14px Arial"><button id="inventory" style="margin:18px">Inventories ▾</button><textarea id="plan" style="margin:18px;display:block">Unsaved Year Planner draft</textarea><div id="graph" style="width:100%;height:700px"></div></body>')); // NEW
+        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><base href="' + pathToFileURL(webapp + path.sep).href + '"><body style="margin:0;background:#edf3ed;font:14px Arial"><button id="inventory" style="margin:18px">Inventories ▾</button><textarea id="plan" style="margin:18px;display:block">Unsaved Year Planner draft</textarea><div id="graph" style="width:100%;height:700px"></div></body>')); // CHANGE
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
         await run(String.raw` // NEW
             window.graph=new mxGraph(document.getElementById('graph'));graph.isSpecialColor=()=>false;window.ui={editor:{graph}}; // NEW
@@ -25,7 +26,7 @@ app.whenReady().then(async () => { // NEW
             graph.__trellisUsers={isEnabled:()=>true,getCurrentUser:()=>({id:'owner'})}; // CHANGE // NEW
             window.garden=graph.insertVertex(null,'garden',value,20,20,900,500,''); // NEW
         `); // NEW
-        for (const filename of ['js/trellis-reference-core.js', 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', 'plugins/garden_planner_plugins/Trellis_Seeds_Core.js', 'plugins/garden_planner_plugins/Trellis_Owner_Workspace_Core.js', 'plugins/garden_planner_plugins/Trellis_Owner_Workspace.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js']) await run(fs.readFileSync(path.join(webapp, filename), 'utf8')); // NEW
+        for (const filename of ['js/trellis-reference-core.js', 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', 'plugins/garden_planner_plugins/Trellis_Seeds_Core.js', 'plugins/garden_planner_plugins/Trellis_Procurement_Core.js', 'plugins/garden_planner_plugins/Trellis_Procurement.js', 'plugins/garden_planner_plugins/Trellis_Owner_Workspace_Core.js', 'plugins/garden_planner_plugins/Trellis_Owner_Workspace.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js']) await run(fs.readFileSync(path.join(webapp, filename), 'utf8')); // CHANGE
         await run(String.raw` // NEW
             window.fixtureSetup=(async()=>{ // CHANGE
             window.fixtureCounter=0;window.references=TrellisReferenceCore.capture({schema:{Plants:{columns:[{name:'plant_id',type:'INTEGER',pk:1},{name:'plant_name',type:'TEXT',pk:0}],pk:['plant_id'],foreignKeys:[]}},tables:{Plants:[{plant_id:1,plant_name:'Tomato'}]}},null,{},()=> 'fixture-'+ ++fixtureCounter); // NEW

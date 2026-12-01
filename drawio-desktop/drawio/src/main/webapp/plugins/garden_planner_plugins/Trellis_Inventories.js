@@ -2,6 +2,19 @@
 (function (root) { // NEW
     'use strict'; // NEW
     const S = root.TrellisSeedsCore; // NEW
+    const eventsBase = document.currentScript?.src || new URL('plugins/garden_planner_plugins/Trellis_Inventories.js', document.baseURI).href; let eventsReady; // NEW
+    /** Load the independent feature only when Exchange or a resource link needs it. */ // NEW
+    function loadEvents() { // NEW
+        if (root.TrellisEvents) return Promise.resolve(root.TrellisEvents); // NEW
+        if (!eventsReady) eventsReady = (async () => { // NEW
+            for (const [present, relative] of [[() => root.TrellisAllocationCore, 'Trellis_Allocation_Core.js'], [() => root.TrellisEventsCore, 'Trellis_Events_Core.js'], [() => root.TrellisJournal?.normalizePhoto, '../../js/trellis-journal.js'], [() => root.TrellisEvents, 'Trellis_Events.js']]) { // NEW
+                if (present()) continue; // NEW
+                await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = new URL(relative, eventsBase).href; script.onload = resolve; script.onerror = () => { script.remove(); reject(Error('Could not load Events & courses. Reopen Exchange to retry.')); }; document.head.append(script); }); // NEW
+            } // NEW
+            return root.TrellisEvents; // NEW
+        })().catch(error => { eventsReady = null; throw error; }); // NEW
+        return eventsReady; // NEW
+    } // NEW
     function element(tag, text) { const node = document.createElement(tag); if (text != null) node.textContent = text; return node; } // NEW
     function button(text, action, variant = 'neutral') { // CHANGE: callers explicitly describe each action's semantic role.
         const node = element('button', text); node.type = 'button'; node.addEventListener('click', action); // NEW
@@ -18,9 +31,9 @@
         dialog.classList.add('trellis-surfaces'); body.dataset.trellisSurface = 'entry'; heading.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
         if (options.surfaceTheme === 'parchment') dialog.dataset.trellisSurfaceTheme = 'parchment'; // NEW
         status.setAttribute('role', 'status'); footer.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;margin-top:18px;'; // NEW
-        let dirty = () => false, busy = false, closed = false; const disposers = []; // CHANGE
+        let dirty = () => false, busy = false, closed = false; const disposers = [], extraDirty = [], discarders = []; // CHANGE
         const destroy = () => { if (closed) return true; closed = true; overlay.remove(); disposers.forEach(dispose => dispose()); previous?.focus?.(); return true; }; // CHANGE
-        const close = () => { if (busy || dirty() && !root.confirm('Discard unsaved changes?')) return false; return destroy(); }; // NEW
+        const close = () => { if (busy) return false; const changed = dirty() || extraDirty.some(check => check()); if (changed && !root.confirm('Discard unsaved changes?')) return false; if (changed) discarders.forEach(discard => discard()); return destroy(); }; // CHANGE: independent features cannot replace another feature's unsaved-work guard.
         const containKeys = event => { // CHANGE
             if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); } // NEW
             if (event.key === 'Tab') { // NEW
@@ -41,7 +54,7 @@
             const header = element('header'), brand = element('div'), back = button(options.returnLabel || 'Back to garden', close, "close"); header.className = 'exchange-header'; brand.append(element('strong', 'Trellis'), heading); header.append(brand, back); dialog.prepend(header); // CHANGE: return copy follows the originating surface.
             body.classList.add('exchange-body'); footer.classList.add('exchange-footer'); back.focus(); // NEW
         } // NEW
-        return { body, footer, status, dialog, close, destroy, isClosed: () => closed, onClose: fn => closed ? fn() : disposers.push(fn), dirty: fn => { dirty = fn; }, async run(action) { if (busy || closed) return; busy = true; status.textContent = ''; status.style.color = ''; try { return await action(); } catch (error) { if (!closed) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; } } finally { busy = false; } } }; // CHANGE
+        return { body, footer, status, dialog, close, destroy, isClosed: () => closed, onClose: fn => closed ? fn() : disposers.push(fn), dirty: fn => { dirty = fn; }, addDirty: fn => extraDirty.push(fn), onDiscard: fn => discarders.push(fn), async run(action) { if (busy || closed) return; busy = true; status.textContent = ''; status.style.color = ''; try { return await action(); } catch (error) { if (!closed) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; } } finally { busy = false; } } }; // CHANGE
     } // NEW
     /** Scope workspace layout to Exchange; inventory dialogs and the editor retain their existing styles. */ // NEW
     function ensureExchangeWorkspaceStyles() { // NEW
@@ -139,7 +152,7 @@
                 if (!root.TrellisEquipmentEditor) throw new Error('The Equipment editor is still loading.'); // NEW
                 root.TrellisEquipmentEditor.open(JSON.parse(JSON.stringify(snapshot)), async catalogs => { // CHANGE: the editor receives a draft, never the comparison base.
                     const result = await root.trellisInventories.saveEquipment({ garden, catalogs, baseRevision: snapshot.revision, base: { equipment: snapshot.equipment, taskTypes: snapshot.taskTypes, capabilities: snapshot.capabilities, manifest: snapshot.references?.current || '' } }); // CHANGE
-                    snapshot = await root.trellisInventories.read({ garden }); root.alert('Equipment saved. Review definition changes in Garden references.'); return result; // CHANGE
+                    snapshot = await root.trellisInventories.read({ garden }); root.alert('Equipment saved.'); return result; // CHANGE: this owner-workspace save is already accepted and needs no legacy review screen.
                 }, { surfaceTheme: options.surfaceTheme }); // CHANGE: detached equipment inherits this opening's appearance.
             } // NEW
         }; // NEW
@@ -345,11 +358,11 @@
                 if (sessionScope === undefined) sessionScope = session ? { identityId: session.identityId, generation: session.generation } : null; // CHANGE
                 else if (!sameSession(session)) { invalidateSession(session); return null; } // CHANGE: payload-free hints still verify the session before using cached availability.
                 if (!session) return { available: false, loginRequired: true, reason: 'Log in to your Trellis identity to use The Grand Exchange.' }; // CHANGE
-                const status = await root.trellisExchange.status(); // CHANGE
+                let status; try { status = await root.trellisExchange.status(); } catch (error) { if (!root.trellisEvents?.status) throw error; status = { identityId: session.identityId, qualified: false, online: false, reason: error.message }; } // CHANGE: authenticated local event management does not depend on inventory transport readiness.
                 if (disposed || token !== generation) return null; // CHANGE
                 if (status.identityId && status.identityId !== session.identityId) throw new Error('Your identity changed. Please try again.'); // CHANGE
-                const badge = status.workflows?.activity ? await root.trellisExchange.inbox({ limit: 1, expectedIdentityId: status.identityId }) : null; // CHANGE
-                return { available: status.qualified === true && (status.online !== false || !!status.workflows?.activity), status: { ...status, badge }, reason: /^The Grand Exchange is awaiting qualified coordinator/.test(status.reason || '') // CHANGE
+                let badge = null; if (status.workflows?.activity) { try { badge = await root.trellisExchange.inbox({ limit: 1, expectedIdentityId: status.identityId }); } catch (error) { if (!root.trellisEvents?.status) throw error; badge = { unread: 0, complete: false }; } } // CHANGE
+                return { available: !!root.trellisEvents?.status || !!root.trellisInventories?.procurementRead || status.qualified === true && (status.online !== false || !!status.workflows?.activity), status: { ...status, badge }, reason: /^The Grand Exchange is awaiting qualified coordinator/.test(status.reason || '') // CHANGE: local management remains independent of community availability.
                     ? 'The Grand Exchange is not available in this build yet. An app update is needed before you can use it.' // CHANGE
                     : status.reason || 'The Grand Exchange service is not ready yet. Please try again later.' }; // CHANGE
             } catch (error) { return { available: false, reason: 'Unable to check Exchange availability. ' + (error.message || String(error)) }; } // CHANGE
@@ -514,25 +527,28 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
     } // NEW
     async function openExchange(options = {}, checkedStatus = null) {
         if (options.activity && activeExchange?.showActivity) return activeExchange.showActivity(options.agreementId); // NEW
+        if (options.events && activeExchange) { if (activeExchange.showEvents) return activeExchange.showEvents(options.events); activeExchange.pendingEvents = options.events; activeExchange.focus(); return; } // NEW
         if (activeExchange) { activeExchange.focus(); return; } // NEW: entrypoints share one mounted workspace and its drafts.
         // Identity-level entrypoints share discovery and subscriber contacts without opening a project. // CHANGE
         const view = modal('The Grand Exchange', { ...options, exchangeWorkspace: true }), tabs = element('div'), content = element('div'); view.body.append(tabs, content); tabs.className = 'exchange-nav trellis-dialog-tabs'; // CHANGE
         root.TrellisQuickstartCatalog?.bindControls({ 'exchange-tabs': tabs }); // NEW: semantic guide targets retain native behavior.
         const instance = { focus: () => view.dialog.querySelector('button')?.focus() }; activeExchange = instance; view.onClose(() => { if (activeExchange === instance) activeExchange = null; }); // NEW
         if (!root.trellisExchange) { content.append(element('p', 'The Exchange service is unavailable in this build.')); return; } // NEW
-        const status = checkedStatus || await root.trellisExchange.status(); // CHANGE: direct callers retain the existing status check.
+        let status = checkedStatus; if (!status) { try { status = await root.trellisExchange.status(); } catch (error) { if (!root.trellisEvents?.status) throw error; const session = await root.trellisIdentity.getSession(); if (!session) throw error; status = { identityId: session.identityId, qualified: false, online: false, reason: error.message }; } } // CHANGE
         if (view.isClosed()) return; // NEW
         view.status.style.color = status.qualified ? '' : 'var(--trellis-red,#b91c1c)'; // CHANGE: preserve the current dialog theme and readiness explanation.
         view.status.textContent = status.reason || ''; // CHANGE
-        if (!status.qualified || status.online === false && !status.workflows?.activity) { content.append(element('p', status.reason || 'Connect to The Grand Exchange to continue.')); return; } // NEW: direct Year Planner entry obeys the same online gate as toolbar entry.
+        const purchasingAvailable = !!root.TrellisProcurement && !!root.trellisInventories?.procurementRead; // NEW
+        const eventsAvailable = !!root.trellisEvents?.status; // NEW
+        if ((!status.qualified || status.online === false && !status.workflows?.activity) && !purchasingAvailable && !eventsAvailable) { content.append(element('p', status.reason || 'Connect to The Grand Exchange to continue.')); return; } // CHANGE
         const currencyNote = element('p', status.currency ? 'Your display currency: ' + status.currency : 'Choose your city and confirm a currency before publishing priced records.'); currencyNote.className = 'exchange-currency'; const header = view.dialog.querySelector('.exchange-header'); header.insertBefore(currencyNote, header.lastChild); // CHANGE
         const panels = new Map(); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Exchange workflows'); // NEW
-        for (const name of ['Seed Library', 'CSA', 'Activity']) { // NEW
+        for (const name of ['Seed Library', ...(purchasingAvailable ? ['Catalogues', 'Purchasing'] : []), 'CSA', ...(eventsAvailable ? ['Events & courses'] : []), 'Activity']) { // CHANGE
             const panel = element('section'), tab = button(name, () => activate(name), 'open'); // NEW // CHANGE: shared button contract.
             tab.classList.add('trellis-dialog-tab'); tab.id = 'exchange-main-' + name.replace(/\s/g, '-'); panel.id = tab.id + '-panel'; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', panel.id); panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id); panel.setAttribute('aria-label', name); panels.set(name, { panel, tab }); tabs.append(tab); content.append(panel); // CHANGE: preserve the existing tab interface with explicit panel semantics.
             if (name === 'Activity') root.TrellisQuickstartCatalog?.bindControls({ 'exchange-activity': tab }); // NEW: semantic guide targets retain native behavior.
         } // NEW
-        function activate(name) { panels.forEach((entry, key) => { entry.panel.hidden = key !== name; entry.tab.setAttribute('aria-selected', String(key === name)); entry.tab.tabIndex = key === name ? 0 : -1; }); } // NEW
+        function activate(name) { panels.forEach((entry, key) => { entry.panel.hidden = key !== name; entry.tab.setAttribute('aria-selected', String(key === name)); entry.tab.tabIndex = key === name ? 0 : -1; }); if (name === 'Events & courses' && view.status.textContent === status.reason) view.status.textContent = ''; } // CHANGE
         tabs.addEventListener('keydown', event => { // NEW
             const names = [...panels.keys()], index = names.findIndex(name => panels.get(name).tab === document.activeElement); // NEW
             if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; // NEW
@@ -555,9 +571,18 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         const locked = root.trellisIdentity?.onLocked?.(lock); if (locked) view.onClose(locked); // NEW
         const identityChange = root.trellisIdentity?.onStatus?.(() => { void root.trellisIdentity.getSession().then(current => { if (current?.identityId !== status.identityId && activeExchange === instance) lock(); }).catch(() => { if (activeExchange === instance) lock(); }); }); // NEW
         if (identityChange) view.onClose(identityChange); // NEW
-        activate(options.activity && status.workflows?.activity ? 'Activity' : options.publishCsa ? 'CSA' : 'Seed Library'); // CHANGE
-        seed = await view.run(() => seedLibrary(view, panels.get('Seed Library').panel, status, options)); // CHANGE
+        const purchasing = purchasingAvailable ? await view.run(() => root.TrellisProcurement.mount({ view, cataloguesPanel: panels.get('Catalogues').panel, purchasingPanel: panels.get('Purchasing').panel, options })) : null; // CHANGE: lock and identity fences are installed before reading private purchasing data.
+        if (view.isClosed()) return; // NEW
+        activate(options.events && eventsAvailable ? 'Events & courses' : options.catalogues && purchasingAvailable ? 'Catalogues' : options.purchasing && purchasingAvailable ? 'Purchasing' : options.activity && status.workflows?.activity ? 'Activity' : options.publishCsa ? 'CSA' : !status.online && eventsAvailable ? 'Events & courses' : !status.online && purchasingAvailable ? 'Purchasing' : 'Seed Library'); // CHANGE
+        if (eventsAvailable) { // NEW
+            const target = panels.get('Events & courses').panel; // NEW
+            async function mountEvents() { const module = await loadEvents(); if (view.isClosed()) return; target.replaceChildren(); const events = await module.mount({ view, panel: target, options, currency: status.currency }); if (view.isClosed()) return; instance.showEvents = async route => { activate('Events & courses'); await events.open(route); }; if (instance.pendingEvents) { const route = instance.pendingEvents; delete instance.pendingEvents; await instance.showEvents(route); } } // NEW
+            try { await mountEvents(); } catch (error) { if (!view.isClosed()) target.replaceChildren(element('p', error.message), button('Retry loading events', () => view.run(mountEvents), 'open')); } // NEW
+        } // NEW
+        if (view.isClosed()) return; // NEW
+        if (status.qualified && status.online !== false) seed = await view.run(() => seedLibrary(view, panels.get('Seed Library').panel, status, options)); else panels.get('Seed Library').panel.append(element('p', 'Connect to browse community seed listings. Local purchasing remains available.')); // CHANGE
         if (!view.isClosed() && status.workflows?.csa) csa = await view.run(() => csaPanel(view, panels.get('CSA').panel, status, options)); // CHANGE
+        if (purchasing) view.dirty(purchasing.dirty); // NEW: seed-library draft setup must not replace the purchasing discard guard.
     } // NEW
 
 
@@ -572,8 +597,13 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         const community = select([{ id: '', label: 'Choose a community' }, ...(communities.communities || []).map(row => ({ id: row.id, label: row.name }))], currentCommunity, value => { currentCommunity = value; void view.run(load); });
         const offers = element('section'), agreements = element('section'), manage = element('section'), pending = element('section'), feedback = element('p');
         feedback.setAttribute('role', 'status');
+        let householdNeeds = []; // NEW: stays in the renderer and is never submitted to community discovery.
+        const matchNeeds = input('', () => { void view.run(load); }, 'checkbox'); matchNeeds.checked = !!root.trellisInventories?.procurementRead; // NEW
+        const needsGarden = select(gardens.map(garden => ({ id: JSON.stringify([garden.diagramId, garden.pageId || '', garden.gardenId]), label: garden.name })), gardens[0] ? JSON.stringify([gardens[0].diagramId, gardens[0].pageId || '', gardens[0].gardenId]) : '', () => { void view.run(load); }); // NEW
+        const needsYear = input(options.year || new Date().getFullYear(), () => {}, 'number'); needsYear.addEventListener('change', () => { void view.run(load); }); // NEW
         const discoveryToolbar = element('div'), calendar = element('section'), pendingEnrollments = element('p'), producerAgreements = element('section'), producerQueue = element('div'), producerSelect = select([], '', value => { for (const [id, card] of cards) if (card.owner) card.article.hidden = id !== value; }); discoveryToolbar.className = 'exchange-toolbar'; discoveryToolbar.append(exchangeField('CSA community', community)); discovery.append(discoveryToolbar, offers); subscriptions.append(pendingEnrollments, calendar, agreements); management.append(exchangeField('Managed season', producerSelect), producerQueue, producerAgreements, manage); panel.append(button('Refresh CSA', () => view.run(load)), feedback, pending); // CHANGE
         const managementToolbar = element('div'); managementToolbar.className = 'exchange-toolbar'; managementToolbar.append(management.firstChild, producerQueue); management.prepend(managementToolbar); // NEW
+        if (root.TrellisProcurement && root.trellisInventories?.procurementRead) discoveryToolbar.append(exchangeField('Match my household needs', matchNeeds), exchangeField('Household garden project', needsGarden), exchangeField('Household planning year', needsYear)); // NEW
         root.TrellisQuickstartCatalog?.bindControls({ 'csa-seasons': [community, offers], 'csa-subscriptions': agreements, 'csa-pickups': calendar, 'csa-enrollment': [producerSelect, producerQueue] }); // NEW: semantic guide targets retain native behavior.
         /** Calendar cells use local civil dates; pickup instants and permissions remain owned by the CSA service. */ // NEW
         function renderCalendar() { // NEW
@@ -678,6 +708,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             async function refresh() { if (disposed) return; cards.delete(seasonId); article.remove(); await openSeason(seasonId, undefined, { pickupId: pickup.value, enrollmentId: enrollment.value }); await load(); } // CHANGE
             root.TrellisQuickstartCatalog?.bindSurface(article, result.owner ? 'csa' : 'csa-overview', { objectId: seasonId, projectId: season.garden?.diagramId, pageId: season.garden?.pageId, gardenId: season.garden?.gardenId }); // NEW
             const send = (kind, data) => action(kind, seasonId, data, refresh);
+            if (result.owner && root.TrellisProcurement) root.TrellisProcurement.availabilityEditor(article, season, fn => view.run(fn), rows => send('csa.availability', { rows })); // NEW
             status.textContent += ' · ' + (season.timeZone || '') + ' · ' + season.pickups.length + ' pickups'; // CHANGE
             const rows = result.owner ? Object.values(season.enrollments) : season.enrollments;
             const enrollmentChoices = rows.map(row => ({ id: row.id, label: (row.member === identityId ? 'Your enrollment' : row.member) + ' · ' + row.status }));
@@ -790,13 +821,22 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             let publicOffers = []; if (communityId) { try { const scoped = await service.csaList({ communityId }); publicOffers = scoped.offers || []; } catch (error) { if (!disposed && token === loadGeneration) feedback.textContent = 'Season discovery is temporarily unavailable. ' + error.message; } } if (disposed || token !== loadGeneration) return; // NEW
             const offerList = element('div'), offerDetails = element('section'); offers.className = 'exchange-split'; offerList.className = 'exchange-list'; offerDetails.className = 'exchange-detail'; offers.replaceChildren(offerList, offerDetails); offerList.append(element('h3', 'Published CSA seasons')); // CHANGE
             if (!publicOffers.length) offerList.append(element('p', communityId ? 'No published seasons are currently available.' : 'Choose a community to discover CSA seasons.')); // NEW
+            householdNeeds = []; // NEW
+            if (matchNeeds.checked && root.trellisInventories?.procurementRead && needsGarden.value) { // NEW
+                const [diagramId, pageId, gardenId] = JSON.parse(needsGarden.value); // NEW
+                try { householdNeeds = (await root.trellisInventories.procurementRead({ garden: { diagramId, pageId, gardenId }, year: Number(needsYear.value) })).needs || []; } // NEW
+                catch (error) { if (!disposed && token === loadGeneration) feedback.textContent = 'Household matching unavailable: ' + error.message; } // NEW
+                if (disposed || token !== loadGeneration) return; // NEW
+            } // NEW
+            if (root.TrellisProcurementCore) publicOffers.sort((a, b) => root.TrellisProcurementCore.matchSeason(b.cropAvailability, householdNeeds).score - root.TrellisProcurementCore.matchSeason(a.cropAvailability, householdNeeds).score || a.name.localeCompare(b.name)); // NEW
             for (const offer of publicOffers) { // CHANGE
                 const article = element('article'), size = select(offer.sizes.map(row => ({ id: row.id, label: row.name + ' · ' + row.price + ' ' + offer.currency + ' per pickup' })), offer.sizes[0]?.id || '', () => {}), count = input(1, () => {}, 'number'), pickup = select(offer.pickupDates.map(row => ({ id: row.id, label: row.date })), offer.pickupDates[0]?.id || '', () => {}); // CHANGE: the initial quote starts at the first available pickup.
                 count.min = '1'; count.step = '1'; // CHANGE
+                let availability; if (root.TrellisProcurement) { availability = element('section'); root.TrellisProcurement.renderAvailability(availability, offer.cropAvailability, offer.pickupDates, householdNeeds); } // NEW
                 const total = element('p'); const updateTotal = () => { const start = offer.pickupDates.findIndex(row => row.id === pickup.value), price = offer.sizes.find(row => row.id === size.value)?.price || 0, remaining = start < 0 ? 0 : offer.pickupDates.length - start; total.textContent = 'Enrollment total · ' + (price * Number(count.value) * remaining).toFixed(2) + ' ' + offer.currency + ' for ' + remaining + ' pickups.'; }; // NEW
                 size.addEventListener('change', updateTotal); count.addEventListener('input', updateTotal); pickup.addEventListener('change', updateTotal); updateTotal(); // NEW
                 const request = button('Request CSA enrollment', () => view.run(async () => { if (!Number.isSafeInteger(Number(count.value)) || Number(count.value) < 1 || !pickup.value) throw new Error('Choose a positive whole share count and an available first pickup.'); return action('csa.request', offer.id, { id: root.crypto.randomUUID(), offerRevision: offer.offerRevision, sizeId: size.value, count: Number(count.value), pickupId: pickup.value }, load, communityId); }), "add"); request.disabled = !offer.pickupDates.length; article.append(element('h4', offer.name), element('p', offer.area || ''), exchangeField('Share size', size), exchangeField('Whole share count', count), exchangeField('First pickup', pickup), total, request); if (!offer.pickupDates.length) article.append(element('p', 'This season has no remaining pickups available for enrollment.')); // CHANGE // CHANGE: shared button contract.
-                article.hidden = true; article.className = 'exchange-section'; const back = button('Back to seasons', () => { offers.classList.remove('exchange-show-detail'); offerList.querySelector('button')?.focus(); }, "open"); back.classList.add('exchange-mobile-back'); article.prepend(back); offerDetails.append(article); const open = button(offer.name + ' · ' + (offer.area || 'Area unspecified') + ' · ' + offer.sizes.map(size => size.name + ': ' + size.price + ' ' + offer.currency + '/pickup').join(', '), () => { offers.classList.add('exchange-show-detail'); for (const child of offerDetails.children) child.hidden = child !== article; offerList.querySelectorAll('button').forEach(control => control.setAttribute('aria-pressed', String(control === open))); article.querySelector('h4')?.setAttribute('tabindex', '-1'); article.querySelector('h4')?.focus(); }, 'open'); open.classList.add('exchange-row'); offerList.append(open); if (offerDetails.children.length === 1) article.hidden = false; // CHANGE // CHANGE: shared button contract.
+                if (availability) article.append(availability); article.hidden = true; article.className = 'exchange-section'; const back = button('Back to seasons', () => { offers.classList.remove('exchange-show-detail'); offerList.querySelector('button')?.focus(); }, "open"); back.classList.add('exchange-mobile-back'); article.prepend(back); offerDetails.append(article); const open = button(offer.name + ' · ' + (offer.area || 'Area unspecified') + ' · ' + offer.sizes.map(size => size.name + ': ' + size.price + ' ' + offer.currency + '/pickup').join(', '), () => { offers.classList.add('exchange-show-detail'); for (const child of offerDetails.children) child.hidden = child !== article; offerList.querySelectorAll('button').forEach(control => control.setAttribute('aria-pressed', String(control === open))); article.querySelector('h4')?.setAttribute('tabindex', '-1'); article.querySelector('h4')?.focus(); }, 'open'); open.classList.add('exchange-row'); offerList.append(open); if (offerDetails.children.length === 1) article.hidden = false; // CHANGE // CHANGE: shared button contract.
             }
             for (const row of result.enrollments) { if (disposed || token !== loadGeneration) return; await openSeason(row.seasonId, row); } // CHANGE: explicit refresh also updates accepted season revisions.
             if (disposed || token !== loadGeneration) return; // NEW
@@ -1322,6 +1362,6 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
     root.trellisExchange?.onOpenActivity?.(agreementId => { void openExchange({ activity: true, agreementId }).catch(showError); }); // NEW
     root.trellisIdentity?.onLocked?.(() => { exchangeDrafts.clear(); draftIdentity = undefined; }); // CHANGE
     root.trellisIdentity?.onStatus?.(() => { const identity = draftIdentity; if (identity) void root.trellisIdentity.getSession().then(session => { if (draftIdentity === identity && session?.identityId !== identity) { exchangeDrafts.clear(); draftIdentity = undefined; } }).catch(() => { if (draftIdentity === identity) { exchangeDrafts.clear(); draftIdentity = undefined; } }); }); // NEW // NEW
-    root.TrellisInventories = Object.freeze({ showMenu, closeMenu, bindExchangeButton, openSeeds: options => openSeeds(options).catch(showError), openExchange: options => openExchange(options).catch(showError) }); // CHANGE: both entry surfaces share availability, styling, and explanation behavior.
+    root.TrellisInventories = Object.freeze({ showMenu, closeMenu, bindExchangeButton, openSeeds: options => openSeeds(options).catch(showError), openExchange: options => openExchange(options).catch(showError), openResource: async (ui, reference) => (await loadEvents()).openResource(ui, reference) }); // CHANGE: internal links reuse the same mounted Exchange and normal project-opening workflow.
     root.dispatchEvent(new CustomEvent('trellisInventoriesReady')); // NEW: a constructor-time splash can bind after plugins finish loading.
 })(window); // NEW

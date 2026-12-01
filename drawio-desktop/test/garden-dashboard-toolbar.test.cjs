@@ -11,7 +11,7 @@ const PROJECT_ROOT = path.join(__dirname, "..");
 const DASHBOARD_PATH = path.join(PROJECT_ROOT, "drawio", "src", "main", "webapp", "plugins", "garden_planner_plugins", "Garden_Dashboard.js");
 
 test('Sync keeps its label and indicator mounted while accessible status and popover actions change', t => { // NEW
-    const dom = new JSDOM('<!doctype html><div id="dashboard-host"></div>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); const { window } = dom; // NEW
+    const dom = new JSDOM('<!doctype html><div id="dashboard-host"></div>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); const { window } = dom; // CHANGE
     window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; window.mxEvent = { addListener: (node, type, callback) => node.addEventListener(type, callback) }; // NEW
     let summary = { tone: 'white', statusText: 'Working locally' }, opened = null, closed = 0, activations = 0; // NEW
     window.Trellis = { sharing: { getSyncSummary: () => summary, toggleSyncPopover(anchor) { opened = anchor; activations++; }, closeSyncPopover() { closed++; } } }; // NEW
@@ -24,7 +24,7 @@ test('Sync keeps its label and indicator mounted while accessible status and pop
 }); // NEW
 
 test('workspace navigation uses shared joined segments and retains the inline Tasks notification', t => { // CHANGE
-    const dom = new JSDOM('<!doctype html><div id="dashboard-host"></div>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
+    const dom = new JSDOM('<!doctype html><div id="dashboard-host"></div>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     const { window } = dom; window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // CHANGE
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
     window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
@@ -47,7 +47,7 @@ test('workspace navigation uses shared joined segments and retains the inline Ta
 }); // CHANGE
 
 test('Task recipes toolbar action opens the library for the current garden', async t => { // CHANGE
-    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div></body>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
+    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     const { window } = dom, opened = []; window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // CHANGE
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
     window.USL = { scheduler: { recipeLibrary: { open: async (ui, garden) => { opened.push({ ui, garden }); } } } }; window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), first = { id: 'first' }, second = { id: 'second' }; // CHANGE
@@ -56,7 +56,7 @@ test('Task recipes toolbar action opens the library for the current garden', asy
 }); // CHANGE
 
 test('garden and inventory dropdowns coordinate toggles, focus, and owner lifecycles', async t => { // NEW
-    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div><input id="outside"></body>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // NEW
+    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div><input id="outside"></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     const { window } = dom, document = window.document; // NEW
     window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // NEW
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // NEW
@@ -86,7 +86,7 @@ function source() {
     return fs.readFileSync(DASHBOARD_PATH, "utf8");
 }
 test('Grand Exchange toolbar resolves current garden, dismisses on hide, and disposes pending activation with its graph', async t => { // NEW
-    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div></body>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // NEW
+    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div></body>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     const { window } = dom, listeners = new Set(); let qualified = false, finish; // NEW
     window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // NEW
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // NEW
@@ -1012,7 +1012,7 @@ test("garden dashboard messages button calls users API for active module and pro
 });
 
 test("rendered garden toolbar omits the retired table and relocated export", t => { // CHANGE
-    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div></body>', { runScripts: "outside-only" });
+    const dom = new JSDOM('<!doctype html><body><div id="dashboard-host"></div></body>', { runScripts: "outside-only", url: 'https://trellis.test/' }); // CHANGE
     t.after(() => dom.window.close());
     const { window } = dom;
     window.ui = { editor: { graph: { destroy() {} } } };
@@ -1070,7 +1070,7 @@ test("legacy dashboard cell code is removed from the viewport dashboard plugin",
 
 /** Render the actual toolbar through every workspace rather than asserting the old disabling source. */ // CHANGE
 test('contextual dashboard hides irrelevant tools, keeps sharing and messages, and preserves focus', t => { // CHANGE
-    const { contextualDashboardSource } = require('./helpers/contextual-dashboard-fixture.cjs'), dom = new JSDOM('<!doctype html><input id="outside"><div id="dashboard-host"></div>', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
+    const { contextualDashboardSource } = require('./helpers/contextual-dashboard-fixture.cjs'), dom = new JSDOM('<!doctype html><input id="outside"><div id="dashboard-host"></div>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     let selection = [{ id: 'selected' }]; // CHANGE: exercise empty selection without replacing the production selection reader.
     const w = dom.window; w.Draw = { loadPlugin() {} }; w.ui = { editor: { graph: { destroy() {}, removeListener() {}, getSelectionCells: () => selection } }, removeListener() {}, getCurrentFile: () => ({ isModified: () => false }) }; // CHANGE
     w.mxEvent = { addListener: (node, type, handler) => node.addEventListener(type, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE

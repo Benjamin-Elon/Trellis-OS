@@ -2,6 +2,7 @@
 import { inspectDiagram, hasCanvasAccess } from './trellis-share-protocol.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW
 import { images, projectImages } from './trellis-project-images.js'; // NEW
+import { isDirectoryPlanting } from './trellis-member-directory.js'; // NEW
 
 /** Reject missing/invalid coordinates rather than treating them as zero. */ // NEW
 export function cityRecord(row) { // NEW
@@ -47,5 +48,5 @@ export function projectSummary(xml, cities, sharingConfigured, now = Date.now(),
     if (projectCity) for (const module of modules) moduleCities.push(projectCity); // CHANGE: retain the existing summary wire shape with one inherited project city.
     const members = (diagram.store.users || []).filter(user => users.has(user.id)).map(user => ({ userId: user.id, identityId: user.portableIdentityId || null })); // NEW
     const userCount = new Set(members.map(member => member.identityId || member.userId)).size; // NEW
-    return { diagramId, projectUse, ...(projectImageDisplay ? { projectImages: projectImageDisplay } : {}), members, userCount, classification: sharingConfigured && userCount >= 2 ? 'shared' : 'private', accessible: !actorUserId || users.has(actorUserId), moduleCities, gardenModuleCount: modules.length, locationsComplete: moduleCities.length === modules.length, pendingInvitationCount: (diagram.store.invites || []).filter(invite => invite.status === 'pending' && invite.expiresAt > now).length, updatedAt: now }; // CHANGE
+    return { diagramId, projectUse, ...(projectImageDisplay ? { projectImages: projectImageDisplay } : {}), members, userCount, plantingCount: diagram.cells.filter(isDirectoryPlanting).length, classification: sharingConfigured && userCount >= 2 ? 'shared' : 'private', accessible: !actorUserId || users.has(actorUserId), moduleCities, gardenModuleCount: modules.length, locationsComplete: moduleCities.length === modules.length, pendingInvitationCount: (diagram.store.invites || []).filter(invite => invite.status === 'pending' && invite.expiresAt > now).length, updatedAt: now }; // CHANGE
 } // NEW

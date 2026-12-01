@@ -7,6 +7,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resol
 async function fixture(t, quietClock) { // CHANGE
     const h = require('./helpers/object-details-harness.cjs')(t), w = h.w, { graph, ui } = h, load = name => w.eval(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE
     ui.actions.addAction = () => ({}); ui.editor.setStatus = () => {}; ui.hideDialog = () => {}; ui.alert = () => {}; ui.watchFile = async () => {}; // CHANGE
+    ui.editor.setGraphXml = node => graph.model.setRoot(new w.mxCodec(node.ownerDocument).decode(node).getRoot()); // CHANGE: production Users wraps the editor decode boundary during file loads.
     Object.defineProperty(w, 'crypto', { value: webcrypto }); // CHANGE
     for (const name of ['js/trellis-reference-core.js', 'js/trellis-object-transactions.js', 'js/trellis-edit-context.js', 'js/trellis-sync-contract.js', 'js/trellis-incoming-changes.js', 'js/trellis-background-saving.js', 'js/trellis-editing-holds.js', 'plugins/garden_planner_plugins/Trellis_Users.js']) load(name); // CHANGE
     identityFixture.register(w.Trellis.users, w, graph); // CHANGE
@@ -17,9 +18,9 @@ async function fixture(t, quietClock) { // CHANGE
     let acceptedXml = ui.getFileData(), revision = 1, activityRevision = 0, onActivity, onStatus, gate = null, pendingSave = null, failure = false, published = [], saveState = 'saved'; const held = new Map(), errors = [], replies = [], activityCalls = [], recoveryCalls = []; // CHANGE: observe the real factory's activity and complete recovery snapshots.
     w.addEventListener('error', event => errors.push(event.error?.stack || event.message)); // CHANGE
     const file = { data: acceptedXml, fileObject: { path: 'C:/test/private.drawio' }, modified: false, isModified() { return this.modified; }, setModified(value) { this.modified = value; }, clearAutosave() {}, contentChanged() {}, saveDraft() {}, fileSaved(_data, _descriptor, done) { done(); }, save() { throw new Error('Managed creation must not use a native fallback save.'); } }; // CHANGE
-    ui.getCurrentFile = () => file; ui.setFileData = xml => { const document = w.mxUtils.parseXml(xml); graph.model.setRoot(new w.mxCodec(document).decode(document.documentElement).getRoot()); }; // CHANGE
+    ui.getCurrentFile = () => file; ui.setFileData = xml => { const document = w.mxUtils.parseXml(xml); ui.editor.setGraphXml(document.documentElement); }; // CHANGE
     w.electron = { request(_input, done) { done({ mtimeMs: 1 }); } }; // CHANGE
-    const info = { managed: true, protocolVersion: 5, shareId: 'private', diagramId, diagramPath: file.fileObject.path }; // CHANGE
+    const info = { managed: true, protocolVersion: 6, shareId: 'private', diagramId, diagramPath: file.fileObject.path }; // CHANGE
     const activity = extra => ({ sessionId: 'local', actorUserId: users.getCurrentUser()?.id, observationRevision: ++activityRevision, holds: [...held.values()], presence: [], reservations: [], pendingChanges: published.length ? [{ sessionId: 'local', userId: users.getCurrentUser()?.id, online: true, saveState, targets: published }] : [], ...extra }); // CHANGE
     const policy = () => { const snapshot = permissionSnapshot(inspectDiagram(acceptedXml)); return { store: snapshot.store, cells: Object.values(snapshot.cells), teams: {} }; }; // CHANGE
     const contentState = () => ({ ...activity(), policyRevision: revision, policy: policy(), hash: 'accepted-' + revision }); // CHANGE
@@ -42,6 +43,18 @@ async function fixture(t, quietClock) { // CHANGE
     const save = () => new Promise((resolve, reject) => file.save(false, resolve, error => reject(new Error(error?.message || String(error))))); // CHANGE
     return { ...h, users, file, bridge, errors, replies, activityCalls, recoveryCalls, held, save, settle, key: cell => JSON.stringify([ui.currentPage?.getId?.() || '', String(cell.id)]), badges: () => [...w.document.querySelectorAll('[data-object-key]')].map(node => ({ key: node.dataset.objectKey, text: node.textContent })), observe(extra) { onActivity({ ...info, collaboration: activity(extra) }); }, create: (type, point = { x: 1000, y: 1000 }) => graph.__trellisModules.createModuleAtPoint(point, type), heartbeat() { onActivity({ ...info, collaboration: activity() }); }, status(state) { onStatus([{ ...info, state: 'upToDate', collaboration: state }]); }, blockSave() { let release; gate = { promise: new Promise(resolve => { release = resolve; }) }; return () => { release(); gate = null; }; }, getPendingSave: () => pendingSave, failSave(value) { failure = value; }, policy }; // CHANGE
 } // CHANGE
+test('automatic project setup and role reconciliation preserve the admin card without membership review', async t => { // CHANGE
+    const h = await fixture(t), { graph, users, w } = h, admin = users.getCurrentUser(); // CHANGE
+    const garden = graph.__trellisEditContext.scope('generated-content', () => graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden', { starterAdminId: admin.id })); // CHANGE
+    await settle(); assert.ok(garden && graph.model.getCell(garden.id) === garden); // CHANGE
+    const preview = () => w.document.querySelector('[data-trellis-membership-preview]'), role = users._test.getUserGardenRoleCard(admin.id, garden)?.cell; // CHANGE
+    assert.equal(preview(), null); assert.ok(role); assert.equal(role.getAttribute(users.attrs.roleUser), admin.id); assert.equal(users.canEditCell(garden), true); // CHANGE
+    await h.save(); await settle(); // CHANGE: ordinary grant reconciliation runs after the new project has its accepted creation policy.
+    const granted = users.setScopeGrant(garden, { userId: admin.id, preset: 'coordinator' }); assert.equal(granted.ok, true, granted.reason); // CHANGE
+    users._test.ensureGardenRoleCardsForUser(admin.id); await settle(); assert.equal(preview(), null); assert.equal(users._test.getUserGardenRoleCard(admin.id, garden)?.cell, role); // CHANGE
+    await h.save(); assert.equal(preview(), null); assert.equal(users._test.getUserGardenRoleCard(admin.id, garden)?.cell, role); assert.deepEqual(h.errors, []); // CHANGE
+}); // CHANGE
+
 test('task badge rendering keeps new caches out of XML and preserves legacy cell data', async t => { // CHANGE
     const h = await fixture(t), graph = h.graph, model = graph.getModel(); // CHANGE
     const create = id => { const value = h.w.mxUtils.createXmlDocument().createElement('object'); for (const [key, text] of Object.entries({ kanban_card: '1', title: id, workflow_state: 'TODO' })) value.setAttribute(key, text); return graph.insertVertex(graph.getDefaultParent(), id, value, 20, 30, 160, 60); }; // CHANGE
@@ -58,8 +71,8 @@ test('task badge rendering keeps new caches out of XML and preserves legacy cell
 test('all module factories retain admin authorization across pending edits and an older save response', async t => { // CHANGE
     const h = await fixture(t), existing = []; // CHANGE
     for (const type of ['regular', 'team', 'task', 'roadmap', 'garden']) { // CHANGE
-        const bounds = new Map(existing.map(cell => [cell.id, JSON.stringify(cell.geometry)])), cell = h.create(type); assert.ok(cell && h.graph.model.getCell(cell.id) === cell, type); await settle(); // CHANGE
-        for (const peer of existing) assert.equal(JSON.stringify(peer.geometry), bounds.get(peer.id), 'creation cannot rearrange existing modules'); existing.push(...h.graph.getModel().getChildren(h.graph.getDefaultParent()).filter(item => !existing.includes(item))); // CHANGE
+        const bounds = h.graph.__trellisLocalView.canonical(() => new Map(existing.map(cell => [cell.id, JSON.stringify(cell.geometry)]))), cell = h.create(type); assert.ok(cell && h.graph.model.getCell(cell.id) === cell, type); await settle(); // CHANGE
+        h.graph.__trellisLocalView.canonical(() => { for (const peer of existing) assert.equal(JSON.stringify(peer.geometry), bounds.get(peer.id), 'creation cannot rearrange authored module geometry'); }); existing.push(...h.graph.getModel().getChildren(h.graph.getDefaultParent()).filter(item => !existing.includes(item))); // CHANGE
         assert.equal(h.users.canEditCell(cell), true, 'an unsaved module remains editable'); // CHANGE
     } // CHANGE
     const release = h.blockSave(), saved = h.save(); await settle(); assert.ok(h.getPendingSave()); h.heartbeat(); // CHANGE
@@ -158,7 +171,8 @@ test('creation failure exposes per-object errors, successful save retires aggreg
 }); // NEW
 
 test('an older save cannot retire a newer garden summary or clear newer generated content', async t => { // NEW
-    const h = await fixture(t), first = h.create('garden'); await settle(); // NEW
+    let timerId = 0; const quietWaits = new Map(), clock = { options: { now: () => 0, setTimeout(fn, delay) { quietWaits.set(++timerId, { fn, delay }); return timerId; }, clearTimeout(id) { quietWaits.delete(id); } } }; // CHANGE: hold only the autosave quiet clock while ordering two manual saves.
+    const h = await fixture(t, clock), first = h.create('garden'); await settle(); // CHANGE
     const release = h.blockSave(), saved = h.save(); await settle(); // NEW
     const second = h.create('garden', { x: 6000, y: 6000 }); await settle(); // NEW
     const task = h.graph.model.getCell(first.getAttribute('trellis_task_module_id')); // NEW
@@ -170,6 +184,7 @@ test('an older save cannot retire a newer garden summary or clear newer generate
     const pending = Array.from(h.activityCalls.filter(call => call.kind === 'publish').at(-1).pending); // NEW
     assert.ok(pending.includes(h.key(second))); assert.ok(pending.includes(h.key(task))); // NEW
     const secondTeam = h.graph.model.getCell(second.getAttribute('trellis_team_module_id')); assert.ok(!pending.includes(h.key(secondTeam))); // NEW
+    await h.save(); await settle(); assert.equal(h.file.isModified(), false); assert.equal(h.graph.model.getCell(task.id).getAttribute('label'), 'Generated after capture'); assert.ok(h.graph.model.getCell(second.id)); // CHANGE: the later save must persist both edits after the older response.
 }); // NEW
 
 test('creation Undo/Redo, peer activity and requested handoffs preserve their distinct visibility', async t => { // NEW
@@ -227,11 +242,16 @@ test('newer editing during an older save retains its hold and failed persistence
 
 /** Deferred initialization belongs to its original model, page, author and exact module. */ // CHANGE
 for (const stale of ['none', 'undo', 'document', 'page', 'actor', 'deleted']) test('deferred task initialization rejects stale ' + stale + ' ownership', async t => { // CHANGE
-    const h = await fixture(t), task = h.create('task'); await settle(); // CHANGE
+    const h = await fixture(t), model = h.graph.model; let task; // CHANGE: load an empty task module so the deferred initialization assertions cannot pass on an already-created board.
+    model.beginUpdate(); try { task = h.create('regular'); const value = task.value.cloneNode(true); value.setAttribute('task_module', '1'); model.setValue(task, value); } finally { model.endUpdate(); } await settle(); // CHANGE
+    assert.equal((model.getChildren(task) || []).some(cell => !!cell.getAttribute('board_key')), false); // CHANGE
     const timers = [], schedule = h.w.setTimeout; h.w.setTimeout = (callback, delay, ...args) => delay === 0 ? timers.push(() => callback(...args)) : schedule(callback, delay, ...args); // CHANGE
     h.graph.fireEvent(new h.w.mxEventObject('usl:taskModuleReady', 'taskModule', task, 'createMainBoard', true)); h.w.setTimeout = schedule; assert.ok(timers.length); // CHANGE
     if (stale === 'undo') h.undo.undo(); // CHANGE
-    if (stale === 'document') h.graph.model.setRoot(new h.w.mxGraphModel().getRoot()); // CHANGE
+    if (stale === 'document') { // CHANGE: replace the current file before decoding, then deliver the editor's file-load event.
+        const replacement = { ...h.file, fileObject: { path: 'C:/test/replacement.drawio' }, data: '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>', modified: false }; // CHANGE
+        h.ui.getCurrentFile = () => replacement; h.bridge.getSyncthingShareInfo = async () => ({ managed: false }); h.ui.setFileData(replacement.data); h.ui.editor.fireEvent(new h.w.mxEventObject('fileLoaded')); await settle(); assert.equal(h.graph.model.contains(task), false, 'the file-load boundary must actually replace the original model'); // CHANGE
+    } // CHANGE
     if (stale === 'page') h.ui.currentPage = {}; // CHANGE
     if (stale === 'actor') h.users.clearSession(); // CHANGE
     if (stale === 'deleted') h.graph.model.remove(task); // CHANGE

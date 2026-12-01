@@ -96,6 +96,7 @@
                 if (managed) { // CHANGE
                     const input = { garden: gardenRef, baseRevision }; // CHANGE
                     if (command.kind === 'seeds.save') await root.trellisInventories.saveSeeds({ ...input, items: command.items }); // CHANGE
+                    else if (command.kind === 'procurement') await root.trellisInventories.procurementCommand({ ...input, ...command }); // NEW
                     else if (command.kind === 'equipment.save') await root.trellisInventories.saveEquipment({ ...input, catalogs: { equipment_inventory_json: command.equipment, task_type_registry_json: command.taskTypes, equipment_capability_registry_json: command.capabilities } }); // CHANGE
                     else await root.trellisInventories.savePlan({ ...input, ...command }); // CHANGE
                     const refreshed = await root.trellisInventories.read({ garden: gardenRef }); assertCurrent(); Object.assign(snapshot, refreshed); // CHANGE

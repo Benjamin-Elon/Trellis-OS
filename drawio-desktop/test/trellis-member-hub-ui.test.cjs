@@ -32,6 +32,44 @@ function fixture(t, { profiles = false } = {}) { // NEW
     return { w, ui, controller, anchor, click, calls, listeners, identity: value => { identity = value; } }; // CHANGE
 } // NEW
 
+/** Directory fixtures expose only already-authorized data while exercising the production controller. */ // NEW
+test('Messages routes current-project drafts to its existing workflow and preserves the inbox return state', async t => { // NEW
+    const f = fixture(t), file = {}; f.ui.getCurrentFile = () => file; f.ui.editor = {graph: {__trellisReferences: {}}}; let opened = 0; f.w.Trellis = {users: {openWorkflowMessagesDialog() {opened++; return {ok: true};}}}; await settle(); await f.controller.open({view: 'inbox', groupKey: 'garden-key'}); // NEW
+    f.click('Reference changes in current project'); await settle(); assert.equal(opened, 1); assert.equal(f.controller.getState().visible, false); await f.controller.open(); assert.equal(f.controller.getState().view, 'inbox'); // NEW
+    f.ui.getCurrentFile = () => null; await f.controller.open({view: 'inbox'}); assert.equal([...f.w.document.querySelectorAll('button')].some(button => button.textContent === 'Reference changes in current project'), false); // NEW
+}); // NEW
+function directoryFixture(t, community = false) { // NEW
+    const f = fixture(t), group = { key: 'members-group', id: 'members', kind: community ? 'community' : 'project', name: 'Members garden', canSend: true }, people = [{ id: 'alex', name: 'Alex', plantings: 2, scopes: 1, since: null, canMessage: false }, { id: 'maya', name: 'Maya', plantings: 3, scopes: 1, since: 1000, canMessage: true }, { id: 'nora', name: 'Nora', plantings: null, scopes: null, since: null, canMessage: true }].map(person => ({ ...person, projects: [{ id: person.id === 'nora' ? 'unjoined' : 'joined', name: person.id === 'nora' ? 'Unjoined project' : 'Joined project', joined: person.id !== 'nora' }] })); // NEW
+    f.w.trellisMemberHub.summary = async () => ({ identityId: 'alex', groups: [group], count: 0, complete: true }); // NEW
+    f.w.trellisMemberHub.directory = async input => { f.calls.push(['directory', input]); return { groupKey: group.key, group, rows: people.filter(person => !input.query || person.name.toLowerCase().includes(input.query.toLowerCase())), total: 3, filteredTotal: input.query ? 1 : 3, memberIds: people.map(person => person.id), overview: community ? [{ id: 'joined', name: 'Joined project', joined: true, members: 2, plantings: 5 }, { id: 'unjoined', name: 'Unjoined project', joined: false, members: 1, plantings: 9 }] : [{ id: 'module', label: 'Kitchen garden', beds: 2, plantings: 5 }], coverage: { total: 2, joined: 1, available: 1 }, complete: true }; }; // NEW
+    f.w.trellisMemberHub.memberDetails = async input => { f.calls.push(['details', input]); return { member: { ...people.find(person => person.id === input.memberId), ownership: [], profile: input.memberId === 'maya' ? { aboutMe: 'Shared profile text' } : null } }; }; // NEW
+    f.w.trellisMemberHub.startConversation = async input => { f.calls.push(['startConversation', input]); return { id: 'conversation', participants: ['alex', ...input.participants] }; }; // NEW
+    return { ...f, group }; // NEW
+} // NEW
+
+test('Members exposes sort icons, one selection bar and a right profile replacing the overview', async t => { // NEW
+    const f = directoryFixture(t); await settle(); await f.controller.open({ view: 'directory', groupKey: f.group.key }); // NEW
+    assert.equal(f.controller.getState().expanded, true); assert.match(f.w.document.querySelector('.trellis-directory-overview').textContent, /Kitchen garden.*2 beds.*5 planting groups/); assert.equal(f.w.document.querySelector('th[aria-sort="ascending"]').textContent, 'Member↑'); assert.equal(f.w.document.querySelector('.trellis-directory-selection button').disabled, true); assert.equal(f.w.document.querySelectorAll('tbody button').length, 0); // NEW
+    f.click('Scopes owned'); await settle(); assert.equal(f.calls.at(-1)[1].sort, 'scopes'); assert.equal(f.calls.at(-1)[1].direction, 'desc'); f.click('Scopes owned'); await settle(); assert.equal(f.calls.at(-1)[1].direction, 'asc'); // NEW
+    f.w.document.querySelector('[data-member-id="maya"]').click(); f.click('Open profile'); await settle(); const overview = f.w.document.querySelector('.trellis-directory-overview'); assert.match(overview.textContent, /Shared profile text/); assert.equal(overview.textContent.includes('Kitchen garden'), false); assert.equal(overview.previousElementSibling.className, 'trellis-directory-main'); assert.ok([...overview.querySelectorAll('button')].some(button => button.textContent === 'Message')); // NEW
+    f.click('← Back to overview'); assert.match(f.w.document.querySelector('.trellis-directory-overview').textContent, /Kitchen garden/); // NEW
+}); // NEW
+
+test('community multiselection messages the chosen people and returns without losing selection or filters', async t => { // NEW
+    const f = directoryFixture(t, true); await settle(); await f.controller.open({ view: 'directory', groupKey: f.group.key }); // NEW
+    for (const id of ['maya', 'nora']) f.w.document.querySelector('[data-member-id="' + id + '"] input').click(); // NEW
+    assert.match(f.w.document.querySelector('.trellis-directory-selection').textContent, /2 members selected/); assert.equal([...f.w.document.querySelectorAll('.trellis-directory-selection button')].some(button => button.textContent === 'Open profile'), false); f.click('Message selected (2)'); await settle(); assert.deepEqual(Array.from(f.calls.find(call => call[0] === 'startConversation')[1].participants), ['maya', 'nora']); // NEW
+    f.click('← Members'); await settle(); assert.equal(f.controller.getState().view, 'directory'); assert.equal(f.w.document.querySelectorAll('tbody input:checked').length, 2); // NEW
+    f.w.document.querySelector('[data-member-id="nora"]').click(); f.click('Open profile'); await settle(); assert.match(f.w.document.querySelector('.trellis-directory-overview').textContent, /No profile shared/); f.listeners.lock(); assert.equal(f.w.document.querySelector('.trellis-directory-overview'), null); // NEW
+}); // NEW
+
+test('optional conversation names share send retries and explicit rename drafts survive rejection', async t => { // NEW
+    const f = fixture(t); await settle(); let named = '', reject = true; f.w.trellisMemberHub.conversation = async () => ({ groupName: 'Willow', conversationId: 'new', participants: ['alex', 'maya'], participantLabel: 'Maya', label: named || 'Maya', name: named, nameVersion: named ? 1 : 0, canSend: true, messages: named ? [{ id: 'sent', author: 'maya', authorName: 'Maya', text: 'Hello', acceptedAt: Date.now() }] : [], latestOrdinal: named ? 1 : 0, outbox: [] }); // NEW
+    f.w.trellisMemberHub.send = async input => { f.calls.push(['namedSend', input]); if (reject) { reject = false; throw Object.assign(Error('Unknown outcome'), { code: 'MEMBER_OUTCOME_UNCERTAIN' }); } named = input.name; return { state: 'queued' }; }; // NEW
+    await f.controller.open({ view: 'conversation', groupKey: 'garden-key', conversationId: 'new', participants: ['alex', 'maya'] }); const name = f.w.document.querySelector('[data-conversation-name]'); name.value = 'Seed swap'; name.dispatchEvent(new f.w.Event('input')); const message = f.w.document.querySelector('.trellis-member-composer textarea'); message.value = 'Hello'; message.dispatchEvent(new f.w.Event('input')); f.click('Send'); await settle(); f.click('Confirm send'); await settle(); const sends = f.calls.filter(call => call[0] === 'namedSend'); assert.equal(sends.length, 2); assert.equal(sends[0][1].operationId, sends[1][1].operationId); assert.equal(sends[1][1].name, 'Seed swap'); // NEW
+    f.click('Rename conversation'); const rename = f.w.document.querySelector('[data-conversation-name]'); rename.value = 'Retained name'; rename.dispatchEvent(new f.w.Event('input')); f.w.trellisMemberHub.renameConversation = async () => { throw Object.assign(Error('Stale title'), { code: 'MEMBER_MESSAGE_REJECTED' }); }; f.click('Save name'); await settle(); assert.equal(f.w.document.querySelector('[data-conversation-name]').value, 'Retained name'); assert.match(f.w.document.querySelector('.trellis-member-status').textContent, /Stale title/); // NEW
+}); // NEW
+
 test('summary subscriptions publish cached attention, source failures and resets without accepting late results', async t => { // CHANGE
     const f = fixture(t); await settle(); const updates = []; // CHANGE
     const stop = f.w.TrellisMemberHub.subscribeSummary(f.ui, value => updates.push(value)); assert.equal(updates.at(-1).count, 1); // CHANGE

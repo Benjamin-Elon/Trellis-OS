@@ -40,7 +40,7 @@ test('challenge replay, wrong intent, scope escalation and position changes are 
     const wrong = async request => { const response = await f.fetchSummary(request); return signRecord({ ...response.payload, operation: 'delete' }, f.keys.privateKey); }; // NEW
     assert.equal((await f.authority.authorize({ operation: 'edit', intent: f.intent, fetchSummary: wrong })).code, 'PROOF_SCOPE'); // NEW
     const moved = async request => { const response = await f.fetchSummary(request); f.move(); return response; }; // NEW
-    assert.equal((await f.authority.authorize({ operation: 'edit', intent: f.intent, fetchSummary: moved })).code, 'PROOF_POSITION_CHANGED'); // NEW
+    const changed = await f.authority.authorize({ operation: 'edit', intent: f.intent, fetchSummary: moved }); assert.equal(changed.code, 'PROOF_POSITION_CHANGED'); assert.equal(changed.status, 'pending'); // CHANGE: a new accepted position needs a fresh response rather than contradicting retained history.
     f.setRole({ kind: 'community', id: 'garden' }); // NEW
     const result = await f.authority.authorize({ operation: 'edit', intent: f.intent, fetchSummary: f.fetchSummary }); // NEW
     assert.notEqual(result.status, 'live-trusted'); // NEW
@@ -57,6 +57,14 @@ test('expired summaries fail and a coordinator timeout can use independently ver
     const authority = createProofAuthority({ ...f.options, monotonic: () => clock, timeoutMs: 5 }); // NEW
     const request = authority.challenge('edit', f.intent), response = await f.fetchSummary(request); clock = 6; // NEW
     await assert.rejects(authority.verifyLive(response, request), { code: 'PROOF_REPLAY' }); // NEW
-    const result = await authority.authorize({ operation: 'edit', intent: f.intent, fetchSummary: async () => new Promise(() => {}), fallback: f.fallback() }); // NEW
-    assert.equal(result.status, 'independently-verified'); // NEW
+    let signal; const result = await authority.authorize({ operation: 'edit', intent: f.intent, fetchSummary: async (_request, options) => { signal = options.signal; return new Promise(() => {}); }, fallback: f.fallback() }); // CHANGE
+    assert.equal(result.status, 'independently-verified'); assert.equal(signal.aborted, true); // CHANGE: timeout cancels the transport slot even when the supplied monotonic clock does not advance.
+}); // NEW
+
+test('unavailable local evidence storage remains pending and cannot become a contradiction fence', async () => { // NEW
+    const f = fixture(), live = await f.authority.authorize({ operation: 'edit', intent: f.intent, fetchSummary: f.fetchSummary }); // NEW
+    for (const code of ['ENOSPC', 'EIO', 'EACCES']) { // NEW
+        const authority = createProofAuthority({ ...f.options, verifySources: async () => { throw Object.assign(new Error('Evidence storage is unavailable.'), { code }); } }); // NEW
+        const result = await authority.audit(live.authorization); assert.equal(result.status, 'pending'); assert.equal(result.code, code); // NEW
+    } // NEW
 }); // NEW

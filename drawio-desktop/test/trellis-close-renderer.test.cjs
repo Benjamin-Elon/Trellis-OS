@@ -249,7 +249,7 @@ test('delayed tray creation is disposed when committed shutdown overtakes it', a
 function shutdownFixture(overrides = {}) { // NEW
     const events = [], native = { destroyed: false, isDestroyed() { return this.destroyed; } }; // NEW
     const context = { waitUntil: require('../src/main/trellis-service-work.js').waitUntil, process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
-        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, memberHubService: null, journalService: null, // CHANGE: match the existing resource-stop adapter's optional journal dependency.
+        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, memberHubService: null, journalService: null, eventsService: null, gardenCommunityService: null, // CHANGE: match the existing resource-stop adapter's optional journal dependency.
         sharingService: { stop: async () => { events.push('transport'); } }, identityTransports: new Map(), windowsRegistry: [], fileWatchRegistry: { unwatchWindow() {} }, historyService: { close() {} }, dbRegistry: new Map(), dbRegistryPaths: new Map(), ...overrides }; // NEW
     context.disposeSharingTray = productionFunction('src/main/electron.js', 'disposeSharingTray', context); // NEW
     return { context, events, stop: productionFunction('src/main/electron.js', 'stopTrellisResources', context) }; // NEW

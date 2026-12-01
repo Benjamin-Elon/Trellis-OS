@@ -8,8 +8,8 @@ import crypto from 'node:crypto'; // NEW
 import { createActivityService, LEASE_MS, REQUEST_MS } from '../src/main/trellis-activity-service.js'; // CHANGE
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
 import { objects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
-import { signRecord, digest, canonical } from '../src/main/trellis-share-protocol.js'; // CHANGE
-import { writeAtomic } from '../src/main/trellis-syncthing-service.js'; // CHANGE: exercise the production bounded Windows replacement policy.
+import { signRecord, digest, canonical, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // CHANGE
+import { writeAtomic, writeImmutable } from '../src/main/trellis-file-persistence.js'; // CHANGE: exercise the production bounded Windows replacement policy.
 
 const target = '["page","a"]'; // NEW
 test('activity publication resumed after its close deadline cannot replace a public snapshot', { timeout: 5000 }, async t => { // CHANGE
@@ -17,11 +17,11 @@ test('activity publication resumed after its close deadline cannot replace a pub
     const activity = f.activity('device', { writeAtomic: (filename, text, options) => writeAtomic(filename, text, { beforeCommit: async temporary => { entered(); await paused; options.beforeCommit(temporary); } }) }); // CHANGE
     const publication = activity.action(1, 'alice', { kind: 'publish', pending: [], saveState: 'saved' }), rejected = assert.rejects(publication, { code: 'ABORT_ERR' }); await ready; // CHANGE
     const closing = activity.close({ deadline: Date.now() - 1 }); release(); await rejected; await closing; // CHANGE
-    const filename = path.join(f.canvas.folderPath, '.trellis', 'activity-v5', digest('device:session-1') + '.json'); await assert.rejects(fs.stat(filename), { code: 'ENOENT' }); // CHANGE
+    const filename = path.join(f.canvas.folderPath, '.trellis', 'activity-v' + SYNC_PROTOCOL.garden, digest('device:session-1') + '.json'); await assert.rejects(fs.stat(filename), { code: 'ENOENT' }); // CHANGE
 }); // CHANGE
 test('explicit discard preserves unrelated actions without attempting private recovery writes', async t => { // CHANGE
     const f = await fixture(t); let failRecovery = false, recoveryWrites = 0; // CHANGE
-    const journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeImmutable: async (file, record) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(record), { flag: 'wx' }); }, writeAtomic: async (file, value) => { if (file.includes(path.sep + 'recovery' + path.sep)) { recoveryWrites++; if (failRecovery) throw new Error('Disk full'); } await f.writeAtomic(file, value); } }); // CHANGE
+    const journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeImmutable, writeAtomic: async (file, value, options) => { if (file.includes(path.sep + 'recovery' + path.sep)) { recoveryWrites++; if (failRecovery) throw new Error('Disk full'); } await f.writeAtomic(file, value, options); } }); // CHANGE
     const base = initial.replace('</root>', '<object id="b" label="B"><mxCell vertex="1" parent="1"/></object></root>'); // CHANGE
     await journal.initialize(base); await journal.action(1, 'alice', { kind: 'open-view' }); failRecovery = true; const before = recoveryWrites, draft = base.replace('label="A"', 'label="Abandon"').replace('label="B"', 'label="Keep"'); // CHANGE
     const discarded = await journal.action(1, 'alice', { kind: 'discard-holds', baseXml: base, xml: draft, targets: [target], actions: [[target], ['["page","b"]']] }); // CHANGE
@@ -42,7 +42,7 @@ test('closing or forgetting a pending session retires notices across restart', a
 }); // CHANGE
 test('legacy signed closed-session pending records are ignored without rewriting their files', async t => { // CHANGE
     const f = await fixture(t), activity = f.activity(); await activity.action(1, 'alice', { kind: 'publish', pending: [target], saveState: 'pending' }); await activity.close(); // CHANGE
-    const filename = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('device:session-1') + '.json'), old = JSON.parse(await fs.readFile(filename, 'utf8')); // CHANGE
+    const filename = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('device:session-1') + '.json'), old = JSON.parse(await fs.readFile(filename, 'utf8')); // CHANGE
     const text = JSON.stringify(signRecord({ ...old.payload, sequence: old.payload.sequence + 1, online: false }, f.keys.privateKey)); await f.writeAtomic(filename, text); // CHANGE
     const restarted = f.activity(); await restarted.start(); assert.deepEqual(restarted.snapshot().pendingChanges, []); // CHANGE
     assert.equal(await fs.readFile(filename, 'utf8'), text); // CHANGE
@@ -56,7 +56,7 @@ test('activity observations increase across services and do not enter signed pee
     const f = await fixture(t), first = f.activity(), second = f.activity('peer'); // CHANGE
     const a = await first.action(1, 'alice', { kind: 'claim', targets: [target] }), b = await second.action(2, 'alice', { kind: 'view', objects: [target] }); // CHANGE
     assert.ok(b.collaboration.observationRevision > a.collaboration.observationRevision); assert.ok(first.snapshot().observationRevision > b.collaboration.observationRevision); // CHANGE
-    const names = await fs.readdir(path.join(f.canvas.folderPath, '.trellis/activity-v5')); for (const name of names) { const value = JSON.parse(await fs.readFile(path.join(f.canvas.folderPath, '.trellis/activity-v5', name), 'utf8')); assert.equal(value.payload.observationRevision, undefined); } // CHANGE
+    const names = await fs.readdir(path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden)); for (const name of names) { const value = JSON.parse(await fs.readFile(path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, name), 'utf8')); assert.equal(value.payload.observationRevision, undefined); } // CHANGE
 }); // CHANGE
 test('handoff keeps its five-minute deadline independently of renewed thirty-second heartbeats', async t => { // CHANGE
     const f = await fixture(t), activity = f.activity(); await activity.action(1, 'alice', { kind: 'claim', targets: [target] }); const requested = await activity.action(2, 'alice', { kind: 'request', targets: [target] }); // CHANGE
@@ -151,7 +151,7 @@ test('reordered signed snapshots and attempts to rewrite requests cannot resurre
     const f = await fixture(t), owner = f.activity(), requester = f.activity('peer'); // CHANGE
     await owner.action(1, 'alice', { kind: 'claim', targets: [target] }); await requester.start(); // CHANGE
     await requester.action(2, 'alice', { kind: 'request', targets: [target] }); await owner.scan(); // CHANGE
-    const file = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('peer:session-2') + '.json'), envelope = JSON.parse(await fs.readFile(file, 'utf8')); // CHANGE
+    const file = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('peer:session-2') + '.json'), envelope = JSON.parse(await fs.readFile(file, 'utf8')); // CHANGE
     await heartbeatUntil(f, owner, 1, REQUEST_MS, [requester]); assert.deepEqual(owner.snapshot().holds, []); // CHANGE
     for (const payload of [{ ...envelope.payload, sequence: envelope.payload.sequence - 1, requests: [] }, { ...envelope.payload, sequence: envelope.payload.sequence + 1, requests: [] }, { ...envelope.payload, sequence: envelope.payload.sequence + 1, requests: envelope.payload.requests.map(request => ({ ...request, at: REQUEST_MS })) }]) { // CHANGE
         await f.writeAtomic(file, JSON.stringify(signRecord(payload, f.keys.privateKey))); await owner.scan(); assert.deepEqual(owner.snapshot().holds, []); // CHANGE
@@ -163,7 +163,7 @@ const initial = '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/>
 async function fixture(t) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-activity-v3-')); // CHANGE: one teardown below owns shutdown before directory removal.
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) }; // NEW
-    const canvas = { protocolVersion: 5, shareId: 'project', diagramId: 'diagram', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project', 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }, { deviceId: 'peer', userId: 'alice', publicKey: keys.publicKey }] }; // CHANGE
+    const canvas = { protocolVersion: 6, shareId: 'project', diagramId: 'diagram', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project', 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }, { deviceId: 'peer', userId: 'alice', publicKey: keys.publicKey }] }; // CHANGE
     let time = 0; const mono = () => time; // NEW
     const services = []; const activity = (id = 'device', options = {}) => { const service = createActivityService({ canvas, deviceId: id, keys, sessionFor: caller => 'session-' + caller, writeAtomic, monotonic: mono, now: mono, authorize: user => user === 'alice', ...options }); services.push(service); return service; }; // CHANGE
     t.after(async () => { // CHANGE: Node runs after hooks in registration order, so stop every writer before removing its files.
@@ -202,7 +202,7 @@ test('the existing maintenance timer removes stale viewers and fresh progression
     assert.deepEqual(updates.at(-1).presence, []); assert.equal(timers.length, 2); // CHANGE
     f.time(5000); await owner.action(2, 'alice', { kind: 'publish' }); await observer.scan(); // CHANGE
     assert.equal(updates.at(-1).presence[0].online, true); assert.deepEqual(updates.at(-1).presence[0].targets, [target]); // CHANGE
-    const filename = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('peer:session-2') + '.json'), text = await fs.readFile(filename, 'utf8'); // CHANGE
+    const filename = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('peer:session-2') + '.json'), text = await fs.readFile(filename, 'utf8'); // CHANGE
     f.time(5000 + LEASE_MS - 1); await observer.scan(); await observer.action(1, 'alice', { kind: 'snapshot' }); // CHANGE
     assert.equal(observer.snapshot().presence.length, 1); // CHANGE: duplicate reads and authority snapshots do not renew the viewer lease.
     f.time(5000 + LEASE_MS); timers[1](); // CHANGE: exercise automatic expiry before any UI interaction or explicit snapshot request.
@@ -244,7 +244,7 @@ test('offline expiry is persisted before takeover and a failed witness write ret
     f.time(LEASE_MS); failing = true; // CHANGE
     try { await assert.rejects(activity.action(2, 'alice', { kind: 'claim', targets: [target] }), /Expiry disk full/); assert.equal(activity.snapshot().holds.length, 0); } finally { failing = false; } // CHANGE
     const takeover = await activity.action(2, 'alice', { kind: 'claim', targets: [target] }); assert.equal(takeover.ok, true); // CHANGE
-    const file = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('device:expiry-' + digest('alice')) + '.json'); // CHANGE
+    const file = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('device:expiry-' + digest('alice')) + '.json'); // CHANGE
     const evidence = JSON.parse(await fs.readFile(file, 'utf8')).payload.requests[0]; // CHANGE
     assert.equal(evidence.claimId, claimed.collaboration.holds[0].claimId); assert.equal(evidence.kind, 'offline-expiry'); assert.equal(evidence.cancelledAt, null); // CHANGE
     await activity.action(2, 'alice', { kind: 'close' }); await activity.close(); // CHANGE
@@ -255,7 +255,7 @@ test('offline expiry cannot be rewritten or cancelled and an old release cannot 
     const f = await fixture(t), observer = f.activity(), owner = f.activity('peer'); // CHANGE
     const original = await owner.action(2, 'alice', { kind: 'claim', targets: [target] }), claimId = original.collaboration.holds[0].claimId; // CHANGE
     await observer.start(); f.time(LEASE_MS); await observer.scan(); // CHANGE
-    const file = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('device:expiry-' + digest('alice')) + '.json'), envelope = JSON.parse(await fs.readFile(file, 'utf8')); // CHANGE
+    const file = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('device:expiry-' + digest('alice')) + '.json'), envelope = JSON.parse(await fs.readFile(file, 'utf8')); // CHANGE
     for (const requests of [[], envelope.payload.requests.map(request => ({ ...request, kind: undefined })), envelope.payload.requests.map(request => ({ ...request, cancelledAt: request.at }))]) { // CHANGE
         await f.writeAtomic(file, JSON.stringify(signRecord({ ...envelope.payload, sequence: envelope.payload.sequence + 1, requests }, f.keys.privateKey))); await observer.scan(); assert.equal(observer.snapshot().holds.length, 0); // CHANGE
     } // CHANGE
@@ -267,21 +267,21 @@ test('offline expiry cannot be rewritten or cancelled and an old release cannot 
 test('expiry discovered during another witness write is durable before a concurrent takeover completes', async t => { // CHANGE
     const f = await fixture(t); let release, entered, block = false; // CHANGE
     const gate = new Promise(resolve => { release = resolve; }), started = new Promise(resolve => { entered = resolve; }); // CHANGE
-    const activity = f.activity('device', { writeAtomic: async (file, text) => { if (block && JSON.parse(text).payload.sessionId.startsWith('expiry-')) { block = false; entered(); await gate; } return f.writeAtomic(file, text); } }); // CHANGE
+    const activity = f.activity('device', { writeAtomic: async (file, text, options) => { if (block && JSON.parse(text).payload.sessionId.startsWith('expiry-')) { block = false; entered(); await gate; } return f.writeAtomic(file, text, options); } }); // CHANGE
     const second = '["page","b"]'; await activity.action(1, 'alice', { kind: 'claim', targets: [target] }); // CHANGE
     f.time(1000); await activity.action(2, 'alice', { kind: 'claim', targets: [second] }); // CHANGE
     f.time(LEASE_MS); block = true; const flushing = activity.scan(); await started; // CHANGE
     try { // CHANGE
         f.time(LEASE_MS + 1000); assert.equal(activity.snapshot().holds.length, 0); // CHANGE
         const takeover = activity.action(3, 'alice', { kind: 'claim', targets: [second] }); release(); await flushing; assert.equal((await takeover).ok, true); // CHANGE
-        const file = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('device:expiry-' + digest('alice')) + '.json'); // CHANGE
+        const file = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('device:expiry-' + digest('alice')) + '.json'); // CHANGE
         assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).payload.requests.map(request => request.key).sort(), [target, second].sort()); // CHANGE
     } finally { release(); await flushing; } // CHANGE
 }); // CHANGE
 test('terminal evidence rolls over bounded pages without renewing expired human sessions', async t => { // CHANGE
     const f = await fixture(t), activity = f.activity(), targets = Array.from({ length: 513 }, (_, index) => JSON.stringify(['page', String(index)])); // CHANGE
     await activity.action(1, 'alice', { kind: 'claim', targets }); f.time(LEASE_MS); await activity.scan(); // CHANGE
-    const directory = path.join(f.canvas.folderPath, '.trellis/activity-v5'), records = await Promise.all((await fs.readdir(directory)).filter(name => name.endsWith('.json')).map(name => fs.readFile(path.join(directory, name), 'utf8').then(JSON.parse))); // CHANGE
+    const directory = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden), records = await Promise.all((await fs.readdir(directory)).filter(name => name.endsWith('.json')).map(name => fs.readFile(path.join(directory, name), 'utf8').then(JSON.parse))); // CHANGE
     const witnesses = records.filter(record => record.payload.sessionId.startsWith('expiry-')); // CHANGE
     assert.equal(witnesses.length, 2); assert.equal(witnesses.reduce((total, record) => total + record.payload.requests.length, 0), targets.length); // CHANGE
     assert.ok(witnesses.every(record => record.payload.requests.length <= 512 && Buffer.byteLength(JSON.stringify(record)) < 256 * 1024)); // CHANGE
@@ -299,11 +299,11 @@ test('closing an already stopped service cannot expire ownership resumed by its 
     const f = await fixture(t), first = f.activity(); await first.action(1, 'alice', { kind: 'claim', targets: [target] }); await first.close(); // CHANGE
     f.time(15000); const replacement = f.activity(); await replacement.action(1, 'alice', { kind: 'publish' }); // CHANGE
     f.time(LEASE_MS); await first.close(); assert.equal(replacement.snapshot().holds.length, 1); // CHANGE
-    const names = await fs.readdir(path.join(f.canvas.folderPath, '.trellis/activity-v5')); assert.equal(names.filter(name => name.endsWith('.json')).length, 1); // CHANGE
+    const names = await fs.readdir(path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden)); assert.equal(names.filter(name => name.endsWith('.json')).length, 1); // CHANGE
 }); // CHANGE
 test('window cleanup during a terminal-witness flush prevents a delayed acquisition from reopening its session', async t => { // CHANGE
     const f = await fixture(t); let release, entered, block = false; const gate = new Promise(resolve => { release = resolve; }), started = new Promise(resolve => { entered = resolve; }); // CHANGE
-    const activity = f.activity('device', { writeAtomic: async (file, text) => { if (block && JSON.parse(text).payload.sessionId.startsWith('expiry-')) { block = false; entered(); await gate; } return f.writeAtomic(file, text); } }); // CHANGE
+    const activity = f.activity('device', { writeAtomic: async (file, text, options) => { if (block && JSON.parse(text).payload.sessionId.startsWith('expiry-')) { block = false; entered(); await gate; } return f.writeAtomic(file, text, options); } }); // CHANGE
     await activity.action(1, 'alice', { kind: 'claim', targets: [target] }); f.time(15000); await activity.action(2, 'alice', { kind: 'publish' }); // CHANGE
     f.time(LEASE_MS); block = true; const acquisition = activity.action(2, 'alice', { kind: 'claim', targets: ['["page","new"]'] }), refusal = assert.rejects(acquisition, /session is closed/); await started; // CHANGE
     try { activity.forget(2); release(); await refusal; assert.equal(activity.snapshot().holds.length, 0); } finally { release(); await refusal; } // CHANGE
@@ -312,13 +312,13 @@ test('concurrent announcements persist the latest signed revision independently 
     const f = await fixture(t), activity = f.activity(); await activity.start(); // NEW
     await Promise.all(Array.from({ length: 32 }, (_, revision) => activity.action(1, 'alice', { kind: 'publish', pending: [target], revision: revision + 1 }))); // NEW
     await activity.action(2, 'alice', { kind: 'publish', revision: 3, objects: [target] }); // NEW
-    const directory = path.join(f.canvas.folderPath, '.trellis/activity-v5'), records = await Promise.all((await fs.readdir(directory)).filter(name => name.endsWith('.json')).map(name => fs.readFile(path.join(directory, name), 'utf8').then(JSON.parse))); // CHANGE
+    const directory = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden), records = await Promise.all((await fs.readdir(directory)).filter(name => name.endsWith('.json')).map(name => fs.readFile(path.join(directory, name), 'utf8').then(JSON.parse))); // CHANGE
     assert.equal(records.length, 2); assert.equal(records.find(record => record.payload.sessionId === 'session-1').payload.revision, 32); assert.equal(records.find(record => record.payload.sessionId === 'session-2').payload.revision, 3); // NEW
 }); // NEW
 test('forged signatures, wrong projects, stale revisions and inactive users never become active status', async t => { // NEW
     const f = await fixture(t), service = f.activity(); await service.start(); // NEW
-    const payload = { schema: 5, shareId: 'project', diagramId: 'diagram', deviceId: 'peer', sessionId: 'forged', userId: 'alice', sequence: 1, revision: 1, viewing: [], editing: [target], claims: [{ key: target, claimId: digest('forged') }], pending: [target], requests: [], saveState: 'pending', online: true }; // CHANGE
-    const file = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('peer:forged') + '.json'); // CHANGE
+    const payload = { schema: 6, shareId: 'project', diagramId: 'diagram', deviceId: 'peer', sessionId: 'forged', userId: 'alice', sequence: 1, revision: 1, viewing: [], editing: [target], claims: [{ key: target, claimId: digest('forged') }], pending: [target], requests: [], saveState: 'pending', online: true }; // CHANGE
+    const file = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('peer:forged') + '.json'); // CHANGE
     for (const envelope of [{ payload, signature: 'fake' }, signRecord({ ...payload, schema: 2 }, f.keys.privateKey), signRecord({ ...payload, shareId: 'other' }, f.keys.privateKey), signRecord({ ...payload, userId: 'inactive' }, f.keys.privateKey)]) { await f.writeAtomic(file, JSON.stringify(envelope)); await service.scan(); assert.equal(service.snapshot().sessions.length, 0); } // CHANGE
     await assert.rejects(service.action(1, 'inactive', { kind: 'publish' }), /Inactive/); // NEW
     await service.action(1, 'alice', { kind: 'publish', revision: 2 }); await assert.rejects(service.action(1, 'alice', { kind: 'publish', revision: 1 }), /Stale/); // NEW
@@ -326,7 +326,7 @@ test('forged signatures, wrong projects, stale revisions and inactive users neve
 test('a higher sequence with an older model revision cannot refresh presence or change ownership', async t => { // CHANGE
     const f = await fixture(t), peer = f.activity('peer'), local = f.activity(); // NEW
     await peer.action(2, 'alice', { kind: 'claim', targets: [target], revision: 2 }); await local.start(); f.time(5000); await peer.action(2, 'alice', { kind: 'publish' }); await local.scan(); // NEW
-    const file = path.join(f.canvas.folderPath, '.trellis/activity-v5', digest('peer:session-2') + '.json'), envelope = JSON.parse(await fs.readFile(file, 'utf8')); // CHANGE
+    const file = path.join(f.canvas.folderPath, '.trellis/activity-v' + SYNC_PROTOCOL.garden, digest('peer:session-2') + '.json'), envelope = JSON.parse(await fs.readFile(file, 'utf8')); // CHANGE
     f.time(34000); await f.writeAtomic(file, JSON.stringify(signRecord({ ...envelope.payload, sequence: envelope.payload.sequence + 1, revision: 1 }, f.keys.privateKey))); await local.scan(); // NEW
     assert.equal(local.snapshot().sessions[0].revision, 2); f.time(35000); assert.equal(local.snapshot().holds.length, 0); assert.equal(local.snapshot().sessions[0].online, false); // CHANGE
 }); // NEW
@@ -334,7 +334,7 @@ test('a current-state acceptance may remain blocked while independent status rem
     const f = await fixture(t); let release, entered, block = false, completed = false; // CHANGE
     const gate = new Promise(resolve => { release = resolve; }); // NEW
     const waiting = new Promise(resolve => { entered = resolve; }); t.after(release); // NEW
-    const journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeAtomic: f.writeAtomic, writeImmutable: async (file, record) => { if (block && record.payload.kind === 'commit') { entered(); await gate; } await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(record), { flag: 'wx' }); } }); // CHANGE
+    const journal = createCollaborationStore({ canvas: f.canvas, deviceId: 'device', keys: f.keys, profile: f.root, writeAtomic: f.writeAtomic, writeImmutable: async (file, record, options) => { if (block && record?.payload?.kind === 'commit') { entered(); await gate; } return writeImmutable(file, record, options); } }); // CHANGE
     await journal.initialize(initial); block = true; // CHANGE
     const stalled = journal.action(1,'alice',{kind:'save',baseXml:initial,xml:initial.replace('label="A"','label="Accepted"')}).finally(() => { completed = true; }); await waiting; // NEW
     const activity = f.activity(); // NEW
@@ -343,5 +343,5 @@ test('a current-state acceptance may remain blocked while independent status rem
 }); // NEW
 
 test('protocol 4 cannot create an activity service', () => { // CHANGE
-    assert.throws(() => createActivityService({ canvas: { protocolVersion: 4 } }), /Only protocol 5/); // CHANGE
+    assert.throws(() => createActivityService({ canvas: { protocolVersion: 4 } }), /Only protocol 6/); // CHANGE
 }); // CHANGE

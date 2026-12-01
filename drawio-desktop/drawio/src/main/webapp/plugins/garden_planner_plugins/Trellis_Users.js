@@ -1302,6 +1302,7 @@ Draw.loadPlugin(function (ui) {
 
     /** Bind the new project's first card within the caller's garden creation transaction. */ // NEW
     function seedStarterAdminRole(roleCard, gardenCell, teamCell, adminId) { // NEW
+        if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => seedStarterAdminRole(roleCard, gardenCell, teamCell, adminId)); // CHANGE: automatic creator binding retains normal authorization without requesting manual review.
         const admin = currentUser(); // NEW
         if (!isRoleCard(roleCard) || !admin?.admin || admin.id !== adminId) { // NEW
             throw new Error('The project admin’s role card could not be initialized. Retry garden setup.'); // NEW
@@ -1341,6 +1342,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function ensureGardenRoleCardForUser(gardenCell, userId, grant) {
+        if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => ensureGardenRoleCardForUser(gardenCell, userId, grant)); // CHANGE: reconciling a granted user's card is an automatic consequence of the grant.
         const user = userById(userId);
         if (!gardenCell || !isGardenModule(gardenCell) || !user) return null;
         const team = findTeamForGarden(gardenCell);
@@ -1359,6 +1361,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function clearGardenRoleCardUser(gardenCell, userId, grant) {
+        if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => clearGardenRoleCardUser(gardenCell, userId, grant)); // CHANGE: grant reconciliation archives cards without creating a second manual confirmation.
         const team = findTeamForGarden(gardenCell);
         roleCardsForGardenUser(gardenCell, userId).forEach(function (roleCard) {
             if (team) archiveGardenRoleCard(team, userId, roleCard, grant);
@@ -1692,6 +1695,7 @@ Draw.loadPlugin(function (ui) {
 
     function syncTeamDerivedGrants() {
         if (syncingTeamDerivedGrants) return; // NEW
+        if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => syncTeamDerivedGrants()); // CHANGE: derived mirrors must not make an automatic membership transaction look manual.
         const ownUpdate = !graph[INTERNAL_FLAG]; // NEW
         syncingTeamDerivedGrants = true; // NEW
         if (ownUpdate) { graph[INTERNAL_FLAG] = true; model.beginUpdate(); } // NEW
@@ -1846,6 +1850,52 @@ Draw.loadPlugin(function (ui) {
         if (isGardenBed(cell)) return "garden bed";
         return "";
     }
+
+    /** // NEW
+     * Project direct relationships on this page without creating links, IDs, memberships, or grants. // NEW
+     * Role fields resolve to their card; either selected endpoint includes the relationship. // NEW
+     * @param {mxCell[]} selection Current page scopes, role cards, or team sections. // NEW
+     * @returns {Array<{subjectCell: mxCell, scopeCell: mxCell, kind: string, preset?: string, presetLabel?: string}>} Transient connector data. // NEW
+     */ // NEW
+    function getSelectedScopeRelationships(selection) { // NEW
+        const store = readStore(); // NEW
+        if (!store.usersEnabled || !selection?.length) return []; // NEW
+        const cells = allCellsMatching(function () { return true; }), live = new Set(cells); // NEW
+        const selected = new Set(), users = new Set(store.users.filter(user => !user.disabled).map(user => user.id)); // NEW
+        for (const cell of selection) { // NEW
+            if (!live.has(cell)) continue; // NEW
+            for (let cursor = cell; cursor; cursor = parentOf(cursor)) { // NEW
+                if (isRoleCard(cursor) || isTeamSection(cursor)) { selected.add(cursor); break; } // NEW
+                if (eligibleScopeType(cursor)) { if (cursor === cell) selected.add(cursor); break; } // NEW
+            } // NEW
+        } // NEW
+        if (!selected.size) return []; // NEW
+        const roles = new Map(), teams = new Map(); // NEW
+        for (const cell of cells) { // NEW
+            const userId = getAttr(cell, ATTR_ROLE_USER); // NEW
+            if (isRoleCard(cell) && getAttr(cell, ATTR_ROLE_INACTIVE) !== "1" && users.has(userId)) { // NEW
+                if (!roles.has(userId)) roles.set(userId, []); // NEW
+                roles.get(userId).push(cell); // NEW
+            } // NEW
+            if (isTeamSection(cell) && getAttr(cell, ATTR_TEAM_ARCHIVED) !== "1" && getAttr(cell, ATTR_TEAM_UNASSIGNED) !== "1") { // NEW
+                const id = teamSectionIdForRead(cell); // NEW
+                if (id) { if (!teams.has(id)) teams.set(id, []); teams.get(id).push(cell); } // NEW
+            } // NEW
+        } // NEW
+        const relationships = []; // NEW
+        function add(subjectCell, scopeCell, kind, preset) { // NEW
+            if (subjectCell !== scopeCell && (selected.has(subjectCell) || selected.has(scopeCell))) relationships.push({ subjectCell, scopeCell, kind, ...(preset ? { preset, presetLabel: presetLabel(preset) } : {}) }); // NEW
+        } // NEW
+        for (const scope of cells) { // NEW
+            if (!eligibleScopeType(scope)) continue; // NEW
+            for (const role of roles.get(getAttr(scope, ATTR_OWNER)) || []) add(role, scope, "ownership"); // NEW
+            for (const grant of getScopeGrants(scope)) { // NEW
+                if (grant.subjectType !== "team" || grant.derived) continue; // NEW
+                for (const team of teams.get(grant.teamId) || []) add(team, scope, "team-access", grant.preset); // NEW
+            } // NEW
+        } // NEW
+        return relationships; // NEW
+    } // NEW
 
     function cellLabel(cell) {
         const label = getAttr(cell, "label");
@@ -4481,10 +4531,12 @@ Draw.loadPlugin(function (ui) {
         list.className = "trellis-users-messages-list";
         const render = function () {
             clearNode(list);
-            const referenceCount = graph.__trellisReferences?.renderMessages(list, options || {}) || 0; // NEW
+            const references = graph.__trellisReferences, referenceHost = document.createElement('div'); list.appendChild(referenceHost); // CHANGE: reference drafts and reviews stay within this Messages host.
+            const referenceCount = references?.renderChanges ? 0 : references?.renderMessages?.(referenceHost, options || {}) || 0; // CHANGE: tolerate an older late-loaded contributor.
+            if (references?.renderChanges) references.renderChanges(referenceHost, options || {}).catch(error => { if (referenceHost.isConnected) referenceHost.textContent = error.message; }); // CHANGE
             const requests = listIncomingAccessRequests(options);
             const responses = listAccessMessages(options);
-            if (!requests.length && !responses.length && !referenceCount) { // CHANGE
+            if (!requests.length && !responses.length && !referenceCount && !references?.renderChanges) { // CHANGE
                 const empty = document.createElement("div");
                 empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:8px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 empty.textContent = "No messages.";
@@ -5256,16 +5308,8 @@ Draw.loadPlugin(function (ui) {
     function installAction() {
         if (!ui || !ui.actions || ui.__trellisUsersActionInstalled) return;
         ui.__trellisUsersActionInstalled = true;
-        ui.actions.addAction("trellisUsers", function () { if (window.trellisMemberHub && window.TrellisMemberHub) window.TrellisMemberHub.open(ui); else togglePanel(); }); // CHANGE
-        const extras = ui.menus && ui.menus.get && ui.menus.get("extras");
-        if (extras && !extras.__trellisUsersPatched) {
-            const oldFunct = extras.funct;
-            extras.funct = function (menu, parent) {
-                if (oldFunct) oldFunct.apply(this, arguments);
-                if (ui.menus && ui.menus.addMenuItems) ui.menus.addMenuItems(menu, ["trellisUsers"], parent);
-            };
-            extras.__trellisUsersPatched = true;
-        }
+        const action = ui.actions.addAction("trellisUsers", function () { if (window.trellisMemberHub && window.TrellisMemberHub) window.TrellisMemberHub.open(ui); else togglePanel(); }); // CHANGE
+        if (action) action.label = "Member Hub"; // CHANGE: the cleanup catalog owns placement; preserve the action identifier and fallback behavior.
     }
 
     function restoreProjectMembership() {
@@ -5343,6 +5387,7 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
 
     let membershipPreview = null, membershipApproval = null, membershipHistoryApplying = false; // CHANGE
+    const membershipFields = new Set([ATTR_ROLE_USER, ATTR_ROLE_ARCHIVED_USER, ATTR_ROLE_INACTIVE, ATTR_ROLE_GARDEN_MODULE, ATTR_ROLE_TEAM_MODULE, ATTR_TEAM_GARDEN_MODULE, ATTR_GARDEN_TEAM_MODULE, ATTR_TEAM_SECTION, ATTR_TEAM_ID, ATTR_TEAM_ARCHIVED, ATTR_TEAM_UNASSIGNED, ATTR_ACCESS_GRANTS, 'role_card', 'team_module', 'garden_module', 'trellis_garden_module']); // CHANGE: share the membership scan's fields without rebuilding them for each native change.
     /** Include undisplayed pages, so a local team cannot silently grant access on another page. */ // CHANGE
     function membershipSnapshots(changes) { // CHANGE
         const core = window.TrellisPermissionCore, previous = permissionSnapshotFor(changes, true), current = permissionSnapshotFor(changes, false), policy = acceptedPermissionSnapshot(previous); // CHANGE
@@ -5431,21 +5476,24 @@ Draw.loadPlugin(function (ui) {
             } catch (error) { if (shell.overlay.isConnected) { status.textContent = error.message; apply.disabled = true; } else showStatus(error.message); } // CHANGE
         }, 'add'); controls.appendChild(apply); document.body.appendChild(shell.overlay); apply.focus(); // CHANGE
     } // CHANGE
+    /** Grant edits need validation, but only direct team edits initiate the membership confirmation. */ // CHANGE
+    function affectsTeamMembership(change, includeGrants) { // CHANGE
+        const cell = cellFromChange(change), name = change.constructor?.name; // CHANGE
+        if (name === 'mxRootChange') return true; // CHANGE
+        if (name === 'mxChildChange') return isTeamSection(cell) || containsRoleCards([cell]); // CHANGE: an empty section can still confer access through secondary links.
+        if (name === 'mxStyleChange') return /(?:^|;)(role_card|trellis_team_section|team_module|garden_module|trellis_garden_module)=1(?:;|$)/.test(String(change.previous || '') + ';' + getStyle(cell)); // CHANGE
+        return changedAttributeNames(change).some(field => (includeGrants || field !== ATTR_ACCESS_GRANTS) && (membershipFields.has(field) || field === 'linkedTo' && (isRoleCard(cell) || isTeamSection(cell)))); // CHANGE
+    } // CHANGE
     /** Suspend an unnotified native edit, preserving its exact reversible changes and previous Undo/Redo history. */ // CHANGE
     function gateMembershipEdit(edit) { // CHANGE
         if (!edit?.changes?.length || graph[REJECT_FLAG] || ui.openingFile || graphXmlLoading || graph.__trellisSharingApplying || graph.__ccHistoryRestoring || graph.__trellisLocalViewChanging || membershipHistoryApplying) return; // CHANGE
-        const fields = new Set([ATTR_ROLE_USER, ATTR_ROLE_ARCHIVED_USER, ATTR_ROLE_INACTIVE, ATTR_ROLE_GARDEN_MODULE, ATTR_ROLE_TEAM_MODULE, ATTR_TEAM_GARDEN_MODULE, ATTR_GARDEN_TEAM_MODULE, ATTR_TEAM_SECTION, ATTR_TEAM_ID, ATTR_TEAM_ARCHIVED, ATTR_TEAM_UNASSIGNED, ATTR_ACCESS_GRANTS, 'role_card', 'team_module', 'garden_module', 'trellis_garden_module']); // CHANGE
-        if (!edit.changes.some(change => { // CHANGE
-            const cell = cellFromChange(change), name = change.constructor?.name; // CHANGE
-            if (name === 'mxRootChange') return true; // CHANGE
-            if (name === 'mxChildChange') return isTeamSection(cell) || containsRoleCards([cell]); // CHANGE: an empty section can still confer access through secondary links.
-            if (name === 'mxStyleChange') return /(?:^|;)(role_card|trellis_team_section|team_module|garden_module|trellis_garden_module)=1(?:;|$)/.test(String(change.previous || '') + ';' + getStyle(cell)); // CHANGE
-            return changedAttributeNames(change).some(field => fields.has(field) || field === 'linkedTo' && (isRoleCard(cell) || isTeamSection(cell))); // CHANGE
-        })) return; // CHANGE: geometry, profile text and ordinary garden edits do not need a project-wide membership scan.
+        const membershipChanges = edit.changes.filter(change => affectsTeamMembership(change, true)); // CHANGE: retain provenance before appending generated grant mirrors.
+        if (!membershipChanges.length) return; // CHANGE: geometry, profile text and ordinary garden edits do not need a project-wide membership scan.
         syncTeamDerivedGrants(); // CHANGE: mirrors join the originating edit before review, rather than becoming a later pending native write.
         const changes = edit.changes.slice(), state = membershipSnapshots(changes), core = window.TrellisPermissionCore; // CHANGE
         const analysis = core.analyzeMembershipTransition(state.before, state.after, currentUserId, nowMs(), { policy: state.policy }); // CHANGE
-        const needsReview = analysis.allowed && !analysis.automatic && analysis.accessChanges.length && state.policy.store.usersEnabled; // CHANGE
+        const manualMembership = membershipChanges.some(change => (editContext?.kindOf(change) || 'manual') === 'manual' && affectsTeamMembership(change, false)); // CHANGE: unrelated text and grant workflows cannot turn automatic reconciliation into a manual team action.
+        const needsReview = manualMembership && analysis.allowed && !analysis.automatic && analysis.accessChanges.length && state.policy.store.usersEnabled; // CHANGE: provenance affects confirmation only; authorization still examines every transition.
         if (analysis.allowed && (!needsReview || membershipApproval === membershipFingerprint(analysis))) return; // CHANGE
         const selection = graph.getSelectionCells?.().slice() || [], internal = graph[INTERNAL_FLAG]; // CHANGE
         for (const change of changes.slice().reverse()) change.execute(); // CHANGE
@@ -5548,6 +5596,7 @@ Draw.loadPlugin(function (ui) {
         effectiveCapabilitiesForCell,
         directCapabilitiesForCell, // CHANGE: default saves require a grant independent of administrator rank.
         getAccessSummary,
+        getSelectedScopeRelationships, // NEW: transient ownership and team-access connectors reuse vertex linking.
         getManagementSummary, // NEW: read-only section eligibility and access-expansion baselines.
         withActorMetadata,
         listUsers,

@@ -8,7 +8,7 @@ const project = path.resolve(__dirname, '..'), campaign = path.join(project, '.t
 const sourceRoot = captureSources(project, path.join(campaign, 'sources')), summaryPath = path.join(campaign, 'summary.json'); // NEW
 const summary = { sourceRoot, candidateHash: verifyRuntime(project, sourceRoot), requestedCampaigns: 1, sampleCount: 5, statistic: 'slowest-three-mean', targetMs: 100, complete: false, accepted: false, runs: [] }; // CHANGE
 const persist = () => fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2)); persist(); console.log('Interaction campaign:', campaign); // NEW
-const gardenProtocol = 5, campaignIndex = 1; // CHANGE: the editor qualifies one protocol-5 workload.
+const gardenProtocol = 6, campaignIndex = 1; // CHANGE: the editor qualifies one protocol-6 workload.
 const label = 'protocol-' + gardenProtocol + '-run-' + campaignIndex, resultFile = path.join(campaign, label + '.json'), logFile = path.join(campaign, label + '.log'), log = fs.openSync(logFile, 'wx'); // CHANGE
 const env = { ...process.env, TRELLIS_RESPONSIVENESS_PROJECT: project, TRELLIS_REDESIGN_PROTOCOL: String(gardenProtocol), TRELLIS_REDESIGN_SOURCE_ROOT: sourceRoot, TRELLIS_REDESIGN_REPORT: resultFile, TRELLIS_REDESIGN_GATE_FEEDBACK: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.TRELLIS_REDESIGN_INCIDENT; delete env.TRELLIS_REDESIGN_PROFILE; // CHANGE
 let child, slowestThreeMeanMs, error; // CHANGE

@@ -30,7 +30,7 @@ test('application runtime accepts encrypted owner approvals with source lookups 
     const intent = await f.bob.transport.sign({ schema: 1, kind: 'exchange-member-intent', actorIdentityId: 'bob', agreementId: 'trade', operation: { id, kind: 'trade.accept', target: 'trade', data: { party: 'bob', approvals: [{ garden: f.bob.garden, operationId: recipient.operationId }] } } }); // CHANGE
     const message = await f.bob.transport.seal({ intent }, [await f.alice.transport.endpoint()], 'exchange-channel-trade'); // CHANGE
     const channel = { shareId: 'exchange-' + digest('trade'), diagramId: f.alice.anchor.diagramId }; // CHANGE
-    const submission = await f.peer.enqueue(signRecord({ schema: 5, ...channel, id, deviceId: f.bob.deviceId, userId: 'bob', sessionId: 'exchange', kind: 'exchange-member', message }, f.bob.keys.privateKey)); // CHANGE
+    const submission = await f.peer.enqueue(signRecord({ schema: 6, ...channel, id, deviceId: f.bob.deviceId, userId: 'bob', sessionId: 'exchange', kind: 'exchange-member', message }, f.bob.keys.privateKey)); // CHANGE
     assert.equal((await f.settle(submission)).status, 'accepted'); // CHANGE
     const accepted = await f.origin.read(); assert.equal(accepted.trade.status, 'accepted'); assert.equal(accepted.preparation, undefined); assert.deepEqual(f.calls, []); // CHANGE
 }); // CHANGE
@@ -59,11 +59,11 @@ for (const amendment of [{ label: 'increase', seeds: 75 }, { label: 'reduce a pa
     await recordOwnerApproval(f, f.alice, await localOwnerApproval(f, f.alice)); // CHANGE
     await recordOwnerApproval(f, f.bob, await localOwnerApproval(f, f.bob)); // CHANGE
     async function send(source, id, kind, data) { // CHANGE
-        const channel = { protocolVersion: 5, shareId: 'exchange-' + digest('trade'), diagramId: f.alice.anchor.diagramId, folderPath: f.channelDirectory, coordinatorDeviceId: f.alice.deviceId, coordinatorPublicKey: f.alice.keys.publicKey, members: Object.values(f.gardens).map(row => ({ deviceId: row.deviceId, publicKey: row.keys.publicKey, userId: row.identityId })) }; // CHANGE
+        const channel = { protocolVersion: 6, shareId: 'exchange-' + digest('trade'), diagramId: f.alice.anchor.diagramId, folderPath: f.channelDirectory, coordinatorDeviceId: f.alice.deviceId, coordinatorPublicKey: f.alice.keys.publicKey, members: Object.values(f.gardens).map(row => ({ deviceId: row.deviceId, publicKey: row.keys.publicKey, userId: row.identityId })) }; // CHANGE
         const peer = source === f.bob ? f.peer : createPeerSubmissions({ canvas: channel, deviceId: source.deviceId, keys: source.keys, profile: path.join(f.root, 'runtime-member-alice'), writeAtomic, writeImmutable }); // CHANGE
         const intent = await source.transport.sign({ schema: 1, kind: 'exchange-member-intent', actorIdentityId: source.identityId, agreementId: 'trade', operation: { id, kind, target: 'trade', data } }); // CHANGE
         const message = await source.transport.seal({ intent }, [await f.alice.transport.endpoint()], 'exchange-channel-trade'); // CHANGE
-        const submission = await peer.enqueue(signRecord({ schema: 5, shareId: channel.shareId, diagramId: channel.diagramId, id, deviceId: source.deviceId, userId: source.identityId, sessionId: 'exchange', kind: 'exchange-member', message }, source.keys.privateKey)); // CHANGE
+        const submission = await peer.enqueue(signRecord({ schema: 6, shareId: channel.shareId, diagramId: channel.diagramId, id, deviceId: source.deviceId, userId: source.identityId, sessionId: 'exchange', kind: 'exchange-member', message }, source.keys.privateKey)); // CHANGE
         const deadline = performance.now() + 15000; // CHANGE
         while (performance.now() < deadline) { // CHANGE
             await Promise.all(f.runtimes().map(runtime => runtime.serve())); // CHANGE
@@ -109,7 +109,8 @@ test('withdraw an accepted undelivered request and release its local barter and 
     const { type, ...listing } = offer; // CHANGE
     const signedOffer = f.communityRecord(alice, 'exchange-listing', { id: offer.id, type, garden, listing }, current); // CHANGE
     await directory.accept(signRecord({ ...signedOffer.payload, id: 'community-listing-barter' }, alice.keys.privateKey)); // CHANGE
-    const proof = await directory.exportEvidence(), reviewed = (await directory.read()).state; // CHANGE
+    const proof = await directory.exportEvidence({ diagramIds: [alice.anchor.diagramId, bob.anchor.diagramId], identityIds: [alice.identityId, bob.identityId], listingIds: [want.id, offer.id] }), reviewed = (await directory.read()).state; // CHANGE
+    await bob.store.retainProof(proof, directory.proofRepository, [alice, bob].map(row => ({ scope: { kind: 'project', id: row.canvas.shareId } }))); // NEW: the accepted request retains its original selected directory sources before encrypted intake.
     async function submit(id) { // CHANGE
         const operation = { id, kind: 'trade.propose', communityId: f.entry.id, data: { garden: want.garden, wantId: want.id, offers: [{ id: offer.id, seeds: 15, listingDigest: seedListingDigest(offer) }], barter: [{ cropRef, seeds: 4 }] } }; // CHANGE
         const request = prepareSeedRequest(reviewed, f.entry.id, bob.identityId, operation, Date.now()), agreementId = request.agreement.id; // CHANGE

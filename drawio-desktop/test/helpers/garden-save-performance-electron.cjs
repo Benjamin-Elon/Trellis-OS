@@ -11,7 +11,7 @@ const baseline = process.argv.includes('--baseline'), smoke = process.argv.inclu
 const badgeOnly = process.argv.includes('--badges'); // NEW: renderer latency is measured independently from save execution and network delivery.
 const stallContent = badgeOnly && process.argv.includes('--stall-content'); // NEW
 let blockContent = false, releaseContent, enteredContent; let unexpectedDraftRequests = 0; // CHANGE
-const gardenProtocol = Number(process.argv.find(arg => arg.startsWith('--protocol='))?.slice(11) || 5); if (gardenProtocol !== 5) throw Error('Unsupported benchmark protocol.'); // CHANGE
+const gardenProtocol = Number(process.argv.find(arg => arg.startsWith('--protocol='))?.slice(11) || 6); if (gardenProtocol !== 6) throw Error('Unsupported benchmark protocol.'); // CHANGE
 const requestedMode = process.argv.find(arg => arg.startsWith('--mode='))?.slice(7); // NEW
 const firstSaveOnly = process.argv.includes('--first-save'); // NEW: a first-capture diagnostic does not run unrelated invitation/autosave operations.
 if (requestedMode && !['local','private','shared'].includes(requestedMode)) throw new Error('Invalid benchmark mode.'); // NEW
@@ -31,8 +31,8 @@ for (const method of ['open', 'readFile', 'readdir', 'opendir']) { // NEW: obser
     fs[method] = async function (filename, ...args) { // NEW
         if (archiveAudit && typeof filename === 'string') { // NEW
             const relative = path.relative(canvas.folderPath, filename).replaceAll('\\', '/'); // NEW
-            const archived = /^\.trellis\/collaboration-v5\/epochs\/[^/]+\/(\d{12})\.json$/.exec(relative); // CHANGE: protocol-5 saves must detect covered-record reads.
-            if (['readdir', 'opendir'].includes(method) && /^\.trellis\/(?:collaboration-v5\/epochs|membership|requests|acknowledgements|history-v2\/[^/]+\/records)(?:\/|$)/.test(relative)) { archiveAudit.archiveScans++; throw new Error('Ordinary saving attempted to enumerate committed archives.'); } // CHANGE: retained requests, acknowledgements, and protocol-5 epochs are historical data.
+            const archived = /^\.trellis\/collaboration-v6\/epochs\/[^/]+\/(\d{12})\.json$/.exec(relative); // CHANGE: protocol-6 saves must detect covered-record reads.
+            if (['readdir', 'opendir'].includes(method) && /^\.trellis\/(?:collaboration-v6\/epochs|membership|requests|acknowledgements|history-v2\/[^/]+\/records)(?:\/|$)/.test(relative)) { archiveAudit.archiveScans++; throw new Error('Ordinary saving attempted to enumerate committed archives.'); } // CHANGE: retained requests, acknowledgements, and protocol-6 epochs are historical data.
             if (['open', 'readFile'].includes(method) && archived && Number(archived[1]) <= archiveAudit.coveredSequence) { archiveAudit.historicalRecordsRead++; throw new Error('Ordinary saving attempted to read a covered historical decision.'); } // NEW
         } // NEW
         return original.call(this, filename, ...args); // NEW
@@ -41,8 +41,9 @@ for (const method of ['open', 'readFile', 'readdir', 'opendir']) { // NEW: obser
 const report = { gardenProtocol, baseline, smoke, stress, sampleCount, statistic: 'slowest-three-mean', recordCount, complete: false, accepted: false, cases: [], stages: [], hardware: { platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model, cores: os.cpus().length, memoryBytes: os.totalmem(), electron: process.versions.electron }, profile, pid: process.pid, sourceRoot: frozen || sourceInput, sourceRevision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: project, encoding: 'utf8', windowsHide: true }).trim() }; // CHANGE
 const target = process.env.TRELLIS_SAVE_REPORT || path.join(output, `${baseline ? 'before' : 'after'}-${stress ? 'stress-' : ''}${Date.now()}.json`); // CHANGE
 const persist = async () => { await fs.mkdir(output, { recursive: true }); await fs.writeFile(target, JSON.stringify(report, null, 2)); }; // NEW
-const writeAtomic = async (filename, contents) => { const start = performance.now(); await fs.mkdir(path.dirname(filename), { recursive: true }); const temporary = filename + '.' + crypto.randomUUID() + '.tmp'; await fs.writeFile(temporary, contents, {mode:0o600,flush:true}); for (let attempt = 0; ; attempt++) { try { await fs.rename(temporary, filename); break; } catch (error) { if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 4) throw error; await new Promise(resolve => setTimeout(resolve, 25 * (attempt + 1))); } } timings.push({ phase: 'disk write', durationMs: performance.now() - start, bytes: Buffer.byteLength(contents) }); }; // CHANGE: use the production Windows retry policy for native diagnostics.
-const writeImmutable = async (filename, record) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(record), { flag: 'wx', mode: 0o600, flush: true }); }; // NEW
+let durableWrite, writeImmutable; // CHANGE: load persistence from the same frozen source inventory as the accepted-state owner.
+const writeAtomic = async (filename, contents, options) => { const start = performance.now(); await durableWrite(filename, contents, options); timings.push({ phase: 'disk write', durationMs: performance.now() - start, bytes: Buffer.byteLength(contents) }); }; // CHANGE
+
 const evaluate = async code => { let timer; try { return await Promise.race([window.webContents.executeJavaScript(code, true), new Promise((_resolve,reject)=>{timer=setTimeout(()=>reject(new Error('Renderer did not settle: '+code.slice(0,120))),120000)})]); } finally {clearTimeout(timer)} }; // CHANGE
 function extract(source, name) { // NEW
     let found; traverse(parser.parse(source, { sourceType: 'unambiguous' }), { noScope: true, FunctionDeclaration(entry) { if (entry.node.id?.name === name) found = source.slice(entry.node.start, entry.node.end); } }); // NEW
@@ -50,31 +51,21 @@ function extract(source, name) { // NEW
 } // NEW
 /** Seed actual accepted object edits outside timing; only the final checkpoint is needed for ordinary saves. */ // CHANGE
 async function seed(xml, keys) { // CHANGE
-    if (!recordCount) return; // CHANGE
-    assert.ok([100, 1000, 10000].includes(recordCount)); // CHANGE
-    const { diffObjects, applyChanges, objects } = transactions; // CHANGE
-    const objectKey = '["page-a","a"]', actor = { userId: 'alice', sessionId: journal.sessionFor(99, 'alice') }; // CHANGE
-    await journal.action(99, 'alice', { kind: 'claim', targets: [objectKey] }); // CHANGE
-    const initial = await journal.snapshot(), hold = initial.holds.find(item => item.key === objectKey); // CHANGE
-    const firstDelta = diffObjects(xml, xml.replace('label="A0"', 'label="A1"')); // CHANGE
-    assert.equal(firstDelta.changes.length, 1); // CHANGE
-    const firstXml = applyChanges(xml, firstDelta.changes), secondDelta = diffObjects(firstXml, xml), secondXml = applyChanges(firstXml, secondDelta.changes); // CHANGE
-    let previous = initial.headHash, last; // CHANGE
-    const directory = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + gardenProtocol); // CHANGE
+    if (!recordCount) return; assert.ok([100, 1000, 10000].includes(recordCount)); // CHANGE
+    const { diffObjects } = transactions, compact = xml.replace(/notes="[^"]*"/g, 'notes=""'), variants = [compact, compact.replace('label="A0"', 'label="A1"')]; // CHANGE
+    const { createCurrentStateStore } = await import(pathToFileURL(path.join(sources, 'trellis-current-state.js'))), { previewReviews } = await import(pathToFileURL(path.join(sources, 'trellis-change-reviews.js'))); // CHANGE
+    const acceptedOwner = createCurrentStateStore({ canvas, deviceId: 'device', keys, profile: path.join(profile, 'historical-owner', canvas.shareId), writeAtomic, writeImmutable }), actor = { userId: 'alice', sessionId: 'history' }; // CHANGE
+    let state = await acceptedOwner.read(); // CHANGE
     for (let index = 0; index < recordCount; index++) { // CHANGE
-        const sequence = initial.sequence + index + 1, changed = index % 2 === 0, delta = changed ? firstDelta : secondDelta; // CHANGE
-        const proposal = protocol.signRecord({ schema: gardenProtocol, shareId: canvas.shareId, diagramId: canvas.diagramId, id: 'historical-edit-' + index, deviceId: 'device', userId: actor.userId, sessionId: actor.sessionId, kind: 'edit', at: started, ...delta, claimIds: [hold.claimId] }, keys.privateKey); // CHANGE
-        const commit = protocol.signRecord({ schema: gardenProtocol, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'commit', epoch: initial.epoch, sequence, previous, acceptedAt: started, proposal, contentHash: protocol.digest(changed ? firstXml : secondXml) }, keys.privateKey); // CHANGE
-        await writeImmutable(path.join(directory, 'epochs', initial.epoch, String(sequence).padStart(12, '0') + '.json'), commit); previous = protocol.digest(protocol.canonical(commit)); last = proposal.payload; // CHANGE
+        const next = index === recordCount - 1 ? xml : variants[index % 2]; // CHANGE
+        await acceptedOwner.append(actor, 'save', { id: 'historical-edit-' + index, ...diffObjects(state.xml, next) }); state = await acceptedOwner.read(); // CHANGE
+        if ((index + 1) % 100 === 0 || index === recordCount - 1) { // CHANGE
+            const reviewIds = state.changeReviews.entries.filter(entry => entry.status === 'pending').map(entry => entry.id), preview = previewReviews(state, actor.userId, { reviewIds }, Date.now()); // CHANGE
+            await acceptedOwner.append(actor, 'change-review', { id: 'historical-review-' + index, action: 'keep', reason: '', reviewIds, token: preview.token }); state = await acceptedOwner.read(); // CHANGE
+        } // CHANGE
+        if ((index + 1) % 1000 === 0) console.log('SAVE_SEED_ACCEPTED', index + 1); // CHANGE
     } // CHANGE
-    const state = { ...initial, xml: secondXml, sequence: initial.sequence + recordCount, epoch: initial.epoch, headHash: previous, snapshotHash: initial.snapshotHash, objectVersions: { ...initial.objectVersions, [objectKey]: { version: initial.sequence + recordCount, hash: objects(secondXml).get(objectKey).hash } }, attribution: { [objectKey]: { id: last.id, kind: 'edit', userId: last.userId, deviceId: last.deviceId, at: last.at, key: objectKey, hash: objects(secondXml).get(objectKey).hash, targets: last.targets } }, holds: initial.holds, presence: [], reservations: [], lastEditId: last.id }; // CHANGE
-    const checkpoint = protocol.signRecord({ schema: gardenProtocol, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'checkpoint', deviceId: 'device', state, members: canvas.members, membershipVersion: canvas.membershipVersion, peerCursors: [] }, keys.privateKey); // CHANGE
-    const checkpointId = protocol.digest(protocol.canonical(checkpoint)); // CHANGE
-    await writeImmutable(path.join(directory, 'checkpoints', checkpointId + '.json'), checkpoint); // CHANGE
-    const { projectAuthority } = await import(pathToFileURL(path.join(sources, 'trellis-coordinator-policy.js'))), authority = projectAuthority(canvas, state, checkpointId, 'device', keys.privateKey), authorityId = protocol.digest(protocol.canonical(authority)); // CHANGE
-    await writeImmutable(path.join(directory, 'authority', authorityId + '.json'), authority); // CHANGE
-    await writeAtomic(path.join(directory, 'heads', 'device.json'), JSON.stringify(protocol.signRecord({ schema: gardenProtocol, shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: 'device', epoch: initial.epoch, sequence: state.sequence, hash: previous, checkpointId, checkpointSequence: state.sequence, authorityId, peerCursorHash: protocol.digest(protocol.canonical([])) }, keys.privateKey))); // CHANGE
-    await journal.action(99, 'alice', { kind: 'release' }); // CHANGE
+    await acceptedOwner.checkpoint(); await journal.snapshot(); // CHANGE: the measuring owner independently reopens the signed covering checkpoint.
 } // CHANGE
 async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) { // NEW
     timings = []; archiveAudit = null; const directory = path.join(profile, mode), shareId = 'benchmark-' + mode, folderPath = path.join(directory, 'gardens', shareId); await fs.mkdir(folderPath, { recursive: true }); // CHANGE
@@ -93,8 +84,8 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
     await evaluate(` // NEW
         window.graph=new Graph(document.getElementById('graph'));window.editor=new mxEventSource();Object.setPrototypeOf(editor,Editor.prototype);editor.graph=graph;editor.undoManager=new mxUndoManager(); // NEW
         window.statuses=[];window.rendererTimings=[];window.TrellisSyncTiming=value=>rendererTimings.push(value);editor.setStatus=message=>statuses.push(message);editor.autosave=false;editor.isChromelessView=()=>false; // NEW
-        const doc=mxUtils.createXmlDocument(), metadata=doc.createElement('object');metadata.setAttribute('trellis_history_id','save-diagram');metadata.setAttribute('trellis_users_json',JSON.stringify({usersEnabled:true,users:[{id:'alice',name:'Alice',admin:true}],pendingUsers:[{id:'guest',email:'guest@example.org'}],invites:[{id:'invite',createdBy:'alice',email:'guest@example.org',pendingUserId:'guest',scopeCellIds:['a'],codeSalt:'fixture-salt',codeHash:${JSON.stringify(protocol.inviteFingerprint('CODE','fixture-salt'))},status:'pending',expiresAt:Date.now()+86400000}]}));graph.model.setValue(graph.getDefaultParent(),metadata); // NEW
-        window.a=graph.insertVertex(null,'a','A0',10,10,100,50);const value=doc.createElement('object');value.setAttribute('label','A0');graph.model.setValue(a,value); // NEW
+        const doc=mxUtils.createXmlDocument(), metadata=doc.createElement('object');metadata.setAttribute('trellis_history_id','save-diagram');metadata.setAttribute('trellis_users_json',JSON.stringify({usersEnabled:true,users:[{id:'alice',name:'Alice',admin:true}],pendingUsers:[{id:'guest',email:'guest@example.org',invitedBy:'alice'}],invites:[{id:'invite',createdBy:'alice',email:'guest@example.org',pendingUserId:'guest',scopeCellIds:['a'],preset:'gardener',capabilities:${JSON.stringify(globalThis.TrellisPermissionCore.grantCapabilities('gardener'))},codeSalt:'fixture-salt',codeHash:${JSON.stringify(protocol.inviteFingerprint('CODE','fixture-salt'))},status:'pending',expiresAt:Date.now()+86400000}]}));graph.model.setValue(graph.getDefaultParent(),metadata); // NEW
+        window.a=graph.insertVertex(null,'a','A0',10,10,100,50);const value=doc.createElement('object');value.setAttribute('label','A0');value.setAttribute('roadmap_type','board');value.setAttribute('trellis_access_grants_json',JSON.stringify([{userId:'guest',preset:'gardener',capabilities:${JSON.stringify(globalThis.TrellisPermissionCore.grantCapabilities('gardener'))}}]));graph.model.setValue(a,value); // NEW
         graph.model.beginUpdate();try{for(let i=0;i<100;i++){const value=doc.createElement('object');value.setAttribute('label','Garden '+i);value.setAttribute('notes','garden planning '.repeat(1350));graph.insertVertex(null,'bulk-'+i,value,i%10*110,100+Math.floor(i/10)*60,100,50);}}finally{graph.model.endUpdate();} // NEW
         const page=new DiagramPage(mxUtils.parseXml('<diagram id="page-a" name="Garden"/>').documentElement);page.root=graph.model.root;page.viewState={}; // NEW
         window.ui=Object.create(EditorUi.prototype);Object.assign(ui,{editor,pages:[page],currentPage:page,fileNode:mxUtils.parseXml('<mxfile compressed="false"/>').documentElement,getCurrentFile:()=>window.current,watchFile:async()=>{},handleFileChange(){},menus:{get:()=>null},actions:{addAction(name,fn){return {funct:fn}}},getXmlFileData(){const doc=mxUtils.createXmlDocument(),file=doc.createElement('mxfile'),diagram=doc.createElement('diagram');diagram.setAttribute('id','page-a');diagram.setAttribute('name','Garden');diagram.appendChild(new mxCodec(doc).encode(graph.model));file.appendChild(diagram);return file},getFileData(){return mxUtils.getXml(this.getXmlFileData())}}); // NEW
@@ -126,7 +117,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
         await fs.rename(path.join(canvas.folderPath, '.trellis', 'collaboration-v' + gardenProtocol, 'epochs', covered.epoch), path.join(directory, 'unavailable-accepted-archive')).catch(error => { if (error.code !== 'ENOENT') throw error; }); // NEW
         archiveAudit = { coveredSequence: covered.sequence, historicalRecordsRead: 0, archiveScans: 0 }; // NEW
         const { encodeRevision } = await import(pathToFileURL(path.join(sources, 'trellis-history-codec.js'))); // NEW
-        const variants = [xml, xml.replace('label="A0"', 'label="A1"')], patterns = []; // NEW
+        const compactHistory = xml.replace(/notes="[^"]*"/g, 'notes=""'), variants = [compactHistory, compactHistory.replace('label="A0"', 'label="A1"')], patterns = []; // NEW
         let previous; // NEW
         for (let index = 0; index < 60 && index < recordCount; index++) { const content = variants[index % 2], encoded = encodeRevision(content, previous, index % 30 === 0); patterns.push(encoded); previous = { xml: content, ...encoded }; } // NEW
         const database = history._test.database, generation = (await history.run('statistics', {diagramId:canvas.diagramId})).generation; // NEW
@@ -134,7 +125,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
         database.exec('BEGIN IMMEDIATE'); // NEW
         try { // NEW
             for (let index = 0; index < recordCount; index++) { // NEW
-                const encoded = patterns[index % 60], id = 'archived-revision-' + index, timestamp = started - recordCount + index; // NEW
+                const encoded = index === recordCount - 1 ? encodeRevision(xml, undefined, true) : patterns[index % 60], id = 'archived-revision-' + index, timestamp = started - recordCount + index; // NEW
                 const metadata = JSON.stringify({id,diagramHistoryId:canvas.diagramId,timestamp,title:'Archived accepted content edit',actorUserId:'alice'}); // NEW
                 insert.run(id,canvas.diagramId,generation,timestamp,metadata,encoded.kind,encoded.kind === 'delta' ? 'archived-revision-' + (index-1) : null,encoded.contentHash,encoded.payload,encoded.payload.length,Buffer.byteLength(metadata),encoded.depth,encoded.deltaBytes,encoded.fullBytes,'ready'); // NEW
             } // NEW
@@ -217,6 +208,7 @@ app.whenReady().then(async () => { // NEW
     try { // NEW
         await fs.cp(sourceInput, sources, { recursive: true }); // NEW
         for (const name of await fs.readdir(sources)) if (name.endsWith('.js')) { const filename = path.join(sources, name), source = await fs.readFile(filename, 'utf8'); await fs.writeFile(filename, source.replace(/(['"])(\.\.\/\.\.\/drawio\/[^'"]+)\1/g, (_match, _quote, relative) => JSON.stringify(pathToFileURL(frozen && path.resolve(project, 'src/main', relative).startsWith(path.join(webapp,'js') + path.sep) ? path.join(frozen,'browser-js',path.relative(path.join(webapp,'js'),path.resolve(project,'src/main',relative))) : path.resolve(project, 'src/main', relative)).href))); } // NEW
+        ({ writeAtomic: durableWrite, writeImmutable } = await import(pathToFileURL(path.join(sources, 'trellis-file-persistence.js')))); // CHANGE
         protocol = await import(pathToFileURL(path.join(sources, 'trellis-share-protocol.js'))); const { createCollaborationStore } = await import(pathToFileURL(path.join(sources, 'trellis-collaboration-store.js'))); // NEW
         transactions = await import(pathToFileURL(path.join(sources, 'trellis-collaboration-protocol.js'))); ({ createActivityService: createActivity } = await import(pathToFileURL(path.join(sources, 'trellis-activity-service.js')))); // NEW
         const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
@@ -238,7 +230,7 @@ app.whenReady().then(async () => { // NEW
         ipcMain.handle('save-performance-native', async (_event, input) => { if (input.action === 'saveFile') await writeAtomic(input.fileObject.path, input.data); return { mtimeMs: Date.now() }; }); // NEW
         for (const mode of requestedMode ? [requestedMode] : stress || badgeOnly ? ['private'] : ['local', 'private', 'shared']) await runCase(mode, keys, createCollaborationStore, nativeMethods, inviteFunction); // CHANGE
         report.complete = true; report.badgeOnly = badgeOnly; report.firstSaveOnly = firstSaveOnly; report.accepted = !report.suspended && !badgeOnly && !firstSaveOnly && !smoke && !stress && report.cases.every(result => Object.values(result.slowestThreeMeanMs).every(value => value <= 5000)); // CHANGE: a first-capture diagnostic cannot qualify the full save workload.
-        report.notes = ['Native Graph, desktop save methods, sharing renderer, production sharing service, real SQLite recording and signed history publication; isolated IPC/profile boundaries.', 'Shared has an approved peer; live Syncthing transport, full plugin startup, external mail and rendering responsiveness are separate acceptance checks.', 'Invitation samples commit pending-invitation metadata before preparation; the Users form is tested separately.', 'Autosave explicitly invokes the production automatic branch after quiet preparation; real waits and controlled advances are reported separately, outside real execution timing.', 'Fixed 100-object diagram with notes; both signed collaboration archives and SQLite narrative history contain the reported number of content edits. Covered collaboration archives are unavailable during measurement.']; // CHANGE
+        report.notes = ['Native Graph, desktop save methods, sharing renderer, production sharing service, real SQLite recording and signed history publication; isolated IPC/profile boundaries.', 'Shared has an approved peer; live Syncthing transport, full plugin startup, external mail and rendering responsiveness are separate acceptance checks.', 'Invitation samples commit pending-invitation metadata before preparation; the Users form is tested separately.', 'Autosave explicitly invokes the production automatic branch after quiet preparation; real waits and controlled advances are reported separately, outside real execution timing.', 'The measured 100-object diagram and notes are identical at both endpoints. Earlier accepted edits use compact notes and are finalized in batches; the final content edit restores the full diagram. Signed collaboration archives and SQLite narrative history contain the reported content edit count. Covered collaboration archives are unavailable during measurement.']; // CHANGE
         await persist(); console.log('REPORT', target); exitCode = report.complete && (badgeOnly || firstSaveOnly || smoke || stress || report.accepted) ? 0 : 1; // CHANGE
     } catch (error) { console.error('SAVE_FAILURE',error); report.error = error.stack; await persist(); if (window) { try { report.statuses = await evaluate('statuses'); if (report.cases.length) report.cases.at(-1).rendererTimings = await evaluate('rendererTimings'); } catch (_) {} window.destroy(); } await persist(); console.error(error); exitCode = 1; } // CHANGE: retain renderer phase evidence for failed workloads as well as successful ones.
     finally { clearTimeout(watchdog); powerSaveBlocker.stop(sleepBlocker); app.exit(exitCode); } // CHANGE: release the process-scoped blocker on success and failure.

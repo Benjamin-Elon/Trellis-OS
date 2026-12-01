@@ -53,6 +53,32 @@ app.whenReady().then(async () => { // CHANGE
             void 0;
         `, true); // CHANGE
         await run(` // CHANGE
+            const assert=require('node:assert/strict'),context=graph.__trellisEditContext; // CHANGE
+            context.scope('generated-content',()=>graph.moveCells([role],0,0,false,b));await settle(); // CHANGE
+            assert.equal(preview(),null,'automatic membership changes must not request manual review');assert.equal(role.parent,b);assert.equal(undo.history.length,1); // CHANGE
+            undo.undo();assert.ok(preview(),'Undo is a manual action even when the original edit was generated');clickReview('Apply change');assert.equal(role.parent,a); // CHANGE
+            undo.redo();assert.ok(preview());clickReview('Apply change');assert.equal(role.parent,b); // CHANGE
+            undo.undo();clickReview('Apply change');undo.clear();assert.equal(xml(),baseline); // CHANGE
+            graph.model.beginUpdate();try{write(garden,{label:'Manual garden label'});context.scope('generated-content',()=>graph.moveCells([role],0,0,false,b));}finally{graph.model.endUpdate();}await settle(); // CHANGE
+            assert.equal(preview(),null,'unrelated manual text must not trigger review of generated membership');assert.equal(role.parent,b); // CHANGE
+            undo.undo();assert.ok(preview());clickReview('Apply change');undo.clear();assert.equal(xml(),baseline); // CHANGE
+            graph.model.beginUpdate();try{graph.moveCells([role],0,0,false,b);context.scope('generated-content',()=>write(garden,{label:'Generated garden label'}));}finally{graph.model.endUpdate();}await settle(); // CHANGE
+            assert.ok(preview(),'generated cleanup must not hide a manual membership change');assert.equal(xml(),baseline);clickReview('Cancel');assert.equal(undo.history.length,0); // CHANGE
+            const untag=(_sender,event)=>event.getProperty('edit').changes.forEach(change=>{delete change.__trellisOperation;});graph.model.addListener(mxEvent.BEFORE_UNDO,untag); // CHANGE
+            try{graph.moveCells([role],0,0,false,b);}finally{graph.model.removeListener(untag);}await settle();assert.ok(preview(),'untagged membership changes default to manual');clickReview('Cancel');assert.equal(xml(),baseline); // CHANGE
+            graph.model.remove(role);await settle();assert.ok(preview(),'manual removal reviews revoked access');assert.equal(xml(),baseline);clickReview('Apply change');assert.equal(graph.model.getCell(role.id),undefined); // CHANGE
+            const removed=xml();graph.model.add(a,role);await settle();assert.ok(preview(),'manual addition reviews granted access');assert.equal(xml(),removed);clickReview('Cancel');assert.equal(xml(),removed); // CHANGE
+            graph.model.add(a,role);await settle();clickReview('Apply change');assert.equal(role.parent,a);undo.clear();assert.equal(xml(),baseline); // CHANGE
+            assert.equal(users.setScopeGrant(garden,{userId:bob.id,preset:'coordinator'}).ok,true);await settle();assert.equal(preview(),null,'direct grant workflows must not request an additional membership review'); // CHANGE
+            assert.equal(users.removeScopeGrant(garden,bob.id).ok,true);await settle();assert.equal(preview(),null,'automatic card archival follows the direct grant removal');assert.equal(role.getAttribute('trellis_role_inactive'),'1'); // CHANGE
+            undo.undo();assert.ok(preview(),'Undo of card archival restores team access and needs review');clickReview('Apply change');undo.undo();assert.equal(preview(),null,'Undo of a direct grant alone stays in the grant workflow');undo.clear();assert.equal(xml(),baseline); // CHANGE
+            const adminRole=make('admin-role',a,{trellis_role_user_id:alice.id,trellis_role_garden_module_id:garden.id,trellis_role_team_module_id:people.id},'role_card=1;');await settle(); // CHANGE
+            assert.equal(preview(),null,'adding the admin to a team does not change effective access');graph.moveCells([adminRole],0,0,false,b);await settle();assert.equal(preview(),null);graph.model.remove(adminRole); // CHANGE
+            const emptyRole=make('unlinked-role',a,{},'role_card=1;');graph.moveCells([emptyRole],0,0,false,b);await settle();assert.equal(preview(),null,'unlinked cards have no user access to review');graph.model.remove(emptyRole); // CHANGE
+            write(a,{label:'Renamed propagation'});await settle();assert.equal(preview(),null,'renaming a team does not change access');write(a,{label:'Propagation'});undo.clear();window.baseline=xml(); // CHANGE: accepted card moves can resize their sections without affecting access.
+            void 0; // CHANGE
+        `, true); // CHANGE
+        await run(` // CHANGE
             const assert=require('node:assert/strict');
             graph.setSelectionCell(role);graph.moveCells([role],0,0,false,b);await settle();
             assert.ok(preview(),JSON.stringify({parent:role.parent?.id,actor:users.getCurrentUser(),xml:xml(),notice:document.querySelector('.trellis-users-rejected-edit-popover')?.textContent}));assert.match(preview().textContent,/Bob: Visitor → Coordinator/);assert.match(preview().textContent,/Propagation → Harvest/);
@@ -74,6 +100,7 @@ app.whenReady().then(async () => { // CHANGE
             window.baseline=xml();graph.moveCells([role],0,0,false,b);await settle();users.clearSession();identityFixture.signIn(users,'Bob');clickReview('Apply change');
             assert.equal(xml(),baseline);assert.equal(role.parent,a);clickReview('Cancel');
             graph.moveCells([role],0,0,false,b);await settle();assert.equal(preview(),null);assert.equal(xml(),baseline);
+            graph.__trellisEditContext.scope('generated-content',()=>graph.moveCells([role],0,0,false,b));await settle();assert.equal(preview(),null);assert.equal(xml(),baseline,'generated provenance must not bypass authorization'); // CHANGE
             users.clearSession();identityFixture.signIn(users,'Alice');
             graph.moveCells([role],0,0,false,b);await settle();clickReview('Cancel');
             const value=role.value.cloneNode(true);const duplicate=new mxCell(value,new mxGeometry(10,10,120,80),'role_card=1;');duplicate.vertex=true;

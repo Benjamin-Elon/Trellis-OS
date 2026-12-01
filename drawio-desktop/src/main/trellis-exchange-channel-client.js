@@ -1,3 +1,7 @@
+import { proofBudget } from './trellis-proof-store.js'; // NEW
+import { createProofRepository } from './trellis-proof-repository.js'; // NEW
+import { createProofVerificationCache } from './trellis-proof-verification-cache.js'; // NEW
+import { prepareGardenEvidence } from './trellis-community-protocol.js'; // NEW
 /** Authenticated member requests reuse the existing durable signed peer stream; no new offline or replay queue is introduced. */ // NEW
 import path from 'node:path'; // NEW
 import { canonical, digest, makeId, safeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
@@ -11,16 +15,18 @@ const same = (left, right) => canonical(left) === canonical(right); // NEW
 const sameGarden = (left, right) => left?.diagramId === right?.diagramId && (left?.pageId || '') === (right?.pageId || '') && left?.gardenId === right?.gardenId; // NEW
 
 /** Main supplies its current authenticated session and source-accepted route. Renderer payloads cannot choose either. */ // NEW
-export function createExchangeChannelClient({ route, sourceAnchor, directory, profile, deviceId, keys, session, assertSession, transport, isOnline = () => false, writeAtomic, writeImmutable, onPublish = async () => {}, timeoutMs = PRIVATE_DELIVERY_TIMEOUT_MS, monotonic = () => performance.now() }) { // NEW
+export function createExchangeChannelClient({ route, sourceAnchor, directory, profile, deviceId, keys, session, assertSession, transport, isOnline = () => false, writeAtomic, writeImmutable, onPublish = async () => {}, timeoutMs = PRIVATE_DELIVERY_TIMEOUT_MS, prepareEvidence, monotonic = () => performance.now() }) { // NEW
     const accepted = structuredClone(route), endpoint = validateExchangeRoute(accepted), channelId = 'exchange-channel-' + accepted.agreementId; // NEW
-    const canvas = { protocolVersion: 5, shareId: 'exchange-' + digest(accepted.agreementId), diagramId: accepted.originAnchor.diagramId, folderPath: directory, coordinatorDeviceId: endpoint.deviceId, coordinatorPublicKey: endpoint.publicKey, coordinatorEpoch: accepted.originPosition.epoch, members: [{ deviceId, publicKey: keys.publicKey, userId: session.identityId }] }; // NEW
+    const canvas = { protocolVersion: 6, shareId: 'exchange-' + digest(accepted.agreementId), diagramId: accepted.originAnchor.diagramId, folderPath: directory, coordinatorDeviceId: endpoint.deviceId, coordinatorPublicKey: endpoint.publicKey, coordinatorEpoch: accepted.originPosition.epoch, members: [{ deviceId, publicKey: keys.publicKey, userId: session.identityId }] }; // NEW
     let generation = 0, closed = false, queue = Promise.resolve(); // NEW
     const available = () => { assertSession(); if (closed || isOnline() !== true) throw Object.assign(new Error('Connect the agreement authorities before submitting a private request.'), { code: 'EXCHANGE_OFFLINE' }); }; // NEW
+    let policyProjects = new Set(); // NEW
+    const proofReader = createProofRepository({ directory: path.join(directory, '.trellis/proofs'), scope: { kind: 'project', id: sourceAnchor.shareId }, verification: createProofVerificationCache({ directory: path.join(profile, 'proof-verification/project', sourceAnchor.shareId), keys, writeAtomic, assertActive: available }), authorizeOrigin: async ({ ref, purpose }) => purpose === 'read' && ref.scope.kind === 'project' && policyProjects.has(ref.scope.id) }); // NEW: an authenticated route reads only its own agreement replica, never sibling projects.
     const peers = createPeerSubmissions({ canvas, profile, deviceId, keys, writeAtomic, writeImmutable, onPublish, assertActive: available }); // NEW
     function run(operation) { // NEW
         available(); const expected = generation, result = queue.then(async () => { available(); if (expected !== generation) throw new Error('The private request was cancelled.'); return operation(); }); queue = result.catch(() => {}); return result; // NEW
     } // NEW
-    function wrapper(id, fields) { return signRecord({ schema: 5, shareId: canvas.shareId, diagramId: canvas.diagramId, id, deviceId, userId: session.identityId, sessionId: 'exchange', ...fields }, keys.privateKey); } // NEW
+    function wrapper(id, fields) { return signRecord({ schema: 6, shareId: canvas.shareId, diagramId: canvas.diagramId, id, deviceId, userId: session.identityId, sessionId: 'exchange', ...fields }, keys.privateKey); } // NEW
     async function beginPolicy(id) { // NEW
         safeId(id); const existing = await peers.restore(id); // NEW
         if (existing) { if (existing.submission.proposal.payload.kind !== 'exchange-policy-read' || existing.submission.proposal.payload.userId !== session.identityId) throw new Error('Private read ID was reused for another command.'); return { operationId: id, state: 'submitted' }; } // NEW
@@ -40,6 +46,7 @@ export function createExchangeChannelClient({ route, sourceAnchor, directory, pr
     async function policyResult(id) { // NEW
         const result = await reply(id); if (result.state !== 'accepted') return result; const { response, request } = result; // NEW
         if (request.kind !== 'exchange-policy-read' || response.state !== 'accepted' || response.agreement?.id !== accepted.agreementId || !same(response.agreement.originAnchor, accepted.originAnchor) || !sameGarden(response.agreement.originGarden, accepted.originGarden) || !accepted.localGardens.every(garden => response.agreement.gardens.some(source => same(source.anchor, sourceAnchor) && sameGarden(source.garden, garden)))) throw new Error('The private policy changed its source-accepted agreement identity.'); // NEW
+        if (prepareEvidence) await prepareEvidence(response); else { const sources = response.policy?.payload?.sources; if (!Array.isArray(sources) || sources.length > 128) throw new Error('Invalid private source evidence selection.'); policyProjects = new Set(response.agreement.gardens.map(source => source.anchor.shareId)); const budget = proofBudget(); for (const source of sources) await prepareGardenEvidence(source.evidence, source.anchor, { repository: proofReader, budget, requiredEpochs: source.anchor.shareId === accepted.originAnchor.shareId ? [accepted.originPosition.epoch] : [] }); } available(); // CHANGE // NEW
         const selected = verifySeedChannelPolicy(response.policy, response.agreement, request.nonce), origin = selected.sources.find(source => same(source.anchor, accepted.originAnchor)); requireExchangePositionProgress(accepted.originPosition, origin.evidence, accepted.originAnchor); // NEW
         if (!selected.members.some(member => member.deviceId === deviceId && member.publicKey === keys.publicKey && member.identityId === session.identityId)) throw new Error('The authenticated identity no longer has private agreement access.'); // NEW
         available(); return { state: 'accepted', agreement: response.agreement, policy: response.policy }; // NEW

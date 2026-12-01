@@ -98,8 +98,8 @@ mxStencilRegistry.allowEval = false;
 			from: args.pagesFrom - 1,
 			to: args.pagesTo - 1,
 			allPages: args.allPages ? '1' : '0',
-			pageWidth: graph.pageFormat.width,
-			pageHeight: graph.pageFormat.height,
+			pageWidth: (args.pageFormat || graph.pageFormat).width, // CHANGE: override only the print renderer's paper format.
+			pageHeight: (args.pageFormat || graph.pageFormat).height, // CHANGE
 			pageScale: 1,
 			fit: args.fit ? '1' : '0',
 			sheetsAcross: args.sheetsAcross,

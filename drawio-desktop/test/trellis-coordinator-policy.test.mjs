@@ -2,8 +2,8 @@
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import crypto from 'node:crypto'; // NEW
-import { coordinatorCandidates, createCoordinatorHealth, chooseCoordinator, coordinatorReadiness, verifyCoordinatorTransition, verifyBackupConsent, compareCoordinatorTransitions, projectAuthority, verifyProjectAuthority, requiredCoordinatorExtensions, automaticBackupApproval } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
-import { signRecord, canonical, digest, inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
+import { backupReplicationPeers, coordinatorCandidates, createCoordinatorHealth, chooseCoordinator, coordinatorReadiness, verifyCoordinatorTransition, verifyBackupConsent, compareCoordinatorTransitions, projectAuthority, verifyProjectAuthority, requiredCoordinatorExtensions, automaticBackupApproval } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
+import { signRecord, canonical, digest, inspectDiagram, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // NEW
 
 function fixture() { // NEW
     const pairs = Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map(id => { const pair = crypto.generateKeyPairSync('ed25519'); return [id, { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }]; })); // NEW
@@ -14,6 +14,51 @@ function fixture() { // NEW
     const transition = (successorDeviceId, mode = 'planned') => { const successor = canvas.members.find(member => member.deviceId === successorDeviceId), rank = coordinatorCandidates(canvas, xml).find(member => member.deviceId === successorDeviceId).rank; return signRecord({ version: 1, kind: 'coordinator-transition', shareId: canvas.shareId, diagramId: canvas.diagramId, parent: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash }, checkpointId, successorDeviceId, successorPublicKey: successor.publicKey, rank, mode, authorDeviceId: mode === 'planned' ? 'A' : successorDeviceId, readiness: coordinatorReadiness(canvas, state, checkpointId, successor, pairs[successorDeviceId].privateKey) }, pairs[mode === 'planned' ? 'A' : successorDeviceId].privateKey); }; // NEW
     return { canvas, state, pairs, checkpointId, transition }; // NEW
 } // NEW
+
+test('backup readiness requires a fresh matching nonce and expires independently of connection state', async t => { // NEW
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // NEW
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'), { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // NEW
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-backup-readiness-')); f.canvas.folderPath = folder; let time = 0, checks = 0; // NEW
+    t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // NEW
+    const store = { heartbeatState: () => f.state, snapshot: async () => f.state, coordinatorReadiness: async () => { checks++; return coordinatorReadiness(f.canvas, f.state, f.checkpointId, f.canvas.members[1], f.pairs.B.privateKey); } }; // NEW
+    const make = deviceId => createCoordinatorController({ canvas: f.canvas, deviceId, keys: f.pairs[deviceId], store, writeAtomic, writeImmutable, monotonic: () => time, now: () => 100000 + time }); // NEW
+    const owner = make('A'), backup = make('B'), observer = make('C'), root = path.join(folder, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.garden, 'coordination'); // NEW
+    await owner.probeAvailability(new Set(['B'])); await observer.probeAvailability(new Set(['B'])); await backup.pulse(f.state); // NEW
+    for (let i = 0; i < 20; i++) { if (await fs.stat(path.join(root, 'availability-responses/A/B.json')).then(() => true, () => false)) break; await new Promise(resolve => setTimeout(resolve, 10)); } // NEW
+    for (let i = 0; i < 80 && !owner.readyDevices().length; i++) { await owner.pulse(); if (!owner.readyDevices().length) await new Promise(resolve => setTimeout(resolve, 10)); } assert.deepEqual(owner.readyDevices(), ['B']); // NEW // NEW
+    for (let i = 0; i < 80 && !observer.readyDevices().length; i++) { await observer.pulse(); if (!observer.readyDevices().length) await new Promise(resolve => setTimeout(resolve, 10)); } assert.deepEqual(observer.readyDevices(), ['B']); assert.equal(checks, 1, 'Observers share one readiness verification for the same accepted state.'); // NEW
+    time += 10001; assert.deepEqual(owner.readyDevices(), []); // NEW
+    await owner.probeAvailability(new Set(['B'])); await owner.pulse(f.state); assert.deepEqual(owner.readyDevices(), [], 'A previous signed reply cannot answer a fresh challenge.'); // NEW
+    await backup.pulse(f.state); for (let i = 0; i < 80 && !owner.readyDevices().length; i++) { await new Promise(resolve => setTimeout(resolve, 10)); await owner.pulse(f.state); } assert.deepEqual(owner.readyDevices(), ['B']); // NEW
+}); // NEW
+
+test('an unanswered withdrawal offer tries the next candidate and a late abandoned reply cannot transfer authority', async t => { // NEW
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // NEW
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'), { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // NEW
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-backup-fallback-')); f.canvas.folderPath = folder; let time = 0; // NEW
+    t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // NEW
+    const position = { epoch: f.state.epoch, sequence: f.state.sequence, hash: f.state.headHash, checkpointId: f.checkpointId }; // NEW
+    const store = { snapshot: async () => f.state, checkpoint: async () => {}, coordinationPosition: async () => position }; // NEW
+    const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store, writeAtomic, writeImmutable, monotonic: () => time, now: () => 100000 + time }); // NEW
+    const devices = new Set(['B', 'C']); await controller.requestHandoff(devices, undefined, { withdraw: true }); // NEW
+    const offerFile = path.join(folder, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.garden, 'coordination/offers/A.json'), first = JSON.parse(await fs.readFile(offerFile, 'utf8')).payload; assert.equal(first.successorDeviceId, 'B'); // NEW
+    time += 11000; await controller.tick(devices); const second = JSON.parse(await fs.readFile(offerFile, 'utf8')).payload; assert.equal(second.successorDeviceId, 'C'); assert.equal(second.withdraw, true); // NEW
+    time += 11000; await controller.tick(devices); assert.equal(controller.status().draining, false); // NEW
+    const readiness = coordinatorReadiness(f.canvas, f.state, f.checkpointId, f.canvas.members[2], f.pairs.C.privateKey); // NEW
+    await writeAtomic(path.join(folder, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.garden, 'coordination/ready', second.id + '.json'), JSON.stringify(readiness)); await controller.tick(devices); // NEW
+    assert.equal(f.canvas.coordinatorDeviceId, 'A'); assert.equal(f.state.coordination?.withdrawn?.A, undefined); // NEW
+}); // NEW
+
+test('failure succession skips a connected but nonresponsive incumbent and an unready higher-ranked backup', async t => { // NEW
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // NEW
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'), { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // NEW
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-ready-takeover-')); f.canvas.folderPath = folder; let time = 0, adopted = null; // NEW
+    t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // NEW
+    const store = { snapshot: async () => f.state, coordinationPosition: async () => ({ checkpointId: f.checkpointId }), coordinatorReadiness: async () => coordinatorReadiness(f.canvas, f.state, f.checkpointId, f.canvas.members[2], f.pairs.C.privateKey), adoptCoordinator: async record => { adopted = record; f.canvas.coordinatorDeviceId = 'C'; f.canvas.coordinatorPublicKey = f.pairs.C.publicKey; } }; // NEW
+    const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'C', keys: f.pairs.C, store, writeAtomic, writeImmutable, monotonic: () => time, now: () => 100000 + time }); // NEW
+    await controller.tick(new Set(['A', 'B', 'C'])); time += 61000; await controller.tick(new Set(['A', 'B', 'C'])); // NEW
+    assert.equal(adopted?.payload.successorDeviceId, 'C'); assert.equal(adopted.payload.mode, 'takeover'); // NEW
+}); // NEW
 
 test('inventory-enabled gardens require matching signed successor support without changing plain-garden compatibility', () => { // NEW
     const f = fixture(), current = f.transition('B'), payload = { ...current.payload.readiness.payload }; delete payload.extensions; // NEW
@@ -137,7 +182,7 @@ test('unchanged coordinator challenges produce one stable signed response', asyn
     const { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // CHANGE
     const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-stable-response-')); f.canvas.folderPath = folder; // CHANGE
     t.after(async () => { assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // CHANGE
-    const root = path.join(folder, '.trellis/collaboration-v5/coordination'), challenge = nonce => signRecord({ version: 1, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, kind: 'coordinator-challenge', deviceId: 'B', epoch: f.state.epoch, nonce }, f.pairs.B.privateKey); // CHANGE
+    const root = path.join(folder, '.trellis/collaboration-v6/coordination'), challenge = nonce => signRecord({ version: 1, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, kind: 'coordinator-challenge', deviceId: 'B', epoch: f.state.epoch, nonce }, f.pairs.B.privateKey); // CHANGE
     await writeAtomic(path.join(root, 'challenges/B.json'), JSON.stringify(challenge('one'))); let responses = 0; // CHANGE
     const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store: { snapshot: async () => f.state, coordinationPosition: async () => ({ checkpointId: f.checkpointId }) }, writeImmutable, writeAtomic: async (file, data) => { if (file === path.join(root, 'responses/B.json')) responses++; await writeAtomic(file, data); } }); // CHANGE
     await controller.tick(); await controller.tick(); assert.equal(responses, 1); // CHANGE
@@ -178,7 +223,7 @@ test('unchanged planned handoff preserves its offer until the successor can ackn
     let checkpoints = 0; // CHANGE
     const store = { snapshot: async () => f.state, checkpoint: async () => { checkpoints++; }, coordinationPosition: async () => ({ epoch: f.state.epoch, sequence: f.state.sequence, hash: f.state.headHash, checkpointId: f.checkpointId }) }; // CHANGE
     const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store, writeAtomic, writeImmutable }); // CHANGE
-    const filename = path.join(folder, '.trellis/collaboration-v5/coordination/offers/A.json'), devices = new Set(['B']); // CHANGE
+    const filename = path.join(folder, '.trellis/collaboration-v6/coordination/offers/A.json'), devices = new Set(['B']); // CHANGE
     assert.equal((await controller.requestHandoff(devices, 'B')).pending, true); // CHANGE
     const first = await fs.readFile(filename, 'utf8'); // CHANGE
     assert.equal((await controller.requestHandoff(devices, 'B')).pending, true); // CHANGE
@@ -252,4 +297,43 @@ test('CSA handoff rejects a predecessor client that cannot route compact retaine
     const unsupported = signRecord({ ...transition.payload, readiness: signRecord({ ...transition.payload.readiness.payload, extensions }, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
     assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // NEW
     assert.equal(verifyCoordinatorTransition(transition, f).deviceId, 'B'); // NEW
+}); // NEW
+
+/** Transport scan backpressure must not serialize the nonce protocol behind HTTP work. */ // NEW
+test('routine packet publication remains live while scan hints drain during shutdown', { timeout: 10000 }, async t => { // NEW
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // NEW
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'); // NEW
+    const { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // NEW
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-scan-backpressure-')); f.canvas.folderPath = folder; // NEW
+    let release, started; const gate = new Promise(resolve => { release = resolve; }), entered = new Promise(resolve => { started = resolve; }); // NEW
+    t.after(async () => { release(); assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // NEW
+    const controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store: { heartbeatState: () => f.state }, writeAtomic, writeImmutable, onPublish: async () => { started(); await gate; } }); // NEW
+    const pulse = controller.pulse(); await entered; await pulse; let drained = false; // NEW: the old awaited scan path cannot finish this pulse.
+    const draining = controller.flush().then(() => { drained = true; }); await Promise.resolve(); assert.equal(drained, false); // NEW
+    release(); await draining; assert.equal(drained, true); // NEW
+}); // NEW
+
+/** Coordinator preferences cannot prevent a consented backup from downloading the state needed to prove readiness. */ // NEW
+test('accepted community backup replicates while succession participation is disabled and readiness is pending', () => { // NEW
+    const f = fixture(), approval = signRecord({ version: 1, kind: 'backup-approval', shareId: 'garden', diagramId: 'diagram', deviceId: 'A', communityId: 'community', generation: 'generation', role: 'community-coordinator', enabled: true }, f.pairs.A.privateKey); // NEW
+    const acceptance = signRecord({ version: 1, kind: 'backup-acceptance', approvalHash: digest(canonical(approval)), deviceId: 'E', enabled: true, ready: false, revision: 1 }, f.pairs.E.privateKey); // NEW
+    const consent = { approval, acceptance, eligible: true, role: { deviceId: 'E', publicKey: f.pairs.E.publicKey } }, state = { ...f.state, backupConsents: [consent], coordination: { policyRevision: 1, policy: { community: false, hosted: false, preset: 'availability' }, reports: {}, withdrawn: {} } }; // NEW
+    const automatic = { ...state, coordination: { ...state.coordination, policyRevision: 0 } }; f.canvas.coordinationState = automatic.coordination; // NEW
+    assert.equal(coordinatorCandidates(f.canvas, automatic.xml, automatic.backupConsents, automatic).some(peer => peer.deviceId === 'E'), true); // NEW
+    assert.equal(coordinatorCandidates(f.canvas, automatic.xml, automatic.backupConsents).some(peer => peer.deviceId === 'E'), true); // NEW: initialized uptime cannot freeze the default before consent arrives.
+    assert.deepEqual(backupReplicationPeers(f.canvas, state).map(peer => peer.deviceId), ['E']); // NEW
+    assert.equal(coordinatorCandidates(f.canvas, state.xml, state.backupConsents, state).some(peer => peer.deviceId === 'E'), false); // NEW
+    assert.deepEqual(backupReplicationPeers(f.canvas, { ...state, backupConsents: [{ ...consent, detached: true }] }), []); // NEW
+    assert.deepEqual(backupReplicationPeers(f.canvas, { ...state, backupConsents: [{ ...consent, acceptance: signRecord(acceptance.payload, f.pairs.B.privateKey) }] }), []); // NEW
+}); // NEW
+
+test('cancelled directory summary requests release their slot when the monotonic clock is stalled', async t => { // NEW
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'), { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'), { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // NEW
+    const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-summary-cancel-')); f.canvas.folderPath = folder; // NEW
+    const store = { snapshot: async () => f.state, proofSummary: async () => {} }, controller = createCoordinatorController({ canvas: f.canvas, deviceId: 'B', keys: f.pairs.B, store, writeAtomic, writeImmutable, monotonic: () => 0 }); // NEW
+    t.after(async () => { controller.cancel(); await controller.flush(); assert.equal(path.dirname(folder), path.resolve(os.tmpdir())); await fs.rm(folder, { recursive: true, force: true }); }); // NEW
+    const request = { version: 1, scope: { kind: 'community', id: 'community' }, nonce: 'first', requesterDeviceId: 'B', operation: 'community-facts', intentHash: digest('intent') }, first = new AbortController(); // NEW
+    const cancelled = controller.requestProofSummary(request, {}, { signal: first.signal }); first.abort(); // NEW
+    const second = new AbortController(), retried = controller.requestProofSummary({ ...request, nonce: 'second' }, {}, { signal: second.signal }); setTimeout(() => second.abort(), 50); // NEW
+    await Promise.all([assert.rejects(cancelled, { code: 'ABORT_ERR' }), assert.rejects(retried, { code: 'ABORT_ERR' })]); // NEW
 }); // NEW

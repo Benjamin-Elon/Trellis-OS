@@ -204,7 +204,7 @@ function sharingRequest(method, payload = {}) { // NEW
 }
 /** Fixed identity/library operations reuse the existing request/response transport. */ // NEW
 function identityRequest(action, method, payload = {}) { // NEW
-	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, (message, details) => reject(Object.assign(new Error(message || 'Trellis request failed'), ['trellisExchange', 'trellisMemberHub', 'trellisJournal'].includes(action) && typeof details?.code === 'string' ? { code: details.code } : {})))); // CHANGE: preserve trusted messaging and Exchange delivery classifications across IPC.
+	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, (message, details) => reject(Object.assign(new Error(message || 'Trellis request failed'), ['trellisExchange', 'trellisMemberHub', 'trellisJournal', 'trellisEvents'].includes(action) && typeof details?.code === 'string' ? { code: details.code } : {})))); // CHANGE: preserve trusted messaging and Exchange delivery classifications across IPC.
 }
 contextBridge.exposeInMainWorld('trellisCityData', { // NEW: results contain no credentials or raw daily history.
     lookup: payload => identityRequest('trellisCityData', 'lookup', payload), // NEW
@@ -279,6 +279,8 @@ contextBridge.exposeInMainWorld('trellisInviteMail', { // NEW
 	clear: () => identityRequest('trellisInviteMail', 'clear') // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisGardenCommunities', { // NEW
+	image: payload => identityRequest('trellisGardenCommunities', 'image', payload), // NEW
+	browse: payload => identityRequest('trellisGardenCommunities', 'browse', payload), // NEW
 	list: payload => identityRequest('trellisGardenCommunities', 'list', payload), // CHANGE: narrow optional browsing scope.
 	create: payload => identityRequest('trellisGardenCommunities', 'create', payload), // NEW
 	update: payload => identityRequest('trellisGardenCommunities', 'update', payload), // NEW
@@ -344,6 +346,10 @@ contextBridge.exposeInMainWorld('trellisGardenLibrary', {
 	setReferenceCity: payload => identityRequest('trellisGardenLibrary', 'setReferenceCity', payload) // NEW
 });
 contextBridge.exposeInMainWorld('trellisInventories', { // NEW
+    procurementRead: payload => identityRequest('trellisInventories', 'procurementRead', payload), // NEW
+    procurementCommand: payload => identityRequest('trellisInventories', 'procurementCommand', payload), // NEW
+    procurementCatalogues: payload => identityRequest('trellisInventories', 'procurementCatalogues', payload), // NEW
+    procurementPublish: payload => identityRequest('trellisInventories', 'procurementPublish', payload), // NEW
     list: () => identityRequest('trellisInventories', 'list'), // NEW
     read: payload => identityRequest('trellisInventories', 'read', payload), // NEW
     saveSeeds: payload => identityRequest('trellisInventories', 'saveSeeds', payload), // NEW
@@ -352,8 +358,9 @@ contextBridge.exposeInMainWorld('trellisInventories', { // NEW
     csaPreview: payload => identityRequest('trellisInventories', 'csaPreview', payload) // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisJournal', Object.fromEntries(['summary', 'markRead', 'markAllRead', 'read', 'list', 'entry', 'upload', 'media', 'saveDraft', 'publish', 'unpublish', 'remove', 'operationStatus', 'recovery'].map(method => [method, payload => identityRequest('trellisJournal', method, payload)]))); // CHANGE
+contextBridge.exposeInMainWorld('trellisEvents', Object.fromEntries(['status', 'list', 'read', 'roster', 'command', 'upload', 'media', 'recovery', 'resolveLink', 'resources', 'announcementTargets', 'announce', 'contact', 'operationStatus'].map(method => [method, payload => identityRequest('trellisEvents', method, payload)]))); // NEW: project roles and paths are verified natively.
 contextBridge.exposeInMainWorld('trellisMemberHub', { // NEW: native authority remains behind a narrow method allowlist.
-    ...Object.fromEntries(['summary', 'inbox', 'members', 'conversation', 'startConversation', 'send', 'edit', 'beginEdit', 'renewEdit', 'endEdit', 'remove', 'markRead', 'setMuted', 'cancelQueued', 'operationStatus', 'notificationPreferences', 'refresh'].map(method => [method, payload => identityRequest('trellisMemberHub', method, payload)])),
+    ...Object.fromEntries(['summary', 'inbox', 'members', 'directory', 'memberDetails', 'renameConversation', 'conversation', 'startConversation', 'send', 'edit', 'beginEdit', 'renewEdit', 'endEdit', 'remove', 'markRead', 'setMuted', 'cancelQueued', 'operationStatus', 'notificationPreferences', 'refresh'].map(method => [method, payload => identityRequest('trellisMemberHub', method, payload)])),
     onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisMemberHubStatus', receive); return () => ipcRenderer.removeListener('trellisMemberHubStatus', receive); },
     onOpen(listener) { const receive = (_event, target) => listener(target); ipcRenderer.on('trellisMemberHubOpen', receive); return () => ipcRenderer.removeListener('trellisMemberHubOpen', receive); }
 }); // NEW

@@ -16,16 +16,19 @@ async function atomicJson(filename, value, beforeCommit = () => {}) { // CHANGE
     try { if (await readBounded(filename, JOURNAL_REQUEST_BYTES) === raw) { beforeCommit(); return; } } catch (error) { if (!['ENOENT', 'INPUT_LIMIT'].includes(error.code)) throw error; } // CHANGE
     await writeAtomic(filename, raw, { beforeCommit }); // CHANGE
 } // CHANGE
-const archiveFor = ctx => createJournalArchive({ directory: ctx.directory, writeImmutable: (filename, value, options = {}) => writeImmutable(filename, value, { ...options, beforeCommit: ctx.assertActive }) }); // CHANGE
+const archiveFor = ctx => createJournalArchive({ directory: ctx.directory, options: ctx.journalOptions, writeImmutable: (filename, value, options = {}) => writeImmutable(filename, value, { ...options, beforeCommit: ctx.assertActive }) }); // CHANGE: optional domain projections retain the same archive and persistence guarantees.
 
 /** Resolve both members' journals and published project replicas without accepting renderer paths or roles. */ // NEW
-export function createJournalSources({ identities, library, communities }) { // NEW
-    async function communityContexts(identityId) { return communities.journalContexts(identityId); } // NEW
+export function createJournalSources({ identities, library, communities, domain, journalOptions }) { // CHANGE
+    async function communityContexts(identityId) { // CHANGE
+        const contexts = await communities.journalContexts(identityId); // NEW
+        return domain === 'events' ? Object.assign(contexts.map(ctx => ({ ...ctx, directory: path.join(path.dirname(ctx.directory), 'events') })), { complete: contexts.complete }) : contexts; // NEW
+    } // NEW
     async function project(identityId, entry, catalog, probeOnly = false) { // NEW
         const source = await library.communitySource(identityId, entry.diagramId, catalog); // NEW
         if (!source) throw journalError('This project journal is unavailable.', 'JOURNAL_ACCESS_REMOVED'); // NEW
-        const value = await source.daemon.communities.journalContext({ shareId: entry.shareId, probeOnly }); if (!value) return null; // NEW
-        return { ...value, name: entry.name || entry.projectName || entry.diagramId, daemon: source.daemon, commit: intent => source.daemon.communities.journalContext({ shareId: entry.shareId, intent }) }; // NEW
+        const value = await source.daemon.communities.journalContext({ shareId: entry.shareId, probeOnly, ...(domain ? { domain } : {}) }); if (!value) return null; // CHANGE
+        return { ...value, journalOptions, name: entry.name || entry.projectName || entry.diagramId, daemon: source.daemon, commit: intent => source.daemon.communities.journalContext({ shareId: entry.shareId, intent, ...(domain ? { domain } : {}) }) }; // CHANGE
     } // NEW
     async function resolve(identityId, owner) { // NEW
         if (!['project', 'community'].includes(owner?.kind)) throw journalError('Choose a project or community journal.'); safeId(owner.id); // NEW
@@ -39,14 +42,14 @@ export function createJournalSources({ identities, library, communities }) { // 
             if (owner.kind === 'community' && ctx.scope.id === owner.id) return ctx; // NEW
             if (owner.kind === 'project') { // NEW
                 const garden = ctx.state.gardens.find(garden => garden.anchor.diagramId === owner.id), proof = garden && ctx.state.evidence.get(garden.anchor.shareId)?.payload; // NEW
-                if (garden && proof?.binding?.communityId === ctx.scope.id && proof.binding.generation === garden.bindingGeneration) return { ...ctx, name: proof.name || garden.name, scope: { kind: 'project', id: owner.id, anchor: canonical([garden.anchor.shareId, garden.anchor.genesisCoordinatorPublicKey]) }, directory: path.join(ctx.directory, 'projects', safeId(owner.id)), state: { ...journalState({}), ...(proof.journal || {}), journalRoot: null }, managers: [], publishedOnly: true }; // NEW
+                if (garden && proof?.binding?.communityId === ctx.scope.id && proof.binding.generation === garden.bindingGeneration) return { ...ctx, journalOptions, communityScope: ctx.scope, sourceProjectMembers: proof.members, name: proof.name || garden.name, scope: { kind: 'project', id: owner.id, anchor: canonical([garden.anchor.shareId, garden.anchor.genesisCoordinatorPublicKey]), ...(domain ? { domain } : {}) }, directory: path.join(ctx.directory, 'projects', safeId(owner.id)), state: { ...journalState({}), ...(proof[domain === 'events' ? 'events' : 'journal'] || {}), journalRoot: null }, managers: [], publishedOnly: true }; // CHANGE: retain verified source membership for organiser contact without granting canvas access.
             } // NEW
         } // NEW
         if (contexts.complete === false) throw journalError('Journal information is still loading. Try again when synchronization completes.', 'JOURNAL_PENDING'); // NEW
         throw journalError('This journal is no longer available in your library.', 'JOURNAL_ACCESS_REMOVED'); // NEW
     } // NEW
     async function all(identityId) { // NEW
-        const result = await communityContexts(identityId); // NEW
+        const communities = await communityContexts(identityId), result = domain === 'events' ? Object.assign([], { complete: communities.complete }) : communities; // CHANGE: courses belong to projects, not community journals.
         const catalog = await library.catalog(identityId); result.errors = []; for (const entry of catalog) { try { const ctx = await project(identityId, entry, catalog, true); if (ctx) result.push(ctx); } catch (error) { if (!['JOURNAL_ACCESS_REMOVED', 'MEMBER_GROUP_UNAVAILABLE'].includes(error.code)) { result.complete = false; result.errors.push(error); } } } // NEW
         return result; // NEW
     } // NEW
@@ -59,11 +62,11 @@ export function createJournalSources({ identities, library, communities }) { // 
             await archiveFor(ctx).mirrorPublic(ctx.state, path.join(community.directory, 'projects', safeId(ctx.scope.id))); // NEW
         } // NEW
     } // NEW
-    return { resolve, all, mirror }; // NEW
+    return { resolve, all, mirror, communityContexts }; // CHANGE: discovery can inspect verified community indexes without opening canvases.
 } // NEW
 
 /** UI calls are fenced to an identity generation; background delivery needs no unlocked renderer. */ // NEW
-export function createJournalService({ identities, library, communities, sources = createJournalSources({ identities, library, communities }), directory, protect, unprotect, now = Date.now, onError = () => {}, readStore }) { // CHANGE
+export function createJournalService({ identities, library, communities, sources = createJournalSources({ identities, library, communities }), directory, protect, unprotect, now = Date.now, onError = () => {}, readStore, trackRead = true }) { // CHANGE
     const work = createServiceWork('Journals'), scans = new Map(), diagnostics = new Map(); let queue = Promise.resolve(); // CHANGE
     const reads = readStore || createJournalReadStore({ identities, assertActive: work.assertActive }); // NEW
     const publishedSnapshots = new Map(); // NEW: bounded verified-root cache avoids replaying unchanged journals for every badge/read.
@@ -119,7 +122,7 @@ export function createJournalService({ identities, library, communities, sources
         const envelope = entry.draft || entry.editingDraft; if (!envelope) return entry.published || null; // NEW
         const value = await open(ctx, envelope); // NEW
         if (!value) { await requestKeys(ctx, entry.id); throw journalError('Waiting for an authorized manager device to share this draft.', 'JOURNAL_KEYS_PENDING'); } // NEW
-        return journalContent(value); // NEW
+        return journalContent(value, ctx.journalOptions); // CHANGE
     } // NEW
     async function projectEntry(ctx, entry, drafts = false) { // NEW
         if (!entry || entry.deleted) return null; // NEW
@@ -136,6 +139,7 @@ export function createJournalService({ identities, library, communities, sources
         publishedSnapshots.set(key, { root: state.journalPublishedRoot, count: state.journalPublishedCount || 0, ranges }); return ranges; // NEW
     } // NEW
     async function progress(captured, ctx, published) { // NEW
+        if (!trackRead) return null; // NEW: event records do not participate in journal unread tracking.
         if (ctx.publishedOnly || ctx.state.archived) return null; // NEW: browsing another garden never subscribes to it.
         const own = await optional(ownerFile(captured.identityId, 'published-read', journalScopeKey(ctx.scope))); // NEW
         current(captured); // NEW
@@ -144,6 +148,7 @@ export function createJournalService({ identities, library, communities, sources
         return reads.update(captured, ctx.scope, { baseline: ctx.state.journalPublishedCount || 0, ranges: own || [] }); // NEW
     } // NEW
     async function journalStatus(captured, ctx) { // NEW
+        if (!trackRead) return { tracking: false, unread: false, complete: true }; // NEW
         const published = await publishedRanges(ctx), saved = await progress(captured, ctx, published); current(captured); // NEW
         return { tracking: !!saved, unread: journalRangesUnread(saved, published), complete: true }; // NEW
     } // NEW
@@ -225,10 +230,15 @@ export function createJournalService({ identities, library, communities, sources
     } // NEW
     async function saveDraft(input) { // NEW
         return run(async () => { // NEW
-            const captured = await session(input), ctx = await context(captured, input.owner, true), value = journalContent(input.content), archive = archiveFor(ctx); // NEW
+            const captured = await session(input), ctx = await context(captured, input.owner, true), value = journalContent(input.content, ctx.journalOptions), archive = archiveFor(ctx); // CHANGE
             for (const photo of value.photos) for (const [address, thumbnail, source] of [[photo.asset,false,false], [photo.thumbnail,true,false], ...(photo.editing ? [[photo.editing.source,false,true]] : [])]) { const media = await archive.load('media', address), decoded = media.envelope && await open(ctx, media.envelope); if (!decoded) throw journalError('Re-upload this draft photo before saving.'); bitmap(decoded.dataUrl, thumbnail, source); } // NEW
             const draft = await ctx.daemon.communities.seal(value, await endpoints(ctx), 'journal-' + journalScopeKey(ctx.scope)); // NEW
             const assets = value.photos.flatMap(photo => [photo.asset, photo.thumbnail, ...(photo.editing ? [photo.editing.source] : [])]); // NEW
+            if (input.publicContent) { // NEW: a roster and its non-identifying public count are accepted atomically.
+                if (ctx.scope.domain !== 'events') throw journalError('Atomic publication is restricted to the events namespace.'); // NEW
+                const content = await publicationContent(ctx, journalContent(input.publicContent, ctx.journalOptions)); current(captured); // NEW
+                return submit(captured, input, ctx, 'save-publish', { draft, assets, content }); // NEW
+            } // NEW
             if (input.publishCover) { if (input.entryId !== 'cover') throw journalError('Choose the community cover.'); const content = await publicationContent(ctx, value); current(captured); return submit(captured, input, ctx, 'cover', { draft, assets, content }); } // NEW
             current(captured); return submit(captured, input, ctx, 'save', { draft, assets }); // CHANGE // NEW
         }); // NEW
@@ -261,6 +271,7 @@ export function createJournalService({ identities, library, communities, sources
     } // NEW
     /** Record own publication before retiring its outbox job; locked identities sign it on next journal access. */ // NEW
     async function acknowledgePublication(identityId, ctx, job) { // NEW
+        if (!trackRead) return; // NEW
         if (job.state !== 'accepted' || job.intent.payload.action !== 'publish') return; // NEW
         const entry = await archiveFor(ctx).lookup(ctx.state.journalRoot, job.intent.payload.entryId); if (!entry?.publishedOrdinal) return; // NEW
         const filename = ownerFile(identityId, 'published-read', journalScopeKey(ctx.scope)), previous = await optional(filename) || []; // NEW
@@ -270,15 +281,16 @@ export function createJournalService({ identities, library, communities, sources
     } // NEW
     async function submit(captured, input, ctx, action, fields) { // NEW
         safeId(input.entryId); const operationId = input.operationId || crypto.randomUUID(); safeId(operationId); // NEW
-        const requestDigest = digest(canonical({ owner: input.owner, entryId: input.entryId, action, expectedRevision: input.expectedRevision, content: input.content || null })); // NEW
+        if (input.requestKey && !/^[a-f0-9]{64}$/.test(input.requestKey)) throw journalError('Invalid domain operation fingerprint.'); // NEW
+        const requestDigest = digest(canonical({ owner: input.owner, entryId: input.entryId, action, expectedRevision: input.expectedRevision, content: input.content || null, ...(input.publicContent ? { publicContent: input.publicContent } : {}), ...(input.requestKey ? { requestKey: input.requestKey } : {}) })); // CHANGE
         const filename = ownerFile(captured.identityId, 'operations', operationId), existing = await operationJob(captured.identityId, operationId); // NEW
         if (existing) { // NEW
             if (existing.requestDigest !== requestDigest || canonical(existing.owner) !== canonical(input.owner) || existing.intent.payload.entryId !== input.entryId || existing.intent.payload.action !== action || existing.intent.payload.expectedRevision !== input.expectedRevision) throw journalError('Operation ID was reused with different content.'); // NEW
             return deliver(captured.identityId, ctx, existing, filename); // NEW
         } // NEW
-        const intent = await ctx.daemon.communities.sign({ version: 1, kind: 'journal-intent', operationId, scope: ctx.scope, actorIdentityId: captured.identityId, entryId: input.entryId, action, expectedRevision: input.expectedRevision, at: now(), ...fields }); // NEW
+        const intent = await ctx.daemon.communities.sign({ version: 1, kind: 'journal-intent', operationId, scope: ctx.scope, actorIdentityId: captured.identityId, entryId: input.entryId, action, expectedRevision: input.expectedRevision, at: now(), ...(input.requestKey ? { requestKey: input.requestKey } : {}), ...fields }); // CHANGE: domain retries can be recovered from accepted signed evidence on another device.
         await context(captured, input.owner, true); // NEW
-        const job = { owner: input.owner, requestDigest, intent, state: 'pending', operationId, at: now() }; // NEW
+        const job = { owner: input.owner, requestDigest, ...(input.requestKey ? { requestKey: input.requestKey } : {}), intent, state: 'pending', operationId, at: now() }; // CHANGE: retain only a hash, never plaintext domain or participant data.
         await atomic(filename, job); const result = await deliver(captured.identityId, ctx, job, filename); current(captured); return result; // NEW
     } // NEW
     const pendingCodes = JOURNAL_PENDING_CODES; // NEW
@@ -332,7 +344,7 @@ export function createJournalService({ identities, library, communities, sources
             } // NEW
         } // NEW
     } // NEW
-    async function acceptRequests(ctx) { if (ctx.owner && ctx.available) ctx.state = await acceptJournalRequests({ ...ctx, available: () => !work.stopped && ctx.owner && ctx.available, sign: value => ctx.daemon.communities.sign(value), write: atomic }); } // CHANGE
+    async function acceptRequests(ctx) { if (ctx.owner && ctx.available) ctx.state = await acceptJournalRequests({ ...ctx, options: ctx.journalOptions, available: () => !work.stopped && ctx.owner && ctx.available, sign: value => ctx.daemon.communities.sign(value), write: atomic }); } // CHANGE
     /** Each iterator owns its resume position; corrupt entries never restart or poison the whole scan. */ // CHANGE
     async function closeScan(identityId) { // CHANGE
         const scan = scans.get(identityId); scans.delete(identityId); if (!scan) return; // CHANGE
@@ -387,15 +399,30 @@ export function createJournalService({ identities, library, communities, sources
     async function operationStatus(input) { // NEW
         const captured = await session(input); safeId(input.operationId); // NEW
         const job = await operationJob(captured.identityId, input.operationId); if (!job) return { state: 'unknown' }; // NEW
+        if (input.requestKey && input.requestKey !== job.requestKey) throw journalError('Operation ID was reused with different content.'); // NEW
         if (job.state === 'pending' || job.state === 'rejected') { const ctx = await context(captured, job.owner); await run(() => deliver(captured.identityId, ctx, job, ownerFile(captured.identityId, 'operations', input.operationId))); } // NEW
         current(captured); return outcome(job); // NEW
     } // NEW
+    /** Bounded manager-only inspection exposes delivery metadata, never plaintext queued content. */ // NEW
+    async function pendingOperations(input) { // NEW
+        const captured = await session(input); await context(captured, input.owner, true); // NEW
+        const folder = path.dirname(ownerFile(captured.identityId, 'operations', 'pending')), rows = []; let stream; // NEW
+        try { stream = await fs.opendir(folder); } catch (error) { if (error.code === 'ENOENT') return { rows, complete: true }; throw error; } // NEW
+        let visited = 0, complete = true; // NEW
+        try { for await (const item of stream) { // CHANGE: one damaged local receipt cannot hide other queued work.
+            if (++visited > 128) { complete = false; break; }
+            if (!item.isFile() || !/^[a-f0-9]{64}\.json$/.test(item.name)) continue;
+            try { const job = await optional(path.join(folder, item.name)); if (!job) continue; validateJob(job, item.name, captured.identityId); if (job.state === 'pending' && canonical(job.owner) === canonical(input.owner)) rows.push({ operationId: job.operationId, entryId: job.intent.payload.entryId, state: job.state, at: job.at }); } // CHANGE
+            catch (error) { current(captured); complete = false; report(error, item.name, 'pending'); }
+        } } finally { try { await stream.close(); } catch (error) { if (error.code !== 'ERR_DIR_CLOSED') throw error; } } // CHANGE
+        current(captured); return { rows, complete }; // NEW
+    } // NEW
     /** Recovery is protected by the operating system and remains separate from shared saved drafts. */ // NEW
     async function recovery(input) { return run(async () => { // NEW
-        const captured = await session(input); await context(captured, input.owner, true); safeId(input.entryId); // NEW
+        const captured = await session(input), ctx = await context(captured, input.owner, true); safeId(input.entryId); // CHANGE
         const filename = ownerFile(captured.identityId, 'recovery', canonical([input.owner, input.entryId])); // NEW
         if (input.clear) await fs.rm(filename, { force: true }); // NEW
-        else if (input.content) { const body = journalContent(input.content); await atomic(filename, { sealed: await protect(canonical({ content: body, expectedRevision: input.expectedRevision })) }); } // NEW
+        else if (input.content) { const body = journalContent(input.content, ctx.journalOptions); await atomic(filename, { sealed: await protect(canonical({ content: body, expectedRevision: input.expectedRevision })) }); } // CHANGE
         const saved = await optional(filename), value = saved ? JSON.parse(await unprotect(saved.sealed)) : null; // CHANGE
         if (value && !input.content) { const ctx = await context(captured, input.owner, true), archive = archiveFor(ctx); value.previews = []; for (const photo of value.content.photos) { try { const media = await archive.load('media', photo.thumbnail), decoded = media.envelope ? await open(ctx, media.envelope) : media; value.previews.push(decoded?.dataUrl || null); } catch (_) { value.previews.push(null); } } } // NEW
         current(captured); return { ok: true, recovery: value }; // NEW // NEW
@@ -405,6 +432,6 @@ export function createJournalService({ identities, library, communities, sources
         const draining = queue; // CHANGE
         return work.stop(options, async () => { await draining; await Promise.all([...scans.keys()].map(closeScan)); }); // CHANGE
     } // CHANGE
-    return { summary: input => work.track(() => summary(input)), markRead, markAllRead, read: input => work.track(() => read(input)), list: input => work.track(() => list(input)), entry: input => work.track(() => entry(input)), upload: input => work.track(() => upload(input)), media: input => work.track(() => media(input)), saveDraft, publish, unpublish: input => change(input, 'unpublish'), remove: input => change(input, 'delete'), operationStatus: input => work.track(() => operationStatus(input)), recovery, refresh, stop }; // CHANGE
+    return { summary: input => work.track(() => summary(input)), markRead, markAllRead, read: input => work.track(() => read(input)), list: input => work.track(() => list(input)), entry: input => work.track(() => entry(input)), upload: input => work.track(() => upload(input)), media: input => work.track(() => media(input)), saveDraft, publish, unpublish: input => change(input, 'unpublish'), remove: input => change(input, 'delete'), operationStatus: input => work.track(() => operationStatus(input)), pending: input => work.track(() => pendingOperations(input)), recovery, refresh, stop }; // CHANGE
 } // NEW
 

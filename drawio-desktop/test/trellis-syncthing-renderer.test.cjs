@@ -134,8 +134,55 @@ function harness(t, options = {}) {
     return { window, calls, current, graph, ui, bridge, users, history, actions, state, editorListeners, sharing: window.Trellis.sharing, setXml(value) { xml = value; }, setRead(callback) { read = callback; }, originalSaves: () => originalSaves, fireStatus: (canvases = [state]) => statusListener(canvases), fireActivity: collaboration => activityListener({ diagramPath: info.diagramPath, shareId: info.shareId, collaboration }) }; // CHANGE
 }
 
+/** Explicit status fixtures keep list ordering independent of the DOM implementation. */ // NEW
+function coordinationSnapshot(overrides = {}) { // NEW
+    const computer = { deviceId: 'local', source: 'project', name: 'Alice', computer: 'This computer', connected: true, ready: false, percent: 99.2, covered: 30 * 86400000, provisional: false, reportedAt: 1000 }; // NEW
+    return { revision: 0, policy: { community: true, hosted: false, preset: 'availability' }, current: computer, backups: Array.from({ length: 4 }, (_, i) => ({ ...computer, deviceId: 'backup-' + i, name: ['Bob', 'Carla', 'Dev', 'Eli'][i], computer: 'Computer ' + i, rank: i + 1, ready: i === 0 })), canManage: true, canAct: true, canStepDown: false, draining: false, stepDownReason: 'No backup is ready. Connect an eligible backup before stepping down.', self: { eligible: true, withdrawn: false, current: true, request: null }, requests: [], ...overrides }; // NEW
+} // NEW
+
+test('coordination overview retains two columns and disables unsafe departure with an explanation', async t => { // NEW
+    const h = harness(t); await settle(); let snapshot = coordinationSnapshot(); // NEW
+    h.bridge.collaborationAction = async input => { h.calls.push({ coordinationInput: input }); return { ok: true, coordination: snapshot }; }; // NEW
+    await h.sharing.showSharingDialog(); const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); // NEW
+    const grid = panel.querySelector('.trellis-coordination-grid'); assert.equal(grid.children.length, 2); // NEW
+    assert.match(grid.children[0].textContent, /Current coordinator/); assert.ok(grid.children[0].querySelector('[data-canvas-people-count]')); assert.match(grid.children[1].textContent, /Backup coordinators/); // NEW
+    assert.equal(panel.querySelectorAll('[data-backup-device]').length, 3); // NEW
+    const more = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Show all 4'); more.click(); assert.equal(panel.querySelectorAll('[data-backup-device]').length, 4); // NEW
+    const stepDown = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Step down'); assert.equal(stepDown.disabled, true); stepDown.click(); // NEW
+    assert.match(panel.querySelector('[data-coordination-action-reason]').textContent, /No backup is ready/); assert.equal(h.calls.some(item => item.coordinationInput?.operation === 'step-down'), false); // NEW
+    assert.equal(panel.querySelector('[data-coordination-settings]').previousElementSibling, grid); assert.equal(panel.querySelector('[data-sync-advanced]').contains(panel.querySelector('[data-sync-management]')), true); // NEW
+}); // NEW
+
+test('coordination policy drafts retain selection and focus while a backup request is approved', async t => { // NEW
+    const h = harness(t); await settle(); let snapshot = coordinationSnapshot({ requests: [{ id: 'request-mina', deviceId: 'mina-computer', userId: 'mina', name: 'Mina', status: 'pending' }] }); // NEW
+    h.bridge.collaborationAction = async input => { h.calls.push({ coordinationInput: input }); if (input.operation === 'approve') snapshot = { ...snapshot, requests: [] }; return { ok: true, coordination: snapshot }; }; // NEW
+    await h.sharing.showCoordinationSettings(); await new Promise(resolve => setTimeout(resolve, 5)); // NEW
+    const settings = h.window.document.querySelector('[data-coordination-settings]'), preset = settings.querySelector('select'); assert.equal(settings.open, true); // NEW
+    preset.value = 'project-first'; preset.dispatchEvent(new h.window.Event('change')); preset.focus(); // NEW
+    [...settings.querySelectorAll('button')].find(item => item.textContent === 'Approve').click(); await settle(); // NEW
+    assert.equal(preset.value, 'project-first'); assert.equal(h.window.document.activeElement, preset); assert.match(settings.textContent, /Unsaved changes/); // NEW
+    assert.equal(h.calls.filter(item => item.coordinationInput?.operation === 'approve').length, 1); assert.equal(settings.querySelector('[data-coordination-request]'), null); // NEW
+    assert.equal(settings.querySelector('input[type="checkbox"]').checked, true); assert.equal(settings.querySelectorAll('input[type="checkbox"]')[1].disabled, true); // NEW
+}); // NEW
+
+test('coordination eligibility and uncertain policy retries use exact operation identities', async t => { // NEW
+    const h = harness(t); await settle(); let snapshot = coordinationSnapshot({ self: { eligible: false, withdrawn: false, current: false, request: null } }), fail = true; // NEW
+    h.bridge.collaborationAction = async input => { // NEW
+        h.calls.push({ coordinationInput: input }); if (input.operation === 'request') snapshot = { ...snapshot, self: { ...snapshot.self, request: { status: 'pending' } } }; // NEW
+        if (input.operation === 'policy' && fail) { fail = false; throw Object.assign(Error('Awaiting coordinator acceptance.'), { code: 'PEER_PENDING' }); } // NEW
+        return { ok: true, coordination: snapshot }; // NEW
+    }; // NEW
+    await h.sharing.showSharingDialog(); const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); // NEW
+    [...panel.querySelectorAll('button')].find(item => item.textContent === 'Request backup eligibility').click(); await settle(); // NEW
+    assert.ok([...panel.querySelectorAll('button')].find(item => item.textContent === 'Request pending' && item.disabled)); // NEW
+    const settings = panel.querySelector('[data-coordination-settings]'); settings.open = true; const preset = settings.querySelector('select'); preset.value = 'project-first'; preset.dispatchEvent(new h.window.Event('change')); // NEW
+    [...settings.querySelectorAll('button')].find(item => item.textContent === 'Save changes').click(); await settle(); // NEW
+    const retry = [...settings.querySelectorAll('button')].find(item => item.textContent === 'Confirm save'); assert.ok(retry); assert.equal(preset.disabled, true); retry.click(); await settle(); // NEW
+    const attempts = h.calls.filter(item => item.coordinationInput?.operation === 'policy').map(item => item.coordinationInput); assert.equal(attempts.length, 2); assert.equal(attempts[0].operationId, attempts[1].operationId); assert.deepEqual(attempts[0].policy, attempts[1].policy); // NEW
+}); // NEW
+
 test('managed starter saves require confirmation and normal autosave returns after completion', async t => { // CHANGE
-    const h = harness(t, { configure: ({ info }) => { info.protocolVersion = 5; } }); // CHANGE
+    const h = harness(t); // CHANGE: use the current shared protocol contract.
     h.window.TrellisObjectTransactions = { create: () => ({ transaction: () => null }) }; // CHANGE: this fixture exercises save authorization with the full-XML transport fallback.
     await settle(); // CHANGE
     assert.equal(h.current.isAutosave(), true); // CHANGE
@@ -351,14 +398,14 @@ test('canvas people update from live sessions without replacing the dialog or fo
     h.users.listUsers = () => [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }]; // CHANGE
     h.report({ sessions: [viewer], presence: [viewer], pendingChanges: [pendingActivity(), pendingActivity({ sessionId: 'old', deviceId: 'peer', online: false, saveState: 'failed' })] }); // CHANGE
     await h.sharing.showSharingDialog(); const overview = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), management = overview.querySelector('[data-sync-management]'), summary = management.querySelector('summary'); // CHANGE
-    await new Promise(resolve => setTimeout(resolve, 10)); management.open = true; summary.focus(); assert.match(overview.textContent, /2 people in this garden project/); // CHANGE: wait for initial dialog focus before simulating user focus.
+    await new Promise(resolve => setTimeout(resolve, 10)); management.open = true; summary.focus(); assert.match(overview.textContent, /2 people with this project open/); // CHANGE: wait for initial dialog focus before simulating user focus.
     const firstRow = overview.querySelector('[data-canvas-people] li'); h.report({ presence: [] }); // CHANGE
     assert.equal(overview.querySelector('[data-canvas-people] li'), firstRow, 'object selection does not change the canvas roster'); // CHANGE
     h.report({ sessions: [{ ...viewer, online: false }] }); await settle(); // CHANGE
-    assert.equal(h.window.document.querySelector('[aria-label="Garden project collaboration"]'), overview); assert.match(overview.textContent, /1 person in this garden project/); assert.doesNotMatch(overview.querySelector('[data-canvas-people]').textContent, /Bob/); // CHANGE
+    assert.equal(h.window.document.querySelector('[aria-label="Garden project collaboration"]'), overview); assert.match(overview.textContent, /1 person with this project open/); assert.doesNotMatch(overview.querySelector('[data-canvas-people]').textContent, /Bob/); // CHANGE
     assert.equal(h.window.document.activeElement, summary); assert.equal(management.open, true); assert.doesNotMatch(overview.textContent, /last reported|Bob is viewing/); // CHANGE
-    h.fireActivity(observation(0, [], { sessions: [viewer] })); assert.match(overview.textContent, /1 person in this garden project/, 'stale observations cannot restore expired people'); // CHANGE
-    h.report({ sessions: [viewer] }); assert.match(overview.textContent, /2 people in this garden project/); assert.equal(h.window.document.activeElement, summary); // CHANGE
+    h.fireActivity(observation(0, [], { sessions: [viewer] })); assert.match(overview.textContent, /1 person with this project open/, 'stale observations cannot restore expired people'); // CHANGE
+    h.report({ sessions: [viewer] }); assert.match(overview.textContent, /2 people with this project open/); assert.equal(h.window.document.activeElement, summary); // CHANGE
     const badge = h.window.document.querySelector('[data-object-key]'); assert.ok(badge); assert.doesNotMatch(badge.textContent, /viewing/); assert.match(badge.textContent, /pending project save|save failed/); // CHANGE
 }); // CHANGE
 
@@ -369,9 +416,9 @@ test('canvas roster counts signed-in people once and ignores background computer
     h.state.collaborators = [{ id: 'background', name: 'Background computer' }]; h.state.connectedCollaborators = 1; // NEW
     h.report({ sessions: [], holds: [], presence: [], pendingChanges: [] }); await h.sharing.showSharingDialog(); // NEW
     const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), names = () => [...panel.querySelectorAll('[data-canvas-people] li')].map(row => row.textContent); // NEW
-    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person in this garden project'); assert.deepEqual(names(), ['Zoe (you)']); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person with this project open'); assert.deepEqual(names(), ['Zoe (you)']); // NEW
     h.report({ sessions: [session('bob', 'b1'), session('bob', 'b2'), session('alice', 'other'), session('ada', 'a1'), session('stale', 'old', false), session('unknown-a', 'u1'), session('unknown-b', 'u2')], holds: [{ ...activeHold(), userId: 'bob', sessionId: 'b1' }], presence: [{ ...session('background', 'viewer'), targets: ['["","a"]'] }], pendingChanges: [pendingActivity({ userId: 'background', sessionId: 'old', online: false })] }); // NEW
-    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '5 people in this garden project'); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '5 people with this project open'); // NEW
     assert.deepEqual(names(), ['Zoe (you)', 'Ada', 'Bob', 'Unknown user', 'Unknown user']); // NEW
     assert.doesNotMatch(panel.querySelector('[data-canvas-people]').textContent, /Background|stale|viewing|editing|unknown-a/); // NEW
     const before = panel.querySelector('[data-canvas-people] li'); h.report({ sessions: [session('bob', 'b1'), session('bob', 'b2'), session('alice', 'other'), session('ada', 'a1'), session('stale', 'old', false), session('unknown-a', 'u1'), session('unknown-b', 'u2')] }); // NEW
@@ -383,7 +430,7 @@ test('missing people data shows no exact total and unauthenticated views request
     await h.sharing.showSharingDialog(); const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); // NEW
     assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, 'People status unavailable'); // NEW
     assert.equal(panel.querySelector('[data-canvas-people]').textContent, '<b>Alice</b> (you)'); assert.equal(panel.querySelector('[data-canvas-people] b'), null); // NEW
-    h.report({ sessions: [] }); assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person in this garden project'); // NEW
+    h.report({ sessions: [] }); assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person with this project open'); // NEW
     h.report({ sessions: null }); assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, 'People status unavailable'); // NEW
     h.users.getCurrentUser = () => null; h.fireStatus(); // NEW
     assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, 'Sign in to see who has this garden project open.'); assert.equal(panel.querySelector('[data-canvas-people]').children.length, 0); // NEW
@@ -396,7 +443,7 @@ test('sync status keeps transport and access states distinct from the canvas peo
     h.state.connectedPeers = 2; for (const [state, label] of [['upToDate', 'Up to date'], ['syncing', 'Syncing']]) { h.state.state = state; h.fireStatus(); assert.equal(sync.textContent, label); } // NEW
     h.state.state = 'unavailable'; h.state.pending = true; h.fireStatus(); assert.match(sync.textContent, /^Awaiting approval/); // NEW
     h.state.pending = false; h.state.localOnly = true; h.fireStatus(); assert.match(sync.textContent, /^Local only/); // NEW
-    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person in this garden project'); // NEW
+    assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person with this project open'); // NEW
 }); // NEW
 
 test('management is collapsed, preserves pause and admin workflows, and keeps joining elsewhere', async t => { // NEW
@@ -441,7 +488,7 @@ test('sync dialog surfaces local save failure, coalesces retries and retains foc
     fail(new Error('Disk unavailable')); await settle(); assert.equal(retry.disabled, false); assert.equal(retry.hidden, false); assert.equal(h.current.modified, true); // NEW
     assert.match(panel.querySelector('[data-status]').textContent, /Disk unavailable/); h.heartbeat(); await settle(); assert.match(panel.querySelector('[data-status]').textContent, /Disk unavailable/); // NEW
     h.bridge.collaborationAction = original; retry.focus(); retry.click(); await settle(); assert.equal(h.current.modified, false); assert.equal(retry.hidden, true); // NEW
-    assert.equal(h.window.document.activeElement, panel.querySelector('[data-activity-close]')); assert.equal(panel.querySelector('[data-canvas-save-status]').textContent, 'Local changes are saved.'); // NEW
+    assert.equal(h.window.document.activeElement, panel.querySelector('[data-activity-close]')); assert.equal(panel.querySelector('[data-canvas-save-status]').textContent, 'Saved on this computer'); // NEW
     const count = h.calls.length; retry.click(); await settle(); assert.equal(h.calls.slice(count).some(call => call.collaboration?.kind === 'save'), false); // NEW
 }); // NEW
 
@@ -1336,7 +1383,7 @@ test('native synchronization text gets a keyboard control whose callback expires
 test('opening readiness waits for login restoration but permits an unauthenticated managed garden', async t => { // NEW
     let classify, restore; // NEW
     const h = harness(t, { configure({ users, bridge, info }) { // NEW
-        info.protocolVersion = 5; users.getCurrentUser = () => null; // NEW
+        users.getCurrentUser = () => null; // CHANGE: retain the current shared protocol contract.
         users.whenLoginRestored = () => new Promise(resolve => { restore = resolve; }); // NEW
         bridge.getStatus = () => new Promise(resolve => { classify = resolve; }); // NEW
     } }); // NEW

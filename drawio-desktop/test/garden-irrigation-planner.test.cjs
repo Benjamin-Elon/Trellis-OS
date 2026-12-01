@@ -8,11 +8,16 @@ const { JSDOM } = require("jsdom");
 const PROJECT_ROOT = path.join(__dirname, "..");
 const PLUGIN_PATH = path.join(PROJECT_ROOT, "drawio", "src", "main", "webapp", "plugins", "garden_planner_plugins", "Garden_Irrigation_Planner.js");
 const trackedDomWindows = []; // NEW
-const trackedTimers = new Set(); // NEW
+const trackedTimers = new Map(); // CHANGE: retain the cancellation operation instead of guessing a handle's type.
+
+/** Cancel native handles and queued synthetic callbacks before releasing fixture ownership. */ // NEW
+function cancelTrackedTimers() { // NEW
+    for (const cancel of trackedTimers.values()) cancel(); // NEW
+    trackedTimers.clear(); // NEW
+} // NEW
 
 test.afterEach(() => { // NEW
-    for (const timer of trackedTimers) { if (timer && typeof timer === "object") timer.cleared = true; else clearTimeout(timer); } // CHANGE
-    trackedTimers.clear(); // NEW
+    cancelTrackedTimers(); // CHANGE
     while (trackedDomWindows.length) { // NEW
         const win = trackedDomWindows.pop(); // NEW
         if (win && typeof win.close === "function") win.close(); // NEW
@@ -146,7 +151,7 @@ function loadPlugin(options = {}) {
         if (options.immediateZeroTimers && Number(delay || 0) === 0) { fn(...args); return null; } // NEW
         if (options.manualTimers) { // NEW
             const timer = { fn, delay, args, cleared: false }; // NEW
-            trackedTimers.add(timer); // NEW
+            trackedTimers.set(timer, () => { timer.cleared = true; }); // CHANGE
             timerQueue.push(timer); // NEW
             return timer; // NEW
         } // NEW
@@ -154,14 +159,14 @@ function loadPlugin(options = {}) {
             trackedTimers.delete(timer); // NEW
             fn(...args); // NEW
         }, delay); // NEW
-        trackedTimers.add(timer); // NEW
+        trackedTimers.set(timer, () => clearTimeout(timer)); // CHANGE: Node Timeout handles are objects too.
         return timer; // NEW
     } // NEW
     function trackedClearTimeout(timer) { // NEW
         if (timer === null || typeof timer === "undefined") return; // NEW
-        if (timer && typeof timer === "object") { timer.cleared = true; trackedTimers.delete(timer); return; } // NEW
-        trackedTimers.delete(timer); // NEW
-        clearTimeout(timer); // NEW
+        const cancel = trackedTimers.get(timer); // NEW
+        if (cancel) cancel(); else clearTimeout(timer); // CHANGE: repeated cancellation remains harmless.
+        trackedTimers.delete(timer); // CHANGE
     } // NEW
     function runTrackedTimers() { // NEW
         const pending = timerQueue.splice(0, timerQueue.length); // NEW
@@ -308,6 +313,26 @@ function loadPlugin(options = {}) {
     moduleCell.value.setAttribute(graph.__trellisIrrigationPlanner.attrs.CATALOG_JSON, JSON.stringify(graph.__trellisIrrigationPlanner.starterCatalog())); // CHANGE: seed creation defaults explicitly, before exercising native reads.
     return { api: graph.__trellisIrrigationPlanner, graph, model, root, moduleCell, bed, bed2, document, ui, actions, undoManager, consoleLogs, context, runTrackedTimers, previewGraphs }; // CHANGE
 }
+
+test("native fixture timer cancellation prevents its callback after ownership is released", async () => { // NEW
+    const { context } = loadPlugin(); let calls = 0; // NEW
+    const timer = context.setTimeout(() => { calls++; }, 10); // NEW
+    context.clearTimeout(timer); context.clearTimeout(timer); // NEW
+    await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(calls, 0); // NEW
+}); // NEW
+
+test("fixture teardown cancels both native and synthetic timers", async () => { // NEW
+    const native = loadPlugin(), manual = loadPlugin({ manualTimers: true }); let calls = 0; // NEW
+    native.context.setTimeout(() => { calls++; }, 10); manual.context.setTimeout(() => { calls++; }, 10); // NEW
+    cancelTrackedTimers(); manual.runTrackedTimers(); // NEW
+    await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(calls, 0); // NEW
+}); // NEW
+
+test("synthetic fixture timers preserve uncanceled callback order", () => { // NEW
+    const { context, runTrackedTimers } = loadPlugin({ manualTimers: true }), calls = []; // NEW
+    context.setTimeout(() => calls.push(1), 0); const canceled = context.setTimeout(() => calls.push(2), 0); context.setTimeout(() => calls.push(3), 0); // NEW
+    context.clearTimeout(canceled); runTrackedTimers(); assert.deepEqual(calls, [1, 3]); // NEW
+}); // NEW
 
 function absoluteGeometry(cell) {
     const geo = cell && cell.geometry || { x: 0, y: 0, width: 80, height: 30 };
@@ -4227,9 +4252,9 @@ test("BOM counts generated pipe edges by size and lifecycle without explicit way
     const target = api.__test.createPartAssembly(moduleCell, catalog.items.find(item => item.id === "micro_emitter_1_0_gph"), { x: 30, y: 360 }); // NEW
     const sourcePort = { cellId: api.__test.firstAssemblyPart(source.assembly).getId(), role: "output", index: 0 }; // NEW
     const targetPort = { cellId: api.__test.firstAssemblyPart(target.assembly).getId(), role: "input", index: 0 }; // NEW
-    const suggestion = api.__test.bridgeSuggestionsForPorts(moduleCell, sourcePort, targetPort).find(entry => JSON.stringify(entry.partIds) === JSON.stringify(["reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4"])); // NEW
-    assert.ok(suggestion, "expected reducer plus transfer barb suggestion"); // NEW
-    const plan = api.__test.ConnectionChainPlanner.planBridge(moduleCell, sourcePort, targetPort, suggestion.partIds.map(id => catalog.items.find(item => item.id === id))); // NEW
+    const parts = ["reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4"].map(id => catalog.items.find(item => item.id === id)); // CHANGE: the preceding connection case verifies discovery of this exact chain.
+    assert.ok(parts.every(Boolean), "expected reducer plus transfer barb catalog entries"); // CHANGE
+    const plan = api.__test.ConnectionChainPlanner.planBridge(moduleCell, sourcePort, targetPort, parts); // CHANGE: retain real planning and application before measuring BOM behavior.
     assert.equal(plan.ok, true, plan.reason); // NEW
     const applied = api.__test.ConnectionChainPlanner.applyBridge(moduleCell, plan); // NEW
     assert.equal(applied.ok, true, applied.reason); // NEW

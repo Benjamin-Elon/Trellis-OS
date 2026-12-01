@@ -25,7 +25,7 @@ function verifyResumePolicy(prior, mode) { // NEW
     if (prior.pilot !== undefined && prior.pilot !== false) throw Error('Pilot reports cannot be resumed.'); // NEW
     if (prior.sampleCount !== 5 || prior.statistic !== 'slowest-three-mean') throw Error('Resume requires five samples and the slowest-three-mean statistic.'); // CHANGE
     if (prior.requestedCampaigns !== 1 || JSON.stringify(prior.editCounts) !== '[0,10000]') throw Error('Resume requires one repetition of both endpoint workloads.'); // CHANGE
-    if (JSON.stringify(prior.protocols) !== '[5]') throw Error('Resume requires protocol 5 qualification evidence.'); // CHANGE
+    if (JSON.stringify(prior.protocols) !== '[6]') throw Error('Resume requires protocol 6 qualification evidence.'); // CHANGE
     if (!['real', 'split'].includes(mode) || prior.autosaveTimingMode !== mode || !Array.isArray(prior.runs) || prior.runs.some(run => run.autosaveTimingMode !== mode)) throw Error('Resume requires the same autosave timing policy.'); // CHANGE
 } // NEW
 function main(args = process.argv.slice(2)) { // NEW
@@ -38,9 +38,9 @@ function main(args = process.argv.slice(2)) { // NEW
     verifySources(sourceRoot); const candidateHash = verifyRuntime(project, sourceRoot); // CHANGE
     if (prior && prior.candidateHash !== candidateHash) throw Error('Resume candidate identity is missing or changed.'); // CHANGE
     const reportPath = path.join(campaign, 'summary.json'); // NEW
-    const gardenProtocol = 5, campaignIndex = 1; // CHANGE: protocol and repetition remain explicit report metadata.
+    const gardenProtocol = 6, campaignIndex = 1; // CHANGE: protocol and repetition remain explicit report metadata.
     const operations = ['manual', 'autosave', 'overlap', 'unchanged', 'refresh', 'checkpoint', 'invitation']; // CHANGE
-    const summary = { sourceRoot, candidateHash, sampleCount: 5, statistic: 'slowest-three-mean', autosaveTimingMode: options.autosaveTimingMode, requestedCampaigns: 1, protocols: [5], editCounts: [0, 10000], operations, targetMs: 5000, complete: false, accepted: false, runs: [], ...(prior ? { resumedFrom: path.resolve(options.resume), extraEvidence: [...(prior.extraEvidence || []), ...(prior.runs || []).filter(run => run.gardenProtocol !== 5 || run.campaignIndex !== 1 || ![0, 10000].includes(run.edits))] } : {}) }; // CHANGE: one repetition and five samples retain protocol 5, both endpoints, and all operations.
+    const summary = { sourceRoot, candidateHash, sampleCount: 5, statistic: 'slowest-three-mean', autosaveTimingMode: options.autosaveTimingMode, requestedCampaigns: 1, protocols: [6], editCounts: [0, 10000], operations, targetMs: 5000, complete: false, accepted: false, runs: [], ...(prior ? { resumedFrom: path.resolve(options.resume), extraEvidence: [...(prior.extraEvidence || []), ...(prior.runs || []).filter(run => run.gardenProtocol !== 6 || run.campaignIndex !== 1 || ![0, 10000].includes(run.edits))] } : {}) }; // CHANGE: one repetition and five samples retain protocol 6, both endpoints, and all operations.
     const persist = () => fs.writeFileSync(reportPath, JSON.stringify(summary, null, 2)); // NEW
     persist(); console.log('Campaign:', campaign); // NEW
     for (const edits of summary.editCounts) { // CHANGE

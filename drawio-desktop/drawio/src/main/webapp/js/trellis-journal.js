@@ -4,7 +4,7 @@
     const document = root.document, MAX_PHOTOS = 10; // NEW
     let activeViewer = null; // NEW
     const node = (tag, text, className) => { const value = document.createElement(tag); if (text != null) value.textContent = text; if (className) value.className = className; return value; }; // NEW
-    function button(label, action, primary = false) { const value = node('button', label); value.type = 'button'; value.className = primary ? 'trellis-journal-primary' : ''; value.addEventListener('click', action); return value; } // NEW
+    function button(label, action, primary = false) { const value = node('button', label); value.type = 'button'; if (primary) value.classList.add('trellis-journal-primary'); root.Trellis?.ui?.applyButtonStyle?.(value, primary ? 'action' : 'neutral'); value.addEventListener('click', action); return value; } // CHANGE
     function rich(value) { const host = node('div', null, 'trellis-journal-rich'); if (root.DOMPurify && root.TrellisContentPolicy) host.innerHTML = root.TrellisContentPolicy.richText(root.DOMPurify.sanitize(value || '', { ALLOWED_TAGS: ['p', 'div', 'br', 'strong', 'b', 'em', 'i', 'h3', 'ul', 'ol', 'li', 'a', 'span'], ALLOWED_ATTR: ['href'], ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i })); else host.textContent = value || ''; return host; } // NEW
     const date = value => value ? new Intl.DateTimeFormat(root.mxLanguage && root.mxLanguage !== 'none' ? root.mxLanguage : root.navigator.language, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(value)) : ''; // NEW
     function openDialog(dialog) { document.body.append(dialog); if (dialog.showModal) dialog.showModal(); else { dialog.setAttribute('open', ''); dialog.setAttribute('aria-modal', 'true'); } } // NEW
@@ -327,6 +327,6 @@
             return { asset: render(2048), thumbnail: render(480) }; // NEW
         } finally { bitmap.close(); } // NEW
     } // NEW
-    root.TrellisJournal = Object.freeze({ show, close: () => activeViewer?.navigate(activeViewer.destroy) }); // NEW
+    root.TrellisJournal = Object.freeze({ show, normalizePhoto, normalizeLink: normalizeJournalLink, close: () => activeViewer?.navigate(activeViewer.destroy) }); // CHANGE: course outlines reuse the established photo normalization and link handling.
 })(typeof window !== 'undefined' ? window : globalThis); // NEW
 

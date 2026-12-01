@@ -34,7 +34,7 @@ function verifyAutosaveTiming(workload, expectedMode) { // CHANGE
 /** Re-evaluate raw samples instead of trusting summary booleans or precomputed slowest-three averages. */ // CHANGE
 function verifyWorkload(result, run, sourceRoot) { // NEW
     const workload = result.cases?.[0]; // NEW
-    if (run.gardenProtocol !== 5 || !result.complete || !result.accepted || result.suspended || result.sampleCount !== 5 || result.statistic !== 'slowest-three-mean' || result.recordCount !== run.edits || result.cases?.length !== 1 || path.resolve(result.sourceRoot) !== sourceRoot || workload?.gardenProtocol !== run.gardenProtocol || workload?.mode !== 'shared' || workload.productionService !== true || workload.historicalContentRevisions !== run.edits) fail('Missing complete production workload: ' + run.campaignIndex + '/' + run.edits); // CHANGE
+    if (run.gardenProtocol !== 6 || !result.complete || !result.accepted || result.suspended || result.sampleCount !== 5 || result.statistic !== 'slowest-three-mean' || result.recordCount !== run.edits || result.cases?.length !== 1 || path.resolve(result.sourceRoot) !== sourceRoot || workload?.gardenProtocol !== run.gardenProtocol || workload?.mode !== 'shared' || workload.productionService !== true || workload.historicalContentRevisions !== run.edits) fail('Missing complete production workload: ' + run.campaignIndex + '/' + run.edits); // CHANGE
     if (workload.archiveAudit?.archiveScans !== 0 || workload.archiveAudit?.historicalRecordsRead !== 0 || !workload.timings?.some(item => item.phase === 'read') || workload.timings.filter(item => item.phase === 'read').some(item => item.replayCount !== 0 || item.historicalRecordsRead !== 0)) fail('Historical work was observed.'); // NEW
     verifyAutosaveTiming(workload, run.autosaveTimingMode); // CHANGE: split evidence never presents injected time as a real wait.
     const slowestThreeMeanMs = {}; // CHANGE: recompute every operation independently from its raw samples.
@@ -52,10 +52,10 @@ function verifyQualification(project, reportFile) { // NEW
     if (summary.pilot !== undefined && summary.pilot !== false) fail('Pilot reports cannot qualify a release.'); // NEW
     const autosaveTimingMode = summary.autosaveTimingMode; // CHANGE
     if (!['real', 'split'].includes(autosaveTimingMode)) fail('Unknown autosave timing policy.'); // NEW
-    if (!summary.complete || !summary.accepted || summary.requestedCampaigns !== 1 || summary.sampleCount !== 5 || summary.statistic !== 'slowest-three-mean' || summary.targetMs !== 5000 || JSON.stringify(summary.protocols) !== '[5]' || JSON.stringify(summary.editCounts) !== '[0,10000]' || summary.runs?.length !== 2) fail('Both fresh-and-10000 workloads for protocol 5 must qualify.'); // CHANGE: one repetition retains fresh initialization and large-history cases.
+    if (!summary.complete || !summary.accepted || summary.requestedCampaigns !== 1 || summary.sampleCount !== 5 || summary.statistic !== 'slowest-three-mean' || summary.targetMs !== 5000 || JSON.stringify(summary.protocols) !== '[6]' || JSON.stringify(summary.editCounts) !== '[0,10000]' || summary.runs?.length !== 2) fail('Both fresh-and-10000 workloads for protocol 6 must qualify.'); // CHANGE: one repetition retains fresh initialization and large-history cases.
     const expected = new Set([0, 10000]); // CHANGE
     for (const run of summary.runs) { // NEW
-        if (run.gardenProtocol !== 5 || run.campaignIndex !== 1 || !expected.delete(run.edits) || run.exitCode !== 0 || !run.qualified || !run.measurementComplete || !run.historyIndependent) fail('Missing, duplicated, or failed campaign workload.'); // CHANGE
+        if (run.gardenProtocol !== 6 || run.campaignIndex !== 1 || !expected.delete(run.edits) || run.exitCode !== 0 || !run.qualified || !run.measurementComplete || !run.historyIndependent) fail('Missing, duplicated, or failed campaign workload.'); // CHANGE
         if (run.autosaveTimingMode !== autosaveTimingMode) fail('Mixed autosave timing policies.'); // CHANGE
         if (run.resultHash !== hash(run.resultFile)) fail('Raw workload evidence changed.'); // CHANGE
         verifyWorkload(read(run.resultFile), run, sourceRoot); // NEW

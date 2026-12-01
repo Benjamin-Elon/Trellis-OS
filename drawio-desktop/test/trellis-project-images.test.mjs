@@ -60,3 +60,12 @@ test('project photos reject remote references, invalid crop data and incorrect r
     assert.throws(() => images.photo({ ...fixtures.fullImage, editing: { ...fixtures.fullImage.editing, zoom: 5 } }, 'full'), /crop/); // NEW
     assert.throws(() => images.photo({ ...fixtures.fullImage, editing: { ...fixtures.fullImage.editing, sourceDataUrl: fixtures.png(1025, 1) } }, 'full'), /dimensions/); // NEW
 }); // NEW
+
+/** Identical raw bytes share one address even when the signed display metadata changes. */ // NEW
+test('public image references deduplicate bytes and separate missing assets from authorization metadata', async () => { // NEW
+    const { publicProjectImages } = await import('../src/main/trellis-project-images.js'), { digest, canonical } = await import('../src/main/trellis-share-protocol.js'), written = new Map(), repository = { put: async (kind, bytes) => { const hash = digest(bytes); written.set(hash, Buffer.from(bytes)); return { version: 1, scope: { kind: 'project', id: 'garden' }, kind, hash, bytes: bytes.length }; } }; // NEW
+    const first = await publicProjectImages(record(), repository), second = await publicProjectImages({ ...record(), full: { ...record().full, updatedAt: 'changed' } }, repository); // NEW
+    assert.equal(first.version, 2); assert.equal(first.full.ref.hash, second.full.ref.hash); assert.equal(written.size, 2); assert.doesNotMatch(canonical(first), /dataUrl|sourceDataUrl|base64/); assert.deepEqual(images.display(first), first); // NEW
+    assert.throws(() => images.display({ ...first, full: { ...first.full, ref: { ...first.full.ref, hash: '../escape' } } }), /address/); // NEW
+    written.clear(); assert.deepEqual(images.display(first), first); // NEW: display metadata validation does not read image bytes.
+}); // NEW

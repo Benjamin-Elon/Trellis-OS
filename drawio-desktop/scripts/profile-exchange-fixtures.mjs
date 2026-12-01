@@ -2,10 +2,24 @@
 import fs from 'node:fs/promises'; // CHANGE
 import path from 'node:path'; // CHANGE
 import { spawn } from 'node:child_process'; // CHANGE
+import os from 'node:os'; // NEW: disclose resource pressure alongside serial measurements.
 import { fileURLToPath } from 'node:url'; // CHANGE
 import { runLane, sources, changedInputs } from './verify-exchange-foundation.mjs'; // CHANGE
 const project = fileURLToPath(new URL('../', import.meta.url)); // CHANGE
 const files = ['trellis-csa-owner.test.mjs', 'trellis-exchange-preparation.test.mjs', 'trellis-exchange-transport-integration.test.mjs', 'trellis-garden-communities.test.mjs']; // CHANGE
+
+/** Select one top-level test file without changing the established unfiltered campaign. */ // NEW
+export function parseProfileArgs(argv) { // NEW
+    const options = {}; // NEW
+    for (let index = 0; index < argv.length; index++) { // NEW
+        const name = argv[index], key = name === '--file' ? 'file' : name === '--test-name-pattern' ? 'testNamePattern' : null; // NEW
+        if (!key || options[key] !== undefined || !argv[index + 1] || argv[index + 1].startsWith('--')) throw new Error('Use --file <test filename> and optional --test-name-pattern <regular expression>.'); // NEW
+        options[key] = argv[++index]; // NEW
+    } // NEW
+    if (options.file && !/^[\w-]+\.test\.(?:cjs|mjs)$/.test(options.file)) throw new Error('Profiling requires one top-level test filename.'); // NEW
+    if (options.testNamePattern) { if (!options.file) throw new Error('--test-name-pattern requires --file.'); new RegExp(options.testNamePattern); } // NEW
+    return options; // NEW
+} // NEW
 
 /** Retain CPU samples alongside the existing raw events; baseline children disable all fixture instrumentation. */ // CHANGE
 export function executeProfile(directory, diagnostic) { // CHANGE
@@ -43,14 +57,16 @@ async function cpuSummary(directory) { // CHANGE
 } // CHANGE
 
 /** Independent samples are measurements, never retries that replace a failed result. */ // CHANGE
-export async function profileFile(file, directory, completedFiles) { // CHANGE
+export async function profileFile(file, directory, completedFiles, options = {}) { // CHANGE: selected samples retain identical file/name filters.
     const samples = [], cpuDirectory = path.join(directory, 'cpu', String(files.indexOf(file))); // CHANGE
     await fs.mkdir(cpuDirectory, { recursive: true }); // CHANGE: keep V8's native profile writer below Windows path limits.
     for (let index = 0; index < 4; index++) { // CHANGE
         const diagnostic = index === 3, output = path.join(directory, file, diagnostic ? 'diagnostic' : 'baseline-' + (index + 1)); // CHANGE
         console.log('FIXTURE MEASUREMENT:', file, diagnostic ? 'diagnostic' : 'baseline ' + (index + 1)); // CHANGE
-        const sample = await measurements(await runLane({ name: 'selected', concurrency: 1, files: [file] }, output, executeProfile(cpuDirectory, diagnostic))); // CHANGE
-        samples.push({ diagnostic, ...sample }); // CHANGE
+        const host = { parallelism: os.availableParallelism(), totalMemory: os.totalmem(), freeMemory: os.freemem(), uptimeSeconds: os.uptime() }; // NEW
+        const lane = { name: /-runtime\.test\.mjs$/.test(file) ? 'native' : 'selected', concurrency: 1, files: [file], testNamePattern: options.testNamePattern }; // NEW
+        const sample = await measurements(await runLane(lane, output, executeProfile(cpuDirectory, diagnostic))); // CHANGE
+        samples.push({ diagnostic, host, ...sample }); // CHANGE
         await fs.writeFile(path.join(directory, 'progress.json'), JSON.stringify({ acceptance: false, completedFiles, current: file, samples }, null, 2)); // CHANGE
     } // CHANGE
     const baseline = samples.filter(sample => !sample.diagnostic), diagnostic = samples.find(sample => sample.diagnostic); // CHANGE
@@ -60,11 +76,11 @@ export async function profileFile(file, directory, completedFiles) { // CHANGE
     for (let index = 0; index < baseline.length; index++) if (baseline[index].status !== 'passed') comparisonIssues.push('Baseline ' + (index + 1) + ' failed; retain its raw failure evidence.'); // CHANGE
     if (baseline.some(sample => sample.fixtureRecords !== 0)) comparisonIssues.push('An ordinary baseline unexpectedly emitted fixture timings.'); // CHANGE
     if (diagnostic.status !== 'passed') comparisonIssues.push('The diagnostic sample failed.'); // CHANGE
-    if (!diagnostic.fixtureRecords) comparisonIssues.push('The diagnostic sample emitted no fixture timings.'); // CHANGE
+    if (files.includes(file) && !diagnostic.fixtureRecords) comparisonIssues.push('The diagnostic sample emitted no fixture timings.'); // CHANGE: generic CPU workloads need not implement the Exchange fixture phases.
     if (!cpu.profiles.length) comparisonIssues.push('The diagnostic CPU artifact is missing.'); // CHANGE
     if (!samples.every(sameScenarios)) comparisonIssues.push('Scenario names or results differ between samples.'); // CHANGE
     const sorted = baseline.map(sample => sample.executionMs).sort((a, b) => a - b); // CHANGE
-    return { file, status: comparisonIssues.length ? 'failed' : 'passed', baselineComparable, comparisonIssues, medianExecutionMs: baselineComparable ? sorted[1] : null, cpu, samples }; // CHANGE
+    return { file, testNamePattern: options.testNamePattern || null, status: comparisonIssues.length ? 'failed' : 'passed', baselineComparable, comparisonIssues, medianExecutionMs: baselineComparable ? sorted[1] : null, cpu, samples }; // CHANGE
 } // CHANGE
 
 /** Present file wall times and disjoint fixture phases without treating diagnostic overhead as a baseline. */ // CHANGE
@@ -91,12 +107,14 @@ function formatProfileReport(summary) { // CHANGE
 } // CHANGE
 
 /** Run every sample even after a failed sample; retain failures and never produce acceptance evidence. */ // CHANGE
-export async function profileExchangeFixtures() { // CHANGE
-    const directory = path.join(project, '.test-artifacts/exchange-completion/development', 'fixture-profile-' + new Date().toISOString().replace(/[:.]/g, '-')); // CHANGE
+export async function profileExchangeFixtures(options = {}) { // CHANGE
+    const selectedFiles = options.file ? [options.file] : files; // NEW
+    for (const file of selectedFiles) await fs.access(path.join(project, 'test', file)); // NEW: reject missing selections before creating a partial campaign.
+    const directory = options.directory || path.join(project, '.test-artifacts/exchange-completion/development', 'fixture-profile-' + new Date().toISOString().replace(/[:.]/g, '-')); // CHANGE
     await fs.mkdir(directory, { recursive: true }); const results = [], before = await sources(); let observedChanges = []; // CHANGE
     await fs.writeFile(path.join(directory, 'source-before.json'), JSON.stringify(before, null, 2)); // CHANGE
-    for (const file of files) { // CHANGE
-        results.push(await profileFile(file, directory, results.map(result => result.file))); // CHANGE
+    for (const file of selectedFiles) { // CHANGE
+        results.push(await profileFile(file, directory, results.map(result => result.file), options)); // CHANGE
         await fs.writeFile(path.join(directory, 'results.json'), JSON.stringify(results, null, 2)); // CHANGE
         const checkpoint = await sources(); observedChanges = changedInputs(before, checkpoint); // CHANGE
         await fs.writeFile(path.join(directory, 'source-after-' + file + '.json'), JSON.stringify(checkpoint, null, 2)); // CHANGE
@@ -104,12 +122,11 @@ export async function profileExchangeFixtures() { // CHANGE
     } // CHANGE
     const after = await sources(), changedSources = [...new Set([...observedChanges, ...changedInputs(before, after)])]; // CHANGE
     await fs.writeFile(path.join(directory, 'source-after.json'), JSON.stringify(after, null, 2)); // CHANGE
-    const summary = { mode: 'fixture-profiling', acceptance: false, status: results.some(result => result.status !== 'passed') ? 'failed' : changedSources.length ? 'invalidated' : 'passed', sourceStable: !changedSources.length, changedSources, unrunFiles: files.filter(file => !results.some(result => result.file === file)), generatedAt: new Date().toISOString(), node: process.version, directory, files: results }; // CHANGE
+    const summary = { mode: 'fixture-profiling', acceptance: false, status: results.some(result => result.status !== 'passed') ? 'failed' : changedSources.length ? 'invalidated' : 'passed', sourceStable: !changedSources.length, changedSources, selection: { files: selectedFiles, testNamePattern: options.testNamePattern || null }, unrunFiles: selectedFiles.filter(file => !results.some(result => result.file === file)), generatedAt: new Date().toISOString(), node: process.version, directory, files: results }; // CHANGE
     await fs.writeFile(path.join(directory, 'summary.json'), JSON.stringify(summary, null, 2)); // CHANGE
     await fs.writeFile(path.join(directory, 'summary.md'), formatProfileReport(summary)); // CHANGE
     console.log('FIXTURE PROFILE:', summary.status, path.join(directory, 'summary.md')); return summary; // CHANGE
 } // CHANGE
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { // CHANGE
-    if (process.argv.length > 2) throw new Error('Fixture profiling takes no arguments; all four files and samples are required.'); // CHANGE
-    profileExchangeFixtures().then(result => { process.exitCode = result.status === 'passed' ? 0 : 1; }).catch(error => { console.error(error); process.exitCode = 1; }); // CHANGE
+    profileExchangeFixtures(parseProfileArgs(process.argv.slice(2))).then(result => { process.exitCode = result.status === 'passed' ? 0 : 1; }).catch(error => { console.error(error); process.exitCode = 1; }); // CHANGE
 } // CHANGE

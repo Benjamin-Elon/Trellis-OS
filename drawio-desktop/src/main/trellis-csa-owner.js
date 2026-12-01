@@ -204,13 +204,13 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
                 const id = workspaceId(corrected.workspace.value.scope), prior = state.exchangeRecords[id];
                 const endpoints = await transport.workspaceRecipients(canvas, state, season.owner), ownerView = await transport.seal(corrected.value, endpoints, 'owner-workspace-' + id);
                 const archiveChange = state.exchangeArchiveRoot ? { ...await archive.prepare(state.exchangeArchiveRoot, id, null), archived: false } : undefined; // NEW
-                add({ ...prior, ...(archiveChange ? { archiveChange } : {}), ownerEndpoints: endpoints, ownerView, revision: prior.revision + 1, previousDigest: digest(canonical(prior)), requestHash: hash, preparedPosition: pos(initial), ...await vault.sealHead(corrected.value, id, await vault.load(state)) }); // CHANGE
+                add({ ...prior, ...(archiveChange ? { archiveChange } : {}), procurement: prior.procurement || { ...globalThis.TrellisProcurementCore.publication(corrected.value.procurement), defaultsSequence: 0, selectedCatalogues: [] }, ownerEndpoints: endpoints, ownerView, revision: prior.revision + 1, previousDigest: digest(canonical(prior)), requestHash: hash, preparedPosition: pos(initial), ...await vault.sealHead(corrected.value, id, await vault.load(state)) }); // CHANGE
             }
             if (operation.kind === 'csa.end' && result.state === 'accepted') { // CHANGE
                 const id = yearKey(canvas, season.owner, season.year), budget = await open(state, id), value = { version: 1, used: forecastBudget(season, budget?.value, operation.at) };
                 const head = await prepareHead(state, budget?.head, id, budget?.head.garden || season.garden, value, hash, { version: 1, owner: season.owner, year: season.year, active: false, budget: true }, true); add(head);
             }
-            const head = await prepareHead(state, found?.head, season.id, season.garden, season, hash, { version: 1, owner: season.owner, year: season.year, active: season.state === 'active', lock: season.lock }, !!found && !state.exchangeRecords?.[season.id]);
+            const head = await prepareHead(state, found?.head, season.id, season.garden, season, hash, { version: 1, owner: season.owner, year: season.year, active: season.state === 'active', lock: season.lock, ...(season.cropAvailability !== undefined ? { availability: true } : {}) }, !!found && !state.exchangeRecords?.[season.id]); // CHANGE
             add(head);
             return { type: 'batch', requestHash: hash, preparedPosition: pos(initial), records };
         }, available);

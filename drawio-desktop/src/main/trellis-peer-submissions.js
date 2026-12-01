@@ -6,8 +6,8 @@ import { SYNC_PROTOCOL, canonical, digest, safeId, signRecord, verifyRecord } fr
 const empty = () => ({ sequence: 0, hash: null }); // NEW
 const hashPattern = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value); // NEW
 /** Transport neither supplies authority nor applies XML; the accepted-state owner does both. */ // NEW
-export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, onPublish = async () => {}, assertActive = () => {} }) { // NEW
-    const schema = canvas.protocolVersion || 5, root = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + schema, 'submissions'); // CHANGE
+export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, onPublish = async () => {}, assertActive = () => {}, resolveHistoricalOutcome }) { // NEW
+    const schema = canvas.protocolVersion || 6, root = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + schema, 'submissions'); // CHANGE
     const privateRoot = path.join(profile, 'peer-submissions', safeId(canvas.shareId), safeId(deviceId)); // NEW
     const scope = value => value?.schema === schema && value.shareId === canvas.shareId && value.diagramId === canvas.diagramId; // NEW
     const scoped = fields => ({ schema, shareId: canvas.shareId, diagramId: canvas.diagramId, contractRevision: SYNC_PROTOCOL.contractRevision, ...fields }); // CHANGE
@@ -69,6 +69,7 @@ export function createPeerSubmissions({ canvas, deviceId, keys, profile, writeAt
             if (envelope) break; if (submission.sequence > (previous.peerCursors?.find(cursor => cursor.authorDeviceId === deviceId)?.sequence || 0)) continue; // CHANGE: an abandoned branch cannot supply terminal results beyond the accepted cursor cutoff.
             envelope = await optional(outcomeFile(deviceId, submission.sequence, previous.epoch)); if (envelope) { signer = previous.publicKey; coordinator = previous.deviceId; epoch = previous.epoch; } // CHANGE
         } // CHANGE
+        if (!envelope && resolveHistoricalOutcome) { const previous = await resolveHistoricalOutcome(submission); if (previous) { envelope = previous.envelope; signer = previous.publicKey; coordinator = previous.deviceId; epoch = previous.epoch; } } // NEW: project owners resolve only the required accepted succession paths.
         if (!envelope) return null; const value = verify(envelope, signer, 'peer-outcome'); // CHANGE
         if (value.epoch !== epoch || value.deviceId !== coordinator || value.authorDeviceId !== deviceId || value.sequence !== submission.sequence || value.proposalId !== submission.proposal.payload.id || value.payloadHash !== digest(canonical(submission.proposal)) || !['accepted', 'rejected', 'conflict'].includes(value.status)) throw new Error('Invalid peer acceptance outcome.'); // CHANGE
         return value; // NEW

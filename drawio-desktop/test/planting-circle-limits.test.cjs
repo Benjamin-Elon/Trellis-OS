@@ -104,6 +104,26 @@ test('the active garden gets project budget priority and folded gardens release 
     } finally { h.close(); } // NEW
 }); // NEW
 
+test('pointer selection applies the latest garden budget after release without authored edits', async () => { // CHANGE
+    const h = fixture(); // CHANGE
+    try { // CHANGE
+        const first = h.group('gesture-first'), garden = h.graph.insertVertex(null, 'gesture-other', h.value({ garden_module: '1' }), 3000, 0, 2000, 2000, 'swimlane;module=1;'), second = h.group('gesture-second', 150, 110, garden); // CHANGE
+        const count = h.count(first); h.limits(count, count); h.graph.setSelectionCell(first); // CHANGE
+        const before = h.serialize(); h.undoManager.clear(); // CHANGE
+        const surface = h.window.document.createElement('div'); h.graph.container.append(surface); // CHANGE
+        surface.addEventListener('mousedown', event => event.stopPropagation()); // CHANGE
+        surface.dispatchEvent(new h.window.MouseEvent('mousedown', { bubbles: true, button: 0 })); // CHANGE
+        h.graph.setSelectionCell(second); h.graph.setSelectionCell(first); h.graph.setSelectionCell(second); // CHANGE
+        await new Promise(resolve => h.window.setTimeout(resolve, 0)); // CHANGE
+        assert.equal(h.collapsed(first), false); assert.equal(h.collapsed(second), true); // CHANGE
+        h.window.dispatchEvent(new h.window.MouseEvent('mouseup', { bubbles: true, button: 0 })); // CHANGE
+        assert.equal(h.collapsed(first), false); assert.equal(h.collapsed(second), true); // CHANGE
+        await new Promise(resolve => h.window.setTimeout(resolve, 0)); // CHANGE
+        assert.equal(h.collapsed(first), true); assert.equal(h.collapsed(second), false); // CHANGE
+        assert.equal(h.serialize(), before); assert.equal(h.undoManager.canUndo(), false); // CHANGE
+    } finally { h.close(); } // CHANGE
+}); // CHANGE
+
 test('legacy budgets remain serialized but no longer govern detail; exports include automatic summaries', () => { // CHANGE
     const h = fixture(); // NEW
     try { // NEW

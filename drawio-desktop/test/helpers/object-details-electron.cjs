@@ -93,7 +93,18 @@ app.whenReady().then(async () => { // NEW
     } // NEW
     async function screenshot(name) { fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, name + '.png'), (await capture(win)).toPNG()); } // NEW
     async function clickElement(selector) { // NEW
-        const point = await evaluate(`(() => { const rect=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(rect.left+rect.width/2),y:Math.round(rect.top+rect.height/2)}; })()`); // NEW
+        const point = await evaluate(`(() => { // CHANGE: click the visible part of a scrolled control without setting focus or changing its layout.
+            const element=document.querySelector(${JSON.stringify(selector)}),rect=element.getBoundingClientRect(); // CHANGE
+            let left=Math.max(0,rect.left),top=Math.max(0,rect.top),right=Math.min(innerWidth,rect.right),bottom=Math.min(innerHeight,rect.bottom); // CHANGE
+            for(let parent=element.parentElement;parent;parent=parent.parentElement){ // CHANGE
+                const style=getComputedStyle(parent),bounds=parent.getBoundingClientRect(); // CHANGE
+                if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,bounds.left+parent.clientLeft);right=Math.min(right,bounds.left+parent.clientLeft+parent.clientWidth);} // CHANGE
+                if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,bounds.top+parent.clientTop);bottom=Math.min(bottom,bounds.top+parent.clientTop+parent.clientHeight);} // CHANGE
+            } // CHANGE
+            const x=Math.round((left+right)/2),y=Math.round((top+bottom)/2),hit=document.elementFromPoint(x,y); // CHANGE
+            if(right<=left||bottom<=top||!element.contains(hit))throw Error('Native click target is clipped or obstructed: '+${JSON.stringify(selector)}); // CHANGE
+            return {x,y}; // CHANGE
+        })()`); // CHANGE
         win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); // NEW
         win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); // NEW
         await delay(30); // NEW: native event turns may run blur-triggered refreshes before mouseup.
@@ -344,8 +355,11 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await evaluate('graph.__trellisObjectDetails.flush()'), true, await evaluate('document.querySelector("[data-collaboration-object-id=details-a] [role=status]").textContent')); // NEW
         stage = 'comment tabs and native rich-text input'; // CHANGE
         await clickElement('[data-collaboration-object-id="details-a"] [data-details-tab="comments"]'); // CHANGE
+        await until('document.querySelector("[data-collaboration-object-id=details-a] [data-details-tab=comments]")?.getAttribute("aria-pressed")==="true"', 'native comments tab activation'); // CHANGE: the mounted hidden composer exists before the native tab click is delivered.
         await evaluate('window.commentField=document.querySelector("[data-collaboration-object-id=details-a] .trellis-comment-editor");commentField.scrollIntoView({block:"nearest"});void 0;'); // CHANGE
+        await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE: settle the scroll and resulting panel placement before measuring a native hit target.
         await clickElement('[data-collaboration-object-id="details-a"] .trellis-comment-editor'); // CHANGE
+        await until('document.activeElement===commentField', 'native comment focus'); // CHANGE: observe native focus before delivering characters. // CHANGE
         for (const character of 'COMMENT EXCLUDED FROM EXPORT') win.webContents.sendInputEvent({ type: 'char', keyCode: character }); // CHANGE
         await until('commentField.textContent==="COMMENT EXCLUDED FROM EXPORT"', 'native comment typing'); // CHANGE
         await evaluate('selectText(commentField);ui.actions.get("bold").funct();void 0;'); // CHANGE

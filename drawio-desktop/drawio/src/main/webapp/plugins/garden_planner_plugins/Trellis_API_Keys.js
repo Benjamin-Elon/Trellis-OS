@@ -96,12 +96,12 @@ Draw.loadPlugin(function (ui) {
         function render() { // NEW
             messages.replaceChildren(); // NEW
             if (checking) { messages.textContent = 'Checking API keys…'; host.hidden = false; return; } // NEW
-            if (failed) { const row = doc.createElement('p'); row.append(doc.createTextNode('Couldn’t check API keys. ')); const retry = doc.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry'; retry.setAttribute('aria-label', 'Retry API key status check'); retry.addEventListener('click', () => refresh()); row.append(retry); messages.append(row); } // NEW
+            if (failed) { const row = doc.createElement('p'); row.append(doc.createTextNode('Couldn’t check API keys. ')); const retry = doc.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry'; window.Trellis?.ui?.applyButtonStyle?.(retry, 'action'); retry.setAttribute('aria-label', 'Retry API key status check'); retry.addEventListener('click', () => refresh()); row.append(retry); messages.append(row); } // CHANGE
             else for (const provider of providers) { // NEW
                 const state = states[provider]; if (state === 'configured') continue; // NEW
                 const label = provider === 'openai' ? 'OpenAI' : 'FoodData Central', row = doc.createElement('p'), link = doc.createElement('button'); row.dataset.apiKeyProvider = provider; // NEW
                 const text = state === 'storage-error' ? label + ' API key storage needs attention. ' : provider === 'fdc' ? 'Nutrition lookup uses a shared demo quota. A personal key provides your own quota. ' : kind === 'city' ? 'OpenAI city labels are optional. ' : 'An OpenAI key is required for crop generation. '; // NEW
-                row.append(doc.createTextNode(text)); link.type = 'button'; link.textContent = state === 'storage-error' ? 'Manage API keys' : 'Add ' + label + ' key'; link.setAttribute('aria-label', state === 'storage-error' ? 'Manage ' + label + ' API key' : 'Add ' + label + ' API key'); // NEW
+                row.append(doc.createTextNode(text)); link.type = 'button'; window.Trellis?.ui?.applyButtonStyle?.(link, 'open'); link.textContent = state === 'storage-error' ? 'Manage API keys' : 'Add ' + label + ' key'; link.setAttribute('aria-label', state === 'storage-error' ? 'Manage ' + label + ' API key' : 'Add ' + label + ' API key'); // CHANGE
                 link.addEventListener('click', () => { // NEW
                     if (!active()) return; // NEW
                     const action = ui.actions.get('trellisApiKeys'); if (!action) return; // NEW

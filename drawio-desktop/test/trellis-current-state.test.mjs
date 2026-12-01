@@ -24,7 +24,7 @@ async function fixture(t, options = {}) { // NEW
         await fs.rm(root, { recursive: true, force: true }); // NEW
     }); // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
-    const canvas = { protocolVersion: 5, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'A', userId: 'admin', publicKey: keys.publicKey }] }; // CHANGE
+    const canvas = { protocolVersion: 6, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'A', userId: 'admin', publicKey: keys.publicKey }] }; // CHANGE
     const writeAtomic = async (filename, contents) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename + '.tmp', contents); await fs.rename(filename + '.tmp', filename); }; // NEW
     const writeImmutable = async (filename, value, options = {}) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, options.canonicalText ? value : JSON.stringify(value), { flag: 'wx' }); }; // CHANGE: reference snapshot addresses cover exact canonical bytes rather than a JSON-encoded string.
     const timings = [], parameters = { canvas, keys, deviceId: 'A', profile: path.join(root, 'private'), writeAtomic, writeImmutable, onTiming: item => timings.push(item), ...options }; // NEW
@@ -53,7 +53,7 @@ test('ordinary production saves apply current transactions, preserve views, and 
     const recoveryIndex = JSON.parse(await fs.readFile(path.join(f.parameters.profile, 'recovery', f.canvas.shareId, 'index.json'), 'utf8')); // NEW
     assert.deepEqual(recoveryIndex, [], 'Acknowledged saves do not accumulate full private staging snapshots.'); // NEW
     assert.ok(f.timings.filter(item => item.phase === 'read').every(item => item.replayCount === 0 && item.historicalRecordsRead === 0)); // NEW
-    const directory = path.join(f.root, '.trellis', 'collaboration-v5'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', 'A.json'), 'utf8')).payload; // CHANGE
+    const directory = path.join(f.root, '.trellis', 'collaboration-v6'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', 'A.json'), 'utf8')).payload; // CHANGE
     assert.ok(head.sequence - head.checkpointSequence <= 30); // NEW
     for (let sequence = 1; sequence <= head.checkpointSequence; sequence++) await fs.unlink(path.join(directory, 'epochs', head.epoch, String(sequence).padStart(12, '0') + '.json')); // NEW
     const restarted = f.create(); // NEW
@@ -80,7 +80,7 @@ test('delete-only commits remain acknowledged without retaining lifetime deletio
 
 test('checkpoint failure prevents acceptance beyond the bounded tail and permits retry', async t => { // NEW
     const f = await fixture(t); let failCheckpoint = false; // NEW
-    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value) => { if (failCheckpoint && filename.includes('checkpoints')) throw new Error('Injected disk failure'); return f.parameters.writeImmutable(filename, value); } }); // NEW
+    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value, options) => { if (failCheckpoint && filename.includes('checkpoints')) throw new Error('Injected disk failure'); return f.parameters.writeImmutable(filename, value, options); } }); // NEW
     await core.read(); // NEW
     const actor = { userId: 'admin', sessionId: 'window' }; // NEW
     for (let i = 0; i < 30; i++) await core.append(actor, 'view', { targets: [] }); // NEW
@@ -90,13 +90,13 @@ test('checkpoint failure prevents acceptance beyond the bounded tail and permits
 }); // NEW
 
 test('signed but unauthorized follower decisions are rejected against current permissions', async t => { // NEW
-    const f = await fixture(t), directory = path.join(f.root, '.trellis', 'collaboration-v5'); // CHANGE
+    const f = await fixture(t), directory = path.join(f.root, '.trellis', 'collaboration-v6'); // CHANGE
     const headFile = path.join(directory, 'heads', 'A.json'), head = JSON.parse(await fs.readFile(headFile, 'utf8')).payload; // NEW
-    const claim = signRecord({ schema: 5, shareId: 'garden', diagramId: 'diagram', id: 'bad-claim', deviceId: 'A', userId: 'visitor', sessionId: 'bad-window', kind: 'claim', at: Date.now(), targets: [key] }, f.keys.privateKey); // NEW
-    const commit = signRecord({ schema: 5, shareId: 'garden', diagramId: 'diagram', kind: 'commit', epoch: head.epoch, sequence: 1, previous: head.hash, acceptedAt: claim.payload.at, proposal: claim, contentHash: digest(diagram()) }, f.keys.privateKey); // CHANGE
+    const claim = signRecord({ schema: 6, shareId: 'garden', diagramId: 'diagram', id: 'bad-claim', deviceId: 'A', userId: 'visitor', sessionId: 'bad-window', kind: 'claim', at: Date.now(), targets: [key] }, f.keys.privateKey); // NEW
+    const commit = signRecord({ schema: 6, shareId: 'garden', diagramId: 'diagram', kind: 'commit', epoch: head.epoch, sequence: 1, previous: head.hash, acceptedAt: claim.payload.at, proposal: claim, contentHash: digest(diagram()) }, f.keys.privateKey); // CHANGE
     await f.parameters.writeImmutable(path.join(directory, 'epochs', head.epoch, '000000000001.json'), commit); // NEW
     await f.parameters.writeAtomic(headFile, JSON.stringify(signRecord({ ...head, sequence: 1, hash: digest(canonical(commit)) }, f.keys.privateKey))); // NEW
-    await assert.rejects(f.create().snapshot(), /access changed/); // NEW
+    await assert.rejects(f.create().snapshot(), /access changed|pinned authority proof/); // CHANGE
 }); // NEW
 
 test('an interrupted head write recovers its durable decision without accepting a duplicate edit', async t => { // NEW
@@ -121,7 +121,7 @@ test('lagging replicas load the current checkpoint without reading its archived 
     const f = await fixture(t), follower = f.create(); await follower.snapshot(); // NEW
     let xml = diagram(); // NEW
     for (let i = 0; i < 32; i++) { const next = diagram('Update-' + i); await f.store.action(1, 'admin', { kind: 'save', baseXml: xml, xml: next }); xml = next; } // CHANGE
-    const directory = path.join(f.root, '.trellis', 'collaboration-v5'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', 'A.json'), 'utf8')).payload; // CHANGE
+    const directory = path.join(f.root, '.trellis', 'collaboration-v6'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', 'A.json'), 'utf8')).payload; // CHANGE
     for (let sequence = 1; sequence <= head.checkpointSequence; sequence++) await fs.unlink(path.join(directory, 'epochs', head.epoch, String(sequence).padStart(12, '0') + '.json')); // NEW
     assert.equal(objects((await follower.snapshot()).xml).get(key).label, 'Update-31'); // CHANGE
 }); // NEW
@@ -138,7 +138,7 @@ test('callers cannot mutate accepted state, attribution, or active holds through
 }); // NEW
 
 test('malformed and tampered checkpoints fail without falling back to archive replay', async t => { // NEW
-    const f = await fixture(t), directory = path.join(f.root, '.trellis', 'collaboration-v5'); // CHANGE
+    const f = await fixture(t), directory = path.join(f.root, '.trellis', 'collaboration-v6'); // CHANGE
     const head = JSON.parse(await fs.readFile(path.join(directory, 'heads', 'A.json'), 'utf8')).payload; // NEW
     const checkpointFile = path.join(directory, 'checkpoints', head.checkpointId + '.json'); // NEW
     const original = await fs.readFile(checkpointFile, 'utf8'), checkpoint = JSON.parse(original); // NEW
@@ -152,7 +152,7 @@ test('malformed and tampered checkpoints fail without falling back to archive re
 test('a missing accepted predecessor remains retryable without advancing the projection', async t => { // NEW
     const f = await fixture(t); // NEW
     await f.store.action(1, 'admin', { kind: 'save', baseXml: diagram(), xml: diagram('Pending delivery') }); // NEW
-    const directory = path.join(f.root, '.trellis', 'collaboration-v5'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', 'A.json'), 'utf8')).payload; // CHANGE
+    const directory = path.join(f.root, '.trellis', 'collaboration-v6'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', 'A.json'), 'utf8')).payload; // CHANGE
     const filename = path.join(directory, 'epochs', head.epoch, '000000000001.json'), delivered = await fs.readFile(filename); // CHANGE
     await fs.rename(filename, filename + '.delayed'); // NEW
     const follower = f.create(); await assert.rejects(follower.snapshot(), /ENOENT/); // NEW
@@ -222,7 +222,7 @@ test('production save retries cannot reapply an earlier edit after later content
 
 test('interrupted receipt persistence repairs the exact decision before a retry is acknowledged', async t => { // NEW
     const f = await fixture(t); let interrupt = true; // NEW
-    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value) => { if (interrupt && filename.includes(path.sep + 'receipts' + path.sep)) { interrupt = false; throw new Error('Interrupted receipt write'); } return f.parameters.writeImmutable(filename, value); } }); // NEW
+    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value, options) => { if (interrupt && filename.includes(path.sep + 'history' + path.sep)) { interrupt = false; throw new Error('Interrupted receipt write'); } return f.parameters.writeImmutable(filename, value, options); } }); // NEW
     const actor = { userId: 'admin', sessionId: 'retry-window' }, fields = { id: 'interrupted-receipt', targets: [] }; // NEW
     await assert.rejects(core.append(actor, 'view', fields), /Interrupted receipt/); // NEW
     await core.append(actor, 'view', fields); // NEW
@@ -246,7 +246,7 @@ test('even a trusted coordinator cannot publish a structurally inconsistent chec
         const payload = structuredClone(original); mutate(payload); const envelope = signRecord(payload, f.keys.privateKey), id = digest(canonical(envelope)); // NEW
         await f.parameters.writeImmutable(path.join(core.directory, 'checkpoints', id + '.json'), envelope); // NEW
         await f.parameters.writeAtomic(headFile, JSON.stringify(signRecord({ ...originalHead, checkpointId: id }, f.keys.privateKey))); // NEW
-        await assert.rejects(createCurrentStateStore(f.parameters).read(), /Invalid checkpoint/); // NEW
+        await assert.rejects(createCurrentStateStore(f.parameters).read(), /Invalid checkpoint|pinned authority proof/); // NEW
     } // NEW
 }); // NEW
 
@@ -293,9 +293,9 @@ test('a private accepted-position failure remains recoverable without duplicate 
 
 test('a save interrupted before decision persistence reuses its original signature and author time', async t => { // NEW
     let time = 1000; const f = await fixture(t, { now: () => time }); let interrupt = true; // NEW
-    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value) => { // NEW
+    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value, options) => { // NEW
         if (interrupt && filename.includes(path.sep + 'epochs' + path.sep)) { interrupt = false; throw new Error('Interrupted before durable decision'); } // NEW
-        return f.parameters.writeImmutable(filename, value); // NEW
+        return f.parameters.writeImmutable(filename, value, options); // NEW
     } }); // NEW
     const actor = { userId: 'admin', sessionId: 'original-window' }, fields = { id: 'pending-signature', ...diffObjects(diagram(), diagram('Signed before interruption')) }; // NEW
     await assert.rejects(core.append(actor, 'save', fields), /Interrupted before durable decision/); // NEW
@@ -310,9 +310,9 @@ test('a save interrupted before decision persistence reuses its original signatu
 
 test('an unaccepted production submission resumes under the same user after its window restarts', async t => { // NEW
     const f = await fixture(t); let interrupt = true; // NEW
-    const store = createCollaborationStore({ ...f.parameters, writeImmutable: async (filename, value) => { // NEW
+    const store = createCollaborationStore({ ...f.parameters, writeImmutable: async (filename, value, options) => { // NEW
         if (interrupt && filename.includes(path.sep + 'epochs' + path.sep)) { interrupt = false; throw new Error('Interrupted pending production submission'); } // NEW
-        return f.parameters.writeImmutable(filename, value); // NEW
+        return f.parameters.writeImmutable(filename, value, options); // NEW
     } }); // NEW
     const input = { kind: 'save', proposalId: 'restart-pending', baseXml: diagram(), xml: diagram('Resumed pending submission') }; // NEW
     await assert.rejects(store.action(1, 'admin', input), /Interrupted pending production submission/); // NEW
@@ -350,7 +350,7 @@ test('oversized accepted tails receive a coalesced checkpoint below the count li
 
 test('background checkpoint failure preserves acceptance and retries without duplicating the proposal', async t => { // NEW
     const f = await fixture(t); let fail = true; // NEW
-    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value) => { if (fail && filename.includes('checkpoints')) throw new Error('Injected snapshot failure'); return f.parameters.writeImmutable(filename, value); } }); // NEW
+    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value, options) => { if (fail && filename.includes('checkpoints')) throw new Error('Injected snapshot failure'); return f.parameters.writeImmutable(filename, value, options); } }); // NEW
     await core.read(); const input = { id: 'large-retry', note: 'x'.repeat(CHECKPOINT_BYTES) }, actor = { userId: 'admin', sessionId: 'window' }; // NEW
     await core.append(actor, 'release', input); await core.maintenance(); assert.equal((await core.read()).sequence, 1); // NEW
     fail = false; await core.maintenance(); await core.append(actor, 'release', input); assert.equal((await core.read()).sequence, 1); // NEW
@@ -407,7 +407,7 @@ test('accepted decision bytes trigger a checkpoint across records below the soft
 test('membership changing while a worker verifies cannot publish the stale result', async t => { // NEW
     const f = await fixture(t), writer = createCurrentStateStore(f.parameters); await writer.read(); await writer.append({ userId: 'admin', sessionId: 'writer' }, 'save', { ...diffObjects(diagram(), diagram('New accepted content')) }); // NEW
     let changed = false, writes = 0; const reader = createCurrentStateStore({ ...f.parameters, writeAtomic: async (...args) => { writes++; return f.parameters.writeAtomic(...args); }, onTiming: sample => { if (!changed && sample.phase === 'verification-commit') { changed = true; f.canvas.members = [...f.canvas.members, { deviceId: 'B', userId: 'visitor', publicKey: f.keys.publicKey }]; } } }); // NEW
-    await assert.rejects(reader.read(), { code: 'STALE_VERIFICATION' }); assert.equal(writes, 0); assert.match((await reader.read()).xml, /New accepted content/); // NEW
+    await assert.rejects(reader.read(), { code: 'STALE_VERIFICATION' }); assert.equal(writes, 0); await assert.rejects(reader.read(), { code: 'PROOF_CONTRADICTION' }); f.canvas.members = f.canvas.members.filter(member => member.deviceId !== 'B'); assert.match((await reader.read()).xml, /New accepted content/); // CHANGE: an unsigned roster mutation remains blocked until an accepted membership position is restored. // NEW
 }); // NEW
 
 test('a crashed verification worker leaves the head, projection and drafts intact and permits retry', async t => { // NEW
@@ -420,7 +420,7 @@ test('a crashed verification worker leaves the head, projection and drafts intac
 
 test('shutdown during an immutable checkpoint write cannot publish a late head', async t => { // NEW
     const f = await fixture(t); let entered, release, block = true; const waiting = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; }); // NEW
-    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value) => { if (block && filename.includes(path.sep + 'checkpoints' + path.sep)) { block = false; entered(); await gate; } return f.parameters.writeImmutable(filename, value); } }); // NEW
+    const core = createCurrentStateStore({ ...f.parameters, writeImmutable: async (filename, value, options) => { if (block && filename.includes(path.sep + 'checkpoints' + path.sep)) { block = false; entered(); await gate; } return f.parameters.writeImmutable(filename, value, options); } }); // NEW
     await core.read(); await core.append({ userId: 'admin', sessionId: 'window' }, 'release', { id: 'checkpoint-shutdown', note: 'x'.repeat(CHECKPOINT_BYTES) }); // NEW
     await waiting; core.cancelVerification(); release(); await core.maintenance(); // NEW
     const headFile = path.join(core.directory, 'heads', 'A.json'), head = JSON.parse(await fs.readFile(headFile, 'utf8')).payload; assert.equal(head.sequence, 1); assert.equal(head.checkpointSequence, 0); // NEW
@@ -450,7 +450,7 @@ test('authorized coordinator policy changes pass while policy intent cannot auth
 
 test('protocol 4 cannot construct a current-state store or publish any new records', async t => { // CHANGE
     const f = await fixture(t), before = await fs.readdir(path.join(f.root, '.trellis')); // CHANGE
-    assert.throws(() => createCurrentStateStore({ ...f.parameters, canvas: { ...f.canvas, protocolVersion: 4 } }), /Only protocol 5/); // CHANGE
+    assert.throws(() => createCurrentStateStore({ ...f.parameters, canvas: { ...f.canvas, protocolVersion: 4 } }), /Only protocol 6/); // CHANGE
     assert.deepEqual(await fs.readdir(path.join(f.root, '.trellis')), before); // CHANGE
 }); // CHANGE
 
@@ -463,4 +463,13 @@ test('cold verification reports actual checkpoint and change totals and isolates
     assert.ok(measured.length >= 3); assert.equal(measured[0].completed, 0); assert.equal(measured.at(-1).completed, measured.at(-1).total); assert.equal(measured.at(-1).total, 2); // NEW
     const throwing = createCollaborationStore({ ...f.parameters, onTiming() { throw new Error('Observer failure'); } }); // NEW
     assert.match((await throwing.snapshot()).xml, /Changed/); // NEW
+}); // NEW
+
+test('an orphan dependency failure clears speculative state and retries the original durable decision', async t => { // NEW
+    const f = await fixture(t); let failures = 2; // NEW
+    const core = createCurrentStateStore({ ...f.parameters, writeAtomic: async (filename, value, options) => { if (failures && filename.includes(path.sep + 'heads' + path.sep)) { failures--; throw new Error('Interrupted orphan publication'); } return f.parameters.writeAtomic(filename, value, options); } }); // NEW
+    const actor = { userId: 'admin', sessionId: 'orphan-window' }; // NEW
+    await assert.rejects(core.append(actor, 'view', { id: 'orphan-once', targets: [] }), /Interrupted orphan publication/); // NEW
+    await assert.rejects(core.read(), /Interrupted orphan publication/); // NEW
+    await core.append(actor, 'view', { id: 'orphan-once', targets: [] }); assert.equal((await core.read()).sequence, 1); // NEW
 }); // NEW

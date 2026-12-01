@@ -67,26 +67,27 @@
         function draftKey(cell) { return JSON.stringify([diagramId(), pageId(), String(cell.id), actor()]); } // CHANGE
         function persistDraft(cell, remove = false, key = draftKey(cell)) { // CHANGE: an in-flight delivery retains its original author's storage key.
             const value = drafts.get(key), storage = root.TrellisReferenceDrafts; // CHANGE
-            if (!storage) return Promise.resolve(); // NEW: browser test harnesses and older environments can still export session drafts.
+            if (!storage) return Promise.resolve(); // CHANGE: older environments retain session drafts and their submission controls.
             const record = value ? { version: 1, author: value.actor, base: C.clone(value.base), candidate: C.clone(value.candidate), deliveries: [...(value.deliveries || new Map()).entries()] } : null; // CHANGE
             const operation = (draftWrites.get(key) || Promise.resolve()).catch(() => {}).then(() => remove ? storage.remove(key) : storage.write(key, record)); draftWrites.set(key, operation); // NEW
-            operation.catch(error => notify('Local draft could not be saved. Export it before closing: ' + error.message)); return operation; // NEW
+            operation.catch(error => notify('Local draft could not be saved. Keep this project open and retry sending from Reference changes: ' + error.message)); return operation; // CHANGE: preserve in-memory work when storage fails.
         } // NEW
         function restoreDraft(cell) { // NEW
-            const key = draftKey(cell), author = actor(), diagram = model.getRoot(); if (drafts.has(key)) return Promise.resolve(drafts.get(key)); // NEW
+            const key = draftKey(cell), author = actor(), diagram = model.getRoot(), guard = captureReviewContext(); if (drafts.has(key)) return Promise.resolve(drafts.get(key)); // CHANGE
             if (!draftLoads.has(key)) draftLoads.set(key, Promise.resolve().then(() => root.TrellisReferenceDrafts?.read(key)).then(record => { // NEW
-                if (model.getRoot() !== diagram || actor() !== author || model.getCell(cell.id) !== cell) { draftLoads.delete(key); return null; } draftReady.add(key); if (!record || record.author !== author) return null; // CHANGE
+                try { guard(); } catch (_) { draftLoads.delete(key); return null; } // CHANGE: a late load cannot cross an identity generation or page boundary.
+                if (model.getRoot() !== diagram || actor() !== author || model.getCell(cell.id) !== cell) { draftLoads.delete(key); return null; } if (!record || record.author !== author) { draftReady.add(key); return null; } // CHANGE
                 C.validate(record.base); C.validate(record.candidate); if (!C.equal(read(cell).schema, record.base.schema)) throw new Error('The saved draft uses a different garden schema.'); // NEW
-                const draft = { base: record.base, candidate: record.candidate, actor: author, deliveries: new Map(record.deliveries || []) }; drafts.set(key, draft); return draft; // NEW
+                const draft = { base: record.base, candidate: record.candidate, actor: author, deliveries: new Map(record.deliveries || []) }; drafts.set(key, draft); draftReady.add(key); return draft; // CHANGE: invalid stored work stays recoverable and cannot be overwritten by an editor that mistakes it for a completed restore.
             }).catch(error => { draftLoads.delete(key); throw error; })); return draftLoads.get(key); // NEW
         } // NEW
         function putDraft(cell, base, candidate) {
             if (C.equal(base.manifests[base.current].heads, candidate.manifests[candidate.current].heads)) return;
             const key = draftKey(cell), old = drafts.get(key);
-            if (old && old.candidate.current !== base.current) { const incoming = C.proposal(base, candidate, actor(), {}, { gardenId: cell.id }); const merged = C.review(old.candidate, incoming, incoming.changes.map(item => item.entityId)); if (merged.conflicts.length) throw new Error('Another unsent draft changed the same fields. Export or review that draft before saving this edit.'); candidate = merged.store; } // CHANGE
+            if (old && old.candidate.current !== base.current) { const incoming = C.proposal(base, candidate, actor(), {}, { gardenId: cell.id }); const merged = C.review(old.candidate, incoming, incoming.changes.map(item => item.entityId)); if (merged.conflicts.length) throw new Error('Another unsent draft changed the same fields. Review that draft in Reference changes before saving this edit.'); candidate = merged.store; } // CHANGE
             drafts.set(key, { base: old?.base || C.clone(base), candidate, actor: actor() }); draftReady.add(key); // CHANGE
             const persisting = persistDraft(cell); // CHANGE
-            notify('Reference draft saved. Open Garden references to review and send it.');
+            notify('Reference draft saved. Use Reference changes in this editor or Member Hub Messages to review and send it.'); // CHANGE
             root.dispatchEvent(new CustomEvent('trellisReferenceDraftChanged', { detail: { gardenId: cell.id } }));
             return persisting; // NEW
         }
@@ -303,9 +304,9 @@
             const targetHeads = read(target).manifests[read(target).current].heads; request.changes = request.changes.filter(item => !item.dependency || !targetHeads[item.entityId]); // NEW
             const log = messages(target); log.requests.push(request); transact(() => set(target, C.PROPOSALS, log)); return request;
         }
-        async function sendDraft(source, draft, targets, note) { // NEW
-            const failures = [], storageKey = draftKey(source), diagramRoot = model.getRoot(); draft.deliveries ||= new Map(); // CHANGE
-            function guardDelivery() { if (actor() !== draft.actor || model.getRoot() !== diagramRoot || model.getCell(source.id) !== source) throw new Error('The active user or diagram changed. Reopen your draft to continue sending.'); } // NEW
+        async function sendDraft(source, draft, targets, note, assertCurrent) { // CHANGE
+            const failures = [], storageKey = draftKey(source), diagramRoot = model.getRoot(), sourcePage = pageId(); draft.deliveries ||= new Map(); // CHANGE
+            function guardDelivery() { assertCurrent?.(); if (actor() !== draft.actor || pageId() !== sourcePage || model.getRoot() !== diagramRoot || model.getCell(source.id) !== source || drafts.get(storageKey) !== draft || !editor(source)) throw new Error('The active user, page, diagram or draft changed. Reopen your draft to continue sending.'); } // CHANGE
             for (const target of targets) { // NEW
                 guardDelivery(); // NEW
                 const key = target.diagramId + ':' + (target.pageId || '') + ':' + target.gardenId; let delivery = draft.deliveries.get(key); // CHANGE
@@ -321,7 +322,7 @@
                 } catch (error) { failures.push(target.name + ': ' + error.message); } // NEW
             } // NEW
             if (failures.length) throw new Error('Some proposals remain unsent. ' + failures.join('\n')); // NEW
-            guardDelivery(); drafts.delete(storageKey); await persistDraft(source, true, storageKey); // CHANGE
+            guardDelivery(); await persistDraft(source, true, storageKey); guardDelivery(); drafts.delete(storageKey); // CHANGE: failed persistence leaves a recoverable in-memory draft and stable delivery receipts.
         } // NEW
         function selectedItems(log, requestId) { return new Set(log.decisions.filter(decision => decision.proposalId === requestId).flatMap(decision => decision.items)); }
         async function preview(cell, requestId, selected, resolutions = {}, mappings = {}, plantingIds = []) { // CHANGE
@@ -372,44 +373,70 @@
         }
         function button(label, fn, parent, variant = 'neutral') { const control = document.createElement('button'); control.textContent = label; control.type = 'button'; control.addEventListener('click', () => Promise.resolve().then(fn).catch(error => ui.handleError ? ui.handleError(error) : mxUtils.alert(error.message))); parent.appendChild(control); root.Trellis?.ui?.applyButtonStyle?.(control, variant); return control; } // CHANGE: semantic roles belong to action owners.
         function text(parent, value) { const node = document.createElement('div'); node.textContent = value; parent.appendChild(node); return node; }
-        function show(cell = activeGarden()) {
-            if (!cell) throw new Error('Select a garden first.');
-            if (!draftReady.has(draftKey(cell)) && !drafts.has(draftKey(cell))) { const user = actor(), diagram = model.getRoot(); restoreDraft(cell).then(() => { if (actor() === user && model.getRoot() === diagram && model.getCell(cell.id) === cell) show(cell); }).catch(error => ui.handleError?.(error)); return; } // CHANGE
-            const store = read(cell), panel = document.createElement('div'); panel.style.cssText = 'padding:16px;overflow:auto;max-height:70vh;';
-            root.TrellisQuickstartCatalog?.bindSurface(panel, 'references', { gardenId: cell.id }); // NEW
-            panel.classList.add('trellis-surfaces'); panel.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
-            text(panel, 'Garden references — ' + (attr(cell, 'garden_name') || attr(cell, 'label') || 'Garden')).style.fontWeight = 'bold';
-            text(panel, 'Accepted definitions travel with this garden. Existing plantings retain their pinned revisions.');
-            const input = document.createElement('textarea'); input.rows = 8; input.style.width = '100%'; input.setAttribute('aria-label', 'Reference JSON'); panel.appendChild(input);
-            root.TrellisQuickstartCatalog?.bindControls({ 'references-editor': input, 'references-tabs': panel.firstElementChild }); // NEW: semantic guide targets retain native behavior.
-            button('Export accepted JSON', () => { input.value = JSON.stringify(C.template(store), null, 2); }, panel);
-            if (editor(cell)) button('Import JSON as a draft', async () => { // CHANGE: cross-garden identity choices belong to owner review, after submission.
-                if (drafts.has(draftKey(cell))) throw new Error('Send or discard your existing draft before importing another snapshot.'); // NEW
-                const candidate = C.validate(JSON.parse(input.value)), accepted = read(cell); if (!C.equal(candidate.schema, accepted.schema)) throw new Error('The imported snapshot uses a different reference schema.'); await request('validate', { store: candidate }); // NEW
-                const known = Object.keys(candidate.manifests[candidate.current].heads).some(entity => accepted.manifests[accepted.current].heads[entity]); await putDraft(cell, known ? accepted : C.newStore(candidate.schema), candidate); ui.hideDialog(); show(cell); // NEW
-            }, panel, "add"); // NEW // CHANGE: shared button contract.
-            const draft = drafts.get(draftKey(cell));
-            if (draft) {
-                text(panel, 'Your unsent draft');
-                const target = document.createElement('select'), targets = new Map(); target.multiple = true; target.size = 5; target.setAttribute('aria-label', 'Receiving gardens'); // CHANGE
-                function targetOption(value) { const key = String(targets.size), option = document.createElement('option'); targets.set(key, value); option.value = key; option.textContent = value.name; option.selected = value.local && value.gardenId === cell.id; target.appendChild(option); } // NEW
-                pageGardens().filter(({ cell }) => editor(cell) && attr(cell, C.ATTR)).forEach(({ cell: garden, page }) => targetOption({ local: true, diagramId: diagramId(), pageId: pageId(page), gardenId: garden.id, name: (page && page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(garden, 'garden_name') || attr(garden, 'label') || garden.id) })); panel.appendChild(target); // CHANGE
-                if (root.trellisGardenLibrary?.referenceTemplates) root.trellisGardenLibrary.referenceTemplates().then(result => { if (!panel.isConnected) return; result.templates.filter(item => item.canPropose && item.source.diagramId !== diagramId()).forEach(item => targetOption({ ...item.source, name: item.name })); }).catch(error => text(panel, 'Library recipients unavailable: ' + error.message)); // NEW
-                const note = document.createElement('textarea'); note.placeholder = 'Reason and sources'; panel.appendChild(note);
-                button('View draft JSON', () => { input.value = JSON.stringify(draft.candidate, null, 2); }, panel, "open"); // CHANGE: shared button contract.
-                button('Send proposal to selected gardens', async () => { const selected = Array.from(target.selectedOptions).map(option => targets.get(option.value)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await sendDraft(cell, draft, selected, note.value); ui.hideDialog(); show(cell); }, panel, "add"); // CHANGE // CHANGE: shared button contract.
-                root.TrellisQuickstartCatalog?.bindControls({ 'references-save': [target, note, panel.lastElementChild] }); // NEW: semantic guide targets retain native behavior.
-                button('Discard draft', async () => { drafts.delete(draftKey(cell)); await persistDraft(cell, true); ui.hideDialog(); show(cell); }, panel, "danger"); // CHANGE // CHANGE: shared button contract.
-            }
-            renderMessages(panel, { scopeCell: cell }); // CHANGE
-            if (root.trellisGardenLibrary?.referenceTemplates) root.trellisGardenLibrary.referenceTemplates().then(result => { if (!panel.isConnected) return; result.messages.filter(item => item.diagramId !== diagramId() && item.source?.diagramId === diagramId()).forEach(item => text(panel, 'Proposal to ' + item.gardenName + ': ' + item.pending + ' item(s) awaiting a decision; ' + item.decisions.map(decision => decision.status + ' ' + decision.items.length).join(', '))); }).catch(() => {}); // NEW
-            const records = document.createElement('details'); text(records, 'Retire or restore definitions'); panel.appendChild(records);
-            records.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
-            const picker = document.createElement('select'); Object.entries(store.manifests[store.current].heads).forEach(([entity, rid]) => { const rev = store.revisions[rid]; if (C.CATALOGS.includes(rev.kind) && !rev.data.item) return; const option = document.createElement('option'); option.value = entity; option.textContent = rev.kind + ': ' + (rev.data.item?.name || rev.data.item?.id || rev.data.plant_name || rev.data.city_name || rev.data.variety_name || rev.data.name || entity) + (rev.retired ? ' (retired)' : ''); picker.appendChild(option); }); records.appendChild(picker); // CHANGE
-            if (editor(cell)) button('Propose retirement / restoration', () => { const entity = picker.value, rev = store.revisions[store.manifests[store.current].heads[entity]]; putDraft(cell, store, C.retire(store, entity, !rev.retired, { author: actor() })); ui.hideDialog(); show(cell); }, records);
-            button('Close', () => ui.hideDialog(), panel, "close"); ui.showDialog(panel, 780, 640, true, true); // CHANGE: shared button contract.
-        }
+        /** Every mounted review belongs to one identity, document and page, even across same-user relogins. */ // CHANGE
+        function captureReviewContext() { // CHANGE
+            const author = actor(), diagram = model.getRoot(), page = ui.currentPage, file = ui.getCurrentFile?.(), preferences = root.TrellisPreferences?.install(ui), identity = preferences?.context({global: true}); // CHANGE
+            return () => { // CHANGE
+                const current = preferences?.context({global: true}); // CHANGE
+                if (author !== actor() || diagram !== model.getRoot() || page !== ui.currentPage || file !== ui.getCurrentFile?.() || identity && (identity.actor !== current.actor || identity.generation !== current.generation)) throw new Error('The active user, project or page changed. Reopen Reference changes.'); // CHANGE
+            }; // CHANGE
+        } // CHANGE
+        /** Submission controls live beside the editor or inside Messages; accepted data never comes from this UI. */ // CHANGE
+        function renderDraft(parent, cell, draft, refresh, assertCurrent) { // CHANGE
+            const box = document.createElement('fieldset'), legend = document.createElement('legend'); legend.textContent = 'Your unsent draft — ' + (attr(cell, 'garden_name') || cell.id); box.appendChild(legend); parent.appendChild(box); // CHANGE
+            const target = document.createElement('select'), targets = new Map(); target.multiple = true; target.size = 4; target.setAttribute('aria-label', 'Receiving gardens'); box.appendChild(target); // CHANGE
+            function targetOption(value) { const key = String(targets.size), option = document.createElement('option'); targets.set(key, value); option.value = key; option.textContent = value.name; option.selected = value.local && value.gardenId === cell.id && value.pageId === pageId(); target.appendChild(option); } // CHANGE
+            pageGardens().filter(({cell}) => editor(cell) && attr(cell, C.ATTR)).forEach(({cell: garden, page}) => targetOption({local: true, diagramId: diagramId(), pageId: pageId(page), gardenId: garden.id, name: (page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(garden, 'garden_name') || attr(garden, 'label') || garden.id)})); // CHANGE
+            if (root.trellisGardenLibrary?.referenceTemplates) root.trellisGardenLibrary.referenceTemplates().then(result => { assertCurrent(); if (box.isConnected) result.templates.filter(item => item.canPropose && item.source.diagramId !== diagramId()).forEach(item => targetOption({...item.source, name: item.name})); }).catch(error => { if (box.isConnected) text(box, 'Library recipients unavailable: ' + error.message); }); // CHANGE
+            const note = document.createElement('textarea'); note.placeholder = 'Reason and sources'; note.setAttribute('aria-label', 'Reason and sources'); box.appendChild(note); // CHANGE
+            let busy = false; // CHANGE: delivery and discard must not race each other's receipt writes.
+            async function run(operation) { // CHANGE
+                assertCurrent(); if (!box.isConnected || busy) return; if (model.getCell(cell.id) !== cell || !editor(cell) || drafts.get(draftKey(cell)) !== draft) throw new Error('This draft or your editing access changed. Refresh Reference changes.'); busy = true; send.disabled = discard.disabled = true; // CHANGE
+                try { await operation(); assertCurrent(); await refresh(); } finally { busy = false; send.disabled = discard.disabled = false; } // CHANGE
+            } // CHANGE
+            const send = button('Send proposal to selected gardens', () => run(async () => { const selected = Array.from(target.selectedOptions).map(option => targets.get(option.value)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await persistDraft(cell); assertCurrent(); await sendDraft(cell, draft, selected, note.value, assertCurrent); }), box, 'add'); // CHANGE
+            const discard = button('Discard draft', () => run(async () => { const key = draftKey(cell); await persistDraft(cell, true, key); assertCurrent(); if (drafts.get(key) === draft) drafts.delete(key); }), box, 'danger'); // CHANGE
+        } // CHANGE
+        /** Mount recoverable drafts and owner review without introducing another manager dialog. */ // CHANGE
+        function renderChanges(parent, options = {}) { // CHANGE
+            parent.__trellisReferenceChangesDispose?.(); const guard = captureReviewContext(); let disposed = false, mounted = parent.isConnected, sequence = 0, unsubscribe; // CHANGE
+            const observer = new root.MutationObserver(() => { if (parent.isConnected) mounted = true; else if (mounted) dispose(); }); // CHANGE
+            function dispose() { disposed = true; sequence++; unsubscribe?.(); parent.__trellisReferenceReviewDispose?.(); observer.disconnect(); model.removeListener?.(invalidate); root.removeEventListener('trellisReferenceDraftChanged', changed); root.removeEventListener('trellisUsersSessionChanged', invalidate); root.removeEventListener('trellisUsersStoreChanged', invalidate); } // CHANGE
+            function assertCurrent() { guard(); if (disposed || mounted && !parent.isConnected) throw new Error('This Reference changes view is closed. Reopen it.'); } // CHANGE
+            function invalidate() { try { assertCurrent(); } catch (_) { dispose(); parent.replaceChildren(); text(parent, 'The active user or project changed. Reopen Reference changes.'); } } // CHANGE
+            function changed() { if (parent.isConnected) void refresh().catch(error => { if (!disposed) text(parent, error.message); }); } // CHANGE
+            async function refresh() { // CHANGE
+                assertCurrent(); const token = ++sequence; parent.__trellisReferenceReviewDispose?.(); parent.replaceChildren(); // CHANGE
+                if (!options.scopeCell && ui.pages?.length > 1 && ui.selectPage) { // CHANGE: private drafts stay page-scoped; users can explicitly navigate the open project's pages.
+                    const pages = document.createElement('select'); pages.setAttribute('aria-label', 'Reference changes page'); for (const page of ui.pages) { const option = document.createElement('option'); option.value = pageId(page); option.textContent = page.getName?.() || pageId(page); option.selected = page === ui.currentPage; pages.appendChild(option); } parent.appendChild(pages); // CHANGE
+                    pages.addEventListener('change', () => { // CHANGE: intentional navigation replaces the page-bound mount only if its project and identity still match.
+                        try { // CHANGE
+                            assertCurrent(); const next = ui.pages.find(page => pageId(page) === pages.value), author = actor(), file = ui.getCurrentFile?.(), preferences = root.TrellisPreferences?.install(ui), identity = preferences?.context({global: true}); if (!next) return; // CHANGE
+                            Promise.resolve(ui.selectPage(next)).then(() => { const current = preferences?.context({global: true}); if (parent.isConnected && parent.__trellisReferenceChangesOwner === guard && ui.currentPage === next && ui.pages.includes(next) && author === actor() && file === ui.getCurrentFile?.() && (!identity || identity.actor === current.actor && identity.generation === current.generation)) return renderChanges(parent, options); }).catch(error => { if (parent.isConnected) text(parent, error.message); }); // CHANGE
+                        } catch (error) { text(parent, error.message); } // CHANGE
+                    }); // CHANGE
+                } // CHANGE
+                const candidates = (options.scopeCell ? [gardenFor(options.scopeCell) || options.scopeCell] : gardens()).filter(cell => model.getCell(cell.id) === cell && attr(cell, C.ATTR) && (!users()?.canReadCell || users().canReadCell(cell))); let count = 0; // CHANGE: reject stale or no-longer-readable scopes before restoring private work.
+                for (const cell of candidates) { // CHANGE
+                    if (!editor(cell)) continue; // CHANGE: private work is never restored for an unauthorized editor.
+                    try { await restoreDraft(cell); assertCurrent(); if (token !== sequence) return 0; const draft = drafts.get(draftKey(cell)); if (draft) { renderDraft(parent, cell, draft, refresh, assertCurrent); count++; } } catch (error) { assertCurrent(); if (token !== sequence) return 0; text(parent, error.message); count++; } // CHANGE
+                } // CHANGE
+                assertCurrent(); if (token !== sequence) return 0; count += renderMessages(parent, {...options, assertCurrent, onChange: refresh}); // CHANGE
+                if (!count) text(parent, 'No reference changes for this page.'); // CHANGE
+                button('Refresh reference changes', refresh, parent); return count; // CHANGE
+            } // CHANGE
+            parent.__trellisReferenceChangesOwner = guard; parent.__trellisReferenceChangesDispose = dispose; observer.observe(document.body, {childList: true, subtree: true}); root.addEventListener('trellisReferenceDraftChanged', changed); root.addEventListener('trellisUsersSessionChanged', invalidate); root.addEventListener('trellisUsersStoreChanged', invalidate); // CHANGE
+            model.addListener?.(root.mxEvent?.CHANGE || 'change', invalidate); unsubscribe = root.TrellisPreferences?.install(ui).subscribe(invalidate); // CHANGE: hide private work immediately when a native identity or document changes.
+            return refresh(); // CHANGE
+        } // CHANGE
+        /** Lazy editor section also supplies local-owner review when account Messages is unavailable. */ // CHANGE
+        function attachEditor(parent, cell) { // CHANGE
+            if (!cell || !attr(gardenFor(cell) || cell, C.ATTR)) return; // CHANGE
+            const section = document.createElement('details'), summary = document.createElement('summary'), host = document.createElement('div'); summary.textContent = 'Reference changes'; section.append(summary, host); parent.appendChild(section); // CHANGE
+            section.addEventListener('toggle', () => { if (section.open) renderChanges(host, {scopeCell: cell}).catch(error => { host.textContent = error.message; }); else host.__trellisReferenceChangesDispose?.(); }); // CHANGE
+        } // CHANGE
         function renderMessages(parent, options = {}) {
+            const assertCurrent = options.assertCurrent || captureReviewContext(), refresh = options.onChange || (() => { parent.replaceChildren(); return renderMessages(parent, options); }); // CHANGE: refresh the existing host after review.
             // One observer per mounted inbox; changes invalidate pending previews and late asynchronous results.
             parent.__trellisReferenceReviewDispose?.(); // CHANGE
             const invalidators = [], invalidateReviews = () => invalidators.forEach(invalidate => invalidate()); // CHANGE
@@ -417,11 +444,11 @@
             const observer = new root.MutationObserver(() => { if (parent.isConnected) mounted = true; else if (mounted) disposeReviews(); }); // CHANGE
             function disposeReviews() { invalidateReviews(); model.removeListener?.(invalidateReviews); root.removeEventListener('trellisUsersSessionChanged', invalidateReviews); root.removeEventListener('trellisUsersStoreChanged', invalidateReviews); observer.disconnect(); } // CHANGE
             parent.__trellisReferenceReviewDispose = disposeReviews; // CHANGE
-            model.addListener?.(root.mxEvent?.CHANGE || 'change', invalidateReviews); root.addEventListener('trellisUsersSessionChanged', invalidateReviews); root.addEventListener('trellisUsersStoreChanged', invalidateReviews); root.addEventListener('trellisUsersStoreChanged', invalidateReviews); // CHANGE
+            model.addListener?.(root.mxEvent?.CHANGE || 'change', invalidateReviews); root.addEventListener('trellisUsersSessionChanged', invalidateReviews); root.addEventListener('trellisUsersStoreChanged', invalidateReviews); // CHANGE
             observer.observe(document.body, { childList: true, subtree: true }); // CHANGE
             const candidates = options.scopeCell ? [gardenFor(options.scopeCell) || options.scopeCell] : gardens(); let count = 0;
             candidates.forEach(cell => {
-                if (!attr(cell, C.ATTR)) return;
+                if (model.getCell(cell.id) !== cell || !attr(cell, C.ATTR) || users()?.canReadCell && !users().canReadCell(cell)) return; // CHANGE: captured message routes cannot render removed or unreadable gardens.
                 const log = messages(cell);
                 log.requests.filter(item => (owner(cell) || item.author === actor()) && !log.decisions.some(decision => decision.proposalId === item.id && decision.kind === 'save-defaults')).forEach(proposal => { // CHANGE: direct saves are retained in history without entering proposal review.
                     count++; const box = document.createElement('fieldset'); parent.appendChild(box);
@@ -451,16 +478,17 @@
                             const status = plantingStatus(planting), label = document.createElement('label'), input = document.createElement('input'); input.type = 'checkbox'; input.disabled = !status.ok; input.onchange = () => { invalidatePreview(); }; label.appendChild(input); label.appendChild(document.createTextNode((attr(planting, 'label') || planting.id) + (status.ok ? '' : ' — ' + status.reason))); plantingPanel.appendChild(label); plantingPanel.appendChild(document.createElement('br')); plantingChoices.push({ input, planting }); // NEW
                         }); // NEW
                         button('Preview selected changes', async () => {
+                            assertCurrent(); if (!box.isConnected) return; // CHANGE
                             invalidatePreview(); const generation = previewGeneration; conflicts.replaceChildren(); const result = await preview(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId), resolutions, mappings, plantingChoices.filter(entry => entry.input.checked && !entry.input.disabled).map(entry => entry.planting.id)); // CHANGE
-                            if (generation !== previewGeneration || !box.isConnected) return; prepared = result; accept.disabled = !!prepared.conflicts.length; accept.title = accept.disabled ? 'Resolve every conflict and preview again.' : 'Accept the validated preview.'; // CHANGE
+                            assertCurrent(); if (generation !== previewGeneration || !box.isConnected) return; prepared = result; accept.disabled = !!prepared.conflicts.length; accept.title = accept.disabled ? 'Resolve every conflict and preview again.' : 'Accept the validated preview.'; // CHANGE
                             status.style.color = prepared.conflicts.length ? 'var(--trellis-red,#b91c1c)' : ''; // CHANGE
                             status.textContent = prepared.conflicts.length ? 'Choose a value for each overlapping field, then preview again.' : 'Validated. ' + prepared.recalculations.length + ' selected planting(s) will be recalculated. Other plantings retain their revisions.'; // CHANGE
                             if (prepared.recalculations.length) { const detail = document.createElement('pre'); detail.textContent = JSON.stringify(prepared.recalculations.map(item => ({ plantingId: item.cell.id, before: item.before, after: item.patch, generatedTasks: item.tasks })), null, 2); conflicts.appendChild(detail); } // NEW
                             prepared.conflicts.forEach(conflict => { text(conflicts, conflict.path + '\nCurrent: ' + JSON.stringify(conflict.current) + '\nIncoming: ' + JSON.stringify(conflict.incoming)); const select = document.createElement('select'); ['', 'current', 'incoming'].forEach(value => { const option = document.createElement('option'); option.value = value; option.textContent = value || 'Choose…'; select.appendChild(option); }); select.onchange = () => { (resolutions[conflict.entityId] ||= {})[conflict.path] = select.value; invalidatePreview(); }; conflicts.appendChild(select); }); // CHANGE
                         }, box, "open"); // CHANGE: shared button contract.
                         checked.forEach(entry => entry.check.addEventListener('change', () => { invalidatePreview(); })); // CHANGE
-                        accept = button('Accept preview', () => { if (!prepared || prepared.conflicts.length) return; const reviewed = prepared; invalidatePreview(); commit(reviewed); ui.hideDialog(); show(cell); }, box, "add"); invalidatePreview(); text(box, 'Preview the current selection and resolve conflicts before accepting.'); // CHANGE // CHANGE: shared button contract.
-                        button('Decline selected', () => { reject(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId)); ui.hideDialog(); show(cell); }, box, "danger"); // CHANGE // CHANGE: shared button contract.
+                        accept = button('Accept preview', () => { assertCurrent(); if (!box.isConnected || !prepared || prepared.conflicts.length) return; const reviewed = prepared; invalidatePreview(); commit(reviewed); return refresh(); }, box, "add"); invalidatePreview(); text(box, 'Preview the current selection and resolve conflicts before accepting.'); // CHANGE
+                        button('Decline selected', () => { assertCurrent(); if (!box.isConnected) return; reject(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId)); return refresh(); }, box, "danger"); // CHANGE
                     }
                 });
             }); return count;
@@ -498,11 +526,9 @@
                 return { garden: cell, gardenId: String(cell.id), pageId: pageId(page), diagramId: diagramId(), methodLabels, name: (page && page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(cell, 'garden_name') || attr(cell, 'label') || cell.id) }; // CHANGE
             }); // CHANGE
         } // CHANGE
-        const api = { read, owner, editor, defaultAccess, gardenFor, activeGarden, recipeGardens, validateGardenFile, sqlContext, saveDefaults, query, catalog, saveCatalog, saveCatalogBatch, snapshot, templates, initialize, submit, preview, commit, reject, messages, renderMessages, pendingCount, show, pin, consumerCell, scopeForConsumer, changeAllowed, putDraft, drafts, getDraft: cell => drafts.get(draftKey(cell)), isDraftReady: cell => draftReady.has(draftKey(cell)) || drafts.has(draftKey(cell)), restoreDraft, persistDraft, flushDrafts: () => Promise.all([...draftWrites.values()]), settings, request }; // CHANGE
+        const api = { read, owner, editor, defaultAccess, gardenFor, activeGarden, recipeGardens, validateGardenFile, sqlContext, saveDefaults, query, catalog, saveCatalog, saveCatalogBatch, snapshot, templates, initialize, submit, preview, commit, reject, messages, renderMessages, renderChanges, attachEditor, pendingCount, pin, consumerCell, scopeForConsumer, changeAllowed, putDraft, drafts, getDraft: cell => drafts.get(draftKey(cell)), isDraftReady: cell => draftReady.has(draftKey(cell)) || drafts.has(draftKey(cell)), restoreDraft, persistDraft, flushDrafts: () => Promise.all([...draftWrites.values()]), settings, request }; // CHANGE
         graph.__trellisReferences = api; root.Trellis = root.Trellis || {}; root.Trellis.references = api;
-        ui.actions.addAction('trellisGardenReferences', () => { try { show(); } catch (error) { ui.handleError?.(error); } });
-        const action = ui.actions.get('trellisGardenReferences'); if (action) action.label = 'Garden references…';
-        const extras = ui.menus?.get('extras'); if (extras) { const old = extras.funct; extras.funct = function (menu, parent) { old?.apply(this, arguments); ui.menus.addMenuItems(menu, ['-', 'trellisGardenReferences'], parent); }; }
+        // CHANGE: the retired References manager contributes no action or menu entry; editors and Messages host its remaining workflows.
         ui.editor.addListener?.('fileLoaded', () => { drafts.clear(); draftLoads.clear(); draftReady.clear(); for (const context of contexts) context.release().catch(() => {}); }); // CHANGE
         root.addEventListener('trellisUsersSessionChanged', () => { // CHANGE: same-user policy revalidation must not close a valid in-flight SQL view.
             for (const context of contexts) { try { context.guard(); } catch (_) { context.release().catch(() => {}); } } // NEW: actor, document and write-authority changes still invalidate their captured context.

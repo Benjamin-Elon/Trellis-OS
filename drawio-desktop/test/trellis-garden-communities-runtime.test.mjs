@@ -17,31 +17,36 @@ import { createExchangeService } from '../src/main/trellis-exchange-service.js';
 import { createInventoryService } from '../src/main/trellis-inventory-service.js'; // NEW
 import { referenceCore } from '../src/main/trellis-reference-database.js'; // NEW
 import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // NEW
-import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
+import { inspectDiagram, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // NEW
 import { cleanupRuntimeServices, runtimeOperation, waitForRuntime as eventually } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { fixtureProfile } from './helpers/fixture-profile.mjs'; // NEW: diagnostic-only disjoint setup and cleanup timing.
 
 const options = { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 600000 }; // CHANGE
-async function scenario(t, { trading = '' } = {}) { // CHANGE
+async function scenario(t, { trading = '', backupOnly = false } = {}) { // CHANGE
+    const profile = fixtureProfile(t, 'native-community'); // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(), services = []; // NEW
     const directoryRefreshes = new Map(); // CHANGE: retain the actual maintenance tasks for teardown.
     let retainProfile = false, fixtureClosed = false, successful = false; // CHANGE
+    profile.mark('files-and-services'); // NEW
     t.after(async () => { // CHANGE
+        profile.mark('scenario'); // NEW
         fixtureClosed = true; // CHANGE: a timed-out identity operation can resume after teardown starts.
         await Promise.allSettled([...directoryRefreshes.values()].map(refresh => refresh.task)); // CHANGE: fixture work must finish before its transports stop.
-        return cleanupRuntimeServices(services, root, { retainProfile: retainProfile || !successful }); // CHANGE: preserve every failed scenario's evidence.
+        try { return await cleanupRuntimeServices(services, root, { retainProfile: retainProfile || !successful }); } // CHANGE: preserve every failed scenario's evidence.
+        finally { profile.mark('cleanup'); profile.finish(); } // NEW
     }); // CHANGE
     async function client(name) { // NEW
         const base = path.join(root, name), transports = new Map(); // NEW
         async function transportFactory(identityId, profileRoot) { // CHANGE
             if (fixtureClosed) throw new Error('The native fixture has already closed.'); // CHANGE
             if (!transports.has(identityId)) { // NEW
-                const service = createSyncthingService({ profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), canStart: () => !fixtureClosed, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onExchangeDiagnostic: error => { if (error.message === 'Invalid sharing identifier.') console.log('NATIVE_EXCHANGE_FAILURE:', error.stack); }, onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: deviceId => addresses.get(deviceId) || ['dynamic'] }); // NEW
+                const service = createSyncthingService({ profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), canStart: () => !fixtureClosed, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onExchangeDiagnostic: error => console.log('NATIVE_EXCHANGE_FAILURE:', error.code, error.stack || error.message), onCoordinationDiagnostic: error => console.log('NATIVE_COORDINATION:', JSON.stringify(error)), onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: deviceId => addresses.get(deviceId) || ['dynamic'] }); // NEW
                 transports.set(identityId, service); services.push(service); // NEW
             } // NEW
             return transports.get(identityId); // NEW
         } // NEW
         const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(base, 'identities'), transportFactory, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
-        const library = createGardenLibraryService({ identities, legacyService: () => transportFactory('legacy', path.join(base, 'legacy')) }), communities = createGardenCommunityService({ identities, library }); // NEW
+        const library = createGardenLibraryService({ identities, legacyService: () => transportFactory('legacy', path.join(base, 'legacy')) }), communities = createGardenCommunityService({ identities, library, onDiagnostic: error => t.diagnostic('NATIVE_COMMUNITY: ' + error.code + ' ' + (error.stack || error.message)) }); // NEW
         await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: name, password: 'runtime-community-password' }); const identityId = identities.session().identityId, daemon = await identities.transport(identityId); // NEW
         async function edit(garden, mutate) { // NEW
             const xml = await fs.readFile(garden.path, 'utf8'), state = inspectDiagram(xml); mutate(state); // NEW
@@ -67,11 +72,12 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
             } // CHANGE
             return created; // CHANGE
         } // NEW
-        const inventories = createInventoryService({ identities, library }), exchange = createExchangeService({ identities, library, communities, inventories, coordinator: createExchangeCoordinator({ identities, communities, inventories }), rates: {} }); // NEW
+        const inventories = createInventoryService({ identities, library, communities }), exchange = createExchangeService({ identities, library, communities, inventories, coordinator: createExchangeCoordinator({ identities, communities, inventories }), rates: {} }); // NEW
         return { identities, library, communities, identityId, daemon, edit, garden, inventories, exchange }; // CHANGE
     } // NEW
     const startClient = name => runtimeOperation('create ' + name, () => client(name)).catch(error => { retainProfile = true; throw error; }); // CHANGE
     const alice = await startClient('Alice'), bob = await startClient('Bob'); // CHANGE
+    profile.mark('identities-and-native-startup'); // NEW
     const entry = await runtimeOperation('create entry garden', () => alice.garden('Entry')), target = await runtimeOperation('create target garden', () => alice.garden('Target', true)), userId = crypto.randomUUID(); // CHANGE
     await alice.edit(entry, state => { state.store.users.push({ id: userId, name: 'Bob', email: 'bob@example.org', portableIdentityId: bob.identityId, admin: false, disabled: false }); state.cells.find(c => c.id === 'runtime-garden').node.setAttribute('trellis_access_user_ids_json', JSON.stringify([userId])); }); // NEW
     const invitation = await runtimeOperation('create device invite', () => alice.daemon.createDeviceInvite('runtime', { shareId: entry.entry.shareId, userId })), joined = await runtimeOperation('join entry garden', () => bob.daemon.joinCanvas({ block: invitation.block })); // CHANGE
@@ -109,7 +115,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
         const rows = (await bob.communities.exchangeDirectory({ communityId: community.communityId })).listings.length, diagnostic = JSON.stringify({ available: status.available, online: status.online, qualified: status.qualified, reason: status.reason, rows }); // NEW
         if (diagnostic !== exchangeDiagnostic) { exchangeDiagnostic = diagnostic; console.log('NATIVE_EXCHANGE_STATUS:', diagnostic); } // NEW
         if (++observations === 10) { // NEW: diagnose known heartbeat files without enumerating history or logging private data.
-            const device = (await bob.daemon.communities.endpoint()).payload.deviceId, base = client => path.join(client.identities.identityRoot(client.identityId), 'community-data', community.communityId, '.trellis', 'collaboration-v2', 'coordination'); // NEW
+            const device = (await bob.daemon.communities.endpoint()).payload.deviceId, base = client => path.join(client.identities.identityRoot(client.identityId), 'community-data', community.communityId, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.community, 'coordination'); // NEW
             const read = (client, kind) => fs.readFile(path.join(base(client), kind, device + '.json'), 'utf8').then(JSON.parse).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
             const [ac, bc, ar, br] = await Promise.all([read(alice, 'challenges'), read(bob, 'challenges'), read(alice, 'responses'), read(bob, 'responses')]); // NEW
             console.log('NATIVE_EXCHANGE_HEALTH:', JSON.stringify({ aliceChallenge: !!ac, bobChallenge: !!bc, aliceResponse: !!ar, bobResponse: !!br, challengeDelivered: !!ac && ac.payload.nonce === bc?.payload.nonce, responseDelivered: !!ar && ar.payload.nonce === br?.payload.nonce, responseMatches: !!br && br.payload.nonce === bc?.payload.nonce, epochMatches: !!br && br.payload.epoch === bc?.payload.epoch })); // NEW
@@ -119,6 +125,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
     assert.equal((await alice.exchange.command(publication)).state, 'accepted'); assert.equal((await alice.exchange.operationStatus({ communityId: community.communityId, operationId: publication.operationId })).state, 'accepted'); // NEW
     assert.equal((await alice.inventories.read({ garden })).seeds.items[0].seeds, 50); assert.equal((await bob.daemon.listCanvases()).some(row => row.shareId === target.entry.shareId), false, 'discovery does not download the private source canvas'); // NEW
     assert.equal((await bob.daemon.listCanvases()).length, 1); // CHANGE
+    profile.mark('membership-community-and-discovery'); profile.ready(); // NEW
     if (trading) { // CHANGE
         /** Capture coordination status without logging private commands, keys or project contents. */ // CHANGE
         function retainWorkflowDiagnostic(label, error) { // CHANGE
@@ -170,14 +177,17 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
         } // CHANGE
         const receiving = await runtimeOperation('create receiving owner workspace', () => bob.garden('Receiving project', true)); // CHANGE
         await runtimeOperation('register receiving project', () => bob.communities.addGarden({ communityId: community.communityId, diagramId: receiving.entry.diagramId })); // CHANGE
-        let reviewed; // CHANGE
+        let reviewed, readinessDiagnostic = ''; // CHANGE
         await eventually('receiving project admission and backup readiness', async () => { // CHANGE
-            await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); await alice.daemon.poll(); await bob.daemon.poll(); // CHANGE
-            const pending = (await alice.communities.list()).communities[0]?.admissions?.[0]; // CHANGE
+            refreshDirectories(); // CHANGE: coalesced production maintenance runs while the bounded observation reads accepted status.
+            const pending = (await alice.communities.list({ communityId: community.communityId, collection: 'admissions' })).rows?.[0]; // CHANGE
             if (pending) await alice.communities.decideAdmission({ communityId: community.communityId, admissionId: pending.id, approved: true }); // CHANGE
             const status = bob.daemon.listStatus('runtime').find(row => row.shareId === receiving.entry.shareId); // CHANGE
+            const diagnostic = JSON.stringify({ editing: status?.editingAvailability, exchange: status?.exchangeAvailability, verification: status?.verification, transport: { available: bob.daemon.memberConnections().available, connections: Object.fromEntries(Object.entries(bob.daemon.memberConnections().connections).map(([id, connection]) => [id, connection.connected])) } }); // CHANGE
+            if (diagnostic !== readinessDiagnostic) { readinessDiagnostic = diagnostic; console.log('NATIVE_RECEIVING_READINESS:', diagnostic); } // CHANGE
             if (!status?.exchangeAvailability?.newBusiness) return false; // CHANGE
-            reviewed = (await bob.exchange.list({ communityId: community.communityId })).discovery.offers.find(row => row.id === publication.data.id); // CHANGE
+            const listing = await bob.exchange.list({ communityId: community.communityId }); reviewed = listing.discovery.offers.find(row => row.id === publication.data.id); // CHANGE
+            if (!reviewed?.listingDigest) console.log('NATIVE_RECEIVING_QUOTE:', JSON.stringify({ present: !!reviewed, digest: !!reviewed?.listingDigest, available: listing.available, reason: listing.reason })); // CHANGE
             return !!reviewed?.listingDigest; // CHANGE
         }, 150000, 65000); // CHANGE
         const receivingState = inspectDiagram(await fs.readFile(receiving.path, 'utf8')); // CHANGE
@@ -340,7 +350,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
             successful = true; return; // CHANGE
         } // CHANGE
         await submitExact('approve exact seed request', alice, { kind: 'trade.accept', target: agreementId, operationId: 'native-approval', data: { termsDigest: offered.termsDigest } }); // CHANGE
-        await eventually('both approvals are accepted', async () => (await alice.exchange.list({ agreementId })).trades[0]?.status === 'accepted', 90000, 40000); // CHANGE: a private authority read has its own thirty-second native delivery window.
+        await eventually('both approvals are accepted', async () => (await alice.exchange.list({ agreementId })).trades[0]?.status === 'accepted', 90000, 40000).catch(error => { retainWorkflowDiagnostic('accepted approvals', error); throw error; }); // CHANGE: retain coordinator and source diagnostics when acceptance cannot converge.
         assert.equal((await alice.inventories.read({ garden })).seeds.items[0].seeds, 50); // CHANGE
         assert.equal((await bob.inventories.read({ garden: receivingGarden })).seeds.items[0].seeds, 50); // CHANGE
         let activeTerms = offered.termsDigest; // CHANGE
@@ -421,6 +431,14 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
         assert.equal(/trellis_seeds_json|owner-workspace/.test(await fs.readFile(receiving.path, 'utf8')), false); // CHANGE
         successful = true; return; // CHANGE
     } // CHANGE
+    if (backupOnly) { // NEW: exercise the activated summary and authorized asset protocols over real device transport.
+        const pinned = (await alice.daemon.communities.garden({ shareId: entry.entry.shareId, readOnly: true })).bootstrap.payload.data.entry; let authorization; // NEW
+        await eventually('native fresh signed directory summary', async () => { const result = await bob.daemon.communities.current({ entry: pinned, operation: 'authorizedProof', selection: { shareId: target.entry.shareId, diagramId: target.entry.diagramId, identityIds: [bob.identityId] } }); if (result.status === 'invalid' && result.code !== 'PROOF_POSITION_CHANGED') throw new Error(result.code); authorization = result; return result.status === 'live-trusted'; }); // NEW
+        const selected = await bob.daemon.communities.readProof(pinned, authorization.proof, { authorization: authorization.authorization }), photo = selected.require('evidence', target.entry.shareId).payload.projectImages.full; // NEW
+        await assert.rejects(bob.daemon.communities.current({ entry: pinned, operation: 'image', identityId: 'outsider', diagramId: target.entry.diagramId, slot: 'full', ref: photo.ref }), { code: 'PROOF_SCOPE' }); // NEW
+        await eventually('native authorized image dependency delivery', async () => { refreshDirectories(); const image = await bob.daemon.communities.current({ entry: pinned, operation: 'image', identityId: bob.identityId, diagramId: target.entry.diagramId, slot: 'full', ref: photo.ref }); return image.dataUrl === fullImage.dataUrl; }); // NEW
+    } // NEW
+    if (!backupOnly) { // NEW: independently qualify backup readiness without changing the complete departure scenario.
     await alice.daemon.stop(); // CHANGE
     const request = await runtimeOperation('queue offline access request', () => bob.communities.requestAccess({ communityId: community.communityId, diagramId: target.entry.diagramId, preset: 'visitor', note: 'Queued while the manager is offline' })); assert.equal(request.status, 'queued'); // CHANGE
     await alice.daemon.start(); // NEW
@@ -435,6 +453,7 @@ async function scenario(t, { trading = '' } = {}) { // CHANGE
     }); // CHANGE: retain the unavailable/no-download assertions after the entry itself has arrived.
     assert.ok((await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId && !g.available)); assert.equal((await bob.daemon.listCanvases()).length, 1); // CHANGE
     await eventually('Membership after approved access', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.some(entry => entry.id === community.communityId); }); // CHANGE: the newly approved garden evidence arrives asynchronously after the private response.
+    } // NEW
     const backupTarget = await runtimeOperation('create native backup target', () => alice.garden('Native automatic backup', true)); // CHANGE
     await alice.communities.addGarden({ communityId: community.communityId, diagramId: backupTarget.entry.diagramId }); // CHANGE
     await runtimeOperation('transfer directory administration', () => alice.communities.setAdministrators({ communityId: community.communityId, identityIds: [bob.identityId] })); // CHANGE
@@ -473,3 +492,5 @@ test('real owners cancel a delivered request and fence delayed supplier approval
 test('real owners approve revised terms and transfer the amended whole quantity', options, t => scenario(t, { trading: 'amend' })); // CHANGE
 test('real owners serialize wanted holds and reuse released capacity', { ...options, timeout: 900000 }, t => scenario(t, { trading: 'wanted' })); // CHANGE: two independent inventories, planned handoff, release and two accepted allocations need a larger case budget; every command and observation retains its own shorter bound.
 test('real owners close remaining barter obligations and receive the already transferred line', options, t => scenario(t, { trading: 'partial' })); // CHANGE
+
+test('real peers qualify automatic backup and detach independently of directory departure', options, t => scenario(t, { backupOnly: true })); // NEW

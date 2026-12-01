@@ -52,7 +52,7 @@ test('test report aggregates files and tests by descending duration', () => {
 });
 
 test('default discovery assigns every file once and serializes native and runtime owners', () => { // CHANGE
-	const files = ['./test/plain.test.mjs', './test/a-electron.test.cjs', './test/splash-dialog.test.cjs', './test/trellis-file-opening.test.cjs', './test/trellis-identity-gate.test.cjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs', './test/trellis-phase5-recovery.test.mjs', './test/trellis-garden-communities.test.mjs', './test/trellis-syncthing.test.mjs']; // CHANGE: include real crash-worker, directory and service handoff timing files.
+	const files = ['./test/plain.test.mjs', './test/a-electron.test.cjs', './test/splash-dialog.test.cjs', './test/trellis-file-opening.test.cjs', './test/trellis-identity-gate.test.cjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs', './test/trellis-phase5-recovery.test.mjs', './test/trellis-garden-communities.test.mjs', './test/trellis-syncthing.test.mjs', './test/trellis-proof-native.test.mjs']; // CHANGE: include real crash-worker, directory and service handoff timing files.
 	const options = parseCliArgs(['--test-name-pattern', 'two words']); // CHANGE
 	const lanes = planTestLanes(options.testArgs, files, options.defaultDiscovery); // CHANGE
 	assert.deepEqual(lanes.map(lane => lane.name), ['ordinary', 'native', 'runtime']); // CHANGE
@@ -61,7 +61,7 @@ test('default discovery assigns every file once and serializes native and runtim
 	for (const lane of lanes.slice(1)) assert.ok(lane.testArgs.includes('--test-concurrency=1')); // CHANGE
 	for (const lane of lanes) assert.deepEqual(lane.testArgs.slice(0, 2), ['--test-name-pattern', 'two words']); // CHANGE
 	assert.deepEqual(lanes[0].testArgs.filter(arg => files.includes(arg)), ['./test/plain.test.mjs']); // CHANGE
-	assert.deepEqual(lanes[2].testArgs.filter(arg => files.includes(arg)), ['./test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-garden-communities.test.mjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs', './test/trellis-phase5-recovery.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-syncthing.test.mjs']); // CHANGE: all process owners and timing-sensitive integration files run after ordinary and native work.
+	assert.deepEqual(lanes[2].testArgs.filter(arg => files.includes(arg)), ['./test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-garden-communities.test.mjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs', './test/trellis-phase5-recovery.test.mjs', './test/trellis-proof-native.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-syncthing.test.mjs']); // CHANGE: all process owners and timing-sensitive integration files run after ordinary and native work.
 	const selected = ['--test-name-pattern=a b', './test/a-electron.test.cjs']; // CHANGE
 	assert.deepEqual(planTestLanes(selected, files)[0].testArgs, ['--test-concurrency=1', ...selected]); // CHANGE
 }); // CHANGE

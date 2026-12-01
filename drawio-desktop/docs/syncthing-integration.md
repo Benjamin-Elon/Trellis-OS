@@ -117,7 +117,7 @@ Windows runner; that runner tests its own x64 service, not ARM64 execution.
    computer eligible to coordinate the project. Owners and project admins can
    also opt in a personal Gardener grant on a whole garden here or in People &
    Access. Team, inherited, bed, and board grants do not confer that eligibility. <!-- CHANGE -->
-5. The recipient chooses **Extras > Join a garden project** (also available from the
+5. The recipient chooses **Project → Garden Projects… → Join a garden project** (also available from the <!-- CHANGE -->
    login gate), pastes the block, and returns the prepared device-approval reply.
 6. An admin pastes that reply in **Garden project sync**. After approval and synchronization,
    the recipient opens the arrived file and accepts the invitation with their Trellis identity. <!-- CHANGE -->

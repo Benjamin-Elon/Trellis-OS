@@ -8649,6 +8649,19 @@
 	{
 		var graph = editorUi.editor.graph;
 		var div = document.createElement('div');
+		var printPaper = fn == null && EditorUi.isElectronApp, paperAccessor, paperSection, paperPreferences, paperError; // CHANGE: PDF export keeps its existing dialog and authored paper format.
+		if (printPaper) { // CHANGE: this bucket captures the opening identity, independently of the current project.
+			paperPreferences = window.TrellisPreferences && window.TrellisPreferences.install(editorUi).bucket('print', [], {global: true}); // CHANGE
+			var savedPaper = paperPreferences && paperPreferences.read('pageFormat', null), initialPaper = graph.pageFormat; // CHANGE
+			if (savedPaper && Number.isInteger(savedPaper.width) && Number.isInteger(savedPaper.height) && savedPaper.width > 0 && savedPaper.height > 0) initialPaper = savedPaper; // CHANGE: stored formats use the helper's positive integer graph units.
+			paperSection = document.createElement('fieldset'); paperSection.style.cssText = 'margin:12px 0;padding:8px;'; paperSection.dataset.trellisPrintPaper = 'true'; // CHANGE
+			var paperLegend = document.createElement('legend'); mxUtils.write(paperLegend, 'Paper size and orientation'); paperSection.appendChild(paperLegend); // CHANGE
+			paperAccessor = PageSetupDialog.addPageFormatPanel(paperSection, 'print', mxRectangle.fromRectangle(initialPaper), null, {strict: true, customOrientation: true, rememberUnits: false}); // CHANGE: persist only paper dimensions/orientation; leave canvas unit display untouched.
+			paperSection.querySelector('select').setAttribute('aria-label', 'Paper size'); // CHANGE
+			paperSection.querySelectorAll('select')[1].setAttribute('aria-label', 'Paper size units'); // CHANGE
+			paperAccessor.widthInput.setAttribute('aria-label', 'Paper width'); paperAccessor.heightInput.setAttribute('aria-label', 'Paper height'); // CHANGE
+			Array.prototype.forEach.call(paperSection.querySelectorAll('input[type=radio]'), function(input) { input.setAttribute('aria-label', input.value === 'portrait' ? 'Portrait' : 'Landscape'); }); // CHANGE
+		} // CHANGE
 		
 		var title = document.createElement('h3');
 		title.style.width = '100%';
@@ -8986,6 +8999,13 @@
 		fitSection.appendChild(table);
 		
 		div.appendChild(fitSection);
+		if (printPaper) { // CHANGE: Crop intentionally chooses content bounds instead of a paper size.
+			div.appendChild(paperSection); // CHANGE
+			var cropHint = document.createElement('div'); cropHint.id = 'trellis-print-crop-hint'; cropHint.textContent = 'Crop uses content bounds. Paper defaults are unchanged.'; cropHint.style.fontSize = '12px'; div.appendChild(cropHint); paperSection.setAttribute('aria-describedby', cropHint.id); // CHANGE
+			paperError = document.createElement('div'); paperError.setAttribute('role', 'alert'); paperError.style.cssText = 'color:var(--trellis-red,#b91c1c);font-size:12px;'; div.appendChild(paperError); // CHANGE: validation stays inside Print so the entered dimensions remain editable.
+			function updatePaperAvailability() { paperSection.disabled = cropRadio.checked; paperSection.style.pointerEvents = cropRadio.checked ? 'none' : ''; cropHint.style.display = cropRadio.checked ? '' : 'none'; } // CHANGE
+			mxEvent.addListener(div, 'click', updatePaperAvailability); mxEvent.addListener(div, 'change', updatePaperAvailability); updatePaperAvailability(); // CHANGE
+		} // CHANGE
 
 		// Border and zoom
 		var optionsSection = document.createElement('div');
@@ -9138,7 +9158,7 @@
 		buttons.style.whiteSpace = 'nowrap';
 		
 		// Preview or print
-		function preview(print)
+		function preview(print, pageFormat) // CHANGE: the validated paper belongs only to this job.
 		{
 			editorUi.lastPrintPagesRadioChecked = pagesRadio.checked;
 			editorUi.lastPrintSelectionOnlyChecked = selectionOnlyRadio.checked;
@@ -9181,6 +9201,7 @@
 			args.pageView = pageViewRadio.checked;
 			args.crop = cropRadio.checked;
 			args.fit = fitRadio.checked;
+			if (pageFormat != null) args.pageFormat = pageFormat; // CHANGE
 
 			return (fn != null) ? fn(!print, args) : editorUi.print(!print, args);
 		};
@@ -9222,18 +9243,22 @@
 			buttons.appendChild(previewBtn);
 		}
 
-		btnTitle = (btnTitle != null) ? btnTitle : (fn != null) ? 'export' :
+		btnTitle = (btnTitle != null) ? btnTitle : printPaper ? 'print' : (fn != null) ? 'export' : // CHANGE: desktop printing uses an explicit confirmation label.
 			(!PrintDialog.previewEnabled) ? 'ok' : 'print';
 		var printBtn = mxUtils.button(mxResources.get(btnTitle), function()
 		{
+			var confirmed = false; // CHANGE: only preflight errors belong to the inline paper status.
 			try
 			{
+				var jobPaper = printPaper && !cropRadio.checked ? paperAccessor.get() : null; // CHANGE: validate before hiding the dialog or saving defaults.
+				if (printPaper && paperPreferences) { paperPreferences.assertOwner(); if (jobPaper) paperPreferences.patch({pageFormat: {width: jobPaper.width, height: jobPaper.height}}); } // CHANGE
+				confirmed = true; // CHANGE
 				editorUi.hideDialog();
-				preview(true);
+				preview(true, jobPaper); // CHANGE: later system-dialog cancellation retains these confirmed defaults.
 			}
 			catch (e)
 			{
-				editorUi.handleError(e);
+				if (printPaper && !confirmed) paperError.textContent = e.message || String(e); else editorUi.handleError(e); // CHANGE: keep invalid or stale input open; preserve native handling of print failures.
 			}
 		});
 

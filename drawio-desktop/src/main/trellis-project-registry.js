@@ -17,9 +17,9 @@ const indexFields = Object.freeze([ // NEW
 ]); // NEW
 const registrationFields = Object.freeze([...indexFields, // NEW
     'createdAt', 'coordinatorPublicKey', 'genesisCoordinatorPublicKey', 'coordinatorEpoch', // NEW
-    'coordinatorAncestry', 'coordinatorHistory', 'members', 'retiredMembers', 'bootstrapMembers', 'membershipVersion', // NEW
-    'joinInvite', 'joinMembershipVersion', 'backupOnly', 'backupEntry', 'backupConsent', 'backupDeclined', 'backupDetached', // NEW
-    'communityGrantId', 'departureCommits', 'departureRequestId', 'pendingDeparture', 'retiredInviteIds' // NEW
+    'coordinatorAncestryRef', 'pendingAuthority', 'genesisCoordinatorDeviceId', 'coordinatorAncestry', 'coordinatorHistory', 'members', 'retiredMembers', 'bootstrapMembers', 'membershipVersion', // NEW
+    'joinInvite', 'joinMembershipVersion', 'backupOnly', 'backupEntry', 'backupApproval', 'backupConsent', 'backupDeclined', 'backupDetached', // NEW
+    'communityGrantId', 'pendingGrantWorker', 'departureCommits', 'departureRequestId', 'pendingDeparture', 'retiredInviteIds' // NEW
 ]); // NEW
 const referencePattern = /^[a-f0-9]{64}\.json$/; // NEW
 const hash = text => crypto.createHash('sha256').update(text).digest('hex'); // NEW

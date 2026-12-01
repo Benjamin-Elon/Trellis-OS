@@ -92,6 +92,7 @@ Draw.loadPlugin(function (ui) {
     const plantingIndex = new Set(); let plantingIndexRoot = null, activeDetailGarden = null, displayedPlantings = new Set(); // NEW
     const derivedCircleChanges = new WeakMap(); // NEW: exact generated changes, never a transaction-wide permission bypass.
     let plantingPresentation = null; // NEW: authored layout and personal detail have independent lifecycles.
+    let disposeCircleBudgetLifecycle = null; // CHANGE: the existing graph disposer also owns budget subscriptions and gesture timers.
     const presentationTileGroups = new WeakMap(); // NEW: personal expansion children remain addressable during authored transactions.
     const presentationTiles = new WeakMap(); // NEW: retain local child identity across unrelated authored edits.
     const LOD_SUMMARY_MIN_SIZE = 24; // min px size of summary marker
@@ -1714,6 +1715,7 @@ Draw.loadPlugin(function (ui) {
 
     function hasGardenSettingsSet(moduleCell) {
         if (!(moduleCell && moduleCell.getAttribute)) return false;
+        if (getXmlAttr(moduleCell, 'trellis_reference_pending', '') === '1') return false; // CHANGE: personal defaults and a shared city cannot mark an uninitialized garden as configured.
         const city = window.TrellisProjectLocation ? window.TrellisProjectLocation.read(ui)?.city.city_name : String(moduleCell.getAttribute("city_id") || moduleCell.getAttribute("city_name") || "").trim(); // CHANGE: setup inherits the project city.
         const units = window.TrellisPreferences.units(ui);
         return !!(city && units && getSavedDefaultBedDimensionsCm(moduleCell));
@@ -2035,8 +2037,9 @@ Draw.loadPlugin(function (ui) {
                 showError(e && e.message ? e.message : String(e));
             } finally { savingCity = false; saveBtn.disabled = closeBtn.disabled = false; } // CHANGE
         }, "add", { title: "Save this city's location and climate data to the local database." }); // CHANGE: explicit action tooltip.
-        setTooltip(saveBtn, referenceContext?.project ? 'Save city data in this project. Activate it with OK in Settings.' : referenceContext?.setup ? 'Keep this city in the setup draft. Save Garden Settings to commit it.' : referenceContext ? 'Save a draft, then review and accept it through Garden references.' : 'Save the city climate record to the Trellis database.'); // CHANGE
-        if (referenceContext) { const note = document.createElement('p'); note.textContent = referenceContext.project ? 'Save stores city data in this project. OK in Settings activates it for future calculations. Existing plantings keep their saved climate.' : referenceContext.setup ? 'City changes belong to this garden. They are saved when you finish Garden Settings.' : 'City changes are drafts for this garden. Review and accept them through Garden references.'; title.after(note); } // CHANGE
+        setTooltip(saveBtn, referenceContext?.project ? 'Save city data in this project. Activate it with OK in Settings.' : referenceContext?.setup ? 'Keep this city in the setup draft. Save Garden Settings to commit it.' : referenceContext ? 'Save a draft, then submit and review it in Reference changes.' : 'Save the city climate record to the Trellis database.'); // CHANGE
+        if (referenceContext) { const note = document.createElement('p'); note.textContent = referenceContext.project ? 'Save stores city data in this project. OK in Settings activates it for future calculations. Existing plantings keep their saved climate.' : referenceContext.setup ? 'City changes belong to this garden. They are saved when you finish Garden Settings.' : 'City changes are drafts for this garden. Submit and review them in Reference changes or Member Hub Messages.'; title.after(note); } // CHANGE
+        if (referenceContext && !referenceContext.project && !referenceContext.setup) graph.__trellisReferences?.attachEditor?.(div, referenceContext.garden); // CHANGE: local reference edits do not require account Messages.
         btnRow.appendChild(closeBtn);
         btnRow.appendChild(saveBtn);
         div.appendChild(btnRow);
@@ -2054,9 +2057,10 @@ Draw.loadPlugin(function (ui) {
         if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter, options)); // CHANGE
         const model = graph.getModel();
         const formOwner=window.TrellisPreferences.install(ui).bucket('garden-settings-form',[],{cell:moduleCell}); // NEW: capture before asynchronous reference preparation.
+        const openedFile = ui.getCurrentFile?.(); // NEW: persistence belongs to the file whose settings were opened.
         const references = graph.__trellisReferences, creating = !!moduleCell && getXmlAttr(moduleCell, 'trellis_reference_pending', '') === '1'; // NEW
         const sharedReadOnly = !creating && moduleCell && (ui.getCurrentFile?.()?.isEditable?.() === false || window.Trellis?.users?.canEditCell?.(moduleCell) === false); // NEW
-        if (!references) throw new Error('Garden references are still loading. Reopen Garden Settings.'); // CHANGE
+        if (!references) throw new Error('Reference data is still loading. Reopen Garden Settings.'); // CHANGE
         if (moduleCell && !creating) window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
         starter?.onPreparationStage?.('settings-references:waiting'); // NEW
         let preparedReferences = creating ? await references.initialize(moduleCell) : null; // NEW
@@ -2086,7 +2090,7 @@ Draw.loadPlugin(function (ui) {
         let activeMarginDisplayUnits = ""; // CHANGE: the first render materializes the saved physical margin. // CHANGE
         let activeBedDisplayUnits = curUnits || "";
         let activePathDisplayUnits = ""; // CHANGE: load saved presets before reading the initially empty path controls.
-        let bedDimensionsEdited = false, sharedApplied=false, personalApplied=false; // CHANGE
+        let bedDimensionsEdited = false, sharedApplied=false, sharedSaved=false, personalApplied=false, settingsSaving=null; // CHANGE: applying settings and persisting the file are separate retry boundaries.
         let pathWidthsEdited = false; // NEW
         let closeNotified = false, starterApplied = false, starterComplete = false, discardingSettings = false; // CHANGE
 
@@ -2389,7 +2393,7 @@ Draw.loadPlugin(function (ui) {
             const templateKey = source => JSON.stringify(source.source); // NEW: source identity remains stable when available templates reorder.
             choices.forEach(source => { const option = document.createElement('option'); option.value = templateKey(source); option.textContent = source.name; templateSelect.appendChild(option); }); // CHANGE
             templateSelect.addEventListener('change', async () => { // NEW
-                const version = ++templateVersion; templateLoading = true; templateError = ''; try { // CHANGE
+                const version = ++templateVersion; templateLoading = true; templateSelect.setAttribute('aria-busy', 'true'); templateError = ''; try { // CHANGE: expose actual template readiness without relying on a field value changing.
                     const source = templateSelect.value === '' ? null : choices.find(item => templateKey(item) === templateSelect.value); // CHANGE
                     if (templateSelect.value && !source) throw new Error('The selected template is no longer available. Choose a current template.'); // NEW
                     const prepared = await references.initialize(moduleCell, source); // NEW
@@ -2404,7 +2408,7 @@ Draw.loadPlugin(function (ui) {
                         // CHANGE: template application preserves personal creation defaults. // NEW
                         if (saved.module_external_margin != null) setModuleMarginInputFromUnits(moduleExternalMarginInput, Number(saved.module_external_margin), unitsSel.value); // NEW
                     } // NEW
-                } catch (error) { if (version === templateVersion) { templateError = error.message; showError(templateError); } } finally { if (version === templateVersion) templateLoading = false; } // CHANGE
+                } catch (error) { if (version === templateVersion) { templateError = error.message; showError(templateError); } } finally { if (version === templateVersion) { templateLoading = false; templateSelect.setAttribute('aria-busy', 'false'); } } // CHANGE: an obsolete preparation cannot clear a newer selection's busy state.
             }); // NEW
         } // NEW
 
@@ -2433,6 +2437,50 @@ Draw.loadPlugin(function (ui) {
         const btnRow = shell.footer; // CHANGE
 
         const cancelBtn = tilerButton("Cancel", () => ui.hideDialog(), "close"); // CHANGE: garden settings cancellation uses the red outline.
+        /** Late save completions cannot update a closed form, replacement document, or another user's settings. */ // NEW
+        function settingsCurrent() { // NEW
+            try { formOwner.assertOwner(); return !closeNotified && div.isConnected && model.getRoot() === openedRoot && ui.getCurrentFile?.() === openedFile; } catch (_) { return false; } // NEW
+        } // NEW
+        /** Paint before application/capture, and retain an applied but unsaved transaction for Retry. */ // NEW
+        function persistGardenSettings(saveOptions, applySettings) { // NEW
+            if (settingsSaving) return settingsSaving; // NEW
+            okBtn.disabled = true; // NEW
+            err.textContent = ''; err.hidden = true; err.style.display = 'none'; // NEW: clear earlier errors when retrying persistence.
+            let progress, personalFailure; // CHANGE: a failed personal write must not prevent independent shared persistence.
+            const task = Promise.resolve().then(async () => { // NEW: publish the in-flight task before any synchronous presentation failure.
+                try { // NEW
+                    progress = window.TrellisGardenHome.beginSaving(ui, settingsCurrent); // NEW
+                    await progress.paint(); // NEW
+                    applySettings?.(); // NEW: retries omit this callback and never repeat the model transaction.
+                    try { savePersonalDefaults(); } catch (error) { personalFailure = error; } // CHANGE: retain the private draft while committing the shared transaction exactly once.
+                    if (!sharedSaved) { // NEW
+                        const saved = await progress.wait(new Promise((resolve, reject) => { // NEW
+                            openedFile.save(false, () => resolve(true), error => reject(error || new Error('The project could not be saved.')), null, null, () => resolve(false)); // NEW: native Save As cancellation keeps the applied settings unsaved.
+                        })); // NEW
+                        if (!saved) { if (settingsCurrent()) { showError('Settings are applied but the project has not been saved. Retry saving.'); okBtn.textContent = 'Retry'; } return false; } // NEW
+                        sharedSaved = true; // NEW
+                    } // NEW
+                    if (personalFailure) throw personalFailure; // CHANGE: Retry now owns only the personal defaults after a successful shared save.
+                    if (!settingsCurrent()) return false; // NEW
+                    progress.dispose(); // NEW: release focus/inertness before completing or hiding Settings.
+                    settingsHold?.complete?.(); // NEW
+                    if (saveOptions.closeAfter !== false) ui.hideDialog(false, false, div); // NEW
+                    return true; // NEW
+                } catch (error) { // NEW
+                    if (settingsCurrent()) { // NEW
+                        let message = (sharedSaved ? 'Shared garden changes saved. ' : sharedApplied ? 'Settings are applied but the project has not been saved. ' : 'Settings could not be saved. ') + (error.message || String(error)); // CHANGE
+                        if (!sharedApplied) try { savePersonalDefaults(); if (personalApplied) message += ' Your layout defaults saved.'; } catch (personalError) { message += ' ' + personalError.message; } // CHANGE: report the independent personal result after a rejected shared transaction.
+                        if (personalFailure && personalFailure !== error) message += ' ' + personalFailure.message; // CHANGE: retain both failure causes when file persistence also fails.
+                        showError(message); okBtn.textContent = 'Retry'; // NEW
+                    } // NEW
+                    return false; // NEW
+                } finally { // NEW
+                    progress?.dispose(); settingsSaving = null; // NEW
+                    if (settingsCurrent()) { okBtn.disabled = false; okBtn.focus({ preventScroll: true }); } // NEW
+                } // NEW
+            }); // NEW
+            settingsSaving = task; return task; // NEW
+        } // NEW
         /** Keep the applied form visible while retrying the first save or library update. */ // CHANGE
         async function finishStarterSettings() { // CHANGE
             okBtn.disabled = true; // CHANGE
@@ -2450,6 +2498,8 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         async function commitGardenSettings(saveOptions = {}) { // CHANGE
             { try { formOwner.assertOwner(); } catch(error) { showError(error.message); return false; } } // NEW
+            if (settingsSaving) return settingsSaving; // NEW
+            if (!starter && sharedApplied && !sharedSaved) return persistGardenSettings(saveOptions); // NEW
             if (sharedApplied || !starter && !hasSharedChanges()) { // NEW: personal-only edits need no project claims or shared validation.
                 try { savePersonalDefaults(); if (starter) { starterApplied=true; return finishStarterSettings(); } settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } catch (error) { showError((sharedApplied ? 'Shared garden changes saved. ' : '') + error.message); return false; } // NEW
             } // NEW
@@ -2515,16 +2565,16 @@ Draw.loadPlugin(function (ui) {
             }; // CHANGE
             const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
             const settingsCells = moduleCell ? [moduleCell] : []; if (locationChanged && window.TrellisProjectLocation) settingsCells.push(window.TrellisProjectLocation.metadata(ui).cell); if (licenseChanged()) settingsCells.push(window.TrellisProjectLicense.metadata(ui).cell); // CHANGE: claim each actual metadata object, including off-page declarations.
-            try { if (context?.apply) context.apply({ cells: settingsCells, manualSources: settingsCells, includeAncestors: false, editor: settingsHold, finalize: () => graph.refresh(moduleCell) }, apply); else { apply(); graph.refresh(moduleCell); } } catch (error) { let status='Shared garden settings could not be saved: '+error.message; try { savePersonalDefaults(); status+=' Your layout defaults saved.'; } catch(personalError) { status+=' '+personalError.message; } showError(status); return false; } // CHANGE
-            sharedApplied = true; for (const section of [generalSection,projectSection,gardenSection]) for (const input of section.querySelectorAll('input,select,button')) input.disabled=true; // NEW
-            try { savePersonalDefaults(); } catch (error) { showError('Shared garden changes saved. ' + error.message); return false; } // NEW
-            if (starter) { // CHANGE
-                starterApplied = true; // CHANGE
-                for (const control of div.querySelectorAll("input,select,button")) if (control !== okBtn) control.disabled = true; // CHANGE
-                return finishStarterSettings(); // CHANGE
-            } // CHANGE
-            settingsHold?.complete?.(); // CHANGE
-            if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; // CHANGE
+            const applySettings = () => { // NEW: both save paths retain the existing transaction and field-locking mechanics.
+                if (context?.apply) context.apply({ cells: settingsCells, manualSources: settingsCells, includeAncestors: false, editor: settingsHold, finalize: () => graph.refresh(moduleCell) }, apply); else { apply(); graph.refresh(moduleCell); } // CHANGE
+                sharedApplied = true; for (const section of [generalSection,projectSection,gardenSection]) for (const input of section.querySelectorAll('input,select,button')) input.disabled=true; // CHANGE
+            }; // NEW
+            if (!starter) return persistGardenSettings(saveOptions, applySettings); // NEW
+            try { applySettings(); } catch (error) { let status='Shared garden settings could not be applied: '+error.message; try { savePersonalDefaults(); status+=' Your layout defaults saved.'; } catch(personalError) { status+=' '+personalError.message; } showError(status); return false; } // CHANGE
+            try { savePersonalDefaults(); } catch (error) { showError('Shared garden changes applied. ' + error.message); return false; } // CHANGE
+            starterApplied = true; // CHANGE
+            for (const control of div.querySelectorAll("input,select,button")) if (control !== okBtn) control.disabled = true; // CHANGE
+            return finishStarterSettings(); // CHANGE
         } // CHANGE
         const okBtn = tilerButton("OK", () => { const options = starter ? { confirmStarter: starter } : undefined; if (settingsHold) void settingsHold.commit(options); else void commitGardenSettings(options).catch(error => showError(error.message)); }, "add", { title: "Save pending Project and Garden settings together." }); // CHANGE
 
@@ -6838,9 +6888,65 @@ Draw.loadPlugin(function (ui) {
         if (context) context.scope('derived-presentation', render); else render(); // NEW
     } // NEW
 
-    /** Membership changes update the planting index before the local-view adapter rebuilds display detail. */ // NEW
+    /** Keep the planting index current and defer gesture-driven budgets until native click has completed. */ // CHANGE
     function installLocalCircleBudgetLifecycle() { // NEW
-        model.addListener(mxEvent.EXECUTED, (_sender, event) => { // CHANGE: Undo/Redo execute before END_EDIT rebuilds the presentation.
+        const pointers = new Set(), cleanups = []; // CHANGE
+        let pending = false, releaseTask = null, disposed = false; // CHANGE
+
+        /** Capture the gesture before native controls consume it; never change its default behavior. */ // CHANGE
+        function capture(source, name, callback) { // CHANGE
+            if (!source?.addEventListener) return; // CHANGE
+            source.addEventListener(name, callback, true); // CHANGE
+            cleanups.push(() => source.removeEventListener(name, callback, true)); // CHANGE
+        } // CHANGE
+        function listen(source, name, callback) { // CHANGE
+            if (!source?.addListener) return; // CHANGE
+            source.addListener(name, callback); // CHANGE
+            cleanups.push(() => source.removeListener(callback)); // CHANGE
+        } // CHANGE
+        function pointerKeys(event) { // CHANGE
+            if (event.type.startsWith('touch')) return Array.from(event.changedTouches || [], touch => 'touch:' + touch.identifier); // CHANGE
+            return [event.type.startsWith('pointer') ? 'pointer:' + event.pointerId : 'mouse']; // CHANGE
+        } // CHANGE
+
+        /** Selection can change inside pointerup, before Chromium synthesizes click on the original image. */ // CHANGE
+        function refresh() { // CHANGE
+            if (disposed) return; // CHANGE
+            if (pointers.size || releaseTask != null) { pending = true; return; } // CHANGE
+            graph.__trellisLocalView?.refresh(); // CHANGE: programmatic selection and preference updates remain synchronous.
+        } // CHANGE
+        function flush() { // CHANGE
+            releaseTask = null; // CHANGE
+            if (disposed || pointers.size || !pending) return; // CHANGE
+            pending = false; graph.__trellisLocalView?.refresh(); // CHANGE: resolve the latest selection, never a captured cell or allocation.
+        } // CHANGE
+        function afterRelease() { // CHANGE
+            if (releaseTask == null) releaseTask = window.setTimeout(flush, 0); // CHANGE: preserve the complete release/click task, even if no refresh was requested yet.
+        } // CHANGE
+        function start(event) { // CHANGE
+            if (!event.type.startsWith('touch') && event.button != null && event.button !== 0) return; // CHANGE
+            if (releaseTask != null) { window.clearTimeout(releaseTask); releaseTask = null; } // CHANGE: a second gesture inherits any pending refresh.
+            pointerKeys(event).forEach(key => pointers.add(key)); // CHANGE
+        } // CHANGE
+        function end(event) { // CHANGE
+            let released = false; // CHANGE
+            for (const key of pointerKeys(event)) if (pointers.delete(key)) released = true; // CHANGE
+            if (released && !pointers.size) afterRelease(); // CHANGE: releases outside the graph and multi-pointer gestures share one boundary.
+        } // CHANGE
+        function cancelGesture() { // CHANGE
+            const active = pointers.size || releaseTask != null; // CHANGE
+            pointers.clear(); if (active) afterRelease(); // CHANGE
+        } // CHANGE
+        function resetDocument() { // CHANGE
+            if (releaseTask != null) window.clearTimeout(releaseTask); // CHANGE
+            releaseTask = null; pending = false; pointers.clear(); // CHANGE: obsolete pages must not refresh their replacement.
+        } // CHANGE
+        function dispose() { // CHANGE
+            if (disposed) return; disposed = true; resetDocument(); // CHANGE
+            cleanups.splice(0).forEach(cleanup => cleanup()); // CHANGE
+        } // CHANGE
+
+        listen(model, mxEvent.EXECUTED, (_sender, event) => { // CHANGE: Undo/Redo execute before END_EDIT rebuilds the presentation.
             if (graph.__trellisLocalViewChanging) return; // NEW
             indexedPlantings(); // NEW
             const change = event.getProperty('change'); // CHANGE
@@ -6848,12 +6954,24 @@ Draw.loadPlugin(function (ui) {
             else if (change?.cell && isTilerGroup(change.cell)) plantingIndex.add(change.cell); // CHANGE
             else if (change?.cell) plantingIndex.delete(change.cell); // CHANGE
         }); // NEW
-        const refresh = () => graph.__trellisLocalView?.refresh(); // NEW
-        graph.addListener('trellisClustersChanged', refresh); // NEW
-        graph.getSelectionModel().addListener(mxEvent.CHANGE, refresh); // NEW
-        graph.view.addListener(mxEvent.DOWN, refresh); graph.view.addListener(mxEvent.UP, refresh); // NEW
-        const unsubscribe = performanceController?.subscribe(refresh); // NEW
-        graph.addListener(mxEvent.DESTROY || 'destroy', () => { unsubscribe?.(); graph.getSelectionModel().removeListener(refresh); }); // NEW
+        listen(graph, 'trellisClustersChanged', refresh); // CHANGE
+        listen(graph.getSelectionModel(), mxEvent.CHANGE, refresh); // CHANGE
+        listen(graph.view, mxEvent.DOWN, refresh); listen(graph.view, mxEvent.UP, refresh); // CHANGE
+        const unsubscribe = performanceController?.subscribe(refresh); if (unsubscribe) cleanups.push(unsubscribe); // CHANGE
+        if (mxClient.IS_POINTER) { // CHANGE: match mxGraph's event family without processing compatibility mouse events twice.
+            capture(graph.container, 'pointerdown', start); // CHANGE
+            capture(window, 'pointerup', end); capture(window, 'pointercancel', end); // CHANGE
+        } else { // CHANGE
+            capture(graph.container, 'mousedown', start); capture(window, 'mouseup', end); // CHANGE
+            if (mxClient.IS_TOUCH) { // CHANGE
+                capture(graph.container, 'touchstart', start); // CHANGE
+                capture(window, 'touchend', end); capture(window, 'touchcancel', end); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        capture(window, 'blur', cancelGesture); listen(graph, mxEvent.ESCAPE, cancelGesture); // CHANGE
+        listen(ui.editor, 'fileLoaded', resetDocument); listen(ui.editor, 'pageSelected', resetDocument); // CHANGE
+        listen(ui, 'pageSelected', resetDocument); listen(graph, mxEvent.DESTROY || 'destroy', dispose); // CHANGE
+        return dispose; // CHANGE
     } // NEW
 
     /** Map edits on circles generated only for a personal expansion into the saved manual layout. */ // NEW
@@ -11913,7 +12031,10 @@ Draw.loadPlugin(function (ui) {
             const renderedCells = graph.__trellisModules?.clusters?.renderedCells() || Object.values(model.cells || {}); // CHANGE
             for (const cell of renderedCells) { const state = graph.view?.getState?.(cell); if (state && isPlantCircle(cell)) renderer?.redraw(state, true); } // CHANGE: restore only live glyphs when this controller is disposed.
         } // NEW
-        graph.destroy = function () { dispose(); return originalDestroy?.apply(this, arguments); }; // NEW
+        graph.destroy = function () { // CHANGE
+            disposeCircleBudgetLifecycle?.(); disposeCircleBudgetLifecycle = null; // CHANGE: stock mxGraph destruction does not emit DESTROY.
+            dispose(); return originalDestroy?.apply(this, arguments); // CHANGE
+        }; // CHANGE
         circlePreview = createPlantCirclePreviewController(state => { const signature = painted.get(state); return { ratio: signature ? signature[1] : diameterRatio(state), outline: signature ? signature[2] : showOutline(state.cell) }; }, schedule); // CHANGE
         armRollover(); schedule(); // NEW
         return { refresh, scheduleRefresh: schedule, invalidate, dispose, estimate, updateDetail, getShowHarvestSize, setShowHarvestSize }; // CHANGE: preserve the growth API while persisting outlines outside diagram data.
@@ -12024,7 +12145,7 @@ Draw.loadPlugin(function (ui) {
     graph.__trellisPlantingGroup.growth = createPlantGrowthController(); // CHANGE: estimates stay transient; outline visibility is a personal local preference.
     if (window.dispatchEvent && window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisPlantGrowthReady')); // NEW: dashboard controls may have loaded before this controller.
     graph.__trellisPlantingGroup.circleLimits = { read: readPlantCircleLimits, admission: plantCircleAdmission, getDerivedChange: change => derivedCircleChanges.get(change) }; // CHANGE: legacy permission probes find no authored budget-derived changes.
-    installLocalCircleBudgetLifecycle(); // CHANGE
+    disposeCircleBudgetLifecycle = installLocalCircleBudgetLifecycle(); // CHANGE
     plantingPresentation = window.TrellisLocalView?.install(ui)?.registerPresentation('planting-folds', { always: true, restore: restorePlantingPresentation, prepareChange: preparePlantingPresentationChange }); // NEW
     const plantingExportVariables = graph.getExportVariables; // NEW
     graph.getExportVariables = function () { return { ...(plantingExportVariables?.apply(this, arguments) || {}), __trellisPlantingProjection: plantingExportProjection() }; }; // NEW

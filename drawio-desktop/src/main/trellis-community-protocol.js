@@ -1,12 +1,15 @@
+import { validateProofRef } from './trellis-proof-store.js'; // NEW
 /** Signed community directories. Garden coordinators attest access; community roles never grant it. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-location.js'; // NEW
 import { images } from './trellis-project-images.js'; // NEW
 import { cityRecord } from './trellis-project-summary.js'; // NEW
-import { verifyProjectAuthority } from './trellis-coordinator-policy.js'; // CHANGE
+import { verifyProjectAuthority, projectAuthorityRecord } from './trellis-coordinator-policy.js'; // CHANGE
 import { applyExchangeAdvertisement } from './trellis-exchange-discovery.js'; // NEW
 import { applyExchangeReference } from './trellis-exchange-directory.js'; // NEW
 import { requireExchangeAuthorityProgress } from './trellis-exchange-evidence.js'; // CHANGE
+import { readProjectAuthority } from './trellis-project-proof-authority.js'; // NEW
+import { copyProjectAuthorityHandle, cacheProjectAuthority, preparedProjectAuthority } from './trellis-proof-repository.js'; // NEW
 
 export const communityHomeLocation = value => globalThis.TrellisProjectLocation.homeLocation(value); // NEW
 export const COMMUNITY_VERSION = SYNC_PROTOCOL.community; // NEW
@@ -18,23 +21,44 @@ export function communityText(value, maximum, required = false) { // NEW
 } // NEW
 
 /** Verify every coordinator transition from the project's pinned genesis key. */ // NEW
+export async function prepareGardenEvidence(record, anchor, options = {}) { // CHANGE
+    const authorities = [record?.payload?.coordination, record?.payload?.backupApproval?.payload?.projectAuthority]; // NEW
+    for (const authority of authorities) { // NEW: current source and original automatic approval use the same pinned verifier and bounded cache.
+        if (authority?.version !== 2) continue; let prepared = false; // CHANGE
+        if (!options.requiredEpochs?.length && !options.requireOriginalSources) { // CHANGE
+            try { verifyProjectAuthority(authority, anchor); cacheProjectAuthority(options.repository, authority, anchor, preparedProjectAuthority(authority, anchor)); prepared = true; } // CHANGE
+            catch (error) { if (error.code !== 'PROOF_PENDING') throw error; } // CHANGE
+        } // CHANGE
+        if (!prepared) await readProjectAuthority(authority, anchor, options); // CHANGE
+    } // CHANGE
+    return verifyGardenEvidence(record, anchor); // NEW
+} // CHANGE
+/** Copy native source evidence without expanding references or dropping an already verified attestation handle. */ // NEW
+export function cloneGardenEvidence(record) { // NEW
+    const cloned = structuredClone(record); if (record?.payload?.coordination?.version === 2) copyProjectAuthorityHandle(record.payload.coordination, cloned.payload.coordination); const approval = record?.payload?.backupApproval?.payload?.projectAuthority; if (approval) copyProjectAuthorityHandle(approval, cloned.payload.backupApproval.payload.projectAuthority); return cloned; // CHANGE
+} // NEW
 export function verifyGardenEvidence(record, anchor) { // NEW
     const p = record?.payload, descriptor = p?.descriptor; // NEW
     if (p?.schema !== COMMUNITY_VERSION || p.kind !== 'garden-evidence' || !descriptor || descriptor.shareId !== anchor.shareId || descriptor.diagramId !== anchor.diagramId || !Number.isSafeInteger(p.revision) || p.revision < 1 || !Array.isArray(p.members)) throw new Error('Invalid garden eligibility evidence.'); // NEW
+    if (SYNC_PROTOCOL.garden >= 6 && p.coordination?.version !== 2) throw Object.assign(new Error('Embedded project ancestry is unsupported. Use a scoped project authority reference.'), { code: 'UNSUPPORTED_PROOF_FORMAT' }); // NEW
     safeId(descriptor.shareId); safeId(descriptor.diagramId); // NEW
+    if (p.coordinatorEndpointRef) { validateProofRef(p.coordinatorEndpointRef, { kind: 'project', id: descriptor.shareId }); if (p.coordinatorEndpointRef.kind !== 'record') throw new Error('Invalid project contact reference.'); } // NEW
     if (p.privateAuthority !== undefined && p.privateAuthority !== true) throw new Error('Unsupported private garden authority evidence.'); // NEW
     const { coordinatorPublicKey: key, membershipVersion: version, members } = verifyProjectAuthority(p.coordination, anchor); // CHANGE: live directory authority requires the current epoch contract.
     if (!version || descriptor.membershipVersion !== version || descriptor.coordinatorPublicKey !== key || !verifyRecord(record, key)) throw new Error('Garden evidence is not signed by its coordinator.'); // NEW
     if (p.journal !== undefined && (p.journal.journalProtocol !== 1 || p.journal.journalPublishedRoot !== null && !/^[a-f0-9]{64}$/.test(p.journal.journalPublishedRoot) || !Number.isSafeInteger(p.journal.journalPublishedCount) || p.journal.journalPublishedCount < 0 || Object.keys(p.journal).some(key => !['journalProtocol', 'journalPublishedRoot', 'journalPublishedCount'].includes(key)))) throw new Error('Invalid public journal reference.'); // NEW
+    if (p.events !== undefined && (p.events.journalProtocol !== 1 || p.events.journalPublishedRoot !== null && !/^[a-f0-9]{64}$/.test(p.events.journalPublishedRoot) || !Number.isSafeInteger(p.events.journalPublishedCount) || p.events.journalPublishedCount < 0 || Object.keys(p.events).some(key => !['journalProtocol', 'journalPublishedRoot', 'journalPublishedCount'].includes(key)))) throw new Error('Invalid public events reference.'); // NEW: private events/roster roots cannot enter discovery.
+    if (p.projectImages?.version === 2 && [p.projectImages.full, p.projectImages.thumbnail].filter(Boolean).some(photo => photo.ref?.scope?.id !== descriptor.shareId)) throw new Error('Project image has a different source scope.'); // NEW
     if (p.projectImages != null && canonical(images.display(p.projectImages)) !== canonical(p.projectImages)) throw new Error('Invalid public project images.'); // NEW: originals and unknown fields cannot enter discovery evidence.
-    const identities = new Set(); // NEW
+    if (p.plantingCount !== undefined && (!Number.isSafeInteger(p.plantingCount) || p.plantingCount < 0)) throw new Error('Invalid garden planting count.'); // NEW
+    const identities = new Set(), approvedDevices = new Set(members.map(device => canonical([device.deviceId, device.publicKey, device.userId]))); // CHANGE: verify each roster once instead of rescanning it for every device.
     if (p.userCount !== undefined && (!Number.isSafeInteger(p.userCount) || p.userCount < p.members.length)) throw new Error('Invalid garden member count.'); // NEW
     if (p.moduleCities !== undefined && (!Array.isArray(p.moduleCities) || !Number.isSafeInteger(p.gardenModuleCount) || p.gardenModuleCount < p.moduleCities.length || typeof p.locationsComplete !== 'boolean' || p.locationsComplete !== (p.moduleCities.length === p.gardenModuleCount) || p.moduleCities.some(city => !cityRecord(city)?.cityId))) throw new Error('Invalid garden location summary.'); // NEW
     for (const member of p.members) { // NEW
         safeId(member.identityId); safeId(member.userId); // NEW
         if (identities.has(member.identityId) || !Array.isArray(member.devices)) throw new Error('Duplicate or invalid garden identity.'); // NEW
         identities.add(member.identityId); // NEW
-        for (const device of member.devices) if (!members.some(d => d.deviceId === device.deviceId && d.publicKey === device.publicKey && d.userId === member.userId)) throw new Error('Unapproved garden device in eligibility evidence.'); // NEW
+        for (const device of member.devices) if (!approvedDevices.has(canonical([device.deviceId, device.publicKey, member.userId]))) throw new Error('Unapproved garden device in eligibility evidence.'); // NEW
     } // NEW
     if (p.exchangeScopes !== undefined) { // NEW
         if (!Array.isArray(p.exchangeScopes) || new Set(p.exchangeScopes.map(scope => canonical([scope.identityId, scope.pageId || '', scope.gardenId]))).size !== p.exchangeScopes.length || p.exchangeScopes.some(scope => !identities.has(scope.identityId) || typeof scope.gardenId !== 'string' || !scope.gardenId || typeof (scope.pageId || '') !== 'string' || !Array.isArray(scope.capabilities) || scope.capabilities.some(capability => !['manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(capability)))) throw new Error('Invalid garden Exchange authority evidence.'); // NEW
@@ -74,7 +98,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
     if (seed?.exchangeDiscoveryProtocol !== undefined && seed.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
     if (seed?.exchangeDirectoryProtocol !== undefined && seed.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW
     const sorted = seed ? { ordered: records, rejected: [], pending: [] } : orderedCommunityRecords(records); // NEW
-    const accepted = [], rejected = [...sorted.rejected], evidence = new Map(seed?.evidence || []), gardens = new Map((seed?.gardens || []).map(garden => [garden.anchor.diagramId, structuredClone(garden)])), admissions = new Map((seed?.admissions || []).filter(admission => admission.status === 'pending').map(admission => [admission.record.payload.id, structuredClone(admission)])), proofIndex = new Map(evidenceRecords.map(r => [communityHash(r), r])); // CHANGE
+    const accepted = [], rejected = [...sorted.rejected], evidence = new Map(seed?.evidence || []), gardens = new Map((seed?.gardens || []).map(garden => [garden.anchor.diagramId, structuredClone(garden)])), admissions = new Map((seed?.admissions || []).filter(admission => admission.status === 'pending').map(admission => [admission.record.payload.id, copyAdmission(admission)])), proofIndex = new Map(evidenceRecords.map(r => [communityHash(r), r])); // CHANGE
     if (seed?.community) communityHomeLocation(seed.community.homeLocation); // NEW
     let community = seed?.community ? structuredClone(seed.community) : null, administrators = [...(seed?.administrators || [])], automaticSuccessor = null; // CHANGE
     const predecessorHeads = new Set(seed?.heads || []); // NEW
@@ -86,7 +110,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
         if (previous === record) return; // NEW
         verifyGardenEvidence(record, anchor); // CHANGE
         if (record.payload.privateAuthority === true) throw new Error('A scoped private authority proof cannot replace the public community roster.'); // NEW
-        if (previous && previous.payload.coordination.authority.payload.parent.epoch !== record.payload.coordination.authority.payload.parent.epoch) { // CHANGE
+        if (previous && projectAuthorityRecord(previous.payload.coordination).payload.parent.epoch !== projectAuthorityRecord(record.payload.coordination).payload.parent.epoch) { // CHANGE
             try { requireExchangeAuthorityProgress(previous, record, anchor); } // CHANGE: verified succession can retain the exact sequence/revision, so an unrelated hash order cannot choose its incumbent.
             catch (error) { // CHANGE
                 try { requireExchangeAuthorityProgress(record, previous, anchor); } catch (_) { throw error; } // CHANGE: retain the known epoch when a delayed ancestor arrives; reject unrelated or regressed authority.
@@ -123,7 +147,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
         }); // NEW
     } // NEW
     for (const record of sorted.ordered) { // NEW
-        const p = record.payload, d = p.data || {}; // NEW
+        const p = record.payload; let d = p.data || {}; // NEW
         try { // NEW
             if (seed && (records.length !== 1 || p.clock !== seed.clock + 1 || canonical([...p.parents].sort(compareIds)) !== canonical([...predecessorHeads].sort(compareIds)))) throw new Error('The community changed while this proposal was pending.'); // NEW
             if (p.parents.some(id => !predecessorHeads.has(id) && !accepted.some(r => r.payload.id === id))) throw new Error('Community predecessor was rejected.'); // CHANGE
@@ -167,6 +191,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                     community.name = communityText(d.name, 120, true); community.description = communityText(d.description || '', 1000); community.homeLocation = communityHomeLocation(d.homeLocation); // CHANGE // NEW
                 } else if (p.kind === 'administrators') { // NEW
                     const members = memberIdentities(); // NEW
+                    if (d.changes !== undefined) { if (!Array.isArray(d.changes) || d.changes.length > 30 || new Set(d.changes.map(row => row?.identityId)).size !== d.changes.length || d.changes.some(row => !row || Object.keys(row).some(key => !['identityId', 'enabled'].includes(key)) || typeof row.enabled !== 'boolean' || !members.has(row.identityId))) throw new Error('Choose distinct current member administrator changes.'); const next = new Set(administrators); for (const row of d.changes) { if (row.enabled) next.add(row.identityId); else next.delete(row.identityId); } d = { ...d, identityIds: [...next] }; } // NEW
                     if (!isAdmin || !Array.isArray(d.identityIds) || !d.identityIds.length || d.identityIds.some(id => !members.has(id))) throw new Error('Choose current community members as administrators.'); // NEW
                     administrators = [...new Set(d.identityIds)].sort(compareIds); // NEW
                 } else if (p.kind === 'exchange-agreement') { // NEW
@@ -181,7 +206,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                 } else throw new Error('Unsupported community operation.'); // NEW
             } // NEW
             accepted.push(record); // NEW
-        } catch (error) { rejected.push({ id: p.id, reason: error.message }); } // NEW
+        } catch (error) { if (['PROOF_PENDING', 'PROOF_POSITION_CHANGED', 'REPLAY_TIMEOUT', 'REPLAY_LIMIT'].includes(error.code)) throw error; rejected.push({ id: p.id, reason: error.message }); } // CHANGE: missing evidence never burns a durable request identity. // NEW
     } // NEW
     refreshEvidence(); // NEW
     for (const [id, item] of detachments) { const proof = evidence.get(item.anchor.shareId)?.payload; if (proof && (proof.deleted || proof.binding?.communityId !== community?.id || proof.binding?.generation !== item.generation)) detachments.delete(id); } // NEW
@@ -197,9 +222,14 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
     exchangeReferences = Object.fromEntries(Object.entries(exchangeReferences).filter(([, reference]) => activeGardens.some(garden => canonical(garden.anchor) === canonical(reference.originAnchor)))); // NEW: departure removes public discovery routing; private registrations retain agreement access.
     return { community, ...(seed?.exchangeDirectoryProtocol || accepted.some(record => record.payload.kind === 'exchange-agreement') ? { exchangeDirectoryProtocol: 1, exchangeReferences } : {}), exchangeListings, ...(seed?.exchangeDiscoveryProtocol || accepted.some(record => record.payload.kind === 'exchange-listing') ? { exchangeDiscoveryProtocol: 1 } : {}), gardens: activeGardens, admissions: [...admissions.values()], detachments: [...detachments.values()], evidence, members, administrators: effectiveAdmins, automaticSuccessor, archived: !!community && !activeGardens.length, accepted, heads: [...predecessorHeads].filter(id => !referenced.has(id)).concat(accepted.filter(r => !referenced.has(r.payload.id)).map(r => r.payload.id)), clock: accepted.reduce((n, r) => Math.max(n, r.payload.clock), seed?.clock || 0), rejected, pending: sorted.pending }; // CHANGE
 } // NEW
+/** Preserve only a native verification handle while copying a pending original signed admission. */ // NEW
+function copyAdmission(admission) { // NEW
+    const copied = structuredClone(admission); copied.record.payload.data.evidence = cloneGardenEvidence(admission.record.payload.data.evidence); return copied; // NEW
+} // NEW
 /** One authorized community event retains domain checks without retaining accepted historical records. */ // NEW
 export function applyCommunityDecision(previous, record, genesisHash, evidenceRecords = [], deviceAuthority = null) { // CHANGE
-    const seed = previous && { ...structuredClone(previous), accepted: [], rejected: [], pending: [] }; // NEW
+    const seed = previous && { ...structuredClone(previous), evidence: new Map([...previous.evidence].map(([key, value]) => [key, cloneGardenEvidence(value)])), admissions: previous.admissions.map(copyAdmission), accepted: [], rejected: [], pending: [] }; // CHANGE
+
     const next = reduceCommunity([record], genesisHash, evidenceRecords, seed, deviceAuthority); // CHANGE
     if (next.rejected.length || next.pending.length || next.accepted.length !== 1) throw new Error(next.rejected[0]?.reason || 'Community dependencies are unavailable.'); // NEW
     return { ...next, accepted: [], rejected: [], pending: [], admissions: next.admissions.filter(admission => admission.status === 'pending') }; // NEW

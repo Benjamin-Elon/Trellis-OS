@@ -1685,7 +1685,7 @@ Draw.loadPlugin(function (ui) {
     storageNote = document.createElement('p'); storageNote.className = 'trellis-history-storage-note'; storagePopover.appendChild(storageNote); // NEW
     storageWarning = document.createElement('p'); storageWarning.className = 'trellis-history-storage-warning'; storagePopover.appendChild(storageWarning); // NEW
     const footer = document.createElement('div'), link = document.createElement('button'); footer.className = 'trellis-history-storage-footer'; // NEW
-    link.type = 'button'; link.className = 'trellis-history-storage-link'; link.textContent = 'View history'; // NEW
+    link.type = 'button'; link.className = 'trellis-history-storage-link'; link.textContent = 'View history'; applyChangeMapButtonStyle(link, 'open'); // CHANGE
     link.addEventListener('click', () => { closeStoragePopover(true); showPanel(); historyStore.refreshStatistics(); }); // NEW
     footer.appendChild(link); storagePopover.appendChild(footer); // NEW
   } // NEW
@@ -1696,7 +1696,7 @@ Draw.loadPlugin(function (ui) {
     if (!host || storageButton) return; // CHANGE
     installStorageStyles(); // NEW
     storageButton = document.createElement('button'); storageButton.type = 'button'; // CHANGE
-    storageButton.className = 'trellis-history-storage-button'; // CHANGE
+    storageButton.className = 'trellis-history-storage-button'; storageButton.dataset.trellisButtonException = 'status'; // CHANGE
     storageButton.setAttribute('aria-haspopup', 'dialog'); storageButton.setAttribute('aria-expanded', 'false'); // NEW
     createStoragePopover(); // NEW
     host.append(storageButton, storagePopover); // NEW: fixed positioning escapes the row while DOM order puts the History link next in keyboard navigation.
@@ -1818,7 +1818,7 @@ Draw.loadPlugin(function (ui) {
     for (const name of ['format', 'history']) { // NEW
       const button = makeEl('button', { flex: '1', padding: '8px', border: '0', cursor: 'pointer', font: '12px Arial,sans-serif' }); // NEW
       button.type = 'button'; button.textContent = name === 'format' ? 'Format' : 'History'; // NEW
-      button.id = 'trellis-sidebar-tab-' + name; button.setAttribute('role', 'tab'); // NEW
+      button.id = 'trellis-sidebar-tab-' + name; button.setAttribute('role', 'tab'); button.dataset.trellisButtonException = 'tab'; // CHANGE
       hosts[name].id = 'trellis-sidebar-panel-' + name; hosts[name].setAttribute('role', 'tabpanel'); // NEW
       hosts[name].setAttribute('aria-labelledby', button.id); button.setAttribute('aria-controls', hosts[name].id); // NEW
       button.addEventListener('click', () => select(name)); // NEW

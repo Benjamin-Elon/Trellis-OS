@@ -17,9 +17,12 @@ import { createExchangeService } from '../src/main/trellis-exchange-service.js';
 import { createInventoryService } from '../src/main/trellis-inventory-service.js'; // NEW
 import { referenceCore } from '../src/main/trellis-reference-database.js'; // NEW
 import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // NEW
-import { inspectDiagram, digest } from '../src/main/trellis-share-protocol.js'; // CHANGE
-import { verifyCommunityEvidence } from '../src/main/trellis-community-current-state.js'; // CHANGE
-import { reduceCommunity, communityHash, verifyGardenEvidence } from '../src/main/trellis-community-protocol.js'; // NEW
+import { inspectDiagram, digest, canonical } from '../src/main/trellis-share-protocol.js'; // CHANGE
+import { createCommunityProofIndex } from '../src/main/trellis-community-proof-index.js'; // CHANGE
+import { createProofRepository } from '../src/main/trellis-proof-repository.js'; // NEW
+import { storeProjectAuthority, readProjectAuthority } from '../src/main/trellis-project-proof-authority.js'; // NEW
+import { projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.js'; // NEW
+import { reduceCommunity, communityHash, verifyGardenEvidence, prepareGardenEvidence } from '../src/main/trellis-community-protocol.js'; // NEW
 import { fixtureProfile } from './helpers/fixture-profile.mjs'; // CHANGE
 import { waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE: manual peer delivery observes convergence with the existing bounded integration waiter.
 
@@ -28,6 +31,7 @@ const testCapabilities = Object.freeze({ communities: true, peerProposals: true,
 test('optional creation diagnostics preserve durable completion even when the observer fails', async t => { // NEW
     const f = await fixture(t), timings = [], errors = []; // NEW
     const communities = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities, onCreationTiming(sample) { timings.push(sample); throw new Error('Diagnostic observer failed'); }, onDiagnostic: error => errors.push(error.message) }); // NEW
+    f.communityServices.push(communities); // NEW
     const garden = await f.garden(), result = await communities.create({ diagramId: garden.entry.diagramId, name: 'Measured community', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // CHANGE
     assert.equal(result.status, 'completed'); assert.equal((await communities.list()).communities[0].name, 'Measured community'); // NEW
     assert.equal(timings.length, 1); assert.equal(timings[0].outcome, 'completed'); assert.ok(timings[0].milliseconds > 0); // NEW
@@ -41,6 +45,7 @@ test('creation timing reports waiting behind existing maintenance separately fro
     const f = await fixture(t), garden = await f.garden(), timings = [], catalog = f.library.catalog; let entered, release; // NEW
     const enteredMaintenance = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; }); // NEW
     const service = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities, onCreationTiming: sample => timings.push(sample) }); // NEW
+    f.communityServices.push(service); // NEW
     t.mock.method(f.library, 'catalog', async (...args) => { entered(); await gate; return catalog(...args); }); // NEW
     const maintenance = service.refresh(f.identityId); await enteredMaintenance; // NEW
     const creating = service.create({ diagramId: garden.entry.diagramId, name: 'Queued', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // NEW
@@ -61,7 +66,7 @@ test('focused creation publishes only its own community and immediately exposes 
     assert.deepEqual(commands.map(command => command.kind), ['bind', 'bootstrap']); // NEW
     const listed = (await f.communities.list()).communities.find(community => community.id === result.communityId); // NEW
     assert.equal(listed.canAdminister, true); assert.equal(listed.gardens[0].joined, true); // NEW
-    const routing = await f.communities.exchangeDirectory({ communityId: result.communityId }); // NEW
+    const routing = await f.communities.exchangeDirectory({ communityId: result.communityId, diagramIds: [garden.entry.diagramId], endpoints: true, includeSources: true }); // NEW
     assert.equal(routing.endpoints.length, 1); assert.equal(routing.endpoints[0].payload.deviceId, (await f.daemon.communities.endpoint()).payload.deviceId); // NEW
     assert.ok(f.configs.get(f.identityId)().folders.some(folder => folder.id === 'trellis-community-' + result.communityId && !folder.paused)); // NEW
     t.mock.method(f.library.accessNotices, 'pending', pending); // NEW
@@ -90,12 +95,13 @@ for (const failure of ['configuration', 'identity']) test('focused creation reta
     const local = path.join(f.identities.identityRoot(f.identityId), 'community-local'), pending = path.join(local, 'pending-operations', f.identities.session().deviceId), filenames = await fs.readdir(pending); // NEW
     assert.equal(filenames.length, 1); const operation = JSON.parse(await fs.readFile(path.join(pending, filenames[0]), 'utf8')).payload.operation; // NEW
     await assert.rejects(fs.stat(path.join(local, operation.id + '-done.json')), { code: 'ENOENT' }); // NEW
-    const restarted = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities }); // NEW
-    await restarted.refresh(f.identityId); // NEW
+    const restarted = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities, onDiagnostic: error => { if (process.env.TRELLIS_COMMUNITY_DIAGNOSTIC === '1') console.error(error.stack); } }); f.communityServices.push(restarted); // CHANGE
+    const beforeRetry = commands.filter(command => command.id === operation.id + '-bootstrap').length, originalGenesis = JSON.parse(await fs.readFile(path.join(local, operation.id + '-genesis.json'), 'utf8')); // NEW
+    await restarted.refresh(f.identityId); // CHANGE
     assert.equal((await restarted.list()).communities.filter(community => community.id === operation.communityId).length, 1); // NEW
     assert.deepEqual(await fs.readdir(pending), []); assert.ok(await fs.stat(path.join(local, operation.id + '-done.json'))); // NEW
     const bootstraps = commands.filter(command => command.id === operation.id + '-bootstrap'); // NEW
-    assert.equal(bootstraps.length, 2); assert.deepEqual(bootstraps[1], bootstraps[0]); // NEW
+    assert.equal(bootstraps.length, beforeRetry + 1); for (const bootstrap of bootstraps) assert.deepEqual(bootstrap.data.entry.genesis, originalGenesis); // NEW
 }); // NEW
 
 test('focused creation returns waiting for a pending binding and existing maintenance completes the same intent', async t => { // NEW
@@ -117,7 +123,7 @@ test('the production Exchange adapter publishes through real authenticated accep
     const community = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: source.entry.diagramId, name: 'Exchange community' }); // NEW
     await f.communities.refresh(f.identityId); // NEW
     for (let attempt = 0; attempt < 4; attempt++) await f.daemon.poll(); // CHANGE: initial automatic backup enrollment and verified readiness precede publication.
-    const inventories = createInventoryService({ identities: f.identities, library: f.library }), coordinator = createExchangeCoordinator({ identities: f.identities, communities: f.communities, inventories }); // NEW
+    const inventories = createInventoryService({ identities: f.identities, library: f.library, communities: f.communities }), coordinator = createExchangeCoordinator({ identities: f.identities, communities: f.communities, inventories }); // NEW
     const service = createExchangeService({ identities: f.identities, library: f.library, communities: f.communities, coordinator, rates: {} }); // NEW
     const garden = (await inventories.list()).gardens.find(row => row.gardenId === 'scope'), ref = { diagramId: garden.diagramId, pageId: garden.pageId, gardenId: garden.gardenId }; // CHANGE
     const initial = await inventories.read({ garden: ref }); // CHANGE
@@ -159,7 +165,7 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
         const profilePath = path.join(profileRoot, 'transport'); await fs.mkdir(path.join(profilePath, 'syncthing'), { recursive: true }); await fs.writeFile(path.join(profilePath, 'syncthing', 'config.xml'), '<configuration version="37"/>'); // NEW
         let config = { folders: [], devices: [], defaults: { folder: {}, device: {} }, options: {} }, child; configs.set(identityId, () => config); // NEW
         const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', deviceId = Array.from({ length: 8 }, () => [...crypto.randomBytes(7)].map(n => alphabet[n % 32]).join('')).join('-'); // NEW
-        const service = createSyncthingService({ capabilities, monotonic: options.monotonic, now: options.now, listCities: async () => cities, profilePath, userDataPath: profileRoot, documentsPath: root, canvasesRoot: path.join(root, 'gardens', identityId), binaryRoot: path.dirname(binaries), platform: 'win32', arch: 'x64', setStartup: async () => {}, spawn() { child = new EventEmitter(); child.kill = () => child.emit('exit', 0); return child; }, fetch: async (url, args) => { // CHANGE
+        const service = createSyncthingService({ capabilities, onCoordinationDiagnostic: sample => logs.push({ coordination: sample }), monotonic: options.monotonic, now: options.now, listCities: async () => cities, profilePath, userDataPath: profileRoot, documentsPath: root, canvasesRoot: path.join(root, 'gardens', identityId), binaryRoot: path.dirname(binaries), platform: 'win32', arch: 'x64', setStartup: async () => {}, spawn() { child = new EventEmitter(); child.kill = () => child.emit('exit', 0); return child; }, fetch: async (url, args) => { // CHANGE
             const endpoint = new URL(url).pathname.slice(6); logs.push({ identityId, endpoint, method: args.method, sub: new URL(url).searchParams.get('sub') }); let result = {}; // CHANGE
             await options.onRequest?.({ identityId, endpoint, args }); // NEW
             if (endpoint === 'system/status') result = { myID: deviceId }; // NEW
@@ -173,10 +179,11 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
     } // NEW
     const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(root, 'identities'), transportFactory: makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
     const library = createGardenLibraryService({ identities, listCities: async () => cities, legacyService: () => makeTransport('legacy', path.join(root, 'legacy')) }), communities = createGardenCommunityService({ identities, library, capabilities, onDiagnostic: error => { if (process.env.TRELLIS_COMMUNITY_DIAGNOSTIC === '1') console.error(error.stack); } }); // CHANGE
+    let retain = false; const communityServices = [communities]; // CHANGE: every restarted service releases its SQLite handles before fixture removal.
     profile.mark('files-and-services'); // CHANGE
     t.after(async () => { // CHANGE
         profile.mark('scenario'); // CHANGE
-        try { for (const service of services.values()) await service.stop(); assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-community-')); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } // CHANGE
+        try { for (const community of communityServices) community.close(); const stops = await Promise.allSettled([...services.values()].map(service => service.stop())), failed = stops.filter(result => result.status === 'rejected'); if (failed.length) { console.log('COMMUNITY_SHUTDOWN_FAILURE:', JSON.stringify({ root, failures: failed.map(result => ({ reason: result.reason.message, causes: result.reason.errors?.map(cause => ({ reason: cause.message, code: cause.code })) })) })); throw new AggregateError(failed.map(result => result.reason), 'Every isolated service was stopped; an owned drain failed.'); } if (retain) { console.log('RETAINED_COMMUNITY_FIXTURE:', root); return; } assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-community-')); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } // CHANGE
         finally { profile.mark('cleanup'); profile.finish(); } // CHANGE
     }); // CHANGE
     await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username, password: 'community-password' }); // NEW
@@ -197,13 +204,13 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
         const saved = await daemon.collaborationAction('fixture', { shareId: created.entry.shareId, kind: 'save', baseXml: xml, xml: state.document.serialize(), usersPolicyAction: true }); assert.equal(saved.ok, true, saved.reason); if (!state.store.users.find(u => u.id === created.entry.workerId)?.disabled) await daemon.collaborationAction('fixture', { shareId: created.entry.shareId, kind: 'release' }); // CHANGE
     } // NEW
     profile.ready(); // CHANGE
-    return { root, identities, identityId, daemon, library, communities, garden, edit, configs, logs, makeTransport }; // CHANGE
+    return { retain: () => { retain = true; }, communityServices, root, identities, identityId, daemon, library, communities, garden, edit, configs, logs, makeTransport }; // CHANGE
 } // NEW
 
 /** Copy only the already authorized shared folder, emulating delayed Syncthing delivery. */ // NEW
 async function deliver(from, to, created) { // NEW
     const a = (await from.daemon.listCanvases()).find(c => c.shareId === created.entry.shareId), b = (await to.daemon.listCanvases()).find(c => c.shareId === created.entry.shareId); // NEW
-    await deliverJson(path.join(a.folderPath, '.trellis'), path.join(b.folderPath, '.trellis')); await to.daemon.poll(); // CHANGE: deliver stable protocol records, excluding unpublished temporary files. // NEW
+    await deliverJson(path.join(a.folderPath, '.trellis'), path.join(b.folderPath, '.trellis'), (await from.daemon.getTransportIdentity()).deviceId); await to.daemon.poll(); // CHANGE: deliver stable protocol records, excluding unpublished temporary files. // NEW
 } // NEW
 async function shareWith(owner, recipient, created, admin = false, beforeApproval = () => {}) { // CHANGE
     const userId = crypto.randomUUID(); // NEW
@@ -218,27 +225,32 @@ async function shareWith(owner, recipient, created, admin = false, beforeApprova
     await owner.daemon.communities.refreshExchangeKeys({ shareId: created.entry.shareId }); await deliver(owner, recipient, created); // CHANGE: succession fixtures deliver successor keys before testing departure.
     return { userId, path: joined.diagramPath, requestId: approval.requestId, reply: joined.reply, status: approval.status }; // CHANGE
 } // NEW
-async function deliverChannel(from, to, kind, id) { // NEW
+async function deliverChannel(from, to, kind, id, writer) { // NEW
     const area = kind === 'community' ? 'community-data' : 'community-requests'; // NEW
-    await deliverJson(path.join(from.identities.identityRoot(from.identityId), area, id), path.join(to.identities.identityRoot(to.identityId), area, id)); // CHANGE: atomic temporary files are not transport records. // NEW
+    await deliverJson(path.join(from.identities.identityRoot(from.identityId), area, id), path.join(to.identities.identityRoot(to.identityId), area, id), writer || (await from.daemon.getTransportIdentity()).deviceId); // CHANGE: atomic temporary files are not transport records. // NEW
 } // NEW
 async function registration(fixture, id) { // NEW
     const records = await fixture.library.verifiedRecords(fixture.identityId, path.join(fixture.identities.metadataRoot(fixture.identityId), 'community-registrations'), []); // NEW
-    return records.find(record => record.payload.entry?.id === id).payload.entry; // NEW
+    return records.filter(record => record.payload.entry?.id === id).at(-1).payload.entry; // CHANGE: inspect the same latest signed registration selected by the service.
 } // NEW
+const deliveredFiles = new Map(); test.afterEach(() => deliveredFiles.clear()); // NEW: fixture transport retains only file stamps for the current isolated scenario.
 /** Emulate Syncthing's atomic completed-file replacement without overwriting a reader in place. */ // NEW
 async function deliverJson(from, to, headWriter) { // CHANGE
     let entries; try { entries = await fs.readdir(from, { withFileTypes: true }); } catch (error) { if (error.code === 'ENOENT') return; throw error; } // CHANGE: an absent source subtree has no published records.
     for (const entry of entries) { // CHANGE
         if (entry.isDirectory()) await deliverJson(path.join(from, entry.name), path.join(to, entry.name), headWriter); // CHANGE
         else if (entry.isFile() && entry.name.endsWith('.json')) { // NEW
-            let text; try { text = await fs.readFile(path.join(from, entry.name), 'utf8'); } catch (error) { if (error.code === 'ENOENT') continue; throw error; } // CHANGE: a retired source record cannot discard later completed records.
-            const previous = await fs.readFile(path.join(to, entry.name), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE
+            const source = path.join(from, entry.name), target = path.join(to, entry.name), key = canonical([source, target, headWriter || null]); // NEW
+            const stamp = filename => fs.stat(filename, { bigint: true }).then(stat => stat.mtimeNs + ':' + stat.size).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+            const [sourceStamp, targetStamp] = await Promise.all([stamp(source), stamp(target)]), prior = deliveredFiles.get(key); if (!sourceStamp) continue; // NEW
+            if (prior?.source === sourceStamp && targetStamp && prior.target === targetStamp) continue; // NEW: completed unchanged files do not reread historical proof bytes on every convergence observation.
+            let text; try { text = await fs.readFile(source, 'utf8'); } catch (error) { if (error.code === 'ENOENT') continue; throw error; } // CHANGE
+            const previous = await fs.readFile(target, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE
             if (headWriter) { // CHANGE: a handoff relay sends its own mutable head; copied predecessor heads remain dependencies.
                 const payload = JSON.parse(text)?.payload; // CHANGE
-                if (payload?.schema === 5 && payload.checkpointId && Number.isSafeInteger(payload.sequence) && payload.deviceId !== headWriter) continue; // CHANGE
+                if (path.join(from, entry.name).replaceAll('\\', '/').includes('/heads/') && [3, 6].includes(payload?.schema) && payload.checkpointId && Number.isSafeInteger(payload.sequence) && payload.deviceId !== headWriter) continue; // CHANGE
             } // CHANGE
-            if (previous !== text) await writeAtomic(path.join(to, entry.name), text); // NEW
+            if (previous !== text) await writeAtomic(target, text); deliveredFiles.set(key, { source: sourceStamp, target: await stamp(target) }); // CHANGE: an interrupted or missing destination never enters the completed-delivery cache.
         } // NEW
     } // CHANGE
 } // NEW
@@ -252,15 +264,33 @@ test('manual protocol delivery continues after a transient record disappears', a
     await assert.rejects(fs.readFile(path.join(target, 'b.json')), { code: 'ENOENT' }); // NEW
 }); // NEW
 
+test('manual transport skips unchanged proof bytes and repairs changed or missing completed files', async t => { // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-delivery-')), source = path.join(root, 'source'), target = path.join(root, 'target'); // NEW
+    t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-community-delivery-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
+    await fs.mkdir(source); await fs.writeFile(path.join(source, 'proof.json'), JSON.stringify({ revision: 1 })); await deliverJson(source, target); // NEW
+    const readFile = fs.readFile; t.mock.method(fs, 'readFile', (filename, ...args) => { if ([path.join(source, 'proof.json'), path.join(target, 'proof.json')].includes(filename)) throw new Error('Unchanged completed proof bytes must not be reread.'); return readFile(filename, ...args); }); // NEW
+    await deliverJson(source, target); t.mock.restoreAll(); // NEW
+    await writeAtomic(path.join(source, 'proof.json'), JSON.stringify({ revision: 2 })); await deliverJson(source, target); assert.equal(JSON.parse(await fs.readFile(path.join(target, 'proof.json'), 'utf8')).revision, 2); // NEW
+    await fs.unlink(path.join(target, 'proof.json')); await deliverJson(source, target); assert.equal(JSON.parse(await fs.readFile(path.join(target, 'proof.json'), 'utf8')).revision, 2); // NEW
+}); // NEW
+/** Resolve the current role through the same owning repository as production consumers. */ // NEW
+async function projectRole(owner, shareId) { // NEW
+    const descriptor = await owner.daemon.libraryDescriptor(shareId); // NEW
+    await readProjectAuthority(descriptor.coordination, descriptor, { repository: owner.daemon.projectProofRepository(shareId) }); // NEW
+    return projectAuthorityRecord(descriptor.coordination).payload; // NEW
+} // NEW
+
 /** Deliver only each writer's lane while the remote caller awaits durable acceptance. */ // NEW
 async function submitWithDelivery(operation, author, coordinator, id) { // NEW
     let complete = false; const pending = operation(); pending.finally(() => { complete = true; }).catch(() => {}); // NEW
-    const deadline = performance.now() + 10000, source = path.join(author.identities.identityRoot(author.identityId), 'community-data', id), target = path.join(coordinator.identities.identityRoot(coordinator.identityId), 'community-data', id), submissions = path.join('.trellis', 'collaboration-v2', 'submissions'); // NEW
+    const deadline = performance.now() + 10000, source = path.join(author.identities.identityRoot(author.identityId), 'community-data', id), target = path.join(coordinator.identities.identityRoot(coordinator.identityId), 'community-data', id), submissions = path.join('.trellis', 'collaboration-v3', 'submissions'); // NEW
     while (!complete && performance.now() < deadline) { // NEW
+        await deliverJson(path.join(source, '.trellis', 'proofs'), path.join(target, '.trellis', 'proofs')); // NEW: the submitting community replica publishes its new garden's immutable authority dependencies before the stream head.
         for (const lane of ['streams', 'heads']) await deliverJson(path.join(source, submissions, lane), path.join(target, submissions, lane)); // CHANGE
         await coordinator.daemon.communities.refreshDirectories(); // NEW
         for (const lane of ['outcomes', 'terminals']) await deliverJson(path.join(target, submissions, lane), path.join(source, submissions, lane)); // CHANGE
-        await deliverJson(path.join(target, 'current-v2'), path.join(source, 'current-v2')); await new Promise(resolve => setTimeout(resolve, 25)); // CHANGE
+        await deliverJson(path.join(target, '.trellis', 'proofs'), path.join(source, '.trellis', 'proofs')); // CHANGE: immutable dependencies arrive before their referencing head.
+        await deliverJson(path.join(target, 'current-v3'), path.join(source, 'current-v3')); await new Promise(resolve => setTimeout(resolve, 25)); // CHANGE
     } // NEW
     assert.ok(complete, 'Remote community submission did not complete over the delivered lanes.'); return pending; // NEW
 } // NEW
@@ -306,14 +336,16 @@ test('signed city summaries support directory distances and unchanged polls reta
     function setCity(state, city) { const row = { city_id: city.cityId, city_name: city.name, region_name: city.region, country_name: city.country, latitude: city.latitude, longitude: city.longitude }, metadata = state.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node, previous = metadata.getAttribute('trellis_project_location_json'); const definitions = referenceCore.capture({ schema: { Cities: { columns: Object.keys(row).map(name => ({ name, type: 'TEXT', pk: name === 'city_id' ? 1 : 0 })), pk: ['city_id'], foreignKeys: [] } }, tables: { Cities: [row] } }); metadata.setAttribute('trellis_project_location_json', JSON.stringify(globalThis.TrellisProjectLocation.record(globalThis.TrellisProjectLocation.capture(city.cityId, definitions), previous ? JSON.parse(previous) : null))); } // CHANGE
     await f.edit(garden, state => setCity(state, city)); // CHANGE
     await f.library.setReferenceCity({ cityId: city.cityId }); const created = await f.communities.create({ homeLocation: { kind: 'city', cityId: city.cityId, name: city.name, region: city.region, country: city.country }, diagramId: garden.entry.diagramId, name: 'Located gardens' }); // NEW
+    await f.daemon.poll(); // NEW: finish initial signed uptime and automatic backup policy before observing unchanged evidence.
     const first = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.equal(first.payload.moduleCities[0].cityId, city.cityId); assert.equal(first.payload.locationsComplete, true); // NEW
     await f.daemon.poll(); const second = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.deepEqual(second, first); // NEW
-    const community = (await f.communities.list()).communities.find(community => community.id === created.communityId); assert.equal(community.homeCity.cityId, city.cityId); assert.equal(community.distanceKm, 0); const listing = community.gardens[0]; // CHANGE assert.equal(listing.distanceKm, 0); assert.equal(listing.people.userCount, 1); assert.equal(listing.people.onlineCount, 1); // NEW
+    const community = (await f.communities.list()).communities.find(community => community.id === created.communityId); assert.equal(community.homeCity.cityId, city.cityId); assert.equal(community.distanceKm, 0); const listing = community.gardens[0]; // CHANGE
+    assert.equal(listing.distanceKm, 0); assert.equal(listing.people.userCount, 1); assert.equal(listing.people.onlineCount, 1); // NEW
     const library = (await f.library.list()).gardens[0]; assert.equal(listing.people.memberKeys[0], library.people.memberKeys[0]); assert.equal(library.summary.members, undefined); // NEW
     const anchor = { shareId: garden.entry.shareId, diagramId: garden.entry.diagramId, genesisCoordinatorPublicKey: first.payload.descriptor.genesisCoordinatorPublicKey }; // CHANGE
-    assert.equal(first.payload.projectImages.full.dataUrl, fullImage.dataUrl); assert.doesNotMatch(JSON.stringify(first.payload.projectImages), /sourceDataUrl|editing/); // NEW
+    assert.equal(first.payload.projectImages.version, 2); assert.equal((await f.communities.image({ communityId: created.communityId, diagramId: garden.entry.diagramId, slot: 'full', ref: first.payload.projectImages.full.ref })).dataUrl, fullImage.dataUrl); assert.doesNotMatch(JSON.stringify(first.payload.projectImages), /sourceDataUrl|editing/); // NEW
     assert.deepEqual(listing.projectImages, first.payload.projectImages); // NEW
-    const sourceLeak = await f.daemon.communities.sign({ ...first.payload, projectImages: { ...first.payload.projectImages, full: { ...first.payload.projectImages.full, editing: fullImage.editing } } }); assert.throws(() => verifyGardenEvidence(sourceLeak, anchor), /public project images/); // NEW
+    const sourceLeak = await f.daemon.communities.sign({ ...first.payload, projectImages: { ...first.payload.projectImages, full: { ...first.payload.projectImages.full, editing: fullImage.editing } } }); assert.throws(() => verifyGardenEvidence(sourceLeak, anchor), /public project image/); // NEW
     const invalid = await f.daemon.communities.sign({ ...first.payload, moduleCities: [{ ...city, latitude: 91 }] }); assert.throws(() => verifyGardenEvidence(invalid, anchor), /location/i); // CHANGE
     const { projectImages, moduleCities, gardenModuleCount, locationsComplete, userCount, ...legacyFields } = first.payload; const legacy = await f.daemon.communities.sign(legacyFields); assert.doesNotThrow(() => verifyGardenEvidence(legacy, anchor)); // NEW
     await f.edit(garden, state => setCity(state, { ...city, cityId: 'changed-city', name: 'Changed city', longitude: 1 })); const changed = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.ok(changed.payload.revision > first.payload.revision); assert.equal(changed.payload.locationsComplete, true); assert.equal(changed.payload.moduleCities[0].cityId, 'changed-city'); // CHANGE // CHANGE
@@ -321,7 +353,7 @@ test('signed city summaries support directory distances and unchanged polls reta
 
 test('create, admit, describe, detach, archive, and restart preserve existing gardens', async t => { // NEW
     const f = await fixture(t), first = await f.garden(), second = await f.garden('Second garden'), original = first.entry.diagramId; // NEW
-    let retried = false; const rename = fs.rename; if (process.platform === 'win32') t.mock.method(fs, 'rename', async (from, to) => { if (!retried && String(to).includes(path.join('collaboration-v5', 'heads'))) { retried = true; throw Object.assign(new Error('Transient destination lock'), { code: 'EPERM' }); } return rename(from, to); }); // CHANGE: inject the lock on the accepted head that publishes the binding.
+    let retried = false; const rename = fs.rename; if (process.platform === 'win32') t.mock.method(fs, 'rename', async (from, to) => { if (!retried && String(to).includes(path.join('collaboration-v6', 'heads'))) { retried = true; throw Object.assign(new Error('Transient destination lock'), { code: 'EPERM' }); } return rename(from, to); }); // CHANGE: inject the lock on the accepted head that publishes the binding.
     const created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: original, name: 'Our neighborhood', description: 'Grow together', gardenDescription: 'The first plot' }); // NEW
     assert.equal(created.status, 'completed'); let listing = await f.communities.list(); assert.deepEqual(listing.errors, []); assert.equal(listing.communities.length, 1); // NEW
     if (process.platform === 'win32') assert.equal(retried, true); // NEW
@@ -331,6 +363,7 @@ test('create, admit, describe, detach, archive, and restart preserve existing ga
     await f.communities.describeGarden({ communityId: created.communityId, diagramId: original, description: 'Updated description' }); // NEW
     assert.equal((await f.communities.list()).communities[0].gardens.find(g => g.diagramId === original).description, 'Updated description'); // NEW
     const restarted = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities: testCapabilities }); assert.equal((await restarted.list()).communities.length, 1); // CHANGE
+    f.communityServices.push(restarted); // NEW
     await restarted.detachGarden({ communityId: created.communityId, diagramId: original }); assert.equal((await restarted.list()).communities[0].gardens.length, 1); // NEW
     await restarted.detachGarden({ communityId: created.communityId, diagramId: second.entry.diagramId }); assert.equal((await restarted.list()).communities.length, 0); // NEW
     assert.equal((await f.library.list()).gardens.length, 2); assert.equal(first.entry.diagramId, original); // NEW
@@ -338,12 +371,13 @@ test('create, admit, describe, detach, archive, and restart preserve existing ga
 
 test('community evidence rejects forged coordinator and forged administrator changes', async t => { // NEW
     const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Protected community' }); // NEW
-    const genesis = (await registration(f, created.communityId)).genesis, changes = [genesis]; // CHANGE: registration pins genesis; ordinary communities no longer publish a replay journal.
+    const entry = await registration(f, created.communityId), genesis = entry.genesis, changes = [genesis]; // CHANGE: registration pins genesis; ordinary communities no longer publish a replay journal.
+    await prepareGardenEvidence(genesis.payload.data.evidence, genesis.payload.data.anchor, { repository: await f.daemon.communities.proofRepositoryFor(entry) }); // NEW: JSON registrations resolve through their actual owning community replica.
     assert.throws(() => verifyGardenEvidence({ ...genesis.payload.data.evidence, signature: 'forged' }, genesis.payload.data.anchor), /coordinator/); // NEW
-    const forged = await f.daemon.communities.sign({ schema: 2, id: 'forged', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: 'somebody-else', data: { name: 'Taken over', description: '', homeLocation: genesis.payload.data.homeLocation } }); // CHANGE
+    const forged = await f.daemon.communities.sign({ schema: 3, id: 'forged', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: 'somebody-else', data: { name: 'Taken over', description: '', homeLocation: genesis.payload.data.homeLocation } }); // CHANGE
     const reduced = reduceCommunity([...changes, forged], communityHash(genesis)); assert.equal(reduced.community.name, 'Protected community'); assert.equal(reduced.rejected.length, 1); // NEW
     await assert.rejects(f.communities.setAdministrators({ communityId: created.communityId, identityIds: ['outsider'] }), /current community members/); // NEW
-    const left = await f.daemon.communities.sign({ schema: 2, id: 'concurrent-a', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: f.identityId, data: { name: 'A', description: '', homeLocation: genesis.payload.data.homeLocation } }), right = await f.daemon.communities.sign({ ...left.payload, id: 'concurrent-z', data: { ...left.payload.data, name: 'Z' } }); // CHANGE
+    const left = await f.daemon.communities.sign({ schema: 3, id: 'concurrent-a', communityId: created.communityId, kind: 'details', clock: 2, parents: [genesis.payload.id], actorIdentityId: f.identityId, data: { name: 'A', description: '', homeLocation: genesis.payload.data.homeLocation } }), right = await f.daemon.communities.sign({ ...left.payload, id: 'concurrent-z', data: { ...left.payload.data, name: 'Z' } }); // CHANGE
     assert.equal(reduceCommunity([...changes, left, right], communityHash(genesis)).community.name, 'Z'); assert.equal(reduceCommunity([right, left, ...changes], communityHash(genesis)).community.name, 'Z'); // NEW
     const changedGeneration = await f.daemon.communities.sign({ ...genesis.payload.data.evidence.payload, revision: 100, binding: { communityId: created.communityId, generation: 'new-association' } }); // NEW
     const stale = reduceCommunity(changes, communityHash(genesis), [changedGeneration]); assert.equal(stale.archived, true); assert.equal(stale.members.size, 0); // NEW
@@ -400,7 +434,7 @@ test('a member discovers another garden and receives approved scoped access with
     const policy = inspectDiagram(await fs.readFile(second.path, 'utf8')), linked = policy.store.users.find(u => u.portableIdentityId === bob.identityId); assert.ok(linked && !linked.admin); // NEW
     const grant = JSON.parse(policy.cells.find(c => c.id === 'scope').node.getAttribute('trellis_access_grants_json')).find(g => g.userId === linked.id); assert.equal(grant.preset, 'gardener'); assert.equal(grant.capabilities.includes('manage_access'), false); // CHANGE
     await bob.library.download({ diagramId: second.entry.diagramId }); await deliver(alice, bob, second); const downloaded = (await bob.daemon.listCanvases()).find(g => g.shareId === second.entry.shareId); assert.equal(downloaded.pending, false); assert.equal(downloaded.available, true); // NEW
-    await alice.edit(second, state => { state.store.users.find(u => u.id === linked.id).disabled = true; }); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, second); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
+    await alice.edit(second, state => { const scope = state.cells.find(cell => cell.id === 'scope').node; scope.setAttribute('trellis_access_user_ids_json', '[]'); scope.setAttribute('trellis_access_grants_json', '[]'); }); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, second); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     const loss = (await bob.communities.list()).accessNotices.find(n => n.entityId === second.entry.diagramId && !n.restored); assert.ok(loss); assert.equal(loss.canRequest, true); // NEW
     await assert.rejects(bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, lossId: 'obsolete-cycle' }), /status changed/); // NEW
     await assert.rejects(bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, lossId: loss.lossId, preset: 'invalid' }), /valid access role/); // NEW
@@ -420,6 +454,7 @@ test('a member discovers another garden and receives approved scoped access with
     const denied = await bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, lossId: next.lossId }); await deliverChannel(bob, alice, 'community', created.communityId); await alice.communities.refresh(alice.identityId); await deliverChannel(bob, alice, 'request', denied.id); // NEW
     await alice.communities.decideAccess({ requestId: denied.id, approved: false, note: 'Invitation required' }); await deliverChannel(alice, bob, 'request', denied.id); await bob.communities.listRequests(); // NEW
     const restartedLibrary = createGardenLibraryService({ identities: bob.identities, legacyService: () => bob.makeTransport('legacy', path.join(bob.root, 'legacy')) }), restarted = createGardenCommunityService({ identities: bob.identities, library: restartedLibrary, capabilities: testCapabilities }); // NEW
+    bob.communityServices.push(restarted); // NEW
     const retried = await restarted.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId }); assert.equal(retried.id, denied.id); assert.equal(retried.status, 'denied'); // NEW
 }); // NEW
 
@@ -452,6 +487,9 @@ test('pending requests survive last-garden removal and a private approval restor
     assert.equal(bob.configs.get(bob.identityId)().folders.find(f => f.id === 'trellis-access-request-' + sent.id).paused, false); // NEW
     const incoming = (await alice.communities.listRequests()).requests[0]; await alice.communities.decideAccess({ requestId: sent.id, approved: true, scopes: incoming.scopes, preset: 'visitor' }); // NEW
     await deliverChannel(alice, bob, 'request', sent.id); const restarted = createGardenCommunityService({ identities: bob.identities, library: bob.library, capabilities: testCapabilities }); await restarted.refresh(bob.identityId); // CHANGE
+    bob.communityServices.push(restarted); // NEW
+    const reconnected = await registration(bob, created.communityId); assert.equal(reconnected.bootstrapAnchor.shareId, second.entry.shareId); assert.ok(reconnected.bootstrapEvidence.payload.members.some(member => member.identityId === bob.identityId)); // NEW: the pinned device registry must not discard a fresh signed private bootstrap.
+    assert.equal(bob.configs.get(bob.identityId)().folders.find(folder => folder.id === 'trellis-community-' + created.communityId).paused, false); // NEW: transport resumes before any manual directory delivery.
     assert.ok((await bob.library.list()).gardens.some(g => g.diagramId === second.entry.diagramId), JSON.stringify((await alice.communities.list()).errors)); // NEW
     await alice.communities.refresh(alice.identityId); await deliverChannel(alice, bob, 'community', created.communityId); assert.equal((await restarted.list()).communities.length, 1); // NEW
 }); // NEW
@@ -487,7 +525,7 @@ test('joining a later garden bootstraps the complete directory without downloadi
     await shareWith(alice, bob, second); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, second); await bob.communities.refresh(bob.identityId); // NEW
     assert.equal(bob.configs.get(bob.identityId)().folders.find(f => f.id === 'trellis-community-' + created.communityId).paused, false); // NEW
     await deliverChannel(alice, bob, 'community', created.communityId); // NEW
-    const listing = await bob.communities.list(); assert.equal(listing.communities.length, 1); assert.equal(listing.communities[0].gardens.length, 2); assert.equal(listing.communities[0].gardens.find(g => g.diagramId === second.entry.diagramId).joined, true); assert.equal((await bob.daemon.listCanvases()).length, 1); // NEW
+    const listing = await bob.communities.list(); assert.equal(listing.communities.length, 1, JSON.stringify({errors:listing.errors, diagnostics:bob.logs.filter(row=>row.coordination).slice(-5)})); assert.equal(listing.communities[0].gardens.length, 2); assert.equal(listing.communities[0].gardens.find(g => g.diagramId === second.entry.diagramId).joined, true); assert.equal((await bob.daemon.listCanvases()).length, 1); // NEW
 }); // NEW
 
 test('paired devices read private pending-request history through the identity vault and revoked devices cannot reopen it', async t => { // NEW
@@ -499,7 +537,11 @@ test('paired devices read private pending-request history through the identity v
     const request = await peer.createPairRequest({ deviceName: 'Paired reader' }), setup = await bob.identities.approvePairRequest({ request: request.request }); await peer.importSetup({ setup: setup.setup, password: 'community-password' }); await peer.unlock({ identityId: bob.identityId, password: 'community-password' }); // NEW
     await fs.cp(bob.identities.metadataRoot(bob.identityId), peer.metadataRoot(bob.identityId), { recursive: true }); // NEW
     const peerLibrary = createGardenLibraryService({ identities: peer, legacyService: async () => bob.daemon }), peerCommunities = createGardenCommunityService({ identities: peer, library: peerLibrary, capabilities: testCapabilities }); // CHANGE
-    const history = await peerCommunities.listRequests(); assert.equal(history.requests.length, 1); assert.equal(history.requests[0].note, 'Private pairing history'); // NEW
+    bob.communityServices.push(peerCommunities); // NEW
+    assert.equal((await peerCommunities.listRequests()).requests.length, 0, 'Missing original sources remain pending before authorized channel delivery.'); // NEW
+    await deliverJson(path.join(bob.identities.identityRoot(bob.identityId), 'community-data', created.communityId), path.join(peer.identityRoot(bob.identityId), 'community-data', created.communityId)); // NEW
+    await deliverJson(path.join(bob.identities.identityRoot(bob.identityId), 'community-requests', sent.id), path.join(peer.identityRoot(bob.identityId), 'community-requests', sent.id)); // NEW
+    const history = await peerCommunities.listRequests(); assert.equal(history.requests.length, 1, JSON.stringify(history)); assert.equal(history.requests[0].note, 'Private pairing history'); // NEW
     const area = path.join(bob.identities.metadataRoot(bob.identityId), 'community-message-archives', sent.id), archived = JSON.parse(await fs.readFile(path.join(area, (await fs.readdir(area))[0]), 'utf8')); assert.equal(JSON.stringify(archived).includes('Private pairing history'), false); // NEW
     await assert.rejects(alice.identities.communityArchive('open', archived.payload.envelope, 'trellis-community-request:' + sent.id + ':' + archived.payload.messageId)); // NEW
     const pairedDeviceId = peer.session().deviceId; await bob.identities.removeDevice({ deviceId: pairedDeviceId }); await fs.cp(bob.identities.metadataRoot(bob.identityId), peer.metadataRoot(bob.identityId), { recursive: true, force: true }); await peer.refresh(); await assert.rejects(peerCommunities.listRequests(), /Log in/); // NEW
@@ -522,7 +564,8 @@ for (const outcome of ['moved', 'deleted', 'denied']) test('pending requests rem
         await alice.communities.detachGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); // NEW
         destination = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: target.entry.diagramId, name: 'Destination community' }); // NEW
     } else if (outcome === 'deleted') await alice.library.trash({ diagramId: target.entry.diagramId, confirm: true }); // NEW
-    const restarted = createGardenCommunityService({ identities: alice.identities, library: alice.library, capabilities: testCapabilities }); await restarted.refresh(alice.identityId); // CHANGE
+    const restarted = createGardenCommunityService({ identities: alice.identities, library: alice.library, capabilities: testCapabilities, onDiagnostic: error => { if (process.env.TRELLIS_COMMUNITY_DIAGNOSTIC === '1') console.error(error.stack); } }); await restarted.refresh(alice.identityId); // CHANGE
+    alice.communityServices.push(restarted); // NEW
     if (outcome !== 'deleted') { // NEW
         const incoming = (await restarted.listRequests()).requests.find(r => r.id === sent.id); // NEW
         await assert.rejects(restarted.decideAccess({ requestId: sent.id, approved: true, preset: 'forged-role', scopes: incoming.scopes }), /valid access role/); // NEW
@@ -533,10 +576,10 @@ for (const outcome of ['moved', 'deleted', 'denied']) test('pending requests rem
         await assert.rejects(restarted.decideAccess({ requestId: sent.id, approved: false }), /already has a decision/); // NEW
     } // NEW
     await deliverChannel(alice, bob, 'request', sent.id); await bob.communities.refresh(bob.identityId); // NEW
-    assert.equal((await bob.communities.listRequests()).requests[0].status, outcome === 'deleted' ? 'unavailable' : outcome === 'denied' ? 'denied' : 'approved', JSON.stringify((await alice.communities.list()).errors)); // NEW
+    assert.equal((await bob.communities.listRequests()).requests[0].status, outcome === 'deleted' ? 'unavailable' : outcome === 'denied' ? 'denied' : 'approved', JSON.stringify((await restarted.list()).errors)); // CHANGE
     assert.equal((await bob.daemon.listCanvases()).length, 1); // NEW
     if (destination) { // NEW
-        await deliverChannel(alice, bob, 'community', destination.communityId); assert.ok((await bob.communities.list()).communities.some(c => c.id === destination.communityId)); // NEW
+        await deliverChannel(alice, bob, 'community', destination.communityId); const destinations = await bob.communities.list(); assert.ok(destinations.communities.some(c => c.id === destination.communityId), JSON.stringify({ errors: destinations.errors, status: bob.daemon.listStatus() })); // CHANGE
         await alice.edit(target, state => { state.store.users.find(u => u.portableIdentityId === bob.identityId).disabled = true; }); // NEW
         await restarted.refresh(alice.identityId); const revoked = inspectDiagram(await fs.readFile(target.path, 'utf8')).store.users.find(u => u.portableIdentityId === bob.identityId); // NEW
         await deliverChannel(bob, alice, 'request', sent.id); await restarted.refresh(alice.identityId); // NEW
@@ -547,26 +590,38 @@ for (const outcome of ['moved', 'deleted', 'denied']) test('pending requests rem
 test('checkpoint directory browsing remains bounded for 100 gardens and 300 identities with unusable journals', async t => { // CHANGE
     const f = await fixture(t), first = await f.garden(), created = await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Benchmark' }); // NEW
     const base = path.join(f.identities.identityRoot(f.identityId), 'community-data', created.communityId), entry = await registration(f, created.communityId), genesis = entry.genesis, template = genesis.payload.data.evidence.payload, all = [genesis], proofs = [genesis.payload.data.evidence]; // CHANGE
-    let previous = genesis.payload.id; // NEW
-    for (let i = 1; i < 100; i++) { // NEW
-        const shareId = 'benchmark-share-' + i, diagramId = 'benchmark-garden-' + i, extra = Array.from({ length: 299 }, (_, n) => ({ identityId: 'benchmark-person-' + n, userId: 'benchmark-user-' + n, admin: false, manager: false, devices: [{ deviceId: 'benchmark-device-' + n, publicKey: template.descriptor.coordinatorPublicKey }] })), members = [template.members[0], ...extra]; // NEW
-        const transportMembers = members.flatMap(m => m.devices.map(d => ({ ...d, userId: m.userId }))), membership = await f.daemon.communities.sign({ schema: 1, shareId, diagramId, version: 1, coordinatorDeviceId: template.descriptor.coordinatorDeviceId, members: transportMembers }); // NEW
-        const authority = await f.daemon.communities.sign({ ...template.coordination.authority.payload, shareId, diagramId, members: transportMembers, membershipVersion: 1 }); // CHANGE: synthetic gardens need their own scope-bound authority attestation.
-        const descriptor = { ...template.descriptor, shareId, diagramId, membershipVersion: 1, members: transportMembers }, evidence = await f.daemon.communities.sign({ ...template, descriptor, coordination: { ancestry: [], authority }, members, userCount: members.length, revision: 1, name: 'Garden ' + i }), anchor = { shareId, diagramId, genesisCoordinatorPublicKey: descriptor.genesisCoordinatorPublicKey }; proofs.push(evidence); // CHANGE
-        const admission = await f.daemon.communities.sign({ schema: 2, id: 'benchmark-admission-' + i, communityId: created.communityId, parents: [previous], clock: i * 2, actorIdentityId: f.identityId, kind: 'admission', data: { evidence, anchor, description: '' } }); all.push(admission); // CHANGE
-        const approval = await f.daemon.communities.sign({ schema: 2, id: 'benchmark-approval-' + i, communityId: created.communityId, parents: [admission.payload.id], clock: i * 2 + 1, actorIdentityId: f.identityId, kind: 'admit', data: { admissionId: admission.payload.id } }); all.push(approval); previous = approval.payload.id; // CHANGE
+    const repository = await f.daemon.communities.proofRepositoryFor(entry); await readProjectAuthority(template.coordination, template.descriptor, { repository }); // CHANGE
+    let previous = genesis.payload.id; // CHANGE
+    for (let i = 1; i < 100; i++) { // CHANGE
+        const shareId = 'benchmark-share-' + i, diagramId = 'benchmark-garden-' + i, extra = Array.from({ length: 299 }, (_, n) => ({ identityId: 'benchmark-person-' + n, userId: 'benchmark-user-' + n, admin: false, manager: false, devices: [{ deviceId: 'benchmark-device-' + n, publicKey: template.descriptor.coordinatorPublicKey }] })), members = [template.members[0], ...extra]; // CHANGE
+        const transportMembers = members.flatMap(member => member.devices.map(device => ({ ...device, userId: member.userId }))), project = createProofRepository({ directory: path.join(base, '.trellis/proofs'), scope: { kind: 'project', id: shareId }, writeImmutable }); // CHANGE
+        const authority = await f.daemon.communities.sign({ ...projectAuthorityRecord(template.coordination).payload, shareId, diagramId, members: transportMembers, membershipVersion: 1 }); // CHANGE
+        const coordination = await storeProjectAuthority(project, authority), descriptor = { ...template.descriptor, shareId, diagramId, membershipVersion: 1, members: transportMembers, coordination }, payload = { ...template, descriptor, coordination, members, userCount: members.length, revision: 1, name: 'Garden ' + i, projectImages: null }; // CHANGE
+        delete payload.coordinatorEndpointRef; delete payload.backupApproval; // CHANGE: optional assets and contacts belong to the original project's scope.
+        const evidence = await f.daemon.communities.sign(payload), anchor = { shareId, diagramId, genesisCoordinatorPublicKey: descriptor.genesisCoordinatorPublicKey }; await prepareGardenEvidence(evidence, anchor, { repository: project }); proofs.push(evidence); // CHANGE
+        const admission = await f.daemon.communities.sign({ schema: 3, id: 'benchmark-admission-' + i, communityId: created.communityId, parents: [previous], clock: i * 2, actorIdentityId: f.identityId, kind: 'admission', data: { evidence, anchor, description: '' } }); all.push(admission); // CHANGE
+        const approval = await f.daemon.communities.sign({ schema: 3, id: 'benchmark-approval-' + i, communityId: created.communityId, parents: [admission.payload.id], clock: i * 2 + 1, actorIdentityId: f.identityId, kind: 'admit', data: { admissionId: admission.payload.id } }); all.push(approval); previous = approval.payload.id; // CHANGE
+    } // CHANGE
+    const started = performance.now(), result = reduceCommunity(all, communityHash(genesis), proofs), elapsed = performance.now() - started; // CHANGE
+    assert.equal(result.gardens.length, 100); assert.equal(result.members.size, 300); assert.equal(result.rejected.length, 0); t.diagnostic('100 gardens / 300 identities: directory replay ' + elapsed.toFixed(0) + ' ms'); assert.ok(elapsed < 10000, 'Directory replay exceeded the 10-second regression bound: ' + elapsed.toFixed(0) + ' ms.'); // CHANGE
+    const deviceId = (await f.daemon.communities.endpoint()).payload.deviceId, sequence = all.length - 1, hash = communityHash(all.at(-1)), epoch = 'initial-' + deviceId, index = createCommunityProofIndex(repository, { owner: true }); let state; // CHANGE
+    for (let step = 1; step <= 10; step++) state = await index.capture({ ...result, gardens: result.gardens.slice(0, step * 10), evidence: new Map([...result.evidence].slice(0, step * 10)), members: new Set([...result.members].slice(0, step * 30)), accepted: [], rejected: [], pending: [], admissions: [] }); // CHANGE: seed unsigned collections in bounded steps before publishing the final complete checkpoint.
+    const scoped = fields => ({ schema: 3, communityId: created.communityId, epoch, deviceId, sequence, hash, genesisHash: entry.genesisHash, ancestryRef: null, receiptRoot: null, ...fields }); // CHANGE
+    const checkpoint = await f.daemon.communities.sign(scoped({ kind: 'community-checkpoint', peerCursors: [], state })), checkpointId = communityHash(checkpoint); // CHANGE
+    const snapshot = await f.daemon.communities.sign(scoped({ kind: 'community-state-proof', checkpointId, requiredExtensions: {}, state })), proofRef = await repository.putRecord(snapshot), head = await f.daemon.communities.sign(scoped({ kind: 'community-head', checkpointId, checkpointSequence: sequence, proofRef })); // CHANGE
+    await writeImmutable(path.join(base, 'current-v3/checkpoints', checkpointId + '.json'), checkpoint); await writeAtomic(path.join(base, 'current-v3/heads', deviceId + '.json'), JSON.stringify(head)); // CHANGE
+    await fs.mkdir(path.join(base, 'records'), { recursive: true }); // CHANGE
+    await fs.writeFile(path.join(base, 'records', 'corrupt.json'), '{'); await fs.mkdir(path.join(base, 'records', 'directory.json')); // CHANGE
+    let page; for (let step = 0; step < 8 && page?.status !== 'ready'; step++) page = await f.communities.browse({ view: 'communities' }); // CHANGE: the disposable display index advances through authenticated pages.
+    assert.equal(page.status, 'ready', JSON.stringify({ pending: page.pending, errors: page.errors, progress: page.progress })); // NEW
+    assert.equal(page.total, 100); assert.ok(page.gardens.length <= 30); const spans = []; // CHANGE
+    if (process.env.TRELLIS_TEST_PROFILE === '1') { // NEW
+        const current = f.daemon.communities.current; t.mock.method(f.daemon.communities, 'current', async input => { const started = performance.now(); try { return await current(input); } finally { spans.push({ operation: input.operation, ms: performance.now() - started }); } }); // NEW
+        for (const name of ['getReferenceCity', 'directoryMetadata', 'list']) { const original = f.library[name]; t.mock.method(f.library, name, async (...args) => { const started = performance.now(); try { return await original(...args); } finally { spans.push({ operation: name, ms: performance.now() - started }); } }); } // NEW
     } // NEW
-    const started = performance.now(), result = reduceCommunity(all, communityHash(genesis), proofs), elapsed = performance.now() - started; // NEW
-    assert.equal(result.gardens.length, 100); assert.equal(result.members.size, 300); assert.equal(result.rejected.length, 0); assert.ok(elapsed < 10000, 'Directory replay exceeded the 10-second regression bound.'); t.diagnostic('100 gardens / 300 identities: directory replay ' + elapsed.toFixed(0) + ' ms'); // NEW
-    const deviceId = (await f.daemon.communities.endpoint()).payload.deviceId, sequence = all.length - 1, hash = communityHash(all.at(-1)); // NEW
-    const checkpoint = await f.daemon.communities.sign({ schema: 2, communityId: created.communityId, epoch: 'initial-' + deviceId, kind: 'community-checkpoint', deviceId, sequence, hash, genesisHash: entry.genesisHash, state: { ...result, accepted: [], rejected: [], pending: [], admissions: [], evidence: [...result.evidence], members: [...result.members] } }); // CHANGE: the fixture attests the same explicit epoch as production.
-    const checkpointId = communityHash(checkpoint), head = await f.daemon.communities.sign({ schema: 2, communityId: created.communityId, epoch: 'initial-' + deviceId, kind: 'community-head', deviceId, sequence, hash, checkpointId, checkpointSequence: sequence }); // CHANGE
-    await fs.writeFile(path.join(base, 'current-v2/checkpoints', checkpointId + '.json'), JSON.stringify(checkpoint)); await fs.writeFile(path.join(base, 'current-v2/heads', deviceId + '.json'), JSON.stringify(head)); // NEW
-    await fs.mkdir(path.join(base, 'records'), { recursive: true }); // NEW
-    await fs.writeFile(path.join(base, 'records', 'corrupt.json'), '{'); await fs.mkdir(path.join(base, 'records', 'directory.json')); // NEW
-    assert.equal((await f.communities.list()).communities[0].gardens.length, 100); const browsing = performance.now(); // NEW
-    for (let i = 0; i < 5; i++) assert.equal((await f.communities.list()).communities[0].gardens.length, 100); // NEW
-    const average = (performance.now() - browsing) / 5; t.diagnostic('Validated cached listing average: ' + average.toFixed(0) + ' ms'); assert.ok(average < 1000, 'Cached browsing exceeded its one-second regression bound.'); t.diagnostic('Cached listing average: ' + average.toFixed(0) + ' ms'); // NEW
+    const browsing = performance.now(); // NEW
+    for (let i = 0; i < 5; i++) { const listing = await f.communities.browse({ view: 'communities' }); assert.equal(listing.total, 100); assert.ok(listing.gardens.length <= 30); } // CHANGE
+    const average = (performance.now() - browsing) / 5; if (spans.length) console.log('DIRECTORY_BROWSE_SPANS:', JSON.stringify(spans)); t.diagnostic('Validated cached listing average: ' + average.toFixed(0) + ' ms'); assert.ok(average < 1000, 'Cached browsing exceeded its one-second regression bound.'); // CHANGE
     const configured = performance.now(), devices = [...result.members].map((_, i) => 'benchmark-device-' + i), channel = { kind: 'community', id: created.communityId, directory: base, devices }; // NEW
     await f.daemon.configureMetadataChannel(channel); const puts = f.logs.filter(l => l.endpoint === 'config' && l.method === 'PUT').length; // NEW
     await f.daemon.configureMetadataChannel(channel); assert.equal(f.logs.filter(l => l.endpoint === 'config' && l.method === 'PUT').length, puts); // NEW
@@ -592,6 +647,7 @@ test('incremental community service creates, updates, admits and detaches withou
     await assert.rejects(f.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId, description: 'Another plot' }), { code: 'EIO' }); // CHANGE
     interrupted.mock.restore(); // CHANGE
     const restarted = createGardenCommunityService({ identities: f.identities, library: f.library, capabilities }); // CHANGE
+    f.communityServices.push(restarted); // NEW
     await restarted.refresh(f.identityId); // CHANGE: resume the original pending admission before its first association transmission.
     let listing = await f.communities.list(); assert.deepEqual(listing.errors, []); assert.equal(listing.communities[0].name, 'Updated current state'); assert.equal(listing.communities[0].gardens.length, 2); // NEW
     await restarted.detachGarden({ communityId: created.communityId, diagramId: first.entry.diagramId }); // CHANGE
@@ -613,7 +669,7 @@ test('a queued membership command rechecks the submitting administrator against 
     peer.daemon.setContext('peer-admin', { diagramPath: approved.path, diagramId: garden.entry.diagramId, userId: approved.userId }); // NEW
     const queued = await peer.daemon.requestMembership('peer-admin', { shareId: garden.entry.shareId, operation: 'remove', targetDeviceId: (await peer.daemon.getTransportIdentity()).deviceId }); assert.equal(queued.status, 'pending'); // NEW
     await owner.edit(garden, state => { state.store.users.find(user => user.id === approved.userId).admin = false; }); // NEW
-    const a = (await owner.daemon.listCanvases())[0], b = (await peer.daemon.listCanvases())[0], lane = '.trellis/collaboration-v5/submissions'; // NEW
+    const a = (await owner.daemon.listCanvases())[0], b = (await peer.daemon.listCanvases())[0], lane = '.trellis/collaboration-v6/submissions'; // NEW
     await fs.cp(path.join(b.folderPath, lane), path.join(a.folderPath, lane), { recursive: true, force: true }); await owner.daemon.poll(); await deliver(owner, peer, garden); // NEW
     const listing = await peer.daemon.listRequests('peer-admin', { shareId: garden.entry.shareId }); assert.equal(listing.requests.find(request => request.id === queued.requestId).status, 'rejected'); // NEW
     assert.match(listing.requests.find(request => request.id === queued.requestId).reason, /active admin/); assert.equal((await owner.daemon.libraryDescriptor(garden.entry.shareId)).members.some(member => member.userId === approved.userId), true); // CHANGE
@@ -623,14 +679,16 @@ test('a remote approved device cannot borrow another roster administrator for me
     peer.daemon.setContext('borrowed-admin', { diagramPath: approved.path, diagramId: garden.entry.diagramId, userId: garden.entry.workerId }); // NEW
     await assert.rejects(peer.daemon.createDeviceInvite('borrowed-admin', { shareId: garden.entry.shareId, userId: approved.userId }), /approved user/); // NEW
     const queued = await peer.daemon.requestMembership('borrowed-admin', { shareId: garden.entry.shareId, operation: 'remove', targetDeviceId: (await peer.daemon.getTransportIdentity()).deviceId }); // NEW
-    const a = (await owner.daemon.listCanvases())[0], b = (await peer.daemon.listCanvases())[0], lane = '.trellis/collaboration-v5/submissions'; // NEW
+    const a = (await owner.daemon.listCanvases())[0], b = (await peer.daemon.listCanvases())[0], lane = '.trellis/collaboration-v6/submissions'; // NEW
     await deliverJson(path.join(b.folderPath, lane), path.join(a.folderPath, lane)); await owner.daemon.poll(); await deliver(owner, peer, garden); // NEW
     const result = (await peer.daemon.listRequests('borrowed-admin', { shareId: garden.entry.shareId, requestId: queued.requestId })).requests[0]; // NEW
     assert.equal(result.status, 'rejected'); assert.match(result.reason, /approved user/); assert.equal((await owner.daemon.libraryDescriptor(garden.entry.shareId)).members.length, 2); // NEW
 }); // NEW
 for (const sharedProfile of [false, true]) test('automatic community backup provisions a device-only replica, takes over and loses authority on departure' + (sharedProfile ? ' with a published personal profile' : ''), { timeout: 180000 }, async t => { // CHANGE: an unresolved mocked handoff must fail instead of blocking every later suite indefinitely.
-    let clock = 0; const connections = {}, capabilities = { peerProposals: true, communities: true, handoff: true, takeover: true, backup: true }, options = { capabilities, monotonic: () => clock, connections: () => connections }, alice = await fixture(t, 'Alice', [], options), bob = await fixture(t, 'Bob', [], options); // CHANGE
+    let clock = 0, resumedAt = null; const connections = {}, capabilities = { peerProposals: true, communities: true, handoff: true, takeover: true, backup: true }, options = { capabilities, monotonic: () => clock + (resumedAt === null ? 0 : performance.now() - resumedAt), connections: () => connections }, alice = await fixture(t, 'Alice', [], options), bob = await fixture(t, 'Bob', [], options); // CHANGE
+    const phaseStarted = performance.now(), phase = label => { if (process.env.TRELLIS_COMMUNITY_DIAGNOSTIC === '1') console.log('BACKUP_PHASE:', JSON.stringify({ label, sharedProfile, elapsedMs: performance.now() - phaseStarted })); }; phase('start'); // NEW
     const first = await alice.garden('Entry'), target = await alice.garden('Backup target'), created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Backup community' }); // CHANGE
+    phase('created'); // NEW
     if (sharedProfile) { // CHANGE: domain support must remain durable through backup takeover and departure.
         const session = alice.identities.session(), profile = globalThis.TrellisPersonalProfile.snapshot({ displayName: 'Shared Alice', aboutMe: 'Canonical profile' }), saved = await alice.identities.saveProfile({ ...session, profile }); // CHANGE
         await alice.daemon.publishMemberProfile({ shareId: target.entry.shareId, userId: target.entry.workerId, identityId: session.identityId, profile, revision: saved.revision }); // CHANGE
@@ -638,21 +696,24 @@ for (const sharedProfile of [false, true]) test('automatic community backup prov
     const revokedKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }), revoked = { deviceId: 'revoked-before-backup', publicKey: revokedKey, revocationId: 'accepted-identity-removal' }; // NEW
     assert.equal((await alice.daemon.retireLibraryDevices({ shareId: target.entry.shareId, userId: target.entry.workerId, identityId: alice.identityId, revocations: [revoked] })).ok, true); // NEW
     await alice.communities.addGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // CHANGE
+    phase('shared-entry'); // NEW
     await alice.communities.setAdministrators({ communityId: created.communityId, identityIds: [bob.identityId] }); // CHANGE
     const bobEntry = await registration(bob, created.communityId), bobDeviceId = (await bob.daemon.getTransportIdentity()).deviceId; // CHANGE
     for (let step = 0; step < 5; step++) { // CHANGE
         await deliverChannel(alice, bob, 'community', created.communityId); await bob.communities.refresh(bob.identityId); // CHANGE
-        if ((await bob.daemon.communities.current({ entry: bobEntry, operation: 'proof' })).head.payload.deviceId === bobDeviceId) break; // CHANGE
+        if ((await bob.daemon.communities.readProof(bobEntry, await bob.daemon.communities.current({ entry: bobEntry, operation: 'proof' }))).role.deviceId === bobDeviceId) break; // CHANGE
         await deliverChannel(bob, alice, 'community', created.communityId); await alice.communities.refresh(alice.identityId); // CHANGE
     } // CHANGE
+    phase('directory-handoff'); // NEW
     const directoryProof = await bob.daemon.communities.current({ entry: bobEntry, operation: 'proof' }); // CHANGE
-    assert.equal(directoryProof.head.payload.deviceId, bobDeviceId, 'The new directory administrator must finish handoff before receiving backup consent.'); // CHANGE
+    assert.equal((await bob.daemon.communities.readProof(bobEntry, directoryProof)).role.deviceId, bobDeviceId, 'The new directory administrator must finish handoff before receiving backup consent.'); // CHANGE
     await deliverChannel(bob, alice, 'community', created.communityId); await alice.communities.refresh(alice.identityId); // CHANGE
     await alice.communities.requestBackup({ communityId: created.communityId, diagramId: target.entry.diagramId, enabled: true }); await alice.communities.refresh(alice.identityId); await deliverChannel(alice, bob, 'community', created.communityId); await bob.communities.refresh(bob.identityId); // CHANGE
     const offers = await bob.communities.listBackups({ communityId: created.communityId }); assert.equal(offers.backups.length, 2); assert.equal(offers.backups.find(backup => backup.shareId === target.entry.shareId).automatic, true); assert.equal(offers.backups.find(backup => backup.shareId === target.entry.shareId).canDecide, false); // CHANGE // CHANGE
     await bob.communities.decideBackup({ communityId: created.communityId, shareId: target.entry.shareId, enabled: true }); await deliverChannel(bob, alice, 'community', created.communityId); await alice.daemon.poll(); // CHANGE
     const source = (await alice.daemon.listCanvases()).find(canvas => canvas.shareId === target.entry.shareId), copy = (await bob.daemon.listCanvases()).find(canvas => canvas.shareId === target.entry.shareId); assert.ok(copy); // CHANGE
-    const inventories = createInventoryService({identities:alice.identities,library:alice.library}), located = (await inventories.list()).gardens.find(row=>row.diagramId===target.entry.diagramId); // CHANGE
+    phase('backup-replica'); // NEW
+    const inventories = createInventoryService({identities:alice.identities,library:alice.library,communities:alice.communities}), located = (await inventories.list()).gardens.find(row=>row.diagramId===target.entry.diagramId); // CHANGE
     const garden = {diagramId:located.diagramId,pageId:located.pageId,gardenId:located.gardenId}, empty = await inventories.read({garden}); // NEW
     await inventories.saveSeeds({garden,baseRevision:empty.revision,items:[],operationId:'backup-private-owner-account'}); // NEW: prepare accepted encrypted dependencies through the production owner service.
     await deliverJson(path.join(source.folderPath, '.trellis'), path.join(copy.folderPath, '.trellis')); await bob.daemon.poll(); // CHANGE
@@ -666,25 +727,39 @@ for (const sharedProfile of [false, true]) test('automatic community backup prov
     await alice.daemon.communities.refreshExchangeKeys({ shareId: target.entry.shareId }); // CHANGE
     assert.ok(alice.logs.some(row => row.endpoint === 'db/scan' && row.sub?.startsWith('.trellis/exchange-archive/')), 'A verified device-only backup must receive exact archive publication hints without a human project membership.'); // NEW
     await deliverJson(path.join(source.folderPath, '.trellis'), path.join(copy.folderPath, '.trellis')); await bob.daemon.poll(); // CHANGE
+    phase('backup-keys'); // NEW
     clock = 60000; await bob.daemon.poll(); // CHANGE
-    assert.equal((await bob.daemon.libraryDescriptor(target.entry.shareId)).coordination.authority.payload.deviceId, bobDeviceId, JSON.stringify(bob.daemon.listStatus().filter(row => row.shareId === target.entry.shareId).map(row => [row.state, row.reason, row.editingAvailability]))); // CHANGE
-    const inherited = (await bob.daemon.libraryDescriptor(target.entry.shareId)).coordination.authority.payload; assert.ok(inherited.retiredMembers.some(member => member.deviceId === revoked.deviceId && member.identityRevocation?.identityId === alice.identityId)); assert.equal(inherited.requiredExtensions.deviceRevocation, 1); // NEW
+    assert.equal((await projectRole(bob, target.entry.shareId)).deviceId, bobDeviceId, JSON.stringify(bob.daemon.listStatus().filter(row => row.shareId === target.entry.shareId).map(row => [row.state, row.reason, row.editingAvailability]))); // CHANGE
+    const inherited = (await projectRole(bob, target.entry.shareId)); assert.ok(inherited.retiredMembers.some(member => member.deviceId === revoked.deviceId && member.identityRevocation?.identityId === alice.identityId)); assert.equal(inherited.requiredExtensions.deviceRevocation, 1); // NEW
+    phase('takeover'); // NEW
     await bob.communities.detachGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); await bob.daemon.poll(); // CHANGE
     const fenced = await bob.daemon.libraryDescriptor(target.entry.shareId); // CHANGE
-    assert.equal(fenced.coordination.authority.payload.candidates.some(candidate => candidate.deviceId === bobDeviceId), false); // CHANGE
+    assert.equal((await projectRole(bob, fenced.shareId)).candidates.some(candidate => candidate.deviceId === bobDeviceId), false); // CHANGE
     const unavailable = await bob.daemon.handoffCoordinators({ deadline: Date.now() + 1000 }); assert.equal(unavailable.complete, false); // CHANGE
     assert.equal(await fs.readFile(copy.path, 'utf8'), xml); // CHANGE
-    const aliceDeviceId = (await alice.daemon.getTransportIdentity()).deviceId; connections[aliceDeviceId] = { connected: true }; connections[bobDeviceId] = { connected: true }; // CHANGE
+    const aliceDeviceId = (await alice.daemon.getTransportIdentity()).deviceId; resumedAt = performance.now(); connections[aliceDeviceId] = { connected: true }; connections[bobDeviceId] = { connected: true }; // CHANGE: after the synthetic silence, live nonce and readiness deadlines advance with elapsed time.
     await deliverChannel(bob, alice, 'community', created.communityId); // CHANGE
-    await waitForRuntime('automatic backup transport withdrawal', async () => { // CHANGE: a fixed delivery-round count cannot establish asynchronous handoff completion.
-        await bob.daemon.poll(); await deliverJson(path.join(copy.folderPath, '.trellis'), path.join(source.folderPath, '.trellis'), bobDeviceId); await alice.daemon.poll(); await deliverJson(path.join(source.folderPath, '.trellis'), path.join(copy.folderPath, '.trellis'), aliceDeviceId); // CHANGE
-        return !bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v5-' + target.entry.shareId); // CHANGE: retain the actual folder-removal guarantee before proceeding.
-    }, 30000); // CHANGE
-    await bob.daemon.poll(); // CHANGE
-    assert.equal((await alice.daemon.libraryDescriptor(target.entry.shareId)).coordination.authority.payload.deviceId, aliceDeviceId); // CHANGE
-    assert.equal(bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v5-' + target.entry.shareId), false, JSON.stringify({ status: bob.daemon.listStatus().filter(row => row.shareId === target.entry.shareId), registration: (await bob.daemon.listCanvases()).find(row => row.shareId === target.entry.shareId), configuration: bob.logs.slice(-12) })); // CHANGE: preserve the actual withdrawal boundary when transport cleanup fails.
+    const sourceReplicas = await alice.daemon.listCanvases(), backupReplicas = await bob.daemon.listCanvases(), shared = sourceReplicas.flatMap(source => { const backup = backupReplicas.find(row => row.shareId === source.shareId); return backup ? [{ source, backup }] : []; }); // NEW
+    let refreshing = null, refreshError; // NEW: maintenance outlives individual transport observations, as it does in the running app.
+    await waitForRuntime('automatic backup transport withdrawal', async () => { // CHANGE: retain the convergence deadline without awaiting unrelated project maintenance in each observation.
+        if (refreshError) throw refreshError; // NEW
+        if (!refreshing) refreshing = Promise.all([bob.daemon.poll(), alice.daemon.poll()]).catch(error => { refreshError = error; }).finally(() => { refreshing = null; }); // CHANGE
+        for (const pair of shared) { // NEW: deliver only the folders actually authorized on both peers.
+            const folderId = 'trellis-v6-' + pair.source.shareId; if (![alice, bob].every(owner => owner.configs.get(owner.identityId)().folders.some(folder => folder.id === folderId))) continue; // NEW
+            await deliverJson(path.join(pair.backup.folderPath, '.trellis'), path.join(pair.source.folderPath, '.trellis'), bobDeviceId); await deliverJson(path.join(pair.source.folderPath, '.trellis'), path.join(pair.backup.folderPath, '.trellis'), aliceDeviceId); // CHANGE
+        } // NEW
+        await deliverChannel(alice, bob, 'community', created.communityId, aliceDeviceId); await deliverChannel(bob, alice, 'community', created.communityId, bobDeviceId); // NEW
+        return !bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v6-' + target.entry.shareId); // CHANGE: transport withdrawal, accepted successor and preserved bytes remain mandatory.
+    }, 30000).catch(async error => { // NEW: failed convergence retains bounded observations from the actual transport and role owners.
+        if (process.env.TRELLIS_COMMUNITY_RETAIN_FAILURE === '1') { alice.retain(); bob.retain(); } // NEW: diagnostic failures preserve only their isolated fixture profiles for independent inspection.
+        console.log('WITHDRAWAL_STATE:', JSON.stringify({ alice: alice.daemon.listStatus(), bob: bob.daemon.listStatus(), aliceReplicas: (await alice.daemon.listCanvases()).map(row => ({ shareId: row.shareId, coordinatorDeviceId: row.coordinatorDeviceId, backupOnly: row.backupOnly, backupDeclined: row.backupDeclined, backupDetached: row.backupDetached, paused: row.paused })), bobReplicas: (await bob.daemon.listCanvases()).map(row => ({ shareId: row.shareId, coordinatorDeviceId: row.coordinatorDeviceId, backupOnly: row.backupOnly, backupDeclined: row.backupDeclined, backupDetached: row.backupDetached, paused: row.paused })), diagnostics: [...alice.logs.filter(row => row.coordination).slice(-5), ...bob.logs.filter(row => row.coordination).slice(-5)] })); // NEW
+        throw error; // NEW
+    }); // CHANGE
+    await refreshing; if (refreshError) throw refreshError; await bob.daemon.poll(); // CHANGE: finish the in-flight observation before lifecycle cleanup.
+    assert.equal((await projectRole(alice, target.entry.shareId)).deviceId, aliceDeviceId); // CHANGE
+    assert.equal(bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v6-' + target.entry.shareId), false, JSON.stringify({ status: bob.daemon.listStatus().filter(row => row.shareId === target.entry.shareId), registration: (await bob.daemon.listCanvases()).find(row => row.shareId === target.entry.shareId), configuration: bob.logs.slice(-12) })); // CHANGE: preserve the actual withdrawal boundary when transport cleanup fails.
     await bob.daemon.setPaused({ shareId: target.entry.shareId, paused: false }); await bob.daemon.poll(); // NEW: a late reconfiguration cannot reattach the declined backup.
-    assert.equal(bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v5-' + target.entry.shareId), false); // NEW // CHANGE
+    assert.equal(bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v6-' + target.entry.shareId), false); // NEW // CHANGE
     assert.equal(await fs.readFile(copy.path, 'utf8'), xml); // CHANGE
 
 }); // CHANGE
@@ -709,11 +784,12 @@ test('an offline follower verifies the handoff before applying a successor-signe
     for (const f of [owner, successor, follower]) connections[(await f.daemon.getTransportIdentity()).deviceId] = { connected: true }; // NEW
     const a = (await owner.daemon.listCanvases())[0], b = (await successor.daemon.listCanvases())[0], c = (await follower.daemon.listCanvases())[0]; // NEW
     let finished = false; const handoff = owner.daemon.handoffCoordinators({ deadline: Date.now() + 10000 }); handoff.finally(() => { finished = true; }).catch(() => {}); // NEW
-    const deadline = performance.now() + 12000; // NEW
+    const deadline = performance.now() + 12000, ownerId = (await owner.daemon.getTransportIdentity()).deviceId, receivingId = (await successor.daemon.getTransportIdentity()).deviceId; let refreshing = null, refreshError; // CHANGE
     while (!finished && performance.now() < deadline) { // NEW
-        await deliverJson(path.join(a.folderPath, '.trellis'), path.join(b.folderPath, '.trellis')); await successor.daemon.poll(); // NEW
-        await deliverJson(path.join(b.folderPath, '.trellis'), path.join(a.folderPath, '.trellis')); await owner.daemon.poll(); await new Promise(resolve => setTimeout(resolve, 25)); // NEW
-    } // NEW
+        if (refreshError) throw refreshError; if (!refreshing) refreshing = Promise.all([owner.daemon.poll(), successor.daemon.poll()]).catch(error => { refreshError = error; }).finally(() => { refreshing = null; }); // CHANGE
+        await deliverJson(path.join(a.folderPath, '.trellis'), path.join(b.folderPath, '.trellis'), ownerId); // CHANGE
+        await deliverJson(path.join(b.folderPath, '.trellis'), path.join(a.folderPath, '.trellis'), receivingId); await new Promise(resolve => setTimeout(resolve, 25)); // CHANGE
+    } await refreshing; if (refreshError) throw refreshError; // CHANGE
     const result = await handoff; assert.equal(result.complete, true, JSON.stringify({ result, owner: owner.daemon.listStatus().map(row => [row.state, row.reason, row.editingAvailability]), successor: successor.daemon.listStatus().map(row => [row.state, row.reason, row.editingAvailability]) })); const successorId = (await successor.daemon.getTransportIdentity()).deviceId; // NEW
     assert.notEqual((await follower.daemon.libraryDescriptor(garden.entry.shareId)).coordinatorDeviceId, successorId); // NEW
     successor.daemon.setContext('successor-admin', { diagramPath: approved.path, diagramId: garden.entry.diagramId, userId: approved.userId }); // NEW
@@ -731,14 +807,14 @@ test('remote garden administrators submit backup approval through accepted strea
     let complete = false; const pending = bob.communities.requestBackup({ communityId: created.communityId, diagramId: garden.entry.diagramId, enabled: true }); pending.finally(() => { complete = true; }).catch(() => {}); // CHANGE
     const a = (await alice.daemon.listCanvases()).find(canvas => canvas.shareId === garden.entry.shareId), b = (await bob.daemon.listCanvases()).find(canvas => canvas.shareId === garden.entry.shareId), deadline = performance.now() + 10000; // CHANGE
     while (!complete && performance.now() < deadline) { // CHANGE
-        const submissions = path.join('.trellis', 'collaboration-v5', 'submissions'); // CHANGE
+        const submissions = path.join('.trellis', 'collaboration-v6', 'submissions'); // CHANGE
         for (const lane of ['streams', 'heads']) await deliverJson(path.join(b.folderPath, submissions, lane), path.join(a.folderPath, submissions, lane)); // CHANGE
         await alice.daemon.poll(); await deliverJson(path.join(a.folderPath, '.trellis'), path.join(b.folderPath, '.trellis')); await new Promise(resolve => setTimeout(resolve, 25)); // CHANGE
     } // CHANGE
     assert.ok(complete, 'Remote backup approval did not reach durable acceptance.'); assert.equal((await pending).status, 'awaiting-consent'); // CHANGE
     await alice.communities.refresh(alice.identityId); // CHANGE
-    const entry = await registration(alice, created.communityId), proof = await alice.daemon.communities.current({ entry, operation: 'proof' }); // CHANGE
-    const acceptedEvidence = verifyCommunityEvidence(proof, entry).evidence.get(garden.entry.shareId); // CHANGE
+    const entry = await registration(alice, created.communityId), proof = await alice.daemon.communities.current({ entry, operation: 'proof', selection: { shareId: garden.entry.shareId, diagramId: garden.entry.diagramId } }); // CHANGE
+    const acceptedEvidence = (await alice.daemon.communities.readProof(entry, proof)).require('evidence', garden.entry.shareId); // CHANGE
     assert.equal(acceptedEvidence.payload.backupApproval.payload.automatic, true); assert.equal(acceptedEvidence.payload.backupApproval.payload.deviceId, (await alice.daemon.getTransportIdentity()).deviceId); // CHANGE: membership retains the originating coordinator's automatic endorsement. // CHANGE
     assert.equal((await alice.communities.listBackups({ communityId: created.communityId })).backups.length, 2); // CHANGE: every admitted project is backed up. // CHANGE
     await alice.communities.decideBackup({ communityId: created.communityId, shareId: garden.entry.shareId, enabled: true }); await alice.daemon.poll(); // CHANGE
@@ -746,3 +822,32 @@ test('remote garden administrators submit backup approval through accepted strea
     assert.equal((await alice.communities.listBackups({ communityId: created.communityId })).backups.some(backup => backup.shareId === garden.entry.shareId), false); // CHANGE // CHANGE
     const info = await alice.daemon.communities.garden({ shareId: garden.entry.shareId, identityId: alice.identityId }); assert.equal(info.proof.payload.backupApproval, undefined); // CHANGE
 }); // CHANGE
+
+/** A fresh format head may precede its receipt paths without changing the admission identity. */ // NEW
+test('admission resumes the original durable intent after a missing proof dependency', async t => { // NEW
+    const f = await fixture(t), first = await f.garden('Entry'), second = await f.garden('Admitted'), created = await f.communities.create({ diagramId: first.entry.diagramId, name: 'Pending evidence', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }); // NEW
+    const command = f.daemon.communities.command; let interrupted = true; // NEW
+    t.mock.method(f.daemon.communities, 'command', async input => { if (interrupted && input.kind === 'bind') { interrupted = false; throw Object.assign(new Error('Receipt path is arriving.'), { code: 'PROOF_PENDING' }); } return command(input); }); // NEW
+    assert.equal((await f.communities.addGarden({ communityId: created.communityId, diagramId: second.entry.diagramId })).status, 'waiting'); // NEW
+    const pending = path.join(f.identities.identityRoot(f.identityId), 'community-local/pending-operations', f.identities.session().deviceId), names = await fs.readdir(pending); assert.equal(names.length, 1); // NEW
+    const original = JSON.parse(await fs.readFile(path.join(pending, names[0]), 'utf8')).payload.operation; // NEW
+    await f.communities.refresh(f.identityId); assert.deepEqual(await fs.readdir(pending), []); // NEW
+    const entry = await registration(f, created.communityId), receipt = await f.daemon.communities.current({ entry, operation: 'receipt', id: original.id }); // NEW
+    assert.equal(receipt.record.payload.id, original.id); assert.equal((await f.communities.list()).communities[0].gardens.filter(row => row.diagramId === second.entry.diagramId).length, 1); // NEW
+}); // NEW
+
+test('Exchange source authorization requests a fresh summary when its accepted position changes', async t => { // NEW
+    const f = await fixture(t), garden = await f.garden(), created = await f.communities.create({ diagramId: garden.entry.diagramId, name: 'Fresh summary', homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } }), current = f.daemon.communities.current; let attempts = 0; // NEW
+    t.mock.method(f.daemon.communities, 'current', input => { if (input.operation === 'authorizedProof' && ++attempts === 1) return { status: 'invalid', code: 'PROOF_POSITION_CHANGED' }; return current(input); }); // NEW
+    const result = await f.communities.exchangeDirectory({ communityId: created.communityId, diagramIds: [garden.entry.diagramId], includeSources: true }); // NEW
+    assert.equal(attempts, 2); assert.equal(result.gardens[0].anchor.diagramId, garden.entry.diagramId); assert.ok(result.authorization); // NEW
+}); // NEW
+
+test('inventory approval retries preserve the original authorization when only proof freshness changes', async t => { // NEW
+    const f = await fixture(t), project = await f.garden(), inventories = createInventoryService({ identities: f.identities, library: f.library, communities: { retainForProject() { throw new Error('An accepted approval must not retain a new authorization.'); } } }), garden = (await inventories.list()).gardens.find(row => row.diagramId === project.entry.diagramId); // NEW
+    const command = { kind: 'approve', agreementId: 'accepted-approval', termsDigest: 'a'.repeat(64), commitments: [] }, original = { ...command, garden, actorIdentityId: f.identityId, communityProof: { kind: 'record', hash: 'b'.repeat(64) }, authorization: { mode: 'live-trusted', nonce: 'original' } }; // NEW
+    t.mock.method(f.daemon, 'inventoryAction', async () => ({ state: 'accepted', command: original })); // NEW
+    const retry = { garden, operationId: 'same-approved-operation', command: { ...command, communityProof: { kind: 'record', hash: 'c'.repeat(64) }, authorization: { mode: 'independently-verified' } } }; // NEW
+    assert.equal((await inventories.exchangeCommand(retry)).state, 'accepted'); // NEW
+    await assert.rejects(inventories.exchangeCommand({ ...retry, command: { ...retry.command, termsDigest: 'd'.repeat(64) } }), /reused/); // NEW
+}); // NEW

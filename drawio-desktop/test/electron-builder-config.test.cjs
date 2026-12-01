@@ -86,6 +86,52 @@ test('Windows installer configurations register Trellis invitation files', () =>
     } // NEW
 }); // NEW
 
+test('Linux invitation metadata generates a MIME glob and desktop file-open handler', async t => { // NEW: exercise the installed builder without creating a release artifact.
+    const os = require('node:os'); // NEW
+    const { LinuxPackager } = require('app-builder-lib'); // NEW: initialize the builder through its public entry point.
+    const { LinuxTargetHelper } = require('app-builder-lib/out/targets/LinuxTargetHelper'); // NEW
+    const { DOMParser } = require('@xmldom/xmldom'); // NEW
+    const config = readBuilderConfig('electron-builder-linux-mac.json'); // NEW
+    const metadata = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')); // NEW
+    const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'trellis-linux-association-')); // NEW
+    t.after(() => fs.promises.rm(directory, { recursive: true, force: true })); // NEW: remove only this test's newly allocated directory.
+    const info = { metadata, config, tempDirManager: { getTempFile: ({ suffix }) => Promise.resolve(path.join(directory, 'trellis' + suffix)) } }; // NEW
+    const packager = new LinuxPackager({ ...info, appInfo: new AppInfo(info) }); // NEW
+    const invitation = packager.fileAssociations.find(item => item.ext === 'trellis-invite'); // NEW
+    assert.deepEqual(invitation, readBuilderConfig('electron-builder-win.json').fileAssociations.find(item => item.ext === 'trellis-invite')); // NEW: reuse the existing invitation contract across platforms.
+    const helper = new LinuxTargetHelper(packager); // NEW
+    const xml = new DOMParser().parseFromString(await fs.promises.readFile(await helper.mimeTypeFiles, 'utf8'), 'application/xml'); // NEW
+    const mime = Array.from(xml.getElementsByTagName('mime-type')).find(item => item.getAttribute('type') === 'application/vnd.trellis.invitation'); // NEW
+    assert.ok(mime, 'generated MIME database must register invitations'); // NEW
+    assert.equal(mime.getElementsByTagName('glob')[0].getAttribute('pattern'), '*.trellis-invite'); // NEW
+    const desktop = await helper.computeDesktopEntry(config.linux); // NEW
+    const mimeTypes = desktop.match(/^MimeType=(.*)$/m)?.[1].split(';'); // NEW
+    for (const type of ['application/vnd.trellis.invitation', 'application/vnd.jgraph.mxfile', 'application/vnd.visio']) assert.ok(mimeTypes?.includes(type), 'desktop handler missing ' + type); // NEW
+    assert.equal(desktop.match(/^Exec=(.*)$/m)?.[1], '"/opt/Trellis OS/trellis-studio" %U'); // NEW: preserve the quoted installation path and pass invitation file arguments to the existing executable.
+}); // NEW
+
+test('Linux release tests install and use a virtual display with a private session bus', () => { // NEW: parse YAML so misplaced steps or malformed workflow edits fail locally.
+    const workflow = require('js-yaml').load(fs.readFileSync(path.join(projectRoot, '../.github/workflows/release.yml'), 'utf8')); // NEW
+    const job = workflow.jobs.test, steps = job.steps; // NEW
+    assert.equal(job['runs-on'], 'ubuntu-latest'); // NEW
+    const testIndex = steps.findIndex(step => step.name === 'Run tests'); // NEW
+    const setupIndex = steps.findIndex(step => /apt-get install/.test(step.run) && ['xvfb', 'xauth', 'dbus-daemon'].every(name => new RegExp('\\b' + name + '\\b').test(step.run))); // NEW
+    assert.ok(setupIndex >= 0 && setupIndex < testIndex, 'display and DBus tools must be installed before tests'); // NEW
+    assert.equal(steps[testIndex]['working-directory'], 'drawio-desktop'); // NEW
+    assert.match(steps[testIndex].run, /^dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" yarn test(?:\s*#.*)?$/); // NEW: keep the full suite inside both process-owned services.
+    assert.doesNotMatch(steps[testIndex].run, /--no-sandbox|\|\||continue-on-error/); // NEW: preserve sandboxing and failing child exit status.
+    assert.notEqual(steps[testIndex]['continue-on-error'], true); // NEW
+    const qualification = require('js-yaml').load(fs.readFileSync(path.join(projectRoot, '../.github/workflows/linux-qualification.yml'), 'utf8')); // NEW
+    assert.deepEqual(qualification.on, { push: { branches: ['codex/linux-qualification-*'] } }); // NEW: qualification pushes must never trigger a release tag.
+    assert.deepEqual(qualification.permissions, { contents: 'read' }); // NEW
+    const jobConfig = qualification.jobs.check; // NEW
+    assert.equal(jobConfig['timeout-minutes'], 30); assert.equal(jobConfig.strategy['fail-fast'], false); // NEW
+    assert.deepEqual(jobConfig.strategy.matrix, { os: ['ubuntu-24.04', 'ubuntu-26.04'], group: ['focused', 'invitation'] }); // NEW
+    assert.doesNotMatch(jobConfig.steps.map(step => step.run || '').join('\n'), /--no-sandbox|--publish|release:prepare|gh release|git tag|yarn test(?:\s|$)/); // NEW: run only the selected checks and dependency rebuilding.
+    const evidence = jobConfig.steps.find(step => step.uses === 'actions/upload-artifact@v4'); // NEW
+    assert.equal(evidence.if, 'always()'); assert.equal(evidence.with['retention-days'], 14); // NEW
+}); // NEW
+
 test('release workflow arguments merge the Gmail client into the packaged app metadata', () => { // NEW
     const { configureBuildCommand, createYargs, normalizeOptions } = require('electron-builder/out/builder'); // NEW
     const workflow = fs.readFileSync(path.join(projectRoot, '../.github/workflows/release.yml'), 'utf8'); // NEW

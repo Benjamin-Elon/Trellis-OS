@@ -9,7 +9,7 @@ async function schedulerFixture(t, plantOverrides = {}) { // CHANGE: reproductio
     w.eval(fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Planting_Group.js'), 'utf8')); // CHANGE
     const value = w.mxUtils.createXmlDocument().createElement('object'); value.setAttribute('garden_bed', '1'); value.setAttribute('label', 'Scheduler bed'); // CHANGE
     const bed = graph.insertVertex(garden, null, value, 200, 200, 150, 300, 'dashed=1;'); await h.settle(); await h.save(); graph.clearSelection(); await h.settle(); // CHANGE
-    const api = loadSchedulerHooks({ graph, globals: { mxCellAttributeChange: w.mxCellAttributeChange, mxGeometry: w.mxGeometry } }); // CHANGE
+    const api = loadSchedulerHooks({ t, graph, globals: { mxCellAttributeChange: w.mxCellAttributeChange, mxGeometry: w.mxGeometry } }); // CHANGE: the test owns the scheduler's secondary DOM and native timers.
     Object.assign(api.__testWindow, { Trellis: w.Trellis, TrellisEditContext: w.TrellisEditContext }); Object.assign(api.__testWindow.USL, { tiler: w.USL.tiler, tasks: w.USL.tasks }); // CHANGE
     const inputs = makeInputs(api, { plant: makePlant(api, { plant_name: 'Basil', abbr: 'BAS', spacing_cm: 30, ...plantOverrides }) }); // CHANGE
     const save = async (saveOptions = {}, nextInputs = inputs) => { const result = api.computeScheduleResult(nextInputs), creation = await api.prepareBedScheduleCreation(h.ui, bed, nextInputs, result); return api.applyScheduleToGraph(h.ui, bed, nextInputs, { result, taskTemplate: { version: 2, rules: [{ id: 'water', title: 'Water', startAnchorStage: 'SOW', endMode: 'fixed_days', durationDays: 0 }] }, createTargetCell: creation.createTargetCell, ...saveOptions }); }; // CHANGE

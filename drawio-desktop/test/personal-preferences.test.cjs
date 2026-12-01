@@ -626,3 +626,20 @@ test('unopened compressed page output excludes retired view state and retains au
     assert.doesNotMatch(text,/current_year|unit_system|default_bed_width_cm|task_view_mode|task_seen_created_json|gridSize|grid=/); assert.match(text,/physical_width_cm="300"/); assert.match(text,/season_start_year="2025"/); assert.match(text,/schedule_duration_minutes="95"/); assert.match(text,/pageWidth="850"/); assert.match(text,/pageScale="2"/); assert.equal(unopened.textContent,original,'Encoding does not migrate the source page'); // NEW
   } // NEW
 }); // NEW
+
+/** Retired drawing aids cannot return through stored settings, identity switches, or page/document restoration. */ // CHANGE
+test('Grid-only drawing rules ignore old aid settings without changing preferences or document state', async t => { // CHANGE
+  const h=fixture(t), w=h.w, ui=h.ui; await w.TrellisPreferences.bootstrap(); // CHANGE
+  const events={}, emit=(name,fn)=>{(events[name] ||= []).push(fn);}, fire=name=>(events[name]||[]).forEach(fn=>fn()); // CHANGE
+  let connecting=false,ruler=true,refreshes=0; // CHANGE
+  const graph=ui.editor.graph;graph.graphHandler={guidesEnabled:true};graph.connectionArrowsEnabled=true;graph.connectionHandler={setEnabled(value){connecting=value;},isEnabled:()=>connecting};graph.tooltipHandler={setEnabled(){}};graph.addListener=emit;graph.refresh=()=>refreshes++; // CHANGE
+  ui.addListener=emit;ui.editor.addListener=emit;ui.isRulerVisible=()=>ruler;ui.setRulerVisible=value=>{ruler=value;}; // CHANGE
+  const cleanup=fs.readFileSync(path.join(__dirname,'../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'),'utf8');w.eval(cleanup.slice(0,cleanup.indexOf('\nDraw.loadPlugin'))); // CHANGE
+  const bucket=()=>h.prefs.bucket('page-aids',[],{windowLocal:true});bucket().patch({gridEnabled:false,gridSize:25,guidesEnabled:true,arrows:true,connect:false}); // CHANGE
+  h.prefs.bucket('editor',[],{global:true}).patch({isRulerOn:true});const before=JSON.stringify([...Object.entries(w.localStorage)]); // CHANGE
+  w.TrellisPreferences.installPageAids(ui); // CHANGE
+  const check=()=>{assert.equal(graph.graphHandler.guidesEnabled,false);assert.equal(graph.connectionArrowsEnabled,false);assert.equal(connecting,true);assert.equal(ruler,false);};check(); // CHANGE
+  assert.equal(graph.gridEnabled,false);assert.equal(graph.gridSize,25);assert.equal(w.TrellisPreferences.editorRead().isRulerOn,false);assert.equal(JSON.stringify([...Object.entries(w.localStorage)]),before); // CHANGE
+  for(const name of ['pageSelected','fileLoaded']){graph.graphHandler.guidesEnabled=true;graph.connectionArrowsEnabled=true;connecting=false;ruler=true;fire(name);check();} // CHANGE
+  h.signIn('bob');await tick();check();assert.equal(graph.gridEnabled,true);assert.equal(graph.gridSize,10);assert.ok(refreshes>=4); // CHANGE
+}); // CHANGE

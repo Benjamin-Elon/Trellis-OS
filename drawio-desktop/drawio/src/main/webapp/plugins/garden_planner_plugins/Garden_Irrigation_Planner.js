@@ -726,7 +726,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function readCatalog(moduleCell, consumer = null, options = {}) { // CHANGE
-        if (!graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); window.TrellisReferenceCore.requireGarden(moduleCell); // NEW
+        if (!graph.__trellisReferences) throw new Error('Reference data is still loading. Reopen this garden catalog.'); window.TrellisReferenceCore.requireGarden(moduleCell); // NEW
         const scope = consumer && graph.__trellisReferences ? graph.__trellisReferences.scopeForConsumer(moduleCell, consumer) : moduleCell; // NEW
         const parsed = graph.__trellisReferences.catalog(scope, ATTRS.CATALOG_JSON, options); // CHANGE
         const items = parsed && Array.isArray(parsed.items) ? parsed.items : [];
@@ -738,7 +738,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function writeCatalog(moduleCell, catalog) { // CHANGE
-        if (!graph.__trellisReferences) throw new Error('Garden references are still loading.'); // CHANGE
+        if (!graph.__trellisReferences) throw new Error('Reference data is still loading.'); // CHANGE
         window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit('writeCatalog', () => writeCatalog(moduleCell, catalog)); // CHANGE
         const items = (catalog && Array.isArray(catalog.items) ? catalog.items : catalog || []).map(normalizeCatalogPart).filter(Boolean); // CHANGE
@@ -5709,6 +5709,7 @@ Draw.loadPlugin(function (ui) {
         controls.className = "trellis-irrigation-bom-controls"; // CHANGE: anchor in-place result replacement ahead of footer controls
         controls.style.cssText = "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:flex-end;";
         controls.appendChild(button("Export CSV", function () { downloadBomCsv(moduleCell, buildBomDialogViewData(moduleCell, state).visibleRows, state); }, null, "Export the currently filtered bill of materials as CSV.")); // CHANGE: export current in-place search results
+        if (window.TrellisInventories) controls.appendChild(button("Supplier products", function () { window.TrellisInventories.openExchange({ purchasing: true, garden: { diagramId: graph.__trellisSharing?.context?.().diagramId || '', pageId: ui.currentPage?.getId?.() || '', gardenId: String(moduleCell.id) } }); }, null, "Choose supplier products and review combined purchases for the saved garden design.")); // NEW
         controls.appendChild(button("Close", function () { closeBomDialog(state); }, "close")); // CHANGE: BOM dismissal uses the shared red outline.
         container.appendChild(controls);
     }
@@ -6468,6 +6469,7 @@ Draw.loadPlugin(function (ui) {
         }, "danger", "Delete this part definition from the garden's irrigation catalog.")); // CHANGE: explicit action tooltip.
         controls.appendChild(button("Close", hideDialog, "close")); // CHANGE: catalog dismissal uses the shared red outline.
         form.node.appendChild(controls);
+        graph.__trellisReferences?.attachEditor?.(form.node, moduleCell); // CHANGE: catalog drafts retain local submission and review within the existing part editor.
         return form.node; // NEW
     } // NEW
 

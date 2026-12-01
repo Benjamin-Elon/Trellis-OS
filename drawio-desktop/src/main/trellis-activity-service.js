@@ -15,7 +15,7 @@ let observationRevision = 0; // CHANGE: process-wide IPC ordering survives activ
 
 /** Ownership is advisory coordination; content permissions and base hashes remain authoritative. */ // NEW
 export function createActivityService({ canvas, deviceId, keys, sessionFor, writeAtomic, authorize = () => true, canClaim = () => true, monotonic = () => performance.now(), now = Date.now, onChange = () => {} }) { // CHANGE
-    if (canvas.protocolVersion !== undefined && canvas.protocolVersion !== SYNC_PROTOCOL.garden) throw new Error('Unsupported garden activity protocol. Only protocol 5 is supported.'); // CHANGE
+    if (canvas.protocolVersion !== undefined && canvas.protocolVersion !== SYNC_PROTOCOL.garden) throw new Error('Unsupported garden activity protocol. Only protocol 6 is supported.'); // CHANGE
     const directory = path.join(canvas.folderPath, '.trellis', 'activity-v' + (SYNC_PROTOCOL.garden)), entries = new Map(), local = new Map(), departing = new Set(); // CHANGE
     const expired = new Map(), witnesses = new Map(), dirtyWitnesses = new Set(); // CHANGE: terminal claim generations and their signed maintenance snapshots are independent of human session heartbeats.
     let watcher, timer, scanTask, scanAgain = false, closed = false, fingerprint = '', notifyTimer, initializing, expiryTask, closing; // CHANGE

@@ -20,6 +20,7 @@ export function bindLocalOwner(parsed, owner, diagramId) { // CHANGE
     layer.node.setAttribute('trellis_users_json', JSON.stringify({ schemaVersion: 1, usersEnabled: true, users: [user], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] })); // CHANGE
     layer.node.setAttribute('trellis_history_id', diagramId); // CHANGE
     workspace = { ...workspace, scope: { projectId: diagramId, ownerIdentityId: owner.identityId } }; // CHANGE
+    workspace.procurement.catalogues = workspace.procurement.catalogues.map(catalogue => ({ ...catalogue, projectId: diagramId, owner: owner.identityId, scope: 'project' })); // NEW: standalone setup explicitly binds its own catalogue authorship to the verified project owner.
     return { user, workspace }; // CHANGE
 } // CHANGE
 /** Every managed portable projection retains provenance; recovery/duplicate operations must handle it explicitly. */ // CHANGE

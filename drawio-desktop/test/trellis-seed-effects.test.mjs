@@ -1,3 +1,6 @@
+import { createProofRepository } from '../src/main/trellis-proof-repository.js'; // NEW
+import { readCommunityProof } from '../src/main/trellis-community-proof-reader.js'; // NEW
+import { appendProjectAuthority, storeProjectAuthority, readProjectAuthority } from '../src/main/trellis-project-proof-authority.js'; // NEW
 import { testHomeCity } from './helpers/home-city.mjs'; // CHANGE: seed-effect community evidence uses the accepted public city fixture.
 import { withReferenceResolver } from '../src/main/trellis-reference-snapshots.js'; // NEW
 import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // CHANGE
@@ -25,7 +28,7 @@ import { verifyExchangeGardenReceipt, verifySourceApproval, verifySourceInventor
 import { createCommunityTransport } from '../src/main/trellis-community-transport.js'; // NEW
 import { createExchangeVault } from '../src/main/trellis-exchange-vault.js'; // CHANGE
 import { createExchangeSourceService } from '../src/main/trellis-exchange-source-service.js'; // NEW
-import { coordinatorReadiness, projectAuthority } from '../src/main/trellis-coordinator-policy.js'; // NEW
+import { coordinatorReadiness, projectAuthority, projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.js'; // NEW
 import { verifyOwnerApprovalResult } from '../src/main/trellis-exchange-owner-approval.js'; // CHANGE
 import { amendmentPermit } from '../src/main/trellis-trade-amendment.js'; // CHANGE
 import { tradeTermsDigest } from '../src/main/trellis-exchange-preparation.js'; // CHANGE
@@ -100,7 +103,7 @@ test('real signed saves retain seed effects across duplicate delivery and coordi
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-seed-effects-')); // NEW
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-seed-effects-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { privateKey: pair.privateKey, publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }; // NEW
-    const canvas = { protocolVersion: 5, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'A', userId: 'owner', publicKey: keys.publicKey }] }; // CHANGE
+    const canvas = { protocolVersion: 6, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'A', userId: 'owner', publicKey: keys.publicKey }] }; // CHANGE
     const writeAtomic = async (filename, contents) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename + '.tmp', contents); await fs.rename(filename + '.tmp', filename); }; // NEW
     const create = () => createCollaborationStore({ canvas, keys, deviceId: 'A', profile: path.join(root, 'private'), writeAtomic, writeImmutable }); // NEW
     const store = create(), before = (await store.initialize(diagram())).xml, after = before.replace('task_type_id="direct_sowing"', 'task_type_id="direct_sowing" completed="2026-06-01" workflow_state="DONE"'); // CHANGE: edit the accepted protocol-5 document with its existing content-addressed references.
@@ -137,7 +140,7 @@ async function inventoryFixture(t, { extraGarden = false, ownerWorkspace = false
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-inventory-command-')); // NEW
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-inventory-command-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
-    const canvas = { protocolVersion: 5, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, membershipVersion: 1, members: [{ deviceId: 'device', userId: 'owner', publicKey: keys.publicKey }] }; // NEW
+    const canvas = { protocolVersion: 6, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, membershipVersion: 1, members: [{ deviceId: 'device', userId: 'owner', publicKey: keys.publicKey }] }; // NEW
     const writeAtomic = async (filename, contents) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename + '.tmp', contents); await fs.rename(filename + '.tmp', filename); }; // NEW
     const parameters = { canvas, deviceId: 'device', keys, profile: path.join(root, 'private'), writeAtomic, writeImmutable }; // CHANGE
     if (ownerWorkspace) parameters.workspaceTransport = createCommunityTransport({ profile: path.join(root, 'private-encryption'), userDataPath: root, initialize: async () => {}, deviceId: () => 'device', keys: () => keys, known: () => canvas, collaborationStore: () => store, online: () => true, writeAtomic, writeImmutable }); // CHANGE: fixtures may establish a new-format account without a listing workflow. // NEW
@@ -160,27 +163,36 @@ async function inventoryFixture(t, { extraGarden = false, ownerWorkspace = false
 /** Exercise the production encrypted metadata format with real ECDH wrapping and AES-GCM content. */ // NEW
 async function encryptedHeadFixture(f, id, value) { // NEW
     const P = globalThis.TrellisIdentityProtocol, recipient = await P.keyPair('ECDH'), ephemeral = await P.keyPair('ECDH'), key = crypto.getRandomValues(new Uint8Array(32)), shared = await P.sharedKey(ephemeral.privateKey, recipient.publicKey), channelId = 'exchange-' + id; // NEW
-    const sender = signRecord({ schema: 2, kind: 'community-endpoint', deviceId: 'device', publicKey: f.keys.publicKey, exchangeKey: recipient.publicKey }, f.keys.privateKey); // NEW
-    const payload = { schema: 2, kind: 'private-community-message', id: 'encrypted-' + id, channelId, sender, body: await P.seal(value, key, channelId), envelopes: [{ deviceId: 'device', exchangeKey: ephemeral.publicKey, envelope: await P.seal({ key: P.b64(key) }, shared, channelId) }] }; // NEW
+    const sender = signRecord({ schema: 3, kind: 'community-endpoint', deviceId: 'device', publicKey: f.keys.publicKey, exchangeKey: recipient.publicKey }, f.keys.privateKey); // NEW
+    const payload = { schema: 3, kind: 'private-community-message', id: 'encrypted-' + id, channelId, sender, body: await P.seal(value, key, channelId), envelopes: [{ deviceId: 'device', exchangeKey: ephemeral.publicKey, envelope: await P.seal({ key: P.b64(key) }, shared, channelId) }] }; // NEW
     shared.fill(0); key.fill(0); // NEW
     return { P, recipient, ephemeral, payload, envelope: signRecord(payload, f.keys.privateKey) }; // NEW
+} // NEW
+
+/** Publish the signed directory with scoped source roles and only the facts used by these inventory operations. */ // NEW
+async function communityFixture(f, entry, evidence) { // NEW
+    const proofs = createProofRepository({ directory: path.join(f.root, 'directory/.trellis/proofs'), scope: { kind: 'community', id: entry.id }, writeImmutable, authorizeOrigin: async ({ ref }) => ref.scope.kind === 'project' && ref.scope.id === f.canvas.shareId }); // NEW
+    await proofs.retain(evidence.payload.coordination.ref, f.store.proofRepository); // NEW
+    const directory = createCommunityCurrentState({ communityId: entry.id, genesisHash: entry.genesisHash, coordinatorDeviceId: 'device', coordinatorPublicKey: f.keys.publicKey, deviceId: 'device', keys: f.keys, directory: path.join(f.root, 'directory'), profile: path.join(f.root, 'directory-private'), proofs, writeAtomic: f.parameters.writeAtomic, writeImmutable }); // NEW
+    await directory.initialize(entry.genesis); const communityProof = await directory.exportEvidence({ diagramIds: [f.canvas.diagramId], identityIds: ['owner-identity'] }); // NEW
+    return { directory, communityProof }; // NEW
 } // NEW
 
 /** A real source approval pins community trust before a coordinator prepares any stock effect. */ // NEW
 async function preparationFixture(t, commitments, options = {}) { // CHANGE // NEW
     const f = await inventoryFixture(t, options), anchor = { shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, genesisCoordinatorPublicKey: f.keys.publicKey }; // NEW
     async function evidence() { // NEW
-        return signRecord({ schema: 2, kind: 'garden-evidence', descriptor: { shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, membershipVersion: f.canvas.membershipVersion, coordinatorPublicKey: f.keys.publicKey }, coordination: await f.store.coordinationEvidence(), revision: 1, members: [{ identityId: 'owner-identity', userId: 'owner', admin: true, devices: f.canvas.members }], exchangeScopes: [{ identityId: 'owner-identity', pageId: '', gardenId: 'garden', capabilities: ['manage_seed_exchange'] }], binding: { communityId: 'community', generation: 'generation' }, name: 'Garden' }, f.keys.privateKey); // NEW
+        return signRecord({ schema: 3, kind: 'garden-evidence', descriptor: { shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, membershipVersion: f.canvas.membershipVersion, coordinatorPublicKey: f.keys.publicKey }, coordination: await f.store.coordinationEvidence(), revision: 1, members: [{ identityId: 'owner-identity', userId: 'owner', admin: true, devices: f.canvas.members }], exchangeScopes: [{ identityId: 'owner-identity', pageId: '', gardenId: 'garden', capabilities: ['manage_seed_exchange'] }], binding: { communityId: 'community', generation: 'generation' }, name: 'Garden' }, f.keys.privateKey); // NEW
     } // NEW
-    const initialEvidence = await evidence(), genesis = signRecord({ schema: 2, kind: 'create', id: 'community-genesis', communityId: 'community', authorDeviceId: 'device', actorIdentityId: 'owner-identity', clock: 1, parents: [], data: { name: 'Community', description: '', homeLocation: { kind: 'city', cityId: testHomeCity.cityId, name: testHomeCity.name, region: testHomeCity.region, country: testHomeCity.country }, evidence: initialEvidence, anchor } }, f.keys.privateKey); // NEW
+    const initialEvidence = await evidence(), genesis = signRecord({ schema: 3, contractRevision: 4, kind: 'create', id: 'community-genesis', communityId: 'community', authorDeviceId: 'device', actorIdentityId: 'owner-identity', clock: 1, parents: [], data: { name: 'Community', description: '', homeLocation: { kind: 'city', cityId: testHomeCity.cityId, name: testHomeCity.name, region: testHomeCity.region, country: testHomeCity.country }, evidence: initialEvidence, anchor } }, f.keys.privateKey); // NEW
     const entry = { id: 'community', genesisHash: communityHash(genesis), genesis, initialEvidence: [initialEvidence] }; // NEW
-    const directory = createCommunityCurrentState({ communityId: entry.id, genesisHash: entry.genesisHash, coordinatorDeviceId: 'device', coordinatorPublicKey: f.keys.publicKey, deviceId: 'device', keys: f.keys, directory: path.join(f.root, 'directory'), profile: path.join(f.root, 'directory-private'), writeAtomic: f.parameters.writeAtomic, writeImmutable }); // NEW
-    await directory.initialize(genesis); const communityProof = await directory.exportEvidence(); // NEW
+    const { directory, communityProof } = await communityFixture(f, entry, initialEvidence); // CHANGE
     async function association(kind, data) { // NEW
         const previous = await f.store.snapshot(), id = 'source-' + kind; // NEW
-        await f.store.submitCommunityCommand('owner', signRecord({ schema: 2, kind, id, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, authorDeviceId: 'device', actorIdentityId: 'owner-identity', baseCommunity: digest(canonical(previous.community || null)), data }, f.keys.privateKey)); // NEW
+        await f.store.submitCommunityCommand('owner', signRecord({ schema: 3, kind, id, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, authorDeviceId: 'device', actorIdentityId: 'owner-identity', baseCommunity: digest(canonical(previous.community || null)), data }, f.keys.privateKey)); // NEW
     } // NEW
     await association('bind', { communityId: entry.id, generation: 'generation' }); await association('bootstrap', { communityId: entry.id, entry }); // NEW
+    await f.store.retainProof(communityProof, directory.proofRepository, [{ scope: { kind: 'project', id: f.canvas.shareId } }]); // NEW
     const authorization = { kind: 'authorize', garden: f.garden, actorIdentityId: 'owner-identity', agreementId: 'trade', termsDigest: f.command.termsDigest, communityProof, originAnchor: anchor, sources: [{ anchor, garden: f.garden }], commitments: commitments || [{ lineId: 'whole-line', reservationId: 'reservation', line: f.command.lines[0] }] }; // NEW
     const accepted = options.ownerWorkspace ? await f.store.workspaceCommand('approval-form', 'owner', { command: { kind: 'inventory', inventory: authorization }, baseRevision: null }, 'source-approval', [await f.parameters.workspaceTransport.endpoint()]) : await f.store.inventoryCommand('approval-form', 'owner', authorization, 'source-approval'); // CHANGE // NEW
     const acceptedStock = options.ownerWorkspace ? (await f.store.workspaceRead('fixture', 'owner')).value.seeds : inventory(accepted.state.xml), pin = Object.values(acceptedStock.receipts).find(row => row.kind === 'agreement-authorization'), approval = pin.approvals['source-approval']; // CHANGE // NEW
@@ -201,7 +213,7 @@ async function preparationFixture(t, commitments, options = {}) { // CHANGE // N
 } // NEW
 
 test('origins verify immutable source approvals and challenged coverage without reading the source canvas', async t => { // NEW
-    const f = await preparationFixture(t), gardenEvidence = await f.evidence(), position = gardenEvidence.payload.coordination.authority.payload.parent; // NEW
+    const f = await preparationFixture(t), gardenEvidence = await f.evidence(), position = projectAuthorityRecord(gardenEvidence.payload.coordination).payload.parent; // NEW
     const expected = { anchor: f.anchor, garden: f.garden, originAnchor: f.anchor, agreementId: 'trade', termsDigest: f.command.termsDigest, position }; // NEW
     const verified = verifySourceApproval({ receipt: f.approvalReceipt, gardenEvidence }, expected); // NEW
     assert.deepEqual(verified.approval, f.approval); assert.equal(verified.approvalDigest, f.sourceRows[0].approvalDigest); // NEW
@@ -226,19 +238,21 @@ test('origins verify immutable source approvals and challenged coverage without 
 test('accepted source and origin receipts survive verified coordinator succession only within its retained prefix', async t => { // NEW
     const f = await preparationFixture(t), certificate = await f.origin('prepare'), pair = crypto.generateKeyPairSync('ed25519'), successor = { deviceId: 'successor', userId: 'owner', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }; // NEW
     f.canvas.members.push(successor); f.canvas.membershipVersion++; // NEW
-    const before = await f.store.snapshot(), gardenEvidence = await f.evidence(), prior = gardenEvidence.payload.coordination.authority, checkpointId = prior.payload.checkpointId, parent = prior.payload.parent, candidate = prior.payload.candidates.find(row => row.deviceId === successor.deviceId); // NEW
-    const readiness = coordinatorReadiness(f.canvas, before, checkpointId, successor, pair.privateKey, { privateCoordination: 1, ownerInventories: 1, inventory: 1, exchange: 1, exchangeDiscovery: 1 }); // NEW
-    const transition = signRecord({ version: 1, kind: 'coordinator-transition', shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, parent, checkpointId, successorDeviceId: successor.deviceId, successorPublicKey: successor.publicKey, rank: candidate.rank, mode: 'planned', authorDeviceId: 'device', readiness }, f.keys.privateKey); // NEW
+    await writeImmutable(path.join(f.root, '.trellis/membership/000000000002.json'), signRecord({ schema: 1, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, coordinatorDeviceId: 'device', version: f.canvas.membershipVersion, members: f.canvas.members, retiredMembers: [] }, f.keys.privateKey)); // NEW: the local membership transaction requires its signed publication before current authority can advance.
+    const before = await f.store.snapshot(), gardenEvidence = await f.evidence(), prior = projectAuthorityRecord(gardenEvidence.payload.coordination), checkpointId = prior.payload.checkpointId, parent = prior.payload.parent, candidate = prior.payload.candidates.find(row => row.deviceId === successor.deviceId); // NEW
+    const readiness = coordinatorReadiness(f.canvas, before, checkpointId, successor, pair.privateKey); // CHANGE: the happy-path successor advertises the current runtime contract, including purchasing-aware owner records.
+    const transition = signRecord({ version: 1, kind: 'coordinator-transition', shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, parent, checkpointId, successorDeviceId: successor.deviceId, successorPublicKey: successor.publicKey, rank: candidate.rank, mode: 'planned', authorDeviceId: 'device', readiness, projectAuthority: gardenEvidence.payload.coordination }, f.keys.privateKey); // NEW
     const adopted = { ...before, epoch: 'epoch-' + digest(canonical(transition)), headHash: digest(canonical(transition)) }, canvas = { ...f.canvas, coordinatorDeviceId: successor.deviceId, coordinatorPublicKey: successor.publicKey }; // NEW
-    const authority = projectAuthority(canvas, adopted, checkpointId, successor.deviceId, pair.privateKey), coordination = { ancestry: [{ authority: prior, transition }], authority }; // NEW
+    const authority = projectAuthority(canvas, adopted, checkpointId, successor.deviceId, pair.privateKey), coordination = await storeProjectAuthority(f.store.proofRepository, authority, await appendProjectAuthority(f.store.proofRepository, null, prior, transition)); // NEW
     const continued = signRecord({ ...gardenEvidence.payload, coordination, descriptor: { ...gardenEvidence.payload.descriptor, coordinatorPublicKey: successor.publicKey } }, pair.privateKey); // NEW
+    await readProjectAuthority(coordination, f.anchor, { repository: f.store.proofRepository, requiredEpochs: [f.approvalReceipt.payload.epoch] }); // NEW
     assert.equal(verifyExchangeGardenReceipt({ receipt: f.approvalReceipt, gardenEvidence: continued }, f.anchor).proposal.id, 'source-approval'); // NEW
     const expected = { anchor: f.anchor, garden: f.garden, originAnchor: f.anchor, agreementId: 'trade', termsDigest: f.command.termsDigest, position: authority.payload.parent }; // NEW
     assert.deepEqual(verifySourceApproval({ receipt: f.approvalReceipt, gardenEvidence: continued }, expected).approval, f.approval); // NEW
     const prepared = await f.store.inventoryMaintenance({ ...f.maintenance, certificate: { ...certificate, gardenEvidence: continued } }, 'prepare-after-origin-handoff'); // NEW
     assert.equal(inventory(prepared.state.xml).reservations.reservation.status, 'reserved'); // NEW
     const forged = signRecord({ ...f.approvalReceipt.payload, sequence: parent.sequence + 1 }, f.keys.privateKey); // NEW
-    assert.throws(() => verifyExchangeGardenReceipt({ receipt: forged, gardenEvidence: continued }, f.anchor), /ancestry/); // NEW
+    assert.throws(() => verifyExchangeGardenReceipt({ receipt: forged, gardenEvidence: continued }, f.anchor), /ancestry|outside the verified source authority/); // NEW
 }); // NEW
 
 test('coordinator preparation uses an accepted whole-line approval after logout, departure and restart without borrowing a human session', async t => { // NEW
@@ -380,11 +394,11 @@ test('handover debits once and a mapped receipt cannot be replayed through a sec
     const second = await f.store.inventoryCommand('exchange', 'owner', { ...handover, expectedPosition: { epoch: first.state.epoch, sequence: first.state.sequence } }, 'handover-repeated'); // NEW
     assert.equal(inventory(second.state.xml).items[0].seeds, 30); // NEW
     const coordination = await f.store.coordinationEvidence(), anchor = { shareId: 'garden', diagramId: 'diagram', genesisCoordinatorPublicKey: f.keys.publicKey }; // NEW
-    const evidence = signRecord({ schema: 2, kind: 'garden-evidence', descriptor: { shareId: 'garden', diagramId: 'diagram', membershipVersion: 1, coordinatorPublicKey: f.keys.publicKey }, coordination, revision: 1, members: [{ identityId: 'owner-identity', userId: 'owner', admin: true, devices: f.canvas.members }], exchangeScopes: [{ identityId: 'owner-identity', pageId: '', gardenId: 'garden', capabilities: ['manage_seed_exchange'] }], binding: { communityId: 'community', generation: 'generation' }, name: 'Garden' }, f.keys.privateKey); // CHANGE
-    const genesis = signRecord({ schema: 2, kind: 'create', id: 'community-genesis', communityId: 'community', authorDeviceId: 'device', actorIdentityId: 'owner-identity', clock: 1, parents: [], data: { name: 'Community', description: '', homeLocation: { kind: 'city', cityId: testHomeCity.cityId, name: testHomeCity.name, region: testHomeCity.region, country: testHomeCity.country }, evidence, anchor } }, f.keys.privateKey); // NEW
+    const evidence = signRecord({ schema: 3, kind: 'garden-evidence', descriptor: { shareId: 'garden', diagramId: 'diagram', membershipVersion: 1, coordinatorPublicKey: f.keys.publicKey }, coordination, revision: 1, members: [{ identityId: 'owner-identity', userId: 'owner', admin: true, devices: f.canvas.members }], exchangeScopes: [{ identityId: 'owner-identity', pageId: '', gardenId: 'garden', capabilities: ['manage_seed_exchange'] }], binding: { communityId: 'community', generation: 'generation' }, name: 'Garden' }, f.keys.privateKey); // CHANGE
+    const genesis = signRecord({ schema: 3, contractRevision: 4, kind: 'create', id: 'community-genesis', communityId: 'community', authorDeviceId: 'device', actorIdentityId: 'owner-identity', clock: 1, parents: [], data: { name: 'Community', description: '', homeLocation: { kind: 'city', cityId: testHomeCity.cityId, name: testHomeCity.name, region: testHomeCity.region, country: testHomeCity.country }, evidence, anchor } }, f.keys.privateKey); // NEW
     const entry = { id: 'community', genesisHash: communityHash(genesis), genesis, initialEvidence: [evidence] }; // NEW
-    const directory = createCommunityCurrentState({ communityId: entry.id, genesisHash: entry.genesisHash, coordinatorDeviceId: 'device', coordinatorPublicKey: f.keys.publicKey, deviceId: 'device', keys: f.keys, directory: path.join(f.root, 'directory'), profile: path.join(f.root, 'directory-private'), writeAtomic: f.parameters.writeAtomic, writeImmutable }); // NEW
-    await directory.initialize(genesis); const communityProof = await directory.exportEvidence(); // NEW
+    const { directory, communityProof } = await communityFixture(f, entry, evidence); // CHANGE
+    await directory.proofRepository.run(async () => { await readCommunityProof(communityProof, entry, { repository: directory.proofRepository }); // NEW
     const receiver = inspectDiagram(f.initialXml), receiverCell = receiver.cells.find(cell => cell.id === 'garden'); receiverCell.node.setAttribute(S.ATTR, JSON.stringify(S.normalize({ version: 1, initialized: true, items: [] }))); // CHANGE: an accepted variety may be stocked for the first time by its receipt. // NEW
     let previous = { xml: receiver.document.serialize(), epoch: 'receiver-epoch', sequence: 0, community: { bootstrap: { payload: { data: { entry } } } } }; // NEW
     const command = { kind: 'receive', garden: { diagramId: 'receiver', gardenId: 'garden' }, actorIdentityId: 'owner-identity', agreementId: 'trade', termsDigest: f.command.termsDigest, reservationId: 'incoming', lines: [{ cropRef, varietyRef: '', seeds: 70, sourceIndex: 0 }], source: { communityEntry: entry, communityProof, receipt: first.receipt } }; // CHANGE
@@ -399,6 +413,7 @@ test('handover debits once and a mapped receipt cannot be replayed through a sec
     previous = applyInventoryCommand(previous, { ...proposal, id: 'receive-second', inventory: { ...command, source: { ...command.source, receipt: second.receipt } } }); // CHANGE
     assert.equal(inventory(previous.xml).items[0].seeds, 70); // NEW
     assert.throws(() => applyInventoryCommand(previous, { ...proposal, id: 'forged-count', inventory: { ...command, lines: [{ ...command.lines[0], seeds: 71 }] } }), /quantity/); // NEW
+    }); // NEW
 }); // NEW
 
 test('legacy trading delegation cannot authorize commands; ownership transfer pauses and restores commitments', async t => { // NEW
@@ -551,7 +566,7 @@ test('source service derives current inspection and exact accepted effects witho
     const accepted = await service.operate(input); assert.equal(accepted.state, 'accepted'); assert.equal(accepted.certificate.receipt.payload.id, input.operationId); // NEW
     const inspected = await service.operate({ kind: 'inspect', termsDigest: input.termsDigest, approvalId: 'source-approval' }); // NEW
     assert.equal(inspected.approvalReceipt.payload.id, 'source-approval'); assert.equal(inspected.inventoryRecord.payload.reservations[0].status, 'reserved'); // NEW
-    assert.deepEqual(inspected.position, inspected.gardenEvidence.payload.coordination.authority.payload.parent); assert.equal(JSON.stringify(accepted).includes('mxGraphModel'), false); // NEW
+    assert.deepEqual(inspected.position, projectAuthorityRecord(inspected.gardenEvidence.payload.coordination).payload.parent); assert.equal(JSON.stringify(accepted).includes('mxGraphModel'), false); // NEW
     assert.deepEqual(await service.operate({ kind: 'lookup', operationId: 'origin-decision-1', termsDigest: input.termsDigest }), { state: 'unknown' }); // NEW
     assert.deepEqual(await service.operate(input), accepted); // NEW
     await assert.rejects(service.operate({ ...input, command: { ...command, reservationId: 'changed-reservation' } }), /different contents/); // NEW
@@ -602,7 +617,7 @@ test('accepted origin release certificates compensate exact provisional lines on
     for (const [id, seeds] of [['reservation', 70], ['second', 5], ['not-authorized-for-release', 5]]) await f.store.inventoryCommand('exchange', 'owner', { ...f.command, reservationId: id, originAnchor: anchor, lines: [{ ...f.command.lines[0], seeds }] }, 'reserve-' + id); // NEW
     const { envelope } = await encryptedHeadFixture(f, 'trade', { closureApproved: true }), requestHash = digest('mutually approved source release'); // NEW
     const origin = await f.store.commitExchange('accepted-origin-release', requestHash, previous => { const preparedPosition = { epoch: previous.epoch, sequence: previous.sequence, hash: previous.headHash }; return { type: 'batch', requestHash, preparedPosition, records: [{ id: 'trade', type: 'trade', garden: f.garden, revision: 1, previousDigest: digest(canonical(null)), preparedPosition, requestHash, envelope, release: ['reservation', 'second'].map(reservationId => ({ reservationId, agreementId: 'trade', termsDigest: f.command.termsDigest, garden: f.garden })) }] }; }); // CHANGE: source compensation selects its own trade from an ordinary accepted multi-head decision.
-    const coordination = await f.store.coordinationEvidence(), gardenEvidence = signRecord({ schema: 2, kind: 'garden-evidence', descriptor: { shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, membershipVersion: 1, coordinatorPublicKey: f.keys.publicKey }, coordination, revision: 1, members: [{ identityId: 'owner-identity', userId: 'owner', admin: true, devices: f.canvas.members }], binding: { communityId: 'community', generation: 'generation' }, name: 'Garden' }, f.keys.privateKey); // NEW
+    const coordination = await f.store.coordinationEvidence(), gardenEvidence = signRecord({ schema: 3, kind: 'garden-evidence', descriptor: { shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, membershipVersion: 1, coordinatorPublicKey: f.keys.publicKey }, coordination, revision: 1, members: [{ identityId: 'owner-identity', userId: 'owner', admin: true, devices: f.canvas.members }], binding: { communityId: 'community', generation: 'generation' }, name: 'Garden' }, f.keys.privateKey); // NEW
     const maintenance = { kind: 'release', garden: f.garden, reservationId: 'reservation', certificate: { gardenEvidence, receipt: origin.receipt } }; // NEW
     await assert.rejects(f.store.inventoryMaintenance({ ...maintenance, reservationId: 'not-authorized-for-release' }, 'wrong-obligation-release'), /different obligation/); // NEW
     const released = await f.store.inventoryMaintenance(maintenance, 'source-compensation'); assert.equal(inventory(released.state.xml).items[0].seeds, 100); assert.equal(inventory(released.state.xml).reservations.reservation.status, 'released'); // NEW
@@ -753,12 +768,12 @@ test('verified legacy delegated receipts remain readable while owner-version dec
     users.users.find(user => user.id === 'worker').portableIdentityId = 'worker-identity'; roster.node.setAttribute('trellis_users_json', JSON.stringify(users)); // CHANGE
     parsed.cells.find(cell => cell.id === 'garden').node.setAttribute('trellis_access_grants_json', JSON.stringify([{ userId: 'worker', capabilities: ['manage_seed_exchange'] }])); // CHANGE
     const previous = { ...await f.store.snapshot(), xml: parsed.document.serialize() }, canvas = { ...f.canvas, members: [...f.canvas.members, { deviceId: 'worker-device', userId: 'worker', publicKey: f.keys.publicKey }] }; // CHANGE
-    const proposal = { schema: 5, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'inventory-command', id: 'historical-delegated-reservation', deviceId: 'worker-device', userId: 'worker', sessionId: 'historical', at: Date.now(), inventory: { ...f.command, actorIdentityId: 'worker-identity' } }; // CHANGE
+    const proposal = { schema: 6, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'inventory-command', id: 'historical-delegated-reservation', deviceId: 'worker-device', userId: 'worker', sessionId: 'historical', at: Date.now(), inventory: { ...f.command, actorIdentityId: 'worker-identity' } }; // CHANGE
     const legacy = applyInventoryCommand(previous, proposal, canvas, true); // CHANGE
     assert.throws(() => applyInventoryCommand(previous, proposal, canvas), /authority/); // CHANGE
-    const bundle = value => { const commit = signRecord({ schema: 5, shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: canvas.coordinatorDeviceId, kind: 'commit', epoch: previous.epoch, sequence: previous.sequence + 1, previous: previous.headHash, acceptedAt: proposal.at, contentHash: digest(legacy.xml), proposal: signRecord(value, f.keys.privateKey) }, f.keys.privateKey); return { canvas, deviceId: canvas.coordinatorDeviceId, publicKey: f.keys.publicKey, state: previous, commits: [commit], incoming: { epoch: previous.epoch, sequence: previous.sequence + 1, hash: digest(canonical(commit)) } }; }; // CHANGE
-    const verified = await verifyCurrentEvidence(bundle(proposal)); assert.equal(verified.state.xml, legacy.xml); assert.equal(verified.state.ownerInventoryProtocol, undefined); // CHANGE
-    await assert.rejects(verifyCurrentEvidence(bundle({ ...proposal, ownerInventoryProtocol: 1 })), /authority/); // CHANGE
+    const bundle = value => { const commit = signRecord({ schema: 6, shareId: canvas.shareId, diagramId: canvas.diagramId, deviceId: canvas.coordinatorDeviceId, kind: 'commit', epoch: previous.epoch, sequence: previous.sequence + 1, previous: previous.headHash, acceptedAt: proposal.at, contentHash: digest(legacy.xml), proposal: signRecord(value, f.keys.privateKey) }, f.keys.privateKey); return { canvas, deviceId: canvas.coordinatorDeviceId, publicKey: f.keys.publicKey, state: previous, commits: [commit], incoming: { epoch: previous.epoch, sequence: previous.sequence + 1, hash: digest(canonical(commit)) } }; }; // CHANGE
+    const verified = await f.store.proofRepository.run(() => verifyCurrentEvidence(bundle(proposal))); assert.equal(verified.state.xml, legacy.xml); assert.equal(verified.state.ownerInventoryProtocol, undefined); // CHANGE
+    await assert.rejects(f.store.proofRepository.run(() => verifyCurrentEvidence(bundle({ ...proposal, ownerInventoryProtocol: 1 }))), /authority/); // CHANGE
 }); // CHANGE
 
 /** A planned quit freezes acceptance before its final revision is offered, while allowing verification and checkpoint reads. */ // CHANGE
@@ -785,3 +800,13 @@ test('owner-local approval renews a transferred garden commitment in place and p
         else { assert.equal(result.reservations.reservation.status, 'released'); assert.equal(result.reservations[reservationId].order, 1); assert.equal(result.reservations[reservationId].principalIdentityId, 'new-owner'); assert.equal(result.reservations[reservationId].status, 'reserved'); } // CHANGE
     } // CHANGE
 }); // CHANGE
+
+/** Serialization drops native evidence handles; the owner must resolve dependencies before deciding a source outcome. */ // NEW
+test('serialized source receipts stay pending before preparation and resume the exact maintenance after restart', async t => { // NEW
+    const f = await preparationFixture(t), certificate = structuredClone(await f.origin('prepare')), maintenance = { ...f.maintenance, certificate }, before = await f.store.snapshot(); // NEW
+    const proposal = { id: 'prepared-serialized-source', deviceId: 'device', userId: 'coordination', at: Date.now(), maintenance }; // NEW
+    assert.throws(() => withReferenceResolver(() => references, () => applyInventoryMaintenance(before, proposal, f.canvas)), { code: 'PROOF_PENDING' }); // NEW
+    const accepted = await f.store.inventoryMaintenance(maintenance, proposal.id); // NEW
+    assert.equal(inventory(accepted.state.xml).reservations.reservation.status, 'reserved'); // NEW
+    const retried = await f.create().inventoryMaintenance(maintenance, proposal.id); assert.deepEqual(retried.receipt, accepted.receipt); assert.equal(retried.state.sequence, accepted.state.sequence); // NEW
+}); // NEW

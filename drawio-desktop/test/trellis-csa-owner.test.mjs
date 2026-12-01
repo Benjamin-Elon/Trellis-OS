@@ -63,26 +63,40 @@ test('CSA collection enforces windows and append-only correction preserves the f
 });
 
 test('production CSA facade publishes and a member without the producer canvas enrolls through encrypted request heads', async t => {
-    const { createCsaRuntime } = await import('../src/main/trellis-csa-runtime.js');
+    const { createCsaRuntime, csaContactId } = await import('../src/main/trellis-csa-runtime.js'); // CHANGE
+    const fs = await import('node:fs/promises'), path = await import('node:path'); // NEW
+    const { createProofRepository } = await import('../src/main/trellis-proof-repository.js'); // NEW
     const { createCsaService } = await import('../src/main/trellis-csa-service.js');
     const { signRecord } = await import('../src/main/trellis-share-protocol.js');
     const f = await setup(t), profile = (await import('node:path')).default.join(f.root, 'csa-transport');
     const current = async () => ({ ...(await f.directory.read()), pending: false, online: true });
     const endpoints = await Promise.all(Object.values(f.gardens).map(source => source.transport.endpoint()));
-    const advertisements = []; // NEW
-    const transportFor = source => ({ ...source.transport, current, publishCsa: async ({ advertisement }) => {
+    const advertisements = []; let delayedReply, delayedRestore, replyReads = 0; // CHANGE
+    const transportFor = source => ({ ...source.transport, ...f.communityTransport, open: async (sealed, channel) => { // CHANGE
+        const value = await source.transport.open(sealed, channel); // NEW
+        if (source === f.bob && channel.startsWith('csa-reply-')) { // NEW
+            if (!delayedReply) { // NEW
+                delayedReply = value.requestId; const ref = value.evidence.payload.coordination.ref; // NEW
+                const repository = createProofRepository({ directory: path.join(profile, 'exchange-channels', csaContactId(f.alice.anchor), '.trellis/proofs'), scope: ref.scope }), filename = repository.own.location(ref); // NEW
+                await fs.rename(filename, filename + '.delayed'); // NEW: deliver the signed reply ahead of one immutable dependency.
+                delayedRestore = new Promise(resolve => setTimeout(resolve, 200)).then(() => fs.rename(filename + '.delayed', filename)); // NEW
+            } // NEW
+            if (value.requestId === delayedReply) replyReads++; // NEW
+        } // NEW
+        return value; // NEW
+    }, publishCsa: async ({ advertisement }) => {
         advertisements.push(structuredClone(advertisement)); // NEW
         const { state } = await f.directory.read(), seedEvidence = await f.alice.evidence(); // NEW
         const evidence = signRecord({ ...seedEvidence.payload, exchangeScopes: seedEvidence.payload.exchangeScopes.map(scope => ({ ...scope, capabilities: ['manage_seed_exchange', 'manage_csa', 'publish_csa'] })) }, f.alice.keys.privateKey); // NEW
         const { canonical, digest } = await import('../src/main/trellis-share-protocol.js');
-        const record = await f.alice.transport.sign({ schema: 2, kind: 'exchange-listing', id: 'publication-' + digest(canonical([advertisement, state.heads])), communityId: f.entry.id, actorIdentityId: null, clock: state.clock + 1, parents: state.heads, evidenceHashes: [digest(canonical(evidence))], data: advertisement });
-        await f.directory.accept(record, [evidence]); return f.directory.read();
+        const record = await f.alice.transport.sign({ schema: 3, kind: 'exchange-listing', id: 'publication-' + digest(canonical([advertisement, state.heads])), communityId: f.entry.id, actorIdentityId: null, clock: state.clock + 1, parents: state.heads, evidenceHashes: [digest(canonical(evidence))], data: advertisement }); // CHANGE: sign current community records.
+        await f.directory.accept(record, [evidence]); return { listing: (await f.directory.read()).state.exchangeListings?.[advertisement.id] }; // CHANGE
     } });
     let time = Date.parse('2026-05-01T12:00:00Z');
     const makeRuntime = source => createCsaRuntime({ profile, canvases: () => source === f.alice ? [source.canvas] : [], storeFor: () => source.store, transport: transportFor(source), configureChannel: async () => {}, writeAtomic, writeImmutable, isOnline: () => true, now: () => time });
     let aliceRuntime = makeRuntime(f.alice); const bobRuntime = makeRuntime(f.bob); // CHANGE
-    f.cleanups.push(async () => { aliceRuntime.cancel(); bobRuntime.cancel(); await Promise.all([aliceRuntime.drain(), bobRuntime.drain()]); });
-    const directory = async () => { const proof = await f.directory.exportEvidence(), state = (await f.directory.read()).state; return { entry: f.entry, proof, endpoints, listings: Object.values(state.exchangeListings || {}) }; };
+    f.cleanups.push(async () => { aliceRuntime.cancel(); bobRuntime.cancel(); await Promise.all([aliceRuntime.drain(), bobRuntime.drain()]); await delayedRestore; }); // CHANGE
+    const directory = input => f.discovery(input); // CHANGE
     function facade(source, runtime) {
         const identity = { identityId: source.identityId, generation: 1 };
         return createCsaService({ identities: { requireSession: async () => {}, session: () => identity, metadataRoot: () => (awaitPath(source.identityId)), transport: async () => ({ csa: runtime, backgroundStatus: () => ({ state: 'syncing' }) }), communityArchive: (method, value, channel) => method === 'seal' ? source.transport.seal(value, [endpoints.find(endpoint => endpoint.payload.deviceId === source.deviceId)], channel) : source.transport.open(value, channel) }, communities: { exchangeDirectory: directory } });
@@ -96,7 +110,8 @@ test('production CSA facade publishes and a member without the producer canvas e
     await until(async () => (await bob.list({ communityId: f.entry.id })).offers.length === 1);
     const offer = (await bob.list({ communityId: f.entry.id })).offers[0];
     const request = await bob.command({ kind: 'csa.request', communityId: f.entry.id, target: offer.id, operationId: 'service-request', data: { id: 'member-enrollment', sizeId: 'base', count: 1, pickupId: 'pickup-2026-06-01', offerRevision: offer.offerRevision } });
-    assert.equal(request.state, 'accepted');
+    assert.equal(request.state, 'accepted', JSON.stringify(aliceRuntime.status())); // CHANGE
+    assert.ok(replyReads >= 2, 'The original signed reply waits for its dependency without a new delivery identity.'); // NEW
     await alice.command({ kind: 'csa.decide', target: offer.id, operationId: 'service-accept', data: { enrollmentId: 'member-enrollment', accept: true } });
     const member = await bob.read({ seasonId: offer.id });
     assert.equal(member.owner, false); assert.equal(member.season.enrollments.length, 1);

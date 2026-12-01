@@ -116,6 +116,7 @@
         for (const plan of Object.values(plans || {})) { // NEW
             const totals = {}; // NEW
             for (const crop of plan.crops || []) { // NEW
+                if (root.TrellisProcurementCore?.material(crop.method || crop.methodId) === 'starters') continue; // NEW: ready-grown starters must not reserve seeds as well.
                 const reference = portable(crop, references), cropKey = key(reference); // NEW
                 totals[cropKey] = (totals[cropKey] || 0) + Math.ceil(Math.max(0, Number(crop.seedsReq) || 0)); // NEW
             } // NEW
@@ -169,7 +170,7 @@
     /** Completed effects freeze their requirement until a quantity correction or a reopen is recorded. */ // NEW
     function reconcile(previous, proposed, tasks) { // NEW
         let state = normalize(previous || { ...proposed, initialized: false, usage: {}, reservations: {}, receipts: {} }); // NEW
-        for (const task of tasks) if (!state.items.some(item => key(item) === key(task))) state.items.push({ cropRef: task.cropRef, varietyRef: task.varietyRef, seeds: 0, unit: 'seed', seedsPerUnit: 1 }); // NEW
+        for (const task of tasks) if (!state.items.some(item => key(item) === key(task))) state.items.push({ cropRef: task.cropRef, varietyRef: task.varietyRef, seeds: 0, unit: 'seed', seedsPerUnit: 1, stockEntered: false }); // CHANGE: an accounting placeholder is not a user-entered stock count.
         if (!previous || !previous.initialized) return initialize({ ...state, initialized: false }, tasks); // NEW
         for (const task of tasks) { // NEW
             const prior = state.usage[task.id], candidate = proposed?.usage?.[task.id]; // NEW

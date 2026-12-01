@@ -6,6 +6,8 @@ import path from 'node:path'; // NEW
 import os from 'node:os'; // NEW
 import { projectLifecycle, moveRetained, readOptional } from '../src/main/trellis-project-trash.js'; // NEW
 import { createProjectTransport } from '../src/main/trellis-project-transport.js'; // CHANGE
+import { createProofRepository } from '../src/main/trellis-proof-repository.js'; // NEW
+import { writeImmutable } from '../src/main/trellis-file-persistence.js'; // NEW
 const record = (id, operation, parents = [], target) => ({ payload: { kind: 'garden-lifecycle', diagramId: 'garden', id, operation, parents, target } }); // NEW
 
 test('causal lifecycle replay ignores delivery order and concurrent deletion wins over restoration', () => { // NEW
@@ -27,7 +29,7 @@ test('missing predecessors, cycles, and invalid restoration fence rather than re
 
 async function fixture(t) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-trash-move-')); // NEW
-    t.after(() => fs.rm(root, { recursive: true, force: true })); // NEW
+    t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-trash-move-')); await fs.rm(root, { recursive: true, force: true }); }); // CHANGE: verify the temporary cleanup target before recursive deletion.
     return { root, source: path.join(root, 'source'), destination: path.join(root, 'retained'), journal: path.join(root, 'journal.json') }; // NEW
 } // NEW
 
@@ -52,27 +54,34 @@ test('permanent deletion removes project recovery caches and preserves other pro
     const f = await fixture(t), canvas = { shareId: 'purged-share', filename: 'Garden.drawio', folderPath: f.source, diagramPath: path.join(f.source, 'Garden.drawio') }; // NEW
     const roster = JSON.stringify({ usersEnabled: true, users: [{ id: 'owner', admin: true, portableIdentityId: 'identity' }], invites: [] }).replaceAll('"', '&quot;'); // NEW
     await fs.mkdir(f.source); await fs.writeFile(canvas.diagramPath, '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + roster + '"><mxCell parent="0"/></object></root></mxGraphModel>'); // NEW
-    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches']) { // NEW
+    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches', 'proof-verification/project']) { // NEW
         await fs.mkdir(path.join(f.root, namespace, canvas.shareId), { recursive: true }); await fs.writeFile(path.join(f.root, namespace, canvas.shareId, 'private.json'), 'project data'); // NEW
         await fs.mkdir(path.join(f.root, namespace, 'other'), { recursive: true }); await fs.writeFile(path.join(f.root, namespace, 'other', 'keep.json'), 'other project'); // NEW
     } // NEW
     const journal = { refresh: async () => {}, runExclusive: operation => operation() }; // NEW
+    const communityProgress = path.join(f.root, 'proof-verification', 'community', canvas.shareId, 'keep.json'); // NEW
+    await fs.mkdir(path.dirname(communityProgress), { recursive: true }); await fs.writeFile(communityProgress, 'community progress'); // NEW
     const transport = createProjectTransport({ initialize: async () => {}, registry: () => [canvas], profile: f.root, now: Date.now, validateManaged() {}, persist: async () => {}, detach: async () => {}, emit() {}, collaborationStore: () => journal }); // NEW
     await transport.applyProjectLifecycle({ shareId: canvas.shareId, userId: 'owner', identityId: 'identity', operation: 'purged', recordId: 'purge-record' }); // NEW
-    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches']) { // NEW
+    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches', 'proof-verification/project']) { // NEW
         await assert.rejects(fs.access(path.join(f.root, namespace, canvas.shareId)), { code: 'ENOENT' }); // NEW
         assert.equal(await fs.readFile(path.join(f.root, namespace, 'other', 'keep.json'), 'utf8'), 'other project'); // NEW
     } // NEW
     assert.equal(canvas.retirementComplete, 'purged'); await fs.access(path.join(f.root, 'project-trash-journals', 'purge-record.json')); // NEW
+    assert.equal(await fs.readFile(communityProgress, 'utf8'), 'community progress'); // NEW
 }); // NEW
 
 test('a move retains the full folder and resumes after a completed rename without its final journal write', async t => { // NEW
     const f = await fixture(t); await fs.mkdir(f.source); await fs.writeFile(path.join(f.source, 'Garden.drawio'), 'diagram'); await fs.mkdir(path.join(f.source, 'assets')); await fs.writeFile(path.join(f.source, 'assets', 'image.png'), 'asset'); // NEW
+    const repository = directory => createProofRepository({ directory: path.join(directory, '.trellis', 'proofs'), scope: { kind: 'project', id: 'garden' }, writeImmutable }), proof = await repository(f.source).putRecord({ retainedHistory: true }); // NEW
     await moveRetained(f.source, f.destination, f.journal); // NEW
     const journal = await readOptional(f.journal); await fs.writeFile(f.journal, JSON.stringify({ ...journal, phase: 'moving' })); // NEW
     await moveRetained(f.source, f.destination, f.journal); // NEW
     assert.equal(await fs.readFile(path.join(f.destination, 'assets', 'image.png'), 'utf8'), 'asset'); // NEW
     assert.equal((await readOptional(f.journal)).phase, 'complete'); await assert.rejects(fs.access(f.source)); // NEW
+    assert.equal((await repository(f.destination).readRecord(proof)).value.retainedHistory, true); // NEW
+    await moveRetained(f.destination, f.source, path.join(f.root, 'restore-proof.json')); // NEW
+    assert.equal((await repository(f.source).readRecord(proof)).value.retainedHistory, true); // NEW
 }); // NEW
 
 test('a restore collision preserves both the retained project and the unrelated destination', async t => { // NEW

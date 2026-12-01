@@ -126,7 +126,7 @@ export function createProjectTransport(context) { // NEW
                 if (await fs.stat(canvas.folderPath).then(() => true).catch(() => false)) await moveRetained(canvas.folderPath, target, receiptPath); // NEW
                 if (input.operation === 'purged') { // CHANGE: purge removes device-local content copies as well as the retained project folder.
                     await fs.rm(target, { recursive: true, force: true }); // NEW
-                    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches', 'reconciliation-reviews', 'reconciliation-cursors-v2', 'seed-request-outcomes', 'accepted-positions', 'coordinator-positions', 'coordinator-handoffs']) { // NEW
+                    for (const namespace of ['recovery', 'pending-proposals', 'divergent-branches', 'reconciliation-reviews', 'reconciliation-cursors-v2', 'seed-request-outcomes', 'accepted-positions', 'coordinator-positions', 'coordinator-handoffs', 'proof-verification/project']) { // CHANGE: origin-specific verifier progress is project-owned recovery data.
                         const parent = path.resolve(profile, namespace), owned = path.resolve(parent, safeId(canvas.shareId)); // NEW
                         if (path.dirname(owned) !== parent) throw new Error('Project purge path is outside owned storage.'); // NEW
                         await fs.rm(owned, { recursive: true, force: true }); // NEW

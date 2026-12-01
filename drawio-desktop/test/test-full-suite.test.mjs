@@ -24,7 +24,7 @@ test('source audit includes root branding bytes and excludes generated nested bu
 test('full suite enables every opt-in once and keeps independent suites in order', () => { // CHANGE
     const suites = fullSuiteCommands('/tmp/full'); // CHANGE
     assert.deepEqual(suites.map(suite => suite.name), ['node', 'python', 'android-host', 'android-jvm', 'android-native-ownership', 'production-home']); // CHANGE
-    assert.deepEqual(Object.values(suites[0].env), ['1', '1', '1', '1', '1']); // CHANGE
+    assert.deepEqual(suites[0].env, { TRELLIS_SYNCTHING_RUNTIME_TEST: '1', TRELLIS_SAVE_STRESS_TEST: '1', TRELLIS_DIALOG_BENCHMARK: '1', TRELLIS_GARDEN_JOIN_ELECTRON_TEST: '1', TRELLIS_IDENTITY_LOGIN_ELECTRON_TEST: '1', TRELLIS_PROOF_NATIVE_TEST: '1' }); // CHANGE
     assert.ok(suites[3].args.includes(':app:testDebugUnitTest')); // CHANGE
     assert.ok(suites[3].args.includes('--rerun-tasks')); // CHANGE: a full validation must execute JVM tests even when source hashes are unchanged.
 }); // CHANGE

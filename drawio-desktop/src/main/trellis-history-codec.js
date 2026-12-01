@@ -35,15 +35,17 @@ export function normalizeDocument(xml) {
     const outer = parseXml(document.serialize());
     if (outer.documentElement.nodeName === 'mxfile') for (const name of transientFileAttributes) outer.documentElement.removeAttribute(name);
     const result = serializer.serializeToString(normalizeNode(outer.documentElement));
-    objects(result); // Validate stable page/object identities using the existing collaboration index. // NEW
+    const index = objects(result), key = REVISION + ':' + result; // CHANGE: retain this validated, privately owned index for the next encoding step.
+    if (!indexCache.has(key)) remember(indexCache, key, { normalized: result, index }); // NEW: reuse the existing four-entry bound; no additional cache or caller-owned DOM escapes.
     remember(normalizedCache, REVISION + ':' + result, result); return remember(normalizedCache, REVISION + ':' + xml, result); // NEW
 }
 
 /** Separate the document envelope, complete objects and their exact sibling order. */ // NEW
 function indexDocument(xml) {
     const normalized = normalizeDocument(xml); // NEW
-    if (indexCache.has(REVISION + ':' + normalized)) return indexCache.get(REVISION + ':' + normalized); // NEW
-    const index = objects(normalized), document = diagramDocument(normalized); // NEW
+    const cached = indexCache.get(REVISION + ':' + normalized); // CHANGE
+    if (cached?.envelope !== undefined) return cached; // CHANGE
+    const index = cached?.index || objects(normalized), document = diagramDocument(normalized); // CHANGE: normalization already validated identical canonical bytes.
     const order = {};
     for (const page of document.pages) {
         const pageId = page.container?.getAttribute('id') || '';
@@ -61,7 +63,7 @@ export function createDocumentDelta(beforeXml, afterXml) {
         const a = before.index.get(key), b = after.index.get(key);
         if (a?.xml !== b?.xml) changes.push({ key, before: a ? digest(a.xml) : null, xml: b?.xml || null });
     }
-    return { version: HISTORY_VERSION, baseHash: digest(before.normalized), contentHash: digest(after.normalized), envelope: before.envelope === after.envelope ? null : after.envelope, order: canonical(before.order) === canonical(after.order) ? null : after.order, changes };
+    return { version: HISTORY_VERSION, baseHash: digest(before.normalized), contentHash: digest(after.normalized), envelope: before.envelope === after.envelope ? null : after.envelope, order: canonical(before.order) === canonical(after.order) ? null : structuredClone(after.order), changes }; // CHANGE: a mutable returned delta cannot poison the private cached index/order.
 }
 
 /** Apply a persisted delta without replaying editor commands or plugin business logic. */ // NEW

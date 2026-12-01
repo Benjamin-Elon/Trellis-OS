@@ -1149,8 +1149,32 @@ Draw.loadPlugin(function (ui) {
             }
         }
 
+        /** Merge derived relationships into ordinary pairs, then space all connectors from each origin together. */ // NEW
+        function addRelationshipOverlays(records) { // NEW
+            if (!records.length) return; // NEW
+            for (const record of records) { // NEW
+                const existing = registry.get(pairKey(record.source.id, record.other.id)); // NEW
+                if (existing) existing.label = record.relationshipLabel + ' · ' + existing.label; // NEW
+                else setLinkOverlay(record.source, record.other, null, ORDINARY_LINK_OVERLAY_COLOR, record.relationshipLabel + ' · ' + getRawTextLabel(record.other)); // NEW
+            } // NEW
+            const origins = new Map(); // NEW
+            for (const entry of registry.values()) { // NEW
+                if (!origins.has(entry.srcId)) origins.set(entry.srcId, []); // NEW
+                origins.get(entry.srcId).push(entry); // NEW
+            } // NEW
+            for (const [id, entries] of origins) { // NEW
+                const source = model.getCell(id), targets = entries.map(entry => model.getCell(entry.trgId)).filter(Boolean); // NEW
+                if (!source) continue; // NEW
+                const exits = computeExitParamsForOrigin(source, targets); // NEW
+                for (const entry of entries) entry.exitHint = exits.get(entry.trgId); // NEW
+                assignStandardLinkLabelOffsets(entries); // NEW
+                for (const entry of entries) createOrUpdatePolyline(entry); // NEW
+            } // NEW
+        } // NEW
+
         return {
             setLinkOverlay,
+            addRelationshipOverlays, // NEW: derived records share ordinary rendering, navigation, and visibility.
             clearAll,
             getLinkMetaForNode,
             refreshAll
@@ -1265,7 +1289,7 @@ Draw.loadPlugin(function (ui) {
         const trg = m.getCell(meta.trgId);
         if (!src && !trg) return;
 
-        const curSel = graph.getSelectionCell();
+        const curSel = selectedRoleCardAncestor(graph.getSelectionCell()); // CHANGE: role fields navigate to the opposite relationship endpoint.
         let next = null;
         if (curSel && src && curSel === src && trg) next = trg;
         else if (curSel && trg && curSel === trg && src) next = src;
@@ -1578,15 +1602,16 @@ Draw.loadPlugin(function (ui) {
 
 
     function selectedLinkableVertices() {
-        return asVertexArray(graph.getSelectionCells && graph.getSelectionCells());
+        return Array.from(new Set(asVertexArray(graph.getSelectionCells && graph.getSelectionCells()).map(selectedRoleCardAncestor))); // CHANGE: role fields share the card's link context.
     }
 
     let highlightRefreshPending = false; // NEW: coalesce model/year changes after board reflow
     let refreshingCurrentHighlight = false; // NEW: highlight cleanup may itself emit a model change
+    let linkVisualsDestroyed = false; // NEW: queued view refreshes cannot recreate overlays after disposal.
 
     /** Rebuilds connector membership once after the current model changes settle. */ // NEW
     function requestCurrentHighlightRefresh() { // NEW
-        if (highlightRefreshPending || refreshingCurrentHighlight) return; // NEW
+        if (linkVisualsDestroyed || highlightRefreshPending || refreshingCurrentHighlight) return; // CHANGE
         highlightRefreshPending = true; // NEW
         setTimeout(function () { // NEW
             highlightRefreshPending = false; // NEW
@@ -1595,30 +1620,61 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function refreshCurrentHighlight() { // CHANGE: prevent recursive refreshes from link cleanup
-        if (refreshingCurrentHighlight) return; // NEW
+        if (linkVisualsDestroyed || refreshingCurrentHighlight) return; // CHANGE
         refreshingCurrentHighlight = true; // NEW
         try { // NEW
             const selected = selectedLinkableVertices(); // CHANGE
+            const users = graph.__trellisUsers || window.Trellis?.users; // NEW
+            const relationships = users?.getSelectedScopeRelationships?.(selected) || []; // NEW: late-bound for either plugin load order.
 
             if (!selected || selected.length === 0) { // CHANGE
                 highlightLinked(null); // CHANGE
-                return; // CHANGE
-            } // CHANGE
-
-            if (selected.length === 1) { // CHANGE
+            } else if (selected.length === 1) { // CHANGE
                 const cell = selected[0]; // CHANGE
                 if (cell && model.isVertex(cell)) highlightLinked(cell); // CHANGE
                 else highlightLinked(null); // CHANGE
-                return; // CHANGE
-            } // CHANGE
-
-            if (selected.every(isRoleCard)) { // CHANGE
+            } else if (selected.every(isRoleCard)) { // CHANGE
                 highlightLinkedRoleCards(selected); // CHANGE
+            } else if (relationships.length) { // NEW
+                highlightLinkedRoleCards(selected, true); // NEW: mixed selections retain ordinary links for each selected endpoint.
             } else { // CHANGE
                 highlightLinked(null); // CHANGE
             } // CHANGE
+            highlightScopeRelationships(relationships, selected); // NEW
         } finally { refreshingCurrentHighlight = false; } // NEW
     }
+
+    /** Selecting a name/avatar field has the same relationship context as selecting its role card. */ // NEW
+    function selectedRoleCardAncestor(cell) { // NEW
+        for (let cursor = cell; cursor; cursor = model.getParent(cursor)) if (isRoleCard(cursor)) return cursor; // NEW
+        return cell; // NEW
+    } // NEW
+
+    /** Derived connectors stay in the view: hidden endpoints are skipped and no reciprocal links are written. */ // NEW
+    function highlightScopeRelationships(relationships, selected) { // NEW
+        const selection = new Set(selected), records = new Map(); // NEW
+        for (const { subjectCell, scopeCell, kind, presetLabel } of relationships) { // NEW
+            if (!isScopeRelationshipEndpointRendered(subjectCell) || !isScopeRelationshipEndpointRendered(scopeCell)) continue; // NEW
+            const source = selection.has(scopeCell) && !selection.has(subjectCell) ? scopeCell : subjectCell; // NEW
+            const other = source === subjectCell ? scopeCell : subjectCell; // NEW
+            const key = [source.id, other.id].sort().join('|'); // NEW
+            const relationshipLabel = kind === 'ownership' ? (source === subjectCell ? 'Owns' : 'Owned by') : 'Team access: ' + presetLabel; // NEW
+            if (!records.has(key)) records.set(key, { source, other, relationshipLabel }); // NEW
+            highlight(subjectCell, isPrimary(subjectCell) ? '#ffd400' : ORDINARY_LINK_OVERLAY_COLOR); // NEW
+            highlight(scopeCell, isPrimary(scopeCell) ? '#ffd400' : ORDINARY_LINK_OVERLAY_COLOR); // NEW
+        } // NEW
+        linkOverlays.addRelationshipOverlays(Array.from(records.values())); // NEW
+    } // NEW
+
+    /** Ancestor visibility is checked explicitly because view states can survive until the next redraw. */ // NEW
+    function isScopeRelationshipEndpointRendered(cell) { // NEW
+        if (!model.contains(cell) || !graph.getView().getState(cell)) return false; // NEW
+        for (let cursor = cell; cursor; cursor = model.getParent(cursor)) { // NEW
+            if (!model.isVisible(cursor) || cursor !== cell && model.isCollapsed(cursor)) return false; // NEW
+        } // NEW
+        const clusters = graph.__trellisModules?.clusters; // NEW
+        return !clusters || clusters.isRendered(cell); // NEW
+    } // NEW
 
     function assignStandardLinkLabelOffsets(records) {
         const groups = { left: [], right: [], top: [], bottom: [] };
@@ -1646,9 +1702,9 @@ Draw.loadPlugin(function (ui) {
     // Config: whether a Primary vertex should be highlighted even without links
     const ALLOW_PRIMARY_WHEN_UNLINKED = true; // set to false to require links
 
-    function highlightLinkedRoleCards(cells) {
+    function highlightLinkedRoleCards(cells, includeOtherVertices = false) { // CHANGE
         const YELLOW = '#ffd400';
-        const selectedRoleCards = (cells || []).filter(cell => cell && model.isVertex(cell) && isRoleCard(cell));
+        const selectedRoleCards = (cells || []).filter(cell => cell && model.isVertex(cell) && (includeOtherVertices || isRoleCard(cell))); // CHANGE
 
         model.beginUpdate();
         try {
@@ -2430,6 +2486,7 @@ Draw.loadPlugin(function (ui) {
     // Keep link overlays attached on zoom/pan and geometry changes                 
     const view = graph.getView();
     graph.addListener('trellisClustersChanged', requestCurrentHighlightRefresh); // NEW: release connector overlays when either endpoint leaves the rendered set.
+    graph.addListener(mxEvent.SIZE, requestCurrentHighlightRefresh); // NEW: local folds redraw the graph without emitting authored model changes.
     if (view && view.addListener) {
         function refreshViewOnlyLinkVisuals() {
             linkOverlays.refreshAll();
@@ -2457,8 +2514,9 @@ Draw.loadPlugin(function (ui) {
 
     window.addEventListener('yearFilterChanged', requestCurrentHighlightRefresh); // NEW: year filtering can change without an undoable model edit
     window.TrellisPreferences.install(ui).subscribe(() => { linkVisibilityPreferences.clear(); linkOverlays.refreshAll(); }); // NEW
-    window.addEventListener('trellisUsersSessionChanged', linkOverlays.refreshAll); // NEW: restore this user's connector preference without altering highlights or links.
-    window.addEventListener('trellisUsersStoreChanged', linkOverlays.refreshAll); // NEW: Users can finish initializing after this plugin.
+    window.addEventListener('trellisUsersSessionChanged', requestCurrentHighlightRefresh); // CHANGE: account and accepted-policy changes rebuild relationship membership.
+    window.addEventListener('trellisUsersStoreChanged', requestCurrentHighlightRefresh); // CHANGE: Users can finish initializing after this plugin.
+    window.addEventListener('trellisGardenToolsReady', requestCurrentHighlightRefresh); // NEW: Users announces readiness even when its initial store needs no writes.
     function reloadLinkVisibilityPreference(event) { // NEW
         if (event.key != null && !event.key.startsWith('trellis.showLinks.v1:')) return; // NEW
         if (event.key == null) linkVisibilityPreferences.clear(); else linkVisibilityPreferences.delete(event.key); linkOverlays.refreshAll(); // NEW
@@ -2466,7 +2524,9 @@ Draw.loadPlugin(function (ui) {
     window.addEventListener('storage', reloadLinkVisibilityPreference); // NEW
     const destroyLinkVisibilityGraph = graph.destroy; // NEW
     graph.destroy = function () { // NEW
-        window.removeEventListener('trellisUsersSessionChanged', linkOverlays.refreshAll); window.removeEventListener('trellisUsersStoreChanged', linkOverlays.refreshAll); // NEW
+        linkVisualsDestroyed = true; // NEW
+        window.removeEventListener('trellisUsersSessionChanged', requestCurrentHighlightRefresh); window.removeEventListener('trellisUsersStoreChanged', requestCurrentHighlightRefresh); // CHANGE
+        window.removeEventListener('trellisGardenToolsReady', requestCurrentHighlightRefresh); // NEW
         window.removeEventListener('storage', reloadLinkVisibilityPreference); // NEW
         linkOverlays.clearAll(); linkVisibilityPreferences.clear(); return destroyLinkVisibilityGraph.apply(this, arguments); // NEW
     }; // NEW
@@ -2490,5 +2550,6 @@ Draw.loadPlugin(function (ui) {
     }; // CHANGE
     if (graph.__trellisPlantingGroup) graph.__trellisPlantingGroup.overlay.syncSelection(); // CHANGE
     graph.fireEvent(new mxEventObject('trellisPlantingLinkingReady')); // CHANGE
+    requestCurrentHighlightRefresh(); // NEW: render an existing selection when Users initialized first.
     vertexLinkLog('[ManualLinker] Plugin loaded.');
 });

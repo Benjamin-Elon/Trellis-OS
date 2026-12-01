@@ -1,7 +1,8 @@
 /** Verify actual Chromium styling, native activation, and viewport positioning on both production entry surfaces. */ // NEW
 const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
-const path = require('node:path'); // NEW
+const path = require('node:path'); // CHANGE
+const { pathToFileURL } = require('node:url'); // CHANGE: evaluated plugins resolve their production modules from a valid document base. // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
 const { exchangeDashboardSource } = require('./exchange-dashboard-harness.cjs'); // NEW
 const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'), output = path.join(project, '.test-artifacts/exchange-buttons'); // NEW
@@ -50,7 +51,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('entry.getAttribute("aria-disabled")'), 'false', await run('JSON.stringify({qualified,source:trellisExchange.status.toString(),reason:document.querySelector("[role=tooltip]")?.textContent})')); // CHANGE: restoring the original ready bridge must also restore the launcher.
     } // CHANGE
     try { // NEW
-        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><body style="margin:0;background:#edf3ed;font:14px Arial"><div id="dashboard-host"></div></body>')); // NEW
+        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><meta charset="utf-8"><base href="' + pathToFileURL(webapp + path.sep).href + '"><body style="margin:0;background:#edf3ed;font:14px Arial"><div id="dashboard-host"></div></body>')); // CHANGE
         await run(String.raw` // NEW
             window.Draw = { loadPlugin() {} }; window.qualified = false; window.identitySubscribers = new Set(); window.exchangeSubscribers = new Set(); window.actions = new Map(); // CHANGE
             window.session = {identityId:'alice',username:'Alice'}; // NEW: exercise signed-out and long-name splash states.

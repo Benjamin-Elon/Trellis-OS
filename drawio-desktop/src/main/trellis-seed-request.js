@@ -15,21 +15,21 @@ export const seedRequestWithdrawalId = agreementId => 'seed-request-withdrawal-'
 export const seedRequestApprovalId = agreementId => 'seed-request-approval-' + digest(safeId(agreementId)); // CHANGE
 
 function gardenScope(directory, garden, owner) { // CHANGE
-    const registered = directory.gardens.find(row => row.anchor.diagramId === garden?.diagramId); // CHANGE
-    requireThat(registered && exchangeScope(directory.evidence.get(registered.anchor.shareId), owner, garden, 'manage_seed_exchange'), 'Choose a garden with current owner authority in this community.'); // CHANGE
+    const registered = directory.gardenDiagram ? directory.gardenDiagram(garden?.diagramId) : directory.gardens.find(row => row.anchor.diagramId === garden?.diagramId); // CHANGE
+    requireThat(registered && exchangeScope(directory.evidence instanceof Map ? directory.evidence.get(registered.anchor.shareId) : directory.evidence(registered.anchor.shareId), owner, garden, 'manage_seed_exchange'), 'Choose a garden with current owner authority in this community.'); // CHANGE
     return { anchor: registered.anchor, garden: { diagramId: garden.diagramId, pageId: garden.pageId || '', gardenId: garden.gardenId } }; // CHANGE
 } // CHANGE
 
 /** Derive all supplier, price, and crop identities on the trusted side of the submission. */ // CHANGE
 export function prepareSeedRequest(directory, communityId, identityId, operation, at) { // CHANGE
     const data = operation?.data, id = seedRequestId(identityId, operation?.id); // CHANGE
-    requireThat(directory.community?.id === communityId && !directory.archived && directory.members.has(identityId), 'Current community membership is required for a seed request.'); // CHANGE
+    requireThat((directory.metadata || directory).community?.id === communityId && !(directory.metadata || directory).archived && (directory.member ? directory.member(identityId) : directory.members.has(identityId)), 'Current community membership is required for a seed request.'); // CHANGE
     requireThat(operation.kind === 'trade.propose' && (operation.communityId === undefined || operation.communityId === communityId) && !operation.target && data && Object.keys(data).every(key => ['garden', 'offers', 'barter', 'wantId'].includes(key)), 'Choose available seeds and a receiving garden.'); // CHANGE
     requireThat(Array.isArray(data.offers) && data.offers.length > 0 && data.offers.length <= 32 && new Set(data.offers.map(row => row?.id)).size === data.offers.length, 'Choose distinct availability listings for the request.'); // CHANGE
     const receiver = gardenScope(directory, data.garden, identityId); // CHANGE
     const offers = data.offers.map(row => { // CHANGE
         requireThat(row && Object.keys(row).every(key => ['id', 'seeds', 'listingDigest'].includes(key)), 'Review the exact listing and whole seed count.'); // CHANGE
-        const listing = directory.exchangeListings?.[safeId(row.id)]; // CHANGE
+        const listing = directory.listing ? directory.listing(safeId(row.id)) : directory.exchangeListings?.[safeId(row.id)]; // CHANGE
         requireThat(listing?.type === 'offer' && listing.owner !== identityId && row.listingDigest === seedListingDigest(listing), 'The availability listing changed or belongs to your own inventory.'); // CHANGE
         requireThat(Number.isSafeInteger(row.seeds) && row.seeds > 0 && row.seeds <= listing.seeds, 'Request a positive whole quantity within the advertised availability.'); // CHANGE
         return { listing, seeds: row.seeds }; // CHANGE
@@ -46,7 +46,7 @@ export function prepareSeedRequest(directory, communityId, identityId, operation
         requireThat(row && Object.keys(row).every(key => ['cropRef', 'varietyRef', 'seeds'].includes(key)) && Number.isSafeInteger(row.seeds) && row.seeds > 0, 'Offer positive whole seed counts for barter.'); // CHANGE
         lines.push({ from: receiver.garden, to: supplier.garden, cropRef: row.cropRef, varietyRef: row.varietyRef || '', seeds: row.seeds }); // CHANGE
     } // CHANGE
-    const want = data.wantId ? directory.exchangeListings?.[safeId(data.wantId)] : null; // CHANGE
+    const want = data.wantId ? directory.listing ? directory.listing(safeId(data.wantId)) : directory.exchangeListings?.[safeId(data.wantId)] : null; // CHANGE
     const matchesWant = listing => want && (listing.wantId === want.id || listing.cropRef === want.cropRef && (!want.varietyRef || listing.varietyRef === want.varietyRef)); // CHANGE
     const wantedLines = offers.flatMap(({ listing }, index) => matchesWant(listing) ? [index] : []); // CHANGE
     requireThat(offers.every(({ listing }) => !listing.wantId || listing.wantId === want?.id), 'A response to a wanted listing belongs to that requester and allocation.'); // CHANGE

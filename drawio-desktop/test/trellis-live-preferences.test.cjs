@@ -25,6 +25,15 @@ test('policy covers inherited defaults, preserves inactive and unknown choices, 
   h.w.mxSettings.settings.formatWidth=335;h.w.mxSettings.save();assert.equal(h.raw().read('ui'),'sketch');assert.equal(h.raw().read('language'),'fr');assert.equal(h.raw().read('futureUnknown'),'preserved'); // NEW
   h.w.urlParams.ui='minimal';assert.equal(h.prefs.editorRead().ui,'minimal'); // NEW
 }); // NEW
+test('legacy editor and operating-system appearance cannot override the personal workspace choice', async t => { // NEW
+  const h = await fixture(t); h.w.matchMedia = () => ({ matches: true }); // NEW
+  await h.apply({ darkMode: true }); assert.deepEqual(h.calls.filter(call => call[0] === 'dark').at(-1), ['dark', false]); // NEW
+  h.prefs.global().bucket('appearance', [], { global: true }).patch({ night: true }); // NEW
+  await h.apply({ darkMode: 'auto' }); assert.deepEqual(h.calls.filter(call => call[0] === 'dark').at(-1), ['dark', true]); // NEW
+  h.w.Trellis = { ui: { dialogTheme: { getNightMode: () => false } } }; // NEW
+  await h.apply({ darkMode: false }); assert.deepEqual(h.calls.filter(call => call[0] === 'dark').at(-1), ['dark', false]); // NEW
+}); // NEW
+
 test('restoration coalesces layout without preference writes and leaves forms and viewport intact', async t => { // NEW
   const h=await fixture(t); await h.apply();for(const job of h.jobs)complete(job);await tick();h.calls.length=0; // NEW
   h.w.document.querySelector('input').focus(); h.prefs.editorSave({compactMode:true,formatWidth:444,pagesVisible:false});const before=[...Object.entries(h.w.localStorage)];h.prefs.applyEditorPreferences(h.ui);h.prefs.applyEditorPreferences(h.ui);await tick(); // NEW

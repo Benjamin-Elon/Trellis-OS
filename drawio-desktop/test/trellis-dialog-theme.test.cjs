@@ -63,3 +63,34 @@ test('repeat installation keeps one controller and updates independent owner doc
     assert.equal(second.window.document.querySelectorAll('#trellis-shared-surface-styles').length, 1); // NEW
     assert.equal(f.w.document.activeElement, input); assert.equal(input.value, 'Unfinished draft'); // NEW
 }); // NEW
+
+test('canvas colors are independent per theme and identity and survive restart', t => { // NEW
+    const f = fixture(t, {}, 'alice'); // NEW
+    assert.equal(f.api.getCanvasColor('light'), '#ffffff'); assert.equal(f.api.getCanvasColor('midnight'), '#202729'); // NEW
+    f.api.setCanvasColor('light', '#FAF7F0'); f.api.setCanvasColor('midnight', '#485153'); // NEW
+    assert.equal(f.api.getCanvasColor('light'), '#faf7f0'); assert.equal(f.api.getNightMode(), false); // NEW
+    f.switchUser('bob'); assert.equal(f.api.getCanvasColor('light'), '#ffffff'); f.api.setCanvasColor('light', '#272521'); // NEW
+    f.switchUser('alice'); assert.equal(f.api.getCanvasColor('midnight'), '#485153'); // NEW
+    const saved = Object.fromEntries(Object.keys(f.w.localStorage).map(key => [key, f.w.localStorage.getItem(key)])); // NEW
+    const restarted = fixture(t, saved, 'alice'); assert.equal(restarted.api.getCanvasColor('light'), '#faf7f0'); assert.equal(restarted.api.getCanvasColor('midnight'), '#485153'); // NEW
+    restarted.api.resetCanvasColor('midnight'); assert.equal(restarted.api.getCanvasColor('midnight'), '#202729'); assert.equal(restarted.api.getCanvasColor('light'), '#faf7f0'); // NEW
+}); // NEW
+
+test('canvas validation, storage updates and reset notify only on effective appearance changes', t => { // NEW
+    const key = field => 'trellis.personal.v1:' + JSON.stringify(['alice', 'appearance']) + ':' + JSON.stringify(field); // NEW
+    const f = fixture(t, { [key('canvasLight')]: JSON.stringify('url(invalid)'), [key('canvasMidnight')]: '42' }, 'alice'); // NEW
+    assert.equal(f.api.getCanvasColor('light'), '#ffffff'); assert.equal(f.api.getCanvasColor('midnight'), '#202729'); // NEW
+    for (const value of ['red', '#fff', '#12345g', 'transparent', null]) assert.throws(() => f.api.setCanvasColor('light', value), /hex color/); // NEW
+    assert.throws(() => f.api.getCanvasColor('unknown'), /light or midnight/); // NEW
+    let events = 0; f.w.addEventListener('trellisDialogThemeChanged', () => events++); // NEW
+    f.api.setCanvasColor('midnight', '#485153'); f.api.setCanvasColor('midnight', '#485153'); assert.equal(events, 1); // NEW
+    f.w.localStorage.setItem(key('canvasMidnight'), JSON.stringify('#272521')); f.w.dispatchEvent(new f.w.StorageEvent('storage', { key: key('canvasMidnight') })); // NEW
+    assert.equal(f.api.getCanvasColor('midnight'), '#272521'); assert.equal(events, 2); // NEW
+    f.w.TrellisPreferences.resetCurrent(); assert.equal(f.api.getCanvasColor('midnight'), '#202729'); assert.equal(events, 3); // NEW
+}); // NEW
+
+test('canvas preferences remain usable in memory when storage is blocked', t => { // NEW
+    const f = fixture(t, {}, 'alice'); Object.defineProperty(f.w, 'localStorage', { get() { throw new Error('Storage blocked'); } }); // NEW
+    f.api.setCanvasColor('midnight', '#272521'); f.switchUser('bob'); assert.equal(f.api.getCanvasColor('midnight'), '#202729'); // NEW
+    f.switchUser('alice'); assert.equal(f.api.getCanvasColor('midnight'), '#272521'); f.api.resetCanvasColor('midnight'); assert.equal(f.api.getCanvasColor('midnight'), '#202729'); // NEW
+}); // NEW

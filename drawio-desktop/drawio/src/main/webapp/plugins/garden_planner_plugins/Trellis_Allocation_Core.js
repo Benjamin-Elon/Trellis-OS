@@ -63,9 +63,9 @@
     } // NEW
     const dayMs = 24 * 60 * 60 * 1000; // CHANGE
     /** Numeric weekdays preserve the weekly schedule of existing callers. */ // CHANGE
-    function pickupDates(start, end, recurrence) { // CHANGE
+    function calendarDates(start, end, recurrence) { // CHANGE: bounded calendar generation is shared by CSA and community events.
         const first = date(start), last = date(end); // CHANGE
-        if (start > end || start.slice(0, 4) !== end.slice(0, 4)) throw new Error('A CSA season must stay within one plan year.'); // CHANGE
+        if (start > end || last - first > 3660 * dayMs) throw new Error('Choose an end date within ten years of the first date.'); // CHANGE
         const { weekday, frequency, ordinal } = typeof recurrence === 'number' ? { weekday: recurrence, frequency: 'weekly' } : recurrence || {}; // CHANGE
         if (!['weekly', 'biweekly', 'monthly'].includes(frequency)) throw new Error('Choose weekly, every two weeks, or monthly pickups.'); // CHANGE
         if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error('Choose a pickup weekday.'); // CHANGE
@@ -74,6 +74,7 @@
             const step = frequency === 'weekly' ? 7 : 14; // CHANGE
             first.setUTCDate(first.getUTCDate() + (weekday - first.getUTCDay() + 7) % 7); // CHANGE
             for (let cursor = first; cursor <= last; cursor.setUTCDate(cursor.getUTCDate() + step)) dates.push(cursor.toISOString().slice(0, 10)); // CHANGE
+            if (dates.length > 512) throw new Error('Choose at most 512 scheduled dates.'); // NEW
             return dates; // CHANGE
         } // CHANGE
         if (![1, 2, 3, 4, 'last'].includes(ordinal)) throw new Error('Choose the first, second, third, fourth or last pickup weekday.'); // CHANGE
@@ -86,8 +87,14 @@
             } else pickup.setUTCDate(1 + (weekday - month.getUTCDay() + 7) % 7 + (ordinal - 1) * 7); // CHANGE
             if (pickup >= first && pickup <= last) dates.push(pickup.toISOString().slice(0, 10)); // CHANGE
         } // CHANGE
+        if (dates.length > 512) throw new Error('Choose at most 512 scheduled dates.'); // NEW
         return dates; // CHANGE
     } // CHANGE
+    /** CSA retains its existing one-plan-year constraint; event series may cross New Year. */ // NEW
+    function pickupDates(start, end, recurrence) { // NEW
+        if (String(start).slice(0, 4) !== String(end).slice(0, 4)) throw new Error('A CSA season must stay within one plan year.'); // NEW
+        return calendarDates(start, end, recurrence); // NEW
+    } // NEW
     /** Validate the chosen recurrence against the selected saved plan year. */ // CHANGE
     function planPickupDates(plan) { // CHANGE
         const { start, end, recurrence } = plan.csa; // CHANGE
@@ -102,10 +109,10 @@
         return day >= from && day <= to && Math.floor((date(day) - date(from)) / (7 * dayMs)) % Math.max(1, Number(component.everyNWeeks) || 1) === 0; // CHANGE
     } // CHANGE
     /** Keep ambiguous local windows continuous across a fall-back clock change. */ // CHANGE
-    function pickupWindow(day, timeZone, start, end) { // CHANGE
-        date(day); // CHANGE
+    function calendarWindow(startDay, endDay, timeZone, start, end) { // CHANGE: resolve both boundaries for single- or multi-day activities.
+        date(startDay); date(endDay); // CHANGE
         const hhmm = /^(?:[01]\d|2[0-3]):[0-5]\d$/; // CHANGE
-        if (!hhmm.test(start) || !hhmm.test(end) || start >= end) throw new Error('Choose a pickup opening time before closing on the same day.'); // CHANGE
+        if (!hhmm.test(start) || !hhmm.test(end) || startDay > endDay || startDay === endDay && start >= end) throw new Error('Choose a start before the end of the activity.'); // CHANGE
         if (typeof timeZone !== 'string' || !timeZone) throw new Error('Confirm a valid pickup-location timezone.'); // CHANGE
         let formatter; // CHANGE
         try { formatter = new Intl.DateTimeFormat('en-US-u-ca-iso8601-nu-latn', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); } // CHANGE
@@ -114,15 +121,20 @@
             const local = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part => [part.type, part.value])); // CHANGE
             return Date.parse(local.year.padStart(4, '0') + '-' + local.month + '-' + local.day + 'T' + local.hour + ':' + local.minute + ':' + local.second + 'Z'); // CHANGE
         } // CHANGE
-        function boundary(time) { // CHANGE
+        function boundary(day, time) { // CHANGE
             const target = Date.parse(day + 'T' + time + ':00Z'); // CHANGE
             const nearby = [target - 2 * dayMs, target, target + 2 * dayMs]; // CHANGE
             const instants = nearby.map(instant => target - (wallTime(instant) - instant)).filter(instant => wallTime(instant) === target); // CHANGE
             if (!instants.length) throw new Error('The pickup window uses a skipped local time. Choose a time that occurs on the pickup day.'); // CHANGE
             return instants; // CHANGE
         } // CHANGE
-        return { opensAt: Math.min(...boundary(start)), closesAt: Math.max(...boundary(end)) }; // CHANGE
+        return { opensAt: Math.min(...boundary(startDay, start)), closesAt: Math.max(...boundary(endDay, end)) }; // CHANGE
     } // CHANGE
+    /** Keep the established CSA same-day API and validation wording. */ // NEW
+    function pickupWindow(day, timeZone, start, end) { // NEW
+        if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(end) || start >= end) throw new Error('Choose a pickup opening time before closing on the same day.'); // NEW
+        return calendarWindow(day, day, timeZone, start, end); // NEW
+    } // NEW
     /** Accepted changes apply prospectively; the original enrollment remains available for historical dates. */ // NEW
     function enrollmentAt(enrollment, day) { // NEW
         let result = { ...enrollment }; // NEW
@@ -211,5 +223,5 @@
         } // NEW
         return distributions; // NEW
     } // NEW
-    root.TrellisAllocationCore = Object.freeze({ priorities, allocate, fairWhole, memberQuantity, dayAt, pickupDates, planPickupDates, componentOccurs, pickupWindow, programDates, programAt, enrollmentAt, quote, capacity, schedule }); // CHANGE
+    root.TrellisAllocationCore = Object.freeze({ priorities, allocate, fairWhole, memberQuantity, dayAt, calendarDates, calendarWindow, pickupDates, planPickupDates, componentOccurs, pickupWindow, programDates, programAt, enrollmentAt, quote, capacity, schedule }); // CHANGE: events share calendar rules without changing CSA semantics.
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

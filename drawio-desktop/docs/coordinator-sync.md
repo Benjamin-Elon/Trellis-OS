@@ -299,3 +299,5 @@ Unavailable scopes become read-only while retaining existing work. Graceful Quit
 must attempt handoff first, then offer **Quit anyway** or **Keep running in the
 background** when handoff cannot complete. Closing editor windows alone retains
 existing tray coordination.
+
+See [Coordination status and backup succession](coordination-status.md) for the shared status dialog, project-admin backup requests, reported uptime, participation, and policy-aware handoff contract. <!-- NEW -->

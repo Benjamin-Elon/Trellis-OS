@@ -20,7 +20,7 @@ async function fixture(t) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-exchange-vault-')); // NEW
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-exchange-vault-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
     const keys = Object.fromEntries(['A', 'B', 'C'].map(id => { const pair = crypto.generateKeyPairSync('ed25519'); return [id, { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }]; })); // NEW
-    const canvas = { protocolVersion: 5, shareId: 'project', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project', 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.A.publicKey, membershipVersion: 1, members: ['A', 'B'].map(id => ({ deviceId: id, userId: id.toLowerCase(), publicKey: keys[id].publicKey })) }; // NEW
+    const canvas = { protocolVersion: 6, shareId: 'project', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project', 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.A.publicKey, membershipVersion: 1, members: ['A', 'B'].map(id => ({ deviceId: id, userId: id.toLowerCase(), publicKey: keys[id].publicKey })) }; // NEW
     const attributes = value => canonical(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;'), users = { usersEnabled: true, users: [{ id: 'a', admin: true, portableIdentityId: 'alice' }, { id: 'b', portableIdentityId: 'bob' }] }; // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + attributes(users) + '"><mxCell parent="0"/></object><object id="garden" garden_module="1" trellis_owner_user_id="a" trellis_references_json="' + attributes(referenceCore.newStore({})) + '" trellis_access_grants_json="' + attributes([{ userId: 'b', preset: 'gardener', capabilities: ['coordinate_collaboration'] }]) + '"><mxCell parent="1" vertex="1"/></object></root></mxGraphModel>'; // CHANGE: native references and the explicit coordinator appointment preserve the fixture's authorization boundary.
     const parameters = { canvas, deviceId: 'A', keys: keys.A, profile: path.join(root, 'private-A'), writeAtomic, writeImmutable }, createStore = (options = {}) => createCollaborationStore({ ...parameters, ...options }), store = createStore(); await store.initialize(xml); // NEW
@@ -42,6 +42,17 @@ test('background key maintenance adds eligible published endpoints, retains temp
     const removed = await f.A.refreshExchangeKeys({ shareId: f.canvas.shareId }); assert.equal(removed.changed, true); assert.equal(removed.generation, 2); assert.notEqual(removed.keyId, added.keyId); // NEW
     const rotated = await f.store.snapshot(); assert.deepEqual(rotated.exchangeVault.recipients.map(endpoint => endpoint.payload.deviceId), ['A']); await assert.rejects(f.vaultB.assertReady(rotated), { code: 'EXCHANGE_KEYS_UNAVAILABLE' }); // NEW
     const after = rotated.sequence; assert.deepEqual(await f.A.refreshExchangeKeys({ shareId: f.canvas.shareId }), { changed: false }); assert.equal((await f.store.snapshot()).sequence, after); // NEW
+}); // NEW
+
+test('an ineligible departing coordinator leaves accepted key continuity for its eligible successor', async t => { // NEW
+    const f = await fixture(t), requestHash = digest('departing-key-maintenance'); // NEW
+    const endpointA = await f.A.endpoint(), endpointB = await f.B.endpoint(); // NEW
+    await f.store.commitExchange('departure-vault', requestHash, previous => f.vaultA.prepare(previous, [endpointA, endpointB], requestHash)); // NEW
+    const previous = await f.store.snapshot(), parsed = inspectDiagram(previous.xml); parsed.store.users.find(user => user.id === 'a').disabled = true; parsed.store.users.find(user => user.id === 'b').admin = true; // NEW
+    parsed.cells.find(cell => cell.id === '1').node.setAttribute('trellis_users_json', canonical(parsed.store)); // NEW
+    await f.store.action('policy', 'a', { kind: 'open-view', explicitRefresh: true }); const saved = await f.store.action('policy', 'a', { kind: 'save', baseXml: previous.xml, xml: parsed.document.serialize(), explicitRefresh: true, usersPolicyAction: true }); assert.equal(saved.ok, true, saved.reason); // NEW
+    const before = await f.store.snapshot(); assert.deepEqual(await f.A.refreshExchangeKeys({ shareId: f.canvas.shareId }), { changed: false }); // NEW
+    const after = await f.store.snapshot(); assert.equal(after.sequence, before.sequence); assert.deepEqual(after.exchangeVault, before.exchangeVault); assert.equal(await f.vaultB.assertReady(after), true); // NEW
 }); // NEW
 
 test('accepted coordinator key bundles add an eligible successor that can decrypt earlier heads after restart', async t => { // NEW

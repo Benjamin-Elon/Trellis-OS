@@ -1,27 +1,37 @@
+import { signProofSummary } from './trellis-proof-authority.js'; // NEW
+import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Community protocol 2 current state: signed checkpoint plus at most thirty decisions, without journal enumeration. */ // NEW
 import { reconciliationChildren, reconcileDecisionPages } from './trellis-reconciliation.js'; // CHANGE
 import { applyMemberMessageRecord, createMemberMessageArchive, memberPrincipals, validateMemberMessageState } from './trellis-member-messages.js'; // NEW
 import { applyJournalRecord, validateJournalState, createJournalArchive, communityJournalManagers } from './trellis-journal.js'; // NEW
+import { directoryMembershipTransition, validateDirectoryMemberships } from './trellis-member-directory.js'; // NEW
 import path from 'node:path'; // NEW
+import { createProofRepository, preparedCommunityProof } from './trellis-proof-repository.js'; // CHANGE
+import { createCommunityProofIndex } from './trellis-community-proof-index.js'; // NEW
+import { createProofDirectory } from './trellis-proof-directory.js'; // NEW
+import { createProofVerificationCache } from './trellis-proof-verification-cache.js'; // NEW
+import { appendCommunityAuthority, findCommunityAuthorityFrame, communityAuthorityFork } from './trellis-community-proof-authority.js'; // CHANGE
+import { readCommunityProof } from './trellis-community-proof-reader.js'; // NEW
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
+import { proofBudget, proofError, validateProofRef } from './trellis-proof-store.js'; // CHANGE
 import { SYNC_PROTOCOL, canonical, digest, safeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
-import { applyCommunityDecision, communityHash, communityCoordinator, evidenceSigner, communityHomeLocation } from './trellis-community-protocol.js'; // CHANGE
-import { communityDevices, communityCoordinatorCandidates, coordinatorReadiness, verifyCoordinatorTransition, compareCoordinatorTransitions } from './trellis-coordinator-policy.js'; // CHANGE
+import { applyCommunityDecision, communityHash, communityCoordinator, evidenceSigner, communityHomeLocation, prepareGardenEvidence } from './trellis-community-protocol.js'; // CHANGE
+import { communityDevices, communityCoordinatorCandidates, coordinatorReadiness, verifyCoordinatorTransition, compareCoordinatorTransitions, requiredCoordinatorExtensions } from './trellis-coordinator-policy.js'; // CHANGE
 
-const encode = value => ({ ...value, evidence: [...value.evidence], members: [...value.members] }); // NEW
+const encode = value => ({ ...value, evidence: SYNC_PROTOCOL.community >= 3 ? [...value.evidence].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0) : [...value.evidence], members: SYNC_PROTOCOL.community >= 3 ? [...value.members].sort() : [...value.members] }); // CHANGE: current-format state hashing is independent of physical index traversal order.
 const decode = value => ({ ...value, evidence: new Map(value.evidence), members: new Set(value.members) }); // NEW
 /** Verify portable bounded directory evidence against a previously trusted registration. */ // NEW
 function verifyBundle(proof, entry, coordinator, epoch) { // CHANGE: an already verified predecessor supplies the signer.
-    const verify = (record, kind) => { const p = record?.payload; if (p?.schema !== 2 || p.communityId !== entry.id || p.epoch !== epoch || p.kind !== kind || !verifyRecord(record, coordinator.publicKey)) throw new Error('Invalid community evidence scope or signature.'); return p; }; // CHANGE
+    const verify = (record, kind) => { const p = record?.payload; if (p?.schema !== SYNC_PROTOCOL.community || p.communityId !== entry.id || p.epoch !== epoch || p.kind !== kind || !verifyRecord(record, coordinator.publicKey)) throw new Error('Invalid community evidence scope or signature.'); return p; }; // CHANGE
     if (proof?.version !== 2 || proof.genesisHash !== entry.genesisHash || !Array.isArray(proof.decisions)) throw new Error('Unsupported community current-state evidence.'); // NEW
     const head = verify(proof.head, 'community-head'), cp = verify(proof.checkpoint, 'community-checkpoint'); // NEW
     if (cp.state?.exchangeDiscoveryProtocol !== undefined && cp.state.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
     if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW validateMemberMessageState(cp.state); // CHANGE
     if (!Number.isSafeInteger(head.sequence) || !Number.isSafeInteger(head.checkpointSequence) || head.checkpointSequence < 0 || head.sequence < head.checkpointSequence || head.sequence - head.checkpointSequence > 30 || proof.decisions.length !== head.sequence - head.checkpointSequence || cp.sequence !== head.checkpointSequence || cp.genesisHash !== entry.genesisHash || communityHash(proof.checkpoint) !== head.checkpointId || cp.state?.community?.id !== entry.id || !Array.isArray(cp.state.evidence) || !Array.isArray(cp.state.members) || cp.state.accepted?.length !== 0) throw new Error('Invalid bounded community checkpoint evidence.'); // NEW
     communityHomeLocation(cp.state.community.homeLocation); // NEW: checkpoints obey the same required geography contract as live decisions.
-    validateJournalState(cp.state); // NEW
+    validateJournalState(cp.state); validateMemberMessageState(cp.state); validateDirectoryMemberships(cp.state); // CHANGE
     let state = decode(cp.state), hash = cp.hash, sequence = cp.sequence; // NEW
-    for (const record of proof.decisions) { const p = verify(record, 'community-decision'); if (p.sequence !== sequence + 1 || p.previous !== hash || p.record?.payload?.communityId !== entry.id) throw new Error('Invalid community evidence predecessor.'); state = applyDirectoryDecision(state, p.record, entry.genesisHash, p.evidence || [], coordinator); if (digest(canonical(encode(state))) !== p.stateHash) throw new Error('Community evidence state hash mismatch.'); sequence = p.sequence; hash = communityHash(record); } // CHANGE: device-only relays retain their verified directory authority during portable verification.
+    for (const record of proof.decisions) { const p = verify(record, 'community-decision'); if (p.sequence !== sequence + 1 || p.previous !== hash || p.record?.payload?.communityId !== entry.id) throw new Error('Invalid community evidence predecessor.'); state = directoryMembershipTransition(state, applyDirectoryDecision(state, p.record, entry.genesisHash, p.evidence || [], coordinator), p.acceptedAt, 'community', p.memberDirectoryProtocol); if (digest(canonical(encode(state))) !== p.stateHash) throw new Error('Community evidence state hash mismatch.'); sequence = p.sequence; hash = communityHash(record); } // CHANGE: device-only relays retain their verified directory authority during portable verification.
     if (sequence !== head.sequence || hash !== head.hash) throw new Error('Community evidence head mismatch.'); return { state, head }; // CHANGE
 } // NEW
 /** Current personal authority is checked on every review read and resolution. */ // CHANGE
@@ -66,7 +76,7 @@ export function applyDirectoryDecision(previous, record, genesisHash, evidence =
         const source = p.data?.source, decision = source?.decision?.payload, original = decision?.record; // CHANGE
         if (p.actorIdentityId !== null || p.authorDeviceId !== coordinator?.deviceId || !verifyRecord(record, coordinator.publicKey)) throw new Error('Only the directory coordinator may import verified losing commands.'); // CHANGE
         const authority = verifyCommunityAuthority(source?.proof, source?.entry); // CHANGE
-        if (source.entry.id !== p.communityId || source.entry.genesisHash !== genesisHash || decision?.kind !== 'community-decision' || decision.schema !== 2 || decision.communityId !== p.communityId || decision.epoch !== authority.epoch || decision.deviceId !== authority.coordinator.deviceId || !Number.isSafeInteger(decision.sequence) || decision.sequence < 1 || decision.sequence > authority.head.sequence || !verifyRecord(source.decision, authority.coordinator.publicKey) || original?.payload?.communityId !== p.communityId || p.id !== 'review-' + communityHash(original)) throw new Error('Invalid divergent directory command provenance.'); // CHANGE
+        if (source.entry.id !== p.communityId || source.entry.genesisHash !== genesisHash || decision?.kind !== 'community-decision' || decision.schema !== SYNC_PROTOCOL.community || decision.communityId !== p.communityId || decision.epoch !== authority.epoch || decision.deviceId !== authority.coordinator.deviceId || !Number.isSafeInteger(decision.sequence) || decision.sequence < 1 || decision.sequence > authority.head.sequence || !verifyRecord(source.decision, authority.coordinator.publicKey) || original?.payload?.communityId !== p.communityId || p.id !== 'review-' + communityHash(original)) throw new Error('Invalid divergent directory command provenance.'); // CHANGE
         if (reviews.some(review => review.id === p.id)) return previous; // CHANGE
         const review = { id: p.id, sourceId: original.payload.id, command: original, sourceEpoch: decision.epoch, sourceHash: communityHash(source.decision) }; // CHANGE
         nextReviews = [...reviews, review]; // CHANGE
@@ -80,6 +90,8 @@ export function applyDirectoryDecision(previous, record, genesisHash, evidence =
 
 /** Walk signed eligibility and readiness from genesis before trusting a successor's checkpoint. */ // CHANGE
 export function verifyCommunityAuthority(proof, entry) { // CHANGE
+    if (proof?.kind === 'record' && proof.scope?.kind === 'community') { const selected = preparedCommunityProof(proof, entry); return { selected, head: selected.head.payload, coordinator: { deviceId: selected.role.deviceId, publicKey: selected.role.publicKey }, epoch: selected.position.epoch }; } // NEW: selected facts never masquerade as a complete directory state.
+    if (SYNC_PROTOCOL.community >= 3) throw proofError('UNSUPPORTED_PROOF_FORMAT', 'Embedded community proofs are unsupported. Use scoped proof references and explicit facts.'); // NEW
     let coordinator = communityCoordinator(entry), epoch = 'initial-' + coordinator.deviceId, floor = 0, boundaryHash = null; // CHANGE
     const checkFloor = verified => { if (verified.head.sequence < floor || verified.head.sequence === floor && boundaryHash && verified.head.hash !== boundaryHash) throw new Error('Community authority regressed from its predecessor transition.'); }; // CHANGE
     for (const frame of proof?.ancestry || []) { // CHANGE
@@ -91,29 +103,46 @@ export function verifyCommunityAuthority(proof, entry) { // CHANGE
     } // CHANGE
     const current = verifyBundle(proof, entry, coordinator, epoch); checkFloor(current); return { ...current, coordinator, epoch }; // CHANGE
 } // CHANGE
-export function verifyCommunityEvidence(proof, entry) { return verifyCommunityAuthority(proof, entry).state; } // CHANGE: existing domain consumers retain the current-state interface.
+export function verifyCommunityEvidence(proof, entry) { if (SYNC_PROTOCOL.community >= 3) throw proofError('UNSUPPORTED_PROOF_FORMAT', 'Complete community proof expansion is unsupported. Request explicit facts or authenticated pages.'); return verifyCommunityAuthority(proof, entry).state; } // CHANGE: existing domain consumers retain the current-state interface.
 /** The caller pins the coordinator from verified registration evidence; checkpoints cannot appoint their own signer. */ // NEW
-export function createCommunityCurrentState({ communityId, genesisHash, coordinatorDeviceId, coordinatorPublicKey, deviceId, keys, directory, profile, writeAtomic, writeImmutable, capabilities = SYNC_PROTOCOL.capabilities, assertActive = () => {}, canvas = { shareId: communityId, diagramId: communityId, coordinatorDeviceId, coordinatorPublicKey }, peerCursors = async () => [], inheritCursors = async () => {}, onPublish = async () => {} }) { // CHANGE
-    safeId(communityId); const root = path.join(directory, 'current-v2'), positionFile = path.join(profile, 'community-positions', communityId + '.json'), adoptionFile = path.join(profile, 'community-coordinator-positions', communityId + '.json'); // CHANGE
-    let epoch = 'initial-' + coordinatorDeviceId, ancestry = [], adoption = null, restored = false; // CHANGE
+export function createCommunityCurrentState({ communityId, genesisHash, coordinatorDeviceId, coordinatorPublicKey, deviceId, keys, directory, profile, writeAtomic, writeImmutable, proofs: suppliedProofs, capabilities = SYNC_PROTOCOL.capabilities, assertActive = () => {}, canvas = { shareId: communityId, diagramId: communityId, coordinatorDeviceId, coordinatorPublicKey }, peerCursors = async () => [], inheritCursors = async () => {}, onPublish = async () => {} }) { // CHANGE
+    safeId(communityId); const root = path.join(directory, 'current-v' + SYNC_PROTOCOL.community), positionFile = path.join(profile, 'community-positions', communityId + '.json'), adoptionFile = path.join(profile, 'community-coordinator-positions', communityId + '.json'); // CHANGE
+    const proofs = suppliedProofs || createProofRepository({ directory: path.join(directory, '.trellis', 'proofs'), scope: { kind: 'community', id: communityId }, writeImmutable, onPublish, verification: createProofVerificationCache({ directory: path.join(profile, 'proof-verification', 'community', communityId), keys, writeAtomic, assertActive }) }); // CHANGE
+    const proofIndex = createCommunityProofIndex(proofs, { owner: true }); // NEW: the existing owner signs the collection roots.
+    const receiptIndex = createProofDirectory(proofs.own); // NEW
+    let epoch = 'initial-' + coordinatorDeviceId, ancestry = [], ancestryRef = null, receiptRoot = null, adoption = null, restored = false; // CHANGE
     const epochRoot = selected => selected.startsWith('initial-') ? root : path.join(root, 'epochs', safeId(selected)); // CHANGE
     const headFile = () => path.join(epochRoot(epoch), 'heads', safeId(coordinatorDeviceId) + '.json'); // CHANGE
+    let acceptedSnapshot = null; // NEW
     let current = null, head = null, position = null, loaded = false, transitionProofId = null, queue = Promise.resolve(); // NEW
-    const run = operation => { const next = queue.then(async () => { assertActive(); await restore(); return operation(); }); queue = next.catch(() => {}); return next; }; // CHANGE
+    const run = operation => { const next = queue.then(() => proofs.run(async () => { assertActive(); await restore(); try { return await operation(); } catch (error) { if (acceptedSnapshot) proofIndex.adopt(acceptedSnapshot); throw error; } })); queue = next.catch(() => {}); return next; }; // CHANGE: one accepted-state queue owns proof preparation and publication.
+    /** Immutable point reads use the verified epoch without waiting behind full reducer maintenance. */ // NEW
+    function inspect(operation) { // NEW
+        if (!restored || !loaded || !current) return run(operation); // NEW
+        return proofs.run(async () => { assertActive(); const result = await operation(); assertActive(); return result; }); // NEW
+    } // NEW
     const atomic = async (filename, record) => { assertActive(); await writeAtomic(filename, JSON.stringify(record)); assertActive(); if (filename.startsWith(root + path.sep)) await onPublish([filename]); }; // NEW: cancellation fences publication after any in-flight filesystem operation completes.
-    const scoped = fields => ({ schema: 2, communityId, epoch, ...fields }); // CHANGE
+    const scoped = fields => ({ schema: SYNC_PROTOCOL.community, communityId, epoch, ...fields }); // CHANGE
     const optional = filename => readJson(filename, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
     const decisionFile = (sequence, selected = epoch) => path.join(epochRoot(selected), 'decisions', String(sequence).padStart(12, '0') + '.json'); // CHANGE
     const receiptFile = (id, selected = epoch) => path.join(epochRoot(selected), 'receipts', safeId(id) + '.json'); // CHANGE
     function requireCapability() { if (capabilities.communities !== true) throw Object.assign(new Error('Incremental communities are not available until collaboration qualification is complete.'), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); } // NEW
     function verify(envelope, kind, publicKey = coordinatorPublicKey) { // NEW
-        const p = envelope?.payload; if (p?.schema !== 2 || p.communityId !== communityId || p.kind !== kind || !verifyRecord(envelope, publicKey)) throw new Error('Invalid community current-state signature or scope.'); return p; // NEW
+        const p = envelope?.payload; if (p?.schema !== SYNC_PROTOCOL.community || p.communityId !== communityId || p.kind !== kind || !verifyRecord(envelope, publicKey)) throw new Error('Invalid community current-state signature or scope.'); return p; // NEW
     } // NEW
     async function immutable(filename, record) { // NEW
         assertActive(); try { await writeImmutable(filename, record); } catch (error) { if (error.code !== 'EEXIST' || canonical(await readJson(filename, LIMITS.record)) !== canonical(record)) throw error; } assertActive(); if (filename.startsWith(root + path.sep)) await onPublish([filename]); // CHANGE
     } // NEW
     const signed = fields => signRecord(scoped(fields), keys.privateKey); // NEW
-    async function publishHead(next) { await atomic(headFile(), signed({ kind: 'community-head', deviceId, ...next })); head = next; } // CHANGE
+    async function publishHead(next, acceptedState = current?.state) { // CHANGE
+        let captured; // NEW // CHANGE: one signed accepted head selects its proof snapshot as well as its bounded replay checkpoint.
+        if (SYNC_PROTOCOL.community >= 3) { // NEW
+            const state = captured = await proofIndex.capture(acceptedState, { commit: false }), snapshot = signed({ kind: 'community-state-proof', deviceId, sequence: next.sequence, hash: next.hash, checkpointId: next.checkpointId, genesisHash, ancestryRef, receiptRoot, requiredExtensions: requiredCoordinatorExtensions({ state: acceptedState }, canvas), state }); // CHANGE
+            const proofRef = await proofs.putRecord(snapshot); next = { ...next, proofRef, receiptRoot }; // CHANGE
+        } // NEW
+        await atomic(headFile(), signed({ kind: 'community-head', deviceId, ...next })); head = next; // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) { proofIndex.adopt(captured); acceptedSnapshot = captured; } // NEW // CHANGE
+    } // NEW
     async function checkPosition(value) { // NEW
         if (!loaded) { const saved = await optional(positionFile); if (saved) position = verify(saved, 'community-position', keys.publicKey); loaded = true; } // NEW
         if (position && position.epoch !== epoch && adoption?.parent.epoch === position.epoch && position.sequence <= adoption.parent.sequence && (position.sequence !== adoption.parent.sequence || position.hash === adoption.parent.hash)) return; // CHANGE: only a verified, privately recorded transition can advance epochs.
@@ -127,6 +156,13 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         await atomic(positionFile, signed({ kind: 'community-position', deviceId, epoch, sequence: value.sequence, hash: value.hash })); position = { epoch, sequence: value.sequence, hash: value.hash }; // CHANGE
     } // NEW
     async function receipt(id) { // NEW
+        if (SYNC_PROTOCOL.community >= 3) { // NEW
+            safeId(id); if (!head) { const incoming = verify(await readJson(headFile(), LIMITS.metadata), 'community-head'); await checkPosition(incoming); receiptRoot = incoming.receiptRoot || null; } // NEW
+            const found = await receiptIndex.lookup(receiptRoot, id); if (!found.ref) return null; // NEW
+            const leaf = (await proofs.readRecord(found.ref)).value, record = leaf?.record, p = verify(record, 'community-receipt', leaf?.publicKey); // NEW
+            if (p.id !== id || !Number.isSafeInteger(p.sequence) || p.sequence < 1 || !/^[a-f0-9]{64}$/.test(p.requestHash) || p.record?.payload?.id !== id || communityHash(p.record) !== p.requestHash) throw proofError('INVALID_PROOF', 'Invalid indexed community receipt.'); // NEW
+            return p; // NEW
+        } // NEW
         let record = await optional(receiptFile(id)), signer = coordinatorPublicKey; // CHANGE
         for (const frame of [...ancestry].reverse()) { // CHANGE
             if (record) break; const candidate = await optional(receiptFile(id, frame.transition.payload.parent.epoch)); // CHANGE
@@ -140,21 +176,46 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         if (previous) { // NEW: interrupted older candidates may already have written the original compact receipt.
             const receipt = verify(previous, 'community-receipt', keys.publicKey); // NEW
             if (receipt.id !== p.record.payload.id || receipt.sequence !== p.sequence || receipt.hash !== communityHash(record) || receipt.requestHash !== communityHash(p.record)) throw new Error('Community receipt diverged from its accepted decision.'); // NEW
-            return; // NEW
+            if (SYNC_PROTOCOL.community >= 3) await indexReceipt(previous); return; // CHANGE
         } // NEW
-        await immutable(receiptFile(p.record.payload.id), signed({ kind: 'community-receipt', deviceId, id: p.record.payload.id, sequence: p.sequence, hash: communityHash(record), requestHash: communityHash(p.record), record: p.record })); // CHANGE: exact lookup binds the accepted command to its original authenticated author and immutable contents.
+        const receipt = signed({ kind: 'community-receipt', deviceId, id: p.record.payload.id, sequence: p.sequence, hash: communityHash(record), requestHash: communityHash(p.record), record: p.record }); // CHANGE
+        await immutable(receiptFile(p.record.payload.id), receipt); if (SYNC_PROTOCOL.community >= 3) await indexReceipt(receipt); // CHANGE
+    } // NEW
+    /** An authenticated current receipt index avoids scanning predecessor epochs on request retries. */ // NEW
+    async function indexReceipt(record) { // NEW
+        const ref = await proofs.putRecord({ record, publicKey: keys.publicKey }); receiptRoot = (await receiptIndex.prepare(receiptRoot, record.payload.id, ref)).root; // NEW
     } // NEW
     async function checkpoint() { // NEW
         if (deviceId !== coordinatorDeviceId) throw new Error('Only the community coordinator may checkpoint.'); // NEW
-        const record = signed({ kind: 'community-checkpoint', deviceId, sequence: current.sequence, hash: current.hash, state: encode(current.state), genesisHash, peerCursors: await peerCursors() }); // CHANGE
+        const checkpointState = SYNC_PROTOCOL.community >= 3 ? await proofIndex.capture(current.state, { commit: false }) : encode(current.state); // NEW
+        const record = signed({ kind: 'community-checkpoint', deviceId, sequence: current.sequence, hash: current.hash, state: checkpointState, genesisHash, peerCursors: await peerCursors(), ...(SYNC_PROTOCOL.community >= 3 ? { ancestryRef, receiptRoot } : {}) }); // CHANGE
         const id = communityHash(record); await immutable(path.join(root, 'checkpoints', id + '.json'), record); // NEW
         await publishHead({ sequence: current.sequence, hash: current.hash, checkpointId: id, checkpointSequence: current.sequence }); // NEW
     } // NEW
-    function apply(record, previous) { // NEW
+    async function prepareCommand(record, previous = current?.state, evidence = []) { // CHANGE
+        const sourceEvidence = record?.payload?.data?.evidence, anchor = record?.payload?.data?.anchor, budget = proofBudget(); // CHANGE
+        if (SYNC_PROTOCOL.community >= 3 && previous && proofIndex.snapshot()) { // NEW
+            previous = { ...previous, evidence: new Map(previous.evidence), exchangeReferences: { ...previous.exchangeReferences } }; // NEW
+            const shareId = anchor?.shareId || sourceEvidence?.payload?.descriptor?.shareId, referenceId = record?.payload?.data?.reference?.id; // NEW
+            if (shareId && !previous.evidence.has(shareId)) { const selected = await proofIndex.fact(proofIndex.snapshot(), 'evidence', shareId, budget); if (selected.record) previous.evidence.set(shareId, selected.record.value.value); } // NEW
+            if (referenceId) { const selected = await proofIndex.fact(proofIndex.snapshot(), 'exchangeReferences', referenceId, budget); if (selected.record) previous.exchangeReferences[referenceId] = selected.record.value.value; } // NEW
+        } // NEW // NEW
+        if (sourceEvidence?.payload?.coordination?.version === 2 && anchor) await prepareGardenEvidence(sourceEvidence, anchor, { repository: proofs, budget }); // NEW
+        for (const proof of evidence) { const garden = [...(previous?.gardens || []), ...(previous?.detachments || [])].find(garden => garden.anchor.shareId === proof?.payload?.descriptor?.shareId); if (garden && proof.payload.coordination?.version === 2) { const prior = previous?.evidence.get(garden.anchor.shareId), epoch = prior && projectAuthorityRecord(prior.payload.coordination).payload.parent.epoch; await prepareGardenEvidence(proof, garden.anchor, { repository: proofs, budget, requiredEpochs: epoch ? [epoch] : [] }); } } // NEW
+        const admission = previous?.admissions?.find(row => row.record.payload.id === record?.payload?.data?.admissionId || record?.payload?.kind === 'detach' && row.record.payload.data.anchor.diagramId === record.payload.data.diagramId), submitted = admission?.record.payload.data; // NEW
+        if (submitted?.evidence?.payload?.coordination?.version === 2) await prepareGardenEvidence(submitted.evidence, submitted.anchor, { repository: proofs, budget }); // NEW
+        const source = record?.payload?.kind === 'review-import' ? record.payload.data?.source : null; // NEW
+        if (source?.proof?.kind === 'record') await readCommunityProof(source.proof, source.entry, { repository: proofs, budget }); // CHANGE
+        return previous; // NEW // NEW
+    } // NEW
+    async function apply(record, previous) { // CHANGE
         const p = verify(record, 'community-decision'); // NEW
         if (p.sequence !== previous.sequence + 1 || p.previous !== previous.hash || p.record?.payload?.communityId !== communityId) throw new Error('Invalid community decision predecessor.'); // NEW
-        const state = applyDirectoryDecision(previous.state, p.record, genesisHash, p.evidence || [], { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }); // CHANGE
-        if (digest(canonical(encode(state))) !== p.stateHash) throw new Error('Community accepted state hash mismatch.'); // NEW
+        const prepared = await prepareCommand(p.record, previous.state, p.evidence || []); // CHANGE
+        const state = directoryMembershipTransition(prepared, applyDirectoryDecision(prepared, p.record, genesisHash, p.evidence || [], { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }), p.acceptedAt, 'community', p.memberDirectoryProtocol); // CHANGE // CHANGE
+        const captured = SYNC_PROTOCOL.community >= 3 ? await proofIndex.capture(state, { commit: false, removed: { exchangeReferences: Object.keys(prepared.exchangeReferences || {}).filter(id => !Object.hasOwn(state.exchangeReferences || {}, id)) } }) : encode(state); // NEW
+        if (digest(canonical(captured)) !== p.stateHash) throw new Error('Community accepted state hash mismatch.'); // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) proofIndex.adopt(captured); // NEW // NEW
         return { state, sequence: p.sequence, hash: communityHash(record) }; // NEW
     } // NEW
     async function read() { // NEW
@@ -162,31 +223,44 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         if (incoming.epoch !== epoch || incoming.deviceId !== coordinatorDeviceId) throw new Error('The community coordinator epoch has not been authorized.'); // CHANGE
         if (!Number.isSafeInteger(incoming.sequence) || incoming.sequence < 0 || !Number.isSafeInteger(incoming.checkpointSequence) || incoming.checkpointSequence < 0 || incoming.checkpointSequence > incoming.sequence || incoming.sequence - incoming.checkpointSequence > 30 || !/^[a-f0-9]{64}$/.test(incoming.checkpointId)) throw new Error('Invalid community checkpoint position.'); // NEW
         await checkPosition(incoming); // NEW: reject a signed rollback before looking for recoverable orphan decisions.
+        if (SYNC_PROTOCOL.community >= 3) receiptRoot = incoming.receiptRoot || null; // NEW
         if (current && (incoming.sequence < current.sequence || incoming.sequence === current.sequence && incoming.hash !== current.hash)) throw new Error('Community head regressed or diverged.'); // NEW
         let next = current; // NEW
         if (!next || incoming.checkpointSequence > next.sequence) { // NEW
             const record = await readJson(path.join(root, 'checkpoints', incoming.checkpointId + '.json'), LIMITS.record), cp = verify(record, 'community-checkpoint'); // NEW
-            if (cp.state?.exchangeDiscoveryProtocol !== undefined && cp.state.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // NEW
-            if (cp.state?.exchangeDirectoryProtocol !== undefined && cp.state.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // NEW validateMemberMessageState(cp.state); // CHANGE
-            if (communityHash(record) !== incoming.checkpointId || cp.genesisHash !== genesisHash || cp.sequence !== incoming.checkpointSequence || cp.state?.community?.id !== communityId || !Array.isArray(cp.state.evidence) || !Array.isArray(cp.state.members) || cp.state.accepted?.length !== 0) throw new Error('Invalid community checkpoint.'); // NEW
-            validateJournalState(cp.state); // NEW
-            communityHomeLocation(cp.state.community.homeLocation); // NEW
-            next = { state: decode(cp.state), sequence: cp.sequence, hash: cp.hash }; // NEW
+            if (communityHash(record) !== incoming.checkpointId || cp.genesisHash !== genesisHash || cp.sequence !== incoming.checkpointSequence || cp.epoch !== epoch) throw proofError('INVALID_PROOF', 'Community checkpoint header differs from its accepted head.'); // NEW: reject mismatched headers before loading collection paths.
+            const savedState = SYNC_PROTOCOL.community >= 3 ? await proofIndex.restore(cp.state) : decode(cp.state); // NEW
+            await prepareActiveEvidence(savedState); // NEW
+            if (savedState.exchangeDiscoveryProtocol !== undefined && savedState.exchangeDiscoveryProtocol !== 1) throw new Error('Unsupported Exchange discovery protocol.'); // CHANGE
+            if (savedState.exchangeDirectoryProtocol !== undefined && savedState.exchangeDirectoryProtocol !== 1) throw new Error('Unsupported private Exchange routing protocol.'); // CHANGE
+            if (communityHash(record) !== incoming.checkpointId || cp.genesisHash !== genesisHash || cp.sequence !== incoming.checkpointSequence || savedState.community?.id !== communityId || !(savedState.evidence instanceof Map) || !(savedState.members instanceof Set) || savedState.accepted?.length !== 0) throw new Error('Invalid community checkpoint.'); // CHANGE
+            validateJournalState(savedState); validateMemberMessageState(savedState); validateDirectoryMemberships(savedState); // CHANGE
+            communityHomeLocation(savedState.community.homeLocation); // CHANGE
+            next = { state: savedState, sequence: cp.sequence, hash: cp.hash }; // CHANGE
         } // NEW
-        while (next.sequence < incoming.sequence) next = apply(await readJson(decisionFile(next.sequence + 1), LIMITS.record), next); // NEW
+        while (next.sequence < incoming.sequence) next = await apply(await readJson(decisionFile(next.sequence + 1), LIMITS.record), next); // CHANGE
         if (next.hash !== incoming.hash) throw new Error('Community accepted head hash mismatch.'); // NEW
         if (deviceId === coordinatorDeviceId && incoming.sequence - incoming.checkpointSequence < 30) { // NEW
             const orphan = await optional(decisionFile(next.sequence + 1)); // NEW
-            if (orphan) { next = apply(orphan, next); await recordReceipt(orphan); await publishHead({ ...incoming, sequence: next.sequence, hash: next.hash }); } else head = incoming; // NEW
+            if (orphan) { next = await apply(orphan, next); await recordReceipt(orphan); await publishHead({ ...incoming, sequence: next.sequence, hash: next.hash }, next.state); } else head = incoming; // CHANGE
         } else head = incoming; // NEW
-        await remember(next); current = next; return { ...structuredClone(next), epoch, ancestry: structuredClone(canvas.coordinatorAncestry || []) }; // CHANGE: expose the already verified position to internal access-notice observers.
+        await prepareActiveEvidence(next.state); await remember(next); // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) { acceptedSnapshot = (await proofs.readRecord(head.proofRef)).value.payload.state; proofIndex.adopt(acceptedSnapshot); const active = new Set([...next.state.gardens, ...(next.state.detachments || [])].map(garden => garden.anchor.shareId)); next.state = { ...next.state, evidence: new Map([...next.state.evidence].filter(([id]) => active.has(id))), exchangeReferences: {} }; } // NEW
+        current = next; const returned = structuredClone(next); if (SYNC_PROTOCOL.community >= 3) { delete returned.state.exchangeReferences; returned.state.indexedCollections = { exchangeReferences: acceptedSnapshot.collections.exchangeReferences, evidence: acceptedSnapshot.collections.evidence }; } await prepareActiveEvidence(returned.state); // CHANGE
+        return { ...returned, epoch, ...(SYNC_PROTOCOL.community >= 3 ? { ancestryRef } : { ancestry: structuredClone(canvas.coordinatorAncestry || []) }) }; // CHANGE
+    } // NEW
+    /** Existing reducer owners resolve their active contributors; paged proof APIs never call this full-state path. */ // NEW
+    async function prepareActiveEvidence(selected) { // NEW
+        const budget = proofBudget(); // NEW
+        for (const garden of [...selected.gardens, ...(selected.detachments || [])]) { const proof = selected.evidence.get(garden.anchor.shareId); if (proof?.payload?.coordination?.version === 2) await prepareGardenEvidence(proof, garden.anchor, { repository: proofs, budget }); } // CHANGE
     } // NEW
     async function initialize(genesis, evidence = []) { // NEW
         requireCapability(); if (genesis.payload.communityId !== communityId || communityHash(genesis) !== genesisHash) throw new Error('Invalid community initialization authority.'); // CHANGE
         canvas.genesis = genesis; // CHANGE: retain the externally supplied trust anchor for branch verification.
+        await prepareCommand(genesis); // NEW
         if (await optional(headFile())) return read(); // CHANGE: restored followers read their verified successor instead of recreating genesis.
         if (deviceId !== coordinatorDeviceId) throw new Error('Invalid community initialization authority.'); // CHANGE
-        current = { state: applyCommunityDecision(null, genesis, genesisHash, evidence), sequence: 0, hash: genesisHash }; // NEW
+        current = { state: directoryMembershipTransition(null, applyCommunityDecision(null, genesis, genesisHash, evidence), Date.now(), 'community', 1), sequence: 0, hash: genesisHash }; // CHANGE // NEW
         await checkpoint(); await remember(current); return structuredClone(current); // NEW
     } // NEW
     async function accept(record, evidence = []) { // NEW
@@ -197,16 +271,76 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         if (fence && verify(fence, 'community-handoff', keys.publicKey).epoch === epoch) throw Object.assign(new Error('Community handoff is awaiting successor publication.'), { code: 'COORDINATOR_HANDOFF_PENDING' }); // CHANGE
         if (record.payload.kind !== 'evidence-refresh' && (capabilities.handoff || capabilities.takeover) && !candidates().some(candidate => candidate.deviceId === deviceId)) throw Object.assign(new Error('No eligible directory coordinator is available; the proposal remains preserved.'), { code: 'COORDINATOR_UNAVAILABLE' }); // CHANGE
         if (current.sequence - head.checkpointSequence >= 30) await checkpoint(); // NEW
-        const state = applyDirectoryDecision(current.state, record, genesisHash, evidence, { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }); // CHANGE
-        const decision = signed({ kind: 'community-decision', deviceId, sequence: current.sequence + 1, previous: current.hash, record, evidence, stateHash: digest(canonical(encode(state))) }); // NEW
+        const prepared = await prepareCommand(record, current.state, evidence); // CHANGE
+        const acceptedAt = Date.now(), state = directoryMembershipTransition(prepared, applyDirectoryDecision(prepared, record, genesisHash, evidence, { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }), acceptedAt, 'community', 1); // CHANGE // CHANGE
+        const decision = signed({ kind: 'community-decision', deviceId, acceptedAt, memberDirectoryProtocol: 1, sequence: current.sequence + 1, previous: current.hash, record, evidence, stateHash: digest(canonical(SYNC_PROTOCOL.community >= 3 ? await proofIndex.capture(state, { commit: false, removed: { exchangeReferences: Object.keys(prepared.exchangeReferences || {}).filter(id => !Object.hasOwn(state.exchangeReferences || {}, id)) } }) : encode(state))) }); // CHANGE
         await immutable(decisionFile(decision.payload.sequence), decision); await recordReceipt(decision); // NEW
-        const next = { state, sequence: decision.payload.sequence, hash: communityHash(decision) }; await publishHead({ ...head, sequence: next.sequence, hash: next.hash }); // NEW
+        const next = { state, sequence: decision.payload.sequence, hash: communityHash(decision) }; await publishHead({ ...head, sequence: next.sequence, hash: next.hash }, state); // CHANGE
         await remember(next); current = next; return receipt(record.payload.id); // NEW
     } // NEW
-    async function exportEvidence() { // NEW
+    async function exportEvidence(selection) { // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) return projectEvidence(selection || {}); // NEW
         await read(); const signedHead = await readJson(headFile(), LIMITS.metadata), incoming = verify(signedHead, 'community-head'); // NEW
         return { ...await loadBundle(signedHead, incoming), ancestry: structuredClone(ancestry) }; // CHANGE: each prior bounded bundle proves its successor's accepted eligibility.
     } // CHANGE
+    /** Nonce-bound directory summaries attest only directory facts, never project editing rights. */ // NEW
+    async function proofSummary(request, intent) { // NEW
+        if (request.operation !== 'community-facts' || digest(canonical(intent)) !== request.intentHash || !intent || Object.keys(intent).some(key => key !== 'selection')) throw proofError('INVALID_PROOF', 'Invalid directory summary intent.'); // NEW
+        const position = async () => { const selected = await proofHead(), p = selected.head.payload; return { epoch: p.epoch, sequence: p.sequence, hash: p.hash }; }; // NEW
+        return signProofSummary(request, { scope: { kind: 'community', id: communityId }, deviceId, keys, readPosition: position, verifyRole: async accepted => ({ scope: { kind: 'community', id: communityId }, deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey, epoch: accepted.epoch }), summarize: async () => { const selected = await proofHead(), eligible = await proofIndex.fact(selected.state, 'coordinatorCandidates', deviceId); if (!eligible.record || coordinatorDeviceId !== deviceId) throw proofError('COORDINATOR_UNAVAILABLE', 'The directory coordinator is unavailable here.'); const proof = await projectEvidence(intent.selection); return { sources: [proof], evidenceRoot: proof, summary: { proof } }; } }); // NEW
+    } // NEW
+    /** Read only the signed current head and its compact snapshot, without hydrating the reducer state. */ // NEW
+    async function proofHead() { // NEW
+        if (SYNC_PROTOCOL.community < 3) throw proofError('UNSUPPORTED_PROOF_FORMAT', 'Compact community proofs require the current community format.'); // NEW
+        const signedHead = await readJson(headFile(), LIMITS.metadata), incoming = verify(signedHead, 'community-head'); // NEW
+        if (incoming.epoch !== epoch || incoming.deviceId !== coordinatorDeviceId) throw proofError('INVALID_PROOF', 'Community proof head has an unverified coordinator.'); // NEW
+        await checkPosition(incoming); const snapshot = await proofs.readRecord(incoming.proofRef), p = verify(snapshot.value, 'community-state-proof'); // NEW
+        if (p.epoch !== incoming.epoch || p.sequence !== incoming.sequence || p.hash !== incoming.hash || p.checkpointId !== incoming.checkpointId || p.genesisHash !== genesisHash) throw proofError('INVALID_PROOF', 'Community proof snapshot differs from its accepted head.'); // NEW
+        proofIndex.validate(p.state); return { head: signedHead, snapshot, state: p.state }; // NEW
+    } // NEW
+    async function proofFacts(selection, selected) { // CHANGE
+        selected ||= await proofHead(); const facts = await proofIndex.select(selected.state, selection), dependencies = new Map([[selected.head.payload.proofRef.hash, selected.head.payload.proofRef]]); // CHANGE
+        const requests = []; // NEW
+        for (const fact of facts.facts) { // NEW
+            const nodes = []; // NEW
+            for (const node of fact.nodes) { const ref = await proofs.own.describe('index', digest(canonical(node))); nodes.push(ref); dependencies.set(ref.hash, ref); } // NEW
+            if (fact.ref) dependencies.set(fact.ref.hash, fact.ref); requests.push({ field: fact.field, key: fact.key, ref: fact.ref, nodes }); // NEW
+            const source = fact.field === 'evidence' ? fact.record?.value?.value : null; if (source?.payload?.coordination?.version === 2) { const origin = source.payload.coordination.ref; dependencies.set(canonical(origin), origin); const approval = source.payload.backupApproval?.payload?.projectAuthority?.ref; if (approval) dependencies.set(canonical(approval), approval); } // CHANGE
+        } // NEW
+        const founder = canvas.genesis?.payload?.data?.evidence; if (founder?.payload?.coordination?.version === 2) { const origin = founder.payload.coordination.ref; dependencies.set(canonical(origin), origin); } // NEW
+        const selectedAncestry = selected.snapshot.value.payload.ancestryRef || null; if (selectedAncestry) dependencies.set(selectedAncestry.hash, selectedAncestry); // CHANGE
+        const value = { version: 1, kind: 'community-evidence-selection', genesisHash, head: selected.head, snapshotRef: selected.head.payload.proofRef, requests, ...(selectedAncestry ? { ancestryRef: selectedAncestry } : {}) }; // CHANGE
+        return proofs.putRecord(value, [...dependencies.values()]); // NEW: only selected paths/leaves are dependencies, never entire community caches.
+    } // NEW
+    /** Select only this operation's garden, identities and routing claims plus the coordinator witness. */ // NEW
+    async function projectEvidence({ shareId, diagramId, identityIds = [], referenceIds = [], listingIds = [], candidateIds = [], diagramIds = [], summaryIds = [], deviceIds = [] } = {}) { // CHANGE
+        const selected = await proofHead(), selection = {}, add = (field, key) => { safeId(key); if (!selection[field]) selection[field] = []; if (!selection[field].includes(key)) selection[field].push(key); }; // NEW
+        if (shareId) { // NEW
+            add('gardenShares', shareId); const alias = await proofIndex.fact(selected.state, 'gardenShares', shareId); // NEW
+            if (alias.record) { const actual = alias.record.value.value; if (diagramId && diagramId !== actual) throw proofError('PROOF_SCOPE', 'Garden evidence has a different diagram identity.'); diagramId = actual; } // NEW
+            add('evidence', shareId); // NEW
+        } // NEW
+        for (const selectedDiagram of new Set([diagramId, ...diagramIds].filter(Boolean))) { // CHANGE
+            add('gardens', selectedDiagram); const garden = await proofIndex.fact(selected.state, 'gardens', selectedDiagram); // NEW
+            if (garden.record) { const actual = garden.record.value.value.anchor.shareId; if (shareId && selectedDiagram === diagramId && shareId !== actual) throw proofError('PROOF_SCOPE', 'Garden evidence has a different sharing identity.'); add('evidence', actual); add('gardenShares', actual); } // NEW
+        } // NEW
+        for (const id of new Set([coordinatorDeviceId, ...candidateIds])) { // NEW
+            add('coordinatorCandidates', id); const candidate = await proofIndex.fact(selected.state, 'coordinatorCandidates', id); // CHANGE
+            if (candidate.record) { const p = candidate.record.value.value; add('members', p.userId); add('administrators', p.userId); add('evidence', p.witness.evidenceKey); add('gardens', p.witness.anchor.diagramId); add('gardenShares', p.witness.evidenceKey); } // CHANGE
+        } // NEW
+        for (const id of deviceIds) { // NEW
+            add('transportDevices', id); const selectedDevice = await proofIndex.fact(selected.state, 'transportDevices', id); // NEW
+            if (!selectedDevice.record) continue; const device = selectedDevice.record.value.value, anchor = device.witness.anchor; // NEW
+            add('members', device.identityId); add('evidence', anchor.shareId); add('gardenShares', anchor.shareId); add('gardens', anchor.diagramId); add('detachments', anchor.diagramId); // NEW
+        } // NEW
+        for (const id of identityIds) { add('members', id); add('administrators', id); } // NEW
+        for (const id of referenceIds) add('exchangeReferences', id); // NEW
+        for (const id of listingIds) add('exchangeListings', id); for (const id of summaryIds) add('gardenSummaries', id); // NEW
+        return proofFacts(selection, selected); // CHANGE: all requested facts belong to the same captured signed root.
+    } // NEW
+    async function proofPage(field, options) { // NEW
+        const selected = await proofHead(); return { head: selected.head, snapshot: selected.snapshot, page: await proofIndex.page(selected.state, field, options, proofBudget()) }; // NEW
+    } // NEW
     async function loadBundle(signedHead, incoming) { // CHANGE
         if (!Number.isSafeInteger(incoming.sequence) || !Number.isSafeInteger(incoming.checkpointSequence) || incoming.checkpointSequence < 0 || incoming.checkpointSequence > incoming.sequence || incoming.sequence - incoming.checkpointSequence > 30 || !/^[a-f0-9]{64}$/.test(incoming.checkpointId)) throw new Error('Invalid community checkpoint position.'); // CHANGE
         const budget = { used: 0, maximum: LIMITS.replay }; // CHANGE
@@ -219,10 +353,14 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         if (restored) return; const saved = await optional(adoptionFile); // CHANGE
         if (saved) { // CHANGE
             const p = verify(saved, 'community-coordinator-position', keys.publicKey); // CHANGE
-            if (p.deviceId !== deviceId || p.genesisHash !== genesisHash || !Array.isArray(p.ancestry) || !p.ancestry.length) throw new Error('Invalid private community authority position.'); // CHANGE
-            adoption = p; ancestry = p.ancestry; coordinatorDeviceId = p.coordinator.deviceId; coordinatorPublicKey = p.coordinator.publicKey; epoch = p.epoch; Object.assign(canvas, { coordinatorDeviceId, coordinatorPublicKey, coordinatorEpoch: epoch, coordinatorHistory: p.history, coordinatorAncestry: ancestry }); // CHANGE
+            if (p.deviceId !== deviceId || p.genesisHash !== genesisHash) throw new Error('Invalid private community authority position.'); // CHANGE
+            if (SYNC_PROTOCOL.community >= 3) { // NEW
+                validateProofRef(p.ancestryRef, proofs.scope); if (p.ancestryRef.kind !== 'record') throw proofError('INVALID_PROOF', 'Invalid private succession index.'); // NEW
+                ancestryRef = p.ancestryRef; receiptRoot = p.receiptRoot || null; // NEW
+            } else if (!Array.isArray(p.ancestry) || !p.ancestry.length) throw new Error('Invalid private community authority ancestry.'); // CHANGE
+            adoption = p; ancestry = p.ancestry || []; coordinatorDeviceId = p.coordinator.deviceId; coordinatorPublicKey = p.coordinator.publicKey; epoch = p.epoch; Object.assign(canvas, { coordinatorDeviceId, coordinatorPublicKey, coordinatorEpoch: epoch, ...(SYNC_PROTOCOL.community >= 3 ? { coordinatorAncestryRef: ancestryRef } : { coordinatorHistory: p.history, coordinatorAncestry: ancestry }) }); // CHANGE
             await inheritCursors(p.peerCursors || []); // CHANGE
-            if (p.pending && deviceId === coordinatorDeviceId && !await optional(headFile())) { current = { ...p.pending, state: decode(p.pending.state) }; await checkpoint(); current = null; head = null; } // CHANGE: restart completes only a locally prepared successor snapshot.
+            if (p.pending && deviceId === coordinatorDeviceId && !await optional(headFile())) { current = { ...p.pending, state: SYNC_PROTOCOL.community >= 3 ? await proofIndex.restore(p.pending.state) : decode(p.pending.state) }; await prepareActiveEvidence(current.state); await checkpoint(); current = null; head = null; } // CHANGE: restart completes only a locally prepared successor snapshot.
         } // CHANGE
         restored = true; // CHANGE
     } // CHANGE
@@ -242,9 +380,35 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
     } // CHANGE
     async function adopt(record) { // CHANGE
         if (record?.payload?.mode === 'planned' ? !capabilities.handoff : !capabilities.takeover) throw new Error('Community transitions are unavailable.'); // CHANGE
-        await read(); const transition = verifyTransition(record), { ancestry: prefix, ...parentEvidence } = await exportEvidence(); // CHANGE
+        await read(); const transition = verifyTransition(record); // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) return commitCompactAdoption(transition, record.payload.parentEvidenceRef || await projectEvidence({ candidateIds: [transition.deviceId] })); // CHANGE
+        const { ancestry: prefix, ...parentEvidence } = await exportEvidence(); // CHANGE
         return commitAdoption(transition, { parentEvidence, coordinator: { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }, prefix }, false); // CHANGE
     } // CHANGE
+    /** Persist a compact adoption intent before the successor publishes its existing accepted head. */ // NEW
+    async function commitCompactAdoption(transition, parentEvidenceRef, { reconciling = false } = {}) { // CHANGE
+        const parent = transition.parent, entry = { id: communityId, genesisHash, genesis: canvas.genesis }; // NEW
+        const predecessor = await readCommunityProof(parentEvidenceRef, entry, { repository: proofs, ...(!reconciling ? { verifyRole: async () => ({ scope: proofs.scope, deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey, epoch }) } : {}) }); // CHANGE
+        if (canonical(predecessor.position) !== canonical(parent)) throw proofError('PROOF_CONTRADICTION', 'Handoff source position changed.'); // NEW
+        const parentManifest = await proofs.readRecord(parentEvidenceRef), prefixRef = parentManifest.value.ancestryRef || null; // NEW
+        if (!reconciling && canonical(prefixRef) !== canonical(ancestryRef)) throw proofError('PROOF_CONTRADICTION', 'Handoff changed the accepted predecessor ancestry.'); // NEW
+        const nextAncestry = await appendCommunityAuthority(proofs, prefixRef, parentEvidenceRef, transition.record, genesisHash, proofBudget()); // CHANGE
+        const cp = verify(await readJson(path.join(root, 'checkpoints', predecessor.head.payload.checkpointId + '.json'), LIMITS.record), 'community-checkpoint', predecessor.role.publicKey); // CHANGE
+        let nextReceiptRoot = receiptRoot; // NEW
+        if (reconciling || deviceId !== transition.deviceId) { // CHANGE
+            const signedHead = await readJson(path.join(epochRoot(transition.epoch), 'heads', safeId(transition.deviceId) + '.json'), LIMITS.metadata), next = verify(signedHead, 'community-head', transition.publicKey); // NEW
+            const snapshot = await proofs.readRecord(next.proofRef), p = verify(snapshot.value, 'community-state-proof', transition.publicKey); // NEW
+            if (next.epoch !== transition.epoch || next.deviceId !== transition.deviceId || next.checkpointSequence < parent.sequence || next.sequence === parent.sequence && next.hash !== communityHash(transition.record) || p.epoch !== next.epoch || p.sequence !== next.sequence || p.hash !== next.hash || p.checkpointId !== next.checkpointId || canonical(p.ancestryRef) !== canonical(nextAncestry)) throw proofError('PROOF_CONTRADICTION', 'Successor head does not extend the verified handoff.'); // NEW
+            proofIndex.validate(p.state); nextReceiptRoot = next.receiptRoot || null; // CHANGE
+        } // NEW
+        const preserved = reconciling ? await proofFacts({}) : parentEvidenceRef; // NEW
+        await immutable(path.join(profile, 'community-branches', communityId, preserved.hash + '.json'), signed({ kind: 'preserved-community-branch', deviceId, proof: preserved })); // CHANGE
+        await immutable(path.join(root, 'transitions', transition.epoch + '.json'), transition.record); // NEW
+        const pending = !reconciling && deviceId === transition.deviceId ? { pending: { ...current, hash: communityHash(transition.record), state: await proofIndex.capture(current.state) } } : {}; // CHANGE
+        const reconciliation = reconciling ? { reconciliationFrom: { epoch, sequence: current.sequence, hash: current.hash } } : {}; // NEW
+        const saved = signed({ kind: 'community-coordinator-position', deviceId, genesisHash, epoch: transition.epoch, parent, coordinator: { deviceId: transition.deviceId, publicKey: transition.publicKey }, peerCursors: cp.peerCursors || [], ancestryRef: nextAncestry, receiptRoot: nextReceiptRoot, ...pending, ...reconciliation }); // CHANGE
+        await atomic(adoptionFile, saved); restored = false; current = null; head = null; await restore(); return read(); // NEW
+    } // NEW
     /** Verify a branch's own predecessor bundle; equal accepted positions can have different covering checkpoints. */ // CHANGE
     async function divergentTransition(record, index) { // CHANGE
         const known = ancestry[index], expectedPrefix = ancestry.slice(0, index); // CHANGE
@@ -266,6 +430,10 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
     async function reconcileCoordinator(record) { // CHANGE
         if (!capabilities.takeover) throw new Error('Community reconciliation is unavailable.'); // CHANGE
         await read(); // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) { // NEW
+            const branch = await compactSibling(record); if (!branch || compareCoordinatorTransitions(branch.source, branch.incumbent) >= 0) return { adopted: false, epoch }; // NEW
+            await commitCompactAdoption(branch.source, branch.source.record.payload.parentEvidenceRef, { reconciling: true }); return { adopted: true, epoch }; // NEW
+        } // NEW
         const index = ancestry.findIndex(frame => canonical(frame.transition.payload.parent) === canonical(record?.payload?.parent)); // CHANGE
         if (index < 0 || canonical(ancestry[index].transition) === canonical(record)) return { adopted: false, epoch }; // CHANGE
         const source = await divergentTransition(record, index), incumbent = await divergentTransition(ancestry[index].transition, index); // CHANGE
@@ -276,6 +444,11 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
     /** Preserve and review all verified commands on a losing epoch before visiting its descendants. */ // CHANGE
     async function processReconciliation(record, budget = { remaining: 32 }) { // CHANGE
         if (!capabilities.takeover || coordinatorDeviceId !== deviceId) return { accepted: [], conflicts: [] }; // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) { // NEW
+            await read(); const branch = await compactSibling(record), result = { accepted: [], conflicts: [] }; if (!branch) return result; // NEW
+            if (compareCoordinatorTransitions(branch.incumbent, branch.source) >= 0) throw new Error('Review only a verified losing directory sibling.'); // NEW
+            await reconcileCompactBranch(branch.source, budget, result); return result; // NEW
+        } // NEW
         await read(); const index = ancestry.findIndex(frame => canonical(frame.transition.payload.parent) === canonical(record?.payload?.parent)); // CHANGE
         if (index < 0 || canonical(ancestry[index].transition) === canonical(record)) return { accepted: [], conflicts: [] }; // CHANGE
         const source = await divergentTransition(record, index), winner = await divergentTransition(ancestry[index].transition, index); // CHANGE
@@ -284,6 +457,51 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         await reconcileBranch(source.transition, source.prefix, source.parentEvidence, source.coordinator, budget, result); // CHANGE
         return result; // CHANGE
     } // CHANGE
+    /** A competing advertisement must independently prove the same accepted predecessor and eligible successor. */ // NEW
+    async function compactTransition(record) { // NEW
+        const entry = { id: communityId, genesisHash, genesis: canvas.genesis }, proof = await readCommunityProof(record?.payload?.parentEvidenceRef, entry, { repository: proofs }); // NEW
+        if (canonical(proof.position) !== canonical(record.payload.parent)) throw proofError('PROOF_CONTRADICTION', 'Competing transition changed its source position.'); // NEW
+        const candidate = proof.candidate(record.payload.successorDeviceId); // NEW
+        return verifyCoordinatorTransition(record, { canvas: { shareId: communityId, diagramId: communityId, coordinatorDeviceId: proof.role.deviceId, coordinatorPublicKey: proof.role.publicKey }, state: { epoch: proof.position.epoch, sequence: proof.position.sequence, headHash: proof.position.hash }, checkpointId: proof.head.payload.checkpointId, eligibleCandidates: candidate ? [candidate] : [], requiredExtensions: proof.snapshot.payload.requiredExtensions || {} }); // NEW
+    } // NEW
+    async function compactSibling(record) { // CHANGE
+        const budget = proofBudget(); await compactTransition(record); // NEW: authenticate the advertised branch before comparing its navigation index.
+        const parent = (await proofs.readRecord(record.payload.parentEvidenceRef, budget)).value; // NEW
+        const sourceRef = await appendCommunityAuthority(proofs, parent.ancestryRef || null, record.payload.parentEvidenceRef, record, genesisHash, budget); // NEW
+        const fork = await communityAuthorityFork(proofs, ancestryRef, sourceRef, genesisHash, budget); // NEW
+        if (!fork.accepted || !fork.source) return null; // NEW
+        const source = await compactTransition(fork.source.frame.transition), incumbent = await compactTransition(fork.accepted.frame.transition); // CHANGE
+        if (canonical(source.parent) !== canonical(incumbent.parent)) throw proofError('PROOF_CONTRADICTION', 'Competing transition has a different accepted predecessor.'); // CHANGE
+        return { source, incumbent }; // CHANGE
+    } // CHANGE
+    /** Recover losing signed commands through the existing bounded reconciliation journal. */ // NEW
+    async function reconcileCompactBranch(transition, budget, result) { // NEW
+        if (!budget.remaining) return; const entry = { id: communityId, genesisHash, genesis: canvas.genesis }; // NEW
+        const signedHead = await readJson(path.join(epochRoot(transition.epoch), 'heads', safeId(transition.deviceId) + '.json'), LIMITS.metadata), incoming = verify(signedHead, 'community-head', transition.publicKey); // NEW
+        const snapshot = await proofs.readRecord(incoming.proofRef), p = verify(snapshot.value, 'community-state-proof', transition.publicKey); // NEW
+        if (incoming.epoch !== transition.epoch || incoming.deviceId !== transition.deviceId || incoming.checkpointSequence < transition.parent.sequence || p.epoch !== incoming.epoch || p.sequence !== incoming.sequence || p.hash !== incoming.hash || p.checkpointId !== incoming.checkpointId || p.genesisHash !== genesisHash) throw proofError('PROOF_CONTRADICTION', 'Invalid losing directory head.'); // NEW
+        const proofRef = await proofFacts({}, { head: signedHead, snapshot, state: p.state }), verified = await readCommunityProof(proofRef, entry, { repository: proofs }); // NEW
+        const complete = await reconcileDecisionPages({ // NEW
+            file: path.join(profile, 'directory-reconciliation', communityId, transition.epoch + '.json'), keys, writeAtomic, budget, // NEW
+            scope: { communityId, epoch: transition.epoch, deviceId }, start: { sequence: transition.parent.sequence, hash: communityHash(transition.record) }, end: { sequence: incoming.sequence, hash: incoming.hash }, // NEW
+            readDecision: async sequence => { // NEW
+                const record = await readJson(decisionFile(sequence, transition.epoch), LIMITS.record), value = verify(record, 'community-decision', transition.publicKey); // NEW
+                if (value.epoch !== transition.epoch || value.deviceId !== transition.deviceId || value.sequence !== sequence || value.record?.payload?.communityId !== communityId) throw proofError('INVALID_PROOF', 'Invalid losing directory decision.'); return record; // NEW
+            }, // NEW
+            apply: async decision => { // NEW
+                const original = decision.payload.record; if (['evidence-refresh', 'review-import', 'review-dismiss'].includes(original.payload.kind)) return; // NEW
+                const prior = await receipt(original.payload.id), id = 'review-' + communityHash(original); if (prior?.requestHash === communityHash(original) || await receipt(id)) return; // NEW
+                const record = signRecord({ schema: SYNC_PROTOCOL.community, communityId, id, kind: 'review-import', actorIdentityId: null, authorDeviceId: deviceId, clock: current.state.clock + 1, parents: current.state.heads, data: { source: { entry, decision, proof: proofRef } } }, keys.privateKey); // NEW
+                await accept(record); result.conflicts.push({ id, sourceId: original.payload.id }); // NEW
+            } // NEW
+        }); // NEW
+        if (!complete || !budget.remaining) return; // NEW
+        for (const child of await reconciliationChildren(path.join(directory, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.community, 'coordination'), transition.epoch)) { // NEW
+            if (!budget.remaining) break; const successor = await compactTransition(child); // NEW
+            if (successor.parent.epoch !== verified.position.epoch || successor.parent.sequence > incoming.sequence) throw proofError('PROOF_CONTRADICTION', 'Losing descendant does not extend its verified branch.'); // NEW
+            await reconcileCompactBranch(successor, budget, result); // NEW
+        } // NEW
+    } // NEW
     async function reconcileBranch(transition, prefix, parentEvidence, predecessor, budget, result) { // CHANGE
         if (!budget.remaining) return; // CHANGE
         const signedHead = await readJson(path.join(epochRoot(transition.epoch), 'heads', safeId(transition.deviceId) + '.json'), LIMITS.metadata); // CHANGE
@@ -305,7 +523,7 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
                 if (['evidence-refresh', 'review-import', 'review-dismiss'].includes(kind)) return; // CHANGE
                 const prior = await receipt(original.payload.id), id = 'review-' + communityHash(original); // CHANGE
                 if (prior?.requestHash === communityHash(original) || await receipt(id)) return; // CHANGE
-                const record = signRecord({ schema: 2, communityId, id, kind: 'review-import', actorIdentityId: null, authorDeviceId: deviceId, clock: current.state.clock + 1, parents: current.state.heads, data: { source: { entry, decision, proof } } }, keys.privateKey); // CHANGE
+                const record = signRecord({ schema: SYNC_PROTOCOL.community, communityId, id, kind: 'review-import', actorIdentityId: null, authorDeviceId: deviceId, clock: current.state.clock + 1, parents: current.state.heads, data: { source: { entry, decision, proof } } }, keys.privateKey); // CHANGE
                 await accept(record); result.conflicts.push({ id, sourceId: original.payload.id }); // CHANGE
             } // CHANGE
         }); // CHANGE
@@ -329,7 +547,8 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         } // CHANGE
     } // CHANGE
     /** Keep transition advertisements compact while retaining exact signed predecessor bundles. */ // CHANGE
-    async function coordinationPosition() { // CHANGE
+    async function coordinationPosition(selection = {}) { // CHANGE
+        if (SYNC_PROTOCOL.community >= 3) { await read(); return { epoch, sequence: current.sequence, hash: current.hash, checkpointId: head.checkpointId, communityProofRef: await projectEvidence(selection) }; } // CHANGE
         await read(); const proof = await exportEvidence(), id = digest(canonical(proof)); // CHANGE
         if (transitionProofId !== id) { await immutable(path.join(root, 'transition-evidence', id + '.json'), proof); transitionProofId = id; } // CHANGE
         return { epoch, sequence: current.sequence, hash: current.hash, checkpointId: head.checkpointId, communityProofId: id }; // CHANGE
@@ -346,10 +565,10 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         await immutable(path.join(profile, 'community-branches', communityId, communityHash(preserved) + '.json'), signed({ kind: 'preserved-community-branch', deviceId, proof: preserved })); // CHANGE
         await immutable(path.join(root, 'transitions', transition.epoch + '.json'), record); // CHANGE
         const history = [...(canvas.coordinatorHistory || []).slice(0, prefix.length), { ...coordinator, epoch: parent.epoch, sequence: parent.sequence, peerCursors: cp.peerCursors || [] }]; // CHANGE
-        const pending = !reconciling && deviceId === transition.deviceId ? { pending: { ...current, hash: communityHash(record), state: encode(current.state) } } : {}; // CHANGE
+        const pending = !reconciling && deviceId === transition.deviceId ? { pending: { ...current, hash: communityHash(record), state: SYNC_PROTOCOL.community >= 3 ? await proofIndex.capture(current.state) : encode(current.state) } } : {}; // CHANGE
         const reconciliation = reconciling ? { reconciliationFrom: { epoch, sequence: current.sequence, hash: current.hash } } : {}; // CHANGE
         const saved = signed({ kind: 'community-coordinator-position', deviceId, genesisHash, epoch: transition.epoch, parent, coordinator: { deviceId: transition.deviceId, publicKey: transition.publicKey }, history, peerCursors: cp.peerCursors || [], ancestry: [...prefix, { transition: record, parentEvidence, coordinator }], ...pending, ...reconciliation }); // CHANGE
         await atomic(adoptionFile, saved); restored = false; current = null; head = null; await restore(); return read(); // CHANGE
     } // CHANGE
-    return { processReconciliation: (record, budget) => run(() => processReconciliation(structuredClone(record), budget)), initialize: (genesis, evidence) => run(() => initialize(genesis, evidence)), read: () => run(read), snapshot: () => run(async () => { await read(); return structuredClone(coordinationState()); }), coordinationPosition: () => run(coordinationPosition), coordinatorReadiness: () => run(readiness), beginCoordinatorHandoff: record => run(() => beginHandoff(structuredClone(record))), adoptCoordinator: record => run(() => adopt(structuredClone(record))), reconcileCoordinator: record => run(() => reconcileCoordinator(structuredClone(record))), exportEvidence: () => run(exportEvidence), accept: (record, evidence) => { const proposal = structuredClone(record), proofs = structuredClone(evidence); return run(() => accept(proposal, proofs)); }, checkpoint: () => run(async () => { await read(); await checkpoint(); }), receipt: id => run(() => receipt(id)) }; // CHANGE
+    return { validate: (record, evidence = []) => run(async () => { await read(); const previous = await prepareCommand(record, current.state, evidence); applyDirectoryDecision(previous, record, genesisHash, evidence, { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }); }), proofSummary: (request, intent) => inspect(() => proofSummary(request, intent)), proofRepository: proofs, proofHead: () => inspect(proofHead), proofFacts: selection => inspect(() => proofFacts(selection)), proofPage: (field, options) => inspect(() => proofPage(field, options)), processReconciliation: (record, budget) => run(() => processReconciliation(structuredClone(record), budget)), initialize: (genesis, evidence) => run(() => initialize(genesis, evidence)), read: () => run(read), snapshot: () => run(async () => { await read(); return structuredClone(coordinationState()); }), coordinationPosition: selection => run(() => coordinationPosition(selection)), coordinatorReadiness: () => run(readiness), beginCoordinatorHandoff: record => run(() => beginHandoff(structuredClone(record))), adoptCoordinator: record => run(() => adopt(structuredClone(record))), reconcileCoordinator: record => run(() => reconcileCoordinator(structuredClone(record))), exportEvidence: selection => inspect(() => exportEvidence(selection)), accept: (record, evidence) => { const proposal = structuredClone(record), proofs = structuredClone(evidence); return run(() => accept(proposal, proofs)); }, checkpoint: () => run(async () => { await read(); await checkpoint(); }), receipt: id => run(() => receipt(id)) }; // CHANGE
 } // NEW

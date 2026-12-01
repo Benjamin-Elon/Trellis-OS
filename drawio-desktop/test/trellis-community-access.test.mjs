@@ -7,6 +7,7 @@ const request = { actorIdentityId: 'bob', data: { workerId: 'proposed-worker', n
 
 test('administrator recovery reuses the unique account and preserves owner-workspace and agreement bindings', () => { // NEW
     const user = { id: 'original-worker', portableIdentityId: 'bob', name: 'Original Bob', disabled: true, admin: false }, state = { store: { users: [user], invites: [] }, agreements: [{ ownerUserId: 'original-worker', ownerIdentityId: 'bob' }] }; // NEW
+    assert.throws(() => communityRequestAccount(state, request, { admin: true }, 10), /Review and reactivate/); user.disabled = false; // CHANGE: access requests consume an explicitly reviewed reactivation instead of silently lifting suspension.
     const recovered = communityRequestAccount(state, request, { admin: true }, 10); assert.equal(recovered, user); assert.equal(recovered.id, 'original-worker'); assert.equal(recovered.disabled, false); assert.equal(state.store.users.length, 1); assert.equal(state.agreements[0].ownerUserId, recovered.id); assert.equal(recovered.admin, false); // NEW
 }); // NEW
 

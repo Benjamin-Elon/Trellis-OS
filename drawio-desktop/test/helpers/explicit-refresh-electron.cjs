@@ -27,12 +27,12 @@ app.whenReady().then(async () => {
         const { createCollaborationStore } = await import(pathToFileURL(path.join(project, 'src/main/trellis-collaboration-store.js')));
         const { generateKeyPairSync } = crypto, pair = generateKeyPairSync('ed25519');
         const keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey };
-        const canvas = { protocolVersion: 5, shareId: 'native-refresh', diagramId: 'native-diagram', filename: 'Canvas.drawio', folderPath: path.join(directory, 'share'), diagramPath: path.join(directory, 'share/Canvas.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }] }; // CHANGE: bind the current protocol fixture coordinator to its administrator.
-        const writeAtomic = async (filename, contents) => {
+        const canvas = { protocolVersion: 6, shareId: 'native-refresh', diagramId: 'native-diagram', filename: 'Canvas.drawio', folderPath: path.join(directory, 'share'), diagramPath: path.join(directory, 'share/Canvas.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }] }; // CHANGE: bind the current protocol fixture coordinator to its administrator.
+        const persistence = await import(pathToFileURL(path.join(project, 'src/main/trellis-file-persistence.js'))), { writeImmutable } = persistence; // CHANGE: preserve native canonical bytes and commit guards.
+        const writeAtomic = async (filename, contents, options) => { // CHANGE
             if (failCheckpoint && filename.includes('object-views')) throw new Error('Simulated checkpoint failure');
-            await fs.mkdir(path.dirname(filename), { recursive: true }); const temporary = filename + '.tmp'; await fs.writeFile(temporary, contents); await fs.rename(temporary, filename);
+            return persistence.writeAtomic(filename, contents, options); // CHANGE: inject the checkpoint failure around the actual atomic writer.
         };
-        const writeImmutable = async (filename, record) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(record), { flag: 'wx' }); };
         journal = createCollaborationStore({ canvas, deviceId: 'device', keys, profile: path.join(directory, 'private'), now: () => Date.now() + clockOffset, writeAtomic, writeImmutable, onTiming: sample => measurements.push(sample) }); // CHANGE
         ipcMain.handle('fixture-initialize', (_event, xml) => journal.initialize(xml));
         ipcMain.handle('fixture-action', (event, input) => journal.action(event.sender.id, 'alice', input));
@@ -61,7 +61,7 @@ app.whenReady().then(async () => {
             graph.model.addListener(mxEvent.CHANGE,()=>{if(!graph.__trellisSharingApplying)current.modified=true});
             graph.__trellisModules={clusters:{getCluster:()=>({id:'garden-cluster',modules:[a,b]}),revealCell(){}}};
             window.Trellis={users:{getCurrentUser:()=>({id:'alice'}),revalidateCurrentSession(){}}};
-            const {ipcRenderer}=require('electron');window.fixtureClaims=0;window.trellisShare={setContext:async()=>{},getStatus:async()=>({canvases:[{protocolVersion:5,shareId:'native-refresh',diagramPath:current.fileObject.path,state:'upToDate'}]}),getSyncthingShareInfo:async()=>({ok:true,managed:true,protocolVersion:5,shareId:'native-refresh',diagramId:'native-diagram',diagramPath:current.fileObject.path}),collaborationAction:async input=>{if(input.kind==='claim')fixtureClaims++;try{return await ipcRenderer.invoke('fixture-action',input)}finally{if(input.kind==='claim')fixtureClaims--}},saveRecoveryCopy:input=>ipcRenderer.invoke('fixture-recovery',input),onStatus:()=>()=>{},importHistory:async()=>({entries:[]})}; // CHANGE
+            const {ipcRenderer}=require('electron');window.fixtureClaims=0;window.trellisShare={setContext:async()=>{},getStatus:async()=>({canvases:[{protocolVersion:6,shareId:'native-refresh',diagramPath:current.fileObject.path,state:'upToDate'}]}),getSyncthingShareInfo:async()=>({ok:true,managed:true,protocolVersion:6,shareId:'native-refresh',diagramId:'native-diagram',diagramPath:current.fileObject.path}),collaborationAction:async input=>{if(input.kind==='claim')fixtureClaims++;try{return await ipcRenderer.invoke('fixture-action',input)}finally{if(input.kind==='claim')fixtureClaims--}},saveRecoveryCopy:input=>ipcRenderer.invoke('fixture-recovery',input),onStatus:()=>()=>{},importHistory:async()=>({entries:[]})}; // CHANGE
             window.electron={request:(_input,done)=>done({mtimeMs:1})};window.Draw={loadPlugin:fn=>fn(ui)};
             ipcRenderer.invoke('fixture-initialize',current.data);
         `);

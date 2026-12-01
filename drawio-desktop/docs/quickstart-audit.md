@@ -2,7 +2,7 @@
 
 Quickstart serves people new to Trellis who understand basic gardening. A standalone guide must explain a non-obvious decision, dependency, consequence or difficult workflow. Button-label paraphrases, generic reminders to review/save, descriptions of Quickstart's own behavior and tutorial-credit instructions do not meet that threshold. <!-- CHANGE -->
 
-The browser exposes **31 task guides and the Management navigation hub**, reduced from 57 standalone entries. Seven categories remain. Native workflows retain editing, validation, permissions and save boundaries. <!-- CHANGE -->
+The browser exposes **29 task guides and the Management navigation hub**, reduced from 57 standalone entries. Seven categories remain. The References manager and its standalone topic are retired; retained draft and approval controls live in editors and Messages. Native workflows retain editing, validation, permissions and save boundaries. <!-- CHANGE -->
 
 ## Retained guides <!-- CHANGE -->
 
@@ -11,7 +11,6 @@ Each row defines the task and the uncertainty its guidance must resolve. Stable 
 | Identifier | User task | Uncertainty resolved |
 |---|---|---|
 | `settings` | Configure garden and project | Shared city, future bed defaults, existing geometry and separate city-save boundaries. |
-| `layout` | Arrange a garden | Selecting the right garden, applying defaults to new beds and treating companion modules as a cluster. |
 | `irrigation` | Connect a bed to a source | Configuration dependencies and connection warnings versus optional hydraulic analysis. |
 | `irrigation-source` | Configure water supply | Compatible connector/size, available flow/pressure and connected-source locks. |
 | `irrigation-bed` | Configure irrigated rows | Orientation, spacing, inlet/row parts and immediate field-save behavior. |
@@ -25,7 +24,6 @@ Each row defines the task and the uncertainty its guidance must resolve. Stable 
 | `team` | Link roles and teams | Responsibility labels versus effective direct, inherited and team permissions. |
 | `tasks` | Manage linked and recurring work | Date-filter visibility, generated fields and occurrence versus series consequences. |
 | `equipment` | Define planning tools | Capabilities and planning assumptions versus owned stock and advisory suggestions. |
-| `references` | Change garden definitions | Reference identity, import dependencies and draft versus accepted definitions. |
 | `accounts` | Approve another computer | Active identity, pairing approval and separate project/synchronization status. |
 | `access` | Join an invited project | Sender/project identity, pending approval and confirmed access before opening. |
 | `people` | Share project areas | Recipient/device distinction, editing scope versus confidentiality and delivery versus approval. |
@@ -45,11 +43,11 @@ Each row defines the task and the uncertainty its guidance must resolve. Stable 
 
 ## Removed and consolidated entries <!-- CHANGE -->
 
-Remove standalone Crop selection (`crop-picker`), User Preferences (`preferences`), Personal profile (`profile`), Details and comments (`details`), View options (`view`), API keys (`api-keys`), Updates (`updates`), Local database tools (`database`), Edit task card (`task-card`), Task instructions (`task-guide`), Request access (`access-request`) and Modules and organization (`module`). Garden projects (`projects`), History and changes (`history`), Structures (`structures`) and Roadmaps (`roadmap`) are also retired. Equipment planning remains available. Retired topics receive neither browser entries nor question-mark launchers. <!-- CHANGE -->
+Remove standalone Crop selection (`crop-picker`), User Preferences (`preferences`), Personal profile (`profile`), Details and comments (`details`), View options (`view`), API keys (`api-keys`), Updates (`updates`), Local database tools (`database`), Edit task card (`task-card`), Task instructions (`task-guide`), Request access (`access-request`) and Modules and organization (`module`). Garden projects (`projects`), History and changes (`history`), Structures (`structures`), Roadmaps (`roadmap`) and Beds and layout (`layout`) are also retired. Equipment planning remains available. Retired topics receive neither browser entries nor question-mark launchers. <!-- CHANGE -->
 
 | Former entry | Destination |
 |---|---|
-| Garden overview (`garden`) | Layout; planning-year scope beside the year control. |
+| Garden overview (`garden`) | Creator layout walkthrough; planning-year scope beside the year control. |
 | Project settings (`project-settings`) | Settings; city consequences remain beside city controls. |
 | Exchange activity (`activity`) | Participant and owner agreement workflows. |
 | Crop packages (`package-picker`) | Year planning package guidance. |
@@ -65,7 +63,7 @@ Preferences already explains immediate saving and personal reference city; profi
 
 Native ownership markers remain valid even for retired topics: they preserve nested-form boundaries and prevent unrelated fallback launchers. Reused hosts retire stale launchers, and rebuilt supported headers receive exactly one current accessible launcher. Context changes retain existing recovery/focus behavior. <!-- CHANGE -->
 
-Creator/invitee stage identifiers, ordering, completion evidence and acknowledgements are unchanged. Contextual review cannot grant journey credit. Obsolete contextual records are ignored; retained groups use existing recovery to an applicable group. No storage migration or preference reset is introduced. <!-- CHANGE -->
+Creator/invitee stage identifiers, ordering, completion evidence and acknowledgements are unchanged. The creator’s `layout` stage retains its journey-only prompts, bed completion and allocation’s Guide layout link even though the contextual definition is retired. The dashboard rechecks its help launcher during existing toolbar refreshes, preserving Team and Task help while Garden and Roadmap offer no standalone guide. Contextual review cannot grant journey credit. Obsolete contextual records are ignored; retained groups use existing recovery to an applicable group. No storage migration or preference reset is introduced. <!-- CHANGE -->
 
 Displayed/spoken text uses the existing exact-text catalogs. Normal narration generation reuses identical recordings, adds missing recordings and retains historical assets. No audio cleanup or voice change is part of this work. <!-- CHANGE -->
 
@@ -79,4 +77,6 @@ The preceding pruning pass passed all 136 combined Quickstart/controller and nat
 
 Narration generation added 135 recordings while retaining historical assets. That pass’s asset check reused all 254 then-current exact transcripts and decoded all 578 bundled MP3s; loose and ASAR playback plus native guide playback/fallback passed. <!-- NEW -->
 
-The further four-guide removal passed 139 Quickstart controller checks, all 260 Projects library checks and six native Electron companion scenarios. Desktop and narrow help-browser screenshots were reviewed. Coverage checks found recordings for all 242 remaining exact transcripts; all 578 historical recordings were retained without generating new audio. <!-- NEW -->
+The further four-guide removal passed 139 Quickstart controller checks, all 260 Projects library checks and six native Electron companion scenarios. Desktop and narrow help-browser screenshots were reviewed. Coverage checks for that pass found recordings for all 242 then-remaining exact transcripts; all 578 historical recordings were retained without generating new audio. <!-- NEW -->
+
+Removing contextual Beds and layout passed all 195 controller/dashboard checks and six native Electron companion scenarios. Shared-toolbar Garden → Team → Tasks → Garden transitions, creator layout recovery/completion and allocation’s Guide layout route were verified. Desktop and narrow browser screenshots were reviewed. All 239 remaining narration transcripts retain recordings among the existing 578 assets; no new audio was generated. <!-- NEW -->

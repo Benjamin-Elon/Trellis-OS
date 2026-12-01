@@ -1,4 +1,6 @@
-/** Protocol 5 current-state persistence. Ordinary operations never enumerate an archive. */ // CHANGE
+import { verifiedCommunityView } from './trellis-community-proof-reader.js'; // NEW
+import { prepareProofInput, proofInputReferences } from './trellis-proof-input.js'; // NEW
+/** Protocol 6 current-state persistence. Ordinary operations never enumerate an archive. */ // CHANGE
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import fs from 'node:fs/promises'; // NEW
@@ -11,20 +13,29 @@ import { analyzeDocument, prioritizeAnalysis } from './trellis-analysis-worker.j
 import { readBounded, parseJson } from './trellis-input-policy.js'; // NEW: large signed envelopes are parsed by the verification worker.
 import { withReferenceResolver } from './trellis-reference-snapshots.js'; // NEW: public evidence uses the existing project-scoped resolution boundary.
 import { createPeerSubmissions } from './trellis-peer-submissions.js'; // NEW
-import { coordinatorCandidates, coordinatorReadiness, verifyCoordinatorTransition, projectAuthority, verifyProjectAuthority, compareCoordinatorTransitions, requiredCoordinatorExtensions } from './trellis-coordinator-policy.js'; // CHANGE
+import { coordinatorCandidates, coordinatorReadiness, verifyCoordinatorTransition, projectAuthority, verifyProjectAuthority, compareCoordinatorTransitions, requiredCoordinatorExtensions, projectAuthorityRecord, projectAuthorityParent } from './trellis-coordinator-policy.js'; // CHANGE
 import { applyCommunityProjectCommand } from './trellis-community-project.js'; // CHANGE
 import { reconciliationChildren, reconcileDecisionPages, reconciliationId, reconciliationProposal } from './trellis-reconciliation.js'; // CHANGE
 import { applyProjectDeparture } from './trellis-project-departure.js'; // CHANGE
 import { applyCommunityAccess } from './trellis-community-access.js'; // CHANGE
-import { applyBackupPolicy } from './trellis-backup-policy.js'; // CHANGE
+import { applyBackupPolicy, prepareBackupPolicyEvidence, cloneBackupConsents } from './trellis-backup-policy.js'; // CHANGE
+import { createProofRepository } from './trellis-proof-repository.js'; // NEW: proof dependencies share this existing accepted-state owner.
+import { createProofVerificationCache } from './trellis-proof-verification-cache.js'; // NEW
+import { appendProjectAuthority, storeProjectAuthority, readProjectAuthority, findProjectAuthorityFrame, projectAuthorityFork, projectAuthorityFrameAt } from './trellis-project-proof-authority.js'; // CHANGE
+import { createProofDirectory } from './trellis-proof-directory.js'; // NEW
+import { proofBudget, checkProofBudget, proofError } from './trellis-proof-store.js'; // NEW
 import { applyInventoryCommand, applyInventoryMaintenance } from './trellis-inventory-commands.js'; // CHANGE
 import { applyJournalRecord, validateJournalState, createJournalArchive, projectJournalScope, projectJournalManagers } from './trellis-journal.js'; // NEW
+import { applyEventsRecord, validateEventsState, createEventsArchive, eventsJournalState } from './trellis-events.js'; // NEW
 import { applyExchangeRecord } from './trellis-exchange-records.js'; // NEW
 import { applyMemberMessageRecord, createMemberMessageArchive, memberPrincipals, validateMemberMessageState, memberProjectGroup } from './trellis-member-messages.js'; // NEW
+import { directoryMembershipTransition, validateDirectoryMemberships } from './trellis-member-directory.js'; // NEW
 import { seedRequestApprovalId, seedRequestDeliveryId } from './trellis-seed-request.js'; // CHANGE
 import { applyExchangeSubmission, completeExchangeSubmission, validateExchangeSubmissionWire, withdrawExchangeSubmission } from './trellis-exchange-submissions.js'; // NEW
 import { validateWorkspaceIntent, validateOwnerBindings, applyWorkspaceEffects } from './trellis-owner-workspace.js'; // CHANGE
 import { captureReview, prepareReviewDecision, finishReviewDecision, validateReviewState } from './trellis-change-reviews.js'; // NEW: the same pure review rules run during acceptance and signed-tail replay.
+
+import { applyCoordinationCommand, validateCoordinationState, coordinationAfterTransition } from './trellis-coordination-state.js'; // NEW
 
 export const CURRENT_PROTOCOL = SYNC_PROTOCOL.garden; // NEW
 export const CHECKPOINT_INTERVAL = 30; // NEW
@@ -150,7 +161,7 @@ function applyEvent(previous, proposal, context) { // CHANGE
             if (index.has(key)) objectVersions[key] = { version: (state.sequence || 0) + 1, hash: index.get(key).hash }; // NEW
         } // NEW
         state = captureReview(state, { ...state, xml, ...(proposal.personalProfileProtocol === 1 ? { personalProfileProtocol: 1 } : {}), ...(proposal.ownerInventoryProtocol === 1 && /(?:trellis_seeds_json|equipment_inventory_json)=/.test(xml) ? { ownerInventoryProtocol: 1 } : {}), attribution, objectVersions, lastEditId: proposal.id }, proposal, context.reviewReversal === true); // CHANGE: new accepted edits retain exact, independently reviewable evidence.
-    } else throw new Error('Unsupported protocol 5 transaction.'); // CHANGE
+    } else throw new Error('Unsupported protocol 6 transaction.'); // CHANGE
     return expireState(state, proposal.at, context); // CHANGE: policy revocation ends holds at the accepted policy change, never at a later observer's clock.
 } // NEW
 
@@ -163,6 +174,7 @@ export function applyCurrentEvent(previous, proposal, canvas, legacyInventoryAut
 /** Present only active claims and current object attribution to existing review code. */ // NEW
 export function currentSnapshot(state, time) { // NEW
     const projected = structuredClone(expireCurrentState(state, time)), grouped = new Map(); // CHANGE: callers cannot mutate resident accepted evidence.
+    if (state.backupConsents) projected.backupConsents = cloneBackupConsents(state.backupConsents); // CHANGE: native copies preserve only already verified immutable approval roles.
     for (const item of Object.values(projected.attribution)) { // NEW
         if (!grouped.has(item.id)) grouped.set(item.id, { id: item.id, kind: 'edit', userId: item.userId, deviceId: item.deviceId, at: item.at, targets: item.targets, changes: [] }); // NEW
         grouped.get(item.id).changes.push({ key: item.key, hash: item.hash }); // NEW
@@ -181,8 +193,9 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
     if (saved.kind !== 'checkpoint' || saved.deviceId !== canvas.coordinatorDeviceId || value?.sequence !== incoming.checkpointSequence || value.epoch !== incoming.epoch || value.snapshotHash !== genesisHash || !hash(value.headHash) || !Number.isSafeInteger(saved.membershipVersion) || saved.membershipVersion < 0 || !Array.isArray(saved.members) || new Set(saved.members.map(member => member?.deviceId)).size !== saved.members.length) throw new Error('Invalid checkpoint position or membership.'); // NEW
     if (value.sequence === incoming.sequence && value.headHash !== incoming.hash) throw new Error('Invalid checkpoint head hash.'); // NEW
     if (['personalProfileProtocol', 'ownerInventoryProtocol', 'inventoryProtocol', 'exchangeProtocol', 'exchangeSubmissionProtocol', 'seedRequestProtocol', 'seedRequestWithdrawalProtocol', 'csaCalendarProtocol', 'csaSeasonProtocol'].some(name => value[name] !== undefined && value[name] !== 1) || value.ownerWorkspaceProtocol !== undefined && value.ownerWorkspaceProtocol !== 2) throw new Error('Unsupported checkpoint coordinator extension.'); // CHANGE
-    validateJournalState(value); // NEW
-    validateMemberMessageState(value); // CHANGE
+    validateCoordinationState(value, canvas); // NEW
+    validateJournalState(value); validateEventsState(value); // CHANGE
+    validateMemberMessageState(value); validateDirectoryMemberships(value); // CHANGE
     validateReviewState(value); // NEW
     if (value.exchangeArchiveRoot !== undefined && (value.exchangeProtocol !== 1 || !hash(value.exchangeArchiveRoot))) throw new Error('Invalid encrypted Exchange archive root.'); // NEW
     if (value.sequence === 0 && digest(value.xml) !== genesisHash) throw new Error('Invalid checkpoint initial content.'); // NEW
@@ -231,8 +244,8 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
 /** Verify one immutable checkpoint/tail bundle using the same reducers as live acceptance. No writes or private keys. */ // NEW
 async function verifyEvidence(input, loadReference, onProgress, references) { // CHANGE
     const { canvas, incoming, deviceId } = input, protocol = canvas.protocolVersion || CURRENT_PROTOCOL; // NEW
-    if (protocol !== CURRENT_PROTOCOL) throw new Error('Unsupported garden storage protocol. Only protocol 5 is supported.'); // CHANGE
-    const verify = (envelope, key) => { const value = envelope?.payload; if (value?.schema !== protocol || value.shareId !== canvas.shareId || value.diagramId !== canvas.diagramId || !verifyRecord(envelope, key)) throw new Error('Invalid protocol 5 scope or signature.'); return value; }; // CHANGE
+    if (protocol !== CURRENT_PROTOCOL) throw new Error('Unsupported garden storage protocol. Only protocol 6 is supported.'); // CHANGE
+    const verify = (envelope, key) => { const value = envelope?.payload; if (value?.schema !== protocol || value.shareId !== canvas.shareId || value.diagramId !== canvas.diagramId || !verifyRecord(envelope, key)) throw new Error('Invalid protocol 6 scope or signature.'); return value; }; // CHANGE
     const decode = raw => typeof raw === 'string' ? parseJson(raw, LIMITS.record) : raw; // NEW
     const attemptedReferences = new Set(), core = globalThis.TrellisReferenceCore; // CHANGE
     async function hydrate(xml) { // NEW
@@ -265,11 +278,12 @@ async function verifyEvidence(input, loadReference, onProgress, references) { //
         const envelope = decode(raw), decision = verify(envelope, canvas.coordinatorPublicKey); // NEW
         if (decision.kind !== 'commit' || decision.epoch !== next.epoch || decision.sequence !== sequence || decision.previous !== next.headHash || !Number.isFinite(decision.acceptedAt)) throw new Error('Missing or invalid accepted predecessor.'); // NEW
         const author = decision.proposal?.payload?.deviceId, key = author === canvas.coordinatorDeviceId ? canvas.coordinatorPublicKey : author === deviceId ? input.publicKey : canvas.members.find(member => member.deviceId === author)?.publicKey || canvas.retiredMembers?.find(member => member.deviceId === author && member.epoch === next.epoch && member.acceptedThrough >= sequence)?.publicKey; // CHANGE
-        const signedProposal = verify(decision.proposal, key), proposal = signedProposal.kind === 'reconciliation' ? reconciliationProposal(signedProposal, canvas) : signedProposal; // CHANGE
+        const signedProposal = verify(decision.proposal, key); await prepareProofInput(signedProposal, { canvas, previous: next }); if (signedProposal.kind === 'reconciliation' && signedProposal.source?.authority?.version === 2) await readProjectAuthority(signedProposal.source.authority, canvas); const proposal = signedProposal.kind === 'reconciliation' ? reconciliationProposal(signedProposal, canvas) : signedProposal; // CHANGE
         if (proposal.kind === 'community-command' && !verifyRecord(proposal.command, key)) throw new Error('Invalid original garden association signature.'); // CHANGE
         if (proposal.changes) await hydrate(applyChanges(next.xml, proposal.changes)); // NEW
-        const base = proposal.kind === 'journal-record' ? applyJournalRecord(next, proposal.journalRecord, projectJournalScope(canvas), projectJournalManagers(next, canvas)) : proposal.kind === 'inventory-maintenance' ? applyInventoryMaintenance(next, { ...proposal, at: decision.acceptedAt }, canvas, proposal.ownerInventoryProtocol !== 1) : proposal.kind === 'member-message-record' ? applyMemberMessageRecord(next, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(next, canvas, 'project'), decision.acceptedAt) : proposal.kind === 'exchange-record' ? applyExchangeRecord(next, proposal, canvas) : proposal.kind === 'project-departure' ? applyProjectDeparture(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'community-access' ? applyCommunityAccess(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'backup-policy' ? applyBackupPolicy(next, { ...proposal, at: decision.acceptedAt }, canvas) : applyCurrentEvent(next, { ...proposal, at: decision.acceptedAt, authoredAt: proposal.at }, canvas, proposal.ownerInventoryProtocol !== 1); // CHANGE
-        const changed = applyWorkspaceEffects(next, base, proposal, decision.workspaceEffects, canvas, decision.acceptedAt); // CHANGE: replay the coordinator-attested private effects in the same accepted decision.
+        await prepareBackupPolicyEvidence(next, proposal); // NEW: selected evidence is verified before the pure reducer runs, including worker replay.
+        const base = proposal.kind === 'journal-record' ? (proposal.journalRecord.intent?.payload?.scope?.domain === 'events' ? applyEventsRecord(next, proposal.journalRecord, canvas) : applyJournalRecord(next, proposal.journalRecord, projectJournalScope(canvas), projectJournalManagers(next, canvas))) : proposal.kind === 'inventory-maintenance' ? applyInventoryMaintenance(next, { ...proposal, at: decision.acceptedAt }, canvas, proposal.ownerInventoryProtocol !== 1) : proposal.kind === 'member-message-record' ? applyMemberMessageRecord(next, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(next, canvas, 'project'), decision.acceptedAt) : proposal.kind === 'exchange-record' ? applyExchangeRecord(next, proposal, canvas) : proposal.kind === 'project-departure' ? applyProjectDeparture(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'community-access' ? applyCommunityAccess(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'backup-policy' ? applyBackupPolicy(next, { ...proposal, at: decision.acceptedAt }, canvas) : proposal.kind === 'coordination-command' ? applyCoordinationCommand(next, { ...proposal, at: decision.acceptedAt }, canvas) : applyCurrentEvent(next, { ...proposal, at: decision.acceptedAt, authoredAt: proposal.at }, canvas, proposal.ownerInventoryProtocol !== 1); // CHANGE: course/event roots have their own deterministic replay.
+        const changed = directoryMembershipTransition(next, applyWorkspaceEffects(next, base, proposal, decision.workspaceEffects, canvas, decision.acceptedAt), decision.acceptedAt, 'project', decision.memberDirectoryProtocol); // CHANGE: replay attested membership dates alongside the accepted effects.
         if (digest(changed.xml) !== decision.contentHash) throw new Error('Accepted content hash mismatch.'); // NEW
         next = { ...changed, sequence, headHash: digest(canonical(envelope)) }; // NEW
         onProgress({ phase: 'verification-commit', sequence, durationMs: performance.now() - started }); completed++; report(); // CHANGE
@@ -282,20 +296,27 @@ async function verifyEvidence(input, loadReference, onProgress, references) { //
 } // NEW
 
 /** Keep document reuse local to one evidence bundle; never cache authority across operations. */ // NEW
-export function verifyCurrentEvidence(input, loadReference = async () => undefined, onProgress = () => {}) { const references = new Map(); return withReferenceResolver(hash => references.get(hash), () => withDiagramInspectionCache(() => verifyEvidence(input, loadReference, onProgress, references))); } // CHANGE
+export function verifyCurrentEvidence(input, loadReference = async () => undefined, onProgress = () => {}, { loadProof, describeProof, proofVerification } = {}) { // CHANGE
+    const references = new Map(), operation = () => withReferenceResolver(hash => references.get(hash), () => withDiagramInspectionCache(() => verifyEvidence(input, loadReference, onProgress, references))); // NEW
+    if (!loadProof) return operation(); // NEW
+    const proofs = createProofRepository({ directory: 'worker-proofs', scope: { kind: 'project', id: input.canvas.shareId }, loadBytes: loadProof, describeRef: describeProof, verification: proofVerification, authorizeOrigin: async ({ ref, purpose }) => purpose === 'read' && ['community', 'project'].includes(ref.scope.kind) }); // CHANGE
+    return proofs.run(operation); // NEW
+} // NEW
 
 /** Signed checkpoint plus a bounded tail is the restart boundary; archives are write-only here. */ // NEW
-export function createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities = SYNC_PROTOCOL.capabilities, validateRemote = async () => {}, prepareWorkspaceEffects = async () => undefined, beforeAccept = () => {}, acceptMembership, beforeCoordinatorReady, onPublish = async () => {}, now = Date.now, onTiming = () => {} }) { // CHANGE: private derived effects enter the existing decision, preserving the original author signature.
+export function createCurrentStateStore({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, proofs: suppliedProofs, capabilities = SYNC_PROTOCOL.capabilities, validateRemote = async () => {}, prepareWorkspaceEffects = async () => undefined, beforeAccept = () => {}, acceptMembership, beforeCoordinatorReady, onPublish = async () => {}, now = Date.now, onTiming = () => {} }) { // CHANGE: proof storage participates in the existing serialized decision owner.
     if (typeof profile !== 'string' || !profile) throw new Error('Private coordinator storage is required.'); // NEW
-    const CURRENT_PROTOCOL = canvas.protocolVersion || SYNC_PROTOCOL.garden; if (!SYNC_PROTOCOL.supportedGardens.includes(CURRENT_PROTOCOL)) throw new Error('Unsupported garden storage protocol. Only protocol 5 is supported.'); // CHANGE: one engine, scoped wire codecs.
+    const CURRENT_PROTOCOL = canvas.protocolVersion || SYNC_PROTOCOL.garden; if (!SYNC_PROTOCOL.supportedGardens.includes(CURRENT_PROTOCOL)) throw new Error('Unsupported garden storage protocol. Only protocol 6 is supported.'); // CHANGE: one engine, scoped wire codecs.
     const directory = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + CURRENT_PROTOCOL); // CHANGE
+    const proofs = suppliedProofs || createProofRepository({ directory: path.join(canvas.folderPath, '.trellis', 'proofs'), scope: { kind: 'project', id: canvas.shareId }, writeImmutable, onPublish: async filenames => { for (const filename of filenames) unpublishedFiles.add(filename); }, verification: createProofVerificationCache({ directory: path.join(profile, 'proof-verification', 'project', canvas.shareId), keys, writeAtomic, assertActive: () => assertActive(activeGeneration) }), authorizeOrigin: async ({ ref, purpose }) => purpose === 'read' && ['community', 'project'].includes(ref.scope.kind) || purpose === 'retain' && ref.scope.kind === 'community' && state?.community?.binding?.communityId === ref.scope.id }); // CHANGE
     let state = null, head = null, checkpointDue = false, needsRecovery = false, queue = Promise.resolve(); // CHANGE
+    const receiptIndex = createProofDirectory(proofs.own); let receiptRoot = null; // NEW: request identity survives succession without scanning predecessor epochs.
     let acceptedTailBytes = 0, checkpointBase = -1, checkpointTask = null, verificationGeneration = 0, activeGeneration = 0, controller = new AbortController(); // CHANGE
     const assertActive = generation => { if (generation !== verificationGeneration || controller.signal.aborted) throw Object.assign(new Error('Garden verification was canceled. Files were preserved.'), { code: 'ABORT_ERR' }); }; // NEW
     function cancelVerification() { controller.abort(); verificationGeneration++; controller = new AbortController(); } // NEW: obsolete workers cannot publish or advance the accepted position.
-    const serialized = operation => { const generation = verificationGeneration; const next = queue.then(() => { assertActive(generation); activeGeneration = generation; return references ? references.run(operation) : operation(); }); queue = next.catch(() => {}); return next; }; // CHANGE: reference authority belongs to this project, including async restart validation.
+    const serialized = operation => { const generation = verificationGeneration; const next = queue.then(() => { assertActive(generation); activeGeneration = generation; return proofs.run(() => references ? references.run(operation) : operation()); }); queue = next.catch(() => {}); return next; }; // CHANGE: proof/reference authority belongs to this project across asynchronous validation.
     const publicKey = (id, acceptedPosition) => id === deviceId ? keys.publicKey : id === canvas.coordinatorDeviceId ? canvas.coordinatorPublicKey : canvas.members.find(member => member.deviceId === id)?.publicKey || (acceptedPosition && (canvas.coordinatorHistory?.find(member => member.deviceId === id && member.epoch === acceptedPosition.epoch && member.sequence >= acceptedPosition.sequence)?.publicKey || canvas.retiredMembers?.find(member => member.deviceId === id && member.epoch === acceptedPosition.epoch && member.acceptedThrough >= acceptedPosition.sequence)?.publicKey)); // CHANGE: device-only coordinator relays retain epoch-scoped verification without personal editing rights.
-    const coordinatorHead = (id, epoch) => epoch ? path.join(directory, 'heads', safeId(epoch), safeId(id) + '.json') : path.join(directory, 'heads', safeId(id) + '.json'); // CHANGE: the genesis head has one fixed owner; every subsequent epoch has its own namespace.
+    const coordinatorHead = (id, epoch) => epoch && epoch !== 'initial-' + id ? path.join(directory, 'heads', safeId(epoch), safeId(id) + '.json') : path.join(directory, 'heads', safeId(id) + '.json'); // CHANGE: the genesis head has one fixed owner; every subsequent epoch has its own namespace.
     const headFile = () => coordinatorHead(canvas.coordinatorDeviceId, canvas.coordinatorEpoch); // CHANGE
     const recordFile = (epoch, sequence) => path.join(directory, 'epochs', safeId(epoch), String(sequence).padStart(12, '0') + '.json'); // NEW
     const receiptFile = (id, epoch) => path.join(directory, 'receipts', safeId(epoch), safeId(id) + '.json'); // CHANGE: sibling branches cannot publish competing receipts into the same immutable file.
@@ -303,7 +324,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     const positionFile = path.join(profile, 'accepted-positions', safeId(canvas.shareId), safeId(deviceId) + '.json'); let positionLoaded = false, position = null; // NEW
     const requestHash = proposal => digest(canonical(Object.fromEntries(Object.entries(proposal).filter(([key]) => !['at', 'sessionId', 'ownerInventoryProtocol'].includes(key))))); // CHANGE: reopening a local window may change its generated session/clock; the full signed payload and original session remain immutable in pending intent and receipts.
     const scope = payload => payload?.schema === CURRENT_PROTOCOL && payload.shareId === canvas.shareId && payload.diagramId === canvas.diagramId; // NEW
-    const peers = createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, onPublish, assertActive: () => assertActive(activeGeneration) }); // NEW
+    const peers = createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, onPublish, assertActive: () => assertActive(activeGeneration), resolveHistoricalOutcome }); // CHANGE
     const adoptionFile = path.join(profile, 'coordinator-positions', safeId(canvas.shareId), safeId(deviceId) + '.json'); let adoptionLoaded = false, adoption = null; // NEW
     const handoffFile = path.join(profile, 'coordinator-handoffs', safeId(canvas.shareId), safeId(deviceId) + '.json'); let handoffLoaded = false, handoffIntent = null; // NEW
     /** Restore only this device's signed, previously verified transition; shared files cannot change its trust anchor. */ // NEW
@@ -314,6 +335,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
             const saved = verify(envelope, keys.publicKey); // NEW
             if (saved.kind !== 'coordinator-position' || saved.deviceId !== deviceId || !saved.coordinator || typeof saved.coordinator.coordinatorPublicKey !== 'string' || !/^epoch-[a-f0-9]{64}$/.test(saved.coordinator.coordinatorEpoch)) throw new Error('Invalid private coordinator position.'); // NEW
             adoption = saved; Object.assign(canvas, saved.coordinator); // NEW
+            if (CURRENT_PROTOCOL >= 6) receiptRoot = saved.receiptRoot || null; // NEW
             if (saved.peerCursors) await peers.inheritCursors(saved.peerCursors); // NEW: successor restart retains the checkpoint-covered submission floor.
             if (saved.pendingState && canvas.coordinatorDeviceId === deviceId) { // NEW: complete a locally attested handoff interrupted before successor head publication.
                 const existing = await readJson(headFile(), LIMITS.metadata).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
@@ -327,7 +349,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         adoptionLoaded = true; // NEW
     } // NEW
     function verify(envelope, key) { // NEW
-        if (!scope(envelope?.payload) || !verifyRecord(envelope, key)) throw new Error('Invalid protocol 5 scope or signature.'); // CHANGE
+        if (!scope(envelope?.payload) || !verifyRecord(envelope, key)) throw new Error('Invalid protocol 6 scope or signature.'); // CHANGE
         return envelope.payload; // NEW
     } // NEW
     /** A private signed high-water mark prevents rollback across process restarts. */ // NEW
@@ -358,7 +380,8 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     async function publishHead(next, acceptedState = state) { // CHANGE
         assertActive(activeGeneration); // NEW
         const authority = projectAuthority(canvas, acceptedState, next.checkpointId, deviceId, keys.privateKey), authorityId = digest(canonical(authority)); // CHANGE
-        await immutable(path.join(directory, 'authority', authorityId + '.json'), authority); next = { ...next, authorityId }; // CHANGE: attest accepted roles before advertising the associated position.
+        if (CURRENT_PROTOCOL >= 6) { const proof = await storeProjectAuthority(proofs, authority, canvas.coordinatorAncestryRef || null); next = { ...next, authorityProofRef: proof.ref, receiptRoot }; delete next.authorityId; } // NEW
+        else { await immutable(path.join(directory, 'authority', authorityId + '.json'), authority); next = { ...next, authorityId }; } // CHANGE
         await writeAtomic(headFile(), JSON.stringify(signRecord({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, ...next }, keys.privateKey))); // NEW
         assertActive(activeGeneration); // NEW
         head = next; const files = [...unpublishedFiles, headFile()]; await onPublish(files); for (const filename of files) unpublishedFiles.delete(filename); // CHANGE: transport scans never enumerate covered archives.
@@ -367,11 +390,20 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     async function recordReceipt(envelope) { // NEW
         const decision = envelope.payload, proposal = decision.proposal; // NEW
         const payload = { schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'receipt', deviceId, id: proposal.payload.id, requestHash: requestHash(proposal.payload), payloadHash: digest(canonical(proposal.payload)), epoch: decision.epoch, sequence: decision.sequence, acceptedAt: decision.acceptedAt, commitHash: digest(canonical(envelope)), proposal, result: { accepted: true } }; // CHANGE
-        await immutable(receiptFile(payload.id, payload.epoch), signRecord(payload, keys.privateKey)); // CHANGE
+        const receipt = signRecord(payload, keys.privateKey); // NEW
+        if (CURRENT_PROTOCOL >= 6) { // NEW
+            const receiptRef = await proofs.putRecord(receipt, proofInputReferences(proposal), { kind: 'history' }), proposalPublicKey = publicKey(proposal.payload.deviceId, payload); // NEW
+            const leaf = await proofs.putRecord({ receiptRef, publicKey: keys.publicKey, proposalPublicKey }, [receiptRef]); receiptRoot = (await receiptIndex.prepare(receiptRoot, payload.id, leaf)).root; // CHANGE
+        } else await immutable(receiptFile(payload.id, payload.epoch), receipt); // CHANGE
     } // NEW
     /** Resolve one accepted proposal without reading its historical decision or replaying it. */ // NEW
     async function receipt(id) { // NEW
         if (!state || needsRecovery) await read(); // NEW
+        if (CURRENT_PROTOCOL >= 6) { // NEW
+            const found = await receiptIndex.lookup(receiptRoot, safeId(id)); if (!found.ref) return null; // NEW
+            const leaf = (await proofs.readRecord(found.ref)).value, envelope = (await proofs.readRecord(leaf.receiptRef)).value, value = verify(envelope, leaf.publicKey), proposal = value.proposal?.payload; // NEW
+            if (value.kind !== 'receipt' || value.id !== id || !Number.isSafeInteger(value.sequence) || value.sequence < 1 || value.sequence > state.sequence || !scope(proposal) || proposal.id !== id || value.requestHash !== requestHash(proposal) || value.payloadHash !== digest(canonical(proposal)) || !verifyRecord(value.proposal, leaf.proposalPublicKey)) throw new Error('Invalid indexed proposal receipt.'); return value; // NEW
+        } // NEW
         let envelope = null; // CHANGE
         for (const epoch of [state.epoch, ...(canvas.coordinatorHistory || []).map(item => item.epoch).reverse()]) { // CHANGE: consult only exact IDs on the verified authoritative lineage.
             envelope = await readJson(receiptFile(id, epoch), LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE
@@ -405,16 +437,20 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         return record; // NEW
     } // NEW
     /** Validate time-sensitive rules at the coordinator's accepted time, retaining signed author attribution. */ // NEW
-    function applyDecision(previous, proposal, acceptedAt) { // NEW
+    async function applyDecision(previous, proposal, acceptedAt) { // CHANGE
+        await prepareProofInput(proposal, { repository: proofs, canvas, previous }); // NEW
+        if (proposal.kind === 'reconciliation' && proposal.source?.authority?.version === 2) await readProjectAuthority(proposal.source.authority, canvas, { repository: proofs }); // NEW
+        await prepareBackupPolicyEvidence(previous, proposal, proofs); // NEW
         if (!Number.isFinite(acceptedAt)) throw new Error('Invalid coordinator acceptance time.'); // NEW
-        if (proposal.kind === 'journal-record') return applyJournalRecord(previous, proposal.journalRecord, projectJournalScope(canvas), projectJournalManagers(previous, canvas)); // NEW
+        if (proposal.kind === 'journal-record') return proposal.journalRecord.intent?.payload?.scope?.domain === 'events' ? applyEventsRecord(previous, proposal.journalRecord, canvas) : applyJournalRecord(previous, proposal.journalRecord, projectJournalScope(canvas), projectJournalManagers(previous, canvas)); // CHANGE
         if (proposal.kind === 'member-message-record') return applyMemberMessageRecord(previous, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(previous, canvas, 'project'), acceptedAt); // NEW
         if (previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'inventory-maintenance') throw new Error('Use private owner-workspace maintenance.'); // CHANGE
         if (proposal.kind === 'inventory-maintenance') return applyInventoryMaintenance(previous, { ...proposal, at: acceptedAt }, canvas); // NEW
         if (proposal.kind === 'exchange-record') return applyExchangeRecord(previous, proposal, canvas); // NEW
         if (proposal.kind === 'project-departure') return applyProjectDeparture(previous, { ...proposal, at: acceptedAt }, canvas); // CHANGE
         if (proposal.kind === 'community-access') return applyCommunityAccess(previous, { ...proposal, at: acceptedAt }, canvas); // CHANGE
-        if (proposal.kind === 'backup-policy') return applyBackupPolicy(previous, { ...proposal, at: acceptedAt }, canvas); // CHANGE
+        if (proposal.kind === 'backup-policy') return applyBackupPolicy(previous, { ...proposal, at: acceptedAt }, canvas);
+        if (proposal.kind === 'coordination-command') return applyCoordinationCommand(previous, { ...proposal, at: acceptedAt }, canvas); // NEW // CHANGE
         const effective = proposal.kind === 'reconciliation' ? reconciliationProposal(proposal, canvas) : proposal; // CHANGE
         const changed = applyCurrentEvent(previous, { ...effective, at: acceptedAt, authoredAt: effective.authoredAt ?? effective.at }, canvas); // CHANGE
         if (previous.ownerWorkspaceProtocol === 2 && changed.xml !== previous.xml) validateOwnerBindings(previous, changed); // CHANGE: current edits and reconciliations preserve owner identities without changing historical replay.
@@ -446,7 +482,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         if (canvas.coordinatorDeviceId !== deviceId) throw new Error('Only the approved coordinator may publish a checkpoint.'); // NEW
         if (refresh || !state) await read(); // CHANGE: a public checkpoint must cover the current accepted head, including decisions received since the last local operation.
         const peerCursors = capabilities.peerProposals ? await peers.cursorSnapshot() : undefined; // NEW
-        const payload = { schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'checkpoint', deviceId, state, members: canvas.members, membershipVersion: canvas.membershipVersion || 0, ...(peerCursors ? { peerCursors } : {}) }; // CHANGE
+        const payload = { schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'checkpoint', deviceId, state, members: canvas.members, membershipVersion: canvas.membershipVersion || 0, ...(peerCursors ? { peerCursors } : {}), ...(CURRENT_PROTOCOL >= 6 ? { receiptRoot } : {}) }; // CHANGE
         const envelope = signRecord(payload, keys.privateKey), checkpointId = digest(canonical(envelope)); // NEW
         await immutable(path.join(directory, 'checkpoints', checkpointId + '.json'), envelope); // NEW
         await publishHead({ ...head, checkpointId, checkpointSequence: state.sequence, ...(peerCursors ? { peerCursorHash: digest(canonical(peerCursors)) } : {}) }); // CHANGE
@@ -488,7 +524,23 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
             if (incoming.epoch !== (canvas.coordinatorEpoch || 'initial-' + safeId(canvas.coordinatorDeviceId))) throw new Error('The coordinator epoch has not been authorized.'); // CHANGE
             if (incoming.deviceId !== canvas.coordinatorDeviceId || !Number.isSafeInteger(incoming.sequence) || incoming.sequence < 0 || !Number.isSafeInteger(incoming.checkpointSequence) || incoming.checkpointSequence < 0 || incoming.checkpointSequence > incoming.sequence || incoming.sequence - incoming.checkpointSequence > CHECKPOINT_INTERVAL || !/^[a-f0-9]{64}$/.test(incoming.checkpointId)) throw new Error('Invalid current-state head.'); // CHANGE
             await checkPosition(incoming); assertActive(generation); // CHANGE
-            if (state && (incoming.epoch !== state.epoch || incoming.sequence < state.sequence || incoming.sequence === state.sequence && incoming.hash !== state.headHash)) throw new Error('Coordinator head regressed or diverged.'); // CHANGE
+            if (CURRENT_PROTOCOL >= 6) { // NEW
+                const verified = await verifyAuthorityHead(incoming, canvas.coordinatorAncestryRef), authority = verified.authority; // NEW
+                const ahead = authority.membershipVersion < (canvas.membershipVersion || 0); // NEW
+                if (ahead) { // NEW
+                    if (canvas.coordinatorDeviceId !== deviceId) throw Object.assign(new Error('Waiting for the accepted head matching the received membership position.'), { code: 'PROOF_PENDING' }); // NEW
+                    const publication = await readJson(path.join(canvas.folderPath, '.trellis', 'membership', String(canvas.membershipVersion).padStart(12, '0') + '.json'), LIMITS.record), published = publication.payload; // CHANGE
+                    if (!verifyRecord(publication, canvas.coordinatorPublicKey) || published.shareId !== canvas.shareId || published.diagramId !== canvas.diagramId || published.coordinatorDeviceId !== canvas.coordinatorDeviceId) throw new Error('Invalid local membership scope or signature.'); // NEW // NEW
+                    if (published.version !== canvas.membershipVersion || canonical(published.members) !== canonical(canvas.members) || canonical(published.retiredMembers || []) !== canonical(canvas.retiredMembers || [])) throw Object.assign(new Error('Local membership differs from its signed publication.'), { code: 'PROOF_CONTRADICTION' }); // NEW: only the existing local membership transaction may precede its next content head.
+                } else { // NEW
+                    if ((canvas.retiredMembers || []).filter(member => member.identityRevocation).some(fence => !authority.retiredMembers.some(member => canonical(member) === canonical(fence)))) throw Object.assign(new Error('Project head dropped an accepted device revocation.'), { code: 'PROOF_CONTRADICTION' }); // NEW
+                    if (authority.membershipVersion === canvas.membershipVersion && canonical(authority.members) !== canonical(canvas.members)) throw Object.assign(new Error('Project authority contradicts the accepted membership roster.'), { code: 'PROOF_CONTRADICTION' }); // NEW
+                    canvas.members = structuredClone(authority.members); canvas.retiredMembers = structuredClone(authority.retiredMembers); canvas.membershipVersion = authority.membershipVersion; // NEW
+                } if (canvas.coordinatorAncestryRef === undefined) canvas.coordinatorAncestryRef = verified.ancestryRef; // NEW
+
+            } // NEW
+            if (CURRENT_PROTOCOL >= 6) receiptRoot = incoming.receiptRoot || null; // NEW
+            if (state && (incoming.epoch !== state.epoch || incoming.sequence < state.sequence || incoming.sequence === state.sequence && incoming.hash !== state.headHash)) throw Object.assign(new Error('Coordinator head regressed or diverged: ' + canonical({ shareId: canvas.shareId, incoming: { epoch: incoming.epoch, sequence: incoming.sequence, hash: incoming.hash }, accepted: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash } })), { code: 'PROOF_ROLLBACK' }); // CHANGE // CHANGE
             const cold = !state || incoming.checkpointSequence > state.sequence, first = cold ? incoming.checkpointSequence : state.sequence; // CHANGE
             const budget = { used: 0, maximum: LIMITS.replay }, raw = filename => readBounded(filename, LIMITS.record, 'utf8', budget); // CHANGE
             const genesis = cold ? await raw(path.join(directory, 'genesis.json')) : null; // CHANGE
@@ -498,7 +550,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
             let result = { state, orphan: null }; // CHANGE
             if (cold || commits.length || orphan) { // CHANGE
                 const publicCanvas = structuredClone({ protocolVersion: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, coordinatorDeviceId: canvas.coordinatorDeviceId, coordinatorPublicKey: canvas.coordinatorPublicKey, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey, members: canvas.members, retiredMembers: canvas.retiredMembers, coordinatorHistory: canvas.coordinatorHistory }), authority = canonical(publicCanvas), startingState = state; // CHANGE
-                result = await analyzeDocument('current-state', { canvas: publicCanvas, deviceId, publicKey: keys.publicKey, incoming, state: cold ? null : state, genesis, checkpoint: checkpointEnvelope, commits, orphan }, { signal: controller.signal, priority: options.priority, loadReference: hash => references?.readForVerification?.(hash), onProgress: sample => onTiming({ ...sample, batch, ...(sample.phase === 'verification-progress' ? { message: batch > 1 ? 'Checking additional changes…' : 'Verifying garden…' } : {}) }) }); // CHANGE
+                result = await analyzeDocument('current-state', { canvas: publicCanvas, deviceId, publicKey: keys.publicKey, incoming, state: cold ? null : state, genesis, checkpoint: checkpointEnvelope, commits, orphan }, { signal: controller.signal, priority: options.priority, loadReference: hash => references?.readForVerification?.(hash), loadProof: ref => proofs.readBytes(ref), describeProof: (scope, kind, hash) => proofs.describe(scope, kind, hash), proofVerification: proofs.verification, onProgress: sample => onTiming({ ...sample, batch, ...(sample.phase === 'verification-progress' ? { message: batch > 1 ? 'Checking additional changes…' : 'Verifying garden…' } : {}) }) }); // CHANGE
                 assertActive(generation); // CHANGE
                 if (state !== startingState || authority !== canonical({ ...publicCanvas, protocolVersion: canvas.protocolVersion || SYNC_PROTOCOL.garden, shareId: canvas.shareId, diagramId: canvas.diagramId, coordinatorDeviceId: canvas.coordinatorDeviceId, coordinatorPublicKey: canvas.coordinatorPublicKey, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey, members: canvas.members, retiredMembers: canvas.retiredMembers, coordinatorHistory: canvas.coordinatorHistory })) throw Object.assign(new Error('Garden authority changed during verification. Retry checking this garden.'), { code: 'STALE_VERIFICATION' }); // NEW
             } // CHANGE
@@ -514,11 +566,13 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
                 continue; // CHANGE
             } // CHANGE
             if (result.orphan) { // CHANGE
-                await recordReceipt(result.orphan); assertActive(generation); // CHANGE
-                await publishHead({ ...head, sequence: state.sequence, hash: state.headHash }); applied++; acceptedTailBytes += Buffer.byteLength(orphan); // CHANGE
+                try { await recordReceipt(result.orphan); assertActive(generation); await publishHead({ ...head, sequence: state.sequence, hash: state.headHash }); } // CHANGE
+                catch (error) { state = null; head = null; checkpointBase = -1; acceptedTailBytes = 0; needsRecovery = true; throw error; } // NEW: unpublished orphan state cannot poison the next signed-head read after a dependency failure.
+                applied++; acceptedTailBytes += Buffer.byteLength(orphan); // CHANGE
             } // CHANGE
             checkpointDue = state.sequence - head.checkpointSequence >= CHECKPOINT_INTERVAL; // CHANGE
-            await rememberPosition(state); canvas.backupConsents = structuredClone(state.backupConsents || []); assertActive(generation); needsRecovery = false; // CHANGE: orchestration consumes accepted backup policy only.
+            await prepareProofInput((state.backupConsents || []).map(policy => policy.approval?.payload?.projectAuthority).filter(Boolean), { repository: proofs, canvas }); // NEW: bounded current approvals regain native handles after worker or disk serialization.
+            await rememberPosition(state); canvas.backupConsents = cloneBackupConsents(state.backupConsents); canvas.coordinationState = structuredClone(state.coordination); assertActive(generation); needsRecovery = false; // CHANGE: orchestration consumes accepted backup policy only.
             onTiming({ phase: 'read', durationMs: performance.now() - started, replayCount: 0, historicalRecordsRead: 0, commitsApplied: applied, checkpointSequence: head.checkpointSequence, acceptedTailBytes }); // CHANGE
             scheduleCheckpoint(); return currentSnapshot(state, now()); // CHANGE
         } // CHANGE
@@ -528,7 +582,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         if (canvas.backupOnly && canvas.backupDeclined) throw Object.assign(new Error('Backup consent was withdrawn. Coordination remains read-only until handoff completes.'), { code: 'COORDINATOR_UNAVAILABLE' }); // CHANGE
         if (!handoffLoaded) { const saved = await readJson(handoffFile, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); if (saved) handoffIntent = verify(saved, keys.publicKey); handoffLoaded = true; } // NEW
         if (canvas.coordinatorDeviceId === deviceId && handoffIntent?.parent?.epoch === state.epoch) throw Object.assign(new Error('Waiting for the successor to complete coordinator handoff. Work remains preserved.'), { code: 'COORDINATOR_HANDOFF_PENDING' }); // NEW: signing a planned transition fences further old-epoch acceptance, including after restart.
-        if ((capabilities.handoff || capabilities.takeover) && !coordinatorCandidates(canvas, state.xml, state.backupConsents || []).some(candidate => candidate.deviceId === deviceId)) throw Object.assign(new Error('This device is no longer eligible to coordinate the project. Work remains preserved until a successor is available.'), { code: 'COORDINATOR_UNAVAILABLE' }); // CHANGE: eligibility also fences device and membership acceptance.
+        if ((capabilities.handoff || capabilities.takeover) && !coordinatorCandidates(canvas, state.xml, state.backupConsents || [], state).some(candidate => candidate.deviceId === deviceId)) throw Object.assign(new Error('This device is no longer eligible to coordinate the project. Work remains preserved until a successor is available.'), { code: 'COORDINATOR_UNAVAILABLE' }); // CHANGE: eligibility also fences device and membership acceptance.
     } // NEW
     async function append(actor, kind, fields = {}) { // NEW
         if (!state || needsRecovery) await read(); // CHANGE
@@ -556,18 +610,18 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         const validationStarted = performance.now(); // NEW
         if (references && proposal.payload.changes) await references.hydrate(applyChanges(state.xml, proposal.payload.changes)); // CHANGE
         actor.assertActive?.(); // NEW: a private proposal or dependency write cannot preserve an obsolete document/author context through acceptance.
-        const base = applyDecision(state, proposal.payload, acceptedAt), workspaceEffects = await prepareWorkspaceEffects(state, base, proposal.payload, acceptedAt); actor.assertActive?.(); // CHANGE
-        const next = applyWorkspaceEffects(state, base, proposal.payload, workspaceEffects, canvas, acceptedAt), sequence = state.sequence + 1; // CHANGE
+        const base = await applyDecision(state, proposal.payload, acceptedAt), workspaceEffects = await prepareWorkspaceEffects(state, base, proposal.payload, acceptedAt); actor.assertActive?.(); // CHANGE
+        const next = directoryMembershipTransition(state, applyWorkspaceEffects(state, base, proposal.payload, workspaceEffects, canvas, acceptedAt), acceptedAt, 'project', 1), sequence = state.sequence + 1; // CHANGE
         onTiming({ phase: 'validation', durationMs: performance.now() - validationStarted, kind: proposal.payload.kind, sequence }); // CHANGE
         const durableStarted = performance.now(); // NEW
-        const envelope = signRecord({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'commit', epoch: state.epoch, sequence, previous: state.headHash, acceptedAt, proposal, ...(workspaceEffects === undefined ? {} : { workspaceEffects }), contentHash: digest(next.xml) }, keys.privateKey); // CHANGE
+        const envelope = signRecord({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'commit', epoch: state.epoch, sequence, previous: state.headHash, acceptedAt, memberDirectoryProtocol: 1, proposal, ...(workspaceEffects === undefined ? {} : { workspaceEffects }), contentHash: digest(next.xml) }, keys.privateKey); // CHANGE
         needsRecovery = true; // NEW
         await immutable(recordFile(state.epoch, sequence), envelope); // NEW
         await recordReceipt(envelope); // NEW
         const updated = { ...next, sequence, headHash: digest(canonical(envelope)) }; // NEW
         await publishHead({ ...head, sequence, hash: updated.headHash }, updated); // CHANGE
         await rememberPosition(updated); // NEW
-        state = updated; canvas.backupConsents = structuredClone(state.backupConsents || []); checkpointDue = sequence - head.checkpointSequence >= CHECKPOINT_INTERVAL; needsRecovery = false; // CHANGE
+        state = updated; canvas.backupConsents = cloneBackupConsents(state.backupConsents); canvas.coordinationState = structuredClone(state.coordination); checkpointDue = sequence - head.checkpointSequence >= CHECKPOINT_INTERVAL; needsRecovery = false; // CHANGE
         acceptedTailBytes += Buffer.byteLength(JSON.stringify(envelope)); scheduleCheckpoint(); // NEW
         onTiming({ phase: 'acceptance', durationMs: performance.now() - durableStarted, sequence, replayCount: 0, historicalRecordsRead: 0 }); // CHANGE
         return proposal.payload; // NEW
@@ -637,9 +691,9 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
                     } // NEW
                 } // NEW
                 await validateRemote(proposal.payload, currentSnapshot(state, now())); // NEW
-                applyDecision(state, proposal.payload, now()); // NEW
+                await applyDecision(state, proposal.payload, now()); // CHANGE
             } catch (error) { // NEW
-                if (['PEER_DEPENDENCY_PENDING', 'EXCHANGE_ARCHIVE_PENDING', 'EXCHANGE_KEYS_UNAVAILABLE', 'EDITING_BUSY', 'ENOENT', 'EIO', 'ENOSPC', 'ABORT_ERR'].includes(error.code)) throw error; // CHANGE: accepted archive and key dependencies remain pending without burning the immutable proposal ID.
+                if (['PROOF_PENDING', 'PROOF_POSITION_CHANGED', 'PEER_DEPENDENCY_PENDING', 'EXCHANGE_ARCHIVE_PENDING', 'EXCHANGE_KEYS_UNAVAILABLE', 'EDITING_BUSY', 'ENOENT', 'EIO', 'ENOSPC', 'ABORT_ERR'].includes(error.code)) throw error; // CHANGE: accepted archive and key dependencies remain pending without burning the immutable proposal ID.
                 const conflict = /changed while|predecessor|base mismatch/i.test(error.message); // NEW
                 return { status: conflict ? 'conflict' : 'rejected', code: conflict ? 'CONFLICT' : 'PEER_REJECTED', reason: error.message }; // NEW
             } // NEW
@@ -653,15 +707,42 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         for (const diagnostic of diagnostics) onTiming({ phase: 'peer deferred', code: diagnostic.code }); // CHANGE: bounded metadata identifies retryable delivery and editing failures.
         return diagnostics; // NEW
     } // NEW
+    let outcomeFloor = null; // NEW: one verified checkpoint cursor set, never an ancestry snapshot.
+    /** Recover an old terminal result through accepted succession without expanding ancestry or replaying peer slots. */ // NEW
+    async function resolveHistoricalOutcome(submission) { // NEW
+        if (!state) await read(); const ancestryRef = canvas.coordinatorAncestryRef; if (!ancestryRef) return null; // NEW
+        const budget = proofBudget({ signal: controller.signal }); // NEW
+        if (!outcomeFloor || outcomeFloor.checkpointId !== head.checkpointId) { // NEW
+            const checkpoint = await readJson(path.join(directory, 'checkpoints', head.checkpointId + '.json'), LIMITS.record, budget); // NEW
+            if (digest(canonical(checkpoint)) !== head.checkpointId || !verifyRecord(checkpoint, canvas.coordinatorPublicKey) || checkpoint.payload.state.epoch !== state.epoch) throw proofError('INVALID_PROOF', 'Historical outcome cursor checkpoint failed verification.'); // NEW
+            outcomeFloor = { checkpointId: head.checkpointId, cursors: checkpoint.payload.peerCursors || [] }; // NEW
+        } // NEW
+        if (submission.sequence > (outcomeFloor.cursors.find(cursor => cursor.authorDeviceId === deviceId)?.sequence || 0)) return null; // NEW: new requests never traverse retained history.
+        const key = { kind: 'project-peer-outcome', scope: proofs.scope, ancestryRef, authorDeviceId: deviceId, sequence: submission.sequence, proposalHash: digest(canonical(submission.proposal)) }, descriptor = (await proofs.readRecord(ancestryRef, budget)).value; // NEW
+        const progress = await proofs.verification.load(key) || { index: descriptor.count - 1 }; // NEW
+        const filename = epoch => path.join(directory, 'submissions/outcomes', safeId(epoch), safeId(deviceId), String(submission.sequence).padStart(12, '0') + '.json'); // NEW
+        if (progress.found) { const envelope = await readJson(filename(progress.found.epoch), LIMITS.record, budget); checkProofBudget(budget); return { ...progress.found, envelope }; } // NEW
+        for (let steps = 0; progress.index >= 0 && steps < 4; steps++) { // NEW
+            checkProofBudget(budget); const frame = await projectAuthorityFrameAt(proofs, ancestryRef, progress.index, budget), parent = await transitionParent(frame.frame.transition, undefined, budget); // NEW
+            if (submission.sequence <= (parent.peerCursors.find(cursor => cursor.authorDeviceId === deviceId)?.sequence || 0)) { // NEW
+                const epoch = parent.parentState.epoch, envelope = await readJson(filename(epoch), LIMITS.record, budget).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+                if (envelope) { const found = { epoch, deviceId: parent.parentCanvas.coordinatorDeviceId, publicKey: parent.parentCanvas.coordinatorPublicKey }; checkProofBudget(budget); await proofs.verification.save(key, { index: progress.index, found }); return { ...found, envelope }; } // NEW
+            } // NEW
+            progress.index--; await proofs.verification.save(key, progress); // NEW
+        } // NEW
+        if (progress.index < 0) await proofs.verification.save(key, { index: descriptor.count - 1 }); // NEW: a transport retry must reconsider dependencies which were missing during the previous pass.
+        throw proofError('PROOF_PENDING', 'The original peer outcome awaits another bounded evidence step or transport delivery.'); // NEW
+    } // NEW
     /** Handoff readiness covers the latest signed checkpoint and exact accepted position. */ // NEW
     async function readyForCoordinator() { // NEW
         if (!capabilities.handoff && !capabilities.takeover) throw new Error('Coordinator transitions are not available.'); // NEW
         await read(); // NEW
         if (head.checkpointSequence !== state.sequence && !capabilities.takeover) throw new Error('Wait for a checkpoint covering the complete accepted head.'); // CHANGE: exceptional replacement may use an independently verified bounded tail after a crash.
-        const candidate = coordinatorCandidates(canvas, state.xml, canvas.backupConsents || []).find(candidate => candidate.deviceId === deviceId); // CHANGE
+        const candidate = coordinatorCandidates(canvas, state.xml, canvas.backupConsents || [], state).find(candidate => candidate.deviceId === deviceId); // CHANGE
         if (!candidate) throw new Error('This device is not eligible to coordinate the project.'); // NEW
         if (Object.entries(requiredCoordinatorExtensions(state, canvas)).some(([name, version]) => !Object.hasOwn(SYNC_PROTOCOL.coordinatorExtensions, name) || SYNC_PROTOCOL.coordinatorExtensions[name] !== version)) throw new Error('This coordinator does not implement the project’s required domain extensions.'); // CHANGE
         if (state.journalProtocol) { const archive = createJournalArchive({ directory: path.join(canvas.folderPath, '.trellis', 'journals'), writeImmutable }); await archive.assertRoot(state.journalRoot); await archive.assertRoot(state.journalPublishedRoot); } // NEW
+        if (state.eventsProtocol) { const archive = createEventsArchive({ directory: path.join(canvas.folderPath, '.trellis', 'events'), writeImmutable }), roots = eventsJournalState(state); await archive.assertRoot(roots.journalRoot); await archive.assertRoot(roots.journalPublishedRoot); } // NEW
         if (state.memberMessagingProtocol) await createMemberMessageArchive({ directory: path.join(canvas.folderPath, '.trellis', 'member-messages'), writeImmutable }).assertRoot(state.memberMessagesRoot); // NEW
         if (state.exchangeProtocol) { // NEW: a version claim cannot replace possession of the accepted private keys.
             if (typeof beforeCoordinatorReady !== 'function') throw new Error('Private Exchange coordinator key readiness is unavailable.'); // NEW
@@ -672,14 +753,20 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     /** A signed advertisement alone is insufficient to advance private trust. */ // CHANGE
     async function verifySuccessor(nextCanvas, transition) { // CHANGE
         const incoming = verify(await readJson(coordinatorHead(transition.deviceId, transition.epoch), LIMITS.metadata), transition.publicKey); // CHANGE
+        if (CURRENT_PROTOCOL >= 6) await verifyAuthorityHead(incoming, nextCanvas.coordinatorAncestryRef); // NEW
         const floor = transition.parent.sequence; // CHANGE
         if (incoming.deviceId !== transition.deviceId || incoming.epoch !== transition.epoch || !Number.isSafeInteger(incoming.sequence) || !Number.isSafeInteger(incoming.checkpointSequence) || incoming.checkpointSequence < floor || incoming.checkpointSequence > incoming.sequence || incoming.sequence - incoming.checkpointSequence > CHECKPOINT_INTERVAL || !/^[a-f0-9]{64}$/.test(incoming.checkpointId) || incoming.sequence === floor && incoming.hash !== digest(canonical(transition.record))) throw new Error('Invalid successor checkpoint position.'); // CHANGE
         const budget = { used: 0, maximum: LIMITS.replay }, raw = filename => readBounded(filename, LIMITS.record, 'utf8', budget); // CHANGE
         const genesis = await raw(path.join(directory, 'genesis.json')), checkpoint = await raw(path.join(directory, 'checkpoints', incoming.checkpointId + '.json')), commits = []; // CHANGE
         for (let sequence = incoming.checkpointSequence + 1; sequence <= incoming.sequence; sequence++) commits.push(await raw(recordFile(incoming.epoch, sequence))); // CHANGE
-        await analyzeDocument('current-state', { canvas: { ...canvas, ...nextCanvas }, deviceId, publicKey: keys.publicKey, incoming, genesis, checkpoint, commits }, { signal: controller.signal, loadReference: hash => references?.readForVerification?.(hash), onProgress: onTiming }); // CHANGE
-        assertActive(activeGeneration); // CHANGE
+        await analyzeDocument('current-state', { canvas: { ...canvas, ...nextCanvas }, deviceId, publicKey: keys.publicKey, incoming, genesis, checkpoint, commits }, { signal: controller.signal, loadReference: hash => references?.readForVerification?.(hash), loadProof: ref => proofs.readBytes(ref), describeProof: (scope, kind, hash) => proofs.describe(scope, kind, hash), proofVerification: proofs.verification, onProgress: onTiming }); // CHANGE
+        assertActive(activeGeneration); return incoming; // CHANGE
     } // CHANGE
+    /** A signed head cannot choose its own role; its exact attestation is pinned to the accepted succession. */ // NEW
+    async function verifyAuthorityHead(incoming, expectedAncestry) { // NEW
+        const verified = await readProjectAuthority({ version: 2, ref: incoming.authorityProofRef }, canvas, { repository: proofs, budget: proofBudget({ signal: controller.signal }) }), authority = verified.authority; // NEW
+        if (authority.coordinatorDeviceId !== incoming.deviceId || canonical(authority.parent) !== canonical({ epoch: incoming.epoch, sequence: incoming.sequence, hash: incoming.hash }) || authority.checkpointId !== incoming.checkpointId || expectedAncestry !== undefined && canonical(verified.ancestryRef) !== canonical(expectedAncestry || null)) throw new Error('Project head differs from its pinned authority proof.'); return verified; // NEW
+    } // NEW
     /** Transition records are verified against the old state before publishing a successor head or advancing trust. */ // NEW
     async function adoptCoordinator(record) { // NEW
         if (record?.payload?.mode === 'planned' ? !capabilities.handoff : !capabilities.takeover) throw new Error('Coordinator transitions are not available.'); // NEW
@@ -690,9 +777,10 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         const checkpointPayload = verify(checkpointEnvelope, canvas.coordinatorPublicKey), peerCursors = checkpointPayload.peerCursors || []; // NEW
         await immutable(path.join(profile, 'divergent-branches', safeId(canvas.shareId), digest(canonical(record)) + '.json'), signRecord({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'preserved-branch', deviceId, state: parentState, head, coordinator: previousCanvas, transition: record }, keys.privateKey)); // NEW
         await immutable(path.join(directory, 'transitions', transition.epoch + '.json'), record); // NEW
-        const nextCanvas = { coordinatorDeviceId: transition.deviceId, coordinatorPublicKey: transition.publicKey, coordinatorEpoch: transition.epoch, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey, coordinatorAncestry: [...(canvas.coordinatorAncestry || []), { transition: record, authority: await authorityRecord() }], coordinatorHistory: [...(canvas.coordinatorHistory || []), { deviceId: canvas.coordinatorDeviceId, publicKey: canvas.coordinatorPublicKey, epoch: state.epoch, sequence: state.sequence, peerCursors }] }; // CHANGE: terminal outcomes inherit only checkpoint-covered cursor positions.
+        const succession = CURRENT_PROTOCOL >= 6 ? { coordinatorAncestryRef: await appendProjectAuthority(proofs, canvas.coordinatorAncestryRef || null, await authorityRecord(), record) } : { coordinatorAncestry: [...(canvas.coordinatorAncestry || []), { transition: record, authority: await authorityRecord() }] }; // CHANGE
+        const nextCanvas = { coordinatorDeviceId: transition.deviceId, coordinatorPublicKey: transition.publicKey, coordinatorEpoch: transition.epoch, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey, genesisCoordinatorDeviceId: canvas.genesisCoordinatorDeviceId || canvas.coordinatorDeviceId, ...succession, coordinatorHistory: CURRENT_PROTOCOL >= 6 ? [] : [...(canvas.coordinatorHistory || []), { deviceId: canvas.coordinatorDeviceId, publicKey: canvas.coordinatorPublicKey, epoch: state.epoch, sequence: state.sequence, peerCursors }] }; // CHANGE
         if (deviceId !== transition.deviceId) await verifySuccessor(nextCanvas, transition); // CHANGE: incomplete replication cannot move the private accepted position.
-        const saved = { schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'coordinator-position', deviceId, parent: { epoch: parentState.epoch, sequence: parentState.sequence, hash: parentState.headHash }, coordinator: nextCanvas, transition: record, peerCursors, ...(deviceId === transition.deviceId ? { pendingState: { ...parentState, epoch: transition.epoch, headHash: digest(canonical(record)) } } : {}) }; // CHANGE
+        const saved = { schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'coordinator-position', deviceId, parent: { epoch: parentState.epoch, sequence: parentState.sequence, hash: parentState.headHash }, coordinator: nextCanvas, transition: record, peerCursors, ...(CURRENT_PROTOCOL >= 6 ? { receiptRoot } : {}), ...(deviceId === transition.deviceId ? { pendingState: { ...coordinationAfterTransition(parentState, record), epoch: transition.epoch, headHash: digest(canonical(record)) } } : {}) }; // CHANGE
         await writeAtomic(adoptionFile, JSON.stringify(signRecord(saved, keys.privateKey))); adoptionLoaded = false; await restoreCoordinator(); // CHANGE: signed write-ahead intent makes successor publication restartable.
         state = null; head = null; checkpointBase = -1; acceptedTailBytes = 0; needsRecovery = false; // NEW
         return await read(); // NEW
@@ -705,21 +793,23 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         await writeAtomic(handoffFile, JSON.stringify(signRecord(saved, keys.privateKey))); handoffIntent = saved; handoffLoaded = true; return structuredClone(saved); // NEW
     } // NEW
     /** Read one predecessor checkpoint and bounded tail during explicit epoch reconciliation only. */ // CHANGE
-    async function transitionParent(record, prefix) { // CHANGE
-        const authority = verifyProjectAuthority({ ancestry: prefix, authority: record.payload?.authority }, { shareId: canvas.shareId, diagramId: canvas.diagramId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey }); // CHANGE
-        const parent = record.payload.parent, parentCanvas = { ...canvas, coordinatorDeviceId: authority.coordinatorDeviceId, coordinatorPublicKey: authority.coordinatorPublicKey, coordinatorEpoch: authority.epoch, members: authority.members }; // CHANGE
+    async function transitionParent(record, prefix, budget) { // CHANGE
+        const selected = CURRENT_PROTOCOL >= 6 ? await readProjectAuthority(record.payload?.projectAuthority, canvas, { repository: proofs, ...(budget ? { budget } : {}) }) : null; // NEW
+        const authority = selected?.authority || verifyProjectAuthority({ ancestry: prefix, authority: record.payload?.authority }, { shareId: canvas.shareId, diagramId: canvas.diagramId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey }); // CHANGE
+        const parent = record.payload.parent, parentCanvas = { ...canvas, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey, genesisCoordinatorDeviceId: canvas.genesisCoordinatorDeviceId || canvas.coordinatorDeviceId, coordinatorDeviceId: authority.coordinatorDeviceId, coordinatorPublicKey: authority.coordinatorPublicKey, coordinatorEpoch: authority.epoch, members: authority.members, ...(selected ? { coordinatorAncestryRef: selected.ancestryRef, coordinatorHistory: [], retiredMembers: authority.retiredMembers, membershipVersion: authority.membershipVersion } : {}) }; // CHANGE
         if (canonical(authority.parent) !== canonical(parent) || record.payload.checkpointId !== authority.checkpointId) throw new Error('Transition authority does not cover its predecessor.'); // CHANGE
-        const checkpointEnvelope = await readJson(path.join(directory, 'checkpoints', authority.checkpointId + '.json'), LIMITS.record), cp = checkpointEnvelope.payload; // CHANGE
+        const checkpointEnvelope = await readJson(path.join(directory, 'checkpoints', authority.checkpointId + '.json'), LIMITS.record, budget), cp = checkpointEnvelope.payload; // CHANGE
         if (!Number.isSafeInteger(cp?.state?.sequence) || cp.state.sequence > parent.sequence || parent.sequence - cp.state.sequence > CHECKPOINT_INTERVAL) throw new Error('Transition predecessor exceeds its bounded tail.'); // CHANGE
         const incoming = { ...parent, deviceId: authority.coordinatorDeviceId, checkpointId: authority.checkpointId, checkpointSequence: cp.state.sequence }, commits = []; // CHANGE
-        for (let sequence = cp.state.sequence + 1; sequence <= parent.sequence; sequence++) commits.push(await readJson(recordFile(parent.epoch, sequence), LIMITS.record)); // CHANGE
-        const verified = await verifyCurrentEvidence({ canvas: parentCanvas, incoming, deviceId, publicKey: keys.publicKey, genesis: await readJson(path.join(directory, 'genesis.json'), LIMITS.record), checkpoint: checkpointEnvelope, commits }, hash => references?.readForVerification?.(hash)); // CHANGE
+        for (let sequence = cp.state.sequence + 1; sequence <= parent.sequence; sequence++) commits.push(await readJson(recordFile(parent.epoch, sequence), LIMITS.record, budget)); // CHANGE
+        const verified = await verifyCurrentEvidence({ canvas: parentCanvas, incoming, deviceId, publicKey: keys.publicKey, genesis: await readJson(path.join(directory, 'genesis.json'), LIMITS.record, budget), checkpoint: checkpointEnvelope, commits }, hash => references?.readForVerification?.(hash), undefined, budget ? { loadProof: ref => proofs.readBytes(ref, budget), describeProof: (scope, kind, hash) => proofs.describe(scope, kind, hash), proofVerification: proofs.verification } : {}); // CHANGE
         const transition = verifyCoordinatorTransition(record, { canvas: parentCanvas, state: verified.state, checkpointId: authority.checkpointId, backupConsents: canvas.backupConsents || [] }); // CHANGE
-        return { transition, parentCanvas, parentState: verified.state, parentHead: incoming, peerCursors: cp.peerCursors || [] }; // CHANGE
+        return { transition, parentCanvas, parentState: verified.state, parentHead: incoming, peerCursors: cp.peerCursors || [], ...(selected ? { ancestryRef: selected.ancestryRef, authorityRecord: selected.record } : {}) }; // CHANGE
     } // CHANGE
     /** Select a descendant or higher-priority sibling without allowing ordinary rollback to bypass private positions. */ // CHANGE
     async function reconcileCoordinator(record) { // CHANGE
         if (!capabilities.takeover) throw new Error('Coordinator reconciliation is unavailable.'); // CHANGE
+        if (CURRENT_PROTOCOL >= 6) return reconcileReferencedCoordinator(record); // NEW
         await read(); const frames = canvas.coordinatorAncestry || [], parentEpoch = record?.payload?.parent?.epoch; // CHANGE
         const index = state.epoch === parentEpoch ? frames.length : frames.findIndex(frame => frame.transition.payload.parent.epoch === parentEpoch); // CHANGE
         if (index < 0) throw new Error('Transition is outside the verified coordinator ancestry.'); // CHANGE
@@ -738,10 +828,49 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         await writeAtomic(adoptionFile, JSON.stringify(signRecord(saved, keys.privateKey))); adoptionLoaded = false; await restoreCoordinator(); state = null; head = null; checkpointBase = -1; acceptedTailBytes = 0; needsRecovery = false; await read(); // CHANGE
         return { adopted: true, epoch: state.epoch, branchId }; // CHANGE
     } // CHANGE
+    /** Verify the entire advertised role path before comparing its first divergent, independently verified transition. */ // NEW
+    async function referencedBranch(record) { // NEW
+        const evidence = await transitionParent(record), ancestryRef = await appendProjectAuthority(proofs, evidence.ancestryRef, evidence.authorityRecord, record); // NEW
+        const fork = await projectAuthorityFork(proofs, canvas.coordinatorAncestryRef, ancestryRef); // NEW
+        const source = fork.source ? await transitionParent(fork.source.frame.transition) : null, incumbent = fork.accepted ? await transitionParent(fork.accepted.frame.transition) : null; // NEW
+        if (source && incumbent && canonical(source.transition.parent) !== canonical(incumbent.transition.parent)) throw new Error('Project branches have contradictory accepted predecessors.'); // NEW
+        return { evidence, ancestryRef, fork, source, incumbent }; // NEW
+    } // NEW
+    /** Descendant advertisements cannot hide a higher-priority sibling at an older fork. */ // NEW
+    async function reconcileReferencedCoordinator(record) { // NEW
+        await read(); const branch = await referencedBranch(record), { evidence, ancestryRef, fork, source, incumbent } = branch; // NEW
+        if (!source || incumbent && compareCoordinatorTransitions(source.transition, incumbent.transition) >= 0) return { adopted: false, epoch: state.epoch }; // NEW
+        const { transition, parentCanvas, peerCursors } = evidence; // NEW
+        const nextCanvas = { coordinatorDeviceId: transition.deviceId, coordinatorPublicKey: transition.publicKey, coordinatorEpoch: transition.epoch, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey, genesisCoordinatorDeviceId: canvas.genesisCoordinatorDeviceId || canvas.coordinatorDeviceId, coordinatorAncestryRef: ancestryRef, coordinatorHistory: [], members: parentCanvas.members, retiredMembers: parentCanvas.retiredMembers, membershipVersion: parentCanvas.membershipVersion }; // NEW
+        if (transition.deviceId === deviceId && parentCanvas.coordinatorDeviceId !== deviceId && record.payload.mode === 'planned' && !await readJson(coordinatorHead(deviceId, transition.epoch), LIMITS.metadata).catch(error => { if (error.code === 'ENOENT') return null; throw error; })) { // NEW
+            if (canonical(transition.parent) !== canonical({ epoch: state.epoch, sequence: state.sequence, hash: state.headHash }) && evidence.ancestryRef) { // NEW
+                const descriptor = (await proofs.readRecord(evidence.ancestryRef)).value, predecessor = await projectAuthorityFrameAt(proofs, evidence.ancestryRef, descriptor.count - 1); // NEW
+                await reconcileReferencedCoordinator(predecessor.frame.transition); // NEW: the distinct predecessor adds one bounded step and preserves the displaced branch before acceptance.
+            } // NEW
+            const adopted = await adoptCoordinator(record); return { adopted: true, epoch: adopted.epoch }; // NEW: reuse durable pending-state publication rather than waiting for our own unpublished successor head.
+        } // NEW
+        const incoming = await verifySuccessor(nextCanvas, transition), preserved = signRecord({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'reconciliation-branch', deviceId, state, head, authority: { version: 2, ref: head.authorityProofRef } }, keys.privateKey), branchId = digest(canonical(preserved)); // NEW
+        await immutable(path.join(profile, 'divergent-branches', safeId(canvas.shareId), branchId + '.json'), preserved); await immutable(path.join(directory, 'transitions', transition.epoch + '.json'), record); // NEW
+        const saved = { schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'coordinator-position', deviceId, parent: transition.parent, coordinator: nextCanvas, transition: record, peerCursors, receiptRoot: incoming.receiptRoot || null, reconciliationFrom: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash }, branchId }; // NEW
+        await writeAtomic(adoptionFile, JSON.stringify(signRecord(saved, keys.privateKey))); adoptionLoaded = false; await restoreCoordinator(); state = null; head = null; checkpointBase = -1; acceptedTailBytes = 0; needsRecovery = false; await read(); return { adopted: true, epoch: state.epoch, branchId }; // NEW
+    } // NEW
+    /** A private cursor resumes explicit losing-chain recovery across restarts without an expanded ancestry array. */ // NEW
+    async function processReferencedReconciliation(record, budget) { // NEW
+        const branch = await referencedBranch(record), result = { accepted: [], conflicts: [] }; // NEW
+        if (!branch.source || !branch.incumbent) return result; // NEW
+        if (compareCoordinatorTransitions(branch.incumbent.transition, branch.source.transition) >= 0) throw new Error('Reconcile only a verified losing project branch.'); // NEW
+        const key = { kind: 'project-reconciliation-chain', scope: proofs.scope, accepted: canvas.coordinatorAncestryRef.hash, source: branch.ancestryRef.hash }, progress = await proofs.verification.load(key) || { next: branch.fork.index }; // NEW
+        while (budget.remaining && progress.next < branch.fork.sourceCount) { // NEW
+            const entry = await projectAuthorityFrameAt(proofs, branch.ancestryRef, progress.next), evidence = await transitionParent(entry.frame.transition); // NEW
+            if (!await reconcileBranch(entry.frame.transition, [], evidence, budget, result, { referenced: true })) break; // NEW
+            progress.next++; await proofs.verification.save(key, progress); // NEW
+        } // NEW
+        if (progress.next === branch.fork.sourceCount) { progress.next--; await proofs.verification.save(key, progress); } return result; // NEW: the advertised tip can accept later decisions; original request IDs remain stable.
+    } // NEW
     /** Incremental reconciliation reads at most thirty-two newly accepted losing-branch decisions per pass. */ // CHANGE
     async function processReconciliation(record, budget = { remaining: 32 }) { // CHANGE
         if (!capabilities.takeover || canvas.coordinatorDeviceId !== deviceId) return { accepted: [], conflicts: [] }; // CHANGE
-        await read(); const frames = canvas.coordinatorAncestry || [], index = frames.findIndex(frame => canonical(frame.transition.payload.parent) === canonical(record?.payload?.parent)); // CHANGE
+        await read(); if (CURRENT_PROTOCOL >= 6) return processReferencedReconciliation(record, budget); const frames = canvas.coordinatorAncestry || [], index = frames.findIndex(frame => canonical(frame.transition.payload.parent) === canonical(record?.payload?.parent)); // CHANGE
         if (index < 0 || canonical(frames[index].transition) === canonical(record)) return { accepted: [], conflicts: [] }; // CHANGE
         const prefix = frames.slice(0, index), losing = await transitionParent(record, prefix), winner = await transitionParent(frames[index].transition, prefix); // CHANGE
         if (compareCoordinatorTransitions(winner.transition, losing.transition) >= 0) throw new Error('Reconcile only a losing sibling into the deterministically selected branch.'); // CHANGE
@@ -750,13 +879,14 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         return result; // CHANGE
     } // CHANGE
     /** Visit a losing epoch before its children using each transition's own signed predecessor. */ // CHANGE
-    async function reconcileBranch(record, prefix, losing, budget, result) { // CHANGE
-        if (!budget.remaining) return; // CHANGE
+    async function reconcileBranch(record, prefix, losing, budget, result, { referenced = false } = {}) { // CHANGE
+        if (!budget.remaining) return false; budget.remaining--; // CHANGE: empty epochs also consume bounded recovery work.
         const sourceCanvas = { ...canvas, coordinatorDeviceId: losing.transition.deviceId, coordinatorPublicKey: losing.transition.publicKey, coordinatorEpoch: losing.transition.epoch, members: losing.parentCanvas.members }, incomingRecord = await readJson(coordinatorHead(losing.transition.deviceId, losing.transition.epoch), LIMITS.metadata), incoming = incomingRecord.payload; // CHANGE
-        if (!verifyRecord(incomingRecord, losing.transition.publicKey) || incoming.epoch !== losing.transition.epoch || !Number.isSafeInteger(incoming.sequence) || incoming.sequence < losing.parentState.sequence || !Number.isSafeInteger(incoming.checkpointSequence) || incoming.checkpointSequence < losing.parentState.sequence || incoming.sequence - incoming.checkpointSequence > CHECKPOINT_INTERVAL || !/^[a-f0-9]{64}$/.test(incoming.authorityId) || !/^[a-f0-9]{64}$/.test(incoming.checkpointId)) throw new Error('Invalid divergent coordinator head.'); // CHANGE
-        const authorityRecord = await readJson(path.join(directory, 'authority', incoming.authorityId + '.json'), LIMITS.record), sourceAuthority = { ancestry: [...prefix, { transition: record, authority: record.payload.authority }], authority: authorityRecord }; // CHANGE
+        if (!verifyRecord(incomingRecord, losing.transition.publicKey) || incoming.epoch !== losing.transition.epoch || !Number.isSafeInteger(incoming.sequence) || incoming.sequence < losing.parentState.sequence || !Number.isSafeInteger(incoming.checkpointSequence) || incoming.checkpointSequence < losing.parentState.sequence || incoming.sequence - incoming.checkpointSequence > CHECKPOINT_INTERVAL || CURRENT_PROTOCOL < 6 && !/^[a-f0-9]{64}$/.test(incoming.authorityId) || !/^[a-f0-9]{64}$/.test(incoming.checkpointId)) throw new Error('Invalid divergent coordinator head.'); // CHANGE
+        const authorityRecord = CURRENT_PROTOCOL < 6 ? await readJson(path.join(directory, 'authority', incoming.authorityId + '.json'), LIMITS.record) : null, sourceAuthority = CURRENT_PROTOCOL >= 6 ? { version: 2, ref: incoming.authorityProofRef } : { ancestry: [...prefix, { transition: record, authority: record.payload.authority }], authority: authorityRecord }; // CHANGE
+        if (CURRENT_PROTOCOL >= 6) { const expected = await appendProjectAuthority(proofs, losing.ancestryRef, losing.authorityRecord, record); await verifyAuthorityHead(incoming, expected); sourceCanvas.coordinatorAncestryRef = expected; sourceCanvas.retiredMembers = losing.parentCanvas.retiredMembers; sourceCanvas.membershipVersion = losing.parentCanvas.membershipVersion; } // NEW // CHANGE
         const attestation = verifyProjectAuthority(sourceAuthority, { shareId: canvas.shareId, diagramId: canvas.diagramId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey }); // CHANGE
-        if (digest(canonical(authorityRecord)) !== incoming.authorityId || canonical(attestation.parent) !== canonical({ epoch: incoming.epoch, sequence: incoming.sequence, hash: incoming.hash }) || attestation.checkpointId !== incoming.checkpointId) throw new Error('Divergent authority does not cover its advertised head.'); // CHANGE
+        if (CURRENT_PROTOCOL < 6 && digest(canonical(authorityRecord)) !== incoming.authorityId || canonical(attestation.parent) !== canonical({ epoch: incoming.epoch, sequence: incoming.sequence, hash: incoming.hash }) || attestation.checkpointId !== incoming.checkpointId) throw new Error('Divergent authority does not cover its advertised head.'); // CHANGE
         sourceCanvas.members = attestation.members; const checkpointEnvelope = await readJson(path.join(directory, 'checkpoints', incoming.checkpointId + '.json'), LIMITS.record), commits = []; // CHANGE
         for (let sequence = incoming.checkpointSequence + 1; sequence <= incoming.sequence; sequence++) commits.push(await readJson(recordFile(incoming.epoch, sequence), LIMITS.record)); // CHANGE
         const verified = await verifyCurrentEvidence({ canvas: sourceCanvas, incoming, deviceId, publicKey: keys.publicKey, genesis: await readJson(path.join(directory, 'genesis.json'), LIMITS.record), checkpoint: checkpointEnvelope, commits }, hash => references?.readForVerification?.(hash)); // CHANGE
@@ -776,7 +906,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
                 result.accepted.push(...next.accepted); result.conflicts.push(...next.conflicts); // CHANGE
             } // CHANGE
         }); // CHANGE
-        if (!complete || !budget.remaining) return; // CHANGE
+        if (referenced) return complete; if (!complete || !budget.remaining) return false; // CHANGE
         for (const child of await reconciliationChildren(path.join(directory, 'coordination'), incoming.epoch)) { // CHANGE
             if (!budget.remaining) break; // CHANGE
             const childPrefix = sourceAuthority.ancestry; // CHANGE
@@ -788,6 +918,10 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     } // CHANGE
     /** Resolve the compact attestation of the currently verified head, without reading archive history. */ // CHANGE
     async function authorityRecord() { // CHANGE
+        if (CURRENT_PROTOCOL >= 6) { // NEW
+            const manifest = await proofs.readRecord(head?.authorityProofRef), record = (await proofs.readRecord(manifest.value.authorityRef)).value; // NEW
+            if (manifest.value.kind !== 'project-authority-proof' || !verifyRecord(record, canvas.coordinatorPublicKey) || canonical(record.payload.parent) !== canonical({ epoch: state.epoch, sequence: state.sequence, hash: state.headHash }) || record.payload.checkpointId !== head.checkpointId || canonical(manifest.value.ancestryRef) !== canonical(canvas.coordinatorAncestryRef || null)) throw new Error('Current referenced authority does not match its accepted position.'); return record; // NEW
+        } // NEW
         if (!head?.authorityId || !/^[a-f0-9]{64}$/.test(head.authorityId)) throw new Error('Missing current coordinator authority attestation.'); // CHANGE
         const record = await readJson(path.join(directory, 'authority', head.authorityId + '.json'), LIMITS.record); // CHANGE
         if (digest(canonical(record)) !== head.authorityId || !verifyRecord(record, canvas.coordinatorPublicKey) || canonical(record.payload.parent) !== canonical({ epoch: state.epoch, sequence: state.sequence, hash: state.headHash }) || record.payload.checkpointId !== head.checkpointId) throw new Error('Current authority attestation does not match its accepted position.'); // CHANGE
@@ -810,6 +944,10 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
                     if (value.kind !== 'reconciliation-index' || value.epoch !== epoch || value.sourceDeviceId !== p.deviceId || value.sourceId !== p.id || value.sourceHash !== sourceHash || value.id !== id) throw new Error('A source proposal ID was reused with different reconciliation content.'); // CHANGE
                     if (epoch === state.epoch) indexedCurrent = true; // CHANGE
                 } // CHANGE
+                if (CURRENT_PROTOCOL >= 6) { // NEW
+                    await readProjectAuthority(source.authority, canvas, { repository: proofs }); // NEW
+                    // The stable reconciliation ID uses the existing receipt index; its original signed source is compared below. // CHANGE
+                } // NEW
                 const prior = await receipt(p.id), existing = await receipt(id); // CHANGE
                 if (prior) { if (canonical(prior.proposal) !== canonical(original)) throw new Error('A source proposal ID was reused on the accepted branch.'); accepted.push({ sourceId: p.id, id: p.id, duplicate: true }); continue; } // CHANGE
                 if (existing) { if (canonical(existing.proposal.payload.source?.decision?.payload?.proposal) !== canonical(original)) throw new Error('Reconciliation receipt does not match its source.'); accepted.push({ sourceId: p.id, id, duplicate: true }); continue; } // CHANGE
@@ -820,21 +958,42 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
                 if (pending && (!verifyRecord(pending, keys.publicKey) || canonical(pending.payload.source?.decision?.payload?.proposal) !== canonical(original))) throw new Error('Invalid preserved reconciliation intent.'); // CHANGE
                 const effective = reconciliationProposal(wrapper.payload, canvas); // CHANGE
                 if (references) { const proposed = applyChanges(state.xml, effective.changes), hydrated = await references.hydrate(proposed); if (Object.keys(hydrated.unavailable).length) throw Object.assign(new Error('Reconciliation awaits complete reference definitions.'), { code: 'PEER_DEPENDENCY_PENDING' }); } // CHANGE
-                await validateRemote(effective, currentSnapshot(state, now())); applyDecision(state, wrapper.payload, now()); // CHANGE: unchanged bases, present dependencies and current domain authority are mandatory.
+                await validateRemote(effective, currentSnapshot(state, now())); await applyDecision(state, wrapper.payload, now()); // CHANGE: unchanged bases, present dependencies and current domain authority are mandatory.
                 mutationStarted = true; // CHANGE: every failure from durable publication remains retryable, including unclassified adapter errors.
                 if (!indexedCurrent) await immutable(indexed(state.epoch), signRecord({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, kind: 'reconciliation-index', deviceId, epoch: state.epoch, sequence: state.sequence, sourceDeviceId: p.deviceId, sourceId: p.id, sourceHash, id }, keys.privateKey)); // CHANGE
                 await acceptProposal(wrapper); accepted.push({ sourceId: p.id, id }); // CHANGE
             } catch (error) { // CHANGE
-                if (mutationStarted || ['ENOENT', 'EIO', 'ENOSPC', 'EACCES', 'EPERM', 'ABORT_ERR', 'PEER_DEPENDENCY_PENDING', 'EDITING_BUSY'].includes(error.code)) throw error; // CHANGE: missing data and storage failures preserve intent for retry.
+                if (mutationStarted || ['ENOENT', 'EIO', 'ENOSPC', 'EACCES', 'EPERM', 'ABORT_ERR', 'PROOF_PENDING', 'PROOF_POSITION_CHANGED', 'PEER_DEPENDENCY_PENDING', 'EDITING_BUSY'].includes(error.code)) throw error; // CHANGE: missing data and storage failures preserve intent for retry.
                 const review = { sourceId: p.id, id, code: 'CONFLICT', reason: error.message }; // CHANGE
                 await writeAtomic(path.join(profile, 'reconciliation-reviews', safeId(canvas.shareId), id + '.json'), JSON.stringify(signRecord({ ...review, source }, keys.privateKey))); conflicts.push(review); // CHANGE
             } // CHANGE
         } // CHANGE
         return { accepted, conflicts }; // CHANGE
     } // CHANGE
+    /** Historical browsing resolves one epoch and one page of period metadata, independently of retained decisions. */ // NEW
+    async function referencedArchivePage({ epoch = state.epoch, before, limit, periodCursor }) { // NEW
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Choose an archive page size between one and one hundred.'); // NEW
+        const descriptor = canvas.coordinatorAncestryRef ? (await proofs.readRecord(canvas.coordinatorAncestryRef)).value : null; // NEW
+        const selected = epoch === state.epoch ? null : await findProjectAuthorityFrame(proofs, canvas.coordinatorAncestryRef, epoch, canvas); // NEW
+        if (epoch !== state.epoch && !selected) throw new Error('Unknown coordinator epoch.'); // NEW
+        const preceding = selected ? selected.frame.index - 1 : (descriptor?.count || 0) - 1, previous = preceding >= 0 ? await projectAuthorityFrameAt(proofs, canvas.coordinatorAncestryRef, preceding) : null; // NEW
+        const base = previous?.frame.transition.payload.parent.sequence || 0, proof = { version: 2, ref: head.authorityProofRef }, verified = await readProjectAuthority(proof, canvas, { repository: proofs, requiredEpochs: [epoch] }); // NEW
+        const authority = epoch === state.epoch ? { ...verified.record.payload, coordinatorPublicKey: verified.authority.coordinatorPublicKey } : verified.parents.find(item => item.parent.epoch === epoch), last = authority.parent.sequence, start = before === undefined ? last : before; // NEW
+        if (!Number.isSafeInteger(start) || start < base || start > last) throw new Error('Invalid archive position.'); // NEW
+        const page = await receiptIndex.page(descriptor?.root || null, { cursor: periodCursor, limit: 30 }), periods = []; // NEW
+        for (const entry of page.entries) { const frame = (await proofs.readRecord(entry.ref)).value, parent = (await proofs.readRecord(frame.authorityRef)).value.payload; periods.push({ epoch: parent.parent.epoch, deviceId: parent.deviceId, current: false }); } // NEW
+        periods.push({ epoch: state.epoch, deviceId: canvas.coordinatorDeviceId, current: true }); const records = []; let sequence = start; // NEW
+        while (sequence > base && records.length < limit) { // NEW
+            const envelope = await readJson(recordFile(epoch, sequence), LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+            if (!envelope) return { epoch, periods, periodNext: page.next, records, next: sequence - 1 > base ? sequence - 1 : null, unavailable: sequence }; // NEW
+            const value = verify(envelope, authority.coordinatorPublicKey); if (value.kind !== 'commit' || value.epoch !== epoch || value.sequence !== sequence) throw new Error('Invalid archive decision.'); // NEW
+            const submitted = value.proposal.payload, original = submitted.kind === 'reconciliation' ? submitted.source.decision.payload.proposal.payload : submitted; // NEW
+            records.push({ epoch, sequence, id: submitted.id, ...(submitted.kind === 'reconciliation' ? { sourceId: original.id, reconciledBy: submitted.deviceId } : {}), userId: original.userId, deviceId: original.deviceId, kind: original.kind, at: original.at, acceptedAt: value.acceptedAt, hash: digest(canonical(envelope)) }); sequence--; // NEW
+        } return { epoch, periods, periodNext: page.next, records, next: sequence > base ? sequence : null }; // NEW
+    } // NEW
     /** Explicit archive browsing uses exact record paths and never participates in acceptance or ordinary refresh. */ // NEW
-    async function archivePage({ epoch, before, limit = 100 } = {}) { // NEW
-        await read(); const history = (canvas.coordinatorHistory || []).filter(item => item.epoch), selected = epoch || state.epoch, historical = history.find(item => item.epoch === selected); // CHANGE
+    async function archivePage({ epoch, before, limit = 100, periodCursor = null } = {}) { // NEW
+        await read(); if (CURRENT_PROTOCOL >= 6) return referencedArchivePage({ epoch, before, limit, periodCursor }); const history = (canvas.coordinatorHistory || []).filter(item => item.epoch), selected = epoch || state.epoch, historical = history.find(item => item.epoch === selected); // CHANGE
         if (selected !== state.epoch && !historical) throw new Error('Unknown coordinator epoch.'); // NEW
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Choose an archive page size between one and one hundred.'); // NEW
         const index = selected === state.epoch ? history.length : history.indexOf(historical), base = history[index - 1]?.sequence || 0; // NEW: global sequence numbers do not imply records exist in every coordinator period.
@@ -853,5 +1012,29 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         } // NEW
         return { epoch: selected, periods, records, next: sequence > base ? sequence : null }; // CHANGE
     } // NEW
-    return { rejectSeedRequest: (id, error) => serialized(() => rejectSeedRequest(id, error)), rejectedSeedRequest: id => serialized(() => rejectedSeedRequest(id)), pendingProposal: id => serialized(() => pendingProposal(id)), updateBackup: (backup, userId = 'coordination') => { const captured = structuredClone(backup); return serialized(() => append({ userId, sessionId: 'backup-policy' }, 'backup-policy', { id: 'backup-' + digest(canonical(captured)), backup: captured })); }, signedReceipt: id => serialized(async () => { const accepted = await receipt(id); if (!accepted) return null; const record = await readJson(receiptFile(id, accepted.epoch), LIMITS.record); const signer = accepted.epoch === state.epoch ? canvas.coordinatorPublicKey : canvas.coordinatorHistory?.find(item => item.epoch === accepted.epoch && item.deviceId === accepted.deviceId)?.publicKey; if (canonical(verify(record, signer)) !== canonical(accepted)) throw new Error('Accepted receipt changed while exporting its evidence.'); return record; }), applyAccess: grant => { const captured = structuredClone(grant); return serialized(() => append({ userId: 'coordination', sessionId: 'community-access' }, 'community-access', { id: 'community-access-' + safeId(captured.request.payload.id), grant: captured })); }, applyDeparture: (departure, stage) => { const captured = structuredClone(departure); return serialized(() => append({ userId: 'coordination', sessionId: 'project-departure' }, 'project-departure', { id: 'departure-' + safeId(captured.payload.id) + '-' + stage, departure: captured, stage })); }, processReconciliation: (record, budget) => { const captured = structuredClone(record); return serialized(() => processReconciliation(captured, budget)); }, reconcileCoordinator: record => { const captured = structuredClone(record); return serialized(() => reconcileCoordinator(captured)); }, reconcileSources: sources => { const captured = structuredClone(sources); return serialized(() => reconcileSources(captured)); }, submitCommunityCommand: (actor, command) => { const captured = structuredClone(command); return serialized(() => submitCommunityCommand(actor, captured)); }, coordinationEvidence: () => serialized(async () => { await read(); const prior = await authorityRecord(); if (canvas.coordinatorDeviceId === deviceId && (prior.payload.membershipVersion !== (canvas.membershipVersion || 0) || canonical(prior.payload.members) !== canonical(canvas.members) || canonical(prior.payload.retiredMembers || []) !== canonical(canvas.retiredMembers || []) || canonical(prior.payload.requiredExtensions || {}) !== canonical(requiredCoordinatorExtensions(state, canvas)))) await checkpoint(false); return { ancestry: structuredClone(canvas.coordinatorAncestry || []), authority: await authorityRecord() }; }), initialize: xml => serialized(() => initialize(xml)), read: options => serialized(() => read(options)), coordinationPosition: () => serialized(async () => { await read(); return { epoch: state.epoch, sequence: state.sequence, hash: state.headHash, checkpointId: head.checkpointId, authority: await authorityRecord() }; }), archivePage: options => serialized(() => archivePage(options)), submissionPage: options => serialized(() => peers.page(options)), submitMembership: (actor, fields) => { const captured = structuredClone(fields); return serialized(() => submitMembership(actor, captured)); }, readyForCoordinator: () => serialized(readyForCoordinator), beginCoordinatorHandoff: record => { const captured = structuredClone(record); return serialized(() => beginCoordinatorHandoff(captured)); }, adoptCoordinator: record => { const captured = structuredClone(record); return serialized(() => adoptCoordinator(captured)); }, processPeers: () => serialized(processPeers), cancelVerification, prioritizeVerification: () => prioritizeAnalysis(controller.signal), maintenance: () => checkpointTask || Promise.resolve(), receipt: id => serialized(() => receipt(id)), acknowledge: id => serialized(() => acknowledge(id)), append: (actor, kind, fields) => serialized(() => append(actor, kind, fields)), checkpoint: () => serialized(checkpoint), directory }; // CHANGE
+    /** An unchanged accepted advertisement is a point lookup, not another fork reconstruction. */ // NEW
+    async function isAcceptedCoordinatorTransition(record) { // NEW
+        if (CURRENT_PROTOCOL < 6 || !canvas.coordinatorAncestryRef) return false; // NEW
+        const descriptor = (await proofs.readRecord(canvas.coordinatorAncestryRef)).value, tip = (await proofs.readRecord(descriptor.tipRef)).value; // NEW
+        if (canonical(tip.transition) === canonical(record)) return true; // NEW
+        const known = await findProjectAuthorityFrame(proofs, canvas.coordinatorAncestryRef, record?.payload?.parent?.epoch, canvas); return !!known && canonical(known.frame.transition) === canonical(record); // NEW
+    } // NEW
+    /** Background reconciliation visits one root-bound page of parent advertisements per pass. */ // NEW
+    async function reconciliationParentsPage(options = {}) { // NEW
+        if (!canvas.coordinatorAncestryRef) return { parents: [], next: null }; // NEW
+        const descriptor = (await proofs.readRecord(canvas.coordinatorAncestryRef)).value; let page; // NEW
+        try { page = await receiptIndex.page(descriptor.root, { cursor: options.cursor || null, limit: 8 }); } catch (error) { if (error.code !== 'PROOF_ROOT_CHANGED') throw error; page = await receiptIndex.page(descriptor.root, { limit: 8 }); } // NEW
+        const parents = []; for (const entry of page.entries) parents.push((await proofs.readRecord(entry.ref)).value.transition.payload.parent.epoch); return { parents, next: page.next }; // NEW
+    } // NEW
+    /** Native verified community roots authorize their declared witness graph, including historical succession origins. */ // NEW
+    async function retainProof(ref, source, origins = [], budget = proofBudget({ signal: controller.signal })) { // NEW
+        if (!state) await read(); budget.signal ||= controller.signal; const allowed = new Set(); let witnessed = false; // NEW
+        for (const origin of origins) { // NEW
+            if (origin.scope) allowed.add(canonical(origin.scope)); // NEW
+            if (origin.proof && origin.entry) { const verified = verifiedCommunityView(origin.proof, origin.entry); if (canonical(verified.ref) === canonical(ref)) witnessed = true; } // NEW
+        } // NEW
+        const project = selected => selected.scope.kind === 'project' && ['record', 'index'].includes(selected.kind); // NEW
+        return proofs.retain(ref, source, { budget, signal: controller.signal, authorizeRoot: selected => project(selected) && allowed.has(canonical(selected.scope)) || witnessed && canonical(selected) === canonical(ref), authorizeDependency: dependency => project(dependency) && (allowed.has(canonical(dependency.scope)) || witnessed) }); // NEW: the grant covers only this verified immutable graph in the owning replica, never sibling storage or editing rights.
+    } // NEW
+    return { isAcceptedCoordinatorTransition: record => serialized(() => isAcceptedCoordinatorTransition(record)), reconciliationParentsPage: options => serialized(() => reconciliationParentsPage(options)), proofRepository: proofs, retainProof: (ref, source, origins = [], budget) => serialized(() => retainProof(ref, source, origins, budget)), rejectSeedRequest: (id, error) => serialized(() => rejectSeedRequest(id, error)), rejectedSeedRequest: id => serialized(() => rejectedSeedRequest(id)), pendingProposal: id => serialized(() => pendingProposal(id)), updateBackup: (backup, userId = 'coordination') => { const captured = structuredClone(backup); return serialized(() => append({ userId, sessionId: 'backup-policy' }, 'backup-policy', { id: 'backup-' + digest(canonical(captured)), backup: captured })); }, signedReceipt: id => serialized(async () => { const accepted = await receipt(id); if (!accepted) return null; if (CURRENT_PROTOCOL >= 6) { const found = await receiptIndex.lookup(receiptRoot, id), leaf = (await proofs.readRecord(found.ref)).value; return (await proofs.readRecord(leaf.receiptRef)).value; } const record = await readJson(receiptFile(id, accepted.epoch), LIMITS.record); const signer = accepted.epoch === state.epoch ? canvas.coordinatorPublicKey : canvas.coordinatorHistory?.find(item => item.epoch === accepted.epoch && item.deviceId === accepted.deviceId)?.publicKey; if (canonical(verify(record, signer)) !== canonical(accepted)) throw new Error('Accepted receipt changed while exporting its evidence.'); return record; }), applyAccess: grant => { const captured = structuredClone(grant); return serialized(() => append({ userId: 'coordination', sessionId: 'community-access' }, 'community-access', { id: 'community-access-' + safeId(captured.request.payload.id), grant: captured })); }, applyDeparture: (departure, stage) => { const captured = structuredClone(departure); return serialized(() => append({ userId: 'coordination', sessionId: 'project-departure' }, 'project-departure', { id: 'departure-' + safeId(captured.payload.id) + '-' + stage, departure: captured, stage })); }, processReconciliation: (record, budget) => { const captured = structuredClone(record); return serialized(() => processReconciliation(captured, budget)); }, reconcileCoordinator: record => { const captured = structuredClone(record); return serialized(() => reconcileCoordinator(captured)); }, reconcileSources: sources => { const captured = structuredClone(sources); return serialized(() => reconcileSources(captured)); }, submitCommunityCommand: (actor, command) => { const captured = structuredClone(command); return serialized(() => submitCommunityCommand(actor, captured)); }, coordinationEvidence: () => serialized(async () => { await read(); const prior = await authorityRecord(); if (canvas.coordinatorDeviceId === deviceId && (prior.payload.membershipVersion !== (canvas.membershipVersion || 0) || canonical(prior.payload.members) !== canonical(canvas.members) || canonical(prior.payload.retiredMembers || []) !== canonical(canvas.retiredMembers || []) || canonical(prior.payload.requiredExtensions || {}) !== canonical(requiredCoordinatorExtensions(state, canvas)))) await checkpoint(false); if (CURRENT_PROTOCOL >= 6) { const evidence = await storeProjectAuthority(proofs, await authorityRecord(), canvas.coordinatorAncestryRef || null); await readProjectAuthority(evidence, canvas, { repository: proofs }); return evidence; } return { ancestry: structuredClone(canvas.coordinatorAncestry || []), authority: await authorityRecord() }; }), initialize: xml => serialized(() => initialize(xml)), read: options => serialized(() => read(options)), coordinationPosition: () => serialized(async () => { await read(); return { epoch: state.epoch, sequence: state.sequence, hash: state.headHash, checkpointId: head.checkpointId, ...(CURRENT_PROTOCOL >= 6 ? { projectAuthority: await storeProjectAuthority(proofs, await authorityRecord(), canvas.coordinatorAncestryRef || null) } : { authority: await authorityRecord() }) }; }), archivePage: options => serialized(() => archivePage(options)), submissionPage: options => serialized(() => peers.page(options)), submitMembership: (actor, fields) => { const captured = structuredClone(fields); return serialized(() => submitMembership(actor, captured)); }, readyForCoordinator: () => serialized(readyForCoordinator), beginCoordinatorHandoff: record => { const captured = structuredClone(record); return serialized(() => beginCoordinatorHandoff(captured)); }, adoptCoordinator: record => { const captured = structuredClone(record); return serialized(() => adoptCoordinator(captured)); }, processPeers: () => serialized(processPeers), cancelVerification, prioritizeVerification: () => prioritizeAnalysis(controller.signal), maintenance: () => checkpointTask || Promise.resolve(), receipt: id => serialized(() => receipt(id)), acknowledge: id => serialized(() => acknowledge(id)), append: (actor, kind, fields) => serialized(() => append(actor, kind, fields)), checkpoint: () => serialized(checkpoint), directory }; // CHANGE
 } // NEW

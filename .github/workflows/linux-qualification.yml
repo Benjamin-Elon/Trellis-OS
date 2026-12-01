@@ -1,0 +1,79 @@
+name: Focused Ubuntu qualification # NEW: diagnostic checks only; this workflow has no release jobs.
+on: # NEW
+  push: # NEW
+    branches: ['codex/linux-qualification-*'] # NEW: a candidate push needs no default-branch workflow registration.
+permissions: # NEW
+  contents: read # NEW
+concurrency: # NEW
+  group: linux-qualification-${{ github.ref }} # NEW
+  cancel-in-progress: false # NEW: preserve earlier failed attempts and their evidence.
+jobs: # NEW
+  check: # NEW
+    name: ${{ matrix.os }} / ${{ matrix.group }} # NEW
+    runs-on: ${{ matrix.os }} # NEW
+    timeout-minutes: 30 # NEW
+    strategy: # NEW
+      fail-fast: false # NEW
+      matrix: # NEW
+        os: [ubuntu-24.04, ubuntu-26.04] # NEW
+        group: [focused, invitation] # NEW: independent checkouts prevent Node/Electron ABI interference.
+    defaults: # NEW
+      run: # NEW
+        shell: bash # NEW: GitHub preserves nonzero pipeline exits with pipefail.
+        working-directory: drawio-desktop # NEW
+    steps: # NEW
+      - uses: actions/checkout@v5 # NEW
+        with: # NEW
+          ref: ${{ github.sha }} # NEW: every result belongs to this immutable candidate.
+          persist-credentials: false # NEW
+      - uses: actions/setup-node@v5 # NEW
+        with: # NEW
+          node-version: '22' # NEW
+      - name: Record candidate and runner # NEW
+        run: | # NEW
+          mkdir -p .test-artifacts/linux-qualification # NEW
+          { git rev-parse HEAD; uname -a; cat /etc/os-release; node --version; printf 'ImageOS=%s\nImageVersion=%s\n' "$ImageOS" "$ImageVersion"; } > .test-artifacts/linux-qualification/environment.log # NEW
+      - name: Install display and native prerequisites # NEW
+        run: | # NEW
+          sudo apt-get update # NEW
+          sudo apt-get install --no-install-recommends -y xvfb xauth dbus-daemon libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libsecret-1-dev build-essential python3 gnome-keyring libsecret-tools # NEW
+      - name: Install frozen dependencies # NEW
+        run: | # NEW
+          npm install -g yarn@1.22.22 # NEW
+          yarn install --frozen-lockfile 2>&1 | tee .test-artifacts/linux-qualification/dependencies.log # NEW
+          node -p 'JSON.stringify({node:process.version,electron:require("electron/package.json").version,arch:process.arch,platform:process.platform,libc:process.report.getReport().header.glibcVersionRuntime})' >> .test-artifacts/linux-qualification/environment.log # NEW
+      - name: Prepare native invitation dependencies # NEW
+        if: matrix.group == 'invitation' # NEW
+        run: | # NEW
+          node scripts/prepare-syncthing.mjs linux x64 2>&1 | tee .test-artifacts/linux-qualification/syncthing.log # NEW
+          yarn electron-builder install-app-deps --platform=linux --arch=x64 2>&1 | tee .test-artifacts/linux-qualification/electron-rebuild.log # NEW
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox # CHANGE: configure Chromium's own helper instead of bypassing Ubuntu sandbox restrictions.
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox # CHANGE: Chromium requires a root-owned SUID helper when user namespaces are restricted.
+          stat -c '%U:%G %a %n' node_modules/electron/dist/chrome-sandbox > .test-artifacts/linux-qualification/sandbox-helper.log # NEW
+          printf 'XDG_CONFIG_HOME=%s\nXDG_DATA_HOME=%s\nXDG_RUNTIME_DIR=%s\n' "$RUNNER_TEMP/trellis-xdg-config" "$RUNNER_TEMP/trellis-xdg-data" "$RUNNER_TEMP/trellis-xdg-runtime" >> "$GITHUB_ENV" # NEW
+          mkdir -p "$RUNNER_TEMP/trellis-xdg-config" "$RUNNER_TEMP/trellis-xdg-data" "$RUNNER_TEMP/trellis-xdg-runtime" # NEW
+          chmod 700 "$RUNNER_TEMP/trellis-xdg-runtime" # NEW
+      - name: Run focused checks # NEW
+        if: matrix.group == 'focused' # NEW
+        run: | # NEW
+          dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" node scripts/test-report-runner.mjs --out-dir .test-artifacts/linux-qualification/report -- test/electron-builder-config.test.cjs test/trellis-syncthing-packaging.test.cjs test/trellis-lifecycle.test.mjs test/release-prepare.test.mjs test/trellis-invite-mail.test.mjs test/test-report-runner.test.mjs 2>&1 | tee .test-artifacts/linux-qualification/tests.log # NEW
+      - name: Run sandboxed invitation smoke # NEW
+        if: matrix.group == 'invitation' # NEW
+        run: | # NEW
+          dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" bash -euo pipefail -c ' # NEW
+            printf "%s" "trellis-disposable-ci-keyring" | gnome-keyring-daemon --unlock --components=secrets # NEW
+            printf "%s" "fixture" | secret-tool store --label="Trellis CI readiness" application trellis-ci # NEW
+            node scripts/test-report-runner.mjs --out-dir .test-artifacts/linux-qualification/report -- --test-name-pattern="cold and running production editors review invitation files" test/trellis-lifecycle-electron.test.cjs # NEW
+          ' 2>&1 | tee .test-artifacts/linux-qualification/tests.log # NEW
+      - name: Verify recorded workload # NEW
+        if: always() && !cancelled() # NEW: a missing report is a failed qualification, never an empty pass.
+        run: node scripts/check-linux-qualification.cjs '${{ matrix.group }}' .test-artifacts/linux-qualification/report/latest.json # NEW
+      - name: Retain diagnostics # NEW
+        if: always() # NEW
+        uses: actions/upload-artifact@v4 # NEW
+        with: # NEW
+          name: linux-${{ matrix.os }}-${{ matrix.group }}-${{ github.sha }} # NEW
+          path: drawio-desktop/.test-artifacts/linux-qualification/ # NEW
+          include-hidden-files: true # NEW
+          retention-days: 14 # NEW
+          if-no-files-found: error # NEW

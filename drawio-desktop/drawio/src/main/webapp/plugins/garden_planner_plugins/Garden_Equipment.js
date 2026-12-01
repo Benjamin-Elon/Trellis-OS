@@ -582,7 +582,7 @@ Draw.loadPlugin(function (ui) {
     function readJsonAttr(cell, attrName, fallback) {
         const workspace = ownerWorkspaceFor(cell); if (workspace && ['equipment_inventory_json', 'task_type_registry_json', 'equipment_capability_registry_json'].includes(attrName)) return JSON.parse(workspace.readAttribute(cell, attrName)); // CHANGE: owner operational settings precede the garden catalog adapter.
         if ([ATTRS.EQUIPMENT_INVENTORY_JSON, ATTRS.TASK_TYPE_REGISTRY_JSON, ATTRS.CAPABILITY_REGISTRY_JSON].includes(attrName)) { // CHANGE
-            if (!window.TrellisReferenceCore) throw new Error('Garden references are still loading.'); window.TrellisReferenceCore.requireGarden(cell); if (!graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); // CHANGE
+            if (!window.TrellisReferenceCore) throw new Error('Reference data is still loading.'); window.TrellisReferenceCore.requireGarden(cell); if (!graph.__trellisReferences) throw new Error('Reference data is still loading. Reopen this garden catalog.'); // CHANGE
             return graph.__trellisReferences.catalog(cell, attrName); // CHANGE
         } // CHANGE
         const raw = getCellAttr(cell, attrName);
@@ -598,7 +598,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function writeJsonAttr(cell, attrName, value) {
-        if ([ATTRS.EQUIPMENT_INVENTORY_JSON, ATTRS.TASK_TYPE_REGISTRY_JSON, ATTRS.CAPABILITY_REGISTRY_JSON].includes(attrName)) { if (!window.TrellisReferenceCore) throw new Error('Garden references are still loading.'); window.TrellisReferenceCore.requireGarden(cell); if (!graph.__trellisReferences) throw new Error('Garden references are still loading.'); graph.__trellisReferences.saveCatalog(cell, attrName, value); return; } // CHANGE
+        if ([ATTRS.EQUIPMENT_INVENTORY_JSON, ATTRS.TASK_TYPE_REGISTRY_JSON, ATTRS.CAPABILITY_REGISTRY_JSON].includes(attrName)) { if (!window.TrellisReferenceCore) throw new Error('Reference data is still loading.'); window.TrellisReferenceCore.requireGarden(cell); if (!graph.__trellisReferences) throw new Error('Reference data is still loading.'); graph.__trellisReferences.saveCatalog(cell, attrName, value); return; } // CHANGE
         setCellAttrs(cell, {
             [attrName]: JSON.stringify(value)
         });
@@ -1748,7 +1748,7 @@ Draw.loadPlugin(function (ui) {
             }
             try { // CHANGE: all garden catalog edits use the native draft writer.
                 window.TrellisReferenceCore.requireGarden(state.moduleCell); // CHANGE
-                if (!graph.__trellisReferences) throw new Error('Garden references are still loading.'); // CHANGE
+                if (!graph.__trellisReferences) throw new Error('Reference data is still loading.'); // CHANGE
                 graph.__trellisReferences.saveCatalogBatch(state.moduleCell, { // CHANGE
                     [ATTRS.EQUIPMENT_INVENTORY_JSON]: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, // CHANGE
                     [ATTRS.TASK_TYPE_REGISTRY_JSON]: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, // CHANGE
@@ -1787,6 +1787,7 @@ Draw.loadPlugin(function (ui) {
             else if (state.activeTab === "efficiency") body.appendChild(renderEfficiencyPane(state, render));
             else if (state.activeTab === "maintenance") body.appendChild(renderMaintenancePane(state));
             else if (state.activeTab === "warnings") body.appendChild(renderWarningsPane(state));
+            if (!options.save) graph.__trellisReferences?.attachEditor?.(body, state.moduleCell); // CHANGE: local catalog drafts retain submission and owner review beside their editor.
 
             dialog.appendChild(renderFooter(state, render, saveAll, saveAndClose, close));
             overlay.dataset.quickstartTab = state.activeTab; window.TrellisQuickstartCatalog?.bindControls({ 'equipment-choose': Array.from(dialog.querySelectorAll('.trellis-eq-tabs button,.trellis-eq-list-panel select,.trellis-eq-list-panel input,.trellis-eq-table-wrap tr,.trellis-eq-task-choice')), 'equipment-rules': Array.from(body.querySelectorAll('.trellis-eq-editor-panel input,.trellis-eq-editor-panel select,.trellis-eq-editor-panel textarea,[data-duration-key]')), 'equipment-save': Array.from(dialog.querySelectorAll('.trellis-eq-footer .trellis-eq-footer-right button')) }); // NEW: semantic guide targets retain native behavior.
@@ -3065,17 +3066,7 @@ Draw.loadPlugin(function (ui) {
         const action = ui.actions.get(ACTION_ID);
         if (action) action.label = "Trellis Equipment…";
 
-        if (ui.menus && ui.menus.get) {
-            const extras = ui.menus.get("extras");
-            if (extras && !extras.__trellisEquipmentPatched) {
-                const oldFunct = extras.funct;
-                extras.funct = function (menu, parent) {
-                    if (typeof oldFunct === "function") oldFunct.apply(this, arguments);
-                    ui.menus.addMenuItems(menu, ["-", ACTION_ID], parent);
-                };
-                extras.__trellisEquipmentPatched = true;
-            }
-        }
+        // CHANGE: Inventories owns Equipment access; retain the action and existing canvas context menu without appending a menu-bar entry.
 
         patchContextMenu();
     }

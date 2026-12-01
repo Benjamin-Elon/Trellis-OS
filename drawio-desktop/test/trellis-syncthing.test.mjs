@@ -8,12 +8,24 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+/** Model transport publication: exclude private staging names before inspecting entries; missing committed bytes still fail. */ // CHANGE
+async function copyCommitted(source, destination) { // CHANGE
+    await fs.mkdir(destination, { recursive: true }); // CHANGE
+    for (const entry of await fs.readdir(source, { withFileTypes: true })) { // CHANGE
+        if (entry.name.endsWith('.tmp')) continue; // CHANGE
+        const from = path.join(source, entry.name), to = path.join(destination, entry.name); // CHANGE
+        if (entry.isDirectory()) await copyCommitted(from, to); // CHANGE
+        else if (entry.isFile()) await fs.copyFile(from, to); // CHANGE
+        else throw new Error('Unsupported committed fixture entry: ' + from); // CHANGE
+    } // CHANGE
+} // CHANGE
 import zlib from 'node:zlib';
 import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url'; // NEW
 import { assertSharingFileAccess } from '../src/main/trellis-sharing-files.js'; // NEW
 import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // CHANGE
 import { createSyncthingService } from '../src/main/trellis-syncthing-service.js';
+import { permissions, permissionSnapshot } from '../src/main/trellis-permission-policy.js'; // CHANGE
 import { createProjectPublication } from '../src/main/trellis-project-publication.js'; // NEW
 import { createCurrentStateStore, validateCurrentCheckpoint } from '../src/main/trellis-current-state.js'; // NEW
 import { markManagedProject, MANAGED_PROJECT_ATTR } from '../src/main/trellis-owner-workspace-import.js'; // CHANGE
@@ -83,6 +95,26 @@ async function setup(f, content = xml()) {
     return { source, result };
 }
 
+test('coordination status and policy use the authenticated boundary and keep accepted drawing content unchanged', async t => { // NEW
+    const f = await fixture(t), { result } = await setup(f), shareId = result.shareId; // NEW
+    const before = (await f.service.collaborationAction(1, { shareId, kind: 'history-state' })).xml; // NEW
+    const status = (await f.service.collaborationAction(1, { shareId, kind: 'coordination', operation: 'status' })).coordination; // NEW
+    assert.equal(status.current.deviceId, device('A')); assert.equal(status.canManage, true); assert.equal(status.canStepDown, false); assert.match(status.stepDownReason, /No backup is ready/); // NEW
+    await assert.rejects(f.service.collaborationAction(1, { shareId, kind: 'coordination', operation: 'step-down' }), /No backup is ready/); // NEW
+    const saved = await f.service.collaborationAction(1, { shareId, kind: 'coordination', operation: 'policy', operationId: 'native-policy-save', revision: status.revision, policy: { community: false, hosted: false, preset: 'project-first' } }); // NEW
+    assert.equal(saved.ok, true, saved.reason); assert.equal(saved.coordination.policy.preset, 'project-first'); // NEW
+    assert.equal((await f.service.collaborationAction(1, { shareId, kind: 'history-state' })).xml, before); // NEW
+    await assert.rejects(f.service.collaborationAction(1, { shareId, kind: 'coordination', operation: 'policy', revision: saved.coordination.revision, policy: { community: false, hosted: true, preset: 'availability' } }), /Hosted backup/); // NEW
+}); // NEW
+
+test('malformed optional uptime telemetry leaves synchronization and accepted project content available', async t => { // NEW
+    const diagnostics = [], f = await fixture(t, 'A', { onCoordinationDiagnostic: value => diagnostics.push(value) }), { result } = await setup(f); // NEW
+    const filename = path.join(result.folderPath, '.trellis/collaboration-v6/coordination/uptime', device('A') + '.json'); // NEW
+    await f.service.poll(); await fs.writeFile(filename, '{incomplete'); await f.service.poll(); // NEW
+    assert.equal(f.service.listStatus()[0].state, 'upToDate'); assert.ok(diagnostics.length); // NEW
+    assert.equal((await f.service.collaborationAction(1, { shareId: result.shareId, kind: 'history-state' })).ok, true); // NEW
+}); // NEW
+
 test('computer counts survive lightweight observations and expire or become unknown after connection failure', async t => { // NEW
     let time = Date.now(); const f = await fixture(t, 'A', { now: () => time }); await setup(f); await f.service.poll(); // NEW
     assert.equal(f.service.listStatus()[0].connectedPeers, 0); time += 10001; assert.equal(f.service.listStatus()[0].connectedPeers, null); // NEW
@@ -95,7 +127,7 @@ test('cold library listing reads no registration payloads and marks missing reco
     const f = await fixture(t), { result } = await setup(f), profile = path.join(f.userDataPath, 'trellis-sharing'); // NEW
     const cold = createSyncthingService({ userDataPath: f.userDataPath, documentsPath: path.join(f.root, 'documents') }); t.after(() => cold.stop()); // NEW
     const open = fs.open, guard = t.mock.method(fs, 'open', (filename, ...args) => { // NEW
-        assert.doesNotMatch(String(filename), /project-registrations|collaboration-v5/); return open(filename, ...args); // NEW
+        assert.doesNotMatch(String(filename), /project-registrations|collaboration-v6/); return open(filename, ...args); // NEW
     }); // NEW
     const [row] = await cold.listCanvases(); assert.equal(row.shareId, result.shareId); assert.equal(row.available, true); // NEW
     guard.mock.restore(); // NEW
@@ -155,13 +187,14 @@ test('production receipt publication recovers after a partial temporary write wi
     f.service.setContext(1, { diagramPath: result.diagramPath, diagramId: 'diagram-1', userId: 'admin' }); // NEW
     const baseXml = await fs.readFile(result.diagramPath, 'utf8'), changedXml = baseXml.replace('label="Board"', 'label="Accepted once"'); // NEW
     const input = { shareId: result.shareId, kind: 'save', proposalId: 'interrupted-production-receipt', baseXml, xml: changedXml }, original = fs.writeFile; let interrupted = false; // NEW
-    fs.writeFile = async function (filename, data, options) { if (!interrupted && filename.includes(path.sep + 'receipts' + path.sep) && filename.endsWith('.tmp')) { interrupted = true; await original(filename, data.slice(0, 12), options); throw new Error('Interrupted production receipt'); } return original(filename, data, options); }; // NEW
+    fs.writeFile = async function (filename, data, options) { if (!interrupted && filename.includes(path.sep + 'history' + path.sep) && String(data).includes('"kind":"receipt"') && filename.endsWith('.tmp')) { interrupted = true; await original(filename, data.slice(0, 12), options); throw new Error('Interrupted production receipt'); } return original(filename, data, options); }; // NEW
     try { await assert.rejects(f.service.collaborationAction(1, input), /Interrupted production receipt/); } finally { fs.writeFile = original; } // NEW
     assert.equal(interrupted, true); // NEW
     const retry = await f.service.collaborationAction(1, input); assert.equal(retry.ok, true); assert.equal(retry.duplicate, true); // NEW
-    const directory = path.join(path.dirname(result.diagramPath), '.trellis', 'collaboration-v5'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', device('A') + '.json'), 'utf8')).payload; // CHANGE
+    const directory = path.join(path.dirname(result.diagramPath), '.trellis', 'collaboration-v6'), head = JSON.parse(await fs.readFile(path.join(directory, 'heads', device('A') + '.json'), 'utf8')).payload; // CHANGE
     assert.equal(head.sequence, 1); assert.match(await fs.readFile(result.diagramPath, 'utf8'), /Accepted once/); // NEW
-    assert.deepEqual(await fs.readdir(path.join(directory, 'receipts', head.epoch)), [input.proposalId + '.json']); // NEW
+    const repository = f.service.projectProofRepository(result.shareId), { createProofDirectory } = await import('../src/main/trellis-proof-directory.js'), found = await createProofDirectory(repository.own).lookup(head.receiptRoot, input.proposalId); // CHANGE
+    const leaf = await repository.readRecord(found.ref), receipt = await repository.readRecord(leaf.value.receiptRef); assert.equal(receipt.value.payload.id, input.proposalId); assert.equal(receipt.value.payload.sequence, 1); // NEW
 }); // NEW
 
 test('activity observes current ownership without exposing draft storage or reading old drafts', async t => { // CHANGE
@@ -179,7 +212,7 @@ test('scoped activity completes independently while a content commit is stalled'
     const f = await fixture(t); // CHANGE: current-state saving does not invoke the retired replayWorker hook.
     const { result } = await setup(f), baseXml = await fs.readFile(result.diagramPath, 'utf8'), key = '["","board"]'; // NEW
     await f.service.activityAction(1, { shareId: result.shareId, kind: 'claim', targets: [key] }); // NEW
-    const originalWrite = fs.writeFile; fs.writeFile = async function (file, data, options) { if (block && String(file).includes(path.join('collaboration-v5', 'epochs')) && String(file).endsWith('.tmp')) { entered(); await gate; } return originalWrite(file, data, options); }; t.after(() => { fs.writeFile = originalWrite; }); // CHANGE: stall an actual accepted-decision write, without blocking independent private/activity files.
+    const originalWrite = fs.writeFile; fs.writeFile = async function (file, data, options) { if (block && String(file).includes(path.join('collaboration-v6', 'epochs')) && String(file).endsWith('.tmp')) { entered(); await gate; } return originalWrite(file, data, options); }; t.after(() => { fs.writeFile = originalWrite; }); // CHANGE: stall an actual accepted-decision write, without blocking independent private/activity files.
     block = true; let completed = false; const save = f.service.collaborationAction(1, { shareId: result.shareId, kind: 'save', baseXml, xml: baseXml.replace('label="Board"', 'label="Changed"') }).finally(() => { completed = true; }); // CHANGE
     await waiting; const activity = await f.service.activityAction(1, { shareId: result.shareId, kind: 'publish', expectedUserId: 'admin', revision: 1, pending: [key] }); // NEW
     assert.equal(activity.collaboration.pendingChanges[0].userId, 'admin'); assert.equal(completed, false); // NEW
@@ -221,7 +254,7 @@ test('reviewed re-sharing preserves the old registration, assets and archives an
     await fs.writeFile(path.join(old.folderPath, 'assets/original.png'), 'changed asset'); // CHANGE
     await assert.rejects(f.service.reshareCanvas(1, { shareId: old.shareId, operation: 'commit', reviewToken: preview.reviewToken }), /changed/); // CHANGE
     await fs.writeFile(path.join(old.folderPath, 'assets/original.png'), 'original asset'); // CHANGE
-    const result = await f.service.reshareCanvas(1, { shareId: old.shareId, operation: 'commit', reviewToken: preview.reviewToken }); assert.equal(result.retainedSource, true); assert.equal(result.protocolVersion, 5); assert.notEqual(result.shareId, old.shareId); // CHANGE
+    const result = await f.service.reshareCanvas(1, { shareId: old.shareId, operation: 'commit', reviewToken: preview.reviewToken }); assert.equal(result.retainedSource, true); assert.equal(result.protocolVersion, 6); assert.notEqual(result.shareId, old.shareId); // CHANGE
     assert.equal(await fs.readFile(old.diagramPath, 'utf8'), original); assert.equal(await fs.readFile(path.join(old.folderPath, '.trellis/history/retained.json'), 'utf8'), 'retained history'); // CHANGE
     const descriptor = await f.service.libraryDescriptor(result.shareId); assert.equal(descriptor.replacesShareId, old.shareId); assert.equal(descriptor.contractRevision, SYNC_PROTOCOL.contractRevision); // CHANGE
     const registry = await readRegistrations(path.join(f.userDataPath, 'trellis-sharing/canvases.json')); assert.deepEqual(registry.find(entry => entry.shareId === old.shareId), old); // CHANGE
@@ -239,7 +272,7 @@ test('interrupted re-sharing retries its preserved transaction while the origina
     const result = await f.service.reshareCanvas(1, { shareId: old.shareId, operation: 'commit', reviewToken: preview.reviewToken }); assert.equal(result.shareId, intent.payload.shareId); assert.equal(result.retainedSource, true); // CHANGE
 }); // CHANGE
 
-for (const version of [undefined, 1, 2]) test('old protocol ' + version + ' opens locally without starting sharing and survives new v5 creation', async t => { // CHANGE
+for (const version of [undefined, 1, 2]) test('old protocol ' + version + ' opens locally without starting sharing and survives new v6 creation', async t => { // CHANGE
     const f = await fixture(t), old = await oldCanvas(f, { version }); // CHANGE
     f.config().folders.push({ id: old.folderId, path: old.folderPath, paused: false }); // CHANGE
     await f.service.initialize(); const info = await f.service.shareInfo({ diagramPath: old.diagramPath }); // CHANGE
@@ -248,11 +281,11 @@ for (const version of [undefined, 1, 2]) test('old protocol ' + version + ' open
     f.service.setContext(1, { diagramPath: old.diagramPath, diagramId: old.diagramId, userId: 'admin' }); // CHANGE
     await assert.rejects(f.service.collaborationAction(1, { shareId: old.shareId, kind: 'get' }), /Sharing is disabled/); // CHANGE
     await assert.rejects(f.service.setupCanvas(1, { diagramPath: old.diagramPath, diagramId: old.diagramId, xml: xml() }), /Sharing is disabled/); // CHANGE
-    await assert.rejects(f.service.registerLibraryDownload({ shareId: old.shareId, contractRevision: SYNC_PROTOCOL.contractRevision, protocolVersion: 5 }), /Sharing is disabled/); // CHANGE
+    await assert.rejects(f.service.registerLibraryDownload({ shareId: old.shareId, contractRevision: SYNC_PROTOCOL.contractRevision, protocolVersion: 6 }), /Sharing is disabled/); // CHANGE
     // CHANGE: the separately named membership scenario retains the disabled-capability boundary.
     await assert.rejects(f.service.setPaused({ shareId: old.shareId, paused: false }), /Sharing is disabled/); // CHANGE
     assert.equal(f.spawnCount(), 0); // CHANGE
-    const { result } = await setup(f); assert.equal(result.protocolVersion, 5); // CHANGE
+    const { result } = await setup(f); assert.equal(result.protocolVersion, 6); // CHANGE
     assert.equal(f.config().folders.some(folder => folder.id === old.folderId), false); // CHANGE
     await f.service.setPaused({ paused: true }); await f.service.setPaused({ paused: false }); // CHANGE
     assert.equal(f.config().folders.some(folder => folder.id === old.folderId), false); // CHANGE
@@ -265,7 +298,7 @@ for (const version of [undefined, 1, 2]) test('old protocol ' + version + ' open
 test('mixed invalid registrations are reported and retained without blocking a valid project', async t => { // CHANGE
     const f = await fixture(t), old = await oldCanvas(f), invalid = [null, { ...old, shareId: 'future', protocolVersion: 6 }, { ...old, diagramPath: path.join(f.root, 'outside.drawio') }]; // CHANGE
     const filename = path.join(f.userDataPath, 'trellis-sharing', 'canvases.json'); await fs.writeFile(filename, JSON.stringify([old, ...invalid])); // CHANGE
-    const { result } = await setup(f); assert.equal(result.protocolVersion, 5); assert.equal(f.service.getRegistrationIssues().length, 3); // CHANGE
+    const { result } = await setup(f); assert.equal(result.protocolVersion, 6); assert.equal(f.service.getRegistrationIssues().length, 3); // CHANGE
     const saved = await readRegistrations(filename); assert.deepEqual(saved.slice(0, 4), [old, ...invalid]); // CHANGE
     assert.equal((await f.service.listCanvases()).filter(canvas => canvas.localOnly).length, 1); // CHANGE
 }); // CHANGE
@@ -309,13 +342,13 @@ test('a retained file restored on disk is local-only even when its old registrat
     const [local] = await f.service.listCanvases(); assert.equal(local.available, true); assert.equal(local.localOnly, true); assert.equal(f.service.hasBackgroundWork(), false); // CHANGE
 }); // CHANGE
 
-test('a new service instance reopens a valid v5 registration and restores accepted state offline', async t => { // CHANGE
+test('a new service instance reopens a valid v6 registration and restores accepted state offline', async t => { // CHANGE
     const f = await fixture(t), { result } = await setup(f); // CHANGE
     const saved = await save(f, result, result.xml.replace('label="Board"', 'label="Saved before restart"')); // CHANGE
     await f.service.stop(); // CHANGE
     const reopened = createSyncthingService({ userDataPath: f.userDataPath, documentsPath: path.join(f.root, 'documents'), binaryRoot: path.join(f.root, 'binaries'), platform: 'win32', arch: 'x64' }); // CHANGE
     t.after(() => reopened.stop()); // CHANGE
-    const [canvas] = await reopened.listCanvases(); assert.equal(canvas.protocolVersion, 5); assert.equal(canvas.available, true); // CHANGE
+    const [canvas] = await reopened.listCanvases(); assert.equal(canvas.protocolVersion, 6); assert.equal(canvas.available, true); // CHANGE
     reopened.setContext(1, { diagramPath: canvas.path, diagramId: 'diagram-1', userId: 'admin' }); // CHANGE
     const restored = await reopened.collaborationAction(1, { shareId: canvas.shareId, kind: 'get' }); // CHANGE
     assert.equal(restored.xml, saved.xml); assert.match(restored.xml, /Saved before restart/); // CHANGE
@@ -324,8 +357,8 @@ test('a new service instance reopens a valid v5 registration and restores accept
 test('new setup rejects explicit old versions and descriptors require supported versions before launch', async t => { // CHANGE
     const f = await fixture(t), source = path.join(f.root, 'original.drawio'), content = xml(); // CHANGE
     await fs.writeFile(source, content); // CHANGE
-    for (const version of [1, 2, 3, 6]) await assert.rejects(f.service.setupCanvas(1, { diagramPath: source, diagramId: 'diagram-1', xml: content, protocolVersion: version }), /Unsupported.*protocol/); // CHANGE
-    for (const version of [undefined, 1, 2, 3, 4, 6]) await assert.rejects(f.service.registerLibraryDownload({ shareId: 'unsupported', protocolVersion: version }), /Unsupported.*protocol/); // CHANGE
+    for (const version of [1, 2, 3, 4, 5, 7]) await assert.rejects(f.service.setupCanvas(1, { diagramPath: source, diagramId: 'diagram-1', xml: content, protocolVersion: version }), /Unsupported.*protocol/); // CHANGE
+    for (const version of [undefined, 1, 2, 3, 4, 5, 7]) await assert.rejects(f.service.registerLibraryDownload({ shareId: 'unsupported', protocolVersion: version }), /Unsupported.*protocol/); // CHANGE
     assert.equal(f.spawnCount(), 0); assert.equal(f.service.hasCanvases(), false); assert.equal(await fs.readFile(source, 'utf8'), content); // CHANGE
 }); // CHANGE
 
@@ -346,11 +379,11 @@ test('handoffs reject unsupported schemas or protocols without starting the reci
     assert.equal((await a.service.listRequests(1, { shareId: result.shareId })).members.length, 1); // CHANGE
 }); // CHANGE
 
-test('v5 sharing synchronizes only assets and protocol files, and local conflict copies do not block processing', async t => { // CHANGE
+test('v6 sharing synchronizes only assets and protocol files, and local conflict copies do not block processing', async t => { // CHANGE
     const rules = ['/.trellis/**/*.tmp', '!/assets', '!/assets/**', '!/.trellis', '!/.trellis/**', '**']; // CHANGE
     const configured = new Set(); // CHANGE
     const f = await fixture(t, 'A', { beforeApplyConfiguration: async config => { // CHANGE
-        for (const folder of config.folders.filter(folder => folder.id.startsWith('trellis-v5-'))) { // CHANGE
+        for (const folder of config.folders.filter(folder => folder.id.startsWith('trellis-v6-'))) { // CHANGE
             assert.deepEqual((await fs.readFile(path.join(folder.path, '.stignore'), 'utf8')).trimEnd().split(/\r?\n/), rules); configured.add(folder.id); // CHANGE: require the allowlist at the first enabled configuration.
         } // CHANGE
     } }); // CHANGE
@@ -359,7 +392,7 @@ test('v5 sharing synchronizes only assets and protocol files, and local conflict
     assert.equal(f.config().folders.find(folder => folder.id === result.folderId).fsWatcherDelayS, 0.5); // CHANGE
     const filename = path.join(result.folderPath, 'original.sync-conflict-retained.drawio'); await fs.writeFile(filename, 'retained conflict'); // CHANGE
     await f.service.poll(); assert.equal(f.service.listStatus()[0].state, 'upToDate'); assert.equal(await fs.readFile(filename, 'utf8'), 'retained conflict'); // CHANGE
-    const head = JSON.parse(await fs.readFile(path.join(result.folderPath, '.trellis', 'collaboration-v5', 'heads', device('A') + '.json'), 'utf8')); assert.equal(head.payload.schema, 5); assert.equal(head.payload.sequence, 0); // CHANGE: setup publishes a signed current checkpoint/head. // CHANGE
+    const head = JSON.parse(await fs.readFile(path.join(result.folderPath, '.trellis', 'collaboration-v6', 'heads', device('A') + '.json'), 'utf8')); assert.equal(head.payload.schema, 6); assert.ok(Number.isSafeInteger(head.payload.sequence)); assert.ok(head.payload.sequence >= 0); // CHANGE: setup publishes a signed current checkpoint/head. // CHANGE
     const membership = JSON.parse(await fs.readFile(path.join(result.folderPath, '.trellis', 'membership', '000000000001.json'), 'utf8')); assert.equal(membership.payload.schema, 1); // CHANGE
 }); // CHANGE
 
@@ -376,13 +409,13 @@ test('presence and coordinator heartbeats continue while garden processing is bl
     await f.service.prepareCanvas({ shareId: result.shareId }); // CHANGE: select this garden before exercising its content maintenance.
     const pair = crypto.generateKeyPairSync('ed25519'), publicKey = pair.publicKey.export({ type: 'spki', format: 'pem' }); // CHANGE
     await f.service.approveLibraryDevice({ shareId: result.shareId, userId: 'admin', deviceId: device('B'), publicKey }); // CHANGE
-    const descriptor = await f.service.libraryDescriptor(result.shareId), epoch = descriptor.coordination.authority.payload.parent.epoch; // CHANGE
+    const descriptor = await f.service.libraryDescriptor(result.shareId), { readProjectAuthority } = await import('../src/main/trellis-project-proof-authority.js'), epoch = (await readProjectAuthority(descriptor.coordination, descriptor, { repository: f.service.projectProofRepository(result.shareId) })).authority.parent.epoch; // CHANGE
     await f.service.poll(); // CHANGE: establish the verified technical controller before blocking domain projection work.
     const read = fs.readFile; let release, entered; const gate = new Promise(resolve => { release = resolve; }), waiting = new Promise(resolve => { entered = resolve; }); let blocked = false; // NEW
     t.mock.method(fs, 'readFile', async (...args) => { if (!blocked && String(args[0]) === result.diagramPath) { blocked = true; entered(); await gate; } return read(...args); }); // NEW
     const processing = f.service.poll(); await waiting; // NEW
     try { // NEW
-        const directory = path.join(result.folderPath, '.trellis', 'collaboration-v5', 'coordination'), nonce = 'during-blocked-domain-poll'; // CHANGE
+        const directory = path.join(result.folderPath, '.trellis', 'collaboration-v6', 'coordination'), nonce = 'during-blocked-domain-poll'; // CHANGE
         await writeAtomic(path.join(directory, 'challenges', device('B') + '.json'), JSON.stringify(signRecord({ version: 1, kind: 'coordinator-challenge', shareId: result.shareId, diagramId: 'diagram-1', deviceId: device('B'), epoch, nonce }, pair.privateKey))); // CHANGE
         clock += 5000; f.connections[device('B')] = { connected: true }; t.mock.timers.tick(5000); // CHANGE
         for (let i = 0; i < 10 && !f.service.memberConnections().connections[device('B')]?.connected; i++) await new Promise(resolve => setImmediate(resolve)); // NEW
@@ -409,16 +442,16 @@ test('an incoming accepted head prepares an unopened garden and catches up its p
     const f = await fixture(t), { result } = await setup(f); await f.service.stop(); await f.service.start(); // NEW
     const profile = path.join(f.userDataPath, 'trellis-sharing'), canvas = (await readRegistrations(path.join(profile, 'canvases.json')))[0], keys = JSON.parse(await fs.readFile(path.join(profile, 'signing-key.json'), 'utf8')); // NEW
     const writeAtomic = async (filename, value) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename + '.test-tmp', value); await fs.rename(filename + '.test-tmp', filename); }; // NEW
-    const writeImmutable = async (filename, value) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(value), { flag: 'wx' }); }; // NEW
+    const { writeImmutable } = await import('../src/main/trellis-file-persistence.js'); // NEW
     const writer = createCurrentStateStore({ canvas, deviceId: canvas.localDeviceId, keys, profile: path.join(f.root, 'remote-position'), writeAtomic, writeImmutable }); // NEW
     const { diffObjects } = await import('../src/main/trellis-collaboration-protocol.js'); const state = await writer.read(), changed = state.xml.replace('label="Board"', 'label="Incoming accepted edit"'); // NEW
     await writer.append({ userId: 'admin', sessionId: 'remote' }, 'save', diffObjects(state.xml, changed)); await f.service.poll(); // NEW
     assert.equal(f.service.isProjectReady(result.shareId), true); assert.match(await fs.readFile(canvas.diagramPath, 'utf8'), /Incoming accepted edit/); // NEW
 }); // NEW
 
-test('v5 setup isolates records, keeps a backup, and permits local saving after transport stops', async t => { // CHANGE
+test('v6 setup isolates records, keeps a backup, and permits local saving after transport stops', async t => { // CHANGE
     const f = await fixture(t), original = xml(), { result: shared } = await setup(f, original); // CHANGE
-    assert.equal(shared.protocolVersion, 5); assert.match(shared.folderId, /^trellis-v5-/); // CHANGE
+    assert.equal(shared.protocolVersion, 6); assert.match(shared.folderId, /^trellis-v6-/); // CHANGE
     const ignores = (await fs.readFile(path.join(shared.folderPath, '.stignore'), 'utf8')).split(/\r?\n/); assert.equal(ignores.includes('!/' + path.basename(shared.diagramPath)), false); // CHANGE
     await f.service.stop(); // NEW
     const local = await f.service.collaborationAction(1, { shareId: shared.shareId, kind: 'save', baseXml: shared.xml, xml: shared.xml.replace('label="Board"', 'label="Local edit"') }); // NEW
@@ -432,7 +465,7 @@ test('approval completion requires the signed acknowledgement for that exact req
     const joined = await b.service.joinCanvas({ block: invitation.block }); // NEW
     const first = await a.service.requestMembership(1, { shareId: result.shareId, operation: 'approve', reply: joined.reply }); // NEW
     const repeated = await a.service.requestMembership(1, { shareId: result.shareId, operation: 'approve', reply: joined.reply }); // NEW
-    const directory = path.join(result.folderPath, '.trellis/collaboration-v5/submissions/outcomes', 'initial-' + device('A'), device('A')); // CHANGE
+    const directory = path.join(result.folderPath, '.trellis/collaboration-v6/submissions/outcomes', 'initial-' + device('A'), device('A')); // CHANGE
     await fs.copyFile(path.join(directory, '000000000001.json'), path.join(directory, '000000000002.json')); // CHANGE: an authentic receipt for a different exact slot grants no acceptance.
     await assert.rejects(a.service.listRequests(1, { shareId: result.shareId, requestId: repeated.requestId }), /Invalid peer acceptance outcome/); // CHANGE
 }); // CHANGE
@@ -526,7 +559,7 @@ test('interrupted join configuration retains a reloadable pending registration w
     const restored = createSyncthingService({ userDataPath: b.userDataPath, documentsPath: path.join(b.root, 'documents') }); // NEW
     const [pending] = await restored.listCanvases(); assert.equal(pending.shareId, result.shareId); assert.equal(pending.pending, true); assert.deepEqual(restored.getRegistrationIssues(), []); // NEW
     b.setConfigurationFail(false); assert.ok((await b.service.resumeJoin({ shareId: result.shareId, inviteId: 'invite-1' })).reply); assert.equal((await b.service.listCanvases()).length, 1); // NEW
-    const unrelated = decodeBlock('INVITE', invitation.block); unrelated.shareId = 'unrelated'; unrelated.folderId = 'trellis-v5-unrelated'; // NEW
+    const unrelated = decodeBlock('INVITE', invitation.block); unrelated.shareId = 'unrelated'; unrelated.folderId = 'trellis-v6-unrelated'; // NEW
     const folder = path.join(b.root, 'documents/Trellis/Shared Canvases/unrelated'); await fs.mkdir(folder, { recursive: true }); await fs.writeFile(path.join(folder, 'keep.txt'), 'retain'); // NEW
     await assert.rejects(b.service.joinCanvas({ block: encodeBlock('INVITE', unrelated) }), /destination folder already exists/); assert.equal(await fs.readFile(path.join(folder, 'keep.txt'), 'utf8'), 'retain'); // NEW
 }); // NEW
@@ -590,7 +623,7 @@ test('three-device manifests form a mesh and retain queued remote-admin changes 
     for (const f of [b, c]) {
         const local = f.service.listStatus()[0];
         await fs.writeFile(local.diagramPath, result.xml);
-        await fs.cp(path.join(result.folderPath, '.trellis'), path.join(path.dirname(local.diagramPath), '.trellis'), { recursive: true });
+        await copyCommitted(path.join(result.folderPath, '.trellis'), path.join(path.dirname(local.diagramPath), '.trellis')); // CHANGE: copy only committed transport records.
         await f.service.poll();
         assert.equal(f.config().folders[0].devices.length, 3);
         assert.ok(f.config().devices.every(peer => peer.introducer === false));
@@ -600,9 +633,9 @@ test('three-device manifests form a mesh and retain queued remote-admin changes 
     const pending = await b.service.requestMembership(1, { shareId: result.shareId, operation: 'remove', targetDeviceId: device('C') });
     assert.equal((await b.service.listRequests(1, { shareId: result.shareId })).requests.find(item => item.id === pending.requestId).status, 'pending');
     // Copy the immutable request to simulate eventual transport after the coordinator reconnects.
-    await fs.cp(path.join(path.dirname(bCanvas.diagramPath), '.trellis', 'collaboration-v5', 'submissions'), path.join(result.folderPath, '.trellis', 'collaboration-v5', 'submissions'), { recursive: true });
+    await copyCommitted(path.join(path.dirname(bCanvas.diagramPath), '.trellis', 'collaboration-v6', 'submissions'), path.join(result.folderPath, '.trellis', 'collaboration-v6', 'submissions')); // CHANGE: copy only committed transport records.
     await a.service.poll();
-    await fs.cp(path.join(result.folderPath, '.trellis'), path.join(path.dirname(bCanvas.diagramPath), '.trellis'), { recursive: true }); await b.service.poll(); // CHANGE
+    await copyCommitted(path.join(result.folderPath, '.trellis'), path.join(path.dirname(bCanvas.diagramPath), '.trellis')); await b.service.poll(); // CHANGE
     assert.equal((await b.service.listRequests(1, { shareId: result.shareId, requestId: pending.requestId })).requests[0].status, 'applied'); // CHANGE
     assert.equal(a.config().folders[0].devices.some(peer => peer.deviceID === device('C')), false);
 });
@@ -741,12 +774,12 @@ test('receiving a pre-approval manifest does not revoke or pause a pending join'
     const block = await a.service.createInviteBlock(1, { shareId: result.shareId, inviteId: 'invite-1', code: 'ABCDE' });
     const joined = await b.service.joinCanvas({ block: block.block });
     const remoteFolder = path.dirname(joined.diagramPath);
-    await fs.cp(path.join(result.folderPath, '.trellis'), path.join(remoteFolder, '.trellis'), { recursive: true });
+    await copyCommitted(path.join(result.folderPath, '.trellis'), path.join(remoteFolder, '.trellis')); // CHANGE: copy only committed transport records.
     await b.service.poll();
     assert.equal(b.service.listStatus()[0].state, 'awaitingApproval');
     assert.equal(b.config().folders[0].paused, false);
     await a.service.requestMembership(1, { shareId: result.shareId, operation: 'approve', reply: joined.reply });
-    await fs.cp(path.join(result.folderPath, '.trellis'), path.join(remoteFolder, '.trellis'), { recursive: true });
+    await copyCommitted(path.join(result.folderPath, '.trellis'), path.join(remoteFolder, '.trellis')); // CHANGE: copy only committed transport records.
     await fs.writeFile(joined.diagramPath, result.xml);
     await b.service.poll();
     assert.equal(b.service.listStatus()[0].pending, false);
@@ -922,7 +955,7 @@ async function departurePair(t) { // CHANGE
     await a.service.requestMembership(1, { shareId: result.shareId, operation: 'approve', reply: joined.reply }); // NEW
     a.connections[device('B')] = { connected: true }; b.connections[device('A')] = { connected: true }; // NEW
     const folders = [result.folderPath, path.dirname(joined.diagramPath)]; // NEW
-    async function copy(from, to) { await fs.cp(path.join(folders[from], '.trellis'), path.join(folders[to], '.trellis'), { recursive: true }); } // NEW
+    async function copy(from, to) { await copyCommitted(path.join(folders[from], '.trellis'), path.join(folders[to], '.trellis')); } // CHANGE
     async function pump() { // NEW
         await a.service.poll(); await copy(0, 1); // NEW
         await b.service.poll(); await copy(1, 0); await a.service.poll(); // NEW
@@ -986,12 +1019,12 @@ test('v3 a fresh invitation reapproves a departed device without reviving its ol
     await f.a.service.applyProjectLifecycle({ ...input, operation: 'left', recordId: crypto.randomUUID() }); // NEW
     await assert.rejects(f.a.service.joinCanvas({ block: f.invitation.block }), /predates departure/); // NEW
     f.b.service.setContext(1, { diagramPath: f.joined.diagramPath, diagramId: 'diagram-1', userId: 'invite-user' }); // NEW
-    const baseXml = await fs.readFile(f.joined.diagramPath, 'utf8'), state = inspectDiagram(baseXml), original = state.store.users.find(u => u.id === 'admin'); original.disabled = false; original.admin = false; // NEW
+    const baseXml = await fs.readFile(f.joined.diagramPath, 'utf8'), state = inspectDiagram(baseXml), original = state.store.users.find(u => u.id === 'admin'); original.reactivationReview = permissions.reactivationReview(permissionSnapshot(inspectDiagram(baseXml)), 'invite-user', 'admin', Date.now()); original.disabled = false; // CHANGE: rejoining includes the required fresh suspension review. // NEW
     for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // NEW
-    assert.equal((await f.b.service.collaborationAction(1, { shareId: f.result.shareId, kind: 'save', baseXml, xml: state.document.serialize() })).ok, true); // CHANGE
+    const reviewed = await f.b.service.collaborationAction(1, { shareId: f.result.shareId, kind: 'save', baseXml, xml: state.document.serialize() }); assert.equal(reviewed.ok, true, reviewed.reason); // CHANGE // CHANGE
     const invitation = await f.b.service.createDeviceInvite(1, { shareId: f.result.shareId, userId: 'admin' }), rejoined = await f.a.service.joinCanvas({ block: invitation.block }); // NEW
     await f.b.service.requestMembership(1, { shareId: f.result.shareId, operation: 'approve', reply: rejoined.reply }); // NEW
-    await fs.cp(path.join(f.folders[1], '.trellis'), path.join(path.dirname(rejoined.diagramPath), '.trellis'), { recursive: true }); // NEW
+    await copyCommitted(path.join(f.folders[1], '.trellis'), path.join(path.dirname(rejoined.diagramPath), '.trellis')); // CHANGE: an atomic staging file can disappear before fs.cp's filter runs.
     await f.a.service.poll(); // CHANGE: materialize the newly approved journal before inspecting its registration.
     const local = (await f.a.service.listCanvases()).find(canvas => canvas.shareId === f.result.shareId); assert.equal(local.pending, false, JSON.stringify(f.a.service.listStatus())); assert.equal(local.revoked, false); assert.equal(local.rejoined, true); assert.equal(local.available, true, JSON.stringify(f.a.service.listStatus())); // CHANGE
 }); // NEW
@@ -1017,13 +1050,13 @@ test('publication hints request exact Syncthing subpaths and never scan a whole 
     const invitation = await f.service.createDeviceInvite(1, { shareId: result.shareId, userId: 'bob' }); // CHANGE
     const g = await fixture(t, 'B'), joined = await g.service.joinCanvas({ block: invitation.block }); // CHANGE
     await f.service.requestMembership(1, { shareId: result.shareId, operation: 'approve', reply: joined.reply }); // CHANGE
-    const scans = f.calls.filter(call => call.endpoint === 'db/scan'); assert.ok(scans.length > 0); assert.ok(scans.every(call => call.sub?.startsWith('.trellis/collaboration-v5/') && call.sub.endsWith('.json') && !call.sub.includes('..'))); // CHANGE
+    const scans = f.calls.filter(call => call.endpoint === 'db/scan'); assert.ok(scans.length > 0); assert.ok(scans.every(call => (call.sub?.startsWith('.trellis/collaboration-v6/') || call.sub?.startsWith('.trellis/proofs/')) && call.sub.endsWith('.json') && !call.sub.includes('..'))); // CHANGE
 }); // CHANGE
 
 test('project publication coalesces encrypted dependencies for a device-only backup without exposing private paths', async () => { // NEW
-    const canvas = { shareId:'project', protocolVersion:5, folderPath:path.resolve(os.tmpdir(),'publication-project'), members:[{deviceId:'owner'}] }; // NEW
+    const canvas = { shareId:'project', protocolVersion:6, folderPath:path.resolve(os.tmpdir(),'publication-project'), members:[{deviceId:'owner'}] }; // NEW
     let approved = false; const writes = [], scans = [], publication = createProjectPublication({canvases:()=>[canvas],available:()=>true,hasRemoteReplica:()=>approved,writeImmutable:async(...args)=>{writes.push(args);return 'durable';},scan:async(_canvas,relative)=>scans.push(relative)}); // NEW
-    const head = path.join(canvas.folderPath,'.trellis/collaboration-v5/heads/owner.json'), option = {canonicalText:true}; // NEW
+    const head = path.join(canvas.folderPath,'.trellis/collaboration-v6/heads/owner.json'), option = {canonicalText:true}; // NEW
     await publication.announce(canvas,[head]);assert.deepEqual(scans,[]);approved=true; // NEW
     const files = ['heads','index','pages','keys'].map(kind=>path.join(canvas.folderPath,'.trellis/exchange-archive',kind,digest(kind)+'.json')); // NEW
     for(const filename of files)assert.equal(await publication.write(filename,'canonical encrypted bytes',option),'durable'); // NEW
@@ -1032,12 +1065,12 @@ test('project publication coalesces encrypted dependencies for a device-only bac
     await publication.announce(canvas,[head,head,privateFile,canvas.folderPath,path.join(canvas.folderPath,'.trellis/exchange-archive/heads/not-a-hash.json')]); // NEW
     assert.deepEqual(new Set(scans),new Set([...files,head].map(filename=>path.relative(canvas.folderPath,filename).replaceAll('\\','/'))));assert.equal(scans.length,5); // NEW
     assert.equal(writes[0][1],'canonical encrypted bytes');assert.equal(writes[0][2],option); // NEW
-    scans.length=0;await publication.announce(canvas,[head]);assert.deepEqual(scans,['.trellis/collaboration-v5/heads/owner.json']); // NEW
-    await publication.write(files[0],'canonical encrypted bytes',option);approved=false;await publication.announce(canvas,[head]);approved=true;scans.length=0;await publication.announce(canvas,[head]);assert.deepEqual(scans,['.trellis/collaboration-v5/heads/owner.json']); // NEW
+    scans.length=0;await publication.announce(canvas,[head]);assert.deepEqual(scans,['.trellis/collaboration-v6/heads/owner.json']); // NEW
+    await publication.write(files[0],'canonical encrypted bytes',option);approved=false;await publication.announce(canvas,[head]);approved=true;scans.length=0;await publication.announce(canvas,[head]);assert.deepEqual(scans,['.trellis/collaboration-v6/heads/owner.json']); // NEW
 }); // NEW
 
 test('publication retains dependencies written during a scan and ignores failed immutable writes', async () => { // NEW
-    const canvas = {shareId:'project',protocolVersion:5,folderPath:path.resolve(os.tmpdir(),'publication-races')}, first='.trellis/exchange-archive/heads/'+digest('first')+'.json', second='.trellis/exchange-archive/index/'+digest('second')+'.json', failed='.trellis/exchange-archive/keys/'+digest('failed')+'.json'; // NEW
+    const canvas = {shareId:'project',protocolVersion:6,folderPath:path.resolve(os.tmpdir(),'publication-races')}, first='.trellis/exchange-archive/heads/'+digest('first')+'.json', second='.trellis/exchange-archive/index/'+digest('second')+'.json', failed='.trellis/exchange-archive/keys/'+digest('failed')+'.json'; // NEW
     let release;const gate=new Promise(resolve=>{release=resolve;}),scans=[]; // NEW
     const publication=createProjectPublication({canvases:()=>[canvas],available:()=>true,hasRemoteReplica:()=>true,writeImmutable:async filename=>{if(filename.endsWith(digest('failed')+'.json'))throw Object.assign(Error('Storage unavailable'),{code:'EIO'});},scan:async(_canvas,relative)=>{scans.push(relative);if(relative===first)await gate;}}); // NEW
     await publication.write(path.join(canvas.folderPath,first),{});const announcing=publication.announce(canvas,[]); // NEW

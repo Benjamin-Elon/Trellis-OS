@@ -8,7 +8,13 @@ import { fileURLToPath } from 'node:url'; // CHANGE
 import { acceptanceLanes, phase3Lanes, developmentGroups, developmentLanes, nativeWorkflows, parseVerificationArgs, runLane, changedInputs, runAcceptanceLanes, scenarioSelection } from '../scripts/verify-exchange-foundation.mjs'; // CHANGE
 const project = fileURLToPath(new URL('../', import.meta.url)); // CHANGE
 import { fixtureProfile } from './helpers/fixture-profile.mjs'; // CHANGE
-import { profileFile } from '../scripts/profile-exchange-fixtures.mjs'; // CHANGE
+import { profileFile, parseProfileArgs } from '../scripts/profile-exchange-fixtures.mjs'; // CHANGE
+
+test('focused profiling requires an explicit file and preserves its regular expression', () => { // NEW
+    assert.deepEqual(parseProfileArgs([]), {}); // NEW
+    assert.deepEqual(parseProfileArgs(['--file', 'trellis-history.test.mjs', '--test-name-pattern', '^50 gardens']), { file: 'trellis-history.test.mjs', testNamePattern: '^50 gardens' }); // NEW
+    for (const args of [['--file'], ['--file', '../escape.test.mjs'], ['--test-name-pattern', 'example'], ['--file', 'trellis-history.test.mjs', '--file', 'other.test.mjs'], ['--file', 'trellis-history.test.mjs', '--test-name-pattern', '['], ['--unknown']]) assert.throws(() => parseProfileArgs(args)); // NEW
+}); // NEW
 
 test('development and acceptance arguments cannot silently narrow one another', () => { // CHANGE
     assert.deepEqual(parseVerificationArgs([]), { dev: false, phase2: false, list: false }); // CHANGE
@@ -198,11 +204,13 @@ test('CPU diagnostics write to short artifact slots even when report paths are l
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-verification-cpu-')); // CHANGE
     t.after(() => fs.rm(root, { recursive: true, force: true })); // CHANGE
     const directory = path.join(root, 'x'.repeat(Math.max(1, 200 - root.length - 1))); // CHANGE
-    const result = await profileFile('fixtures/exchange-profile-smoke.cjs', directory, []); // CHANGE
+    const result = await profileFile('fixtures/exchange-profile-smoke.cjs', directory, [], { testNamePattern: '^profiling infrastructure sample$' }); // CHANGE: exercise identical real-child selection in all four samples.
     assert.equal(result.status, 'passed'); // CHANGE
     assert.equal(result.samples.length, 4); assert.ok(result.samples.slice(0, 3).every(sample => sample.fixtureRecords === 0)); // CHANGE
     assert.equal(result.samples[3].fixtureRecords, 1); assert.ok(result.cpu.profiles.length > 0); // CHANGE
     const profile = JSON.parse(await fs.readFile(path.join(result.cpu.directory, result.cpu.profiles[0]), 'utf8')); assert.ok(profile.nodes.length > 0); // CHANGE
     assert.equal(result.samples[3].profileCommand.environment.TRELLIS_TEST_PROFILE, '1'); // CHANGE
     assert.ok(result.samples[3].profileCommand.args.includes('--cpu-prof-dir=' + result.cpu.directory)); // CHANGE
+    assert.ok(result.samples.every(sample => sample.profileCommand.args.includes('--test-name-pattern=^profiling infrastructure sample$'))); // NEW
+    assert.ok(result.samples.every(sample => sample.selection.testNamePattern === '^profiling infrastructure sample$' && sample.counts.passed === 1)); // NEW
 }); // CHANGE

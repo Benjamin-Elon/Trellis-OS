@@ -2031,8 +2031,9 @@ var PageSetupDialog = function(editorUi)
 /**
  * 
  */
-PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, pageFormatListener)
+PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, pageFormatListener, options) // CHANGE: optional strict input and custom orientation for job-only paper setup.
 {
+	options = options || {}; // CHANGE: canvas callers retain their existing correction behavior.
 	var formatName = 'format-' + namePostfix;
 	
 	var portraitCheckBox = document.createElement('input');
@@ -2114,7 +2115,7 @@ PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, page
 		unitSelect.appendChild(unitOption);
 	}
 
-	unitSelect.value = Editor.pageSizeUnit;
+	var localUnit = Editor.pageSizeUnit; unitSelect.value = localUnit; // CHANGE: job-only controls can retain their own conversion unit without changing other editors.
 	customDiv.appendChild(unitSelect);
 
 	formatDiv.style.display = 'none';
@@ -2204,7 +2205,7 @@ PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, page
 			heightInput.value = Editor.toUnit(pageFormat.height, unitSelect.value);
 			portraitCheckBox.setAttribute('checked', 'checked');
 			paperSizeSelect.value = 'custom';
-			formatDiv.style.display = 'none';
+			formatDiv.style.display = options.customOrientation ? '' : 'none'; // CHANGE: custom print sizes also expose orientation.
 			customDiv.style.display = '';
 		}
 		else
@@ -2237,9 +2238,14 @@ PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, page
 		}
 		else
 		{
-			formatDiv.style.display = 'none';
+			formatDiv.style.display = options.customOrientation ? '' : 'none'; // CHANGE
 			customDiv.style.display = '';
+			if (options.customOrientation && evt && [portraitCheckBox, landscapeCheckBox, portraitSpan, landscapeSpan].indexOf(evt.target) >= 0) { // CHANGE: custom orientation swaps dimensions without changing the canvas.
+				var small = Math.min(Number(widthInput.value), Number(heightInput.value)), large = Math.max(Number(widthInput.value), Number(heightInput.value)); // CHANGE
+				widthInput.value = landscapeCheckBox.checked ? large : small; heightInput.value = landscapeCheckBox.checked ? small : large; // CHANGE
+			} // CHANGE
 		}
+		if (options.strict && (!isFinite(Number(widthInput.value)) || !isFinite(Number(heightInput.value)) || Number(widthInput.value) <= 0 || Number(heightInput.value) <= 0)) return; // CHANGE: keep invalid print input visible until confirmation validates it.
 		
 		var wi = parseFloat(widthInput.value);
 		
@@ -2258,6 +2264,7 @@ PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, page
 		var newPageFormat = new mxRectangle(0, 0,
 			Math.floor(Editor.fromUnit(parseFloat(widthInput.value), unitSelect.value)),
 			Math.floor(Editor.fromUnit(parseFloat(heightInput.value), unitSelect.value)));
+		if (options.customOrientation && f.format == null) { portraitCheckBox.checked = newPageFormat.width <= newPageFormat.height; landscapeCheckBox.checked = !portraitCheckBox.checked; } // CHANGE
 		
 		// Initial select of custom should not update page format to avoid update of combo
 		if (!quiet && (newPageFormat.width != pageFormat.width ||
@@ -2300,9 +2307,10 @@ PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, page
 	});
 	mxEvent.addListener(unitSelect, 'change', function(evt)
 	{
-		widthInput.value = Editor.toUnit(Editor.fromUnit(widthInput.value, Editor.pageSizeUnit), unitSelect.value);
-		heightInput.value = Editor.toUnit(Editor.fromUnit(heightInput.value, Editor.pageSizeUnit), unitSelect.value);
-		Editor.pageSizeUnit = unitSelect.value;
+		var previousUnit = options.rememberUnits === false ? localUnit : Editor.pageSizeUnit; // CHANGE: native canvas callers preserve their shared unit preference.
+		widthInput.value = Editor.toUnit(Editor.fromUnit(widthInput.value, previousUnit), unitSelect.value); // CHANGE
+		heightInput.value = Editor.toUnit(Editor.fromUnit(heightInput.value, previousUnit), unitSelect.value); // CHANGE
+		localUnit = unitSelect.value; if (options.rememberUnits !== false) Editor.pageSizeUnit = localUnit; // CHANGE: Print choices remain local even when the dialog is cancelled.
 		update(evt, true);
 		mxEvent.consume(evt);
 	});
@@ -2315,6 +2323,11 @@ PageSetupDialog.addPageFormatPanel = function(div, namePostfix, pageFormat, page
 		listener(null, null, true);
 	},get: function()
 	{
+		if (options.strict) { // CHANGE: include edits still focused when Print is pressed; native canvas callers keep their existing accessor.
+			var width = Math.floor(Editor.fromUnit(Number(widthInput.value), unitSelect.value)), height = Math.floor(Editor.fromUnit(Number(heightInput.value), unitSelect.value)); // CHANGE
+			if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) throw new Error('Enter a valid positive paper width and height.'); // CHANGE
+			return new mxRectangle(0, 0, width, height); // CHANGE
+		} // CHANGE
 		return pageFormat;
 	}, widthInput: widthInput,
 		heightInput: heightInput};

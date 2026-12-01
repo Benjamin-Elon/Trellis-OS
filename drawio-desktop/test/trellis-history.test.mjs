@@ -31,6 +31,16 @@ test('document deltas preserve wrappers, Unicode, page/object order and page str
     assert.equal(normalizeDocument(before), normalizeDocument(before.replace('<mxfile>', '<mxfile modified="today" agent="test">').replace('<mxGraphModel>', '<mxGraphModel dx="100" dy="200">')));
 });
 
+test('mutating a returned delta cannot poison later history encodings', () => { // NEW
+    const before = fixture(0, false), after = fixture(9, false).replace('</root>', '<mxCell id="extra" parent="1"/></root>'); // NEW
+    normalizeDocument(after); const delta = createDocumentDelta(before, after); // NEW
+    assert.ok(delta.order); delta.order['page-a'].push('["page-a","missing"]'); // NEW
+    const independent = createDocumentDelta(before, after); // NEW
+    assert.notDeepEqual(independent.order, delta.order); // NEW
+    assert.equal(applyDocumentDelta(before, independent), normalizeDocument(after)); // NEW
+    assert.throws(() => applyDocumentDelta(before, delta), /ordering|omits|verification/); // NEW
+}); // NEW
+
 test('real SQLite initialization preserves legacy history and unrelated tables across restart', async () => { // CHANGE
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-history-')), dbPath = path.join(dir, 'history.sqlite');
     const legacy = new DatabaseSync(dbPath);

@@ -13,6 +13,8 @@
         const service = root.trellisMemberHub, anchors = new Map(), drafts = new Map(), keptDrafts = new Map(), submissions = new Map(), editStarts = new Map(), summaryListeners = new Set(); // CHANGE
         let identity, generation = 0, identitySequence = 0, request = 0, panel, body, header, status, selected, view = 'account', expanded = false, visible = false, archiveView = false, summary, inbox, page, editing, timer, editTimer, busy = false, listScroll = 0, historyScroll = null, options = {}, disposed = false, composing = false, leaseTimer, pendingEdit, editSequence = 0, profileCleanup; // CHANGE // CHANGE
         let profileController, exitPrompt, lastEditingFocus, pointerInside = false, suppressPointerClick = false; // CHANGE
+        let directoryState, directoryReturn = false; // NEW
+        const nameKey = id => 'name:' + id, renameKey = id => 'rename:' + id; // NEW
         function credentials(extra = {}) { if (!identity) throw Error('Log in to open Member hub.'); return { ...extra, expectedIdentityId: identity.identityId }; }
         function report(error) { if (status) { status.textContent = error.message || String(error); status.setAttribute('role', 'alert'); } }
         async function perform(action) { if (busy) return; const scope = generation; busy = true; if (panel) panel.setAttribute('aria-busy', 'true'); try { await action(); } catch (error) { if (scope === generation) report(error); } finally { if (scope === generation) { busy = false; if (panel) panel.setAttribute('aria-busy', 'false'); } } } // CHANGE
@@ -24,9 +26,9 @@
         /** User dismissal restores focus; workflow handoffs use hide without moving it. */ // CHANGE
         function close() { return leave(() => { const anchor = options.anchor; hideNow(); anchor?.focus({ preventScroll: true }); }); } // CHANGE
         function reset() { disposeProfile(); releaseEdit(); clearTimeout(editTimer); // CHANGE
-            generation++; identitySequence++; request++; exitPrompt?.finish(false, false); drafts.clear(); keptDrafts.clear(); submissions.clear(); editStarts.clear(); identity = null; selected = null; page = null; summary = null; options = {}; editing = null; busy = false; view = 'account'; expanded = false; lastEditingFocus = null; body?.replaceChildren(); header?.replaceChildren(); if (status) status.textContent = ''; panel?.remove(); panel = body = header = status = null; visible = false; updateAnchors(); publishSummary(); } // CHANGE
+            generation++; identitySequence++; request++; exitPrompt?.finish(false, false); drafts.clear(); keptDrafts.clear(); submissions.clear(); directoryState = null; directoryReturn = false; editStarts.clear(); identity = null; selected = null; page = null; summary = null; options = {}; editing = null; busy = false; view = 'account'; expanded = false; lastEditingFocus = null; body?.replaceChildren(); header?.replaceChildren(); if (status) status.textContent = ''; panel?.remove(); panel = body = header = status = null; visible = false; updateAnchors(); publishSummary(); } // CHANGE
         /** A conversation can contain both an unsent message and an inline correction. */ // CHANGE
-        function activeDraftKeys() { return view === 'conversation' ? [selected?.id, editing?.draftKey].filter(Boolean) : []; } // CHANGE
+        function activeDraftKeys() { return view === 'conversation' ? [selected?.id, editing?.draftKey, selected && nameKey(selected.id), selected && renameKey(selected.id)].filter(Boolean) : []; } // CHANGE
         function draftChanged(key) { return drafts.has(key) && drafts.get(key) !== (keptDrafts.get(key) ?? ''); } // CHANGE
         function savingWork() { return busy || editing?.saving || profileController?.isSaving(); } // CHANGE
         function needsExitDecision() { return exitPrompt || savingWork() || view === 'profile' && profileController?.isDirty() || activeDraftKeys().some(draftChanged); } // CHANGE
@@ -128,7 +130,7 @@
         }
         function position() {
             if (!panel) return;
-            panel.classList.toggle('trellis-member-expanded', expanded); panel.setAttribute('role', expanded ? 'dialog' : 'region'); if (expanded) panel.setAttribute('aria-modal', 'true'); else panel.removeAttribute('aria-modal'); panel.setAttribute('aria-label', expanded ? 'Messages workspace' : 'Member hub');
+            panel.classList.toggle('trellis-member-expanded', expanded); panel.setAttribute('role', expanded ? 'dialog' : 'region'); if (expanded) panel.setAttribute('aria-modal', 'true'); else panel.removeAttribute('aria-modal'); panel.setAttribute('aria-label', expanded ? view === 'directory' ? 'Members directory' : 'Messages workspace' : 'Member hub'); // CHANGE
             if (expanded) { panel.style.top = ''; panel.style.right = ''; return; }
             const rect = options.anchor?.getBoundingClientRect?.(), top = Math.min(Math.max(12, rect?.bottom + 6 || 40), Math.max(12, root.innerHeight - 250));
             panel.style.top = top + 'px'; panel.style.right = Math.max(12, root.innerWidth - (rect?.right || root.innerWidth - 12)) + 'px';
@@ -136,19 +138,19 @@
         }
         function renderHeader() {
             header.replaceChildren();
-            if (view !== 'account') header.append(button('← ' + (view === 'conversation' ? 'Messages' : 'Member hub'), () => void leave(() => { releaseEdit(); if (view !== 'conversation' && options.onBack) { hideNow(); options.onBack(); return; } view = view === 'conversation' ? 'inbox' : 'account'; return render(); }), 'trellis-member-back', 'open')); // CHANGE: resolve unfinished work before following the caller's return navigation.
-            if (expanded) { const chooser = node('select', null, 'trellis-member-group-picker'); chooser.setAttribute('aria-label', 'Project or community'); for (const group of summary?.groups || []) if (!!group.archived === archiveView) { const option = node('option', group.name); option.value = group.key; option.selected = group.key === options.groupKey; chooser.append(option); } chooser.addEventListener('change', () => { const groupKey = chooser.value; chooser.value = options.groupKey || ''; void leave(() => { releaseEdit(); options.groupKey = groupKey; selected = null; view = 'inbox'; return render(); }); }); header.append(chooser); } // CHANGE
-            header.append(node('strong', view === 'account' ? 'Member hub' : view === 'manage' ? 'Manage access' : view === 'profile' ? 'My profile' : 'Messages'));
+            if (view !== 'account') header.append(button('← ' + (view === 'conversation' ? directoryReturn ? 'Members' : 'Messages' : 'Member hub'), () => void leave(() => { releaseEdit(); if (view !== 'conversation' && options.onBack) { hideNow(); options.onBack(); return; } view = view === 'conversation' ? directoryReturn ? 'directory' : 'inbox' : 'account'; directoryReturn = false; return render(); }), 'trellis-member-back', 'open')); // CHANGE: resolve unfinished work before following the caller's return navigation.
+            if (expanded) { const chooser = node('select', null, 'trellis-member-group-picker'); chooser.setAttribute('aria-label', 'Project or community'); for (const group of summary?.groups || []) if (!!group.archived === archiveView && (view !== 'directory' || ['project', 'community'].includes(group.kind) && !!group.id)) { const option = node('option', group.name); option.value = group.key; option.selected = group.key === options.groupKey; chooser.append(option); } chooser.addEventListener('change', () => { const groupKey = chooser.value; chooser.value = options.groupKey || ''; void leave(() => { releaseEdit(); options.groupKey = groupKey; selected = null; view = view === 'directory' ? 'directory' : 'inbox'; return render(); }); }); header.append(chooser); } // CHANGE
+            header.append(node('strong', view === 'account' ? 'Member hub' : view === 'manage' ? 'Manage access' : view === 'profile' ? 'My profile' : view === 'directory' ? 'Members' : 'Messages')); // CHANGE
             if (view === 'conversation' || view === 'inbox') header.append(button(expanded ? '↙ Compact' : '↗ Expand', () => { saveReadingPosition(); expanded = !expanded; position(); void render().then(() => { if (!body.querySelector('textarea:focus')) panel?.focus({ preventScroll: true }); }); }, 'trellis-member-expand', 'open')); // CHANGE: shared button contract.
             const closeButton = button('×', close, 'trellis-member-close', "close"); closeButton.setAttribute('aria-label', 'Close Member hub'); header.append(closeButton); // CHANGE
             root.TrellisQuickstartCatalog?.bindSurface(panel, view === 'account' ? 'accounts' : view === 'manage' ? 'management' : view === 'profile' ? 'profile' : 'messages', {}, header); // CHANGE
         }
         function saveReadingPosition() { const history = body?.querySelector('.trellis-member-history'); if (history && history.dataset.conversationId === selected?.id) { const bounds = history.getBoundingClientRect(), first = [...history.querySelectorAll('[data-message-id]')].find(row => row.getBoundingClientRect().bottom > bounds.top); historyScroll = { id: selected?.id, top: history.scrollTop, anchor: first?.dataset.messageId, offset: first ? first.getBoundingClientRect().top - bounds.top : 0, bottom: history.scrollHeight - history.scrollTop - history.clientHeight < 24 }; } } // CHANGE
         async function render() {
-            if (!visible || exitPrompt) return; if (view !== 'profile') disposeProfile(); if (view === 'account' || view === 'manage' || view === 'profile') expanded = false; create(); renderHeader(); position(); panel.hidden = false; status.textContent = ''; body.classList.remove('trellis-member-columns'); // CHANGE: confirmation preserves the mounted form and its controls.
+            if (!visible || exitPrompt) return; if (view !== 'profile') disposeProfile(); if (view === 'account' || view === 'manage' || view === 'profile') expanded = false; if (view === 'directory') expanded = true; create(); renderHeader(); position(); panel.hidden = false; status.textContent = ''; body.classList.remove('trellis-member-columns', 'trellis-directory-columns'); // CHANGE: confirmation preserves the mounted form and its controls.
             if (!identity) { body.replaceChildren(node('p', 'Log in to see your messages.'), button('Log in', login, undefined, "open")); return; } // CHANGE: shared button contract.
             if (view === 'profile') { if (!profileCleanup) { body.replaceChildren(); profileCleanup = root.TrellisProfileUI.mountSettings(body, { ui, layout: 'panel', focusPhoto: !!options.focusPhoto, focusField: options.focusField, onController: controller => { profileController = controller; } }); } } // CHANGE
-            else if (view === 'account') renderAccount(); else if (view === 'manage') renderManage(); else if (view === 'conversation') await loadConversation(); else await loadInbox();
+            else if (view === 'account') renderAccount(); else if (view === 'manage') renderManage(); else if (view === 'conversation') await loadConversation(); else if (view === 'directory') { expanded = true; position(); await loadDirectory(); } else await loadInbox(); // CHANGE
         }
         function login() { void leave(() => { hideNow(); root.TrellisGardenHome?.showProjects(ui); const home = ui.__trellisGardenHome; if (home) { home.showIdentity = true; if (home.panel) home.panel.hidden = false; } }); } // CHANGE
         function renderAccount() {
@@ -159,6 +161,7 @@
             if (root.TrellisProfileUI && root.trellisIdentity?.getProfile) info.append(button('My profile', () => { view = 'profile'; void render(); }, 'trellis-member-link', 'open')); // NEW
             const messages = button('Messages', () => { view = 'inbox'; void render(); }, 'trellis-member-primary', "open"); if (attentionLabel(summary)) messages.append(node('span', attentionLabel(summary), 'trellis-member-badge')); // CHANGE
             body.append(info, messages);
+            if (service.directory) body.append(button('Members', () => { view = 'directory'; archiveView = false; void render(); }, 'trellis-member-primary', 'open')); // NEW
             if (summary?.canManageAccess) body.append(button('Manage access', () => { view = 'manage'; void render(); }, 'trellis-member-primary', "open")); // CHANGE: shared button contract.
             body.append(button('Sign out', () => void perform(async () => { await root.trellisIdentity.lock(); reset(); }), 'trellis-member-link', "close")); // CHANGE: shared button contract.
             if (summary && !summary.complete) status.textContent = 'Some sources are unavailable. The attention count may be incomplete.';
@@ -171,6 +174,106 @@
                 for (const scope of scopes) body.append(button(scope.label, () => void leave(() => perform(async () => { await openProject(group.id); if (scope.id) selectScope(scope); hideNow(); root.Trellis?.users?.openManageAccess?.(); })), 'trellis-member-item', 'open')); // CHANGE
             }
         }
+        /** Directory controls retain their own state while existing message navigation owns drafts. */ // NEW
+        function directoryContext() { // NEW
+            const groups = (summary?.groups || []).filter(group => !group.archived && ['project', 'community'].includes(group.kind) && !!group.id); // NEW
+            if (!groups.some(group => group.key === options.groupKey)) options.groupKey = groups[0]?.key; // NEW
+            if (!directoryState || directoryState.key !== options.groupKey) directoryState = { key: options.groupKey, query: '', sort: 'name', direction: 'asc', projectId: '', selected: new Set(), rows: [], scroll: 0, detail: null }; // NEW
+            return groups; // NEW
+        } // NEW
+        async function loadDirectory(after) { // NEW
+            const groups = directoryContext(), state = directoryState, token = ++request, scope = generation; // NEW
+            if (!state.key) { body.replaceChildren(node('p', 'Join a project or community to browse its members.')); return; } // NEW
+            if (!state.result) body.replaceChildren(node('p', 'Loading members…')); // NEW: a changed context never leaves actionable rows from its predecessor.
+            const active = document.activeElement, focus = active?.dataset.directorySearch !== undefined ? { start: active.selectionStart, end: active.selectionEnd } : null; // NEW
+            try { // NEW
+                const value = await service.directory(credentials({ groupKey: state.key, query: state.query, sort: state.sort, direction: state.direction, projectId: state.projectId, ...(after ? { after } : {}) })); // NEW
+                if (token !== request || scope !== generation || !visible || view !== 'directory' || directoryState !== state) return; // NEW
+                state.result = value; state.rows = after ? [...state.rows, ...value.rows] : value.rows; // NEW
+                if (value.memberIds) for (const id of state.selected) if (!value.memberIds.includes(id)) state.selected.delete(id); // NEW
+                if (state.detail && value.memberIds && !value.memberIds.includes(state.detail.id)) state.detail = null; // NEW
+                renderDirectory(groups); if (focus) { const search = body.querySelector('[data-directory-search]'); search?.focus({ preventScroll: true }); search?.setSelectionRange(focus.start, focus.end); } // NEW
+            } catch (error) { if (token !== request || scope !== generation) return; if (error.code === 'MEMBER_ACCESS_REMOVED') { state.result = null; state.rows = []; state.detail = null; state.selected.clear(); body.replaceChildren(node('p', error.message)); } else if (after && error.code === 'MEMBER_INVALID_CURSOR') { state.scroll = 0; void loadDirectory(); } report(error); } // NEW
+        } // NEW
+        async function openDirectoryProfile() { // NEW
+            const state = directoryState, id = [...state.selected][0], scope = generation; if (state.selected.size !== 1) return; // NEW
+            const result = await service.memberDetails(credentials({ groupKey: state.key, memberId: id })); // NEW
+            if (scope !== generation || !visible || view !== 'directory' || state !== directoryState || state.selected.size !== 1 || !state.selected.has(id)) return; // NEW
+            state.detail = result.member; renderDirectory(); if (root.innerWidth <= 650) body.querySelector('.trellis-directory-overview')?.scrollIntoView?.({ block: 'nearest' }); // CHANGE: reveal stacked profiles without shifting desktop layout.
+        } // NEW
+        async function messageDirectoryMembers(ids) { // NEW
+            const state = directoryState, scope = generation; // NEW
+            const result = await service.startConversation(credentials({ groupKey: state.key, participants: ids.filter(id => id !== identity.identityId) })); // NEW
+            if (scope !== generation || !visible || state !== directoryState) return; // NEW
+            directoryReturn = true; selected = { id: result.id, groupKey: state.key, participants: result.participants }; page = null; historyScroll = null; view = 'conversation'; await render(); // NEW
+        } // NEW
+        function directoryAvatar(person) { // NEW
+            const avatar = person.avatar || person.profile?.avatar, source = avatar && root.TrellisPersonalProfile?.avatarImageSource(avatar); // NEW
+            if (source) { const image = node('img', null, 'trellis-directory-avatar'); image.src = source; image.alt = ''; return image; } // NEW
+            const initials = String(person.name || '?').split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase(); return node('span', initials, 'trellis-directory-avatar trellis-directory-initials'); // NEW
+        } // NEW
+        function directoryOverview(host, state) { // NEW
+            const value = state.result, detail = state.detail; // NEW
+            if (detail) { // NEW
+                host.append(button('← Back to overview', () => { state.detail = null; renderDirectory(); }, undefined, 'open'), directoryAvatar(detail), node('h3', detail.name)); // NEW
+                const message = button('Message', () => void perform(() => messageDirectoryMembers([detail.id])), undefined, 'open'); message.disabled = !detail.canMessage; host.append(message); // NEW
+                if (detail.profile) for (const [key, label] of [['aboutMe', 'About me'], ['email', 'Contact email'], ['phone', 'Phone'], ['website', 'Website']]) if (detail.profile[key]) { host.append(node('h4', label)); const text = node('p'); renderText(text, detail.profile[key]); host.append(text); } // NEW
+                if (!detail.profile) host.append(node('p', 'No profile shared through your joined projects.')); // NEW
+                const owned = node('details'), title = node('summary', 'Scopes owned · ' + (detail.scopes ?? 'Unknown')); owned.append(title); owned.open = true; // NEW
+                for (const scope of detail.ownership || []) { const link = button(scope.label, () => void leave(async () => { await openProject(scope.diagramId); selectScope(scope); hideNow(); }), 'trellis-member-item', 'open'); link.append(node('small', scope.projectName + ' · ' + scope.type)); owned.append(link); } // NEW
+                host.append(owned); return; // NEW
+            } // NEW
+            const community = value.group.kind === 'community'; host.append(node('h3', community ? 'Community overview' : 'Garden overview'), node('p', value.group.name)); // NEW
+            const count = value => value == null ? 'Unknown' : value; // NEW
+            for (const item of value.overview) { // NEW
+                const card = node('section', null, 'trellis-directory-overview-card'); card.append(node('strong', item.name || item.label)); // NEW
+                if (community) { // NEW
+                    card.append(node('small', item.joined ? 'Joined' : 'Not joined'), node('p', count(item.members) + ' members · ' + count(item.plantings) + ' planting groups')); // NEW
+                    if (!item.joined && root.TrellisGardenHome?.requestCommunityAccess) card.append(button('Request access', () => void leave(() => { hideNow(); return root.TrellisGardenHome.requestCommunityAccess(ui, item.communityId, item.id); }), undefined, 'add')); // NEW
+                } else { card.append(node('p', count(item.beds) + ' beds · ' + count(item.plantings) + ' planting groups'), button('Open garden', () => void leave(async () => { await openProject(item.diagramId); selectScope(item); hideNow(); }), undefined, 'open')); } // NEW
+                host.append(card); // NEW
+            } // NEW
+            host.append(node('small', 'All existing planting groups, including proposed plans.')); // NEW
+        } // NEW
+        /** One table and one selection bar serve both project and community views. */ // NEW
+        function renderDirectory(groups = directoryContext()) { // NEW
+            const state = directoryState, value = state.result; if (!value || !visible || view !== 'directory') return; // NEW
+            body.replaceChildren(); body.classList.add('trellis-directory-columns'); // NEW
+            const navigation = node('nav', null, 'trellis-directory-groups'), overview = node('aside', null, 'trellis-directory-overview'), main = node('section', null, 'trellis-directory-main'); // NEW
+            navigation.setAttribute('aria-label', 'Projects and communities'); overview.setAttribute('aria-label', state.detail ? 'Member profile' : 'Garden overview'); // NEW
+            for (const [kind, label] of [['project', 'Projects'], ['community', 'Communities']]) { const matching = groups.filter(group => group.kind === kind); if (matching.length) navigation.append(node('h3', label)); for (const group of matching) navigation.append(button(group.name, () => { options.groupKey = group.key; void loadDirectory(); }, 'trellis-member-item' + (state.key === group.key ? ' selected' : ''), 'open')); } // NEW
+            directoryOverview(overview, state); // NEW
+            main.append(node('h3', value.group.name + ' · Members'), node('small', value.total + ' current members')); // NEW
+            const controls = node('div', null, 'trellis-directory-controls'), search = node('input'); search.type = 'search'; search.placeholder = 'Search members'; search.setAttribute('aria-label', 'Search members'); search.dataset.directorySearch = ''; search.value = state.query; // NEW
+            search.addEventListener('input', () => { state.query = search.value; state.scroll = 0; void loadDirectory(); }); controls.append(search); // NEW
+            if (value.group.kind === 'community') { // NEW
+                const filter = node('select'); filter.setAttribute('aria-label', 'Filter members by project'); const all = node('option', 'All projects'); all.value = ''; filter.append(all); // NEW
+                for (const project of value.overview) { const option = node('option', project.name); option.value = project.id; filter.append(option); } filter.value = state.projectId; filter.addEventListener('change', () => { state.projectId = filter.value; state.scroll = 0; void loadDirectory(); }); controls.append(filter); // NEW
+            } // NEW
+            controls.append(button('Refresh', () => void perform(() => loadDirectory()))); main.append(controls); // NEW
+            if (value.group.kind === 'community') main.append(node('p', 'Member statistics cover projects you’ve joined. Coverage: ' + value.coverage.available + ' available of ' + value.coverage.joined + ' joined projects (' + value.coverage.total + ' community projects).', 'trellis-directory-coverage')); // NEW
+            if (!value.complete) main.append(node('p', 'Some joined projects are unavailable. Statistics are incomplete.')); // NEW
+            if (value.coverage.unattributedPlantings) main.append(node('small', 'Some planting groups have unknown historical creators.')); // NEW
+            const scroll = node('div', null, 'trellis-directory-table-scroll'), table = node('table'), head = node('thead'), headerRow = node('tr'); headerRow.append(node('th', 'Select')); // NEW
+            for (const [key, label] of [['name', 'Member'], ...(value.group.kind === 'community' ? [['projects', 'Projects']] : []), ['plantings', 'Plantings created'], ['scopes', 'Scopes owned'], ['since', 'Member since']]) { // NEW
+                const th = node('th'); if (key === 'projects') th.textContent = label; else { const active = state.sort === key; th.setAttribute('aria-sort', active ? state.direction === 'asc' ? 'ascending' : 'descending' : 'none'); const control = button(label, () => { state.direction = active ? state.direction === 'asc' ? 'desc' : 'asc' : ['plantings', 'scopes'].includes(key) ? 'desc' : 'asc'; state.sort = key; state.scroll = 0; void loadDirectory(); }, active ? 'trellis-directory-sort active' : 'trellis-directory-sort'); control.setAttribute('aria-label', 'Sort by ' + label + (active ? ', currently ' + (state.direction === 'asc' ? 'ascending' : 'descending') : '')); const icon = node('span', active ? state.direction === 'asc' ? '↑' : '↓' : '↕', 'trellis-directory-sort-icon'); icon.setAttribute('aria-hidden', 'true'); control.append(icon); th.append(control); } headerRow.append(th); // NEW
+            } // NEW
+            head.append(headerRow); table.append(head); const tbody = node('tbody'); // NEW
+            for (const person of state.rows) { // NEW
+                const row = node('tr'); row.tabIndex = 0; row.dataset.memberId = person.id; row.setAttribute('aria-selected', String(state.selected.has(person.id))); row.classList.toggle('selected', state.selected.has(person.id)); const checkCell = node('td'), check = node('input'); check.type = 'checkbox'; check.checked = state.selected.has(person.id); check.disabled = person.id === identity.identityId; check.setAttribute('aria-label', 'Select ' + person.name); // NEW
+                check.addEventListener('change', () => { if (check.checked) state.selected.add(person.id); else state.selected.delete(person.id); renderDirectory(); }); checkCell.append(check); row.append(checkCell); // NEW
+                const name = node('td'), label = node('span', person.name + (person.id === identity.identityId ? ' (You)' : '')); name.append(directoryAvatar(person), label); name.className = 'trellis-directory-person'; row.append(name); // NEW
+                if (value.group.kind === 'community') { const projects = node('td', person.projects.map(project => project.name).join(', ')); if (!person.projects.some(project => project.joined)) projects.append(node('small', 'No joined projects in common')); row.append(projects); } // NEW
+                row.append(node('td', person.plantings ?? '—'), node('td', person.scopes ?? '—'), node('td', person.since == null ? 'Unknown' : new Date(person.since).toLocaleDateString())); // NEW
+                const select = event => { if (event.target.closest('input,button,a')) return; state.selected = new Set([person.id]); renderDirectory(); body.querySelector('[data-member-id="' + person.id + '"]')?.focus({ preventScroll: true }); }; row.addEventListener('click', select); row.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('input,button,a')) { event.preventDefault(); select(event); } }); tbody.append(row); // CHANGE
+            } // NEW
+            table.append(tbody); scroll.append(table); if (!state.rows.length) scroll.append(node('p', 'No members match your search.')); // NEW
+            const paging = node('div', null, 'trellis-directory-controls'); paging.append(node('small', 'Showing ' + state.rows.length + ' of ' + value.filteredTotal + ' members')); if (value.next) paging.append(button('More members', () => void loadDirectory(value.next), undefined, 'open')); scroll.append(paging); scroll.addEventListener('scroll', () => { state.scroll = scroll.scrollTop; }); main.append(scroll); // NEW
+            const selection = node('div', null, 'trellis-directory-selection'), ids = [...state.selected], count = ids.length; selection.setAttribute('aria-label', 'Member actions'); selection.append(node('span', count ? count + (count === 1 ? ' member selected' : ' members selected') : 'Select a user to message')); // NEW
+            if (count === 1) selection.append(button('Open profile', () => void perform(openDirectoryProfile), undefined, 'open')); // NEW
+            const person = count === 1 ? state.rows.find(person => person.id === ids[0]) : null, message = button(count === 1 && person ? 'Message ' + person.name : count ? 'Message selected (' + count + ')' : 'Message selected', () => void perform(() => messageDirectoryMembers(ids)), undefined, 'open'); message.disabled = !count || ids.includes(identity.identityId) || ids.some(id => { const row = state.rows.find(person => person.id === id); return row && !row.canMessage; }); selection.append(message); main.append(selection); // NEW
+            body.append(navigation, main, overview); scroll.scrollTop = state.scroll; // CHANGE: DOM and focus order follow navigation, members, then right-side details.
+        } // NEW
         function groupNavigation(host) {
             for (const [kind, title] of [['project', 'Projects'], ['community', 'Communities']]) {
                 const groups = (summary?.groups || []).filter(group => group.kind === kind && !!group.archived === archiveView); if (!groups.length) continue;
@@ -210,6 +313,7 @@
                 inbox = after ? { ...result, rows: [...inbox.rows, ...result.rows] } : result; summary = result; updateAnchors();
                 renderLayout(inbox.rows); const controls = node('div', null, 'trellis-member-controls');
                 controls.append(button('Refresh', () => void perform(async () => { await service.refresh(credentials()); await refreshSummary(); await loadInbox(); })));
+                if (ui.getCurrentFile?.() && ui.editor?.graph?.__trellisReferences && root.Trellis?.users?.openWorkflowMessagesDialog) controls.append(button('Reference changes in current project', () => void leave(() => { const saved = {view, selected, expanded}; const result = root.Trellis.users.openWorkflowMessagesDialog(); if (result?.ok) { options.restore = saved; hideNow(); } }), undefined, 'open')); // CHANGE: recover unsent local drafts without scanning unopened projects or requiring an inbox notification.
                 const group = result.groups.find(group => group.key === options.groupKey);
                 if (group?.canSend && !archiveView) controls.append(button('New private conversation', () => void perform(chooseMembers), undefined, "open")); // CHANGE: shared button contract.
                 if (result.next) controls.append(button('More', () => void loadInbox(result.next), undefined, "open")); // CHANGE: shared button contract.
@@ -234,6 +338,8 @@
                 const previous = page?.conversationId === selected.id ? page : null, result = await service.conversation(credentials({ groupKey: selected.groupKey, conversationId: selected.id, participants: selected.participants, ...(previous ? { sinceVersion: previous.version } : {}), ...(older ? { after: older } : {}) })); // CHANGE
                 if (token !== request || scope !== generation || !visible) return;
                 if (previous && !result.historyReset) { const merged = new Map(previous.messages.map(message => [message.id, message])); for (const message of [...result.messages, ...(result.updates || [])]) merged.set(message.id, message); result.messages = [...merged.values()].sort((a, b) => (a.ordinal || a.acceptedAt) - (b.ordinal || b.acceptedAt)); if (!older) result.next = previous.next; } // CHANGE
+                const naming = renameKey(selected.id), pendingName = submissions.get(naming); // NEW
+                if (pendingName) { const outcome = await service.operationStatus(credentials({ operationId: pendingName.operationId })); if (token !== request || scope !== generation || !visible) return; if (outcome.state === 'accepted') { submissions.delete(naming); drafts.delete(naming); keptDrafts.delete(naming); } else if (['rejected', 'cancelled'].includes(outcome.state)) { submissions.delete(naming); report(Error(outcome.reason || 'The name could not be saved. Your draft is retained.')); } } // NEW
                 page = result; page.acknowledged = result.readThrough || 0; selected = { ...selected, kind: 'conversation', participants: result.participants, label: result.label || selected.label }; renderConversation(); if (result.historyReset) status.textContent = 'Conversation updated. Reload older messages as needed.'; // CHANGE
             } catch (error) { if (token === request) report(error); }
         }
@@ -243,6 +349,22 @@
             host.append(document.createTextNode(text.slice(offset)));
         }
         function conversationInput(extra = {}) { return credentials({ groupKey: selected.groupKey, conversationId: selected.id, participants: selected.participants, ...extra }); }
+        /** Optional initial names and explicit renames share the existing protected draft lifecycle. */ // NEW
+        function conversationNameControls(title) { // NEW
+            if (!selected.participants) return; // NEW
+            title.append(node('small', page.participantLabel || selected.participants.join(', '))); // NEW
+            if (page.renamedBy) title.append(node('small', 'Last named by ' + page.renamedBy)); // NEW
+            if (page.namePending) title.append(node('small', 'Waiting for encrypted conversation name…')); // NEW
+            if (page.archived || !page.canSend) return; // NEW
+            const initial = !page.latestOrdinal && !page.messages.length, key = initial ? nameKey(selected.id) : renameKey(selected.id), pending = submissions.get(key); // NEW
+            if (!initial && !drafts.has(key) && !pending) { title.append(button('Rename conversation', () => { drafts.set(key, page.name || ''); keptDrafts.set(key, page.name || ''); renderConversation(); body.querySelector('[data-conversation-name]')?.focus(); }, undefined, 'open')); return; } // NEW
+            const form = node('form', null, 'trellis-member-name-form'), label = node('label', initial ? 'Conversation name (optional)' : 'Conversation name'), input = node('input', null, 'trellis-member-name-input'); input.type = 'text'; input.maxLength = 120; input.value = drafts.get(key) ?? page.name ?? ''; input.dataset.conversationName = key; input.setAttribute('aria-label', initial ? 'Conversation name (optional)' : 'Conversation name'); input.readOnly = !!pending || initial && (submissions.has(selected.id) || page.outbox?.some(job => job.action === 'send')); // NEW
+            input.addEventListener('input', () => drafts.set(key, input.value)); input.addEventListener('focus', () => { composing = true; }); input.addEventListener('blur', () => { composing = false; }); label.append(input); form.append(label, node('small', initial ? 'Visible to all participants. Saved with your first message.' : 'Any current participant can rename this conversation. Clear the field to use participant names.')); // NEW
+            if (!initial) { // NEW
+                const save = button(pending ? 'Confirm name update' : 'Save name', () => form.requestSubmit(), undefined, 'add'), cancel = button('Cancel', () => { drafts.delete(key); keptDrafts.delete(key); renderConversation(); }, undefined, 'close'); cancel.disabled = !!pending; form.append(save, cancel); // NEW
+                form.addEventListener('submit', event => { event.preventDefault(); const scope = generation; void perform(async () => { const attempt = submissions.get(key) || { name: input.value, expectedNameVersion: page.nameVersion || 0, operationId: root.crypto.randomUUID() }; submissions.set(key, attempt); try { await service.renameConversation(conversationInput(attempt)); } catch (error) { if (scope === generation && ['MEMBER_MESSAGE_REJECTED', 'MEMBER_IDENTITY_CHANGED'].includes(error.code)) submissions.delete(key); throw error; } if (scope === generation) { await loadConversation(); if (submissions.has(key)) status.textContent = 'Name update queued. Waiting for confirmation.'; } }); }); // NEW
+            } else form.addEventListener('submit', event => event.preventDefault()); title.append(form); // NEW
+        } // NEW
         /** Release only this lease generation; late callbacks cannot close its replacement. */ // CHANGE
         function releaseEdit() { // CHANGE
             editSequence++; pendingEdit = null; clearTimeout(leaseTimer);
@@ -348,6 +470,7 @@
             const active = document.activeElement, focused = body.contains(active) && active.tagName === 'TEXTAREA' ? { editId: active.dataset.editMessageId, start: active.selectionStart, end: active.selectionEnd, scroll: active.scrollTop } : null; // CHANGE // NEW
             const detail = node('section', null, 'trellis-member-detail'), title = node('div', null, 'trellis-member-conversation-title');
             title.append(node('small', page.groupName), node('h3', selected.label || 'Shared conversation'), node('small', selected.participants ? 'Private · ' + selected.participants.length + ' participants' : 'Shared with current and future members'));
+            conversationNameControls(title); // NEW
             if (page.archived) title.append(node('p', 'Archived · read-only history from before you left.'));
             else title.append(button(page.muted ? 'Unmute' : 'Mute', () => void perform(async () => { await service.setMuted(conversationInput({ muted: !page.muted })); page.muted = !page.muted; await refreshSummary(); renderConversation(); })));
             const history = node('div', null, 'trellis-member-history'); history.setAttribute('role', 'log'); history.setAttribute('aria-label', 'Conversation'); history.dataset.conversationId = conversationId; history.tabIndex = 0; // CHANGE
@@ -361,6 +484,7 @@
                     row.append(inlineEditor(activeEdit));
                 } else {
                     const text = node('div', null, 'trellis-member-message-text'); if (message.deleted) text.textContent = 'Message deleted'; else if (message.pendingHistory) text.textContent = 'Waiting for encrypted history…'; else renderText(text, message.text); row.append(text);
+                    if (!message.deleted && !message.pendingHistory) for (const link of message.references || []) row.append(button(link.label, () => void perform(async () => { if (!root.TrellisInventories?.openResource) throw Error('Open Exchange to enable Trellis resource links.'); await root.TrellisInventories.openResource(ui, link.reference); }), 'trellis-member-message-reference', 'open')); // NEW: native navigation checks current access when the reference is opened.
                     if (message.author === identity.identityId && !message.deleted && !message.pendingHistory && !page.archived) {
                         const actions = node('div', null, 'trellis-member-message-actions');
                         if (Date.now() < message.editUntil) { const edit = button(pendingEdit?.id === message.id ? 'Connecting…' : 'Edit', () => void startEdit(message), 'trellis-member-edit-button'); edit.disabled = !!(pendingEdit || editing?.saving || editing?.uncertain); actions.append(edit); }
@@ -386,7 +510,7 @@
                 input.addEventListener('compositionstart', () => { composing = true; }); input.addEventListener('compositionend', () => { composing = false; schedule(); }); // NEW
                 const send = button(submissions.has(draftKey) ? 'Confirm send' : 'Send', () => form.requestSubmit(), 'trellis-member-send', 'add'); form.append(input, send); // CHANGE: shared button contract.
                 form.addEventListener('submit', event => { event.preventDefault(); const text = input.value; if (!text.trim() || scope !== generation || selected?.id !== conversationId) return; const original = selected.id; // CHANGE
-                     void perform(async () => { const attempt = submissions.get(draftKey) || { text, operationId: root.crypto.randomUUID() }; submissions.set(draftKey, attempt); input.readOnly = true; const args = conversationInput(attempt); try { await service.send(args); } catch (error) { if (scope === generation && ['MEMBER_MESSAGE_REJECTED', 'MEMBER_IDENTITY_CHANGED'].includes(error.code)) { submissions.delete(draftKey); input.readOnly = false; } else send.textContent = 'Confirm send'; throw error; } if (scope !== generation) return; submissions.delete(draftKey); drafts.delete(draftKey); keptDrafts.delete(draftKey); if (selected?.id === original) { await loadConversation(); } }); }); // CHANGE
+                     void perform(async () => { const name = drafts.get(nameKey(original)); const attempt = submissions.get(draftKey) || { text, operationId: root.crypto.randomUUID(), ...(!page.latestOrdinal && selected.participants && name?.trim() ? { name: name.trim() } : {}) }; submissions.set(draftKey, attempt); input.readOnly = true; const args = conversationInput(attempt); try { await service.send(args); } catch (error) { if (scope === generation && ['MEMBER_MESSAGE_REJECTED', 'MEMBER_IDENTITY_CHANGED'].includes(error.code)) { submissions.delete(draftKey); input.readOnly = false; } else send.textContent = 'Confirm send'; throw error; } if (scope !== generation) return; submissions.delete(draftKey); drafts.delete(draftKey); keptDrafts.delete(draftKey); drafts.delete(nameKey(original)); keptDrafts.delete(nameKey(original)); if (selected?.id === original) { await loadConversation(); } }); }); // CHANGE
                 input.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); } }); detail.append(form);
             }
             const listRows = inbox?.rows?.filter(row => row.groupKey === selected.groupKey) || []; if (!listRows.some(row => row.id === selected.id)) listRows.unshift(selected); renderLayout(listRows, detail); // CHANGE
@@ -412,6 +536,7 @@
             else if (row.kind === 'community') root.TrellisGardenHome?.showProjects(ui, { section: 'requests' });
             else {
                 await openProject(row.route.diagramId);
+                if (row.kind === 'coordination') { const sharing = ui.editor.graph.__trellisSharing || root.Trellis?.sharing; if (!sharing?.showCoordinationSettings) throw Error('Reopen this project in a compatible Trellis build to review coordination.'); await sharing.showCoordinationSettings(); options.restore = saved; return; } // NEW
                 if (row.kind === 'change-rejection') { const sharing = ui.editor.graph.__trellisSharing || root.Trellis?.sharing; if (!sharing?.reviewNotification) throw Error('Reopen this project in a compatible Trellis build to view the rejection.'); await sharing.reviewNotification(row.route.notificationId); options.restore = saved; return; } // NEW: details and read acknowledgement belong to the authenticated project review service.
                 selectScope(row.route); const graph = ui.editor.graph, cell = graph.getModel().getCell(row.route.scopeCellId); if (cell) graph.setSelectionCell(cell); // CHANGE
                 root.Trellis?.users?.openWorkflowMessagesDialog?.({ scopeCell: cell });
@@ -422,14 +547,17 @@
             const scope = generation, sameConversation = visible && !next.onBack && view === 'conversation' && next.view === 'conversation' && next.conversationId === selected?.id && (!next.groupKey || next.groupKey === selected?.groupKey); // CHANGE
             if (disposed || exitPrompt || (visible && !sameConversation && !await leave(() => {})) || scope !== generation) return false; // CHANGE
             if (next.conversationId !== selected?.id || next.groupKey && next.groupKey !== selected?.groupKey) releaseEdit(); // CHANGE
+            if (next.view && next.view !== 'conversation') directoryReturn = false; // NEW
             options = { ...options, ...next, anchor: next.anchor, onBack: next.onBack, openAccount: next.openAccount }; root.Trellis?.users?.hideManageAccess?.(); create(); visible = true; // CHANGE: return callbacks and anchors belong to this opening, never the previous surface.
-            if (next.onBack) { selected = null; options.groupKey = null; options.restore = null; expanded = false; archiveView = false; } // CHANGE: combined menu destinations start at the active inbox or management root without discarding drafts.
+            if (next.onBack) { selected = null; options.groupKey = next.view === 'directory' ? next.groupKey : null; options.restore = null; expanded = false; archiveView = false; } // CHANGE: combined menu destinations start at the active inbox or management root without discarding drafts.
             if (next.view) view = next.view;
             else if (options.restore) { ({ view, selected, expanded } = options.restore); options.restore = null; }
             else view = 'account';
             if (next.groupKey) options.groupKey = next.groupKey;
             if (next.conversationId) { selected = { id: next.conversationId, groupKey: next.groupKey, participants: next.participants ?? null, label: next.label || 'Conversation' }; view = 'conversation'; }
-            await refreshSummary(); if (scope !== generation || disposed || !visible) return false; await render(); if (scope !== generation || disposed || !visible) return false; updateAnchors(); panel?.focus({ preventScroll: true }); // CHANGE
+            await refreshSummary(); if (scope !== generation || disposed || !visible) return false; // CHANGE
+            if (next.group) { const group = summary?.groups?.find(group => group.kind === next.group.kind && group.id === next.group.id && !group.archived); if (!group) { report(Error('Current project or community membership is required.')); return false; } options.groupKey = group.key; } // NEW
+            await render(); if (scope !== generation || disposed || !visible) return false; updateAnchors(); panel?.focus({ preventScroll: true }); // CHANGE
             return visible; // CHANGE
         }
         /** Optional label preserves action text; anchor keeps placement stable after an enclosing disclosure closes. */ // CHANGE
@@ -437,7 +565,7 @@
             if (!anchors.has(anchor)) anchor.addEventListener('click', event => { event.preventDefault(); event.stopImmediatePropagation(); const current = anchors.get(anchor) || {}, positionAnchor = current.anchor || anchor; if (visible && options.anchor === positionAnchor) hide(); else void open({ ...current, anchor: positionAnchor }); }, true); // CHANGE: callers may position the hub at a persistent trigger outside a dismissed account form.
             anchors.set(anchor, config); updateAnchors();
         }
-        function schedule() { clearTimeout(timer); timer = root.setTimeout(async () => { if (disposed) return; await refreshSummary(); if (exitPrompt) return; if (visible && view === 'inbox') await loadInbox(); else if (visible && view === 'conversation' && !composing) { saveReadingPosition(); await loadConversation(); } else if (visible && view === 'account') renderAccount(); }, 150); } // CHANGE
+        function schedule() { clearTimeout(timer); timer = root.setTimeout(async () => { if (disposed) return; await refreshSummary(); if (exitPrompt) return; if (visible && view === 'inbox') await loadInbox(); else if (visible && view === 'conversation' && !composing) { saveReadingPosition(); await loadConversation(); } else if (visible && view === 'directory' && !body?.querySelector('input:focus,select:focus')) await loadDirectory(); else if (visible && view === 'account') renderAccount(); }, 150); } // CHANGE
         /** The decision owns Escape and Tab even when focus was in the floating guide. */ // CHANGE
         function guardKeys(event) { // CHANGE
             if (!visible) return; // CHANGE

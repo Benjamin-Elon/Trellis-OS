@@ -1,6 +1,7 @@
+import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Current seed-agreement access derives from pinned garden authority, independently of community membership. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
-import { verifyGardenEvidence } from './trellis-community-protocol.js'; // NEW
+import { verifyGardenEvidence, cloneGardenEvidence } from './trellis-community-protocol.js'; // NEW
 import { verifyExchangeCoordinatorEndpoint } from './trellis-exchange-evidence.js'; // NEW
 const requireThat = (condition, message) => { if (!condition) throw Object.assign(new Error(message), { code: 'EXCHANGE_ACCESS_UNAVAILABLE' }); }; // NEW
 const same = (left, right) => canonical(left) === canonical(right); // NEW
@@ -57,12 +58,12 @@ export function verifySeedChannelPolicy(record, agreement, nonce) { // NEW
     const proofs = value.sources.map((source, index) => { // NEW
         requireThat(same(source.anchor, scope.sources[index].anchor), 'Private agreement authority changed its pinned source.'); // NEW
         const proof = verifyGardenEvidence(source.evidence, source.anchor); // NEW
-        requireThat(same(source.position, proof.coordination.authority.payload.parent), 'Source authority does not match its challenged accepted position.'); // NEW
+        requireThat(same(source.position, projectAuthorityRecord(proof.coordination).payload.parent), 'Source authority does not match its challenged accepted position.'); // NEW
         return proof; // NEW
     }); // NEW
     const origin = proofs[scope.sources.indexOf(scope.origin)], endpoint = verifyExchangeCoordinatorEndpoint(value.coordinatorEndpoint, origin); // CHANGE
     requireThat(value.authorDeviceId === endpoint.deviceId && verifyRecord(record, endpoint.publicKey), 'The current originating coordinator must sign private agreement access.'); // NEW
-    return { agreementId: agreement.id, scopeDigest: scope.digest, members: seedChannelMembers(scope.sources, proofs), coordinator: { deviceId: endpoint.deviceId, publicKey: endpoint.publicKey, endpoint: structuredClone(value.coordinatorEndpoint) }, sources: structuredClone(value.sources) }; // CHANGE
+    return { agreementId: agreement.id, scopeDigest: scope.digest, members: seedChannelMembers(scope.sources, proofs), coordinator: { deviceId: endpoint.deviceId, publicKey: endpoint.publicKey, endpoint: structuredClone(value.coordinatorEndpoint) }, sources: value.sources.map(source => ({ ...structuredClone(source), evidence: cloneGardenEvidence(source.evidence) })) }; // CHANGE
 } // NEW
 
 /** Main-process authority callbacks perform live authenticated challenges, never reads of cached renderer evidence. */ // NEW
@@ -75,7 +76,7 @@ export function createSeedChannelPolicy({ agreement, authority, acceptedSource, 
         for (const source of [...scope.sources.filter(source => source !== scope.origin), scope.origin]) { // NEW
             const current = await (acceptedSource || authority)(structuredClone(source.anchor)); available(); // CHANGE: production reads trust accepted source results; strict live challenges remain available for legacy recovery. // NEW
             const proof = verifyGardenEvidence(current?.evidence, source.anchor); // NEW
-            requireThat(same(proof.coordination.authority.payload.parent, current.position), 'Source authority does not match its challenged accepted position.'); // NEW
+            requireThat(same(projectAuthorityRecord(proof.coordination).payload.parent, current.position), 'Source authority does not match its challenged accepted position.'); // NEW
             sources.push({ anchor: source.anchor, evidence: current.evidence, position: current.position }); // NEW
             if (source === scope.origin) coordinatorEndpoint = current.coordinatorEndpoint; // NEW
         } // NEW

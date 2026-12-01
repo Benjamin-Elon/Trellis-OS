@@ -44,7 +44,7 @@ async function verifyContextualHelp(win, run, settle, mouse) {
     }; // NEW
     const guideProgress = await run('JSON.stringify(graph.__trellisQuickstart.getState().preferences.sections)'); // NEW
     await clickGuide('[data-quickstart-focus="button:Browse help"]'); // NEW
-    assert.deepEqual(await run("['projects','history','structures','roadmap'].filter(key=>document.querySelector('[data-quickstart-topic='+key+']'))"), []); // NEW: retired topics never appear in the native help browser.
+    assert.deepEqual(await run("['projects','history','structures','roadmap','layout'].filter(key=>document.querySelector('[data-quickstart-topic='+key+']'))"), []); // NEW: retired topics never appear in the native help browser.
     assert.equal(await run("!!document.querySelector('[data-quickstart-topic=equipment]')"), true); // NEW: Equipment remains available.
     assert.equal(await run('contextBlurs'), 0); // NEW
     assert.equal(await run("document.querySelector('[data-quickstart-category][open]').dataset.quickstartCategory"), 'Tools'); // NEW
@@ -135,10 +135,10 @@ async function verifyOwnerLifecycle(win, run, settle, mouse) { // NEW
         assert.equal(await run("!!document.querySelector('.trellis-quickstart-card')"), false, 'reopening the overlay must not reopen help'); // NEW
         const before = await run('({xml:mxUtils.getXml(new mxCodec().encode(graph.model)),selection:graph.getSelectionCells().map(cell=>cell.id)})'); // NEW
         assert.equal(await run("document.querySelector('.trellis-root-module-overlay [data-trellis-quickstart-help]')===null"), true); // NEW: regular module creation has no standalone guide.
-        await run("TrellisQuickstartCatalog.bindSurface(document.querySelector('.trellis-root-module-overlay'),'layout');void 0"); await settle(); // CHANGE: reuse the real native dismissal owner to exercise a retained topic.
+        await run("TrellisQuickstartCatalog.bindSurface(document.querySelector('.trellis-root-module-overlay'),'equipment');void 0"); await settle(); // CHANGE: reuse the real native dismissal owner to exercise a retained topic.
         const help = await run(`(()=>{const overlay=document.querySelector('.trellis-root-module-overlay'),box=overlay.querySelector('[data-trellis-quickstart-help]').getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()`); // NEW
         mouse('mouseDown', help.x, help.y); mouse('mouseUp', help.x, help.y); await settle(); // NEW
-        assert.equal(await run('graph.__trellisQuickstart.getState().section'), 'layout'); // NEW
+        assert.equal(await run('graph.__trellisQuickstart.getState().section'), 'equipment'); // NEW
         await run(` // NEW
             window.closedOwnerMeasurements=0; // NEW
             const overlay=document.querySelector('.trellis-root-module-overlay'),measure=overlay.getBoundingClientRect.bind(overlay); // NEW

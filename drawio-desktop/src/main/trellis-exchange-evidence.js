@@ -1,3 +1,5 @@
+import { cloneGardenEvidence } from './trellis-community-protocol.js'; // NEW
+import { projectAuthorityRecord, projectAuthorityParent } from './trellis-coordinator-policy.js'; // NEW
 /** Verify source accounting across the existing coordinator ancestry without disclosing a private canvas. */ // NEW
 import crypto from 'node:crypto'; // NEW
 import { canonical, digest, safeId, verifyRecord, hasCanvasAccess, signRecord, SYNC_PROTOCOL } from './trellis-share-protocol.js'; // CHANGE
@@ -31,8 +33,8 @@ export function exchangeGardenPrincipals(parsed, canvas, at, gardens, capabiliti
 /** Source owners attest a single accepted position; neither canvas contents nor seed balances enter the response. */ // NEW
 export function attestExchangeAuthority({ parsed, canvas, state, coordination, deviceId, privateKey, at, gardens, capabilities }) { // CHANGE
     const position = { epoch: state.epoch, sequence: state.sequence, hash: state.headHash }; // NEW
-    requireThat(deviceId === canvas.coordinatorDeviceId && same(coordination?.authority?.payload?.parent, position) && coordination.authority.payload.deviceId === deviceId && same(coordination.authority.payload.members, canvas.members) && coordination.authority.payload.candidates.some(candidate => candidate.deviceId === deviceId && candidate.publicKey === canvas.coordinatorPublicKey), 'The source authority changed while its proof was prepared.'); // NEW
-    const descriptor = { shareId: canvas.shareId, diagramId: canvas.diagramId, membershipVersion: canvas.membershipVersion || 0, coordinatorPublicKey: canvas.coordinatorPublicKey }; // NEW
+    requireThat(deviceId === canvas.coordinatorDeviceId && same(projectAuthorityRecord(coordination)?.payload?.parent, position) && projectAuthorityRecord(coordination).payload.deviceId === deviceId && same(projectAuthorityRecord(coordination).payload.members, canvas.members) && projectAuthorityRecord(coordination).payload.candidates.some(candidate => candidate.deviceId === deviceId && candidate.publicKey === canvas.coordinatorPublicKey), 'The source authority changed while its proof was prepared.'); // NEW
+    const descriptor = { ...(canvas.protocolVersion >= 6 ? { genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey } : {}), shareId: canvas.shareId, diagramId: canvas.diagramId, membershipVersion: canvas.membershipVersion || 0, coordinatorPublicKey: canvas.coordinatorPublicKey }; // NEW
     const evidence = signRecord({ schema: SYNC_PROTOCOL.community, kind: 'garden-evidence', descriptor, revision: state.sequence + 1, coordination, ...exchangeGardenPrincipals(parsed, canvas, at, gardens, capabilities), ...(gardens !== undefined || capabilities !== undefined ? { privateAuthority: true } : {}), binding: state.community?.binding || null, deleted: false }, privateKey); // CHANGE
     verifyGardenEvidence(evidence, { shareId: canvas.shareId, diagramId: canvas.diagramId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey }); // NEW
     return { evidence, position }; // NEW
@@ -40,7 +42,7 @@ export function attestExchangeAuthority({ parsed, canvas, state, coordination, d
 
 /** Bind an encryption endpoint to the selected coordinator; its signature alone does not establish current authority. */ // NEW
 export function verifyExchangeCoordinatorEndpoint(endpoint, authority) { // NEW
-    const value = endpoint?.payload, coordinator = authority.coordination.authority.payload; // NEW
+    const value = endpoint?.payload, coordinator = projectAuthorityRecord(authority.coordination).payload; // NEW
     requireThat(value?.schema === SYNC_PROTOCOL.community && value.kind === 'community-endpoint' && value.deviceId === coordinator.deviceId && value.publicKey === authority.descriptor.coordinatorPublicKey && verifyRecord(endpoint, value.publicKey), 'The private endpoint does not belong to the current originating coordinator.'); // NEW
     try { // NEW
         const key = value.exchangeKey; requireThat(key?.kty === 'EC' && key.crv === 'P-256' && !Object.hasOwn(key, 'd'), 'Invalid coordinator encryption key.'); // NEW
@@ -53,15 +55,15 @@ export function verifyExchangeCoordinatorEndpoint(endpoint, authority) { // NEW
 export function verifyExchangeAuthorityResponse(record, { anchor, nonce }) { // NEW
     safeId(nonce); const value = record?.payload, proof = verifyGardenEvidence(value?.evidence, anchor); // NEW
     const endpoint = verifyExchangeCoordinatorEndpoint(value.coordinatorEndpoint, proof); // NEW
-    requireThat(value.schema === 1 && value.kind === 'exchange-authority-response' && value.contractRevision === SYNC_PROTOCOL.contractRevision && value.nonce === nonce && value.shareId === anchor.shareId && value.diagramId === anchor.diagramId && value.authorDeviceId === endpoint.deviceId && same(value.position, proof.coordination.authority.payload.parent) && verifyRecord(record, endpoint.publicKey), 'The source response does not match this live authority challenge.'); // NEW
+    requireThat(value.schema === 1 && value.kind === 'exchange-authority-response' && value.contractRevision === SYNC_PROTOCOL.contractRevision && value.nonce === nonce && value.shareId === anchor.shareId && value.diagramId === anchor.diagramId && value.authorDeviceId === endpoint.deviceId && same(value.position, projectAuthorityRecord(proof.coordination).payload.parent) && verifyRecord(record, endpoint.publicKey), 'The source response does not match this live authority challenge.'); // NEW
     requireThat(Object.keys(value).every(key => ['schema', 'kind', 'contractRevision', 'authorDeviceId', 'shareId', 'diagramId', 'nonce', 'evidence', 'position', 'coordinatorEndpoint'].includes(key)), 'Source authority responses contain routing and permission evidence only.'); // NEW
-    return { evidence: structuredClone(value.evidence), position: structuredClone(value.position), coordinatorEndpoint: structuredClone(value.coordinatorEndpoint) }; // NEW
+    return { evidence: cloneGardenEvidence(value.evidence), position: structuredClone(value.position), coordinatorEndpoint: structuredClone(value.coordinatorEndpoint) }; // NEW
 } // NEW
 
 /** A newly delivered proof cannot replace a known selected epoch with its predecessor or a sibling. */ // NEW
 export function requireExchangeAuthorityProgress(previousRecord, nextRecord, anchor) { // NEW
     const next = verifyGardenEvidence(nextRecord, anchor); if (!previousRecord) return next; // NEW
-    const previous = verifyGardenEvidence(previousRecord, anchor).coordination.authority.payload; checkPositionProgress({ ...previous.parent, deviceId: previous.deviceId }, next); // NEW
+    const previous = projectAuthorityRecord(verifyGardenEvidence(previousRecord, anchor).coordination).payload; checkPositionProgress({ ...previous.parent, deviceId: previous.deviceId }, next); // NEW
     return next; // NEW
 } // NEW
 /** Compare an accepted minimal contact position with a fully verified current origin, without publishing the private source policy. */ // NEW
@@ -71,19 +73,20 @@ export function requireExchangePositionProgress(previous, nextRecord, anchor) { 
 } // NEW
 /** A successor must retain the known epoch and its accepted prefix, including the exact boundary hash. */ // NEW
 function checkPositionProgress(previous, next) { // NEW
-    const current = next.coordination.authority.payload, boundary = current.parent.epoch === previous.epoch ? current : next.coordination.ancestry.map(frame => frame.authority.payload).find(frame => frame.parent.epoch === previous.epoch); // NEW
+    const current = projectAuthorityRecord(next.coordination).payload, boundary = current.parent.epoch === previous.epoch ? current : projectAuthorityParent(next.coordination, previous.epoch); // CHANGE
     requireThat(boundary && boundary.deviceId === previous.deviceId && boundary.parent.sequence >= previous.sequence && (boundary.parent.sequence !== previous.sequence || boundary.parent.hash === previous.hash), 'Exchange source authority regressed or selected an unrelated coordinator branch.'); // NEW
 } // NEW
 
 /** The already verified ancestry selects each epoch's signer and accepted cutoff; no historical decision replay is needed. */ // NEW
 function receiptAuthority(evidence, anchor, receipt) { // NEW
+    if (evidence.coordination.version === 2) { const parent = projectAuthorityParent(evidence.coordination, receipt.epoch); requireThat(parent && parent.deviceId === receipt.deviceId && receipt.sequence <= parent.parent.sequence, 'Receipt is outside the verified source authority.'); return parent.coordinatorPublicKey || evidence.descriptor.coordinatorPublicKey; } // NEW
     let key = anchor.genesisCoordinatorPublicKey || anchor.coordinatorPublicKey; // NEW
     for (const frame of evidence.coordination.ancestry || []) { // NEW
         const authority = frame.authority.payload; // NEW
         if (authority.parent.epoch === receipt.epoch && authority.deviceId === receipt.deviceId && receipt.sequence <= authority.parent.sequence) return key; // NEW
         key = frame.transition.payload.successorPublicKey; // NEW
     } // NEW
-    const authority = evidence.coordination.authority.payload; // NEW
+    const authority = projectAuthorityRecord(evidence.coordination).payload; // NEW
     return authority.parent.epoch === receipt.epoch && authority.deviceId === receipt.deviceId && receipt.sequence <= authority.parent.sequence ? key : null; // NEW
 } // NEW
 
@@ -92,8 +95,8 @@ export function verifyExchangeGardenReceipt(certificate, anchor) { // NEW
     requireThat(certificate?.gardenEvidence && certificate.receipt && anchor, 'Accepted garden receipt evidence is required.'); // NEW
     const evidence = verifyGardenEvidence(certificate.gardenEvidence, anchor), receipt = certificate.receipt.payload, proposal = receipt?.proposal?.payload; // NEW
     const key = receipt && Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0 && receiptAuthority(evidence, anchor, receipt); // NEW
-    requireThat(key && verifyRecord(certificate.receipt, key) && receipt.schema === 5 && receipt.kind === 'receipt' && receipt.result?.accepted === true && receipt.shareId === anchor.shareId && receipt.diagramId === anchor.diagramId && receipt.payloadHash === digest(canonical(proposal)), 'Invalid accepted garden receipt or coordinator ancestry.'); // NEW
-    requireThat(proposal?.schema === 5 && proposal.id === receipt.id && proposal.shareId === receipt.shareId && proposal.diagramId === receipt.diagramId, 'Accepted garden receipt scope changed.'); // NEW
+    requireThat(key && verifyRecord(certificate.receipt, key) && receipt.schema === SYNC_PROTOCOL.garden && receipt.kind === 'receipt' && receipt.result?.accepted === true && receipt.shareId === anchor.shareId && receipt.diagramId === anchor.diagramId && receipt.payloadHash === digest(canonical(proposal)), 'Invalid accepted garden receipt or coordinator ancestry.'); // NEW
+    requireThat(proposal?.schema === SYNC_PROTOCOL.garden && proposal.id === receipt.id && proposal.shareId === receipt.shareId && proposal.diagramId === receipt.diagramId, 'Accepted garden receipt scope changed.'); // NEW
     return { evidence, receipt, proposal, coordinatorPublicKey: key }; // NEW
 } // NEW
 
@@ -108,7 +111,7 @@ export function receiptInventoryCommand(certificate, proposal) { // CHANGE
 /** Live transport must supply its challenged position separately; a signed but stale public proof cannot claim freshness. */ // NEW
 function currentSource(evidence, expected) { // NEW
     safeId(expected.agreementId); // NEW
-    requireThat(/^[a-f0-9]{64}$/.test(expected.termsDigest) && expected.garden?.diagramId === expected.anchor?.diagramId && expected.position && same(evidence.coordination.authority.payload.parent, expected.position), 'Current source evidence does not match the challenged garden position.'); // NEW
+    requireThat(/^[a-f0-9]{64}$/.test(expected.termsDigest) && expected.garden?.diagramId === expected.anchor?.diagramId && expected.position && same(projectAuthorityRecord(evidence.coordination).payload.parent, expected.position), 'Current source evidence does not match the challenged garden position.'); // NEW
     return evidence.members; // NEW
 } // NEW
 

@@ -19,7 +19,7 @@ function exchangeKey(key) { // NEW
 /** System-only orchestration. execute performs a local domain transition; cross-garden effects use preparation/recovery after acceptance. */ // NEW
 export function createExchangeChannelOwner({ agreement, directory, deviceId, keys, profile, origin, policy, transport, execute, prepareOperation = async () => null, writeAtomic, writeImmutable, withAuthorization = (_context, operation) => operation(), onPublish = async () => {}, isOnline = () => false, now = () => Date.now() }) { // CHANGE
     const accepted = structuredClone(agreement), channelId = 'exchange-channel-' + safeId(accepted.id); // NEW
-    const canvas = { protocolVersion: 5, shareId: 'exchange-' + digest(accepted.id), diagramId: accepted.originAnchor.diagramId, folderPath: directory, coordinatorDeviceId: null, coordinatorPublicKey: null, members: [] }; // NEW
+    const canvas = { protocolVersion: 6, shareId: 'exchange-' + digest(accepted.id), diagramId: accepted.originAnchor.diagramId, folderPath: directory, coordinatorDeviceId: null, coordinatorPublicKey: null, members: [] }; // NEW
     let generation = 0, runningGeneration = 0, queue = Promise.resolve(); // NEW
     function available() { if (generation !== runningGeneration || isOnline() !== true || canvas.coordinatorDeviceId !== deviceId || canvas.coordinatorPublicKey !== keys.publicKey) throw denied(); } // NEW
     const peers = createPeerSubmissions({ canvas, deviceId, keys, profile, writeAtomic, writeImmutable, onPublish, assertActive: available }); // NEW

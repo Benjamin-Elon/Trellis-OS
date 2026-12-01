@@ -372,8 +372,8 @@ for (const filePath of [appPath, appBundlePath, integrateBundlePath]) { // NEW
         assert.equal(requests.length, 1); assert.equal(requests[0].url, './plugins/garden_planner_plugins/Trellis_Allocation_Core.js'); // NEW
         requests[0].fail('injected missing dependency'); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(context.App.embedModePluginsCount, 0); // NEW
         context.App.loadInventoryPlugin('gardenPlanner'); assert.equal(requests.length, 2); // NEW
-        for (const [index, global] of [[1, 'TrellisAllocationCore'], [2, 'TrellisSeedsCore'], [3, 'TrellisOwnerWorkspaceCore'], [4, 'TrellisOwnerWorkspace'], [5, 'TrellisExchangeCore'], [6, 'TrellisPlannerCore']]) { context.window[global] = {}; requests[index].done(); await new Promise(resolve => setTimeout(resolve, 0)); } // CHANGE
-        assert.equal(requests[7].url, './plugins/garden_planner_plugins/Year_Planner.js'); // CHANGE
-        context.App.loadInventoryPlugin('gardenPlanner'); assert.equal(requests.length, 8); // CHANGE
+        for (const [index, global] of [[1, 'TrellisAllocationCore'], [2, 'TrellisSeedsCore'], [3, 'TrellisProcurementCore'], [4, 'TrellisProcurement'], [5, 'TrellisOwnerWorkspaceCore'], [6, 'TrellisOwnerWorkspace'], [7, 'TrellisExchangeCore'], [8, 'TrellisPlannerCore']]) { context.window[global] = {}; requests[index].done(); await new Promise(resolve => setTimeout(resolve, 0)); } // CHANGE
+        assert.equal(requests[9].url, './plugins/garden_planner_plugins/Year_Planner.js'); // CHANGE
+        context.App.loadInventoryPlugin('gardenPlanner'); assert.equal(requests.length, 10); // CHANGE
     }); // NEW
 } // NEW

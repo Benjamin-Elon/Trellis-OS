@@ -11,6 +11,14 @@ export function projectImages(state) { // NEW
     return cells.length ? images.normalize(globalThis.TrellisContentPolicy.json(cells[0].node.getAttribute(images.ATTR))) : null; // CHANGE: reject oversized JSON before parsing originals.
 } // NEW
 export const imageVersion = value => digest(canonical(value || null)); // NEW
+/** Public authorization records carry only immutable raster references; document crop originals stay in accepted document metadata. */ // NEW
+export async function publicProjectImages(value, repository) { // NEW
+    const display = images.display(value); if (!display || display.version === 2) return display; // NEW
+    async function store(photo, target) { // NEW
+        if (!photo) return null; const bytes = Buffer.from(photo.dataUrl.slice(photo.dataUrl.indexOf(',') + 1), 'base64'), ref = await repository.put('image', bytes); // NEW
+        return { version: '2', ref, mimeType: 'image/png', shape: photo.shape, updatedAt: photo.updatedAt, width: target === 'full' ? 640 : 96, height: target === 'full' ? 360 : photo.shape === 'landscape' ? 54 : 96 }; // NEW
+    } return { version: 2, full: await store(display.full, 'full'), thumbnail: await store(display.thumbnail, 'thumbnail') }; // NEW
+} // NEW
 /** Replace only image metadata; the caller's normal accepted save owns all other content. */ // NEW
 export function withProjectImages(xml, value) { // NEW
     const state = inspectDiagram(xml), normalized = images.normalize(value), cell = state.cells.find(cell => cell.node.hasAttribute(images.ATTR)) || state.cells.find(metadata); // NEW

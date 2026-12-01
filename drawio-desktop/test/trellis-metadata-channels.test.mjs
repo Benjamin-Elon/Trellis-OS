@@ -19,3 +19,16 @@ test('community peer removal waits for complete transport delivery and retries a
     channels = createMetadataChannels(options); complete = true; await channels.configure({ ...input, devices: ['local'] }); // CHANGE
     assert.deepEqual(config.folders[0].devices.map(device => device.deviceID), ['local']); assert.ok(calls.some(endpoint => endpoint.startsWith('db/scan?'))); // CHANGE
 }); // CHANGE
+
+/** A routing page adds connectivity without replacing peers learned from another authenticated page. */ // NEW
+test('paged private channel peers merge across restart and an explicit complete set can replace them', async t => { // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-channel-pages-')); // NEW
+    t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-channel-pages-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
+    const options = { profile: root, initialize: async () => {}, start: async () => {}, writeAtomic, isReady: () => false, canConfigure: () => false, api: async () => ({}) }; // NEW
+    const input = { kind: 'exchange', id: 'csa', directory: path.join(root, 'data'), devices: ['local', 'page-one'], mergeDevices: true }; // NEW
+    await createMetadataChannels(options).configure(input); // NEW
+    const channels = createMetadataChannels(options); await channels.configure({ ...input, devices: ['local', 'page-two'] }); // NEW
+    assert.deepEqual((await channels.load())[0].devices, ['local', 'page-one', 'page-two']); // NEW
+    await channels.configure({ ...input, mergeDevices: false, devices: ['local', 'page-two'] }); // NEW
+    assert.deepEqual((await channels.load())[0].devices, ['local', 'page-two']); // NEW
+}); // NEW

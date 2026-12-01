@@ -7,8 +7,8 @@ import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // NEW
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
-import { writeImmutable } from '../src/main/trellis-syncthing-service.js'; // NEW
-import { inspectDiagram, digest, canonical } from '../src/main/trellis-share-protocol.js'; // NEW
+import { writeAtomic, writeImmutable } from '../src/main/trellis-file-persistence.js'; // CHANGE
+import { inspectDiagram, digest, canonical, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // CHANGE
 import { diffObjects } from '../src/main/trellis-collaboration-protocol.js'; // NEW
 import { documentContentHash } from '../src/main/trellis-collaboration-protocol.js'; // NEW
 import { createRequire } from 'node:module'; // NEW
@@ -19,8 +19,7 @@ function references() { return C.putCatalog(C.newStore({}), 'irrigation_catalog_
 function diagram(store) { const users = { usersEnabled: true, users: [{ id: 'owner', admin: true }] }; return '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="diagram" trellis_users_json="' + escape(JSON.stringify(users)) + '"><mxCell parent="0"/></object><object id="garden" garden_module="1" label="Garden" trellis_owner_user_id="owner" trellis_references_json="' + escape(JSON.stringify(store)) + '" irrigation_catalog_json="' + escape(JSON.stringify({ version: 1, items: [{ id: 'pipe', name: 'Pipe', stockState: 'owned', stockQuantity: 7 }] })) + '"><mxCell parent="1" vertex="1"/></object><object id="independent" label="Other"><mxCell parent="1" vertex="1"/></object></root></mxGraphModel>'; } // NEW
 async function fixture(t) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-reference-snapshots-')); t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); await fs.rm(root, { recursive: true, force: true }); }); // NEW
-    const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }, canvas = { shareId: 'project', diagramId: 'diagram', protocolVersion: 5, projectFormat: 2, folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), filename: 'Garden.drawio', coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'owner', publicKey: keys.publicKey }] }; // NEW
-    const writeAtomic = async (file, text) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file + '.tmp', text); await fs.rename(file + '.tmp', file); }; // NEW
+    const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }, canvas = { shareId: 'project', diagramId: 'diagram', protocolVersion: 6, projectFormat: 2, folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), filename: 'Garden.drawio', coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'owner', publicKey: keys.publicKey }] }; // NEW
     const parameters = { canvas, keys, deviceId: 'device', profile: path.join(root, 'private'), writeAtomic, writeImmutable }; return { root, parameters, snapshots: createReferenceSnapshots(parameters) }; // NEW
 } // NEW
 test('canonical addresses, compact stock overlays and portable export preserve pinned definitions', async t => { // NEW
@@ -47,7 +46,7 @@ test('new-format coordinator saves, restarts and exports without embedding defin
     const next = initial.xml.replace('label="Other"', 'label="Edited"'), saved = await store.action(1, 'owner', { kind: 'save', proposalId: 'test-save', baseXml: initial.xml, xml: next, explicitRefresh: true }); assert.equal(saved.ok, true, saved.reason); // NEW
     const restarted = createCollaborationStore(f.parameters); assert.equal(diffObjects((await restarted.snapshot()).xml, next).changes.length, 0); // NEW
     const portable = await restarted.action(1, 'owner', { kind: 'portable-export', xml: next }); assert.equal(JSON.parse(inspectDiagram(portable.xml).cells.find(c => c.id === 'garden').node.getAttribute(C.ATTR)).version, 1); // NEW
-    const head = JSON.parse(await fs.readFile(path.join(f.root, '.trellis', 'collaboration-v5', 'heads', 'device.json'))); assert.equal(head.payload.schema, 5); // NEW
+    const head = JSON.parse(await fs.readFile(path.join(f.root, '.trellis', 'collaboration-v6', 'heads', 'device.json'))); assert.equal(head.payload.schema, SYNC_PROTOCOL.garden); // CHANGE
 }); // NEW
 test('missing references keep unrelated gardens editable and reject edits in the affected garden', async t => { // NEW
     const f = await fixture(t), store = createCollaborationStore(f.parameters), initial = await store.initialize(diagram(references())); // NEW

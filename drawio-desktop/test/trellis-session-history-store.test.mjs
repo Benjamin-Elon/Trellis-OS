@@ -6,6 +6,7 @@ import path from 'node:path'; // NEW
 import os from 'node:os'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { JSDOM } from 'jsdom'; // NEW
+import { writeAtomic, writeImmutable } from '../src/main/trellis-file-persistence.js'; // CHANGE: use exact-byte writes and the real publication guards.
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
 import { objects } from '../src/main/trellis-collaboration-protocol.js'; // NEW
 import { validatePermissionChanges } from '../src/main/trellis-permission-policy.js'; // NEW
@@ -19,9 +20,7 @@ async function fixture(t, options = {}) {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-session-history-')); // NEW
     t.after(async () => { assert.equal(path.dirname(directory), path.resolve(os.tmpdir())); assert.ok(path.basename(directory).startsWith('trellis-session-history-')); await fs.rm(directory, { recursive: true, force: true }); }); // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
-    const canvas = { protocolVersion: 5, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: directory, diagramPath: path.join(directory, 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }] }; // NEW
-    const writeAtomic = async (filename, value) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename + '.tmp', value); await fs.rename(filename + '.tmp', filename); }; // NEW
-    const writeImmutable = async (filename, value) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(value), { flag: 'wx' }); }; // NEW
+    const canvas = { protocolVersion: 6, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: directory, diagramPath: path.join(directory, 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }] }; // NEW
     const parameters = { canvas, keys, deviceId: 'device', profile: path.join(directory, 'private'), writeAtomic, writeImmutable, ...options }; // NEW
     const create = () => createCollaborationStore(parameters), store = create(); await store.initialize(diagram()); // NEW
     return { store, create }; // NEW

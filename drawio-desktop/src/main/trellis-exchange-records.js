@@ -3,12 +3,13 @@ import { canonical, digest, inspectDiagram, safeId, verifyRecord, hasCanvasAcces
 import { changeExchangeArchiveProof, verifyExchangeArchiveProof } from './trellis-exchange-archive.js'; // NEW
 import { coordinatorCandidates } from './trellis-coordinator-policy.js'; // NEW
 import { validateExchangeRoute } from './trellis-exchange-routing.js'; // NEW
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 
 /** Check the existing encrypted metadata wire shape without decrypting private content during replay. */ // NEW
 function encryptedEnvelope(envelope, canvas, channelId) { // NEW
     const p = envelope?.payload, sender = p?.sender?.payload; // NEW
     const encrypted = value => value && Object.keys(value).every(key => ['iv', 'data'].includes(key)) && typeof value.iv === 'string' && Buffer.from(value.iv, 'base64').length === 12 && Buffer.from(value.iv, 'base64').toString('base64') === value.iv && typeof value.data === 'string' && Buffer.from(value.data, 'base64').length >= 16 && Buffer.from(value.data, 'base64').toString('base64') === value.data; // NEW
-    if (p?.schema !== 2 || p.kind !== 'private-community-message' || p.channelId !== channelId || Object.keys(p).some(key => !['schema', 'kind', 'id', 'channelId', 'sender', 'envelopes', 'body'].includes(key)) || sender?.kind !== 'community-endpoint' || sender.deviceId !== canvas.coordinatorDeviceId || sender.publicKey !== canvas.coordinatorPublicKey || !verifyRecord(p.sender, canvas.coordinatorPublicKey) || !verifyRecord(envelope, canvas.coordinatorPublicKey) || !encrypted(p.body) || !Array.isArray(p.envelopes) || !p.envelopes.length || new Set(p.envelopes.map(recipient => recipient.deviceId)).size !== p.envelopes.length) throw new Error('Invalid encrypted Exchange head.'); // NEW
+    if (p?.schema !== 3 || p.kind !== 'private-community-message' || p.channelId !== channelId || Object.keys(p).some(key => !['schema', 'kind', 'id', 'channelId', 'sender', 'envelopes', 'body'].includes(key)) || sender?.kind !== 'community-endpoint' || sender.deviceId !== canvas.coordinatorDeviceId || sender.publicKey !== canvas.coordinatorPublicKey || !verifyRecord(p.sender, canvas.coordinatorPublicKey) || !verifyRecord(envelope, canvas.coordinatorPublicKey) || !encrypted(p.body) || !Array.isArray(p.envelopes) || !p.envelopes.length || new Set(p.envelopes.map(recipient => recipient.deviceId)).size !== p.envelopes.length) throw new Error('Invalid encrypted Exchange head.'); // NEW
     safeId(p.id); // NEW
     for (const recipient of p.envelopes) { safeId(recipient.deviceId); if (Object.keys(recipient).some(key => !['deviceId', 'exchangeKey', 'envelope'].includes(key)) || recipient.exchangeKey?.kty !== 'EC' || recipient.exchangeKey.crv !== 'P-256' || !encrypted(recipient.envelope)) throw new Error('Invalid encrypted Exchange recipient.'); } // NEW
 } // NEW
@@ -61,7 +62,7 @@ function applyVault(previous, record, canvas, archiveChange) { // NEW
     if (new Set(ids).size !== ids.length || !ids.includes(canvas.coordinatorDeviceId) || ids.some((id, index) => index > 0 && ids[index - 1] >= id)) throw new Error('Exchange coordinator recipients must be distinct, sorted and include the incumbent.'); // NEW
     for (const endpoint of record.recipients) { // NEW
         const p = endpoint?.payload, candidate = candidates.find(candidate => candidate.deviceId === p?.deviceId); // NEW
-        if (!candidate || candidate.publicKey !== p.publicKey || p.schema !== 2 || p.kind !== 'community-endpoint' || Object.keys(p).some(key => !['schema', 'kind', 'deviceId', 'publicKey', 'exchangeKey'].includes(key)) || p.exchangeKey?.kty !== 'EC' || p.exchangeKey.crv !== 'P-256' || !verifyRecord(endpoint, candidate.publicKey)) throw new Error('Only current eligible coordinator endpoints may receive the Exchange vault.'); // NEW
+        if (!candidate || candidate.publicKey !== p.publicKey || p.schema !== 3 || p.kind !== 'community-endpoint' || Object.keys(p).some(key => !['schema', 'kind', 'deviceId', 'publicKey', 'exchangeKey'].includes(key)) || p.exchangeKey?.kty !== 'EC' || p.exchangeKey.crv !== 'P-256' || !verifyRecord(endpoint, candidate.publicKey)) throw new Error('Only current eligible coordinator endpoints may receive the Exchange vault.'); // NEW
     } // NEW
     encryptedEnvelope(record.envelope, canvas, 'exchange-vault-' + canvas.shareId); // NEW
     if (canonical([...record.envelope.payload.envelopes.map(recipient => recipient.deviceId)].sort()) !== canonical(ids)) throw new Error('Exchange vault wrapping does not match its eligible recipients.'); // NEW
@@ -81,11 +82,11 @@ export function applyExchangeRecord(previous, proposal, canvas) { // NEW
     safeId(record.id); // NEW
     const workspace = record.type === 'owner-workspace'; // CHANGE: private project-owner accounts are not attached to a physical garden.
     if ((!workspace && (!record.garden || Object.keys(record.garden).some(key => !['diagramId', 'pageId', 'gardenId'].includes(key)))) || !record.preparedPosition || Object.keys(record.preparedPosition).some(key => !['epoch', 'sequence', 'hash'].includes(key))) throw new Error('Invalid encrypted Exchange scope.'); // CHANGE
-    if (!['trade', 'program', 'listing', 'source-outcome', 'channel', 'owner-workspace', 'wanted-capacity'].includes(record.type) || (workspace ? record.workspace?.projectId !== canvas.diagramId : record.garden?.diagramId !== canvas.diagramId) || !Number.isSafeInteger(record.revision) || record.revision < 1 || !/^[a-f0-9]{64}$/.test(record.requestHash) || Object.keys(record).some(key => !['id', 'type', 'garden', 'workspace', 'ownerEndpoints', 'ownerView', 'csaCalendar', 'csa', 'intake', 'revision', 'previousDigest', 'requestHash', 'preparedPosition', 'prepare', 'release', 'handover', 'amendment', 'settlement', 'envelope', 'vaultKeyId', 'route'].includes(key))) throw new Error('Invalid encrypted Exchange head.'); // CHANGE
+    if (!['trade', 'program', 'listing', 'source-outcome', 'channel', 'owner-workspace', 'wanted-capacity'].includes(record.type) || (workspace ? record.workspace?.projectId !== canvas.diagramId : record.garden?.diagramId !== canvas.diagramId) || !Number.isSafeInteger(record.revision) || record.revision < 1 || !/^[a-f0-9]{64}$/.test(record.requestHash) || Object.keys(record).some(key => !['id', 'type', 'garden', 'workspace', 'ownerEndpoints', 'ownerView', 'procurement', 'csaCalendar', 'csa', 'intake', 'revision', 'previousDigest', 'requestHash', 'preparedPosition', 'prepare', 'release', 'handover', 'amendment', 'settlement', 'envelope', 'vaultKeyId', 'route'].includes(key))) throw new Error('Invalid encrypted Exchange head.'); // CHANGE
     if (record.csa !== undefined) { // NEW
         const value = record.csa; // NEW
-        if (record.type !== 'program' || value.version !== 1 || typeof value.owner !== 'string' || !value.owner || !Number.isSafeInteger(value.year) || typeof value.active !== 'boolean' || Object.keys(value).some(key => !['version', 'owner', 'year', 'active', 'lock', 'budget', 'contacts'].includes(key)) || value.lock !== undefined && !/^[a-f0-9]{64}$/.test(value.lock)) throw new Error('Invalid CSA accepted metadata.'); // NEW
-        if (['budget', 'contacts'].some(key => value[key] !== undefined && value[key] !== true) || (value.budget || value.contacts) && value.active || value.budget && value.contacts) throw new Error('Invalid CSA index metadata.'); // NEW
+        if (record.type !== 'program' || value.version !== 1 || typeof value.owner !== 'string' || !value.owner || !Number.isSafeInteger(value.year) || typeof value.active !== 'boolean' || Object.keys(value).some(key => !['version', 'owner', 'year', 'active', 'lock', 'budget', 'contacts', 'availability'].includes(key)) || value.lock !== undefined && !/^[a-f0-9]{64}$/.test(value.lock)) throw new Error('Invalid CSA accepted metadata.'); // NEW
+        if (['budget', 'contacts', 'availability'].some(key => value[key] !== undefined && value[key] !== true) || (value.budget || value.contacts) && value.active || value.budget && value.contacts) throw new Error('Invalid CSA index metadata.'); // CHANGE
         if (previous.exchangeRecords?.[record.id]?.csa?.owner && previous.exchangeRecords[record.id].csa.owner !== value.owner) throw new Error('A CSA season cannot change its owner.'); // NEW
     } // NEW
     if (record.intake !== undefined) { // CHANGE
@@ -94,7 +95,7 @@ export function applyExchangeRecord(previous, proposal, canvas) { // NEW
     } // CHANGE
     if (record.csaCalendar !== undefined && (!workspace || record.csaCalendar !== 1)) throw new Error('Invalid CSA calendar workspace extension.'); // CHANGE
     if (workspace) validateWorkspaceHead(record, previous, canvas, proposal.at); // CHANGE
-    else if (record.workspace !== undefined || record.ownerEndpoints !== undefined || record.ownerView !== undefined) throw new Error('Owner workspace delivery is scoped to owner records.'); // CHANGE
+    else if (record.workspace !== undefined || record.ownerEndpoints !== undefined || record.ownerView !== undefined || record.procurement !== undefined) throw new Error('Owner workspace delivery and catalogue projections are scoped to owner records.'); // CHANGE
     if (record.type === 'channel') { // NEW
         validateExchangeRoute(record.route); if (record.id !== 'channel-' + digest(record.route.agreementId) || record.route.localGardens.some(garden => garden.diagramId !== canvas.diagramId) || !record.route.localGardens.some(garden => canonical([garden.diagramId, garden.pageId || '', garden.gardenId]) === canonical([record.garden.diagramId, record.garden.pageId || '', record.garden.gardenId]))) throw new Error('Private contact routing changed its local source scope.'); // NEW
     } else if (record.route !== undefined) throw new Error('Only private channel registrations may carry contact routing.'); // NEW
@@ -138,6 +139,11 @@ function validateWorkspaceHead(record, previous, canvas, at) { // CHANGE
         const value = endpoint?.payload, member = canvas.members.find(member => member.deviceId === value?.deviceId && member.publicKey === value?.publicKey) || canvas.retiredMembers?.find(member => member.deviceId === value?.deviceId && member.publicKey === value?.publicKey && member.epoch === previous.epoch && member.acceptedThrough >= previous.sequence + 1), user = member && users.find(user => user.id === member.userId && user.portableIdentityId === selected.ownerIdentityId && !user.disabled); // CHANGE
         if (!user || !hasCanvasAccess(parsed, user.id, at) || value?.kind !== 'community-endpoint' || !verifyRecord(endpoint, member.publicKey)) throw new Error('Workspace delivery requires an approved owner device.'); // CHANGE
     } // CHANGE
+    if (record.procurement !== undefined) { // CHANGE: public owner metadata never carries orders, stock or private mappings.
+        const publication = globalThis.TrellisProcurementCore.validatePublication(record.procurement, selected); // NEW
+        const others = Object.values(previous.exchangeRecords || {}).filter(head => head.type === 'owner-workspace' && head.workspace.ownerIdentityId !== selected.ownerIdentityId).flatMap(head => head.procurement?.catalogues || []); // NEW
+        if (publication.catalogues.some(catalogue => others.some(other => other.id === catalogue.id))) throw new Error('Catalogue identity belongs to another publisher.'); // NEW
+    } // NEW
     if (record.ownerView) { // CHANGE
         encryptedEnvelope(record.ownerView, canvas, 'owner-workspace-' + record.id); // CHANGE
         if (canonical(record.ownerView.payload.envelopes.map(recipient => recipient.deviceId).sort()) !== canonical(record.ownerEndpoints.map(endpoint => endpoint.payload.deviceId).sort())) throw new Error('Workspace delivery changed its owner recipients.'); // CHANGE

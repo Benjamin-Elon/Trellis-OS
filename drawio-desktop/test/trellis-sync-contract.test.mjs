@@ -8,22 +8,23 @@ import { canClaimCurrentActivity } from '../src/main/trellis-syncthing-service.j
 import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 import { permissionSnapshot } from '../src/main/trellis-permission-policy.js'; // NEW
 
-test('only protocol 5 invitations and namespaces are supported', () => { // CHANGE
-    assert.equal(SYNC_PROTOCOL.garden, 5); assert.deepEqual(SYNC_PROTOCOL.supportedGardens, [5]); assert.equal(SYNC_PROTOCOL.community, 2); assert.equal('newGarden' in SYNC_PROTOCOL, false); // CHANGE
-    const invite = { schema: 2, contractRevision: 3, protocolVersion: 5, deviceId: Array(8).fill('AAAAAAA').join('-'), shareId: 'garden', diagramId: 'diagram', folderId: 'trellis-v5-garden', inviteId: 'invite', pendingUserId: 'member', email: 'member@example.org', code: 'code', expiresAt: Date.now() + 60000, coordinatorPublicKey: 'key', filename: 'Garden.drawio' }; // CHANGE
-    assert.equal(SYNC_PROTOCOL.gardenFolder('garden'), 'trellis-v5-garden'); // CHANGE
-    assert.equal(parseGardenInvitation(encodeBlock('INVITE', invite)).folderId, 'trellis-v5-garden'); // CHANGE
+test('only protocol 6 invitations and namespaces are supported', () => { // CHANGE
+    assert.equal(SYNC_PROTOCOL.garden, 6); assert.deepEqual(SYNC_PROTOCOL.supportedGardens, [6]); assert.equal(SYNC_PROTOCOL.community, 3); assert.equal('newGarden' in SYNC_PROTOCOL, false); // CHANGE
+    const invite = { schema: 2, contractRevision: 4, protocolVersion: 6, deviceId: Array(8).fill('AAAAAAA').join('-'), shareId: 'garden', diagramId: 'diagram', folderId: 'trellis-v6-garden', inviteId: 'invite', pendingUserId: 'member', email: 'member@example.org', code: 'code', expiresAt: Date.now() + 60000, coordinatorPublicKey: 'key', filename: 'Garden.drawio' }; // CHANGE
+    assert.equal(SYNC_PROTOCOL.gardenFolder('garden'), 'trellis-v6-garden'); // CHANGE
+    assert.equal(parseGardenInvitation(encodeBlock('INVITE', invite)).folderId, 'trellis-v6-garden'); // CHANGE
     assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, contractRevision: 1 })), /current contract/); // CHANGE
-    assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, contractRevision: 2 })), /current contract/); // NEW: review-aware builds cannot silently share with the preceding contract.
-    for (const protocolVersion of [3, 4, 6]) { // CHANGE
-        assert.throws(() => SYNC_PROTOCOL.gardenFolder('garden', protocolVersion), /Only protocol 5/); // CHANGE
-        assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, protocolVersion, folderId: 'trellis-v' + protocolVersion + '-garden' })), /Only protocol 5/); // CHANGE
+    assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, contractRevision: 2 })), /current contract/);
+    assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, contractRevision: 3 })), /current contract/); // NEW // NEW: review-aware builds cannot silently share with the preceding contract.
+    for (const protocolVersion of [3, 4, 5]) { // CHANGE
+        assert.throws(() => SYNC_PROTOCOL.gardenFolder('garden', protocolVersion), /Only protocol 6/); // CHANGE
+        assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, protocolVersion, folderId: 'trellis-v' + protocolVersion + '-garden' })), /Only protocol 6/); // CHANGE
     } // CHANGE
     assert.throws(() => parseGardenInvitation(encodeBlock('INVITE', { ...invite, folderId: 'trellis-v4-garden' })), /invalid project details/); // CHANGE
 }); // CHANGE
 
 test('coordinator inventory support is explicit and immutable without adding a production capability override', () => { // NEW
-    assert.deepEqual(SYNC_PROTOCOL.coordinatorExtensions, { changeReviews: 1, journals: 1, memberMessaging: 1, memberEditing: 2, csaSeasons: 2, csaCalendar: 1, ownerWorkspaces: 2, ownerSettlements: 1, ownerAccounting: 1, seedRequests: 1, seedRequestRecovery: 1, seedRequestWithdrawal: 1, boundedExchange: 1, privateCoordination: 1, ownerInventories: 1, inventory: 1, exchangeDiscovery: 1, exchangeDirectory: 1, exchangeInbox: 1, deviceRevocation: 1, personalProfiles: 1 }); assert.equal(Object.isFrozen(SYNC_PROTOCOL.coordinatorExtensions), true); // CHANGE: independently assert the shipped messaging/editing successor requirements too.
+    assert.deepEqual(SYNC_PROTOCOL.coordinatorExtensions, { coordinationPolicy: 1, changeReviews: 1, journals: 1, eventsCourses: 1, memberMessaging: 1, memberEditing: 2, memberNames: 3, memberDirectory: 1, csaSeasons: 2, csaCalendar: 1, ownerWorkspaces: 2, procurement: 1, ownerSettlements: 1, ownerAccounting: 1, seedRequests: 1, seedRequestRecovery: 1, seedRequestWithdrawal: 1, boundedExchange: 1, privateCoordination: 1, ownerInventories: 1, inventory: 1, exchangeDiscovery: 1, exchangeDirectory: 1, exchangeInbox: 1, deviceRevocation: 1, personalProfiles: 1 }); assert.equal(Object.isFrozen(SYNC_PROTOCOL.coordinatorExtensions), true); // CHANGE: preserve independently added procurement support during the proof contract rollout.
     assert.equal(Object.keys(SYNC_PROTOCOL.capabilities).length, 5); // NEW
 }); // NEW
 

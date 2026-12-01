@@ -15372,8 +15372,9 @@
 			h += 20;
 		}
 
-		this.showDialog(new PrintDialog(this, title, fn,
-			btnTitle).container, 320, h, true, true);
+		var container = new PrintDialog(this, title, fn, btnTitle).container; // CHANGE
+		if (fn == null && EditorUi.isElectronApp) { h += 150; container.style.maxHeight = Math.max(160, window.innerHeight - 140) + 'px'; container.style.overflowY = 'auto'; h = Math.min(h, Math.max(160, window.innerHeight - 140)); } // CHANGE: retain keyboard access on smaller windows; PDF layout is unchanged.
+		this.showDialog(container, 320, h, true, true); // CHANGE
 	};
 
 	/**

@@ -4,7 +4,8 @@ import { readJson, LIMITS, listBounded } from './trellis-input-policy.js'; // CH
 import { canonical, digest, safeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import { verifyProjectAuthority } from './trellis-coordinator-policy.js'; // NEW
 
-export const reconciliationId = proposal => 'reconciliation-' + digest(canonical(proposal)); // NEW
+/** One source identity selects its existing accepted receipt; retained signatures detect changed contents. */ // NEW
+export const reconciliationId = proposal => 'reconciliation-' + digest(canonical([proposal.payload.shareId, proposal.payload.diagramId, proposal.payload.deviceId, proposal.payload.id])); // CHANGE
 /** A device attestor may relay a signed edit; it cannot become that edit's personal author. */ // NEW
 export function reconciliationProposal(wrapper, canvas) { // NEW
     const source = wrapper.source, decision = source?.decision?.payload, original = decision?.proposal?.payload; // NEW

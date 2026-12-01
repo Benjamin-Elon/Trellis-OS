@@ -22,12 +22,101 @@
     function button(label, action, variant = 'open') { // NEW
         const node = element('button', label); node.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(node, variant); node.addEventListener('click', action); return node; // NEW
     } // NEW
+    /** One native picker serves both personal canvas colors; only the active trigger owns its non-modal popover. */ // NEW
+    function mountCanvasColors(parent, theme) { // NEW
+        const shell = parent.closest('.trellis-settings-dialog'), body = shell.querySelector('.trellis-settings-body'), rows = new Map(); // NEW
+        const available = !!theme?.getCanvasColor && !!theme?.setCanvasColor && typeof root.ColorPicker === 'function' && typeof parent.showPopover === 'function'; // NEW
+        const popover = element('div', null, parent); popover.className = 'trellis-surfaces trellis-canvas-color-popover'; popover.setAttribute('popover', 'manual'); popover.setAttribute('role', 'dialog'); // NEW
+        popover.id = 'trellis-canvas-color-' + root.crypto.randomUUID(); // NEW
+        let active = null, dirty = false, disposed = false; // NEW
+        const header = element('div', null, popover); header.className = 'trellis-canvas-color-header'; // NEW
+        const title = element('strong', null, header); title.id = popover.id + '-title'; popover.setAttribute('aria-labelledby', title.id); // NEW
+        const closeButton = button('×', () => close(true), 'neutral'); closeButton.setAttribute('aria-label', 'Close canvas color picker'); header.append(closeButton); // NEW
+        const picker = available ? new root.ColorPicker() : null; // NEW
+        if (picker) { picker.div.classList.add('trellis-canvas-color-picker'); picker.div.style.colorScheme = 'light'; popover.append(picker.div); } // NEW: native hue/saturation and brightness controls retain their actual colors.
+        const hexLabel = element('label', 'Hex color ', popover), hex = element('input', null, hexLabel); hex.type = 'text'; hex.spellcheck = false; hex.autocomplete = 'off'; hex.setAttribute('aria-label', 'Canvas color hex value'); hex.placeholder = '#202729'; // NEW
+        const error = element('div', 'Enter a six-digit hex color, such as #202729.', popover); error.id = popover.id + '-error'; error.className = 'trellis-settings-error'; error.hidden = true; error.setAttribute('role', 'status'); hex.setAttribute('aria-describedby', error.id); // NEW
+        const presets = element('div', null, popover); presets.className = 'trellis-canvas-color-presets'; presets.setAttribute('role', 'group'); presets.setAttribute('aria-label', 'Canvas color presets'); // NEW
+        element('span', 'Presets', presets); const swatches = []; // NEW
+        for (const [name, color] of [ // CHANGE: Balanced Spectrum has six light choices followed by six dark choices.
+            ['White', '#ffffff'], ['Sage', '#dce6cc'], ['Mint', '#cfe7dd'], ['Sky', '#d5e5f2'], ['Lavender', '#e7dcf0'], ['Peach', '#f0d7c3'], // NEW
+            ['Midnight', '#202729'], ['Forest', '#243d30'], ['Teal', '#214047'], ['Navy', '#26364d'], ['Plum', '#432f49'], ['Clay', '#4b342e'] // NEW
+        ]) { // NEW
+            const swatch = button('', () => commit(color), 'neutral'); swatch.classList.add('trellis-canvas-swatch'); swatch.style.background = color; swatch.title = name + ' ' + color; swatch.setAttribute('aria-label', name); swatch.dataset.canvasColorPreset = color; presets.append(swatch); swatches.push([swatch, color]); // NEW
+        } // NEW
+        const reset = button('Reset to default', () => { // NEW
+            if (!active || disposed) return; dirty = false; // NEW
+            if (theme.getCanvasColor(active) !== (active === 'light' ? '#ffffff' : '#202729')) theme.resetCanvasColor(active); // NEW
+            refresh(); // NEW
+        }, 'neutral'); reset.disabled = !theme?.resetCanvasColor; popover.append(reset); // NEW
+        reset.setAttribute('aria-label', 'Reset canvas color to default'); // NEW
+        for (const [mode, label] of [['light', 'Light canvas color'], ['midnight', 'Midnight canvas color']]) { // NEW
+            const row = element('div', null, parent); row.className = 'trellis-canvas-color-row'; element('span', label, row); // NEW
+            const trigger = button('', () => open(mode), 'neutral'); trigger.classList.add('trellis-canvas-color-trigger'); trigger.dataset.canvasColorTrigger = mode; trigger.disabled = !available; // NEW
+            trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-controls', popover.id); trigger.setAttribute('aria-expanded', 'false'); // NEW
+            const swatch = element('span', null, trigger); swatch.className = 'trellis-canvas-color-preview'; swatch.setAttribute('aria-hidden', 'true'); // NEW
+            const value = element('span', null, trigger); value.id = popover.id + '-' + mode; trigger.setAttribute('aria-describedby', value.id); // NEW
+            element('span', '▾', trigger).setAttribute('aria-hidden', 'true'); row.append(trigger); rows.set(mode, { trigger, swatch, value, label }); // NEW
+        } // NEW
+        /** Quiet native updates avoid picker → preference → picker feedback and preserve partial hex drafts. */ // NEW
+        function refresh() { // NEW
+            if (disposed) return; // NEW
+            for (const [mode, row] of rows) { const color = theme?.getCanvasColor?.(mode) || (mode === 'light' ? '#ffffff' : '#202729'); row.swatch.style.background = color; row.value.textContent = color; } // NEW
+            if (!active) return; const color = theme.getCanvasColor(active); picker.fromString(color, true); // NEW
+            if (!dirty) { hex.value = color; hex.removeAttribute('aria-invalid'); error.hidden = true; } // NEW
+            for (const [swatch, preset] of swatches) swatch.setAttribute('aria-pressed', String(color === preset)); // NEW
+            position(); // NEW
+        } // NEW
+        function commit(color) { // NEW
+            if (!active || disposed || !/^#[0-9a-f]{6}$/i.test(color)) return; dirty = false; color = color.toLowerCase(); // NEW
+            if (theme.getCanvasColor(active) !== color) theme.setCanvasColor(active, color); refresh(); // NEW
+        } // NEW
+        /** Top-layer coordinates are viewport-relative even though the Settings dialog is transformed and clips children. */ // NEW
+        function position() { // NEW
+            if (!active || disposed) return; const anchor = rows.get(active).trigger.getBoundingClientRect(); // NEW
+            const width = Math.min(270, Math.max(0, root.innerWidth - 16)); popover.style.width = width + 'px'; popover.style.maxHeight = Math.max(0, root.innerHeight - 16) + 'px'; // NEW
+            const height = popover.getBoundingClientRect().height, below = anchor.bottom + 6, top = below + height <= root.innerHeight - 8 ? below : anchor.top - height - 6; // NEW
+            popover.style.left = Math.max(8, Math.min(anchor.left, root.innerWidth - width - 8)) + 'px'; popover.style.top = Math.max(8, Math.min(top, root.innerHeight - height - 8)) + 'px'; // NEW
+        } // NEW
+        function close(restoreFocus = false) { // NEW
+            if (!active) return; const trigger = rows.get(active).trigger; active = null; dirty = false; trigger.setAttribute('aria-expanded', 'false'); // CHANGE
+            picker.div.dispatchEvent(new root.MouseEvent('mouseleave')); if (popover.isConnected) popover.hidePopover(); // NEW: cancel the native picker's private drag state before reusing it for another theme.
+            if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true }); // NEW
+        } // NEW
+        function open(mode) { // NEW
+            if (!available || disposed) return; if (active === mode) { close(true); return; } close(); // NEW
+            active = mode; dirty = false; title.textContent = rows.get(mode).label; rows.get(mode).trigger.setAttribute('aria-expanded', 'true'); // NEW
+            refresh(); popover.showPopover(); position(); hex.focus({ preventScroll: true }); hex.select(); // NEW
+        } // NEW
+        const onPickerChange = (_sender, event) => commit(event.getProperty('color')); // NEW
+        picker?.addListener('change', onPickerChange); // NEW
+        hex.addEventListener('input', () => { // NEW
+            const value = hex.value.trim(); dirty = true; // NEW
+            if (/^#?[0-9a-f]{6}$/i.test(value)) commit(value.startsWith('#') ? value : '#' + value); // NEW
+            else { hex.setAttribute('aria-invalid', 'true'); error.hidden = false; position(); } // CHANGE
+        }); // NEW
+        hex.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); }); // NEW: Settings must not treat hex entry as dialog confirmation.
+        const outside = event => { if (active && !popover.contains(event.target) && ![...rows.values()].some(row => row.trigger.contains(event.target))) close(); }; // NEW
+        const escape = event => { if (active && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(true); } }; // NEW
+        const dismiss = () => close(); // NEW
+        const isolate = event => event.stopPropagation(); // NEW
+        const events = [[document, 'pointerdown', outside, true], [document, 'focusin', outside, true], [document, 'keydown', escape, true], [body, 'scroll', dismiss], [shell, 'trellisSettingsTabChanged', dismiss], [root, 'resize', position], [root, 'trellisUsersSessionChanged', dismiss]]; // NEW
+        for (const name of ['pointerdown', 'mousedown', 'click', 'keydown', 'keyup']) events.push([popover, name, isolate]); // NEW: picker gestures never reach graph shortcuts or the native dialog Escape handler.
+        for (const [target, name, handler, capture] of events) target.addEventListener(name, handler, capture); // NEW
+        refresh(); // NEW
+        return { refresh, dispose() { close(); disposed = true; for (const [target, name, handler, capture] of events) target.removeEventListener(name, handler, capture); picker?.removeListener(onPickerChange); root.mxEvent?.release?.(popover); popover.remove(); } }; // NEW
+    } // NEW
     /** Layout only: action colors remain owned by the shared semantic button contract. */ // NEW
     function installStyles() { // NEW
         if (document.getElementById('trellis-settings-style')) return; // NEW
         const style = element('style'); style.id = 'trellis-settings-style'; // NEW
         style.textContent = `.trellis-settings-dialog{box-sizing:border-box;width:100%;min-width:0;flex:1;padding:16px;display:flex;flex-direction:column;max-height:calc(100vh - 100px);color:var(--trellis-surface-ink,#3D352C)}
 .trellis-settings-dialog [hidden]{display:none!important}.trellis-settings-title{font-size:22px;font-weight:600;margin:0 0 18px}.trellis-settings-tabs{display:flex;gap:6px;border-bottom:1px solid var(--trellis-surface-border,#D7CBBA);padding-bottom:10px;flex-shrink:0}.trellis-settings-tabs button{white-space:nowrap}.trellis-settings-body{overflow:auto;min-height:0;flex:1;padding:0 2px 6px}.trellis-settings-section{margin:12px 0;padding:10px;border:1px solid var(--trellis-surface-border,#D7CBBA);border-radius:6px;background:var(--trellis-surface-base,#FFFDFA)}.trellis-settings-section h3{font-size:16px;margin:0 0 8px}.trellis-settings-section input:not([type=checkbox]),.trellis-settings-section select{box-sizing:border-box;min-width:0;max-width:100%;border:1px solid var(--trellis-control-border,#9b8c78);border-radius:4px;padding:3px 8px;background:var(--trellis-surface-base,#FFFDFA);color:var(--trellis-surface-ink,#3D352C)}.trellis-settings-section label{line-height:1.4}.trellis-settings-check{display:flex;align-items:center;gap:8px;margin:8px 0}.trellis-settings-note{font-size:12px;line-height:1.5;color:var(--trellis-surface-muted,#6B6054);margin:10px 0}.trellis-settings-error{color:var(--trellis-red,#b91c1c);margin:10px 0}.trellis-settings-footer{display:flex;justify-content:flex-end;gap:8px;flex-shrink:0;border-top:1px solid var(--trellis-surface-border,#D7CBBA);padding-top:12px}.trellis-settings-footer-note{margin-right:auto;max-width:70%;font-size:12px;line-height:1.4}.trellis-settings-location>label{display:flex;flex-direction:column;gap:8px}.trellis-settings-location .trellis-city-picker{width:100%}`; // NEW
+        style.textContent += `
+.trellis-canvas-color-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0}.trellis-canvas-color-trigger{display:inline-flex;align-items:center;gap:8px;min-width:142px;justify-content:space-between}.trellis-canvas-color-preview{display:inline-block;width:20px;height:20px;border:1px solid var(--trellis-control-border,#8c7a65);border-radius:3px;flex-shrink:0} /* NEW */
+.trellis-canvas-color-popover{position:fixed;inset:auto;margin:0;box-sizing:border-box;padding:12px;max-width:calc(100vw - 16px);overflow:auto;border:1px solid var(--trellis-surface-border,#e2d9cc);border-radius:8px;background:var(--trellis-surface-base,#fffdfa);color:var(--trellis-surface-ink,#3d352c);box-shadow:0 4px 20px #0003;font:12px Arial,sans-serif}.trellis-canvas-color-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.trellis-canvas-color-header button{font-size:18px;padding:0 6px}.trellis-canvas-color-popover>label{display:flex;align-items:center;gap:8px;margin:10px 0}.trellis-canvas-color-popover input{width:110px} /* NEW */
+.trellis-canvas-color-presets{display:grid;grid-template-columns:repeat(6,28px);align-items:center;gap:8px;margin:12px 0}.trellis-canvas-color-presets>span{grid-column:1/-1}.trellis-canvas-color-presets .trellis-canvas-swatch{box-sizing:border-box;width:28px;height:28px;padding:0;border:2px solid var(--trellis-control-border,#8c7a65);color-scheme:light}.trellis-canvas-swatch[aria-pressed=true]{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:2px} /* CHANGE: keep the twelve presets in two rows of six at every interface scale. */
+`; // NEW
         document.head.append(style); // NEW
     } // NEW
     /** Mount the existing preference controllers; never write personal choices to the graph. */ // NEW
@@ -42,7 +131,9 @@
         } // NEW
         const appearance = section('preferences', 'Appearance'); // NEW
         checkbox(appearance, 'Night mode', () => theme?.getNightMode(), value => theme.setNightMode(value), !!theme); // CHANGE
-        const fixedShell = element('p', 'Editor layout and language are application-wide. Personal theme and language choices are unavailable for now.', appearance); fixedShell.className = 'trellis-settings-note'; // NEW
+        const canvasColors = mountCanvasColors(appearance, theme); controls.push(canvasColors.refresh); cleanups.push(canvasColors.dispose); // CHANGE
+        element('p', 'Night mode switches the whole workspace. Canvas colors are personal and do not change saved artwork or exports. Saved diagram backgrounds take precedence.', appearance).className = 'trellis-settings-note'; // NEW
+        const fixedShell = element('p', 'Editor layout and language are application-wide.', appearance); fixedShell.className = 'trellis-settings-note'; // CHANGE
         for (const [label, value] of [['Editor layout', 'Trellis'], ['Language', 'System language']]) { const row = element('label', label + ' ', appearance), control = element('select', null, row); element('option', value, control); control.disabled = true; control.setAttribute('aria-label', label); } // NEW
         if (root.TrellisPreferences.mountEditorPreferenceStatus) { // CHANGE
             cleanups.push(root.TrellisPreferences.mountEditorPreferenceStatus(ui, element('div', null, appearance))); // CHANGE: the banner and Settings share explanations, ownership guards, Retry, and Discard.
@@ -128,11 +219,16 @@
                 const available = Object.keys(buttons).filter(name => !buttons[name].disabled), index = available.indexOf(key), next = event.key === 'Home' ? available[0] : event.key === 'End' ? available.at(-1) : available[(index + (event.key === 'ArrowLeft' ? -1 : 1) + available.length) % available.length]; activate(next); buttons[next].focus(); // NEW
             }); // NEW
         } // NEW
+        if (project && root.Trellis?.sharing?.showCoordinationSettings) { // NEW
+            const coordination = element('section', null, panels.project); coordination.className = 'trellis-settings-section'; element('h3', 'Collaboration', coordination); // NEW
+            coordination.append(button('Coordination settings', () => root.Trellis.sharing.showCoordinationSettings(), 'open')); // NEW
+        } // NEW
         const footer = element('div', null, div); footer.className = 'trellis-settings-footer'; // NEW
         const note = element('span', 'OK saves Project and Garden changes together.', footer); note.className = 'trellis-settings-footer-note'; // NEW
         /** Tabs hide their mounted native controls rather than destroying unsaved form state. */ // NEW
         function activate(key) { // NEW
-            if (!buttons[key] || buttons[key].disabled) return; selected = key; // NEW
+            if (!buttons[key] || buttons[key].disabled) return; const changed = selected !== key; selected = key; // CHANGE
+            if (changed) div.dispatchEvent(new root.CustomEvent('trellisSettingsTabChanged', { detail: { tab: key } })); // NEW
             for (const name of Object.keys(panels)) { panels[name].hidden = name !== key; buttons[name].setAttribute('aria-selected', String(name === key)); buttons[name].tabIndex = name === key ? 0 : -1; root.Trellis?.ui?.applyButtonStyle?.(buttons[name], 'mode', { active: name === key }); } // NEW
             div.dataset.settingsTab = key; body.scrollTop = 0; onTabChange?.(key); // NEW
             if (key === 'preferences' && !preferenceCleanup) preferenceCleanup = mountPreferences(ui, panels.preferences, section); // NEW

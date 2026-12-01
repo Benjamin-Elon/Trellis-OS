@@ -1,5 +1,8 @@
+import { communityProofFacts } from './trellis-community-facts.js'; // NEW
+import { prepareProofInput } from './trellis-proof-input.js'; // NEW
 /** Private owner workspaces share the project's accepted decisions, vault and content-addressed archive. */ // CHANGE
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // CHANGE
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Owner_Workspace_Core.js'; // CHANGE
 import path from 'node:path'; // CHANGE
 import { canonical, digest, inspectDiagram, hasCanvasAccess, verifyRecord } from './trellis-share-protocol.js'; // CHANGE
@@ -17,6 +20,7 @@ import { csaPlanLock } from './trellis-csa-domain.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW
 import { applyExchangeRecord } from './trellis-exchange-records.js'; // CHANGE
 import { inventoryContext, inventoryCommandState, inventoryMaintenanceState } from './trellis-inventory-commands.js'; // CHANGE
+import { purchasingFacts } from './trellis-procurement-projection.js'; // NEW
 const W = globalThis.TrellisOwnerWorkspaceCore; // CHANGE
 const error = message => { throw Object.assign(new Error(message), { code: 'OWNER_WORKSPACE_REJECTED' }); }; // CHANGE
 const domain = operation => { try { return operation(); } catch (failure) { if (!failure.code) failure.code = 'OWNER_WORKSPACE_REJECTED'; throw failure; } }; // CHANGE: classify pure validation only; archive, encryption and storage failures retain their retryable errors.
@@ -137,6 +141,8 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
         if (!user) error('The source owner workspace is unavailable.'); // CHANGE
         const selected = { projectId: canvas.diagramId, ownerIdentityId: user.portableIdentityId }, current = await read(previous, selected); context.inventory = current.value.seeds; context.plans = current.value.plans; context.references = ownerFacts(previous.xml, selected.ownerIdentityId).references; // CHANGE
         if (await settledAgreement(previous, current.value, maintenance.agreementId)) throw Object.assign(new Error('This source agreement is already settled; resolve the original exact operation.'), { code: 'EXCHANGE_SOURCE_REJECTED' }); // CHANGE
+        const origins = Object.values(context.inventory.reservations || {}).filter(row => row.agreementId === maintenance.agreementId).map(row => row.originAnchor).filter(Boolean); // NEW
+        await prepareProofInput({ maintenance, origins }, { canvas, previous }); // NEW: decrypted receipt proofs regain scoped handles before pure source validation or durable rejection.
         let inventory; try { inventory = inventoryMaintenanceState(previous, { ...proposal, maintenance }, canvas, context); } catch (failure) { if (!failure.code) failure.code = 'EXCHANGE_SOURCE_REJECTED'; throw failure; } // CHANGE
         const ledger = maintenance.kind === 'settle' ? { kind: 'settled-owner-agreement', agreementId: maintenance.agreementId, settlement: maintenance, reservations: Object.fromEntries(Object.entries(current.value.seeds.reservations).filter(([, row]) => row.agreementId === maintenance.agreementId)), receipts: Object.fromEntries(Object.entries(current.value.seeds.receipts).filter(([, row]) => row.agreementId === maintenance.agreementId)) } : null; // CHANGE
         return { selected, current, next: { ...current.value, seeds: inventory }, ledger }; // CHANGE
@@ -150,7 +156,7 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
         const operation = original.signedSeedRequest.payload.operation, proof = original.intent.command.inventory.communityProof; // CHANGE
         const bootstrap = original.communityEntry || previous.community?.bootstrap?.payload?.data?.entry; // CHANGE
         if (!bootstrap || bootstrap.id !== operation.communityId) error('The original accepted request is missing its pinned community.'); // CHANGE
-        const directory = verifyCommunityAuthority(proof, bootstrap).state; // CHANGE
+        await prepareProofInput(original, { canvas, previous }); const directory = communityProofFacts(proof, bootstrap); // CHANGE
         const request = prepareSeedRequest(directory, bootstrap.id, selected.ownerIdentityId, operation, acceptedAt), trade = request.state.trades[pending.agreementId]; // CHANGE
         if (!trade || tradeTermsDigest(trade) !== original.intent.command.inventory.termsDigest) error('The withdrawn request changed its original terms.'); // CHANGE
         const next = structuredClone(current); // CHANGE
@@ -175,6 +181,7 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
         if (proposal.kind === 'workspace-maintenance') { maintenance = await maintained(previous, proposal.maintenance, { ...proposal, at: acceptedAt }); all.set(workspaceId(maintenance.selected), maintenance.selected); } // CHANGE
         if (proposal.kind === 'workspace-command') { // CHANGE
             validateWorkspaceIntent(previous, proposal, canvas); intent = await transport.open(proposal.workspace.envelope, 'workspace-intent-' + canvas.shareId); // CHANGE
+            await prepareProofInput(intent, { canvas, previous }); // NEW
             if (digest(canonical(intent)) !== proposal.workspace.intentHash || intent?.version !== 2 || canonical(intent.scope) !== canonical(proposal.workspace.scope) || Object.keys(intent).some(key => !['version', 'scope', 'command', 'baseRevision'].includes(key))) error('Private owner intent changed after signing.'); // CHANGE
             if (!!proposal.workspace.withdrawal !== (intent.command.kind === 'seed-request.withdraw') || proposal.workspace.withdrawal && proposal.submission) error('The encrypted command changed its request withdrawal binding.'); // CHANGE
             all.set(workspaceId(intent.scope), intent.scope); // CHANGE
@@ -241,6 +248,8 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
                     const history = createOwnerAccountingHistory({ archive, seal: async (value, id) => vault.sealHead(value, id, await keys()), open: async (head, address) => vault.openAcceptedHead(head, address, await keys()) }); // CHANGE
                     const accounting = await history.reconcile(current.value, proposed, tasks); // CHANGE
                     next = domain(() => W.derive(accounting.previous, accounting.proposed, tasks, facts.references)); // CHANGE
+                    const starterTasks = domain(() => purchasingFacts(changed.xml, next, 0).starterTasks); // NEW: accepted transplant facts supply usage, never renderer-submitted deductions.
+                    next.procurement.starters = domain(() => globalThis.TrellisProcurementCore.reconcileStarters(next.procurement.starters, starterTasks)); // NEW
                 } // CHANGE // CHANGE
             } // CHANGE
             if (!intent && !current.revision && !tasks.some(task => task.completed) && !maintenance) continue; // CHANGE: an untouched owner's zero account needs no private publication.
@@ -257,7 +266,7 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
             if (proposal.submission) { // CHANGE
                 const inventory = intent?.command?.inventory, entry = previous.community?.bootstrap?.payload?.data?.entry; // CHANGE
                 if (intent?.command.kind !== 'inventory' || inventory?.kind !== 'approve' || proposal.id !== seedRequestApprovalId(inventory.agreementId) || !entry || previous.community?.binding?.communityId !== entry.id) error('Private intake requires the original receiving owner’s approved request.'); // CHANGE
-                const directory = verifyCommunityAuthority(inventory.communityProof, entry).state; // CHANGE
+                const directory = communityProofFacts(inventory.communityProof, entry); // CHANGE
                 const opened = await transport.open(proposal.submission.envelope, 'exchange-submission-' + canvas.shareId), signed = opened?.intent, requestIntent = signed?.payload; // CHANGE
                 if (!opened) throw Object.assign(new Error('Private intake is waiting for the accepted encryption keys.'), { code: 'PEER_DEPENDENCY_PENDING' }); // CHANGE
                 if (!requestIntent || requestIntent.kind !== 'exchange-member-intent' || requestIntent.actorIdentityId !== selected.ownerIdentityId || requestIntent.agreementId !== inventory.agreementId || digest(canonical(signed)) !== proposal.submission.intentHash || !verifyRecord(signed, proposal.submission.envelope.payload.sender.payload.publicKey)) error('The signed private intake changed its request or owner.'); // CHANGE
@@ -279,6 +288,8 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
             const ownerView = ownerEndpoints.length ? await transport.seal(next, ownerEndpoints, 'owner-workspace-' + id) : undefined; // CHANGE
             csaCalendar ||= Object.values(next.plans).some(plan => plan.csa?.enabled || Object.hasOwn(plan.csa || {}, 'recurrence')); // NEW: cached CSA work discovery survives unrelated workspace saves.
             const record = { id, type: 'owner-workspace', workspace: selected, ownerEndpoints, ...(csaCalendar ? { csaCalendar: 1 } : {}), ...(ownerView ? { ownerView } : {}), revision: (prior?.revision || 0) + 1, previousDigest: digest(canonical(prior || null)), requestHash, preparedPosition: position(previous), ...await vault.sealHead(next, id, ring) }; // CHANGE
+            record.procurement = { ...globalThis.TrellisProcurementCore.publication(next.procurement), defaultsSequence: intent?.command.kind === 'procurement' && intent.command.action === 'catalogue.select' && !intent.command.data?.gardenKey ? previous.sequence + 1 : prior?.procurement?.defaultsSequence || 0 }; // NEW: publish only catalogue definitions and project selections, never purchasing activity.
+            record.procurement.selectedCatalogues = record.procurement.defaultsSequence === previous.sequence + 1 ? globalThis.TrellisProcurementCore.availableCatalogues(next.procurement).filter(row => Object.values(next.procurement.defaults).flat().includes(row.id)) : prior?.procurement?.selectedCatalogues || []; // NEW: project defaults retain explicitly adopted snapshots across publisher updates.
             if (state.exchangeArchiveRoot) record.archiveChange = { ...await archive.prepare(state.exchangeArchiveRoot, id, null), archived: false }; // CHANGE
             add(record); // CHANGE
         } // CHANGE

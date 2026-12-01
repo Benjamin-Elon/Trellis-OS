@@ -193,7 +193,7 @@ app.whenReady().then(async () => { // CHANGE
                 const section=[...defaultFixtureDialog.querySelectorAll('[data-trellis-surface="section"]')].find(section=>section.textContent.includes('Task timeline')); // CHANGE
                 for(let attempt=0;attempt<400&&!section.textContent.includes('task occurrences shown');attempt++)await new Promise(resolve=>setTimeout(resolve,10)); // CHANGE
                 if(!section.textContent.includes('task occurrences shown'))throw new Error('Direct Tasks opening did not initialize the timeline: '+section.textContent); // CHANGE
-                [...defaultFixtureDialog.querySelectorAll('button')].find(button=>button.textContent==='Edit').click(); // CHANGE
+                defaultFixtureDialog.querySelector('[data-scheduler-task-rule-index] .usl-task-rule').click(); // CHANGE
                 for(let attempt=0;attempt<200&&!defaultFixtureDialog.querySelector('[aria-label="Task instructions"]');attempt++)await new Promise(resolve=>setTimeout(resolve,10)); // CHANGE
                 if(!defaultFixtureDialog.querySelector('[aria-label="Task instructions"]'))throw new Error('Task editor did not render: '+defaultFixtureDialog.textContent); // CHANGE
             })(); // CHANGE
@@ -396,6 +396,7 @@ app.whenReady().then(async () => { // CHANGE
             try { // CHANGE
                 await angleWindow.loadFile(host); // CHANGE: each isolated graph window uses the same secure fixture host.
                 await angleWindow.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true;'); // CHANGE: geometry-only windows use the existing explicit model-test scheduler surface. // CHANGE
+                await angleWindow.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); // CHANGE: each isolated renderer needs the same production preference dependency as the primary preview window.
                 await angleWindow.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,'mxgraph/mxClient.js'),'utf8')); // CHANGE
                 await angleWindow.webContents.executeJavaScript('window.measurePreviewGeometry=' + measurePreviewGeometry.toString() + '; void 0;'); // CHANGE
                 await angleWindow.webContents.executeJavaScript(` // CHANGE

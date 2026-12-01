@@ -6,9 +6,70 @@ import os from 'node:os'; // NEW
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { createMemberHubService } from '../src/main/trellis-member-hub-service.js'; // NEW
+
+test('encrypted event references reach recipients, survive text edits and retry without duplicate messages', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary();
+    const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group), participants: null }; // CHANGE
+    const references = [{ label: 'View event', reference: { kind: 'event', projectId: 'diagram', eventId: 'course-offering' } }], input = { ...args, operationId: 'linked-announcement', text: 'Join our garden course.', references };
+    await alice.service.send(input); for (let i = 0; i < 3; i++) { await alice.service.poll(); await bob.service.poll(); }
+    const page = await bob.service.conversation(args); assert.deepEqual(page.messages[0].references, references);
+    await alice.service.send(input); await alice.service.poll(); assert.equal((await alice.service.conversation(args)).messages.length, 1);
+    const target = { ...args, messageId: page.messages[0].id, expectedVersion: page.messages[0].version }, lease = await alice.service.beginEdit({ ...target, operationId: 'linked-edit' }, 'event-window');
+    await alice.service.edit({ ...target, sessionId: lease.sessionId, operationId: 'linked-edit-save', text: 'Updated course details.' }, 'event-window');
+    await bob.service.poll(); assert.deepEqual((await bob.service.conversation(args)).messages[0].references, references);
+}); // NEW
+
+test('project backup requests appear once for admins and disappear after a decision or device removal', async t => { // NEW
+    const f = await fixture(t), [alice, bob, admin] = f.profiles; f.online(); // NEW
+    const users = { usersEnabled: true, users: [{ id: 'a', name: 'Alice', portableIdentityId: 'alice' }, { id: 'b', name: 'Bob', portableIdentityId: 'bob' }, { id: 'admin', name: 'Admin', portableIdentityId: 'admin', admin: true }] }; // NEW
+    f.setXml('<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + JSON.stringify(users).replaceAll('"', '&quot;') + '"><mxCell parent="0"/></object></root></mxGraphModel>'); // NEW
+    const request = { id: 'backup-bob', deviceId: 'bob', userId: 'b', status: 'pending', at: f.time() }; // NEW
+    f.setCoordination({ requests: { bob: request } }); // NEW
+    assert.equal((await admin.service.inbox({ groupKey: f.groupKey })).rows.filter(item => item.kind === 'coordination').length, 1); // NEW
+    assert.equal((await alice.service.inbox({ groupKey: f.groupKey })).rows.filter(item => item.kind === 'coordination').length, 0); // NEW
+    assert.equal((await bob.service.inbox({ groupKey: f.groupKey })).rows.filter(item => item.kind === 'coordination').length, 0); // NEW
+    f.setCoordination({ requests: { bob: { ...request, status: 'approved' } } }); await admin.service.poll(); // NEW
+    assert.equal((await admin.service.inbox({ groupKey: f.groupKey })).rows.filter(item => item.kind === 'coordination').length, 0); // NEW
+    f.setCoordination({ requests: { bob: request } }); f.remove('bob'); await admin.service.poll(); // NEW
+    assert.equal((await admin.service.inbox({ groupKey: f.groupKey })).rows.filter(item => item.kind === 'coordination').length, 0); // NEW
+}); // NEW
 import { createMemberMessageArchive, applyMemberMessageRecord, memberGroupKey, memberConversationId } from '../src/main/trellis-member-messages.js'; // NEW
 import { createCommunityTransport } from '../src/main/trellis-community-transport.js'; // NEW
 import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // NEW
+
+test('named conversations survive restart, allow another participant to rename, and do not create unread activity', async t => { // NEW
+    const f = await fixture(t), [alice, bob, admin] = f.profiles; await Promise.all(f.profiles.map(person => person.service.summary())); // NEW
+    const conversation = await alice.service.startConversation({ groupKey: f.groupKey, participants: ['bob'] }), input = { groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants }; // NEW
+    const submitted = await alice.service.send({ ...input, operationId: 'named-send', text: 'Hello', name: 'Seed swap' }); assert.equal(submitted.state, 'queued'); // NEW
+    await alice.service.stop(); alice.service = createMemberHubService(alice.options); f.online(); for (let index = 0; index < 3; index++) for (const person of [alice, bob, admin]) await person.service.poll(); // NEW
+    let page = await bob.service.conversation(input); assert.equal(page.name, 'Seed swap'); assert.equal(page.label, 'Seed swap'); assert.equal(page.participantLabel, 'alice'); assert.equal(page.nameVersion, 1); // NEW
+    await assert.rejects(admin.service.conversation(input), /Private conversation/); await bob.service.markRead({ ...input, through: page.version }); const before = await bob.service.inbox({ groupKey: f.groupKey }); // NEW
+    const rename = await bob.service.renameConversation({ ...input, operationId: 'bob-rename', name: 'Spring seeds', expectedNameVersion: 1 }); assert.equal(rename.state, 'queued'); // NEW
+    for (let index = 0; index < 3; index++) for (const person of [alice, bob]) await person.service.poll(); page = await alice.service.conversation(input); assert.equal(page.name, 'Spring seeds'); assert.equal(page.renamedBy, 'bob'); assert.equal(page.version, 1); assert.equal(page.messages.length, 1); // NEW
+    assert.equal((await bob.service.inbox({ groupKey: f.groupKey })).rows[0].unread, before.rows[0].unread); await assert.rejects(alice.service.renameConversation({ ...input, name: 'Stale', expectedNameVersion: 1 }), /name changed/); // NEW
+    await alice.service.renameConversation({ ...input, name: '', expectedNameVersion: 2 }); for (let index = 0; index < 3; index++) for (const person of [alice, bob]) await person.service.poll(); assert.equal((await bob.service.conversation(input)).label, 'alice'); // NEW
+}); // NEW
+
+test('directory paging, details and cache invalidation use accepted documents and identity-bound cursors', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; // NEW
+    const users = Array.from({ length: 65 }, (_, index) => ({ id: 'user-' + index, portableIdentityId: index === 0 ? 'alice' : index === 1 ? 'bob' : 'person-' + index, name: 'Person ' + String(index).padStart(2, '0'), admin: true, ...(index === 1 ? { projectProfile: { displayName: 'Person 01', aboutMe: 'Private profile' } } : {}) })); // NEW
+    const xml = '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + JSON.stringify({ users, invites: [] }).replace(/"/g, '&quot;') + '"><mxCell parent="0"/></object><object id="garden" garden_module="1" label="Garden"><mxCell parent="1"/></object><object id="planting" tiler_group="1" createdByUserId="user-1"><mxCell parent="garden"/></object></root></mxGraphModel></diagram></mxfile>'; // NEW
+    f.setXml(xml); const first = await alice.service.directory({ groupKey: f.groupKey }); assert.equal(first.rows.length, 30); assert.equal(first.total, 65); assert.ok(first.next); assert.equal(first.rows[1].plantings, 1); assert.equal(first.rows[1].profile, undefined); assert.equal(first.rows[1].ownership, undefined); // NEW
+    const next = await alice.service.directory({ groupKey: f.groupKey, after: first.next }); assert.equal(next.rows.length, 30); assert.notEqual(next.rows[0].id, first.rows[0].id); // NEW
+    const detail = await alice.service.memberDetails({ groupKey: f.groupKey, memberId: 'bob' }); assert.equal(detail.member.profile.aboutMe, 'Private profile'); // NEW
+    await assert.rejects(bob.service.directory({ groupKey: f.groupKey, after: first.next }), /directory changed/); // NEW
+    f.setXml(xml.replace(/<object id="planting"[\s\S]*?<\/object>/, '')); await assert.rejects(alice.service.directory({ groupKey: f.groupKey, after: first.next }), /directory changed/); assert.equal((await alice.service.directory({ groupKey: f.groupKey, query: 'Person 01' })).rows[0].plantings, 0); // NEW
+    alice.lock(); await assert.rejects(alice.service.memberDetails({ groupKey: f.groupKey, memberId: 'bob' }), /Locked/); // NEW
+}); // NEW
+
+test('paired devices obtain private name keys only from their frozen received conversation', async t => { // NEW
+    const f = await fixture(t, true), [alice, bob, admin, phone] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary(); // CHANGE // NEW
+    const conversation = await alice.service.startConversation({ groupKey: f.groupKey, participants: ['bob'] }), input = { groupKey: f.groupKey, conversationId: conversation.id, participants: conversation.participants }; await alice.service.send({ ...input, text: 'Shared history', name: 'Paired title' }); f.online(); // NEW
+    for (let index = 0; index < 4; index++) { f.advance(1); for (const person of [alice, bob, phone]) await person.service.poll(); } // NEW
+    let history = await phone.service.conversation(input); for (let index = 0; index < 3 && history.name !== 'Paired title'; index++) { f.advance(1); await alice.service.poll(); await phone.service.poll(); history = await phone.service.conversation(input); } assert.equal(history.name, 'Paired title', JSON.stringify({ pending: history.namePending, version: history.version, messages: history.messages.map(message => message.pendingHistory), primaryName: (await alice.service.conversation(input)).name })); // NEW
+    await assert.rejects(admin.service.conversation(input), /Private conversation/); f.remove('alice'); await alice.service.poll(); await phone.service.poll(); // NEW
+    await bob.service.renameConversation({ ...input, name: 'After departure', expectedNameVersion: 1 }); for (let index = 0; index < 3; index++) { f.advance(1); await alice.service.poll(); await bob.service.poll(); } await phone.service.poll(); assert.equal((await bob.service.conversation(input)).name, 'After departure'); assert.equal((await phone.service.conversation(input)).name, 'Paired title'); // NEW
+}); // NEW
 
 test('an interrupted private message mirror remains retryable without publishing partial archive bytes', async t => { // CHANGE
     const f = await fixture(t), [alice, bob] = f.profiles; await alice.service.summary(); await bob.service.summary(); // CHANGE
@@ -52,7 +113,7 @@ async function fixture(t, paired = false) { // CHANGE // NEW
         profiles.push({ id, identityId, keys, native, options, notices, service: createMemberHubService(options), lock() { current = null; }, unlock() { current = { identityId, username: identityId, generation: (current?.generation || 1) + 1 }; } });
     }
     t.after(async () => { await Promise.all(profiles.map(profile => profile.service.stop())); }); // NEW
-    return { root, group, groupKey, profiles, time: () => clock, advance: ms => { clock += ms; }, roster: () => structuredClone(members), setXml: xml => { state = { ...state, xml }; }, setReviews: changeReviews => { state = { ...state, changeReviews }; }, online: () => { available = true; }, remove: id => { members = members.filter(person => person.id !== id); }, restore: person => { members.push(person); } }; // CHANGE: review notices share the verified context fixture.
+    return { root, group, groupKey, profiles, time: () => clock, advance: ms => { clock += ms; }, roster: () => structuredClone(members), setXml: xml => { state = { ...state, xml }; }, setCoordination: coordination => { state = { ...state, coordination, headHash: crypto.createHash('sha256').update(JSON.stringify(coordination)).digest('hex') }; clock += 5000; }, setReviews: changeReviews => { state = { ...state, changeReviews }; }, online: () => { available = true; }, remove: id => { members = members.filter(person => person.id !== id); }, restore: person => { members.push(person); } }; // CHANGE: review notices share the verified context fixture.
 } // NEW
 
 test('offline queue is encrypted, survives restart, and sends while its UI identity is locked', async t => { // NEW

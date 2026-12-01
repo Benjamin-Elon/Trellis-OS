@@ -8,8 +8,10 @@ import { hasCanvasAccess, inspectDiagram } from './trellis-share-protocol.js'; /
 import { readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // NEW
 import { projectSavedCsa, savedCsaPlan, assertCsaPublication } from './trellis-csa-projection.js'; // CHANGE
+import { purchasingFacts, householdNeeds } from './trellis-procurement-projection.js'; // NEW
+const procurement = globalThis.TrellisProcurementCore; // NEW
 const seeds = globalThis.TrellisSeedsCore; // NEW
-export function createInventoryService({ identities, library }) { // NEW
+export function createInventoryService({ identities, library, communities }) { // CHANGE
     async function session() { await identities.requireSession(); const value = identities.session(); if (!value) throw new Error('Log in to manage inventories.'); return { ...value }; } // NEW
     function assertSession(login) { const current = identities.session(); if (current?.identityId !== login.identityId || current.generation !== login.generation) throw new Error('Your identity changed. Reopen Inventories.'); } // NEW
     async function access(ref, operation) { // NEW
@@ -79,7 +81,7 @@ export function createInventoryService({ identities, library }) { // NEW
                 equipment, // CHANGE
                 taskTypes: context.references ? referenceCore.mergeOperational(context.references, 'task_type_registry_json', context.workspace.value.taskTypes) : context.workspace.value.taskTypes, // CHANGE
                 capabilities: context.references ? referenceCore.mergeOperational(context.references, 'equipment_capability_registry_json', context.workspace.value.capabilities) : context.workspace.value.capabilities, // CHANGE
-                references: context.references, workspaceReferences: context.workspaceReferences, plans, // CHANGE
+                references: context.references, workspaceReferences: context.workspaceReferences, plans, procurement: context.workspace.value.procurement, // CHANGE
                 canEdit: context.can('manage_inventory'), canTrade: context.can('manage_seed_exchange'), canManageCsa: context.can('manage_csa'), canPublishCsa: context.can('publish_csa') }; // NEW
         }); // NEW
     } // NEW
@@ -108,12 +110,13 @@ export function createInventoryService({ identities, library }) { // NEW
             const outcome = await context.daemon.inventoryAction(context.caller, { shareId: context.canvas.shareId, lookup: { garden: input.garden, agreementId: command.agreementId, termsDigest: command.termsDigest, operationId: input.operationId } }); assertSession(context.login); // CHANGE
             if (outcome.state === 'accepted' || outcome.command) { // CHANGE
                 const original = outcome.command || outcome.receipt?.payload.proposal.payload.inventory; // CHANGE
-                const content = value => { if (!value) return null; const { communityProof, ...rest } = value; return referenceCore.canonical(command.kind === 'approve' ? rest : value); }; // CHANGE
+                const content = value => { if (!value) return null; const { communityProof, authorization, ...rest } = value; return referenceCore.canonical(command.kind === 'approve' ? rest : value); }; // CHANGE
                 if (!original || content(original) !== content(command)) throw new Error('Inventory operation ID was reused with different contents.'); // CHANGE
                 if (outcome.state === 'accepted') return outcome; // CHANGE
                 command = original; // CHANGE: an interrupted submission retains its original signature and discovery evidence.
             } // CHANGE
             assertSession(context.login); // NEW
+            if (command.communityProof?.kind === 'record') await communities.retainForProject({ proof: command.communityProof, authorization: command.authorization, target: context.daemon, shareId: context.canvas.shareId }); // NEW
             return context.daemon.workspaceAction(context.caller, { shareId: context.canvas.shareId, operationId: input.operationId, baseRevision: null, ...(input.seedRequest ? { seedRequest: input.seedRequest } : {}), command: { kind: 'inventory', inventory: command } }, () => assertSession(context.login)); // CHANGE: local stock rules accept a private project-owner transaction.
         }); // NEW
     } // NEW
@@ -172,5 +175,64 @@ export function createInventoryService({ identities, library }) { // NEW
             return { garden: input.garden, year: source.year, sourceRevision: source.sourceRevision, sourcePosition: source.sourcePosition, capacity: Number(source.plan.csa.boxesPerWeek), start: source.plan.csa.start, end: source.plan.csa.end, recurrence: source.plan.csa.recurrence || null, pickups: source.pickups, components: source.components, warnings: source.warnings }; // CHANGE
         }); // NEW
     } // NEW
-    return { list, read, saveSeeds, saveEquipment, savePlan, access, exchangeCommand, privateRoutes, privateRequest, activityRow, submitAgreement, agreementSubmission, withdrawAgreementSubmission, projectCsa, csaPreview }; // CHANGE
+    /** Read a single accepted owner snapshot; public catalogues are separate from private stock and orders. */ // NEW
+    async function procurementRead(input) { // NEW
+        return access(input.garden, async context => { // NEW
+            if (!context.workspace) throw new Error('Only the owner may open Purchasing.'); // NEW
+            const year = Number(input.year); if (!Number.isInteger(year) || year < 1900 || year > 9999) throw new Error('Choose a planning year.'); // NEW
+            const xml = await portableProjectXml(context.accepted.xml, path.dirname(context.canvas.path)), state = procurement.normalize(context.workspace.value.procurement); // NEW
+            const facts = purchasingFacts(xml, context.workspace.value, year), shared = structuredClone(context.workspace.publicProcurement || { catalogues: [], defaults: procurement.selections() }); // CHANGE
+            if (shared.defaultsAssigned === false) shared.defaults = state.defaults; // NEW: standalone setup retains its selections until project defaults are explicitly published.
+            if (communities) for (const communityId of new Set(state.adopted.map(row => row.communityId).filter(Boolean))) { // NEW
+                try { const published = (await procurementCatalogues({ communityId })).catalogues; shared.catalogues.push(...published, ...state.adopted.filter(row => row.communityId === communityId && !published.some(source => source.id === row.id)).map(row => ({ ...row, withdrawn: true }))); } catch (error) { facts.warnings.push('Catalogue status could not refresh: ' + error.message); } // CHANGE: a confirmed missing publication is unavailable, while failed refreshes retain the last known status.
+            } // NEW
+            return { owner: context.workspace.owner, revision: context.workspace.revision, state, ...facts, shared, bom: procurement.bom(state, facts.requirements, [...shared.catalogues, ...(shared.defaultsCatalogues || [])], facts.stock, shared.defaults), needs: input.garden.gardenId ? householdNeeds(xml, context.workspace.value, input.garden, year) : [] }; // CHANGE
+        }); // NEW
+    } // NEW
+    async function procurementCatalogues(input) { // NEW
+        if (!communities) throw new Error('Community discovery is unavailable.'); // NEW
+        const login = await session(), directory = await communities.exchangeDirectory({ communityId: input.communityId, ...(input.id ? { listingIds: [input.id] } : { cursor: input.cursor || null }) }); assertSession(login); // NEW
+        return { catalogues: directory.listings.filter(row => row.type === 'catalogue').map(row => procurement.catalogue({ ...row.catalogue, communityId: input.communityId })), next: directory.next || null }; // CHANGE // CHANGE
+    } // NEW
+    /** Resolve adopted publications and order drafts in main rather than trusting renderer-supplied product snapshots. */ // NEW
+    async function procurementCommand(input) { // NEW
+        let data = structuredClone(input.data || {}); // NEW
+        if (input.action === 'catalogue.select') { // NEW
+            const current = await procurementRead(input), selected = Object.values(procurement.selections(data.selections)).flat(), all = procurement.availableCatalogues(current.state, current.shared.catalogues); // NEW
+            if (data.gardenKey && !current.gardens.some(row => row.key === data.gardenKey)) throw new Error('Choose an owned garden for catalogue overrides.'); // NEW
+            if (selected.some(id => !all.some(row => row.id === id))) throw new Error('Adopt the catalogue before selecting it.'); // NEW
+            if (all.some(row => selected.includes(row.id) && !current.state.catalogues.some(own => own.id === row.id) && !current.state.adopted.some(own => own.id === row.id) && data.revisions?.[row.id] !== row.revision)) throw new Error('The catalogue changed. Review its current version before selecting it.'); // NEW
+            data.adoptions = all.filter(row => selected.includes(row.id) && !current.state.catalogues.some(own => own.id === row.id)); // NEW
+        } // NEW
+        if (input.action === 'catalogue.adopt') { // NEW
+            const current = await procurementRead(input); // CHANGE
+            if (current.state.adopted.some(row => row.id === data.id && row.revision === data.revision)) return { state: 'accepted', existing: true }; // NEW: an exact version retry does not follow a newer publication.
+            const sources = input.communityId ? (await procurementCatalogues({ ...input, id: data.id })).catalogues : current.shared.catalogues; // NEW
+            const selected = sources.find(row => row.id === data.id && row.revision === data.revision); if (!selected) throw new Error('The published catalogue changed. Refresh and review its current version.'); data = { catalogue: selected }; // CHANGE
+        } // NEW
+        if (input.action === 'order.create') { // NEW
+            const current = await procurementRead(input); // CHANGE
+            if (!Array.isArray(data.purchaseIds) || !data.purchaseIds.length || new Set(data.purchaseIds).size !== data.purchaseIds.length) throw new Error('Choose distinct supplier purchase lines.'); // NEW
+            const existing = current.state.orders.find(order => order.id === data.id); // NEW
+            if (existing) { const expected = existing.lines.map(line => procurement.purchaseId(existing.supplier, existing.currency, line.product)).sort(); if (existing.baseRevision !== input.baseRevision || JSON.stringify(expected) !== JSON.stringify([...data.purchaseIds].sort())) throw new Error('Order identity was reused with different contents.'); return { state: 'accepted', existing: true, id: existing.id }; } // NEW
+            if (current.revision !== input.baseRevision) throw new Error('Purchasing changed. Refresh and review the current BOM.'); // NEW
+            const rows = current.bom.purchases.filter(row => data.purchaseIds.includes(row.id)); // CHANGE
+            if (rows.length !== data.purchaseIds.length) throw new Error('Some purchase lines changed. Refresh and review the current BOM.'); // NEW
+            if (!rows.length || new Set(rows.map(row => row.supplier + ':' + row.currency)).size !== 1) throw new Error('Choose resolved purchase lines from one supplier and currency.'); // NEW
+            data = { id: input.data.id, baseRevision: input.baseRevision, supplier: rows[0].supplier, currency: rows[0].currency, lines: rows.map((row, index) => ({ id: 'line-' + index, catalogueId: row.catalogueId, product: row.product, section: row.section, quantity: row.packs, allocations: row.allocations.map(({ key, gardenKey, quantity }) => ({ key, gardenKey, quantity })) })) }; // CHANGE
+        } // NEW
+        return writeWorkspace(input, { kind: 'procurement', action: input.action, data }); // NEW
+    } // NEW
+    /** Only an accepted publisher-owned catalogue can become a signed community advertisement. */ // NEW
+    async function procurementPublish(input) { // NEW
+        const current = await procurementRead(input), catalogue = current.state.catalogues.find(row => row.id === input.id); // NEW
+        if (!catalogue || catalogue.owner !== current.owner.ownerIdentityId) throw new Error('Only the catalogue publisher may share or withdraw it.'); // NEW
+        const login = await session(), directory = await communities.exchangeDirectory({ communityId: input.communityId }); assertSession(login); // NEW
+        const prior = directory.listings.find(row => row.id === catalogue.id && row.type === 'catalogue'); // NEW
+        const withdrawn = catalogue.withdrawn || catalogue.scope !== 'community'; // NEW
+        if (withdrawn && !prior) return { state: 'accepted', unpublished: true }; // NEW
+        const published = withdrawn ? { ...prior.catalogue, withdrawn: true, revision: catalogue.revision } : { ...catalogue, communityId: input.communityId }; // CHANGE: withdrawal never exposes products edited after returning to project-only scope.
+        return communities.publishExchange({ communityId: input.communityId, operationId: input.operationId || 'catalogue-' + crypto.createHash('sha256').update(JSON.stringify([catalogue.id, published])).digest('hex'), advertisement: { id: catalogue.id, type: 'catalogue', garden: input.garden, listing: { id: catalogue.id, communityId: input.communityId, garden: input.garden, owner: login.identityId, name: catalogue.name, catalogue: published } } }); // NEW
+    } // NEW
+    return { list, read, saveSeeds, saveEquipment, savePlan, procurementRead, procurementCommand, procurementCatalogues, procurementPublish, access, exchangeCommand, privateRoutes, privateRequest, activityRow, submitAgreement, agreementSubmission, withdrawAgreementSubmission, projectCsa, csaPreview }; // CHANGE
 } // NEW

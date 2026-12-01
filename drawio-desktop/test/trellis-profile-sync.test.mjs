@@ -1,4 +1,7 @@
 /** Full personal-profile publication, narrow authority and recoverable background work. */ // NEW
+import { writeAtomic, writeImmutable } from '../src/main/trellis-file-persistence.js'; // CHANGE: production publication preserves exact canonical bytes and commit guards.
+import { readProjectAuthority } from '../src/main/trellis-project-proof-authority.js'; // CHANGE
+import { projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
@@ -58,13 +61,11 @@ test('compressed multipage publication retains page representation and updates e
 }); // NEW
 test('native collaboration accepts and persists memberProfile through its signed transaction path', async t => { // NEW
     const root = await temporary(t), pair = crypto.generateKeyPairSync('ed25519'), keys = { privateKey: pair.privateKey, publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }; // NEW
-    const canvas = { protocolVersion: 5, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'A', userId: 'self', publicKey: keys.publicKey }] }; // NEW
-    const writeAtomic = async (filename, text) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename + '.tmp', text); await fs.rename(filename + '.tmp', filename); }; // NEW
-    const writeImmutable = async (filename, value, options = {}) => { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, options.canonicalText ? value : JSON.stringify(value), { flag: 'wx' }); }; // NEW
+    const canvas = { protocolVersion: 6, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: root, diagramPath: path.join(root, 'Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'A', userId: 'self', publicKey: keys.publicKey }] }; // NEW
     const store = createCollaborationStore({ canvas, keys, deviceId: 'A', profile: path.join(root, 'private'), writeAtomic, writeImmutable }); const initial = inspectDiagram(diagram({ admin: true })), pointer = await createReferenceSnapshots({ canvas, writeImmutable }).publish(referenceCore.newStore({})); initial.cells.find(cell => cell.id === 'garden').node.setAttribute('trellis_references_json', JSON.stringify(pointer)); await store.initialize(initial.document.serialize()); // NEW
     const result = await store.action('profile-worker', 'self', { kind: 'memberProfile', identityId: 'alice', profile: { displayName: 'Canonical', phone: '555' }, revision: rev(1) }); // NEW
     assert.equal(result.ok, true, result.reason); assert.equal(inspectDiagram((await store.snapshot()).xml).store.users[0].projectProfile.displayName, 'Canonical'); assert.equal((await store.snapshot()).personalProfileProtocol, 1);
-    await store.checkpoint(); const restarted = createCollaborationStore({ canvas, keys, deviceId: 'A', profile: path.join(root, 'private'), writeAtomic, writeImmutable }); assert.equal((await restarted.snapshot()).personalProfileProtocol, 1); assert.equal((await restarted.coordinationEvidence()).authority.payload.requiredExtensions.personalProfiles, 1); // CHANGE // NEW
+    await store.checkpoint(); const restarted = createCollaborationStore({ canvas, keys, deviceId: 'A', profile: path.join(root, 'private'), writeAtomic, writeImmutable }); assert.equal((await restarted.snapshot()).personalProfileProtocol, 1); const coordination = await restarted.coordinationEvidence(); await readProjectAuthority(coordination, canvas, { repository: restarted.proofRepository }); assert.equal(projectAuthorityRecord(coordination).payload.requiredExtensions.personalProfiles, 1); // CHANGE // NEW
 }); // NEW
 test('background publication persists pending work and retries only on a new session, new revision or explicit retry', async t => { // NEW
     const root = await temporary(t); let session = { identityId: 'alice', generation: 1 }, saved = { profile: { displayName: 'Shared' }, revision: rev(1) }, attempts = 0, busy = true; // NEW

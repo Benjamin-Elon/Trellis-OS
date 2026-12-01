@@ -90,6 +90,13 @@ jobs: # NEW
           chmod 700 "$RUNNER_TEMP/trellis-package-runtime" # NEW
           mkdir -p "$RUNNER_TEMP/trellis-package-config/xfce4/xfconf/xfce-perchannel-xml" # NEW
           cp test/fixtures/linux-package-panel.xml "$RUNNER_TEMP/trellis-package-config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" # NEW
+      - name: Prepare trusted AppImage installation parents # NEW
+        if: matrix.format == 'AppImage' # NEW
+        run: | # NEW
+          stat -c '%U:%G %a %n' /opt /etc/apparmor.d /usr/local /usr/local/bin > .test-artifacts/linux-package-runtime/integration-parent-permissions-before.log # NEW
+          sudo chown root:root /opt /etc/apparmor.d /usr/local /usr/local/bin # NEW: normalize disposable hosted-runner directories to the installer's root-controlled precondition.
+          sudo chmod go-w /opt /etc/apparmor.d /usr/local /usr/local/bin # NEW: tighten filesystem permissions without relaxing AppArmor or namespace restrictions.
+          stat -c '%U:%G %a %n' /opt /etc/apparmor.d /usr/local /usr/local/bin > .test-artifacts/linux-package-runtime/integration-parent-permissions-after.log # NEW
       - name: Qualify original artifact as a normal user # NEW
         run: | # NEW
           dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" bash -euo pipefail -c ' # NEW

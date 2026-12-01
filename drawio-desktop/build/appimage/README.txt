@@ -17,6 +17,8 @@ Install FUSE 2 support if your desktop lacks it: sudo apt install libfuse2t64
 A working desktop tray host and unlocked credential keyring are also required
 for the identity/background-sharing flows. The application itself runs as your
 normal user. The installer requires Ubuntu's enabled AppArmor and parser.
+It refuses symlinked or writable installation paths and does not repair machine
+directory permissions automatically.
 
 To update, quit Trellis and run the same installer with the new AppImage. Download
 filenames and locations can change because the installed executable path stays

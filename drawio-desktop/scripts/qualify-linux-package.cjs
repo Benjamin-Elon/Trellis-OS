@@ -72,6 +72,8 @@ async function qualify(format, packagesDirectory, output) { // NEW
         const sandbox = processes.map(process => { const status = fs.readFileSync('/proc/' + process.id + '/status', 'utf8'), args = fs.readFileSync('/proc/' + process.id + '/cmdline', 'utf8'); assert.doesNotMatch(args, /--no-sandbox|--disable-setuid-sandbox/); const seccomp = Number(status.match(/^Seccomp:\s*(\d+)/m)?.[1]); assert.equal(seccomp, 2); return { pid: process.id, seccomp, noNewPrivileges: Number(status.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]) }; }); // NEW
         assert.equal(await run('typeof require'), 'undefined'); record('packaged-startup', { info, url: page.url, sandbox }); // NEW
         await run('(async()=>{if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:"Package Test",password:"isolated-package-test-password",keepLoggedIn:true,license:{version:"3",termsVersion:"2",oathCompletedAt:new Date().toISOString(),name:"Package Test",signature:"Package Test",email:"package@example.test"}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:"Package Test"}});}return true;})()'); // NEW
+        await run('(()=>{const connect=[...document.querySelectorAll(".trellis-identity-gate button")].find(button=>button.textContent==="Connect existing identity");if(connect){connect.click();[...document.querySelectorAll(".trellis-identity-gate button")].find(button=>button.textContent==="Back to log in").click();}return true;})()'); // NEW: reuse the established lifecycle fixture navigation to refresh readiness after IPC-created test identities.
+        record('identity-prepared'); // NEW
         await until(() => run('!!window.packageUi && TrellisIdentityGate.isReady(packageUi) && !packageUi.openingFile'), 'Packaged identity login'); // NEW
         const cities = await run('trellisGardenLibrary.cities().then(result=>result.cities.length)'); assert.ok(cities > 0); record('native-sqlite-and-identity', { cities }); // NEW
         await run('packageUi.hideDialog();TrellisGardenHome.openPath(packageUi,' + JSON.stringify(document) + ')'); // NEW
@@ -86,6 +88,10 @@ async function qualify(format, packagesDirectory, output) { // NEW
         let exit = await exitWithin(30000); // CHANGE
         if (!exit) { state.forced = true; try { process.kill(-state.child.pid, 'SIGTERM'); } catch (_) {} exit = await exitWithin(5000); if (!exit) { try { process.kill(-state.child.pid, 'SIGKILL'); } catch (_) {} exit = await state.exit; } } // CHANGE
         for (const session of state.sessions) session.close(); record('shutdown', { ...exit, forced: state.forced }); // NEW
+        const ownedProcesses = () => execFileSync('ps', ['-eo', 'pid=,pgid=,stat='], { encoding: 'utf8' }).trim().split('\n').map(line => line.trim().split(/\s+/)).filter(([, group, status]) => Number(group) === state.child.pid && !status.startsWith('Z')).map(([pid]) => Number(pid)); // NEW: check all still-live descendants in the recorded package process group.
+        let remaining = ownedProcesses(); for (let attempt = 0; remaining.length && attempt < 10; attempt++) { await delay(300); remaining = ownedProcesses(); } // NEW
+        if (remaining.length) { try { process.kill(-state.child.pid, 'SIGKILL'); } catch (_) {} state.forced = true; } // NEW: retain failed retirement as a failure while cleaning only the owned group.
+        record('child-process-cleanup', { remaining, forced: state.forced }); // NEW
         if (required) { assert.equal(state.forced, false); assert.equal(exit.code, 0); assert.equal(exit.signal, null); } // NEW
         current = null; // NEW
     } // NEW
@@ -125,5 +131,5 @@ async function qualify(format, packagesDirectory, output) { // NEW
     } // NEW
     return report; // NEW
 } // NEW
-if (require.main === module) qualify(process.argv[2], path.resolve(process.argv[3]), path.resolve(process.argv[4])).then(report => { process.exitCode = report.accepted ? 0 : 1; }).catch(error => { console.error(error); process.exitCode = 1; }); // NEW
+if (require.main === module) qualify(process.argv[2], path.resolve(process.argv[3]), path.resolve(process.argv[4])).then(report => { process.exitCode = report.accepted ? 0 : 1; setTimeout(() => process.exit(process.exitCode), 1000).unref(); }).catch(error => { console.error(error); process.exitCode = 1; }); // CHANGE: the diagnostic CDP client cannot keep the job alive after application retirement and synchronous evidence writes.
 module.exports = { DebugSession, until }; // NEW

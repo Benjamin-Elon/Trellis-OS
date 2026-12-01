@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?> <!-- NEW: a real Xfce StatusNotifier host for the disposable Xvfb desktop. -->
+<channel name="xfce4-panel" version="1.0"> <!-- NEW -->
+  <property name="configver" type="int" value="2"/> <!-- NEW -->
+  <property name="panels" type="array"> <!-- NEW -->
+    <value type="int" value="1"/> <!-- NEW -->
+    <property name="panel-1" type="empty"> <!-- NEW -->
+      <property name="position" type="string" value="p=6;x=0;y=0"/> <!-- NEW -->
+      <property name="length" type="uint" value="100"/> <!-- NEW -->
+      <property name="plugin-ids" type="array"><value type="int" value="1"/></property> <!-- NEW -->
+    </property> <!-- NEW -->
+  </property> <!-- NEW -->
+  <property name="plugins" type="empty"><property name="plugin-1" type="string" value="systray"/></property> <!-- NEW -->
+</channel> <!-- NEW -->

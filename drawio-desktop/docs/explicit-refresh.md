@@ -27,7 +27,7 @@ remembered objects and derives pending differences against accepted state. <!-- 
 
 First use initializes from the available verified document. Corrupt checkpoints,
 or missing checkpoints with an initialization marker, block editing and offer
-**Extras → Recover Remembered View → Open latest accepted objects**. Removing the
+**Settings → Maintenance → Recover Remembered View → Open latest accepted objects**. Removing the <!-- CHANGE -->
 entire private profile also removes evidence of initialization and is
 indistinguishable from a new device. Private checkpoints have no browsable
 timeline. <!-- NEW -->

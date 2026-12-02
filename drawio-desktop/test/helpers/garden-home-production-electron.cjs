@@ -90,6 +90,7 @@ async function run() {
     if (process.env.TRELLIS_FIRST_SAVE_TEST === '1') { // NEW: production feedback, recovery and timings share the real authenticated smoke host.
         await require('./first-save-production.cjs')({ window, until, output }); console.log('FIRST_SAVE_RESULT:passed'); await cleanup(0); return; // NEW
     } // NEW
+    if (process.env.TRELLIS_PHYSICAL_OBSERVATIONS_TEST === '1') { await require('./observations-physical-production.cjs')({ window, until, profile, app, cleanup, setServer: server => { controlServer = server; } }); return; } // NEW
     if (process.env.TRELLIS_GARDEN_LOADING_TEST === '1') { // CHANGE: the authenticated loading fixture does not use legacy logged-out splash assertions.
         await window.webContents.executeJavaScript('smokeUi.hideDialog();smokeUi.showSplash(true);'); // NEW
         await require('./garden-loading-production.cjs')({ window, until, profile, output }); console.log('GARDEN_LOADING_RESULT:passed'); await cleanup(0); return; // CHANGE

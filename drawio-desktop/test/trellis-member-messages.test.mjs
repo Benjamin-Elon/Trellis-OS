@@ -134,3 +134,18 @@ test('reapproving a community device cannot revive that device\'s earlier queued
     f.users[0].devices[0].membershipEpoch = 1;
     assert.throws(() => verifyMemberIntent(intent, group, f.users), /Membership ended/);
 }); // NEW
+
+test('private names are encrypted, participant-renamable, versioned, and preserve content activity', async t => { // NEW
+    const f = await fixture(t), recipients = await Promise.all(f.users.slice(0, 2).map(user => user.transport.endpoint())); // NEW
+    const nameEnvelope = await f.users[0].transport.seal({ name: 'Seed swap planning' }, recipients, 'member-name-' + f.conversationId); // NEW
+    await f.accept(await f.intent('send', 'named-message', 'Hello', f.users[0], { version: 3, nameEnvelope })); // NEW
+    const initial = await f.archive.page(f.state().memberMessagesRoot, f.conversationId), frozen = f.state(); // NEW
+    assert.equal(initial.head.name.version, 1); assert.equal((await f.users[1].transport.open(initial.head.name.envelope, 'member-name-' + f.conversationId)).name, 'Seed swap planning'); assert.equal(await f.users[2].transport.open(initial.head.name.envelope, 'member-name-' + f.conversationId), null); assert.doesNotMatch(JSON.stringify(initial.head), /Seed swap planning/); // NEW
+    const renamed = await f.users[1].transport.seal({ name: 'Spring seeds' }, recipients, 'member-name-' + f.conversationId), intent = await f.intent('rename', 'rename-marker', undefined, f.users[1], { version: 3, nameEnvelope: renamed, expectedNameVersion: 1 }); // NEW
+    f.time(20000); await f.accept(intent); assert.ok((await f.accept(intent)).duplicate); const after = await f.archive.page(f.state().memberMessagesRoot, f.conversationId); // NEW
+    for (const key of ['count', 'version', 'incoming', 'activity', 'at', 'recentChanges']) assert.deepEqual(after.head[key], initial.head[key], key); // NEW
+    assert.equal(after.head.name.author, 'bob'); assert.equal(after.head.name.version, 2); assert.deepEqual(after.messages, initial.messages); assert.equal((await f.archive.page(frozen.memberMessagesRoot, f.conversationId)).head.name.version, 1); // NEW
+    await assert.rejects(f.accept(await f.intent('rename', 'stale-rename', undefined, f.users[0], { version: 3, nameEnvelope, expectedNameVersion: 1 })), /name changed/); // NEW
+    await assert.rejects(f.accept(await f.intent('rename', 'forbidden-rename', undefined, f.users[2], { version: 3, nameEnvelope, expectedNameVersion: 2 })), /audience|participants|name|current members/); // NEW
+    const clear = await f.users[0].transport.seal({ name: '' }, recipients, 'member-name-' + f.conversationId); await f.accept(await f.intent('rename', 'clear-name', undefined, f.users[0], { version: 3, nameEnvelope: clear, expectedNameVersion: 2 })); assert.equal((await f.users[1].transport.open((await f.archive.page(f.state().memberMessagesRoot, f.conversationId)).head.name.envelope, 'member-name-' + f.conversationId)).name, ''); // NEW
+}); // NEW

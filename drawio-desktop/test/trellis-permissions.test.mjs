@@ -30,7 +30,7 @@ function fixture(options = {}) { // NEW
         cell('role', 'team', { trellis_role_user_id: 'visitor', ...(options.inactive ? { trellis_role_inactive: '1' } : {}) }, 'role_card=1;') + '</root></mxGraphModel>'; // NEW
 } // NEW
 function transact(before, after, actor) { // NEW
-    const delta = diffObjects(before, after), base = { schema: 5, userId: actor, sessionId: 'session', deviceId: 'device', at: 1000 }; // CHANGE
+    const delta = diffObjects(before, after), base = { schema: 6, userId: actor, sessionId: 'session', deviceId: 'device', at: 1000 }; // CHANGE
     const claim = { ...base, id: 'claim', kind: 'claim', targets: delta.targets, clock: 1, parents: [] }; // NEW
     const edit = { ...base, ...delta, id: 'edit', kind: 'edit', at: 1001, clock: 2, parents: ['claim'], claimIds: ['claim'] }; // NEW
     return transactCurrent(before, [claim, edit], 2000); // NEW
@@ -94,6 +94,17 @@ test('membership previews distinguish Visitor and None and account for secondary
     const secondary = alterMembership(start, cells => cells.map(cell => ['b', 'role'].includes(cell.id) ? { ...cell, attributes: { ...cell.attributes, linkedTo: cell.id === 'b' ? 'role' : 'b' } } : cell)); // CHANGE
     assert.equal(C.analyzeMembershipTransition(start, secondary, 'owner', 1000).accessChanges.some(change => change.after.label === 'Coordinator'), true); // CHANGE
     assert.equal(C.validateTransition(start, secondary, 'visitor', 1000).allowed, false); // CHANGE
+}); // CHANGE
+
+test('membership review compares capabilities even when the displayed permission label is unchanged', () => { // CHANGE
+    const { before } = membershipFixture(); // CHANGE
+    const adminBefore = alterMembership(before, cells => cells.map(cell => cell.id === 'role' ? { ...cell, attributes: { ...cell.attributes, trellis_role_user_id: 'admin' } } : cell)); // CHANGE
+    const adminAfter = alterMembership(adminBefore, cells => cells.map(cell => cell.id === 'role' ? { ...cell, parent: key('b') } : cell)); // CHANGE
+    assert.deepEqual(C.analyzeMembershipTransition(adminBefore, adminAfter, 'admin', 1000).accessChanges, [], 'Coordinator to Coordinator with identical capabilities is not an access change'); // CHANGE
+    const custom = alterMembership(before, cells => cells.map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([{ userId: 'visitor', capabilities: ['edit_task_details'] }, { subjectType: 'team', teamId: 'a', preset: 'visitor' }, { subjectType: 'team', teamId: 'b', preset: 'gardener' }]) } } : cell)); // CHANGE
+    const moved = alterMembership(custom, cells => cells.map(cell => cell.id === 'role' ? { ...cell, parent: key('b') } : cell)); // CHANGE
+    const change = C.analyzeMembershipTransition(custom, moved, 'admin', 1000).accessChanges.find(item => item.key === key('garden')); // CHANGE
+    assert.equal(change.before.label, 'Gardener'); assert.equal(change.after.label, 'Gardener'); assert.ok(change.after.capabilities.some(capability => !change.before.capabilities.includes(capability))); // CHANGE
 }); // CHANGE
 
 test('one role card per user and garden includes archives and cannot be bypassed with metadata changes', () => { // CHANGE

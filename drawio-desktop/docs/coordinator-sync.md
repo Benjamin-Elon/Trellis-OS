@@ -1,5 +1,7 @@
 # Coordinator synchronization replacement
 
+Current hosted coordination and policy behavior is described in [hosted-coordination.md](hosted-coordination.md) and [coordination-status.md](coordination-status.md). Historical milestones below do not supersede the shared runtime contract. <!-- NEW -->
+
 Exchange/Inventories completion status and remaining work are authoritative in [inventories-exchange.md](inventories-exchange.md#authoritative-completion-checklist--phase-1). The Phase 1 source capture and focused/native checks do not replace complete collaboration, performance or release qualification. Earlier Exchange-related milestone lists and reports in this document are historical where superseded by that checklist. <!-- CHANGE -->
 
 ## Implementation status
@@ -9,7 +11,7 @@ implementation and qualification status is recorded in [collaboration-release.md
 Full qualification is deferred during development; implementation may proceed with <!-- CHANGE -->
 production capabilities closed. Final qualification remains mandatory before distribution. <!-- CHANGE -->
 
-The current engine supports garden protocol 5 and community protocol 2, contract revision 1. Older <!-- CHANGE -->
+The current engine supports garden protocol 6 and community protocol 3, contract revision 5. Older <!-- CHANGE -->
 sharing engines will not run alongside it. Existing files, history, recovery data,
 and old synchronized records must remain available for explicit re-sharing.
 
@@ -17,8 +19,8 @@ Protocol 4 support and its qualification workloads are removed. We assume no pro
 
 ## Current-state persistence
 
-The shared browser/main contract is `js/trellis-sync-contract.js`: garden 5, <!-- CHANGE -->
-community 2, namespaces, and production capabilities. Peer proposal delivery, <!-- CHANGE -->
+The shared browser/main contract is `js/trellis-sync-contract.js`: garden 6, <!-- CHANGE -->
+community 3, namespaces, and production capabilities. Peer proposal delivery, <!-- CHANGE -->
 communities, takeover, backup and handoff are enabled together in the unpublished integration candidate. <!-- CHANGE -->
 All capabilities must be implemented and enabled together in an unpublished candidate, <!-- CHANGE -->
 then independently qualified against those exact sources before distribution. <!-- CHANGE -->
@@ -299,3 +301,5 @@ Unavailable scopes become read-only while retaining existing work. Graceful Quit
 must attempt handoff first, then offer **Quit anyway** or **Keep running in the
 background** when handoff cannot complete. Closing editor windows alone retains
 existing tray coordination.
+
+See [Coordination status and backup succession](coordination-status.md) for the shared status dialog, project-admin backup requests, reported uptime, participation, and policy-aware handoff contract. <!-- NEW -->

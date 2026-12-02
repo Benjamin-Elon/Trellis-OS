@@ -9,13 +9,13 @@ const project = path.resolve(__dirname, '../..'); // NEW
 const output = path.join(project, '.test-artifacts', 'field-garden-preview'); // NEW
 const fixture = path.resolve(process.argv[2] || path.join(project, '.test-artifacts/android-physical/whole-garden-work.json')); // NEW
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-field-preview-')); // NEW
-app.setPath('userData', profile); app.disableHardwareAcceleration(); // NEW
+app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE
 let window, server, failed = false; // CHANGE
 const timeout = setTimeout(() => { console.error('Field preview smoke timed out.'); app.exit(1); }, 90000); // NEW
 /** Serve only the bundled web files; the mock replaces Android transport, not drawing or authentication. */ // NEW
 function serveWeb() { // NEW
-    const files = new Map(['index.html', 'field.css', 'field-app.js', 'field-store.js'].map(name => ['/' + name, path.join(project, 'android-companion/www', name)])); // NEW
-    for (const name of ['trellis-field-protocol.js', 'trellis-identity-protocol.js']) files.set('/shared/' + name, path.join(project, 'drawio/src/main/webapp/js', name)); // NEW
+    const files = new Map(['index.html', 'field.css', 'field-app.js', 'field-store.js', 'field-alerts.js'].map(name => ['/' + name, path.join(project, 'android-companion/www', name)])); // NEW
+    for (const name of ['trellis-content-policy.js', 'trellis-permission-core.js', 'trellis-observation-photos.js', 'trellis-field-protocol.js', 'trellis-identity-protocol.js']) files.set('/shared/' + name, path.join(project, 'drawio/src/main/webapp/js', name)); // NEW
     server = http.createServer((request, response) => { // NEW
         if (request.url === '/test-native.js') { // NEW
             response.writeHead(200, { 'Content-Type': 'text/javascript' }).end("globalThis.fieldTestRecords=[];globalThis.fieldTestWrites=[];globalThis.fieldTestConfigured=[];globalThis.fieldTestRecordOwner=null;globalThis.fieldTestNetwork={networkAvailable:false,waitingForWifi:false};globalThis.Capacitor={Plugins:{TrellisSync:{readRecords:async({identityId})=>({records:!fieldTestRecordOwner||fieldTestRecordOwner===identityId?fieldTestRecords:[],...fieldTestNetwork}),configureIdentity:async(record)=>{fieldTestConfigured.push(record);return{ok:true,waitingForWifi:fieldTestNetwork.waitingForWifi};},setWifiOnly:async({enabled})=>{fieldTestNetwork.waitingForWifi=enabled;return{ok:true};},writeRecord:async(record)=>{fieldTestWrites.push(record);return{ok:true};}}}};"); return; // CHANGE: route fixture records to their owning identity and record public transport restores.
@@ -48,7 +48,8 @@ async function run() { // NEW
     const work = JSON.parse(fs.readFileSync(fixture, 'utf8')); // NEW
     assert.ok(work.gardens.some(garden => garden.regions.some(region => region.kind === 'planting-group')), 'Sample must contain a linked planting group.'); // NEW
     await app.whenReady(); const url = await serveWeb(); // NEW
-    window = new BrowserWindow({ show: false, width: 412, height: 780, webPreferences: { backgroundThrottling: false } }); // NEW
+    window = new BrowserWindow({ show: false, width: 412, height: 780, webPreferences: { sandbox: false, backgroundThrottling: false } // CHANGE: isolated fixture matches the repository's Chromium test setup.
+ }); // NEW
     window.webContents.on('console-message', details => { if (details.level === 'error') console.error('Field UI: ' + details.message); }); // CHANGE: use Electron's structured console event to expose fixture renderer errors.
     await window.loadURL(url); // NEW
     await until("!!globalThis.TrellisIdentityProtocol && document.querySelector('input[type=password]')", 'bundled app login'); // NEW

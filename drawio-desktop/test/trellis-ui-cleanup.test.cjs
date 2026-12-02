@@ -17,6 +17,11 @@ const HEADER_ICONS = { // NEW: mirror draw.io's anchor icons independently of lo
 }; // NEW
 
 const ACTION_LABELS = {
+    trellisGardenProjects: 'Garden Projects', save: 'Save', saveAs: 'Save As', import: 'Import', properties: 'Properties', trellisHome: 'Trellis Home', // CHANGE
+    fitWindow: 'Fit', fitPage: 'Fit Page', fitTwoPages: 'Fit Two Pages', fitPageWidth: 'Fit Page Width', // CHANGE
+    trellisQuickstart: 'Quickstart', keyboardShortcuts: 'Keyboard Shortcuts', trellisUpdatesLinks: 'Updates', about: 'About', openDevTools: 'Developer Tools', // CHANGE
+    configuration: 'Configuration', trellisUsers: 'Members', trellisCanvasSync: 'Project Sync', trellisIncomingChanges: 'Review Incoming Changes', // CHANGE
+    trellisGardenEquipment: 'Equipment', trellisGardenReferences: 'References', trellisRecoverRememberedView: 'Recover Remembered View', // CHANGE
     synchronize: "Synchronize",
     pageSetup: "Page Setup",
     close: "Close",
@@ -155,7 +160,7 @@ function makeSubmenuEntry(label, childLabels = []) {
     };
 }
 
-function createHarness(withCanvasControls = false, headerIcons = ["fullscreenImage", "rightPanelOpenImage", "chevronUpImage"], withHoverIcons = false) { // CHANGE
+function createHarness(withCanvasControls = false, headerIcons = ["fullscreenImage", "rightPanelOpenImage", "chevronUpImage"], withHoverIcons = false, beforeLoad) { // CHANGE
     const dom = new JSDOM("<!doctype html><html><body></body></html>");
     const document = dom.window.document;
     const calls = [];
@@ -172,6 +177,10 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
         if (label === "Zoom") node.className = "geZoomInput";
         mainToolbar.appendChild(node);
     });
+    const originalDropdown = mainToolbar.firstElementChild, dropdownClick = () => calls.push(['panelDropdown']); // NEW
+    originalDropdown.style.backgroundImage = 'url("panels.svg")'; originalDropdown.setAttribute('data-min-width', '720'); // NEW
+    originalDropdown.style.display = 'none'; // NEW: native startup may have hidden the original control for a narrow window.
+    for (const type of ['click', 'pointerdown']) originalDropdown.addEventListener(type, dropdownClick); // NEW
     if (withCanvasControls) { // NEW
         const controls = document.createElement('span'); controls.dataset.trellisCanvasViewControls = '1'; controls.textContent = 'Canvas view options'; // NEW
         mainToolbar.querySelector('.geZoomInput').after(controls); // NEW
@@ -192,43 +201,14 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
     toolbarContainer.appendChild(toolbarEnd);
 
     const menuEntries = {
-        file: {
-            funct(menu, parent) {
-                menu.addItem("New", null, null, parent);
-                menu.addItem("Synchronize", null, null, parent);
-                const newLibrary = menu.addItem("New Library", null, null, parent);
-                newLibrary.tbody = document.createElement("tbody");
-                const openLibrary = menu.addItem("Open Library", null, null, parent);
-                openLibrary.tbody = document.createElement("tbody");
-                menu.addItem("Page Setup", null, null, parent);
-                menu.addItem("Save", null, null, parent);
-                const exportAs = menu.addItem("Exporter en", null, null, parent); // NEW: exercise the localized native anchor.
-                menu.addItem("PNG", null, null, exportAs); // NEW
-                menu.addItem("Close", null, null, parent);
-                menu.addItem("Exit", null, null, parent);
-            }
-        },
-        edit: { funct(menu, parent) { menu.addItem("Old Edit", null, null, parent); } },
-        view: { funct(menu, parent) { menu.addItem("Old View", null, null, parent); } },
-        arrange: { funct(menu, parent) { menu.addItem("Old Arrange", null, null, parent); } },
-        extras: {
-            funct(menu, parent) {
-                menu.addItem("Language", null, null, parent);
-                menu.addItem("Plugins", null, null, parent);
-                menu.addItem("Restore Built-in Trellis Database...", null, null, parent);
-                menu.addItem("Configuration", null, null, parent);
-            }
-        },
-        help: {
-            funct(menu, parent) {
-                menu.addItem("Keyboard Shortcuts", null, null, parent);
-                menu.addItem("Actual Size", null, null, parent);
-                menu.addItem("Zoom In", null, null, parent);
-                menu.addItem("Zoom Out", null, null, parent);
-                menu.addItem("About", null, null, parent);
-                menu.addItem("Trellis Updates & Links", null, null, parent);
-            }
-        },
+        file: { funct(menu, parent) { // CHANGE: exercise native identifier-based additions, including omitted parents.
+            ui.menus.addMenuItems(menu, ['new', 'open', 'synchronize', 'save', 'close', 'exit'], parent); // CHANGE
+            ui.menus.addSubmenu('exportAs', menu, parent); // CHANGE
+        } }, // CHANGE
+        edit: { funct() {} }, view: { funct() {} }, arrange: { funct() {} }, // CHANGE
+        extras: { funct(menu, parent) { ui.menus.addMenuItems(menu, ['plugins', 'configuration', 'trellisRestoreBuiltInDatabase'], parent); } }, // CHANGE
+        help: { funct(menu, parent) { ui.menus.addMenuItems(menu, ['keyboardShortcuts', 'desktopResetZoom', 'desktopZoomIn', 'desktopZoomOut', 'about', 'trellisUpdatesLinks'], parent); } }, // CHANGE
+        exportAs: makeSubmenuEntry('Export', ['PNG']), embed: makeSubmenuEntry('Embed', ['HTML']), // CHANGE
         newLibrary: makeSubmenuEntry("New Library", ["Blank Library"]),
         openLibraryFrom: makeSubmenuEntry("Open Library", ["Device"]),
         direction: makeSubmenuEntry("Direction"),
@@ -237,22 +217,37 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
         distribute: makeSubmenuEntry("Distribute"),
         navigation: makeSubmenuEntry("Navigation"),
         insert: makeSubmenuEntry("Insert"),
-        layout: makeSubmenuEntry("Layout")
+        layout: makeSubmenuEntry("Layout"), language: makeSubmenuEntry("Language", ["English"]) // CHANGE
     };
 
+    const actionEntries = Object.fromEntries(Object.keys(ACTION_LABELS).map(key => [key, { // NEW: native actions are stable objects with resource-key labels and state notifications.
+        label: key, enabled: true, listeners: [], // NEW
+        shortcut: ({ toggleShapes: 'Ctrl+Shift+K', outline: 'Ctrl+Shift+O', findReplace: 'Ctrl+F', layers: 'Ctrl+Shift+L', tags: 'Ctrl+K', format: 'Ctrl+Shift+P' })[key], // NEW
+        getTitle() { return ACTION_LABELS[this.label]; }, // NEW
+        isEnabled() { return this.enabled; }, // NEW
+        addListener(_event, listener) { this.listeners.push(listener); }, // NEW
+        setEnabled(enabled) { this.enabled = enabled; this.listeners.forEach(listener => listener()); }, // NEW
+        funct() { calls.push(['action', key]); } // NEW
+    }])); // NEW
+    const listeners = new Map(); // NEW
     const ui = {
+        addListener(name, listener) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(listener); }, // NEW
+        fireEvent(name) { (listeners.get(name) || []).forEach(listener => listener()); }, // NEW
+        dependsOnLanguage(listener) { listener(); this.addListener('languageChanged', listener); }, // NEW
         actions: {
+            addAction(key, funct) { return actionEntries[key] = { label: key, funct }; }, // CHANGE
             get(actionKey) {
-                if (!Object.prototype.hasOwnProperty.call(ACTION_LABELS, actionKey)) return null;
-                return {
-                    label: ACTION_LABELS[actionKey],
-                    funct() {
-                        calls.push(["action", actionKey]);
-                    }
-                };
+                return actionEntries[actionKey] || null; // CHANGE
             }
         },
         menus: {
+            defaultMenuItems: ['file', 'edit', 'view', 'arrange', 'extras', 'help'], // CHANGE
+            menuCreated(_entry, element) { element.className = 'geItem'; }, // CHANGE
+            addMenuItem(menu, key, parent) { // CHANGE
+                const action = actionEntries[key]; if (!action) return null; // CHANGE
+                return menu.addItem(ACTION_LABELS[key] || action.label, null, action.funct, parent, null, action.enabled !== false); // CHANGE
+            }, // CHANGE
+            addMenuItems(menu, keys, parent) { for (const key of keys) key === '-' ? menu.addSeparator(parent) : this.addMenuItem(menu, key, parent); }, // CHANGE
             get(name) {
                 return menuEntries[name] || null;
             },
@@ -270,12 +265,28 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
             calls.push(["compact", active, remember, delay]);
         },
         toggleShapesPanel(show) {
+            this.shapesVisible = show; // NEW
             calls.push(["shapes", show]);
         },
         toggleFormatPanel(show) {
             calls.push(["formatPanel", show]);
         }
     };
+    ui.menubar = { container: document.createElement('div'), addMenu(label, callback, before) { // CHANGE
+        const element = document.createElement('a'); element.textContent = label; element.addEventListener('click', () => callback(new TestMenu(document))); // CHANGE
+        this.container.insertBefore(element, before || null); return element; // CHANGE
+    } }; // CHANGE
+    dom.window.TrellisSettings = { open(_ui, options) { calls.push(['settings', options.tab]); } }; // CHANGE
+    actionEntries.toggleShapes.funct = () => { ui.toggleShapesPanel(!ui.shapesVisible); }; // NEW
+    actionEntries.outline.funct = () => { // NEW
+        const window = ui.actions.outlineWindow ||= { window: { visible: false, title: 'Outline', setTitle(title) { this.title = title; }, isVisible() { return this.visible; } } }; // NEW
+        window.window.visible = !window.window.visible; ui.fireEvent('outline'); // NEW
+    }; // NEW
+    ui.addButton = (_sprite, _title, activate, container) => { // NEW: exercise the actual native Toolbar.addItem state and tooltip wiring below.
+        const button = document.createElement('a'); button.className = 'geButton'; // NEW
+        button.addEventListener('click', event => { if (!button.hasAttribute('disabled')) activate(event); }); // NEW
+        container.appendChild(button); return button; // NEW
+    }; // NEW
 
     const arrows = withHoverIcons ? Array.from({ length: 4 }, () => document.createElement('img')) : []; // NEW
     if (withHoverIcons) ui.hoverIcons = { visitNodes(visitor) { calls.push(['visitArrows']); arrows.forEach(visitor); } }; // NEW
@@ -285,8 +296,13 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
         document,
         console,
         Editor: HEADER_ICONS, // NEW
-        mxEvent: { removeAllListeners: node => node.removeEventListener("click", nativeClick) }, // NEW
-        mxResources: { get: name => name === "exportAs" ? "Exporter en" : name }, // NEW
+        mxUtils: { bind: (owner, fn) => fn.bind(owner) }, // NEW
+        mxEvent: { // CHANGE
+            addListener: (node, type, listener) => node.addEventListener(type, listener), // NEW
+            consume(event) { event.preventDefault(); event.stopPropagation(); }, // NEW
+            removeAllListeners(node) { node.removeEventListener('click', nativeClick); for (const type of ['click', 'pointerdown']) node.removeEventListener(type, dropdownClick); } // CHANGE
+        }, // CHANGE
+        mxResources: { get: name => name === "exportAs" ? "Exporter en" : name === 'shapes' ? 'Shapes' : name }, // CHANGE
         Draw: {
             loadPlugin(callback) {
                 callback(ui);
@@ -294,9 +310,12 @@ function createHarness(withCanvasControls = false, headerIcons = ["fullscreenIma
         }
     };
 
+    vm.runInNewContext(readProjectFile('drawio/src/main/webapp/js/grapheditor/Toolbar.js'), context); // NEW
+    Object.setPrototypeOf(ui.toolbar, context.Toolbar.prototype); ui.toolbar.editorUi = ui; // NEW: use production action-button mechanics without constructing unrelated toolbar controls.
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/js/trellis-personal-preferences.js"), context); // NEW: match production bootstrap.
+    beforeLoad?.({ ui, menuEntries, actionEntries, document, context }); // CHANGE
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
-    return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd, headerButtons, arrows, context }; // CHANGE
+    return { document, ui, calls, menuEntries, mainToolbar, toolbarEnd, headerButtons, arrows, context, originalDropdown, actionEntries }; // CHANGE
 }
 
 test('connection arrows keep native styling above badges and install only once', () => { // NEW
@@ -329,7 +348,7 @@ test('startup collapses header and shapes while preserving the right sidebar pre
         ["compact", true, false, 0],
         ['shapes', false] // CHANGE: Format visibility belongs to the tabbed sidebar controller.
     ]);
-    assert.deepEqual(Array.from(mainToolbar.children).map(node => node.textContent), ["View", "Zoom"]);
+    assert.deepEqual(Array.from(mainToolbar.children).map(node => node.getAttribute('aria-label') || node.textContent), ["Shapes", "Zoom"]); // CHANGE
     assert.ok(mainToolbar.children[1].classList.contains("geZoomInput"));
     assert.deepEqual(Array.from(toolbarEnd.children).map(node => node.textContent), ["rightPanelOpenImage"]); // CHANGE
 });
@@ -344,8 +363,37 @@ test("header cleanup removes the compact chevron and native fullscreen in any or
 
 test('startup cleanup preserves the canvas controls beside zoom', () => { // NEW
     const { mainToolbar } = createHarness(true); // NEW
-    assert.deepEqual(Array.from(mainToolbar.children).map(node => node.textContent), ['View', 'Zoom', 'Canvas view options']); // NEW
+    assert.deepEqual(Array.from(mainToolbar.children).map(node => node.getAttribute('aria-label') || node.textContent), ['Shapes', 'Zoom', 'Canvas view options']); // CHANGE
     assert.equal(mainToolbar.querySelector('.geZoomInput').nextSibling.dataset.trellisCanvasViewControls, '1'); // NEW
+}); // NEW
+
+test('Shapes replaces the dropdown once, preserving its icon, breakpoint, native state, and keyboard activation', t => { // NEW
+    const h = createHarness(); t.after(() => h.context.window.close()); // NEW
+    const button = h.mainToolbar.firstElementChild, action = h.actionEntries.toggleShapes; // NEW
+    assert.equal(button.dataset.trellisShapesToggle, '1'); assert.equal(button.style.backgroundImage, h.originalDropdown.style.backgroundImage); // NEW
+    assert.equal(button.style.display, h.originalDropdown.style.display); // NEW
+    assert.equal(button.getAttribute('data-min-width'), '720'); assert.equal(button.getAttribute('aria-label'), 'Shapes'); // NEW
+    assert.equal(button.title, 'Shapes (Ctrl+Shift+K)'); assert.equal(button.getAttribute('role'), 'button'); assert.equal(button.tabIndex, 0); // NEW
+    h.originalDropdown.click(); h.originalDropdown.dispatchEvent(new h.context.window.Event('pointerdown')); // NEW
+    button.click(); assert.equal(h.ui.shapesVisible, true); button.click(); assert.equal(h.ui.shapesVisible, false); // NEW
+    let graphKeys = 0; h.mainToolbar.addEventListener('keydown', () => graphKeys++); // NEW
+    for (const key of ['Enter', ' ']) button.dispatchEvent(new h.context.window.KeyboardEvent('keydown', { key, cancelable: true, bubbles: true })); // NEW
+    assert.equal(graphKeys, 0); // NEW
+    assert.equal(h.ui.shapesVisible, false); assert.deepEqual(h.calls.filter(([kind]) => kind === 'shapes').map(([, visible]) => visible), [false, true, false, true, false]); // NEW
+    action.setEnabled(false); button.click(); assert.equal(h.ui.shapesVisible, false); assert.equal(button.getAttribute('disabled'), 'disabled'); // NEW
+    action.setEnabled(true); button.click(); assert.equal(h.ui.shapesVisible, true); // NEW
+    const listeners = action.listeners.length; vm.runInNewContext(fs.readFileSync(pluginPath, 'utf8'), h.context); // NEW
+    assert.equal(h.mainToolbar.firstElementChild, button); assert.equal(action.listeners.length, listeners); assert.equal(h.mainToolbar.querySelectorAll('[data-trellis-shapes-toggle]').length, 1); // NEW
+    assert.equal(h.calls.some(([kind]) => kind === 'panelDropdown'), false); // NEW
+}); // NEW
+
+test('Minimap names the native outline action and window on every open without replacing its shortcut or toggle', t => { // NEW
+    const h = createHarness(); t.after(() => h.context.window.close()); const action = h.actionEntries.outline; // NEW
+    assert.equal(action.label, 'Minimap'); assert.equal(action.getTitle(), 'Minimap'); assert.equal(action.shortcut, 'Ctrl+Shift+O'); // NEW
+    action.funct(); // CHANGE: panel commands are opened through their separate workflow, not View.
+    const window = h.ui.actions.outlineWindow.window; assert.equal(window.title, 'Minimap'); assert.equal(window.visible, true); // NEW
+    action.funct(); assert.equal(window.visible, false); window.title = 'Outline'; action.funct(); // NEW
+    assert.equal(window.visible, true); assert.equal(window.title, 'Minimap'); // NEW
 }); // NEW
 
 test("shared Trellis button helper applies semantic variants and preserves button state", () => {
@@ -400,105 +448,63 @@ test("joined mode segments preserve control behavior and clear their style when 
     assert.equal(button.style.borderRadius, "6px"); // CHANGE
 }); // CHANGE
 
-test("File keeps normal entries and moves only named editor entries to overflow", () => { // CHANGE
-    const { document, menuEntries } = createHarness();
-    const menu = new TestMenu(document);
+test('Project ranks common actions, Member Hub, file tools and direct Home without retired resources or page setup', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); // CHANGE
+    const menu = new TestMenu(h.document); h.menuEntries.file.funct(menu); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(), ['Garden Projects…', 'Save', 'Export & Print', 'Sharing & Sync', 'File Tools', 'Trellis Home']); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels('File Tools'), ['Save As', 'Import Diagram or Image…', 'Properties']); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels('Sharing & Sync'), ['Member Hub', 'Project Sync', 'Review Incoming Changes']); // CHANGE
+    assert.equal(menu.getSubmenu('Garden Resources'), undefined); // CHANGE
+    const exports = menu.getSubmenu('Export & Print'); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(exports), ['Export Diagram', 'Embed']); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels('Export Diagram', exports), ['PNG']); // CHANGE
+    const original = h.menuEntries.file.funct; h.menuEntries.file.funct = function(menu, parent) { original(menu, parent); menu.addItem('Project extension', null, () => {}, parent); }; // NEW
+    const extended = new TestMenu(h.document); h.menuEntries.file.funct(extended); assert.deepEqual(extended.getVisibleLabels().slice(-2), ['Additional Commands', 'Trellis Home']); assert.deepEqual(extended.getSubmenuLabels('Additional Commands'), ['Project extension']); // NEW: Home remains last even with late project contributors.
+}); // CHANGE
 
-    menuEntries.file.funct(menu, null);
+test('garden export is compact, context-sensitive and rechecks stale menu state', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); let available = false, downloads = 0; // CHANGE
+    h.ui.editor = { graph: { __trellisGardenDashboard: { canExportGardenData: () => available, exportGardenData: () => downloads++ } } }; // CHANGE
+    for (const enabled of [false, true]) { // CHANGE
+        available = enabled; const menu = new TestMenu(h.document); h.menuEntries.file.funct(menu); // CHANGE
+        const row = menu.getSubmenu('Export Garden Data…', menu.getSubmenu('Export & Print')); // CHANGE
+        assert.equal(!!row.querySelector('.mxDisabled'), !enabled); row.click(); assert.equal(downloads, Number(enabled)); // CHANGE
+        available = false; row.click(); assert.equal(downloads, Number(enabled)); // CHANGE
+    } // CHANGE
+}); // CHANGE
 
-    assert.deepEqual(menu.getVisibleLabels(), ["New", "Save", "Exporter en", "More editor file options"]); // CHANGE
-    assert.deepEqual(menu.getSubmenuLabels("More editor file options"), [ // CHANGE
-        "Synchronize",
-        "New Library",
-        "Open Library",
-        "Page Setup",
-        "Close",
-        "Exit"
-    ]);
-});
+test('Edit exposes everyday commands and groups occasional editing without a singleton overflow', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); const menu = new TestMenu(h.document); // CHANGE
+    h.menuEntries.edit.funct(menu); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(), ['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', 'Find & Select', 'Arrange', 'Insert', 'Text & Links', 'Advanced Editing']); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels('Find & Select'), ['Find/Replace', 'Select All', 'Select None', 'Select Vertices', 'Select Edges']); // CHANGE
+    assert.ok(menu.getSubmenuLabels('Arrange').includes('Group')); // CHANGE
+    assert.ok(menu.getSubmenuLabels('Advanced Editing').includes('Edit Style')); // CHANGE
+}); // CHANGE
 
-test("File places Export Garden Data below the native export submenu", () => { // NEW
-    const { document, ui, menuEntries } = createHarness();
-    let available = false;
-    let downloads = 0;
-    ui.editor = { graph: { __trellisGardenDashboard: {
-        canExportGardenData: () => available,
-        exportGardenData: () => { downloads++; }
-    } } };
+test('View promotes navigation and Grid while omitting panel and retired drawing controls', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); const menu = new TestMenu(h.document); // CHANGE
+    h.menuEntries.view.funct(menu); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(), ['Zoom In', 'Zoom Out', 'Fit Diagram', 'Fullscreen', 'Grid', 'Page Display', 'Interface Zoom']); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels('Interface Zoom'), ['Actual Size', 'Zoom In', 'Zoom Out']); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels('Page Display'), ['Page View', 'Page Scale', 'Page Tabs', 'Reset View', 'Fit Page', 'Fit Two Pages', 'Fit Page Width', 'Tooltips', 'Animations']); // CHANGE
+}); // CHANGE
 
-    for (const enabled of [false, true]) {
-        available = enabled;
-        const menu = new TestMenu(document);
-        menuEntries.file.funct(menu, null);
-        assert.deepEqual(menu.getVisibleLabels(), ["New", "Save", "Exporter en", "Export Garden Data", "More editor file options"]);
-        assert.deepEqual(menu.getSubmenuLabels("Exporter en"), ["PNG"]);
-        const row = menu.getSubmenu("Export Garden Data");
-        assert.equal(!!row.querySelector(".mxDisabled"), !enabled);
-        row.click();
-        assert.equal(downloads, Number(enabled));
-    }
-});
+test('Settings opens the shared preferences tab and groups extensions, advanced settings and maintenance', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); const menu = new TestMenu(h.document); // CHANGE
+    h.menuEntries.extras.funct(menu); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(), ['Settings…', 'Extensions & Libraries', 'Advanced Settings', 'Maintenance']); // CHANGE
+    menu.getSubmenu('Settings…').click(); assert.deepEqual(h.calls.at(-1), ['settings', 'preferences']); // CHANGE
+    assert.deepEqual(menu.getSubmenuLabels('Maintenance'), ['Restore Built-in Trellis Database...', 'Recover Remembered View']); // CHANGE
+    assert.ok(menu.getSubmenuLabels('Extensions & Libraries').includes('Plugins')); // CHANGE
+    assert.ok(menu.getSubmenuLabels('Advanced Settings').includes('Configuration')); // CHANGE
+}); // CHANGE
 
-test("Edit and Arrange expose a single escape-hatch submenu", () => {
-    const { document, menuEntries } = createHarness();
-    const editMenu = new TestMenu(document);
-    const arrangeMenu = new TestMenu(document);
-
-    menuEntries.edit.funct(editMenu, null);
-    menuEntries.arrange.funct(arrangeMenu, null);
-
-    assert.deepEqual(editMenu.getVisibleLabels(), ["More editor edit options"]); // CHANGE
-    assert.ok(editMenu.getSubmenuLabels("More editor edit options").includes("Edit Style")); // CHANGE
-    assert.ok(editMenu.getSubmenuLabels("More editor edit options").includes("Select All")); // CHANGE
-    assert.deepEqual(arrangeMenu.getVisibleLabels(), ["More editor arrange options"]); // CHANGE
-    assert.ok(arrangeMenu.getSubmenuLabels("More editor arrange options").includes("To Front")); // CHANGE
-    assert.ok(arrangeMenu.getSubmenuLabels("More editor arrange options").includes("Group")); // CHANGE
-});
-
-test("View top level contains only Grid, Guides, and overflow", () => {
-    const { document, menuEntries } = createHarness();
-    const menu = new TestMenu(document);
-
-    menuEntries.view.funct(menu, null);
-
-    assert.deepEqual(menu.getVisibleLabels(), ["Grid", "Guides", "More editor view options"]); // CHANGE
-    assert.ok(menu.getSubmenuLabels("More editor view options").includes("Format")); // CHANGE
-    assert.ok(menu.getSubmenuLabels("More editor view options").includes("Zoom In")); // CHANGE
-    assert.ok(menu.getSubmenuLabels("More editor view options").includes("Fullscreen")); // NEW
-});
-
-test("Extras keeps Plugins and Trellis database restore at top level", () => {
-    const { document, menuEntries } = createHarness();
-    const menu = new TestMenu(document);
-
-    menuEntries.extras.funct(menu, null);
-
-    assert.deepEqual(menu.getVisibleLabels(), [
-        "Plugins",
-        "Restore Built-in Trellis Database...",
-        "More editor extras" // CHANGE
-    ]);
-    assert.deepEqual(menu.getSubmenuLabels("More editor extras"), ["Language", "Configuration"]); // CHANGE
-});
-
-test("Help moves only desktop zoom items into overflow", () => {
-    const { document, menuEntries } = createHarness();
-    const menu = new TestMenu(document);
-
-    menuEntries.help.funct(menu, null);
-
-    assert.deepEqual(menu.getVisibleLabels(), [
-        "Keyboard Shortcuts",
-        "About",
-        "Trellis Updates & Links",
-        "More editor help options" // CHANGE
-    ]);
-    assert.deepEqual(menu.getSubmenuLabels("More editor help options"), [ // CHANGE
-        "Actual Size",
-        "Zoom In",
-        "Zoom Out"
-    ]);
-});
+test('Help contains Trellis guidance and developer tools without draw.io help or interface zoom', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); const menu = new TestMenu(h.document); // CHANGE
+    h.menuEntries.help.funct(menu); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(), ['Quickstart', 'Keyboard Shortcuts', 'Updates & Links', 'About', 'Developer Tools']); // CHANGE
+}); // CHANGE
 
 test("plugin install guard prevents duplicate wrapping", () => {
     const harness = createHarness();
@@ -519,8 +525,23 @@ test("plugin install guard prevents duplicate wrapping", () => {
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js"), context, { filename: pluginPath });
     menuEntries.view.funct(menu, null);
 
-    assert.deepEqual(menu.getVisibleLabels(), ["Grid", "Guides", "More editor view options"]); // CHANGE
+    assert.deepEqual(menu.getVisibleLabels(), ['Zoom In', 'Zoom Out', 'Fit Diagram', 'Fullscreen', 'Grid', 'Page Display', 'Interface Zoom']); // CHANGE
 });
+
+test('promoted commands retain shortcut rendering, selection, availability, and native activation guards', t => { // NEW
+    const h = createHarness(); t.after(() => h.context.window.close()); let selected = false, shortcuts = 0, checkmarks = 0; // NEW
+    const fullscreen = h.actionEntries.fullscreen; fullscreen.toggleAction = true; fullscreen.isSelected = () => selected; fullscreen.funct = () => { selected = !selected; }; // NEW
+    h.ui.menus.addShortcut = (_row, action) => { if (['Ctrl+F', 'Ctrl+Shift+O'].includes(action.shortcut)) shortcuts++; }; // NEW
+    let view = new TestMenu(h.document); h.menuEntries.view.funct(view); view.getSubmenu('Fullscreen').click(); assert.equal(selected, true); // NEW
+    view = new TestMenu(h.document); view.addCheckmark = () => { checkmarks++; }; h.menuEntries.view.funct(view); assert.equal(checkmarks, 1); // NEW
+    const row = view.getSubmenu('Fullscreen'); fullscreen.setEnabled(false); row.click(); assert.equal(selected, true); // NEW
+    const unavailable = new TestMenu(h.document); h.menuEntries.view.funct(unavailable); assert.ok(Array.from(unavailable.tbody.children).find(row => row.textContent.startsWith('Fullscreen')).querySelector('.mxDisabled')); // NEW
+    fullscreen.visible = false; const hidden = new TestMenu(h.document); h.menuEntries.view.funct(hidden); assert.equal(hidden.getSubmenu('Fullscreen'), undefined); // NEW
+    const edit = new TestMenu(h.document); h.menuEntries.edit.funct(edit); edit.getSubmenu('Find/Replace', edit.getSubmenu('Find & Select')).click(); // NEW
+    assert.equal(h.calls.filter(([kind, key]) => kind === 'action' && key === 'findReplace').length, 1); assert.equal(shortcuts, 1); // NEW
+    for (const key of ['layers', 'tags', 'format']) { assert.equal(h.actionEntries[key].enabled, true); h.actionEntries[key].funct(); } // NEW
+    assert.equal(h.actionEntries.layers.shortcut, 'Ctrl+Shift+L'); assert.equal(h.actionEntries.tags.shortcut, 'Ctrl+K'); assert.equal(h.actionEntries.format.shortcut, 'Ctrl+Shift+P'); // NEW
+}); // NEW
 
 test('top menu actions preserve native state, explanations, shortcuts, checkmarks, and stale guards', t => { // CHANGE
     const h = createHarness(); t.after(() => h.context.window.close()); let enabled = false, calls = 0, marks = 0, shortcuts = 0; // CHANGE
@@ -530,5 +551,81 @@ test('top menu actions preserve native state, explanations, shortcuts, checkmark
     menu.addItem = (...args) => { const row = add(...args); items.push({ args, row }); return row; }; h.menuEntries.edit.funct(menu); // CHANGE
     const cut = items.find(item => item.args[0] === 'Cut'); assert.ok(cut); assert.equal(cut.args[5], false); assert.ok(cut.row.querySelector('.mxDisabled')); assert.ok(cut.row.getAttribute('aria-description')); // CHANGE
     assert.equal(shortcuts, 1); assert.equal(marks, 1); cut.args[2](); assert.equal(calls, 0); enabled = true; cut.args[2](); assert.equal(calls, 1); action.visible = false; cut.args[2](); assert.equal(calls, 1); // CHANGE
-    const empty = new TestMenu(h.document); h.menuEntries.edit.funct(empty); assert.deepEqual(empty.getVisibleLabels(), []); // CHANGE
+    const empty = new TestMenu(h.document); h.menuEntries.edit.funct(empty); assert.equal(empty.getSubmenu('Cut'), undefined); assert.equal(empty.getSubmenu('Find & Select'), undefined); // CHANGE // CHANGE
+}); // CHANGE
+
+/** Legacy contributors may load on either side of cleanup; every known command still has exactly one home. */ // CHANGE
+test('early and late contributors retain unknown commands without duplicating curated or removed entries', t => { // CHANGE
+    const h = createHarness(false, undefined, false, ({ ui, menuEntries, actionEntries }) => { // CHANGE
+        actionEntries.earlyExtension = { label: 'Early extension', funct() {} }; // CHANGE
+        const original = menuEntries.extras.funct; menuEntries.extras.funct = function (menu, parent) { original(menu, parent); ui.menus.addMenuItems(menu, ['earlyExtension', 'guides'], parent); }; // CHANGE
+    }); t.after(() => h.context.window.close()); // CHANGE
+    h.actionEntries.lateExtension = { label: 'Late extension', funct() {} }; // CHANGE
+    const original = h.menuEntries.extras.funct; h.menuEntries.extras.funct = function (menu, parent) { original(menu, parent); h.ui.menus.addMenuItems(menu, ['lateExtension', 'trellisUsers', 'close', 'pageSetup', 'trellisGardenEquipment', 'trellisGardenReferences'], parent); }; // CHANGE
+    const second = h.menuEntries.extras.funct; h.menuEntries.extras.funct = function (menu, parent) { second(menu, parent); menu.addItem('Raw extension', null, () => {}, parent); for (const title of ['Exit', 'Garden Resources', 'Garden references…', 'Trellis Users']) menu.addItem(title, null, () => {}, parent); const retired = menu.addItem('Garden Resources', null, null, parent); menu.addItem('Nested extension', null, () => {}, retired); }; // CHANGE: retired raw groups must preserve unclassified extension children without restoring their heading.
+    for (let i = 0; i < 2; i++) { // CHANGE
+        const menu = new TestMenu(h.document); h.menuEntries.extras.funct(menu); // CHANGE
+        assert.deepEqual(menu.getSubmenuLabels('Additional Commands'), ['Early extension', 'Late extension', 'Raw extension', 'Nested extension']); // CHANGE
+        assert.equal(menu.getVisibleLabels().includes('Members'), false); // CHANGE
+        assert.equal(menu.getSubmenuLabels('Extensions & Libraries').filter(label => label === 'Plugins').length, 1); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('five headings survive rebuilds and preserve unrelated menubar controls', t => { // CHANGE
+    const h = createHarness(false, undefined, false, ({ ui, document }) => { // CHANGE
+        for (const key of ui.menus.defaultMenuItems) { const old = document.createElement('a'); old.className = 'geItem'; old.textContent = key; ui.menubar.container.append(old); } // CHANGE
+        const account = document.createElement('button'); account.id = 'account'; account.textContent = 'Account'; ui.menubar.container.append(account); // CHANGE
+    }); t.after(() => h.context.window.close()); // CHANGE
+    const labels = () => Array.from(h.ui.menubar.container.querySelectorAll('.geItem')).map(node => node.textContent); // CHANGE
+    assert.deepEqual(labels(), ['Project', 'edit', 'view', 'Settings', 'help']); // CHANGE
+    assert.ok(h.ui.menubar.container.querySelector('#account')); // CHANGE
+    for (const event of ['languageChanged', 'currentThemeChanged']) { // CHANGE
+        for (const node of h.ui.menubar.container.querySelectorAll('.geItem')) node.remove(); // CHANGE
+        for (const key of h.ui.menus.defaultMenuItems) { const node = h.ui.menubar.addMenu(key, () => {}); h.ui.menus.menuCreated(h.menuEntries[key], node); } // CHANGE
+        h.ui.fireEvent(event); assert.deepEqual(labels(), ['Project', 'edit', 'view', 'Settings', 'help']); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('retired aid actions cannot re-enable markers and do not remove Synchronize or panel shortcuts', t => { // CHANGE
+    const h = createHarness(false, undefined, false, ({ ui }) => { ui.altShiftActions = { 65: 'connectionArrows', 79: 'connectionPoints', 83: 'synchronize' }; }); // CHANGE
+    t.after(() => h.context.window.close()); // CHANGE
+    for (const key of ['guides', 'ruler', 'connectionArrows', 'connectionPoints']) { // CHANGE
+        assert.equal(h.actionEntries[key].visible, false); h.actionEntries[key].funct(); assert.equal(h.calls.some(call => call[0] === 'action' && call[1] === key), false); // CHANGE
+    } // CHANGE
+    assert.deepEqual(Object.values(h.ui.altShiftActions), ['synchronize']); // CHANGE
+    assert.equal(h.actionEntries.outline.shortcut, 'Ctrl+Shift+O'); // CHANGE
+}); // CHANGE
+
+test('disabled rows stay one line while retaining accessible explanations', t => { // CHANGE
+    const h = createHarness(); t.after(() => h.context.window.close()); h.actionEntries.copy.enabled = false; // CHANGE
+    const menu = new TestMenu(h.document); h.menuEntries.edit.funct(menu); const row = menu.getSubmenu('Copy'); // CHANGE
+    assert.equal(row.textContent, 'Copy'); assert.equal(row.querySelector('span'), null); assert.ok(row.title); assert.equal(row.getAttribute('aria-description'), row.title); // CHANGE
+}); // CHANGE
+
+test('a failing optional contributor cannot discard curated menus or leave interception installed', t => { // CHANGE
+    const h=createHarness();t.after(()=>h.context.window.close());const errors=[];h.context.console={error:(...args)=>errors.push(args)}; // CHANGE
+    const add=h.ui.menus.addMenuItem,submenu=h.ui.menus.addSubmenu,original=h.menuEntries.file.funct; // CHANGE
+    h.menuEntries.file.funct=function(menu,parent){original(menu,parent);throw new Error('Optional plugin unavailable');}; // CHANGE
+    const menu=new TestMenu(h.document);h.menuEntries.file.funct(menu);assert.ok(menu.getSubmenu('Garden Projects…'));assert.equal(errors.length,1); // CHANGE
+    assert.equal(h.ui.menus.addMenuItem,add);assert.equal(h.ui.menus.addSubmenu,submenu);const edit=new TestMenu(h.document);h.menuEntries.edit.funct(edit);assert.ok(edit.getSubmenu('Copy')); // CHANGE
+}); // CHANGE
+
+test('contextual Quickstart remains omitted without an open project and reappears when one opens', t => { // CHANGE
+    const h=createHarness();t.after(()=>h.context.window.close());h.ui.getCurrentFile=()=>null; // CHANGE
+    const empty=new TestMenu(h.document);h.menuEntries.help.funct(empty);assert.equal(empty.getSubmenu('Quickstart'),undefined); // CHANGE
+    h.ui.getCurrentFile=()=>({});const opened=new TestMenu(h.document);h.menuEntries.help.funct(opened);assert.ok(opened.getSubmenu('Quickstart')); // CHANGE
+}); // CHANGE
+
+test('cleanup tolerates lightweight hosts that omit native menus', t => { // CHANGE
+    const h=createHarness(false,undefined,false,({ui})=>{delete ui.menus;});t.after(()=>h.context.window.close()); // CHANGE
+    assert.equal(h.ui.__trellisUiCleanupInstalled,true);assert.equal(h.ui.menus,undefined); // CHANGE
+}); // CHANGE
+
+test('collecting extensions restores inherited native methods without shadowing later prototype updates', t => { // CHANGE
+    const h=createHarness();t.after(()=>h.context.window.close());const prototype={addMenuItem:h.ui.menus.addMenuItem,addSubmenu:h.ui.menus.addSubmenu}; // CHANGE
+    delete h.ui.menus.addMenuItem;delete h.ui.menus.addSubmenu;Object.setPrototypeOf(h.ui.menus,prototype); // CHANGE
+    const menu=new TestMenu(h.document);h.menuEntries.file.funct(menu); // CHANGE
+    for(const key of ['addMenuItem','addSubmenu'])assert.equal(Object.hasOwn(h.ui.menus,key),false); // CHANGE
+    assert.equal(Object.hasOwn(menu,'addItem'),false);assert.equal(Object.hasOwn(menu,'addSeparator'),false); // CHANGE
+    const replacement=function(){};prototype.addMenuItem=replacement;assert.equal(h.ui.menus.addMenuItem,replacement); // CHANGE
 }); // CHANGE

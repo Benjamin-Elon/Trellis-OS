@@ -9,6 +9,7 @@
         if (ui.__trellisFieldRuntime || !root.trellisField) return;
         ui.__trellisFieldRuntime = true;
         const graph = ui.editor.graph, model = graph.getModel(), p = root.TrellisFieldProtocol;
+        const observations = root.TrellisObservationsRuntime?.install(ui); // NEW
         let applying = false, polling = false, session = null, lastWork = null, lastPublishedHash = '', revision = 0; // CHANGE: saved content determines when a new package is needed.
         const versionSource = root.crypto.randomUUID(); // NEW: distinct windows cannot allocate the same field-version tuple.
         root.trellisIdentity.getSession().then(value => { session = value; }); // NEW: desktop version tracking starts before the first field export.
@@ -43,7 +44,7 @@
         graph.cloneCells = function() {
             const result = cloneCells.apply(this, arguments);
             function reset(cell) {
-                if (cell.value?.nodeType === 1) { cell.value = cell.value.cloneNode(true); cell.value.removeAttribute(ID_ATTR); cell.value.removeAttribute(VERSIONS); cell.value.removeAttribute(ACKS); }
+                if (cell.value?.nodeType === 1) { cell.value = cell.value.cloneNode(true); cell.value.removeAttribute(ID_ATTR); cell.value.removeAttribute(VERSIONS); cell.value.removeAttribute(ACKS); cell.value.removeAttribute('trellis_alert_source_json'); } // CHANGE
                 for (const child of cell.children || []) reset(child);
             }
             for (const cell of result) reset(cell); return result;
@@ -112,15 +113,15 @@
             const worker = users()?.getCurrentUser();
             if (!session || !worker || worker.portableIdentityId !== session.identityId) throw new Error('Log in to a linked diagram user before exporting field work.');
             if (previews) ensureObjectIds(); // CHANGE: polling a clean diagram must not create unsaved metadata without incoming work.
-            const tasks = cells().filter(cell => attr(cell, 'kanban_card') === '1' && attr(cell, 'schedule_break') !== '1' && assignedToWorker(cell, worker.id) && readable(cell)).map(cell => { // CHANGE
+            const tasks = cells().filter(cell => attr(cell, 'kanban_card') === '1' && attr(cell, 'schedule_break') !== '1' && (assignedToWorker(cell, worker.id) || attr(cell, 'trellis_alert_source_json')) && readable(cell)).map(cell => { // CHANGE
                 let state = attr(cell, 'workflow_state') || (attr(cell, 'completed') ? 'DONE' : 'TODO'); // CHANGE
                 if (state === 'STAGED') state = 'TODO';
                 const links = linkedPlantingGroups(cell); // CHANGE: highlight the actual linked planting groups, never substitute their beds.
                 const responsibilities = parse(attr(cell, 'task_assignee_role_ids_json'), []).map(id => model.getCell(id)).filter(role => attr(role, 'trellis_role_user_id') === worker.id).map(role => attr(role, 'role_title') || attr(role, 'label') || worker.name); // NEW
-                return { id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), responsibilities, progress: { state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
+                return { assignedToMe: assignedToWorker(cell, worker.id), canProgress: !!users()?.canMoveTask(cell), canAnnotate: !!users()?.canEditTaskDetails(cell), id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), responsibilities, progress: { state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
             });
             const gardens = previews ? await gardenPreviews() : lastWork?.diagramId === users().getDiagramKey(false) && lastWork.workerId === worker.id ? lastWork.gardens : []; // CHANGE: a different garden's cached preview cannot enter this worker package.
-            return p.validateWork({ schema: 1, kind: 'field-work', packageId: root.crypto.randomUUID(), diagramId: users().getDiagramKey(false), workerId: worker.id, exportedAt: Date.now(), tasks, gardens, acknowledgments: parse(attr(metadata(), ACKS), []) });
+            return p.validateWork({ schema: 1, kind: 'field-work', packageId: root.crypto.randomUUID(), diagramId: users().getDiagramKey(false), workerId: worker.id, exportedAt: Date.now(), tasks, gardens, ...(observations ? { observations: observations.snapshot() } : {}), acknowledgments: parse(attr(metadata(), ACKS), []) });
         }
         /** Copy only permitted canonical cells; codec copying retains field IDs without invoking the user-paste identity reset. */ // CHANGE
         function copyGarden(drawing) { // CHANGE
@@ -201,16 +202,16 @@
         const save = () => new Promise((resolve, reject) => file().save(false, resolve, reject));
         async function digest(text) { const bytes = await root.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join(''); }
         async function exportWork() {
-            lastWork = await snapshot(true); await save();
+            lastWork = await snapshot(true); await save(); const portableWork = lastWork; // CHANGE
             lastWork = (await root.trellisField.publishWork({ work: lastWork })).work; // CHANGE: both export paths include the catalog display name.
             const savedXml = await new Promise((resolve, reject) => root.electron.request({ action: 'readFile', filename: file().fileObject.path, encoding: 'utf8' }, resolve, reject)); lastPublishedHash = await digest(savedXml); // NEW
-            await root.TrellisGardenHome.saveJson(lastWork, 'trellis-field-work.json');
+            await root.TrellisGardenHome.saveJson(portableWork, 'trellis-field-work.json');
         }
         /** Never process an unreadable, conflicted, unsaved, or replacement document. */
         async function processIncoming() {
             if (root.__trellisClosing || polling || !file()?.fileObject?.path || file().isModified() || file().savingFile || file().inConflictState || file().isEditable?.() === false || !users()?.isLoggedIn() || !commands()) return; // CHANGE
             polling = true;
-            const currentFile = file();
+            const currentFile = file(), currentRoot = model.getRoot(); // CHANGE
             try {
                 const inbox = await root.trellisField.pendingUpdates({ diagramId: users().getDiagramKey(false) }); // NEW: check publication state before assigning IDs to an unrelated local garden.
                 if (!inbox.enabled && !inbox.packages.length) return; // NEW
@@ -226,14 +227,14 @@
                 if (!fresh.length) { // CHANGE: saved desktop edits refresh an already published worker package automatically.
                     const savedXml = await new Promise((resolve, reject) => root.electron.request({ action: 'readFile', filename: currentFile.fileObject.path, encoding: 'utf8' }, resolve, reject)), savedHash = await digest(savedXml); // CHANGE
                     if (savedHash === lastPublishedHash) return; // NEW: unchanged polls preserve Android pan and zoom and create no extra signed files.
-                    base.gardens = await gardenPreviews(); // CHANGE: refresh the production PNG, locations, permissions, and current task fields together.
+                    base.gardens = await gardenPreviews(); if (observations) base.observations = observations.snapshot(); // CHANGE // CHANGE: refresh the production PNG, locations, permissions, and current task fields together.
                     if (root.__trellisClosing || file() !== currentFile || revision !== observedRevision || currentFile.isModified() || currentFile.savingFile || currentFile.inConflictState || !users()?.isLoggedIn()) return; // NEW: preserve drafts changed during asynchronous rendering.
                     lastWork = (await root.trellisField.acknowledge({ work: base, path: currentFile.fileObject.path, savedHash })).work; lastPublishedHash = savedHash; // CHANGE: the main process still verifies the durable file and receipts.
                     return; // NEW
                 } // NEW
                 const byId = new Map(cells().map(cell => [attr(cell, ID_ATTR), cell]));
                 let merged = base;
-                for (const packet of packets) merged = p.mergeUpdates(merged, packet, { hasObject: id => byId.has(id), canApply(task, operation, workerId) { const cell = byId.get(task.id); if (packet.senderAuthorized === false || !assignedToWorker(cell, workerId) || !readable(cell)) return false; return operation.field === 'progress' ? users().canMoveTask(cell) : users().canEditTaskDetails(cell); } }).work; // CHANGE: recheck device authorization, assignment, and access for every operation.
+                for (const packet of packets) merged = p.mergeUpdates(merged, packet, { hasObject: id => byId.has(id), canApply(task, operation, workerId) { const cell = byId.get(task.id); if (packet.senderAuthorized === false || !(assignedToWorker(cell, workerId) || attr(cell, 'trellis_alert_source_json')) || !readable(cell)) return false; return operation.field === 'progress' ? users().canMoveTask(cell) : users().canEditTaskDetails(cell); } }).work; // CHANGE: recheck device authorization, assignment, and access for every operation.
                 editMetadata(() => {
                     for (const task of merged.tasks) {
                         const original = base.tasks.find(t => t.id === task.id), cell = byId.get(task.id);
@@ -241,14 +242,27 @@
                         const patch = { [VERSIONS]: JSON.stringify(task.versions) };
                         if (p.compareVersions(task.versions.progress, original.versions.progress) > 0) { patch.workflow_state = task.progress.state; patch.completed = task.progress.completedDay || null; } // CHANGE
                         if (p.compareVersions(task.versions.annotation, original.versions.annotation) > 0) patch.card_note = task.annotation || null;
-                        if (!commands().commitCardPatch(cell, patch, { reflow: true })) throw new Error('The task command could not apply this update. Its acknowledgment remains pending.'); // CHANGE: rejected commands must never become durable applied results.
+                        if (!commands().commitCardPatch(cell, patch, { reflow: true, skipAlertPrompt: true })) throw new Error('The task command could not apply this update. Its acknowledgment remains pending.'); // CHANGE: rejected commands must never become durable applied results.
                     }
                 }, true); // CHANGE: the actual task-command transaction remains undoable.
+                const seenCommands = new Set(merged.acknowledgments.map(ack => ack.id)); // NEW
+                const alertOperations = packets.flatMap(packet => packet.operations.filter(op => op.field === 'alert').map(operation => ({ operation, senderAuthorized: packet.senderAuthorized }))).sort((a, b) => p.compareVersions(a.operation.version, b.operation.version)); // NEW
+                for (const { operation, senderAuthorized } of alertOperations) {
+                    if (file() !== currentFile || model.getRoot() !== currentRoot || users()?.getCurrentUser()?.id !== base.workerId || !users()?.isLoggedIn()) return; // NEW: asynchronous command work cannot cross a document or actor change. // NEW
+                    if (seenCommands.has(operation.id)) continue; // NEW
+                    let status = 'applied', result = {}, message = ''; // NEW
+                    try { // NEW
+                        if (senderAuthorized === false) throw Object.assign(Error('This device is no longer authorized.'), { observationRejected: true, status: 'permission-rejected' }); // NEW
+                        if (!observations) throw Error('Observation support is still loading.'); // NEW
+                        result = await observations.apply(operation.taskId, operation.value); // NEW
+                    } catch (error) { if (!error.observationRejected) throw error; status = error.status; message = error.message; } // NEW
+                    merged.acknowledgments.push({ id: operation.id, taskId: operation.taskId, field: 'alert', version: operation.version, status, result, message }); seenCommands.add(operation.id); // NEW
+                } // NEW
                 editMetadata(() => setAttribute(metadata(), ACKS, JSON.stringify(merged.acknowledgments))); // CHANGE: Undo must retain durable operation receipts so polling cannot replay an acknowledged phone edit.
-                await save();
+                ensureObjectIds(); await save(); // CHANGE
                 if (root.__trellisClosing || file() !== currentFile || currentFile.isModified() || currentFile.inConflictState) return;
                 const savedXml = await new Promise((resolve, reject) => root.electron.request({ action: 'readFile', filename: currentFile.fileObject.path, encoding: 'utf8' }, resolve, reject));
-                merged = { ...merged, gardens: await gardenPreviews(), packageId: root.crypto.randomUUID(), exportedAt: Date.now() }; // CHANGE: recheck preview permissions for refreshed packages after an acknowledgment.
+                merged = { ...await snapshot(false), gardens: await gardenPreviews(), acknowledgments: merged.acknowledgments }; // CHANGE: export final objects after task creation/deletion and alert moderation. // CHANGE: recheck preview permissions for refreshed packages after an acknowledgment.
                 await root.trellisField.acknowledge({ work: merged, path: currentFile.fileObject.path, savedHash: await digest(savedXml) });
                 lastPublishedHash = await digest(savedXml); // CHANGE
                 lastWork = merged;

@@ -5922,6 +5922,32 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return cards;
     }
 
+    /** Project authored day agendas without moving cells, changing the selected week, or writing derived attributes. */ // NEW
+    function fieldScheduleForTasks(taskCells) { // NEW
+        const tasks = new Map(), breaks = [], requested = new Map(); // NEW
+        for (const card of taskCells) { // NEW
+            const board = findBoardAncestor(card), day = getAttr(card, TASK_ASSIGNED_DAY_ATTR); // NEW
+            if (!board || !parseTaskCalendarISO(day)) continue; // NEW
+            if (!requested.has(board)) requested.set(board, new Set()); // NEW
+            requested.get(board).add(day); // NEW
+        } // NEW
+        for (const [board, days] of requested) for (const day of days) { // NEW
+            const records = collectBoardCards(board).filter(({ card, laneKey }) => // NEW
+                getAttr(card, TASK_ASSIGNED_DAY_ATTR) === day && (isScheduleBreakCard(card) || getEffectiveWorkflowState(card.value, laneKey) !== 'STAGED') // NEW
+            ).map(({ card }, index) => ({ id: card.id, cell: card, source: card.value, fallbackIndex: index })); // NEW
+            records.sort((a, b) => compareDateScopedScheduleOrderRecords(a, b, day)); // NEW
+            const weekStart = getTaskWeekStartISO(day), dayIndex = Math.round((parseTaskCalendarISO(day).dayNumber - parseTaskCalendarISO(weekStart).dayNumber)); // NEW
+            const hours = schedulePolicy.resolveWeekWorkHours(getAttr(board, TASK_WORK_HOURS_DEFAULTS_ATTR), getAttr(board, TASK_WORK_HOURS_WEEK_OVERRIDES_ATTR), weekStart); // NEW
+            const plan = schedulePolicy.buildStackSchedulePlan(records, hours[dayIndex]); // NEW
+            records.forEach((record, order) => { // NEW
+                const item = plan.items[order], schedule = { board, assignedDay: day, order, closed: plan.closed, startMinute: plan.closed ? null : item.startMinute, durationMinutes: plan.closed ? null : item.durationMinutes }; // NEW
+                if (isScheduleBreakCard(record.cell)) breaks.push({ cell: record.cell, ...schedule }); // NEW
+                else tasks.set(record.cell, schedule); // NEW
+            }); // NEW
+        } // NEW
+        return { tasks, breaks }; // NEW
+    } // NEW
+
     function countEndDayCards(board) {
         const selectedDay = getSelectedDay(board);
         return collectBoardCards(board).filter(entry => {
@@ -6325,8 +6351,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         });
     }
 
-    function applyCardWorkflowActions(cards, action) {
+    function applyCardWorkflowActions(cards, action, skipAlertPrompt = false) { // CHANGE
         const selected = uniqueKanbanCards(cards);
+        if (action === 'DONE' && !skipAlertPrompt && graph.__trellisObservations?.confirmCompletion(selected, () => taskCommands.applyCardWorkflowActions(cards, action, true))) return 0; // NEW
         const affectedBoards = new Map();
         let changedCount = 0;
         if (!selected.length) return 0;
@@ -6662,6 +6689,32 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return Object.freeze(commands); // CHANGE
     } // CHANGE
 
+    /** Create an ordinary unscheduled card on the explicitly selected existing board. */ // NEW
+    function createAlertTask(board, source, alert, input) { // NEW
+        const users = graph.__trellisUsers || window.Trellis?.users; // NEW
+        if (!isBoardCell(board) || !users?.canAddCell(board)) throw Error('You cannot create tasks on this board.'); // NEW
+        const existing = Object.values(model.cells || {}).find(cell => getAttr(cell, 'trellis_alert_source_json') === JSON.stringify({ objectId: getAttr(source, 'trellis_field_object_id'), alertId: alert.id })); // NEW
+        if (existing) return existing; // NEW
+        const lane = lanesMap(board).TODO_STAGED || Object.values(lanesMap(board)).find(cell => getAttr(cell, 'lane_key') === 'TODO'); // NEW
+        if (!lane) throw Error('This board has no backlog lane. Configure it on desktop first.'); // NEW
+        const roster = getBoardRoleRoster(board); // NEW
+        if (input.assigneeId && !roster.some(role => role.id === input.assigneeId)) throw Error('Choose a current member of this board.'); // NEW
+        let card; // NEW
+        const apply = () => taskTransactions.runModelUpdate({}, () => { // NEW
+            card = createCard(lane, { title: input.title, notes: 'Follow-up: ' + (getAttr(source, 'label') || getAttr(source, 'title') || source.id) }, true); // NEW
+            setAttrNoUndo(card, 'trellis_alert_source_json', JSON.stringify({ objectId: getAttr(source, 'trellis_field_object_id'), alertId: alert.id }), true); // NEW
+            setAttrNoUndo(card, 'trellis_field_object_id', window.crypto.randomUUID(), true); // NEW
+            setAttrNoUndo(card, 'linkedTo', source.id, true); // NEW
+            if (input.assigneeId) setAttrNoUndo(card, TASK_ASSIGNEE_ROLE_IDS_ATTR, JSON.stringify([input.assigneeId]), true); // NEW
+            if (input.due) setAttrNoUndo(card, 'due', input.due, true); // NEW
+            scanAndReflowBoard(board, { insideUpdate: true }); // NEW
+            return card; // NEW
+        }); // NEW
+        const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
+        const result = context?.apply ? context.apply({ cells: [board], manualSources: [board], includeAncestors: false }, apply) : apply(); // NEW
+        if (!result || !card || model.getCell(card.id) !== card) throw Error('Task creation was not accepted. Close the active editor and retry.'); // NEW
+        return card; // NEW
+    } // NEW
     const taskCommands = createTaskCommandRuntime({
         graph,
         model,
@@ -6671,7 +6724,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         schedulePolicy,
         transactions: taskTransactions
     });
-    window.Trellis = window.Trellis || {}; window.Trellis.taskCommands = { commitCardPatch: taskCommands.commitCardPatch }; // NEW: reuse the real task command; the companion preserves dates by supplying only field attributes.
+    window.Trellis = window.Trellis || {}; window.Trellis.taskCommands = { commitCardPatch: taskCommands.commitCardPatch, createAlertTask, getAlertTaskBoards: () => Object.values(model.cells || {}).filter(isBoardCell).map(board => ({ cell: board, roles: getBoardRoleRoster(board) })) }; // NEW: reuse the real task command; the companion preserves dates by supplying only field attributes.
 
     if (typeof globalThis !== 'undefined' && globalThis.__TRELLIS_TASK_MANAGER_TEST__) {
         globalThis.__TRELLIS_TASK_MANAGER_RUNTIME_TEST_HOOKS__ = Object.freeze({
@@ -6734,6 +6787,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     } // NEW
 
     graph.__trellisTaskManager = Object.assign({}, graph.__trellisTaskManager || {}, {
+        fieldScheduleForTasks, // NEW: read-only agenda projection shared with the Android exporter.
         listPlanningTasks: listEquipmentPlanningTasks, gardenForTask: gardenForPlanningTask, canEditTaskPlanning, taskPlanningSeriesInfo, applyTaskPlanningChange, // NEW
         validPlanningAssigneeIds: card => resolveCardAssigneeProfiles(card, findBoardAncestor(card)).filter(profile => profile.eligible).map(profile => profile.id), // NEW
         getRepeatLinkVisibility, revealLinkedTaskOccurrence, // NEW: late-bound connector policy and normal task navigation

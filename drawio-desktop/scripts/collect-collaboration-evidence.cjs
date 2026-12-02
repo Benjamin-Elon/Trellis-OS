@@ -20,6 +20,9 @@ const cases = { // NEW
     'reconciliation-crashes': ['reconciliation|directory reviews page|competing directory', 'trellis-peer-submissions.test.mjs', 'trellis-community-coordinator.test.mjs', 'trellis-garden-home.test.cjs'], // NEW
     'native-quit': [null, 'trellis-lifecycle-electron.test.cjs'], // NEW
     'registration-cutover': ['reviewed re-sharing|interrupted re-sharing', 'trellis-syncthing.test.mjs'], // NEW
+    'proof-integrity': [null, 'trellis-proof-store.test.mjs', 'trellis-proof-repository.test.mjs', 'trellis-proof-backup.test.mjs', 'trellis-publication.test.mjs', 'trellis-publication-crash.test.mjs'], // NEW
+    'proof-trust-audit': [null, 'trellis-proof-authority.test.mjs', 'trellis-project-proof-authority.test.mjs', 'trellis-community-proof-owner.test.mjs', 'trellis-proof-replay.test.mjs'], // NEW
+    'proof-growth': [null, 'trellis-proof-growth.test.mjs', 'trellis-proof-replay.test.mjs', 'trellis-directory-metadata.test.mjs'], // NEW
     'history-independence': ['ordinary production saves|lagging replicas|checkpoint directory browsing remains bounded', 'trellis-current-state.test.mjs', 'trellis-garden-communities.test.mjs'] // NEW
 }; // NEW
 const hash = filename => crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex'); // NEW
@@ -29,11 +32,11 @@ function recordCase(sourceRoot, output, key) { // NEW
     const candidateHash = verifyRuntime(project, sourceRoot), [kind, name] = key.split('/'); // NEW
     let selection; // NEW
     if (kind === 'correctness' && integrationCases.includes(name)) selection = cases[name]; // NEW
-    else if (kind === 'native' && name === process.platform) selection = [null, 'trellis-lifecycle-electron.test.cjs', 'trellis-peer-runtime.test.mjs']; // NEW
+    else if (kind === 'native' && name === process.platform) selection = [null, 'trellis-lifecycle-electron.test.cjs', 'trellis-peer-runtime.test.mjs', 'trellis-proof-native.test.mjs', 'trellis-garden-communities-runtime.test.mjs']; // NEW
     else if (key !== 'repository/release-checks') throw Error('Choose a correctness case, native/' + process.platform + ', or repository/release-checks. Packaging requires reports from the actual target builds.'); // NEW
     const stem = key.replaceAll('/', '-') + '-' + Date.now(), logFile = path.join(output, stem + '.log'), resultFile = path.join(output, stem + '.json'), repositoryOutput = path.join(output, stem + '-reports'); // NEW
     const args = selection ? ['--test', '--test-concurrency=1', '--test-reporter=tap', ...(selection[0] ? ['--test-name-pattern=' + selection[0]] : []), ...selection.slice(1).map(file => path.join('test', file))] : ['scripts/test-report-runner.mjs', '--out-dir', repositoryOutput, '--test-concurrency=1']; // NEW
-    const env = { ...process.env, TRELLIS_SYNCTHING_RUNTIME_TEST: '1', TRELLIS_SAVE_STRESS_TEST: '1', TRELLIS_DIALOG_BENCHMARK: '1', TRELLIS_GARDEN_JOIN_ELECTRON_TEST: '1', TRELLIS_IDENTITY_LOGIN_ELECTRON_TEST: '1' }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+    const env = { ...process.env, TRELLIS_SYNCTHING_RUNTIME_TEST: '1', TRELLIS_PROOF_NATIVE_TEST: '1', TRELLIS_SAVE_STRESS_TEST: '1', TRELLIS_DIALOG_BENCHMARK: '1', TRELLIS_GARDEN_JOIN_ELECTRON_TEST: '1', TRELLIS_IDENTITY_LOGIN_ELECTRON_TEST: '1' }; delete env.ELECTRON_RUN_AS_NODE; // NEW
     const fd = fs.openSync(logFile, 'wx'); let run; // NEW
     console.log('Running', key, logFile); // NEW
     try { run = spawnSync(process.execPath, args, { cwd: project, env, windowsHide: true, stdio: ['ignore', fd, fd], timeout: 90 * 60 * 1000 }); } finally { fs.closeSync(fd); } // NEW

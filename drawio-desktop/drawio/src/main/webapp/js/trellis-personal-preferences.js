@@ -422,6 +422,7 @@
     if (hasSavedSettings) values.isNew = false; // NEW: inherited startup must not recreate first-run libraries/layout for an existing personal configuration.
     values.plugins = Array.isArray(device.plugins) ? device.plugins : defaults.plugins; // NEW
     values.ui = root.urlParams?.ui || ''; values.language = ''; // CHANGE: Init retains its existing operator/system-language fallback.
+    values.isRulerOn = false; // CHANGE: retired ruler preferences remain stored but cannot restore a hidden drawing aid.
     return values; // CHANGE
   } // NEW
   const editorFields = ['language', 'ui', 'darkMode', 'highContrast', 'sketchMode', 'formatWidth', 'compactMode', 'pages', 'pagesVisible', 'sidebarTitles', 'search', 'isRulerOn', 'gridColor', 'darkGridColor', 'enableAnimations', 'recentColors', 'customFonts', 'libraries', 'customLibraries', 'createTarget', 'resizeImages', 'defaultEdgeLength', 'unit', 'pageFormat', 'showStartScreen', 'autosave', 'autosaveDelay', 'draftSaveDelay', 'openCounter']; // NEW
@@ -431,7 +432,7 @@
     const active = install().context(); // NEW
     if (expected && (active.actor !== expected.actor || active.generation !== expected.generation)) throw new Error('The active user changed. Reopen editor preferences.'); // NEW
     const patch = {}; // NEW
-    for (const [field, value] of Object.entries(values)) if (editorPolicy[field] && !['shell', 'metadata'].includes(editorPolicy[field]) && JSON.stringify(value) !== JSON.stringify(previous[field])) patch[field] = value; // NEW
+    for (const [field, value] of Object.entries(values)) if (field !== 'isRulerOn' && editorPolicy[field] && !['shell', 'metadata'].includes(editorPolicy[field]) && JSON.stringify(value) !== JSON.stringify(previous[field])) patch[field] = value; // CHANGE: retiring a presentation control does not overwrite its historical preference.
     if (Object.keys(patch).length) install().bucket('editor', [], { // NEW
       global: true // NEW
     }).patch(patch); // NEW
@@ -504,7 +505,8 @@
     const document = host.ownerDocument, summary = document.createElement('p'), list = document.createElement('ul'), explanation = document.createElement('p'), actions = document.createElement('div'), feedback = document.createElement('p'); // CHANGE
     let expectedOwner, ownerKey; host.classList.add('trellis-preference-status'); summary.setAttribute('role', 'status'); feedback.setAttribute('role', 'status'); actions.className = 'trellis-preference-actions'; // CHANGE
     const retry = document.createElement('button'), discard = document.createElement('button'); // CHANGE
-    for (const [control, label, variant] of [[retry, 'Retry preferences', 'open'], [discard, 'Discard invalid preferences', 'danger']]) { control.type = 'button'; control.textContent = label; root.Trellis?.ui?.applyButtonStyle?.(control, variant); } // CHANGE
+    for (const [control, label] of [[retry, 'Retry preferences'], [discard, 'Discard invalid preferences']]) { control.type = 'button'; control.textContent = label; } // CHANGE
+    root.Trellis?.ui?.applyButtonStyle?.(retry, 'open'); root.Trellis?.ui?.applyButtonStyle?.(discard, 'danger'); // CHANGE: keep individual construction sites auditable.
     retry.addEventListener('click', () => { feedback.textContent = ''; if (ownerKey !== editorOwner()) return; applyEditorPreferences(ui, null, { retry: true }); }); // CHANGE
     discard.addEventListener('click', () => { // CHANGE
       try { const result = discardInvalidEditorPreferences(ui, expectedOwner); feedback.textContent = result.failed.length ? 'Some invalid preferences could not be discarded. Their saved choices are retained; try Discard again.' : 'Invalid preferences discarded. Defaults are active or waiting for the current interaction to finish.'; feedback.hidden = false; } catch (_) { feedback.textContent = ownerKey !== editorOwner() ? 'The active user changed. Reopen preferences.' : 'Invalid preferences could not be discarded. Reopen preferences and try again.'; feedback.hidden = false; } // CHANGE
@@ -569,6 +571,7 @@
     let inherited = {}, defaultsFailed = false; try { inherited = root.mxSettings?.getDefaults?.() || {}; } catch (_) { defaultsFailed = true; } // NEW: a broken optional defaults provider must still clear the previous owner's presentation.
     const defaults = { darkMode: 'auto', highContrast: false, formatWidth: 240, compactMode: false, pages: true, pagesVisible: true, sidebarTitles: false, search: true, isRulerOn: false, enableAnimations: true, recentColors: [], customFonts: [], customLibraries: [], createTarget: false, autosave: true, autosaveDelay: 1500, draftSaveDelay: 5, defaultEdgeLength: root.Editor?.config?.defaultEdgeLength ?? 80, sketchMode: false, ...inherited }; // NEW
     const values = editorRead(defaults), invalid = new Set(), invalidSaved = new Set(), bucket = install().bucket('editor', [], { global: true }); // CHANGE
+    values.darkMode = root.Trellis?.ui?.dialogTheme?.getNightMode() ?? (install().bucket('appearance', [], { global: true }).read('night', false) === true); // NEW: restore and report the authoritative workspace choice rather than a stale legacy editor value.
     for (const field of ['defaultEdgeLength', 'autosaveDelay', 'enableAnimations', 'sidebarTitles']) if (root.Editor?.config?.[field] != null) values[field] = defaults[field] = copy(root.Editor.config[field]); // NEW: explicit installation/operator configuration keeps precedence. // NEW
     for (const field of [...booleanEditorFields, ...numericEditorFields, ...arrayEditorFields]) { // CHANGE
       const saved = bucket.read(field, undefined); if (saved != null) try { normalizeEditorField(field, saved); } catch (_) { invalidSaved.add(field); } // CHANGE
@@ -591,7 +594,7 @@
   function applyEditorValue(ui, field, value) { // NEW
     const graph = ui.editor.graph; // NEW
     switch (field) { // NEW
-      case 'darkMode': ui.setDarkMode?.(value === 'auto' ? !!root.matchMedia?.('(prefers-color-scheme: dark)').matches : value === true || value === '1' || value === 1); break; // NEW
+      case 'darkMode': ui.setDarkMode?.(root.Trellis?.ui?.dialogTheme?.getNightMode() ?? (install().bucket('appearance', [], { global: true }).read('night', false) === true)); break; // CHANGE: Trellis Night mode owns the whole workspace; legacy editor/OS preferences cannot override it.
       case 'highContrast': ui.setHighContrast?.(value); break; // NEW
       case 'compactMode': ui.setCompactMode?.(value, false, 0, true); break; // NEW
       case 'formatWidth': if (ui.__trellisRightSidebar) ui.__trellisRightSidebar.applyFormatWidth(value); else { ui.formatWidth = value; ui.refresh?.(); } break; // CHANGE: docked tabs own width and visibility restoration.
@@ -599,7 +602,7 @@
       case 'pagesVisible': ui.setPagesVisible?.(value); break; // NEW
       case 'sidebarTitles': ui.setSidebarTitles?.(value, false); break; // NEW
       case 'search': ui.sidebar?.showPalette?.('search', value); break; // NEW
-      case 'isRulerOn': if (ui.setRulerVisible && ui.isRulerVisible?.() !== value) ui.setRulerVisible(value); break; // NEW
+      case 'isRulerOn': if (ui.setRulerVisible && ui.isRulerVisible?.()) ui.setRulerVisible(false); break; // CHANGE: rulers are no longer part of the Trellis canvas.
       case 'libraries': ui.sidebar?.showEntries?.(value); break; // NEW
       case 'gridColor': case 'darkGridColor': graph.view[field === 'gridColor' ? 'defaultGridColor' : 'defaultDarkGridColor'] = value; graph.view.gridColor = 'light-dark(' + graph.view.defaultGridColor + ', ' + graph.view.defaultDarkGridColor + ')'; ui.refresh?.(); break; // NEW
       case 'recentColors': if (root.ColorDialog) root.ColorDialog.recentColors = copy(value); break; // NEW
@@ -806,10 +809,11 @@
         graph.gridEnabled = values.gridEnabled === true; // NEW
         graph.gridSize = Number(values.gridSize) > 0 ? Number(values.gridSize) : 10; // NEW
         graph.foldingEnabled = values.foldingEnabled === true; // NEW
-        if (graph.graphHandler) graph.graphHandler.guidesEnabled = values.guidesEnabled === true; // NEW
+        if (graph.graphHandler) graph.graphHandler.guidesEnabled = false; // CHANGE: use Grid alone, ignoring retired guide overrides.
         graph.tooltipHandler?.setEnabled(values.tooltips === true); // NEW
-        graph.connectionHandler?.setEnabled(values.connect === true); // NEW
-        graph.connectionArrowsEnabled = values.arrows === true; // NEW
+        graph.connectionHandler?.setEnabled(true); // CHANGE: hiding connection markers must never disable native connector creation.
+        graph.connectionArrowsEnabled = false; // CHANGE: saved arrow preferences cannot restore removed connection affordances.
+        root.Trellis?.ui?.applyDrawingControls?.(ui); // CHANGE: also hide live constraint markers and rulers when the cleanup plugin is available.
         graph.refresh(); // NEW
       } finally { // NEW
         restoring = false; // NEW

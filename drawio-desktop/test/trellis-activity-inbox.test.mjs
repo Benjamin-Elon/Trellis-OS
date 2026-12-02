@@ -1,3 +1,4 @@
+import { projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.js'; // NEW
 /** Focused Phase 4 checks; accepted CSA fixtures disclose setup without replaying a season. */
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
@@ -153,9 +154,9 @@ test('authorized Activity accepts omitted empty page IDs without accepting anoth
  const { announceActivityEndpoint, publishActivityViews, readActivityView } = await import('../src/main/trellis-exchange-activity-transport.js'); // NEW
  const { writeAtomic } = await import('../src/main/trellis-syncthing-service.js'); // NEW
  const f = await channelFixture(t); // NEW
- const policy = createSeedChannelPolicy({ agreement:f.agreement, transport:f.alice.transport, isOnline:()=>true, authority:async anchor=>{const source=Object.values(f.gardens).find(source=>source.anchor.shareId===anchor.shareId),evidence=await source.evidence();return {evidence,position:evidence.payload.coordination.authority.payload.parent,coordinatorEndpoint:await source.transport.endpoint()};} }); // NEW
+ const policy = createSeedChannelPolicy({ agreement:f.agreement, transport:f.alice.transport, isOnline:()=>true, authority:async anchor=>{const source=Object.values(f.gardens).find(source=>source.anchor.shareId===anchor.shareId),evidence=await source.evidence();return {evidence,position:projectAuthorityRecord(evidence.payload.coordination).payload.parent,coordinatorEndpoint:await source.transport.endpoint()};} }); // NEW
  await announceActivityEndpoint(f.directory,f.bob.transport,writeAtomic,async()=>{}); // NEW
- await publishActivityViews({directory:f.directory,agreement:f.agreement,origin:f.getOrigin(),readPolicy:nonce=>policy.read(nonce),transport:f.alice.transport,writeAtomic,publish:async()=>{},isOnline:()=>true,now:()=>100}); // NEW
+ await publishActivityViews({directory:f.directory,agreement:f.agreement,origin:f.getOrigin(),readPolicy:async nonce=>f.preparePolicy(await policy.read(nonce)),transport:f.alice.transport,writeAtomic,publish:async()=>{},isOnline:()=>true,now:()=>100}); // NEW
  const state=await f.alice.store.snapshot(),route={agreementId:f.agreement.id,originAnchor:f.alice.anchor,originGarden:f.alice.garden,originPosition:{epoch:state.epoch,sequence:state.sequence,hash:state.headHash,deviceId:f.alice.deviceId},coordinatorEndpoint:await f.alice.transport.endpoint(),localGardens:[f.bob.garden]}; // NEW
  const read=selected=>readActivityView({directory:f.directory,route:selected,identityId:'bob',deviceId:f.bob.deviceId,transport:f.bob.transport,now:()=>100}); // NEW
  assert.equal((await read(route))?.row.id,f.agreement.id); // NEW

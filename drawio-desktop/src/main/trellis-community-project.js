@@ -6,7 +6,7 @@ import { communityCoordinator } from './trellis-community-protocol.js'; // NEW
 export function applyCommunityProjectCommand(previous, proposal) { // NEW
     const command = proposal.command?.payload, parsed = inspectDiagram(previous.xml); // NEW
     const user = parsed.store.users?.find(user => user.id === proposal.userId && user.portableIdentityId === command?.actorIdentityId && user.admin && !user.disabled); // NEW
-    if (!user || !hasCanvasAccess(parsed, user.id, proposal.at) || command?.schema !== 2 || command.authorDeviceId !== proposal.deviceId || command.id !== proposal.id || command.shareId !== proposal.shareId || command.diagramId !== proposal.diagramId) throw new Error('Garden association requires its authenticated administrator.'); // NEW
+    if (!user || !hasCanvasAccess(parsed, user.id, proposal.at) || command?.schema !== 3 || command.authorDeviceId !== proposal.deviceId || command.id !== proposal.id || command.shareId !== proposal.shareId || command.diagramId !== proposal.diagramId) throw new Error('Garden association requires its authenticated administrator.'); // NEW
     if (command.baseCommunity !== digest(canonical(previous.community || null))) throw new Error('The garden association changed while this proposal was pending.'); // NEW
     const community = structuredClone(previous.community || { binding: null, bootstrap: null }); // NEW
     const data = command.data; safeId(data?.communityId); // NEW

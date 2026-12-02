@@ -4,21 +4,29 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
+const { fixtureProfile } = require("./helpers/fixture-profile.mjs"); const fixtureProfiles = new Map(); // NEW: opt-in phase records own no mutable application state.
 
 const PROJECT_ROOT = path.join(__dirname, "..");
 const PLUGIN_PATH = path.join(PROJECT_ROOT, "drawio", "src", "main", "webapp", "plugins", "garden_planner_plugins", "Garden_Irrigation_Planner.js");
 const trackedDomWindows = []; // NEW
-const trackedTimers = new Set(); // NEW
+const trackedTimers = new Map(); // CHANGE: retain the cancellation operation instead of guessing a handle's type.
 
-test.afterEach(() => { // NEW
-    for (const timer of trackedTimers) { if (timer && typeof timer === "object") timer.cleared = true; else clearTimeout(timer); } // CHANGE
+/** Cancel native handles and queued synthetic callbacks before releasing fixture ownership. */ // NEW
+function cancelTrackedTimers() { // NEW
+    for (const cancel of trackedTimers.values()) cancel(); // NEW
     trackedTimers.clear(); // NEW
+} // NEW
+
+test.afterEach(t => { // NEW
+    const profile = fixtureProfiles.get(t.name); profile?.mark("application-and-assertions"); // NEW
+    cancelTrackedTimers(); // CHANGE
     while (trackedDomWindows.length) { // NEW
         const win = trackedDomWindows.pop(); // NEW
         if (win && typeof win.close === "function") win.close(); // NEW
     } // NEW
     assert.equal(trackedTimers.size, 0, "Irrigation tests should not leave tracked timers after cleanup."); // CHANGE
     assert.equal(trackedDomWindows.length, 0, "Irrigation tests should not leave tracked DOM windows after cleanup."); // CHANGE
+    profile?.mark("cleanup"); profile?.finish(); fixtureProfiles.delete(t.name); // NEW
 }); // NEW
 
 class TestCell {
@@ -146,22 +154,23 @@ function loadPlugin(options = {}) {
         if (options.immediateZeroTimers && Number(delay || 0) === 0) { fn(...args); return null; } // NEW
         if (options.manualTimers) { // NEW
             const timer = { fn, delay, args, cleared: false }; // NEW
-            trackedTimers.add(timer); // NEW
+            trackedTimers.set(timer, () => { timer.cleared = true; }); // CHANGE
             timerQueue.push(timer); // NEW
             return timer; // NEW
         } // NEW
+        const nativeClearTimeout = clearTimeout; // NEW: pair this handle with its creating clock even if a global mock later changes.
         const timer = setTimeout(() => { // NEW
             trackedTimers.delete(timer); // NEW
             fn(...args); // NEW
         }, delay); // NEW
-        trackedTimers.add(timer); // NEW
+        trackedTimers.set(timer, () => nativeClearTimeout(timer)); // CHANGE: Node Timeout handles are objects too.
         return timer; // NEW
     } // NEW
     function trackedClearTimeout(timer) { // NEW
         if (timer === null || typeof timer === "undefined") return; // NEW
-        if (timer && typeof timer === "object") { timer.cleared = true; trackedTimers.delete(timer); return; } // NEW
-        trackedTimers.delete(timer); // NEW
-        clearTimeout(timer); // NEW
+        const cancel = trackedTimers.get(timer); // NEW
+        if (cancel) cancel(); else clearTimeout(timer); // CHANGE: repeated cancellation remains harmless.
+        trackedTimers.delete(timer); // CHANGE
     } // NEW
     function runTrackedTimers() { // NEW
         const pending = timerQueue.splice(0, timerQueue.length); // NEW
@@ -4192,7 +4201,8 @@ test("Suggest Connection keeps bridge parts after the first pipe boundary extern
     assert.equal(JSON.stringify(edges.map(edge => edge.getAttribute(api.attrs.PART_STATE))), JSON.stringify([api.__test.partStates.planned, api.__test.partStates.planned]));
 });
 
-test("Suggest Connection applies all-pipe barb bridge chains as separate assemblies and pipe edges", () => {
+test("Suggest Connection applies all-pipe barb bridge chains as separate assemblies and pipe edges", t => { // CHANGE: optional diagnostics retain the complete connection scenario.
+    const profile = fixtureProfile(t, "irrigation"); if (process.env.TRELLIS_TEST_PROFILE === "1") fixtureProfiles.set(t.name, profile); // NEW
     const { api, moduleCell } = loadPlugin();
     api.writeCatalog(moduleCell, api.starterCatalog());
     const catalog = api.readCatalog(moduleCell);
@@ -4200,6 +4210,7 @@ test("Suggest Connection applies all-pipe barb bridge chains as separate assembl
     const target = api.__test.createPartAssembly(moduleCell, catalog.items.find(item => item.id === "micro_emitter_1_0_gph"), { x: 30, y: 360 });
     const sourcePort = { cellId: api.__test.firstAssemblyPart(source.assembly).getId(), role: "output", index: 0 };
     const targetPort = { cellId: api.__test.firstAssemblyPart(target.assembly).getId(), role: "input", index: 0 };
+    profile.mark("setup"); // NEW
     const suggestion = api.__test.bridgeSuggestionsForPorts(moduleCell, sourcePort, targetPort).find(entry => JSON.stringify(entry.partIds) === JSON.stringify(["reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4"]));
     assert.ok(suggestion, "expected reducer plus transfer barb suggestion");
     const plan = api.__test.ConnectionChainPlanner.planBridge(moduleCell, sourcePort, targetPort, suggestion.partIds.map(id => catalog.items.find(item => item.id === id)));
@@ -4219,7 +4230,8 @@ test("Suggest Connection applies all-pipe barb bridge chains as separate assembl
     assert.equal(JSON.stringify(edges.map(edge => edge.getAttribute(api.attrs.PART_STATE))), JSON.stringify([api.__test.partStates.planned, api.__test.partStates.planned, api.__test.partStates.planned]));
 });
 
-test("BOM counts generated pipe edges by size and lifecycle without explicit waypoints", () => { // NEW
+test("BOM counts generated pipe edges by size and lifecycle without explicit waypoints", t => { // NEW
+    const profile = fixtureProfile(t, "irrigation"); if (process.env.TRELLIS_TEST_PROFILE === "1") fixtureProfiles.set(t.name, profile); // NEW
     const { api, moduleCell } = loadPlugin(); // NEW
     api.writeCatalog(moduleCell, api.starterCatalog()); // NEW
     const catalog = api.readCatalog(moduleCell); // NEW
@@ -4227,9 +4239,10 @@ test("BOM counts generated pipe edges by size and lifecycle without explicit way
     const target = api.__test.createPartAssembly(moduleCell, catalog.items.find(item => item.id === "micro_emitter_1_0_gph"), { x: 30, y: 360 }); // NEW
     const sourcePort = { cellId: api.__test.firstAssemblyPart(source.assembly).getId(), role: "output", index: 0 }; // NEW
     const targetPort = { cellId: api.__test.firstAssemblyPart(target.assembly).getId(), role: "input", index: 0 }; // NEW
-    const suggestion = api.__test.bridgeSuggestionsForPorts(moduleCell, sourcePort, targetPort).find(entry => JSON.stringify(entry.partIds) === JSON.stringify(["reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4"])); // NEW
-    assert.ok(suggestion, "expected reducer plus transfer barb suggestion"); // NEW
-    const plan = api.__test.ConnectionChainPlanner.planBridge(moduleCell, sourcePort, targetPort, suggestion.partIds.map(id => catalog.items.find(item => item.id === id))); // NEW
+    profile.mark("setup"); // NEW
+    const parts = ["reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4"].map(id => catalog.items.find(item => item.id === id)); // CHANGE: the preceding connection case verifies discovery of this exact chain.
+    assert.ok(parts.every(Boolean), "expected reducer plus transfer barb catalog entries"); // CHANGE
+    const plan = api.__test.ConnectionChainPlanner.planBridge(moduleCell, sourcePort, targetPort, parts); // CHANGE: retain real planning and application before measuring BOM behavior.
     assert.equal(plan.ok, true, plan.reason); // NEW
     const applied = api.__test.ConnectionChainPlanner.applyBridge(moduleCell, plan); // NEW
     assert.equal(applied.ok, true, applied.reason); // NEW
@@ -4250,6 +4263,50 @@ test("BOM counts generated pipe edges by size and lifecycle without explicit way
     assert.equal(bom.rows.some(row => row.partId === "micro_tubing_1_4"), false); // NEW
     assert.equal(bom.completedRows.some(row => row.partId === "poly_mainline_3_4"), true); // NEW
     assert.equal(bom.completedRows.some(row => row.partId === "micro_tubing_1_4"), true); // NEW
+}); // NEW
+
+/** Independent bridge fixtures keep catalog freshness and scoped connector checks separate. */ // NEW
+function barbBridgeFixture() { // NEW
+    const h = loadPlugin(), { api, moduleCell } = h; // NEW
+    const ids = new Set(["barb_tee_3_4", "micro_emitter_1_0_gph", "reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4", "poly_mainline_3_4", "poly_distribution_1_2", "micro_tubing_1_4"]); // NEW: existing full-catalog scenarios own exhaustive discovery; these cases isolate freshness and reference scope.
+    const fixtureCatalog = api.starterCatalog(); fixtureCatalog.items = fixtureCatalog.items.filter(part => ids.has(part.id)); // NEW
+    const alternate = JSON.parse(JSON.stringify(fixtureCatalog.items.find(part => part.id === "reducer_3_4_to_1_2_barb"))); // NEW
+    Object.assign(alternate, { id: "freshness_reducer_alternate", name: "Freshness alternate reducer", stockState: "out_of_stock", cost: alternate.cost + 1 }); fixtureCatalog.items.push(alternate); // NEW: retain competing candidates so restoring order is a substantive assertion.
+    api.writeCatalog(moduleCell, fixtureCatalog); // NEW
+    const catalog = api.readCatalog(moduleCell); // NEW
+    const source = api.__test.createPartAssembly(moduleCell, catalog.items.find(part => part.id === "barb_tee_3_4"), { x: 30, y: 40 }); // NEW
+    const target = api.__test.createPartAssembly(moduleCell, catalog.items.find(part => part.id === "micro_emitter_1_0_gph"), { x: 30, y: 360 }); // NEW
+    const sourceCell = api.__test.firstAssemblyPart(source.assembly), targetCell = api.__test.firstAssemblyPart(target.assembly); // NEW
+    return { ...h, catalog, sourceCell, sourcePort: { cellId: sourceCell.getId(), role: "output", index: 0 }, targetPort: { cellId: targetCell.getId(), role: "input", index: 0 } }; // NEW
+} // NEW
+
+test("bridge searches use bounded native catalog reads across candidate chains", () => { // NEW
+    const { api, graph, moduleCell, sourcePort, targetPort } = barbBridgeFixture(), references = graph.__trellisReferences, catalog = references.catalog; let reads = 0; // NEW
+    references.catalog = function (...args) { reads++; return catalog.apply(this, args); }; // NEW
+    const suggestions = api.__test.bridgeSuggestionsForPorts(moduleCell, sourcePort, targetPort); // NEW
+    assert.ok(suggestions.some(entry => JSON.stringify(entry.partIds) === JSON.stringify(["reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4"]))); // NEW
+    assert.ok(reads <= 16, "native catalogs must not be re-read for every explored chain: " + reads); // NEW
+}); // NEW
+
+test("the next bridge search observes changed pipe availability and restores its original ranking", () => { // NEW
+    const { api, moduleCell, catalog, sourcePort, targetPort } = barbBridgeFixture(); // NEW
+    const search = () => api.__test.bridgeSuggestionsForPorts(moduleCell, sourcePort, targetPort), before = search(); // NEW
+    assert.ok(before.length > 1, "freshness checks must retain competing ranked chains"); // NEW
+    const expected = ["reducer_3_4_to_1_2_barb", "transfer_barb_1_2_to_1_4"], middleSize = catalog.items.find(part => part.id === "poly_distribution_1_2").connectors.input.nominalSize; // NEW
+    assert.ok(before.some(entry => JSON.stringify(entry.partIds) === JSON.stringify(expected))); // NEW
+    api.writeCatalog(moduleCell, { ...catalog, items: catalog.items.filter(part => !(part.category === "pipe_tubing" && part.connectors.input.nominalSize === middleSize)) }); // NEW
+    assert.equal(search().some(entry => JSON.stringify(entry.partIds) === JSON.stringify(expected)), false); // NEW
+    api.writeCatalog(moduleCell, catalog); assert.equal(JSON.stringify(search()), JSON.stringify(before)); // NEW
+}); // NEW
+
+test("bridge search keeps endpoint connectors bound to their pinned reference scopes", () => { // NEW
+    const { api, graph, moduleCell, catalog, sourceCell, sourcePort, targetPort } = barbBridgeFixture(); // NEW
+    assert.ok(api.__test.bridgeSuggestionsForPorts(moduleCell, sourcePort, targetPort).length); // NEW
+    const target = catalog.items.find(part => part.id === "micro_emitter_1_0_gph"), scoped = JSON.parse(JSON.stringify(catalog)), source = scoped.items.find(part => part.id === "barb_tee_3_4"); // NEW
+    source.connectors.output = target.connectors.input; source.connectors.outputPorts = [target.connectors.input]; // NEW
+    const pinned = { getAttribute: name => name === api.attrs.CATALOG_JSON ? JSON.stringify(scoped) : null }; // NEW
+    graph.__trellisReferences.scopeForConsumer = (garden, consumer) => consumer === sourceCell ? pinned : garden; // NEW
+    assert.equal(api.__test.bridgeSuggestionsForPorts(moduleCell, sourcePort, targetPort).length, 0, "the pinned matching outlet already connects without an adapter chain"); // NEW
 }); // NEW
 
 test("direct-only Suggest Connection still merges through the downstream assembly", () => {
@@ -5855,4 +5912,25 @@ test('Quickstart reads required bed fields through native validation without sav
     assert.equal(assembly.getAttribute(api.attrs.BED_TEMPLATE_JSON), saved); assert.equal(model.completedEdits.length, edits); // NEW
     const rows = inputByLabel(graph.container, 'Rows'); rows.value = '0'; dispatchDomEvent(rows, 'input'); // NEW
     assert.ok(Array.from(form.__trellisQuickstartView.getRequiredFields()).includes('bed-rows')); // NEW
+}); // NEW
+
+test("native fixture timer cancellation prevents its callback after ownership is released", async t => { // NEW
+    const { context } = loadPlugin(); let calls = 0; // NEW
+    const timer = context.setTimeout(() => { calls++; }, 10); // NEW
+    t.mock.method(global, "clearTimeout", () => {}); // NEW: replacing a global clock must not redirect an owned handle's cancellation.
+    context.clearTimeout(timer); context.clearTimeout(timer); t.mock.restoreAll(); // NEW
+    await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(calls, 0); // NEW
+}); // NEW
+
+test("fixture teardown cancels both native and synthetic timers", async () => { // NEW
+    const native = loadPlugin(), manual = loadPlugin({ manualTimers: true }); let calls = 0; // NEW
+    native.context.setTimeout(() => { calls++; }, 10); manual.context.setTimeout(() => { calls++; }, 10); // NEW
+    cancelTrackedTimers(); manual.runTrackedTimers(); // NEW
+    await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(calls, 0); // NEW
+}); // NEW
+
+test("synthetic fixture timers preserve uncanceled callback order", () => { // NEW
+    const { context, runTrackedTimers } = loadPlugin({ manualTimers: true }), calls = []; // NEW
+    context.setTimeout(() => calls.push(1), 0); const canceled = context.setTimeout(() => calls.push(2), 0); context.setTimeout(() => calls.push(3), 0); // NEW
+    context.clearTimeout(canceled); runTrackedTimers(); assert.deepEqual(calls, [1, 3]); // NEW
 }); // NEW

@@ -165,6 +165,7 @@ app.whenReady().then(async () => { // NEW
         await evaluate('undo.undo();void 0;'); assert.deepEqual((await evaluate('read()')).points, before.points); // NEW
         await evaluate('undo.redo();void 0;'); assert.deepEqual((await evaluate('read()')).points, committed.points); // NEW
         let arrow = await evaluate(`(() => { // CHANGE
+            graph.connectionArrowsEnabled=true; // CHANGE: this native arrow scenario explicitly enables the drawing view that UI cleanup hides by default.
             graph.removeCells(graph.getChildCells(graph.getDefaultParent()));graph.clearSelection(); // NEW
             window.c=graph.insertVertex(null,'c','Drag from left',500,300,150,80,'rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;fontSize=16;'); // NEW
             window.d=graph.insertVertex(null,'d','Arrive at bottom',140,140,150,80,'rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;fontSize=16;'); // NEW
@@ -174,10 +175,11 @@ app.whenReady().then(async () => { // NEW
         win.webContents.debugger.attach('1.3'); // NEW
         arrow = await verifyArrowBadgeLayering(evaluate, win); // NEW: leave the overlap in place for the native connection gesture below.
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: arrow.x, y: arrow.y }); await delay(60); // CHANGE
+        const arrowStart = await evaluate(`({state:ui.hoverIcons.currentState?.cell.id,active:ui.hoverIcons.activeArrow===ui.hoverIcons.arrowLeft,hit:document.elementFromPoint(${arrow.x},${arrow.y})?.outerHTML.slice(0,300),mouseDown:graph.isMouseDown})`); // CHANGE: distinguish native hit targeting from connection-handler routing when a gesture fails.
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: arrow.x, y: arrow.y, button: 'left', buttons: 1, clickCount: 1 }); await delay(40); // CHANGE
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 430, y: 340, button: 'left', buttons: 1 }); await delay(60); // CHANGE
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 215, y: 220, button: 'left', buttons: 1 }); await delay(100); // CHANGE
-        const arrowPreview = await evaluate(`(() => {const h=graph.connectionHandler;if(!h.edgeState||!h.edgeState.absolutePoints)throw new Error('The hover-arrow gesture must produce a routed preview.');return {style:h.edgeState.style,points:h.edgeState.absolutePoints.map(p=>({x:p.x,y:p.y}))};})()`); // CHANGE
+        const arrowPreview = await evaluate(`(() => {const h=graph.connectionHandler;if(!h.edgeState||!h.edgeState.absolutePoints)throw new Error('The hover-arrow gesture must produce a routed preview. '+JSON.stringify({start:${JSON.stringify(arrowStart)},state:ui.hoverIcons.currentState?.cell.id,active:!!ui.hoverIcons.activeArrow,mouseDown:graph.isMouseDown,first:h.first,previous:h.previous?.cell.id,shape:!!h.shape,error:h.error}));return {style:h.edgeState.style,points:h.edgeState.absolutePoints.map(p=>({x:p.x,y:p.y}))};})()`); // CHANGE
         assert.equal(arrowPreview.style.sourcePortConstraint, 'west'); assert.equal(arrowPreview.style.targetPortConstraint, 'south'); // NEW
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 215, y: 220, button: 'left', buttons: 0, clickCount: 1 }); await delay(80); // CHANGE
         const arrowCommitted = await evaluate(`(() => {window.edge=graph.getSelectionCell();return {source:edge.source.id,target:edge.target.id,style:graph.getCurrentCellStyle(edge),points:graph.view.getState(edge).absolutePoints.map(p=>({x:p.x,y:p.y}))};})()`); // NEW

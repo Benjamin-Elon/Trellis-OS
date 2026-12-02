@@ -2,10 +2,10 @@
 import { canonical, digest, makeId, signRecord, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import { proofScope, validateProofRef, proofError } from './trellis-proof-store.js'; // NEW
 
-const pendingCodes = new Set(['PROOF_PENDING', 'PEER_DEPENDENCY_PENDING', 'ENOENT', 'ABORT_ERR', 'REPLAY_LIMIT', 'REPLAY_TIMEOUT']); // NEW
+const pendingCodes = new Set(['PROOF_PENDING', 'PROOF_BUSY', 'PROOF_POSITION_CHANGED', 'PEER_DEPENDENCY_PENDING', 'ENOENT', 'ENOSPC', 'EDQUOT', 'EIO', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'EBUSY', 'ABORT_ERR', 'REPLAY_LIMIT', 'REPLAY_TIMEOUT']); // NEW
 const unavailableCodes = new Set(['COORDINATOR_UNAVAILABLE', 'COORDINATOR_HANDOFF_PENDING', 'PROOF_COORDINATOR_TIMEOUT']); // NEW
 const same = (a, b) => canonical(a) === canonical(b); // NEW
-const resultError = error => ({ status: pendingCodes.has(error.code) ? 'pending' : 'invalid', code: error.code || 'INVALID_PROOF', reason: pendingCodes.has(error.code) ? 'Required proof evidence is unavailable or verification is incomplete.' : 'Proof authorization failed verification.' }); // NEW
+const resultError = error => ({ status: pendingCodes.has(error.code) ? 'pending' : 'invalid', code: error.code || 'INVALID_PROOF', reason: error.code === 'PROOF_POSITION_CHANGED' ? 'The directory changed. Request a fresh authorization.' : pendingCodes.has(error.code) ? 'Required proof evidence is unavailable or verification is incomplete.' : 'Proof authorization failed verification.' }); // NEW
 function position(value) { // NEW
     if (!value || typeof value.epoch !== 'string' || !Number.isSafeInteger(value.sequence) || value.sequence < 0 || !/^[a-f0-9]{64}$/.test(value.hash) || Object.keys(value).some(key => !['epoch', 'sequence', 'hash'].includes(key))) throw proofError('INVALID_PROOF', 'Invalid proof position.'); // NEW
     return value; // NEW
@@ -35,7 +35,7 @@ function validateChallenge(request, scope) { // NEW
 } // NEW
 
 /** Instances belong to one authorized caller/scope; no renderer-provided coordinator keys are trusted. */ // NEW
-export function createProofAuthority({ scope, requesterDeviceId, verifyRole, verifyHistoricalRole = verifyRole, verifySources, readPosition, monotonic = () => performance.now(), timeoutMs = 10000 }) { // NEW
+export function createProofAuthority({ scope, requesterDeviceId, verifyRole, verifyHistoricalRole = verifyRole, verifySources, readPosition, readEvidenceRoot, monotonic = () => performance.now(), timeoutMs = 10000 }) { // CHANGE
     const pinned = proofScope(scope), outstanding = new Map(); // NEW
     if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000) throw proofError('INVALID_PROOF', 'Invalid live proof deadline.'); // NEW
     function challenge(operation, intent) { // NEW
@@ -55,7 +55,7 @@ export function createProofAuthority({ scope, requesterDeviceId, verifyRole, ver
         const accepted = position(payload.position), role = await verifyRole(accepted); // NEW
         if (!same(role.scope, pinned) || role.deviceId !== payload.coordinatorDeviceId || role.epoch !== accepted.epoch || !verifyRecord(response, role.publicKey)) throw proofError('INVALID_PROOF', 'Summary signer lacks current authority.'); // NEW
         sourceRefs(payload.sources, pinned); evidenceRoot(payload.evidenceRoot, pinned); // NEW
-        if (monotonic() >= issued.deadline || !same(accepted, await readPosition())) throw proofError('PROOF_POSITION_CHANGED', 'Coordinator position changed before authorization.'); // NEW
+        if (monotonic() >= issued.deadline || !same(accepted, await readPosition()) || readEvidenceRoot && !same(payload.evidenceRoot, await readEvidenceRoot())) throw proofError('PROOF_POSITION_CHANGED', 'Coordinator position or evidence root changed before authorization.'); // CHANGE
         return { status: 'live-trusted', summary: payload.summary, authorization: { version: 1, mode: 'live-trusted', response, sources: payload.sources, evidenceRoot: payload.evidenceRoot, operation: request.operation, intentHash: request.intentHash, position: accepted } }; // NEW
     } // NEW
     async function independent({ sources, evidenceRoot, expectedSummary, operation, intentHash, position: accepted }) { // NEW
@@ -71,15 +71,15 @@ export function createProofAuthority({ scope, requesterDeviceId, verifyRole, ver
         let request; // NEW
         try { // NEW
             if (fetchSummary) { // NEW
-                request = challenge(operation, intent); let timer; // NEW
+                request = challenge(operation, intent); let timer; const cancellation = new AbortController(); // NEW
                 try { // NEW
-                    const response = await Promise.race([Promise.resolve().then(() => fetchSummary(request)), new Promise((_, reject) => { timer = setTimeout(() => reject(proofError('PROOF_COORDINATOR_TIMEOUT', 'Coordinator response timed out.')), timeoutMs); })]); // NEW
+                    const response = await Promise.race([Promise.resolve().then(() => fetchSummary(request, { signal: cancellation.signal })), new Promise((_, reject) => { timer = setTimeout(() => reject(proofError('PROOF_COORDINATOR_TIMEOUT', 'Coordinator response timed out.')), timeoutMs); })]); // NEW
                     return await verifyLive(response, request); // NEW
-                } catch (error) { if (!unavailableCodes.has(error.code)) throw error; } finally { clearTimeout(timer); outstanding.delete(request.nonce); } // NEW
+                } catch (error) { if (!unavailableCodes.has(error.code)) throw error; } finally { clearTimeout(timer); cancellation.abort(); outstanding.delete(request.nonce); } // NEW
             } // NEW
             if (!fallback) throw proofError('PROOF_PENDING', 'Original proof evidence is required.'); // NEW
             const result = await independent({ ...fallback, operation, intentHash: digest(canonical(intent)) }); // NEW
-            if (!same(result.authorization.position, await readPosition())) throw proofError('PROOF_POSITION_CHANGED', 'Accepted position changed during source verification.'); // NEW
+            if (!same(result.authorization.position, await readPosition()) || readEvidenceRoot && !same(result.authorization.evidenceRoot, await readEvidenceRoot())) throw proofError('PROOF_POSITION_CHANGED', 'Accepted position or evidence root changed during source verification.'); // CHANGE
             return result; // NEW
         } catch (error) { return resultError(error); } // NEW
     } // NEW

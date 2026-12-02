@@ -1,8 +1,8 @@
 /**
  * Trellis plugin: UI Cleanup
  *
- * Keeps Trellis' primary drawing surface compact while preserving the host editor's
- * less common commands behind explicit overflow submenus.
+ * Keeps Trellis' primary drawing surface compact with a direct Shapes toggle, // CHANGE
+ * ranked command groups and Grid as its exposed drawing aid. // CHANGE
  */
 
 (function () {
@@ -113,51 +113,128 @@
     window.Trellis.ui.classForVariant = window.Trellis.ui.classForVariant || classForVariant;
     window.Trellis.ui.ensureButtonStyles = window.Trellis.ui.ensureButtonStyles || ensureButtonStyles;
 
-    /** Personal dialog appearance belongs to the local user, never to the diagram or its undo history. */ // NEW
+    /** Hide connection affordances without disabling constraint hit testing or connector creation. */ // NEW
+    function hideConstraintMarkers(handler) { // NEW
+        if (!handler || handler.__trellisMarkersHidden || typeof handler.update !== 'function') return; // NEW
+        for (const name of ['update', 'setFocus', 'redraw']) { // CHANGE: native connection previews can set focus after update returns.
+            const original = handler[name]; // CHANGE
+            if (typeof original !== 'function') continue; // CHANGE
+            handler[name] = function () { // CHANGE
+                const result = original.apply(this, arguments); // CHANGE
+                for (const shape of [...(this.focusIcons || []), this.focusHighlight]) { // CHANGE
+                    if (shape?.node) shape.node.style.visibility = 'hidden'; // CHANGE: hit testing still uses the original bounds.
+                } // CHANGE
+                return result; // CHANGE
+            }; // CHANGE
+        } // CHANGE
+        handler.__trellisMarkersHidden = true; // NEW
+        handler.reset?.(); // NEW: remove markers painted before the policy was installed.
+    } // NEW
+
+    /** Native edge handlers create reconnection constraints lazily, after selection and handler construction. */ // CHANGE
+    function hideEdgeConstraintMarkers(handler) { // CHANGE
+        if (!handler || handler.__trellisMarkersHidden) return; // CHANGE
+        const create = handler.createConstraintHandler; // CHANGE
+        if (typeof create === 'function') handler.createConstraintHandler = function () { // CHANGE
+            const constraints = create.apply(this, arguments); // CHANGE
+            hideConstraintMarkers(constraints); // CHANGE
+            return constraints; // CHANGE
+        }; // CHANGE
+        hideConstraintMarkers(handler.constraintHandler); // CHANGE
+        handler.__trellisMarkersHidden = true; // CHANGE
+    } // CHANGE
+
+    /** Product drawing controls are presentation state; applying them never edits the document or saved preferences. */ // NEW
+    function applyDrawingControls(ui) { // NEW
+        const graph = ui?.editor?.graph; // NEW
+        if (!graph) return; // NEW
+        if (graph.graphHandler) graph.graphHandler.guidesEnabled = false; // NEW
+        graph.connectionArrowsEnabled = false; // NEW
+        graph.connectionHandler?.setEnabled?.(true); // NEW: native permissions still decide whether editing is allowed.
+        hideConstraintMarkers(graph.connectionHandler?.constraintHandler); // NEW
+        if (!graph.__trellisConstraintMarkersInstalled && typeof graph.createEdgeHandler === 'function') { // NEW
+            const create = graph.createEdgeHandler; // NEW
+            graph.createEdgeHandler = function () { // NEW
+                const handler = create.apply(this, arguments); // NEW
+                hideEdgeConstraintMarkers(handler); // CHANGE
+                return handler; // NEW
+            }; // NEW
+            graph.__trellisConstraintMarkersInstalled = true; // NEW
+        } // NEW
+        for (const handler of Object.values(graph.selectionCellsHandler?.handlers?.map || {})) hideEdgeConstraintMarkers(handler); // CHANGE
+        ui.hoverIcons?.reset?.(); // NEW
+        if (ui.isRulerVisible?.()) ui.setRulerVisible(false); // NEW
+    } // NEW
+    window.Trellis.ui.applyDrawingControls = applyDrawingControls; // NEW: preference restoration uses this same instance-scoped policy.
+
+    /** Personal workspace appearance belongs to the local user, never to the diagram or its undo history. */ // CHANGE
     function installDialogTheme() { // NEW
         if (window.Trellis.ui.dialogTheme) return window.Trellis.ui.dialogTheme; // NEW: one controller and listener set per window.
-        const prefix = 'trellis.dialogNightMode.v1:', preferences = new Map(), documents = new Set(); // NEW
-        let appliedScope = '', appliedNightMode; // NEW
+        const preferences = new Map(), documents = new Set(); // CHANGE
+        const defaults = Object.freeze({ light: '#ffffff', midnight: '#202729' }); // NEW
+        let appliedState = ''; // CHANGE
 
         /** Match the existing workspace preference scope, including a separate signed-out choice. */ // NEW
         function scopeKey() { // NEW
             return window.TrellisPreferences.global().bucket('appearance', [], { global: true }).key('night'); // CHANGE
         } // NEW
-        function readPreference(key) { // NEW
+        function readPreference(field, fallback) { // CHANGE
+            const bucket = window.TrellisPreferences.global().bucket('appearance', [], { global: true }), key = bucket.key(field); // NEW
             if (!preferences.has(key)) { // NEW
-                let value = false; // NEW
-                try { value = window.TrellisPreferences.global().bucket('appearance', [], { global: true }).read('night', false) === true; } catch (_) { /* Local storage can be unavailable. */ } // NEW
+                let value = fallback; // CHANGE
+                try { value = bucket.read(field, fallback); } catch (_) { /* Local storage can be unavailable. */ } // CHANGE
                 preferences.set(key, value); // NEW
             } // NEW
             return preferences.get(key); // NEW
         } // NEW
+        /** The settings picker stores opaque sRGB colors, never arbitrary CSS. */ // NEW
+        function canvasField(theme) { // NEW
+            if (!Object.hasOwn(defaults, theme)) throw new Error('Choose light or midnight.'); // NEW
+            return theme === 'light' ? 'canvasLight' : 'canvasMidnight'; // NEW
+        } // NEW
+        function canvasColor(theme) { // NEW
+            const value = readPreference(canvasField(theme), defaults[theme]); // NEW
+            return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : defaults[theme]; // NEW
+        } // NEW
+        /** Keep an in-memory choice when persistence is unavailable; bucket notifications invalidate cached reads. */ // NEW
+        function writePreference(field, value) { // NEW
+            const bucket = window.TrellisPreferences.global().bucket('appearance', [], { global: true }); // NEW
+            try { bucket.patch({ [field]: value }); } catch (_) { /* Retain this session's choice. */ } // NEW
+            preferences.set(bucket.key(field), value); refresh(); // NEW
+        } // NEW
         /** Update CSS only: existing controls, drafts, focus, and layout stay mounted. */ // NEW
         function refresh() { // NEW
-            const scope = scopeKey(), nightMode = readPreference(scope); // NEW
+            const scope = scopeKey(), nightMode = readPreference('night', false) === true; // CHANGE
+            const canvasColors = { light: canvasColor('light'), midnight: canvasColor('midnight') }; // NEW
             for (const doc of documents) { // NEW
                 if (doc.defaultView?.closed) { documents.delete(doc); continue; } // NEW
                 doc.documentElement?.setAttribute('data-trellis-dialog-theme', nightMode ? 'midnight' : 'parchment'); // NEW
             } // NEW
-            if (scope === appliedScope && nightMode === appliedNightMode) return; // NEW
-            appliedScope = scope; appliedNightMode = nightMode; // NEW
-            if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisDialogThemeChanged', { detail: { nightMode } })); // NEW
+            const state = JSON.stringify([scope, nightMode, canvasColors]); // NEW
+            if (state === appliedState) return; appliedState = state; // CHANGE
+            if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisDialogThemeChanged', { detail: { nightMode, canvasColors } })); // CHANGE
         } // NEW
         const controller = Object.freeze({ // NEW
             /** Return the active user's preference; new users default to Warm Parchment. */ // NEW
-            getNightMode() { return readPreference(scopeKey()); }, // NEW
+            getNightMode() { return readPreference('night', false) === true; }, // CHANGE
             /** Persist locally when possible; retain an independent in-memory value otherwise. */ // NEW
             setNightMode(enabled) { // NEW
-                const key = scopeKey(), value = enabled === true; preferences.set(key, value); // NEW
-                try { window.TrellisPreferences.global().bucket('appearance', [], { global: true }).patch({ night: value }); } catch (_) { /* Keep the session preference. */ } // NEW
-                refresh(); // NEW
+                writePreference('night', enabled === true); // CHANGE
             }, // NEW
+            getCanvasColor: canvasColor, // NEW
+            setCanvasColor(theme, color) { // NEW
+                const field = canvasField(theme); // NEW
+                if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Choose a six-digit hex color.'); // NEW
+                writePreference(field, color.toLowerCase()); // NEW
+            }, // NEW
+            resetCanvasColor(theme) { writePreference(canvasField(theme), defaults[theme]); }, // NEW
             /** Shared styles may also be installed in a separate owner document. */ // NEW
             registerDocument(doc) { documents.add(doc); refresh(); } // NEW
         }); // NEW
         window.Trellis.ui.dialogTheme = controller; // NEW: publish before notifying consumers.
         for (const event of ['trellisUsersSessionChanged', 'trellisUsersStoreChanged', 'trellisGardenToolsReady']) window.addEventListener(event, refresh); // NEW
         window.addEventListener('storage', event => { // NEW
-            if (event.key != null && !event.key.startsWith(prefix)) return; // NEW
+            if (event.key != null && !event.key.startsWith('trellis.personal.v1:')) return; // CHANGE
             if (event.key == null) preferences.clear(); else preferences.delete(event.key); // NEW
             refresh(); // NEW
         }); // NEW
@@ -166,6 +243,210 @@
         return controller; // NEW
     } // NEW
     installDialogTheme(); // NEW: restore before installing the first dialog styles.
+
+    /** Resolve a renderer color without inheriting draw.io's full-palette inversion. */ // NEW
+    function lightColor(color) { // NEW
+        return color == null || color === 'none' ? color : window.mxUtils.getLightDarkColor(color).light; // NEW
+    } // NEW
+    function neutralColor(color) { // NEW
+        const value = lightColor(color), rgb = value && window.mxUtils.parseColor(value); // NEW
+        return rgb && rgb.a === 1 && rgb.r === rgb.g && rgb.g === rgb.b && (rgb.r === 0 || rgb.r === 255) ? rgb.r : null; // NEW
+    } // NEW
+    /** WCAG relative luminance chooses the more legible of the two workspace inks. */ // NEW
+    function contrastInk(background) { // NEW
+        const rgb = window.mxUtils.parseColor(lightColor(background) || '#ffffff'); // NEW
+        if (!rgb) return '#111827'; // NEW
+        const channels = [rgb.r, rgb.g, rgb.b].map(value => { const s = value / 255; return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4; }); // NEW
+        return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722 > .179 ? '#111827' : '#edf3f1'; // NEW
+    } // NEW
+
+    /** Install personal appearance only on this editor's live render targets. Export canvases retain native paint. */ // NEW
+    function installWorkspaceAppearance(ui) { // NEW
+        const graph = ui?.editor?.graph, container = graph?.container, theme = window.Trellis.ui.dialogTheme; // NEW
+        if (!container || !graph.cellRenderer || !graph.view || !ui.setDarkMode || graph.__trellisWorkspaceAppearance) return; // NEW
+        const doc = container.ownerDocument, renderer = graph.cellRenderer, view = graph.view, restores = [], listeners = []; // NEW
+        container.dataset.trellisWorkspace = '1'; // NEW
+        let disposed = false, refreshing = false, outputDepth = 0; // NEW
+        const live = () => !disposed && !outputDepth && graph.container === container; // NEW
+        const canvasColor = () => lightColor(graph.background) && graph.background !== 'none' ? lightColor(graph.background) : theme.getCanvasColor(theme.getNightMode() ? 'midnight' : 'light'); // NEW
+        const darkCanvas = () => contrastInk(canvasColor()) === '#edf3f1'; // NEW
+        /** Keep black and white distinct, while preserving all chromatic fills and alpha. */ // NEW
+        function fillColor(color) { // NEW
+            const neutral = neutralColor(color); // NEW
+            return neutral == null ? lightColor(color) : neutral === 0 ? (darkCanvas() ? '#edf3f1' : '#000000') : (darkCanvas() ? '#2a3335' : '#ffffff'); // NEW
+        } // NEW
+        function stateBackground(state) { // NEW
+            const ancestors = [], visited = new Set(); // CHANGE
+            for (let current = state; current && !visited.has(current.cell);) { // CHANGE
+                visited.add(current.cell); ancestors.unshift(current); // CHANGE
+                const parent = graph.model.getParent(current.cell); current = parent ? view.getState(parent) : null; // NEW: lightweight hosts can return a sentinel state for null; never follow it back into the tree.
+            } // NEW
+            let background = canvasColor(); // NEW
+            for (const current of ancestors) { // NEW
+                const fill = current.style?.fillColor; if (!fill || fill === 'none') continue; // NEW
+                const color = window.mxUtils.parseColor(fillColor(fill)), behind = window.mxUtils.parseColor(background); // NEW
+                if (!color || !behind) continue; // NEW
+                const alpha = color.a * Number(current.style.opacity ?? 100) * Number(current.style.fillOpacity ?? 100) / 10000; // NEW
+                background = 'rgb(' + ['r', 'g', 'b'].map(key => Math.round(color[key] * alpha + behind[key] * (1 - alpha))).join(',') + ')'; // NEW
+            } // NEW
+            return background; // NEW
+        } // NEW
+        function foreground(color, background) { return neutralColor(color) == null ? lightColor(color) : contrastInk(background); } // NEW
+        /** Remember original instance methods so destruction cannot leave listeners or adapters behind. */ // NEW
+        function replace(owner, key, replacement) { // NEW
+            const original = owner[key], owned = Object.hasOwn(owner, key); // NEW
+            owner[key] = replacement(original); restores.push(() => { if (owned) owner[key] = original; else delete owner[key]; }); // NEW
+        } // NEW
+        function listen(owner, event, handler) { owner.addListener?.(event, handler); listeners.push(() => owner.removeListener?.(handler)); } // NEW
+        /** Editor.isDarkMode is consulted synchronously by native output builders; never toggle the live editor to export. */ // NEW
+        function output(operation) { // NEW
+            const original = window.Editor.isDarkMode; outputDepth++; window.Editor.isDarkMode = () => false; // NEW
+            try { return operation(); } finally { window.Editor.isDarkMode = original; outputDepth--; } // NEW: synchronous nesting and multiple editor instances restore the exact previous function.
+        } // NEW
+
+        /** SVG shape factories are used for live paint, while native image export supplies its own canvas. */ // NEW
+        function decorateShape(shape, state) { // CHANGE
+            if (!shape || shape.__trellisAppearance) return shape; // NEW
+            shape.__trellisAppearance = true; // NEW
+            const create = shape.createSvgCanvas; // NEW
+            if (create) shape.createSvgCanvas = function () { // NEW
+                const canvas = create.apply(this, arguments); // NEW
+                if (!live() || !container.contains(this.node)) return canvas; // NEW
+                canvas.getLightDarkColor = color => { // NEW
+                    const value = fillColor(color); // CHANGE: backgrounds and gradients retain fill semantics even on a text canvas.
+                    return { light: value, dark: value, cssText: value }; // NEW
+                }; // NEW
+                const stroke = canvas.setStrokeColor; // NEW
+                canvas.setStrokeColor = function (color) { return stroke.call(this, foreground(color, stateBackground(state))); }; // NEW
+                const font = canvas.setFontColor; // NEW
+                canvas.setFontColor = function (color) { // NEW
+                    const labelBackground = state.style?.labelBackgroundColor; // NEW
+                    const background = labelBackground && labelBackground !== 'none' ? fillColor(labelBackground) : stateBackground(state); // NEW
+                    return font.call(this, foreground(color, background)); // NEW
+                }; // NEW
+                return canvas; // NEW
+            }; // NEW
+            return shape; // NEW
+        } // NEW
+        for (const key of ['createShape', 'createTextShape']) replace(renderer, key, original => function (state) { return decorateShape(original.apply(this, arguments), state); }); // CHANGE
+
+        /** Only rendered label DOM is adapted. state.text.value and the saved HTML remain native, including for export. */ // NEW
+        const labelStyles = new WeakMap(); // NEW
+        function restoreLabel(node) { // NEW
+            for (const [element, styles] of labelStyles.get(node) || []) for (const [key, value, priority] of styles) element.style.setProperty(key, value, priority); // NEW
+            labelStyles.delete(node); // NEW
+        } // NEW
+        function labelColors(node, background, apply) { // NEW
+            if (!node) return; // NEW
+            function visit(element, parentBackground) { // NEW
+                let localBackground = parentBackground; // NEW
+                const backgroundValue = element.style.getPropertyValue('background-color'); // NEW
+                if (backgroundValue && backgroundValue !== 'transparent') localBackground = fillColor(backgroundValue); // NEW
+                for (const key of ['background-color', 'color', 'border-color']) { // NEW
+                    const value = element.style.getPropertyValue(key) || (key === 'color' && element.nodeName === 'FONT' ? element.getAttribute('color') : ''); // NEW
+                    if (value) apply(element, key, key === 'background-color' ? fillColor(value) : foreground(value, localBackground)); // NEW
+                } // NEW
+                for (const child of element.children) visit(child, localBackground); // NEW
+            } // NEW
+            visit(node, background); // NEW
+        } // NEW
+        function adaptLabel(state) { // NEW
+            const node = state.text?.node; if (!node || !container.contains(node)) return; // NEW
+            const saved = new Map(); // NEW
+            labelColors(node, stateBackground(state), (element, key, value) => { // NEW
+                if (value == null) return; // NEW
+                if (!saved.has(element)) saved.set(element, []); // NEW
+                saved.get(element).push([key, element.style.getPropertyValue(key), element.style.getPropertyPriority(key)]); // NEW
+                element.style.setProperty(key, value); // NEW
+            }); // NEW
+            labelStyles.set(node, saved); // NEW
+        } // NEW
+        replace(renderer, 'redraw', original => function (state) { // NEW
+            if (live()) { restoreLabel(state.text?.node); decorateShape(state.shape, state); decorateShape(state.text, state); } // CHANGE
+            const result = original.apply(this, arguments); // NEW
+            if (live()) adaptLabel(state); return result; // NEW
+        }); // NEW
+
+        /** Editor colors live in a separate stylesheet: no color changes enter editable HTML or its Undo history. */ // NEW
+        const editorStyles = doc.createElement('style'); editorStyles.dataset.trellisAppearanceEditor = '1'; (doc.head || doc.documentElement).append(editorStyles); // NEW
+        const cellEditor = graph.cellEditor; // NEW
+        function refreshEditor() { // NEW
+            const area = cellEditor?.textarea, state = cellEditor?.editingCell && view.getState(cellEditor.editingCell); // NEW
+            editorStyles.textContent = ''; if (!area || !state) return; // NEW
+            area.id = area.id || 'trellis-live-cell-editor'; area.style.colorScheme = 'light'; // NEW
+            const background = fillColor(cellEditor.getBackgroundColor?.(state)); // NEW
+            area.style.backgroundColor = background || 'transparent'; area.style.color = foreground(state.style.fontColor || '#000000', background || stateBackground(state)); // CHANGE
+            const rules = []; // NEW
+            labelColors(area, stateBackground(state), (element, key, value) => { // NEW
+                let selector = ''; // NEW
+                for (let current = element; current !== area; current = current.parentElement) selector = '> :nth-child(' + (Array.prototype.indexOf.call(current.parentElement.children, current) + 1) + ')' + selector; // NEW
+                if (element !== area && value != null) rules.push('#' + area.id + selector + '{' + key + ':' + value + '!important}'); // NEW
+            }); // NEW
+            editorStyles.textContent = rules.join('\n'); // NEW
+        } // NEW
+        if (cellEditor?.startEditing) { // NEW
+            replace(cellEditor, 'startEditing', original => function () { const result = original.apply(this, arguments); refreshEditor(); return result; }); // NEW
+            replace(cellEditor, 'stopEditing', original => function () { editorStyles.textContent = ''; return original.apply(this, arguments); }); // NEW
+            container.addEventListener('input', refreshEditor); listeners.push(() => container.removeEventListener('input', refreshEditor)); // NEW
+        } // NEW
+
+        /** Native background validation owns grid geometry; personal colors change only its rendered surfaces. */ // NEW
+        replace(view, 'validateBackgroundStyles', original => function () { // NEW
+            const result = original.apply(this, arguments); // NEW
+            if (live()) { // NEW
+                const svg = view.canvas?.ownerSVGElement || view.canvas, page = view.backgroundPageShape?.node; // NEW
+                const color = canvasColor(); // NEW
+                container.style.setProperty('--trellis-workspace-canvas', color); // NEW
+                if (page) { page.style.backgroundColor = color; page.style.borderColor = darkCanvas() ? '#506063' : '#d6d9dc'; } else if (svg) svg.style.backgroundColor = color; // NEW
+                if (svg) svg.style.colorScheme = 'light'; // NEW
+                if (page) page.style.colorScheme = 'light'; // NEW
+            } // NEW
+            return result; // NEW
+        }); // NEW
+        /** Change only the live grid ink; native grid geometry and exported grid colors stay untouched. */ // NEW
+        if (view.createSvgGrid) replace(view, 'createSvgGrid', original => function (color, factor) { // NEW
+            if (!live()) return original.apply(this, arguments); // NEW
+            const background = window.mxUtils.parseColor(canvasColor()), ink = window.mxUtils.parseColor(contrastInk(canvasColor())); // NEW
+            if (background && ink) color = 'rgb(' + ['r', 'g', 'b'].map(key => Math.round(background[key] * .84 + ink[key] * .16)).join(',') + ')'; // NEW
+            return original.call(this, color, factor); // NEW
+        }); // NEW
+        replace(ui, 'setDarkMode', original => function () { // NEW
+            const enabled = theme.getNightMode(); // NEW
+            const node = this.container || container; // NEW
+            if (window.Editor.darkMode !== enabled || node.style.colorScheme !== (enabled ? 'dark' : 'light') || node.classList.contains('geDarkMode') !== enabled) return original.call(this, enabled); // CHANGE
+        }); // NEW
+        replace(ui, 'setAndPersistDarkMode', () => function (enabled) { if (enabled !== 'auto') theme.setNightMode(enabled === true || enabled === '1' || enabled === 1); }); // CHANGE
+        replace(ui, 'isAutoDarkMode', () => () => false); // NEW
+        const automaticAction = ui.actions?.get?.('autoMode'); // NEW
+        if (automaticAction) { const visible = automaticAction.visible, enabled = automaticAction.isEnabled(); automaticAction.visible = false; automaticAction.setEnabled(false); restores.push(() => { automaticAction.visible = visible; automaticAction.setEnabled(enabled); }); } // NEW: the workspace deliberately has two explicit themes, never an OS-controlled third choice.
+
+        /** Explicit output themes remain available; defaults always describe the saved artwork, not personal viewing colors. */ // NEW
+        if (graph.getSvg) replace(graph, 'getSvg', original => function (...args) { if (args[11] == null) args[11] = 'light'; return output(() => original.apply(this, args)); }); // NEW
+        if (ui.editor.exportToCanvas) replace(ui.editor, 'exportToCanvas', original => function (...args) { if (args[15] == null) args[15] = 'light'; return output(() => original.apply(this, args)); }); // CHANGE
+        for (const key of ['showExportDialog', 'downloadRequestBuilder', 'print']) if (ui[key]) replace(ui, key, original => function () { const args = arguments; return output(() => original.apply(this, args)); }); // NEW
+
+        function refresh() { // NEW
+            if (disposed || refreshing) return; refreshing = true; // NEW
+            try { // NEW
+                ui.setDarkMode(theme.getNightMode()); // NEW
+                if (window.mxSettings?.settings) window.mxSettings.settings.darkMode = theme.getNightMode(); // NEW: native checkmarks reflect the shared preference without saving a second copy.
+                view.validateBackground?.(); // NEW
+                view.states?.visit?.((_key, state) => renderer.redraw(state, true)); // NEW
+                graph.selectionCellsHandler?.refresh?.(); refreshEditor(); // NEW
+            } finally { refreshing = false; } // NEW
+        } // NEW
+        window.addEventListener('trellisDialogThemeChanged', refresh); listeners.push(() => window.removeEventListener('trellisDialogThemeChanged', refresh)); // NEW
+        for (const event of ['fileLoaded', 'pageSelected']) listen(ui.editor, event, refresh); // NEW
+        listen(ui, 'currentThemeChanged', refresh); // NEW
+        function dispose() { // NEW
+            if (disposed) return; disposed = true; // NEW
+            for (const remove of listeners) remove(); for (const restore of restores.reverse()) restore(); // NEW
+            editorStyles.remove(); delete container.dataset.trellisWorkspace; delete graph.__trellisWorkspaceAppearance; // NEW
+        } // NEW
+        graph.__trellisWorkspaceAppearance = Object.freeze({ refresh, dispose }); // NEW
+        listen(graph, window.mxEvent?.DESTROY || 'destroy', dispose); refresh(); // NEW
+    } // NEW
+    window.Trellis.ui.installWorkspaceAppearance = installWorkspaceAppearance; // NEW
 
     /** Surface roles own colors; opt-in dialog tab classes own tab geometry and reuse native selection attributes. */ // CHANGE
     function ensureSurfaceStyles(doc) { // NEW
@@ -176,6 +457,10 @@
         const style = owner.createElement('style'); // NEW
         style.id = 'trellis-shared-surface-styles'; // NEW
         style.textContent = `
+            :root[data-trellis-dialog-theme="midnight"]{--ge-dark-panel-color:#2a3335;--dark-toolbar-color:#2a3335;--dark-header-color:#354244;--dark-border-color:#506063;--dark-text-color:#edf3f1;--dark-color:#202729;--dark-accent-text-color:#93c5fd;--dark-accent-color:#263d58;--dark-active-accent-color:#354f64;--dark-highlight-color:#354244} /* NEW: native menus, toolbars, dialogs and sidebars share Midnight tokens. */
+            :root[data-trellis-dialog-theme="midnight"] .geEditor{accent-color:#60a5fa;scrollbar-color:#7c9295 #2a3335} /* NEW */
+            :root[data-trellis-dialog-theme="midnight"] .geEditor :is(button,a,[tabindex]):focus-visible{outline:2px solid #60a5fa;outline-offset:2px} /* NEW */
+            .geDiagramContainer[data-trellis-workspace]{background-color:var(--trellis-workspace-canvas)!important} /* NEW: the graph's saved background is never overwritten. */
             :is(.trellis-surfaces,.geDialog:has(.trellis-surfaces)){color-scheme:light;--trellis-surface-base:var(--trellis-parchment-surface-base,#fffdfa);--trellis-surface-ink:var(--trellis-parchment-surface-ink,#3d352c);--trellis-surface-canvas:var(--trellis-parchment-surface-canvas,#faf7f0);--trellis-surface-header:var(--trellis-parchment-surface-header,#f2ece2);--trellis-surface-inset:var(--trellis-parchment-surface-inset,#faf7f0);--trellis-surface-border:var(--trellis-parchment-surface-border,#e2d9cc);--trellis-surface-muted:var(--trellis-parchment-surface-muted,#6b6054);--trellis-control-border:var(--trellis-parchment-control-border,#8c7a65);--trellis-focus:var(--trellis-parchment-focus,#2563eb);--trellis-blue:var(--trellis-parchment-blue,#1d4ed8);--trellis-blue-border:var(--trellis-parchment-blue-border,#2563eb);--trellis-blue-soft:var(--trellis-parchment-blue-soft,#eff6ff);--trellis-green:var(--trellis-parchment-green,#166534);--trellis-green-border:var(--trellis-parchment-green-border,#188038);--trellis-green-soft:var(--trellis-parchment-green-soft,#f0fdf4);--trellis-red:var(--trellis-parchment-red,#b91c1c);--trellis-red-border:var(--trellis-parchment-red-border,#b91c1c);--trellis-red-soft:var(--trellis-parchment-red-soft,#fef2f2);--trellis-warning:var(--trellis-parchment-warning,#854d0e);--trellis-warning-border:var(--trellis-parchment-warning-border,#a16207);--trellis-warning-soft:var(--trellis-parchment-warning-soft,#fffbeb);--trellis-teal:var(--trellis-parchment-teal,#155e75);--trellis-teal-soft:var(--trellis-parchment-teal-soft,#ecfeff);--trellis-surface-shadow:var(--trellis-parchment-surface-shadow,0 1px 3px rgba(0,0,0,.12));--trellis-photo-outline:var(--trellis-parchment-photo-outline,rgba(0,0,0,.30));--trellis-photo-shadow:var(--trellis-parchment-photo-shadow,0 2px 6px rgba(0,0,0,.08));--trellis-surface-section-shadow:none;--trellis-surface-inset-border:0 solid transparent;--trellis-surface-inset-radius:0;--trellis-surface-inset-header:var(--trellis-surface-header);--trellis-surface-chrome:var(--trellis-surface-canvas);--trellis-surface-tabs:var(--trellis-surface-canvas)} /* CHANGE: Parchment groups share one canvas; distinct cards retain quiet borders. */
             :root[data-trellis-dialog-theme="midnight"] :is(.trellis-surfaces,.geDialog:has(.trellis-surfaces)):not([data-trellis-surface-theme="parchment"]):not([data-trellis-surface-theme="parchment"] *):not(.geDialog:has([data-trellis-surface-theme="parchment"])){color-scheme:dark;--trellis-surface-base:#2a3335;--trellis-surface-ink:#edf3f1;--trellis-surface-canvas:#202729;--trellis-surface-header:#354244;--trellis-surface-inset:#253033;--trellis-surface-border:#506063;--trellis-surface-muted:#b9c6c3;--trellis-control-border:#7c9295;--trellis-focus:#60a5fa;--trellis-blue:#93c5fd;--trellis-blue-border:#60a5fa;--trellis-blue-soft:#263d58;--trellis-green:#86efac;--trellis-green-border:#4ade80;--trellis-green-soft:#244132;--trellis-red:#fca5a5;--trellis-red-border:#f87171;--trellis-red-soft:#492d32;--trellis-warning:#fde68a;--trellis-warning-border:#d8b44a;--trellis-warning-soft:#453d22;--trellis-teal:#67e8f9;--trellis-teal-soft:#16424a;--trellis-surface-shadow:0 1px 3px rgba(0,0,0,.35);--trellis-photo-outline:rgba(255,255,255,.25);--trellis-photo-shadow:0 2px 6px rgba(0,0,0,.08);--trellis-surface-section-shadow:var(--trellis-surface-shadow);--trellis-surface-inset-border:1px solid var(--trellis-surface-border);--trellis-surface-inset-radius:6px;--trellis-surface-inset-header:var(--trellis-surface-inset);--trellis-surface-chrome:var(--trellis-surface-header);--trellis-surface-tabs:var(--trellis-surface-base)} /* CHANGE: Midnight retains its existing fills, borders and section elevation. */
             .trellis-surfaces{color:var(--trellis-surface-ink);accent-color:var(--trellis-blue-border)} /* NEW */
@@ -344,6 +629,7 @@
 
 Draw.loadPlugin(function (ui) {
     window.TrellisLocalView?.install(ui); // NEW: folding is local even when collaboration is disabled.
+    window.Trellis.ui.installWorkspaceAppearance(ui); // NEW: share Night mode before native controls and menus are rebuilt.
     /** Native XML values already contain encoded data; avoid a failed DOM-constructor codec probe for every cell. */ // CHANGE
     function installXmlNodeEncoding() { // CHANGE
         if (typeof mxCodec === 'undefined' || typeof mxCodecRegistry === 'undefined') return; // CHANGE
@@ -774,26 +1060,61 @@ Draw.loadPlugin(function (ui) {
     const menus = ui.menus;
     const actions = ui.actions;
 
-    const MENU_LABELS = {
-        file: 'More editor file options', // CHANGE
-        edit: 'More editor edit options', // CHANGE
-        view: 'More editor view options', // CHANGE
-        arrange: 'More editor arrange options', // CHANGE
-        extras: 'More editor extras', // CHANGE
-        help: 'More editor help options' // CHANGE
-    };
-
-    const ACTION_LABELS = {
-        synchronize: 'Synchronize',
-        newLibrary: 'New Library',
-        openLibraryFrom: 'Open Library',
-        pageSetup: 'Page Setup',
-        close: 'Close',
-        exit: 'Exit',
-        desktopResetZoom: 'Actual Size',
-        desktopZoomIn: 'Zoom In',
-        desktopZoomOut: 'Zoom Out'
-    };
+    /** Frequent actions stay direct; occasional and technical commands are ranked within purpose-based groups. */ // CHANGE
+    const MENU_CATALOG = { // CHANGE
+        file: [ // CHANGE
+            'trellisGardenProjects', 'save', '-', // CHANGE
+            { label: 'Export & Print', items: [{ custom: 'gardenExport' }, { menu: 'exportAs', label: 'Export Diagram' }, { menu: 'embed' }, '-', 'print'] }, // CHANGE: paper setup belongs to the print job.
+            { label: 'Sharing & Sync', items: ['trellisUsers', 'trellisCanvasSync', 'trellisIncomingChanges'] }, // CHANGE
+            { label: 'File Tools', items: ['saveAs', 'import', 'properties'] }, { additional: true }, '-', 'trellisHome' // CHANGE: inventories own equipment access; Home follows even unclassified commands.
+        ], // CHANGE
+        edit: [ // CHANGE
+            'undo', 'redo', '-', 'cut', 'copy', 'paste', '-', 'duplicate', 'delete', '-', // CHANGE
+            { label: 'Find & Select', items: ['findReplace', '-', 'selectAll', 'selectNone', 'selectVertices', 'selectEdges'] }, // CHANGE
+            { menu: 'arrange', label: 'Arrange' }, { menu: 'insert', label: 'Insert' }, // CHANGE
+            { label: 'Text & Links', items: ['edit', 'editTooltip', '-', 'editLink', 'openLink'] }, // CHANGE
+            { label: 'Advanced Editing', items: ['copyAsImage', 'copyAsSvg', '-', 'editData', 'editStyle', 'editGeometry', 'editDiagram'] } // CHANGE
+        ], // CHANGE
+        view: [ // CHANGE
+            'zoomIn', 'zoomOut', 'fitWindow', 'fullscreen', '-', 'grid', '-', // CHANGE
+            { label: 'Page Display', items: ['pageView', 'pageScale', 'pageTabs', '-', 'resetView', 'fitPage', 'fitTwoPages', 'fitPageWidth', '-', 'tooltips', 'animations'] }, // CHANGE
+            { label: 'Interface Zoom', items: ['desktopResetZoom', 'desktopZoomIn', 'desktopZoomOut'] } // CHANGE
+        ], // CHANGE
+        arrange: [ // CHANGE
+            'toFront', 'toBack', 'bringForward', 'sendBackward', '-', // CHANGE
+            'group', 'ungroup', 'removeFromGroup', 'lockUnlock', '-', // CHANGE
+            { menu: 'align' }, { menu: 'distribute' }, { menu: 'direction' }, { menu: 'turn' }, { menu: 'layout' }, { menu: 'navigation' }, '-', 'clearWaypoints', 'autosize' // CHANGE
+        ], // CHANGE
+        extras: [ // CHANGE
+            { custom: 'settings' }, '-', // CHANGE
+            { label: 'Extensions & Libraries', items: ['plugins', { custom: 'newLibrary' }, { custom: 'openLibrary' }] }, // CHANGE
+            { label: 'Advanced Settings', items: [{ menu: 'language' }, { menu: 'appearance' }, { menu: 'theme' }, { menu: 'units' }, { menu: 'adaptiveColors' }, { menu: 'diagramLanguage' }, '-', 'trellisApiKeys', 'configuration', '-', 'copyConnect', 'collapseExpand', 'googleFonts', 'spellCheck', 'autoBkp', 'drafts', 'autosave', 'showStartScreen', 'mathematicalTypesetting', 'showRemoteCursors', 'shareCursor'] }, // CHANGE
+            { label: 'Maintenance', items: ['trellisRestoreBuiltInDatabase', 'trellisRecoverRememberedView'] } // CHANGE
+        ], // CHANGE
+        help: ['trellisQuickstart', 'keyboardShortcuts', 'trellisUpdatesLinks', 'about', '-', { label: 'Developer Tools', items: ['openDevTools', { menu: 'testDevelop' }] }] // CHANGE
+    }; // CHANGE
+    const ACTION_LABELS = { // CHANGE
+        trellisGardenProjects: 'Garden Projects…', import: 'Import Diagram or Image…', fitWindow: 'Fit Diagram', // CHANGE
+        trellisQuickstart: 'Quickstart', trellisUpdatesLinks: 'Updates & Links', trellisUsers: 'Member Hub', // CHANGE
+        newLibrary: 'New Library…', openLibrary: 'Open Library…', openLibraryFrom: 'Open Library…', // CHANGE
+        desktopResetZoom: 'Actual Size', desktopZoomIn: 'Zoom In', desktopZoomOut: 'Zoom Out' // CHANGE
+    }; // CHANGE
+    /** Commands deliberately removed from the menu cannot leak back through legacy or third-party contributors. */ // CHANGE
+    const claimedCommands = new Set([ // CHANGE
+        'new', 'open', 'openFrom', 'openRecent', 'close', 'exit', 'synchronize', 'trellisAddToGardenLibrary', // CHANGE
+        'pageSetup', 'trellisGardenEquipment', 'trellisGardenReferences', // CHANGE: retired menu entries cannot return through contributor fallbacks.
+        'trellisJoinSharedCanvas', 'trellisJoinGardenProject', 'guides', 'ruler', 'connectionArrows', 'connectionPoints', // CHANGE
+        'format', 'toggleShapes', 'outline', 'layers', 'tags', 'search', 'scratchpad', 'comments', 'chatWindowTitle', 'viewPanels', 'panels', 'trellisChangeMapHistory', // CHANGE: History remains reachable through its existing sidebar control.
+        'quickStart', 'website', 'support', 'downloadDesktop', 'help', 'newLibrary', 'openLibrary', 'openLibraryFrom' // CHANGE
+    ]); // CHANGE
+    function claimCommands(entries) { // CHANGE
+        for (const entry of entries) { // CHANGE
+            if (typeof entry === 'string') claimedCommands.add(entry); // CHANGE
+            else if (entry.menu) claimedCommands.add(entry.menu); // CHANGE
+            else if (entry.items) claimCommands(entry.items); // CHANGE
+        } // CHANGE
+    } // CHANGE
+    Object.values(MENU_CATALOG).forEach(claimCommands); // CHANGE
 
     function getMenu(name) {
         return menus && typeof menus.get === 'function' ? menus.get(name) : null;
@@ -805,54 +1126,22 @@ Draw.loadPlugin(function (ui) {
 
     function getActionLabel(actionKey) {
         const action = getAction(actionKey);
-        return ACTION_LABELS[actionKey] || (action && action.label) || actionKey;
-    }
-
-    function getOwner(parent) {
-        return parent && parent.tbody ? parent : null;
+        const title = action && typeof action.getTitle === 'function' ? action.getTitle() : null; // CHANGE: native labels may be resource keys.
+        return ACTION_LABELS[actionKey] || title || (action && action.label) || actionKey; // CHANGE: retain custom labels when no translation exists.
     }
 
     function getRows(menu, parent) {
-        const owner = getOwner(parent) || menu;
+        const owner = parent || menu; // CHANGE: an empty submenu has no tbody; never mistake it for the menu root.
         const tbody = owner && owner.tbody;
         return tbody ? Array.prototype.slice.call(tbody.children || []) : [];
     }
 
     function isSeparator(row) {
-        return !!(row && row.querySelector && row.querySelector('.mxPopupMenuSeparator'));
-    }
-
-    function getRowText(row) {
-        return (row && (row.innerText || row.textContent) || '').trim();
+        return !!(row && row.querySelector && row.querySelector('.mxPopupMenuSeparator, hr')); // CHANGE: native mxPopupMenu separators contain an hr rather than a separator class.
     }
 
     function normalizeLabel(value) {
-        return String(value || '').replace(/\.\.\./g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-    }
-
-    function hideRowsByLabels(menu, parent, labels) {
-        if (!menu || !labels || !labels.length) {
-            return;
-        }
-
-        const labelSet = labels.reduce(function (result, label) {
-            const normalized = normalizeLabel(label);
-            if (normalized) result[normalized] = true;
-            return result;
-        }, {});
-
-        getRows(menu, parent).forEach(function (row) {
-            if (isSeparator(row)) return;
-            const text = normalizeLabel(getRowText(row));
-            const matched = Object.keys(labelSet).some(function (label) {
-                return text === label || text.indexOf(label) === 0;
-            });
-            if (matched) {
-                row.style.display = 'none';
-            }
-        });
-
-        cleanSeparators(menu, parent);
+        return String(value || '').replace(/\.\.\.|…/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
     }
 
     function cleanSeparators(menu, parent) {
@@ -910,42 +1199,26 @@ Draw.loadPlugin(function (ui) {
     /** Preserve native action state while keeping blocked commands discoverable and rechecking stale menus. */ // CHANGE
     function addActionItem(menu, parent, actionKey, labelOverride) { // CHANGE
         const action = getAction(actionKey); // CHANGE
+        if (actionKey === 'trellisQuickstart' && typeof ui.getCurrentFile === 'function' && !ui.getCurrentFile()) return false; // CHANGE: retain contextual Quickstart's existing no-project omission.
         if (!action || action.visible === false || !menu || typeof menu.addItem !== 'function') return false; // CHANGE
         const enabled = typeof action.isEnabled === 'function' ? !!action.isEnabled() : action.enabled !== false; // CHANGE
         const row = menu.addItem(labelOverride || getActionLabel(actionKey), null, function (event) { // CHANGE
             const current = getAction(actionKey); // CHANGE
             if (!current || current.visible === false || (typeof current.isEnabled === 'function' ? !current.isEnabled() : current.enabled === false)) return; // CHANGE
-            if (typeof current.funct === 'function') current.funct(null, event); // CHANGE
+            try { if (typeof current.funct === 'function') current.funct(null, event); } // CHANGE
+            catch (error) { ui.handleError?.(error); } // CHANGE: retain the native menu's synchronous error reporting.
         }, parent || null, null, enabled); // CHANGE
         if (row) { // CHANGE
             row.setAttribute('aria-disabled', String(!enabled)); // CHANGE
+            if (ui.menus && ui.menus.addShortcut) ui.menus.addShortcut(row, action, menu.hideShortcuts); // CHANGE: unavailable explanations take precedence over shortcut tooltips below.
             if (!enabled) { // CHANGE
                 const reason = unavailableActionReason(actionKey); // CHANGE
-                const description = row.ownerDocument.createElement('span'); // CHANGE
-                description.textContent = reason; description.style.cssText = 'display:block;font-size:11px;font-weight:normal;white-space:normal;max-width:260px;'; // CHANGE
-                (row.cells && row.cells[1] || row).appendChild(description); row.title = reason; row.setAttribute('aria-description', reason); // CHANGE
+                row.title = reason; row.setAttribute('aria-description', reason); // CHANGE: explanations do not add height to compact menu rows.
             } // CHANGE
-            if (ui.menus && ui.menus.addShortcut) ui.menus.addShortcut(row, action, menu.hideShortcuts); // CHANGE
             if (action.toggleAction && action.isSelected && action.isSelected() && menu.addCheckmark && typeof Editor !== 'undefined') menu.addCheckmark(row, Editor.checkmarkImage); // CHANGE
         } // CHANGE
         return true; // CHANGE
     } // CHANGE
-
-    function addActionGroup(menu, parent, actionKeys) {
-        let added = false;
-
-        actionKeys.forEach(function (actionKey) {
-            if (actionKey === '-') {
-                if (added) addSeparator(menu, parent);
-                added = false;
-                return;
-            }
-
-            added = addActionItem(menu, parent, actionKey) || added;
-        });
-
-        cleanSeparators(menu, parent);
-    }
 
     function addNamedSubmenu(menu, parent, menuKey, labelOverride) {
         if (!menus || typeof menus.addSubmenu !== 'function') {
@@ -970,144 +1243,183 @@ Draw.loadPlugin(function (ui) {
         return submenu;
     }
 
-    function withOriginalMenu(menuName, replacement) {
-        const menu = getMenu(menuName);
-        if (!menu || typeof replacement !== 'function') {
-            return;
-        }
+    /** Add context-sensitive commands using their current controller, not a captured document or selection. */ // CHANGE
+    function addCustomItem(menu, parent, kind) { // CHANGE
+        if (kind === 'newLibrary' || kind === 'openLibrary') { // CHANGE
+            const key = kind === 'newLibrary' ? 'newLibrary' : 'openLibraryFrom'; // CHANGE
+            if (getMenu(key)) addNamedSubmenu(menu, parent, key, ACTION_LABELS[key]); // CHANGE
+            else addActionItem(menu, parent, kind, ACTION_LABELS[kind]); // CHANGE
+            return; // CHANGE
+        } // CHANGE
+        if (kind === 'settings') { // CHANGE
+            if (typeof window.TrellisSettings?.open !== 'function') return; // CHANGE
+            menu.addItem('Settings…', null, function () { // CHANGE
+                Promise.resolve(window.TrellisSettings.open(ui, { tab: 'preferences' })).catch(error => ui.handleError?.(error)); // CHANGE
+            }, parent); // CHANGE
+            return; // CHANGE
+        } // CHANGE
+        const dashboard = ui.editor?.graph?.__trellisGardenDashboard; // CHANGE
+        if (!dashboard?.exportGardenData) return; // CHANGE
+        const enabled = !!dashboard.canExportGardenData(); // CHANGE
+        const row = menu.addItem('Export Garden Data…', null, function () { // CHANGE
+            const current = ui.editor?.graph?.__trellisGardenDashboard; // CHANGE
+            if (current?.canExportGardenData()) current.exportGardenData(); // CHANGE
+        }, parent, null, enabled); // CHANGE
+        if (row) { // CHANGE
+            row.setAttribute('aria-disabled', String(!enabled)); // CHANGE
+            row.title = enabled ? 'Download a CSV for the selected garden and year.' : 'Select a garden in the Garden workspace to export its data.'; // CHANGE
+            if (!enabled) row.setAttribute('aria-description', row.title); // CHANGE
+        } // CHANGE
+    } // CHANGE
 
-        const originalFunct = typeof menu.funct === 'function' ? menu.funct : function () {};
-        menu.funct = function (menuInstance, parent) {
-            return replacement.call(this, menuInstance, parent || null, originalFunct);
-        };
-    }
+    /** Reuse native submenus and action mechanics; empty optional groups disappear automatically. */ // CHANGE
+    function buildMenu(menu, parent, entries) { // CHANGE
+        for (const entry of entries) { // CHANGE
+            if (entry === '-') addSeparator(menu, parent); // CHANGE
+            else if (typeof entry === 'string') addActionItem(menu, parent, entry); // CHANGE
+            else if (entry.menu) addNamedSubmenu(menu, parent, entry.menu, entry.label); // CHANGE
+            else if (entry.custom) addCustomItem(menu, parent, entry.custom); // CHANGE
+            else addMenuOverflow(menu, parent, entry.label, submenu => buildMenu(menu, submenu, entry.items)); // CHANGE
+        } // CHANGE
+        cleanSeparators(menu, parent); // CHANGE
+    } // CHANGE
 
-    /** Place the garden CSV action alongside the native diagram export. */ // NEW
-    function addGardenDataExport(menu, parent) { // NEW
-        const dashboard = ui.editor?.graph?.__trellisGardenDashboard;
-        if (!dashboard?.exportGardenData) return;
+    /** Collect only unclassified extension commands, scoped to one synchronous native menu build. */ // CHANGE
+    function collectAdditional(menu, parent, original, receiver) { // CHANGE
+        const addItem = menu.addItem, separator = menu.addSeparator; // CHANGE
+        const addAction = menus.addMenuItem, addSubmenu = menus.addSubmenu; // CHANGE
+        const methods = [[menu, 'addItem'], [menu, 'addSeparator'], [menus, 'addMenuItem'], [menus, 'addSubmenu']].map(([owner, key]) => ({ owner, key, descriptor: Object.getOwnPropertyDescriptor(owner, key) })); // CHANGE: preserve inheritance as well as function identity when restoring interception.
+        const labels = new Set(['Garden Resources', 'Garden References', 'Trellis Users'].map(normalizeLabel)); // CHANGE: historical raw-label contributors cannot recreate retired destinations or the old Hub name.
+        for (const key of claimedCommands) { // CHANGE
+            labels.add(normalizeLabel(getActionLabel(key))); // CHANGE
+            labels.add(normalizeLabel(mxResources.get(key))); // CHANGE
+        } // CHANGE
+        labels.add(normalizeLabel(mxResources.get('search') + ':')); // CHANGE
+        menu.addItem = function (title, icon, callback, owner, ...rest) { // CHANGE
+            const row = addItem.call(this, title, icon, callback, owner && !owner.__trellisExcluded ? owner : parent, ...rest); // CHANGE: preserve unknown extension children by flattening a retired raw-label group into Additional Commands.
+            if (row) { // CHANGE
+                row.__trellisHasCommand = typeof callback === 'function'; // CHANGE
+                if (labels.has(normalizeLabel(title))) { row.__trellisExcluded = true; row.remove(); } // CHANGE
+            } // CHANGE
+            return row; // CHANGE
+        }; // CHANGE
+        menu.addSeparator = function (owner, ...rest) { return separator.call(this, owner && !owner.__trellisExcluded ? owner : parent, ...rest); }; // CHANGE
+        if (addAction) menus.addMenuItem = function (popup, key, owner, ...rest) { // CHANGE
+            if (popup === menu && claimedCommands.has(key)) return null; // CHANGE
+            return addAction.call(this, popup, key, owner || (popup === menu ? parent : null), ...rest); // CHANGE
+        }; // CHANGE
+        if (addSubmenu) menus.addSubmenu = function (key, popup, owner, ...rest) { // CHANGE
+            if (popup === menu && claimedCommands.has(key)) return null; // CHANGE
+            return addSubmenu.call(this, key, popup, owner || (popup === menu ? parent : null), ...rest); // CHANGE
+        }; // CHANGE
+        collectingAdditional = true; // CHANGE
+        try { original.call(receiver, menu, parent); } // CHANGE
+        catch (error) { console.error('Trellis additional menu commands failed:', error); } // CHANGE: an optional contributor cannot remove the curated menu.
+        finally { // CHANGE
+            collectingAdditional = false; // CHANGE
+            for (const { owner, key, descriptor } of methods) { // CHANGE
+                if (descriptor) Object.defineProperty(owner, key, descriptor); // CHANGE
+                else delete owner[key]; // CHANGE: late native/prototype extensions remain visible to this editor.
+            } // CHANGE
+        } // CHANGE
+        function prune(owner) { // CHANGE
+            for (const row of getRows(menu, owner)) { // CHANGE
+                if (isSeparator(row)) continue; // CHANGE
+                if (row.tbody) prune(row); // CHANGE
+                if (row.__trellisExcluded || (row.tbody ? !getRows(menu, row).some(child => child.style.display !== 'none' && !isSeparator(child)) : !row.__trellisHasCommand)) row.remove(); // CHANGE
+            } // CHANGE
+            cleanSeparators(menu, owner); // CHANGE
+        } // CHANGE
+        prune(parent); // CHANGE
+    } // CHANGE
+    let collectingAdditional = false; // CHANGE
 
-        const exportLabel = normalizeLabel(mxResources.get('exportAs'));
-        const exportRow = getRows(menu, parent).find(row => normalizeLabel(getRowText(row)) === exportLabel);
-        if (!exportRow) return;
+    /** Preserve Menu identity and legacy wrapper chains, including contributors registered after cleanup. */ // CHANGE
+    function installMenu(menuKey, entries) { // CHANGE
+        const entry = getMenu(menuKey); // CHANGE
+        if (!entry) return; // CHANGE
+        function compose(original) { // CHANGE
+            return function (menu, parent) { // CHANGE
+                if (collectingAdditional) return original.apply(this, arguments); // CHANGE
+                menu.showDisabled = true; // CHANGE: native submenus retain disabled commands just like curated action rows.
+                const fallback = entries.findIndex(entry => entry && entry.additional); // CHANGE: the catalog may reserve a fallback position before its final navigation command.
+                buildMenu(menu, parent || null, fallback < 0 ? entries : entries.slice(0, fallback)); // CHANGE
+                addMenuOverflow(menu, parent, 'Additional Commands', owner => collectAdditional(menu, owner, original, this)); // CHANGE
+                if (fallback >= 0) buildMenu(menu, parent || null, entries.slice(fallback + 1)); // CHANGE
+                cleanSeparators(menu, parent); // CHANGE
+            }; // CHANGE
+        } // CHANGE
+        let current = compose(typeof entry.funct === 'function' ? entry.funct : function () {}); // CHANGE
+        Object.defineProperty(entry, 'funct', { // CHANGE
+            configurable: true, enumerable: true, // CHANGE
+            get() { return current; }, // CHANGE
+            set(next) { if (typeof next === 'function' && next !== current) current = compose(next); } // CHANGE
+        }); // CHANGE
+    } // CHANGE
 
-        const enabled = dashboard.canExportGardenData();
-        const row = menu.addItem('Export Garden Data', null, dashboard.exportGardenData, parent, null, enabled);
-        exportRow.after(row);
-        row.title = enabled ? 'Download a CSV for the selected garden and year.' : 'Select a garden in the Garden workspace to export its data.';
-    }
+    /** Keep product labels instance-local; native theme/language rebuilds still use the original Menu objects. */ // CHANGE
+    function installMenubar() { // CHANGE
+        if (!menus) return; // CHANGE: lightweight embedded hosts can omit the menubar entirely.
+        const headings = { file: 'Project', extras: 'Settings' }; // CHANGE
+        menus.defaultMenuItems = ['file', 'edit', 'view', 'extras', 'help']; // CHANGE
+        const created = menus.menuCreated; // CHANGE
+        menus.menuCreated = function (entry, element, ...rest) { // CHANGE
+            const result = created?.call(this, entry, element, ...rest); // CHANGE
+            for (const [key, label] of Object.entries(headings)) { // CHANGE
+                if (entry === getMenu(key) && element) { element.textContent = label; element.setAttribute('title', label); } // CHANGE
+            } // CHANGE
+            return result; // CHANGE
+        }; // CHANGE
+        const menubar = ui.menubar; // CHANGE
+        if (!menubar?.container || typeof menubar.addMenu !== 'function') return; // CHANGE
+        for (const child of Array.from(menubar.container.children)) { // CHANGE
+            if (child.classList.contains('geItem')) { mxEvent.removeAllListeners?.(child); child.remove(); } // CHANGE
+        } // CHANGE
+        const anchor = menubar.container.firstChild; // CHANGE
+        for (const key of menus.defaultMenuItems) { // CHANGE
+            const entry = getMenu(key); // CHANGE
+            if (!entry) continue; // CHANGE
+            const element = menubar.addMenu(headings[key] || mxResources.get(key), function () { return entry.funct.apply(menus, arguments); }, anchor); // CHANGE
+            menus.menuCreated(entry, element); // CHANGE
+        } // CHANGE
+    } // CHANGE
 
-    function installFileCleanup() {
-        withOriginalMenu('file', function (menu, parent, originalFunct) {
-            originalFunct.call(this, menu, parent);
-            addGardenDataExport(menu, parent); // NEW
-            hideRowsByLabels(menu, parent, [
-                getActionLabel('synchronize'),
-                getActionLabel('newLibrary'),
-                getActionLabel('openLibraryFrom'),
-                getActionLabel('pageSetup'),
-                getActionLabel('close'),
-                getActionLabel('exit')
-            ]);
+    /** Desktop zoom actions were previously registered only when Help opened; View must work first. */ // CHANGE
+    function installInterfaceZoom() { // CHANGE
+        for (const key of ['desktopResetZoom', 'desktopZoomIn', 'desktopZoomOut']) { // CHANGE
+            if (!getAction(key) && typeof ui[key] === 'function' && actions?.addAction) { // CHANGE
+                const action = actions.addAction(key, () => ui[key]()); // CHANGE
+                action.label = ACTION_LABELS[key]; // CHANGE
+            } // CHANGE
+        } // CHANGE
+    } // CHANGE
 
-            addSeparator(menu, parent);
-            addMenuOverflow(menu, parent, MENU_LABELS.file, function (submenu) {
-                addActionItem(menu, submenu, 'synchronize');
-                addNamedSubmenu(menu, submenu, 'newLibrary', ACTION_LABELS.newLibrary) ||
-                    addActionItem(menu, submenu, 'newLibrary', ACTION_LABELS.newLibrary);
-                addNamedSubmenu(menu, submenu, 'openLibraryFrom', ACTION_LABELS.openLibraryFrom) ||
-                    addActionItem(menu, submenu, 'openLibraryFrom', ACTION_LABELS.openLibraryFrom);
-                addActionItem(menu, submenu, 'pageSetup');
-                addActionItem(menu, submenu, 'close');
-                addActionItem(menu, submenu, 'exit');
-            });
-            cleanSeparators(menu, parent);
-        });
-    }
+    /** Retired aid shortcuts cannot restore hidden controls or toggle connector creation off. */ // CHANGE
+    function installDrawingControls() { // CHANGE
+        for (const key of ['guides', 'ruler', 'connectionArrows', 'connectionPoints']) { // CHANGE
+            const action = getAction(key); // CHANGE
+            if (action) { action.visible = false; action.shortcut = null; action.funct = function () {}; } // CHANGE
+        } // CHANGE
+        for (const bindings of [ui.altShiftActions, ui.ctrlShiftActions, ui.ctrlActions, ui.altActions]) { // CHANGE
+            if (!bindings) continue; // CHANGE
+            for (const key of Object.keys(bindings)) if (['guides', 'ruler', 'connectionArrows', 'connectionPoints'].includes(bindings[key])) delete bindings[key]; // CHANGE
+        } // CHANGE
+        window.Trellis.ui.applyDrawingControls(ui); // CHANGE
+        for (const event of ['pageSelected', 'fileLoaded']) ui.editor?.addListener?.(event, () => window.Trellis.ui.applyDrawingControls(ui)); // CHANGE
+    } // CHANGE
 
-    function installEditCleanup() {
-        withOriginalMenu('edit', function (menu, parent) {
-            addMenuOverflow(menu, parent, MENU_LABELS.edit, function (submenu) {
-                addActionGroup(menu, submenu, [
-                    'undo', 'redo', '-',
-                    'cut', 'copy', 'copyAsImage', 'copyAsSvg', 'paste', 'delete', 'duplicate', '-',
-                    'findReplace', '-',
-                    'editData', 'editTooltip', 'editStyle', 'editGeometry', 'edit', 'editLink', 'openLink', '-',
-                    'selectVertices', 'selectEdges', 'selectAll', 'selectNone', '-',
-                    'lockUnlock'
-                ]);
-            });
-        });
-    }
-
-    function installViewCleanup() {
-        withOriginalMenu('view', function (menu, parent) {
-            addActionItem(menu, parent, 'grid');
-            addActionItem(menu, parent, 'guides');
-            addSeparator(menu, parent);
-            addMenuOverflow(menu, parent, MENU_LABELS.view, function (submenu) {
-                addActionGroup(menu, submenu, [
-                    'format', 'toggleShapes', 'pageTabs', 'ruler', 'search', 'scratchpad',
-                    'findReplace', 'outline', 'layers', 'tags', 'comments', '-',
-                    'pageView', 'pageScale', 'tooltips', 'animations', 'connectionArrows',
-                    'connectionPoints', '-',
-                    'resetView', 'zoomIn', 'zoomOut', 'fullscreen'
-                ]);
-            });
-            cleanSeparators(menu, parent);
-        });
-    }
-
-    function installArrangeCleanup() {
-        withOriginalMenu('arrange', function (menu, parent) {
-            addMenuOverflow(menu, parent, MENU_LABELS.arrange, function (submenu) {
-                addActionGroup(menu, submenu, ['toFront', 'toBack', 'bringForward', 'sendBackward']);
-                addNamedSubmenu(menu, submenu, 'direction');
-                addNamedSubmenu(menu, submenu, 'turn');
-                addNamedSubmenu(menu, submenu, 'align');
-                addNamedSubmenu(menu, submenu, 'distribute');
-                addNamedSubmenu(menu, submenu, 'navigation');
-                addNamedSubmenu(menu, submenu, 'insert');
-                addNamedSubmenu(menu, submenu, 'layout');
-                addActionGroup(menu, submenu, ['group', 'ungroup', 'removeFromGroup', '-', 'clearWaypoints', 'autosize']);
-            });
-        });
-    }
-
-    function installExtrasCleanup() {
-        withOriginalMenu('extras', function (menu, parent, originalFunct) {
-            addActionItem(menu, parent, 'plugins');
-            addActionItem(menu, parent, 'trellisRestoreBuiltInDatabase');
-            addSeparator(menu, parent);
-            addMenuOverflow(menu, parent, MENU_LABELS.extras, function (submenu) {
-                originalFunct.call(this, menu, submenu);
-                hideRowsByLabels(menu, submenu, [
-                    getActionLabel('plugins'),
-                    getActionLabel('trellisRestoreBuiltInDatabase')
-                ]);
-            });
-            cleanSeparators(menu, parent);
-        });
-    }
-
-    function installHelpCleanup() {
-        withOriginalMenu('help', function (menu, parent, originalFunct) {
-            originalFunct.call(this, menu, parent);
-            hideRowsByLabels(menu, parent, [
-                getActionLabel('desktopResetZoom'),
-                getActionLabel('desktopZoomIn'),
-                getActionLabel('desktopZoomOut')
-            ]);
-
-            addSeparator(menu, parent);
-            addMenuOverflow(menu, parent, MENU_LABELS.help, function (submenu) {
-                addActionItem(menu, submenu, 'desktopResetZoom', ACTION_LABELS.desktopResetZoom);
-                addActionItem(menu, submenu, 'desktopZoomIn', ACTION_LABELS.desktopZoomIn);
-                addActionItem(menu, submenu, 'desktopZoomOut', ACTION_LABELS.desktopZoomOut);
-            });
-            cleanSeparators(menu, parent);
-        });
-    }
+    /** Keep the native outline action and shortcut, naming its command and floating window consistently. */ // NEW
+    function installMinimapLabel() { // NEW
+        const action = getAction('outline'); // NEW
+        if (!action) return; // NEW
+        action.label = 'Minimap'; // NEW
+        action.getTitle = function () { return this.label; }; // NEW: this product label is not a draw.io resource key.
+        function updateTitle() { // NEW
+            actions.outlineWindow?.window.setTitle('Minimap'); // NEW: the native outline event also covers keyboard activation.
+        } // NEW
+        ui.addListener('outline', updateTitle); // NEW
+        updateTitle(); // NEW: handle a window that was already created before plugin installation.
+    } // NEW
 
     function removeChild(child) {
         if (child && child.parentNode) {
@@ -1119,12 +1431,33 @@ Draw.loadPlugin(function (ui) {
         return index === 0 || !!(child && child.classList && child.classList.contains('geZoomInput')) || !!(child && child.dataset && child.dataset.trellisCanvasViewControls === '1'); // CHANGE: preserve personal view controls alongside native zoom.
     }
 
+    /** Replace the panel dropdown with a native Shapes action button, preserving its icon and responsive breakpoint. */ // NEW
+    function installShapesToggle() { // NEW
+        const toolbar = ui.toolbar, original = toolbar?.container?.firstElementChild; // NEW
+        if (!original || original.dataset.trellisShapesToggle === '1' || !getAction('toggleShapes') || typeof toolbar.addItem !== 'function') return; // NEW
+        const button = toolbar.addItem(null, 'toggleShapes'); // NEW: reuse native activation, tooltip, and enabled-state handling.
+        button.dataset.trellisShapesToggle = '1'; // NEW
+        button.style.backgroundImage = original.style.backgroundImage; // NEW
+        button.style.display = original.style.display; // NEW: preserve the native startup decision on narrow screens until the next resize.
+        const minWidth = original.getAttribute('data-min-width'); // NEW
+        if (minWidth != null) button.setAttribute('data-min-width', minWidth); // NEW
+        button.setAttribute('role', 'button'); // NEW
+        button.setAttribute('tabindex', '0'); // NEW
+        ui.dependsOnLanguage(function () { button.setAttribute('aria-label', mxResources.get('shapes')); }); // NEW
+        mxEvent.addListener(button, 'keydown', function (event) { // NEW: native toolbar anchors need keyboard activation when made focusable.
+            if (event.key === 'Enter' || event.key === ' ') { button.click(); mxEvent.consume(event); } // NEW: do not also run graph keyboard commands.
+        }); // NEW
+        mxEvent.removeAllListeners(original); // NEW: detached dropdowns must not respond to queued pointer events.
+        original.replaceWith(button); // NEW
+    } // NEW
+
     function pruneMainToolbar() {
         const container = ui.toolbar && ui.toolbar.container;
         if (!container || !container.children) {
             return;
         }
 
+        installShapesToggle(); // CHANGE: repeat pruning safely without replacing an already installed Shapes button.
         Array.prototype.slice.call(container.children).forEach(function (child, index) {
             if (!shouldPreserveMainToolbarChild(child, index)) {
                 removeChild(child);
@@ -1177,11 +1510,10 @@ Draw.loadPlugin(function (ui) {
         }
     }
 
-    installFileCleanup();
-    installEditCleanup();
-    installViewCleanup();
-    installArrangeCleanup();
-    installExtrasCleanup();
-    installHelpCleanup();
+    installMinimapLabel(); // CHANGE: preserve native Minimap naming and its existing shortcut outside these menus.
+    installInterfaceZoom(); // CHANGE
+    Object.entries(MENU_CATALOG).forEach(([key, entries]) => installMenu(key, entries)); // CHANGE
+    installMenubar(); // CHANGE
     applyStartupLayout();
+    installDrawingControls(); // CHANGE: run after the initial native layout has been restored.
 });

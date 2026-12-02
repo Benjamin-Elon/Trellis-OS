@@ -12,17 +12,18 @@
 
     /** Apply one explicit action to fresh canonical data, using the target baseline to reject stale editing or moderation. */ // CHANGE
     function changeComments(raw, action, actor, now = Date.now()) { // CHANGE
-        if (!actor || !actor.enabled || !actor.editable || !actor.user || !actor.user.id) throw new Error('Log in with object-edit access before changing comments.'); // CHANGE
+        if (!actor || !actor.enabled || !(actor.editable || action.type === 'post' && actor.canReport) || !actor.user || !actor.user.id) throw new Error('Log in with object-edit access before changing comments.'); // CHANGE
         const comments = parseComments(raw), index = comments.findIndex(item => item.id === action.id), old = comments[index]; // CHANGE
         if (action.type !== 'post') { // CHANGE
             let baseline = null; // CHANGE
-            try { const item = JSON.parse(action.baseline); baseline = parseComments(JSON.stringify({ version: Object.prototype.hasOwnProperty.call(item, 'isAlert') ? 2 : 1, comments: [item] }))[0]; } catch (_) { /* Invalid or stale baselines never authorize a mutation. */ } // CHANGE
-            if (!old || JSON.stringify(old) !== JSON.stringify(baseline)) throw new Error('This comment changed elsewhere. Copy your draft or reload the comment before retrying.'); // CHANGE: canonical comparison preserves legacy private edit drafts.
+            try { const item = JSON.parse(action.baseline); baseline = parseComments(JSON.stringify({ version: item.photos ? 3 : Object.prototype.hasOwnProperty.call(item, 'isAlert') ? 2 : 1, comments: [item] }))[0]; } catch (_) { /* Invalid or stale baselines never authorize a mutation. */ } // CHANGE
+            if (!old || JSON.stringify(root.TrellisPermissionCore.observationComment(old)) !== JSON.stringify(root.TrellisPermissionCore.observationComment(baseline))) throw new Error('This comment changed elsewhere. Copy your draft or reload the comment before retrying.'); // CHANGE: canonical comparison preserves legacy private edit drafts.
         } // CHANGE
         const html = action.html == null ? '' : normalizeHtml(action.html); // CHANGE
         if (action.type === 'post') { // CHANGE
             if (old) { if (old.authorUserId === actor.user.id && old.html === html && old.isAlert === (action.isAlert === true)) return raw; throw new Error('This comment ID is already in use.'); } // CHANGE: retries cannot duplicate or silently change an accepted submission.
-            comments.push({ id: action.id, authorUserId: actor.user.id, authorName: actor.user.name, html, createdAt: now, updatedAt: now, resolvedAt: null, resolvedByUserId: null, resolvedByName: null, isAlert: action.isAlert === true }); // CHANGE
+            const observation = action.observation === true ? { observation: true, observedAt: action.observedAt, photos: root.TrellisPermissionCore.commentPhotos(action.photos || []) } : {}; // NEW
+            comments.push({ ...observation, id: action.id, authorUserId: actor.user.id, authorName: actor.user.name, html, createdAt: now, updatedAt: now, resolvedAt: null, resolvedByUserId: null, resolvedByName: null, isAlert: action.isAlert === true }); // CHANGE
         } else if (action.type === 'edit') { // CHANGE
             if (old.authorUserId !== actor.user.id) throw new Error('This comment action is not permitted.'); // CHANGE: even flag-only composer submissions belong to the author.
             const isAlert = action.isAlert == null ? old.isAlert : action.isAlert === true; // CHANGE
@@ -35,7 +36,7 @@
         else if (action.type === 'reopen') comments[index] = { ...old, resolvedAt: null, resolvedByUserId: null, resolvedByName: null }; // CHANGE
         else if (action.type === 'delete') comments.splice(index, 1); // CHANGE
         else throw new Error('Unknown comment action.'); // CHANGE
-        const next = comments.length ? JSON.stringify({ version: 2, comments }) : ''; // CHANGE
+        const next = root.TrellisPermissionCore.encodeComments(comments, raw); // CHANGE // CHANGE
         if (!commentsChangeAllowed(raw, next, actor, now)) throw new Error('This comment action is not permitted.'); // CHANGE
         return next; // CHANGE
     } // CHANGE

@@ -5,6 +5,14 @@ import 'fake-indexeddb/auto';
 import { openStore } from '../www/field-store.js';
 import '../../drawio/src/main/webapp/js/trellis-field-protocol.js';
 const protocol = globalThis.TrellisFieldProtocol;
+test('combined completion and alert actions allocate consecutive counters in one restart-safe transaction', async () => { // NEW
+    const store = await openStore(); await store.put('work:combined', initial()); // NEW
+    const result = await store.recordOperations('counter:combined', 'work:combined', previous => [1, 2, 3].map(offset => makeOperation(previous + offset, 'Action ' + offset)), overlay); // NEW
+    assert.deepEqual(result.pending.operations.map(op => op.id), ['phone:1', 'phone:2', 'phone:3']); // NEW
+    const reopened = await openStore(); assert.equal((await reopened.get('counter:combined')).counter, 3); assert.equal((await reopened.get('work:combined')).pending.operations.length, 3); // NEW
+    await assert.rejects(store.recordOperations('counter:combined', 'work:combined', () => { throw Error('Interrupted combined request'); }, overlay)); // NEW
+    assert.equal((await store.get('counter:combined')).counter, 3); assert.equal((await store.get('work:combined')).pending.operations.length, 3); // NEW
+}); // NEW
 const initial = () => ({ work: { schema: 1, kind: 'field-work', packageId: 'package', diagramId: 'diagram', workerId: 'worker', exportedAt: 1, tasks: [{ id: 'task', progress: { state: 'TODO', completedDay: null }, annotation: '', versions: {}, locations: [] }], gardens: [], acknowledgments: [] }, pending: { schema: 1, kind: 'task-updates', diagramId: 'diagram', workerId: 'worker', operations: [] } });
 const makeOperation = (counter, text) => ({ id: 'phone:' + counter, taskId: 'task', field: 'annotation', value: text, version: { time: 10, deviceId: 'phone', counter } });
 const overlay = (work, pending) => protocol.refreshWork(work, pending).work;

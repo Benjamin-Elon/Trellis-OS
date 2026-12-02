@@ -1,3 +1,4 @@
+import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Owner-approved local inventory results advance agreements without preparing or compensating remote stock. */ // CHANGE
 import { canonical, digest } from './trellis-share-protocol.js'; // CHANGE
 import { requireExchangePositionProgress, verifyExchangeGardenReceipt, receiptInventoryCommand } from './trellis-exchange-evidence.js'; // CHANGE
@@ -56,7 +57,7 @@ export function ownerCoverageDecision(trade, agreement, reports) { // CHANGE
             const term = row.terms.find(term => term.termsDigest === termsDigest); // CHANGE
             const fact = { termsDigest, ownerIdentityId: term?.ownerIdentityId || null, authorityValid: term?.authorityValid === true, lines: (term?.lines || []).map(line => ({ lineId: line.lineId, covered: line.covered === true })) }; // CHANGE
             const { position: previousPosition, ...previousFact } = previous || {}; // CHANGE
-            facts[gardenKey(row.garden)] = canonical(previousFact) === canonical(fact) ? previous : { ...fact, position: { ...position, deviceId: report.evidence.payload.coordination.authority.payload.deviceId } }; // CHANGE: record a verified floor only when coverage changes, avoiding writes for unrelated source edits.
+            facts[gardenKey(row.garden)] = canonical(previousFact) === canonical(fact) ? previous : { ...fact, position: { ...position, deviceId: projectAuthorityRecord(report.evidence.payload.coordination).payload.deviceId } }; // CHANGE: record a verified floor only when coverage changes, avoiding writes for unrelated source edits.
         } // CHANGE
     } // CHANGE
     let unknown = false, authority = false; const affected = new Set(); // CHANGE

@@ -1,0 +1,24 @@
+# Portable pilot service; configure paths and provision the data directory before enabling. # NEW
+[Unit]
+Description=Trellis hosted coordination pilot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=trellis
+Group=trellis
+WorkingDirectory=/opt/trellis-hosted-pilot
+ExecStart=/usr/bin/node scripts/hosted-pilot.mjs serve --data /var/lib/trellis-hosted-pilot
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/trellis-hosted-pilot
+
+[Install]
+WantedBy=multi-user.target

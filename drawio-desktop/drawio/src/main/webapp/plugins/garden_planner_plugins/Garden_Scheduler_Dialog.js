@@ -8747,6 +8747,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 } // NEW
             }); // NEW
         } // NEW
+        if (referenceScope?.definitionEditor && !referenceScope.defaultsSave) graph.__trellisReferences?.attachEditor?.(leftCol, referenceScope.garden); // CHANGE: crop, variety and stage drafts retain editor-hosted submission and local-owner review.
         const commitPromise = showCommitDialog(ui, { container: div, width: 940, height: 620, modal: true, closable: true }); // CHANGE
         if (initialStartVarietyMode === 'add') focusAndHighlightVarietyNameField(); // CHANGE
         try { return await commitPromise; } finally { cropDataEditor?.dispose(); } // CHANGE: closing cancels generation and releases subscriptions.
@@ -13547,7 +13548,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 const wrap = document.createElement("div");
                 wrap.dataset.schedulerTaskRuleIndex = String(originalIndex); // CHANGE: lifecycle links locate the retained task row by rule identity.
                 wrap.dataset.schedulerTaskRuleId = rule.id; // CHANGE
-                const summary = mxUtils.button('', () => { void openTaskEditor(rule, originalIndex, wrap, { reveal: true }); }); summary.className = 'usl-task-rule'; summary.type = 'button'; summary.setAttribute('aria-pressed', String(taskEditorMode === 'edit' && selectedTaskRuleId === rule.id)); // CHANGE
+                const summary = mxUtils.button('', () => { void openTaskEditor(rule, originalIndex, wrap, { reveal: true }); }); summary.classList.add('usl-task-rule'); applySharedButtonStyle(summary, 'open'); summary.type = 'button'; summary.setAttribute('aria-pressed', String(taskEditorMode === 'edit' && selectedTaskRuleId === rule.id)); // CHANGE
                 const title = document.createElement('span'); title.textContent = rule.title; title.style.cssText = 'display:block;font-weight:600'; // CHANGE
                 const details = document.createElement('span'); details.className = 'usl-recipe-context'; details.style.cssText = 'display:block;margin:3px 0 0'; details.textContent = describeTaskRule(rule, { includeTitle: false }); summary.append(title, details); // CHANGE
 
@@ -14413,6 +14414,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
         const dialogFooter = document.createElement("div");
         dialogFooter.className = "usl-scheduler-footer";
+        if (window.TrellisInventories) { const suppliers = mxUtils.button('Supplier products', () => window.TrellisInventories.openExchange({ ui, garden: climateModelModuleCell, year: Number(seasonYearInput.value), catalogues: true })); suppliers.title = 'Choose supplier catalogues and preferred products while keeping this planting draft open.'; applySharedButtonStyle(suppliers, 'open'); btns.insertBefore(suppliers, btns.firstChild); } // NEW
         dialogFooter.appendChild(btns);
         window.TrellisQuickstartCatalog?.bindControls({ 'schedule-crop': [plantSelectRow.row, varietyRow.row], 'schedule-method': combinedMethodSel, 'schedule-dates': [startInput, seasonEndInput], 'schedule-season': [sowingSeasonSel, seasonYearInput], 'schedule-tasks': [tasksTabBtn, tasksTab], 'schedule-recipe': [recipeComboControl, addRecipesBtn], 'schedule-preview': previewBtn, 'schedule-save': okBtn }); // CHANGE: dates include perennial lifespan controls; preview and committed save have distinct targets.
         cancelBtn.setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
@@ -15200,7 +15202,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     /** Garden operations never substitute the machine-wide defaults database for document definitions. */ // CHANGE
     function requireNativeGarden(garden) { // CHANGE
-        if (!window.TrellisReferenceCore || !graph.__trellisReferences) throw new Error('Garden references are still loading. Reopen this garden dialog.'); // CHANGE
+        if (!window.TrellisReferenceCore || !graph.__trellisReferences) throw new Error('Reference data is still loading. Reopen this garden dialog.'); // CHANGE
         window.TrellisReferenceCore.requireGarden(garden); return garden; // CHANGE
     } // CHANGE
 
@@ -20462,7 +20464,7 @@ Draw.loadPlugin(function (ui) { // NEW
     function forGarden(cell, options = {}) { // NEW
         const references = graph.__trellisReferences, garden = references?.gardenFor(cell) || cell; // NEW
 
-        if (!references) throw new Error('Garden references are still loading.'); window.TrellisReferenceCore.requireGarden(garden); // CHANGE
+        if (!references) throw new Error('Reference data is still loading.'); window.TrellisReferenceCore.requireGarden(garden); // CHANGE
         const context = references.sqlContext(cell, { editable: false, ...options }); // NEW
         let entries = cache.get(garden); if (!entries) { entries = new Map(); cache.set(garden, entries); } // NEW
         const key = [context.manifestId, options.store ? 'preview' : 'accepted', graph.__trellisUsers?.getCurrentUser()?.id || 'local-owner', options.editable ? 'edit' : 'read', options.draft ? 'draft' : 'accepted'].join(':'); // CHANGE

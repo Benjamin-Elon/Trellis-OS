@@ -4110,3 +4110,26 @@ test('task planning rejects a stale portable owner after asynchronous preparatio
     h.window.USL.scheduler.taskPlanning.prepareSeries=async (...args) => {const result=await prepare(...args);await new Promise(resolve => {release=resolve;});return result;}; const card=h.card1.value.outerHTML, source=h.source.value.outerHTML; // NEW
     const pending=h.graph.__trellisTaskManager.applyTaskPlanningChange(h.card1,{equipmentIds:[]},'series'); while (!release) await Promise.resolve(); actor='bob'; release(); await assert.rejects(pending,/active user|document changed/i); assert.equal(h.card1.value.outerHTML,card); assert.equal(h.source.value.outerHTML,source); // NEW
 }); // NEW
+
+/** Follow-up cards reuse the production creator, board lanes and reflow command. */ // NEW
+test('alert follow-up creates one ordinary linked task and preserves unassigned unscheduled defaults', () => { // NEW
+    const h = makeHarness(); // NEW
+    Object.defineProperty(h.model, 'cells', { get() { const cells = {}; function walk(cell) { cells[cell.id] = cell; for (const child of cell.children || []) walk(child); } walk(h.root); return cells; } }); // NEW
+    h.graph.__trellisUsers = { canAddCell: () => true, canEditCell: () => true, canMoveTask: () => true, canEditTaskDetails: () => true, getCurrentUser: () => ({ id: 'owner' }) }; // NEW
+    setAttr(h.board, 'trellis_field_object_id', 'board-stable'); setAttr(h.card1, 'trellis_field_object_id', 'source-stable'); // NEW
+    const commands = h.window.Trellis.taskCommands, alert = { id: 'alert' }, input = { title: 'Inspect kale', assigneeId: '', due: null }; // NEW
+    const card = commands.createAlertTask(h.board, h.card1, alert, input); // NEW
+    assert.equal(attr(card, 'title'), 'Inspect kale'); assert.equal(attr(card, 'due') || '', ''); assert.equal(attr(card, 'start') || '', ''); assert.equal(attr(card, 'task_assignee_role_ids_json') || '', ''); // NEW
+    assert.deepEqual(JSON.parse(attr(card, 'trellis_alert_source_json')), { objectId: 'source-stable', alertId: 'alert' }); assert.equal(attr(card, 'linkedTo'), h.card1.id); // NEW
+    assert.equal(commands.createAlertTask(h.board, h.card1, alert, { ...input, title: 'Duplicate request' }), card); // NEW
+    h.graph.__trellisUsers.canAddCell = () => false; assert.throws(() => commands.createAlertTask(h.board, h.card1, { id: 'other-alert' }, input), /cannot create/); // NEW
+}); // NEW
+
+/** Completion resumes through the wrapped task command after the alert decision. */ // NEW
+test('alert follow-up completion prompts once and resumes the ordinary task command', async () => { // NEW
+    const h = makeHarness(); let resume, prompts = 0; const card = h.weekLaneCard, before = attr(card, 'workflow_state'); // NEW
+    h.graph.__trellisObservations = { confirmCompletion(cards, complete) { prompts++; assert.ok(cards.includes(card)); resume = complete; return true; } }; // NEW
+    h.setState(card, { x: 470, y: 60, width: 120, height: 60 }); h.graph.setSelectionCell(card); await nextTick(); // NEW
+    buttonByText(h.document.querySelector('.trellis-task-selected-card-actions'), 'DONE').click(); assert.equal(prompts, 1); assert.equal(attr(card, 'workflow_state'), before); // NEW
+    assert.ok(resume() > 0); assert.equal(prompts, 1); assert.equal(attr(card, 'workflow_state'), 'DONE'); h.window.close(); // NEW
+}); // NEW

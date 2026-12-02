@@ -1,3 +1,5 @@
+import { projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.js'; // NEW
+import { readProjectAuthority } from '../src/main/trellis-project-proof-authority.js'; // NEW
 import { readRegistrations } from './helpers/project-registry.mjs'; // NEW
 import imageFixtures from './helpers/project-images.cjs'; // NEW
 import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
@@ -13,7 +15,7 @@ import { createIdentityService } from '../src/main/trellis-identity-service.js';
 import { createGardenLibraryService } from '../src/main/trellis-garden-library-service.js';
 import { createSyncthingService, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // CHANGE
 import { createReferenceSnapshots, projectReference } from '../src/main/trellis-reference-snapshots.js'; // NEW
-import { inspectDiagram, diagramDocument, digest } from '../src/main/trellis-share-protocol.js'; // CHANGE
+import { inspectDiagram, diagramDocument, digest, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // CHANGE
 import { createInventoryService } from '../src/main/trellis-inventory-service.js'; // NEW
 import { referenceCore as references } from '../src/main/trellis-reference-database.js'; // NEW
 async function fixture(t, options = {}) { // CHANGE
@@ -147,7 +149,7 @@ for (const version of [undefined, 1, 2]) test('old library protocol ' + version 
     await assert.rejects(f.library.download({ diagramId: entry.diagramId }), /Sharing is disabled/); // CHANGE
     await assert.rejects(f.library.rename({ diagramId: entry.diagramId, name: 'Changed' }), /Sharing is disabled/); // CHANGE
     await assert.rejects(f.library.duplicate({ diagramId: entry.diagramId }), /Sharing is disabled/); // CHANGE
-    const created = []; for (const name of ['New private', 'New shared', 'New community']) { const project = await f.library.create({ fullImage: imageFixtures.fullImage, name }); assert.equal(project.entry.protocolVersion, 5); created.push(project.entry.diagramId); } // CHANGE
+    const created = []; for (const name of ['New private', 'New shared', 'New community']) { const project = await f.library.create({ fullImage: imageFixtures.fullImage, name }); assert.equal(project.entry.protocolVersion, SYNC_PROTOCOL.garden); created.push(project.entry.diagramId); } // CHANGE
     assert.deepEqual((await f.library.list()).gardens.map(garden => garden.diagramId).sort(), created.sort()); // CHANGE
     await (await f.identities.transport(identityId)).stop(); f.services.delete(identityId); // CHANGE: recreate identity, transport and library services against the same on-disk profile.
     const restartedIdentities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(f.root, 'identities'), transportFactory: f.makeTransport, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // CHANGE
@@ -196,7 +198,7 @@ async function saveProject(f, created, xml) { // NEW
     } // CHANGE
     xml = parsed.document.serialize(); // CHANGE
 
-    if (created.entry.protocolVersion === 5 && xml.includes('trellis_references_json')) xml = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).compact(xml); // NEW: new-format fixtures publish dependencies before proposing their pointers.
+    if (created.entry.protocolVersion === SYNC_PROTOCOL.garden && xml.includes('trellis_references_json')) xml = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).compact(xml); // CHANGE: new-format fixtures publish dependencies before proposing their pointers.
     const service = await f.identities.transport(f.identities.session().identityId); // NEW
     service.setContext('fixture-save', { diagramPath: created.path, diagramId: created.entry.diagramId, userId: created.entry.workerId }); // NEW
     const result = await service.collaborationAction('fixture-save', { shareId: created.entry.shareId, kind: 'save', baseXml: await fs.readFile(created.path, 'utf8').catch(async error => { if (error.code !== 'ENOENT') throw error; await service.collaborationAction('fixture-save', { shareId: created.entry.shareId, kind: 'get' }); return fs.readFile(created.path, 'utf8'); }), xml }); // NEW
@@ -260,7 +262,7 @@ test('library reference proposals use the signed journal, correct page and ident
 }); // NEW
 test('shared names and personal filenames preserve identity while suffixes stay outside shared descriptors', async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Community/Garden' }), id = created.entry.diagramId; // NEW
-    assert.equal(path.basename(created.path), 'Community-Garden.drawio'); assert.equal(created.entry.protocolVersion, 5); // NEW
+    assert.equal(path.basename(created.path), 'Community-Garden.drawio'); assert.equal(created.entry.protocolVersion, SYNC_PROTOCOL.garden); // CHANGE
     const personalized = await f.library.setSuffix({ diagramId: id, suffix: 'Volunteer: west' }); // NEW
     assert.equal(personalized.name, 'Community/Garden - Volunteer: west'); assert.equal(personalized.filename, 'Community-Garden - Volunteer- west.drawio'); // NEW
     const service = await f.identities.transport(f.identities.session().identityId), descriptor = await service.libraryDescriptor(created.entry.shareId); // NEW
@@ -347,7 +349,7 @@ test('library device cleanup uses bounded commands for a long accepted removal h
     const retire = daemon.retireLibraryDevices, sizes = []; t.mock.method(daemon, 'retireLibraryDevices', input => { sizes.push(input.revocations.length); return retire(input); }); // NEW
     assert.deepEqual((await f.library.processDownloads(identityId)).pendingDeviceRevocations, []); assert.deepEqual(sizes, [128, 2]); // NEW
     await assert.rejects(daemon.approveLibraryDevice({ shareId: created.entry.shareId, userId: created.entry.workerId, deviceId: devices.at(-1).syncthingId, publicKey: sharing.publicKey }), /was revoked/); // NEW
-    const descriptor = await daemon.libraryDescriptor(created.entry.shareId); assert.equal(descriptor.coordination.authority.payload.retiredMembers.filter(member => member.identityRevocation).length, 130); // NEW
+    const descriptor = await daemon.libraryDescriptor(created.entry.shareId); await readProjectAuthority(descriptor.coordination, descriptor, { repository: daemon.projectProofRepository(created.entry.shareId) }); assert.equal(projectAuthorityRecord(descriptor.coordination).payload.retiredMembers.filter(member => member.identityRevocation).length, 130); // NEW
 }); // NEW
 test('coordinator replacement retains the identity library worker and follows the new local project', async t => { // CHANGE
     const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Community' }); // NEW
@@ -437,15 +439,15 @@ test('reference cities are signed, persist across controller recreation, and rea
 test('signed project descriptors with unsupported protocols are isolated from valid library entries', async t => { // CHANGE
     const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Current project' }); // CHANGE
     const directory = path.join(f.identities.metadataRoot(f.identities.session().identityId), 'catalog'); // CHANGE
-    for (const version of [undefined, 1, 2, 3, 99]) { // CHANGE
+    for (const version of [undefined, 1, 2, 3, 5, 99]) { // CHANGE
         const entry = { ...created.entry, diagramId: 'unsupported-' + version, shareId: 'unsupported-' + version, protocolVersion: version }; // CHANGE
         if (version === undefined) delete entry.protocolVersion; // CHANGE: omitted wire fields must also be omitted before signing.
         const record = await f.identities.signAction('garden-record', { entry }); // CHANGE
         await fs.writeFile(path.join(directory, record.payload.id + '.json'), JSON.stringify(record)); // CHANGE
     } // CHANGE
-    const result = await f.library.list(); assert.equal(result.gardens.length, 1); assert.equal(result.gardens[0].diagramId, created.entry.diagramId); assert.equal(result.errors.length, 1); // CHANGE: recognized old metadata stays hidden without being reported as a protocol failure.
+    const result = await f.library.list(); assert.equal(result.gardens.length, 1); assert.equal(result.gardens[0].diagramId, created.entry.diagramId); assert.equal(result.errors.length, 2); // CHANGE: replaced proof contracts and unknown protocols are reported while their local bytes remain isolated.
     assert.equal((await f.library.getEntry(created.entry.diagramId)).diagramId, created.entry.diagramId); // CHANGE: old or future records for other projects cannot block a current project.
-    await assert.rejects(f.library.getEntry('unsupported-1'), /Sharing is disabled/); // CHANGE
+    await assert.rejects(f.library.getEntry('unsupported-1'), /Sharing is disabled/); await assert.rejects(f.library.getEntry('unsupported-99'), /Sharing is disabled/); // CHANGE
 }); // CHANGE
 
 test('an unverifiable catalog record cannot hide valid projects and strict mutation reads still reject it', async t => { // NEW

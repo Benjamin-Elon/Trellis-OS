@@ -373,7 +373,7 @@ Draw.loadPlugin(function (ui) {
     // -------------------- DbClient --------------------
     function createReferenceDbClient(referenceCell = null) { // CHANGE: one captured garden view per modal or pinned consumer.
         const references = graph.__trellisReferences; // CHANGE
-        if (!references) throw new Error('Garden references are still loading. Reopen the year planner.'); // CHANGE
+        if (!references) throw new Error('Reference data is still loading. Reopen the year planner.'); // CHANGE
         const referenceContext = references.sqlContext(referenceCell), pinnedClients = new Map(); // CHANGE
         let __plantsBasicCache = null; // CHANGE
         async function queryAll(sql, params) { // CHANGE
@@ -2198,7 +2198,7 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         function open(moduleCell, year, options = {}) { // CHANGE: callers may request a return to their original Allocate year.
-            if (!graph.__trellisReferences) throw new Error('Load Garden references before opening this garden planner.'); // NEW
+            if (!graph.__trellisReferences) throw new Error('Reference data is still loading. Reopen this garden planner.'); // NEW
             const DbClient = createReferenceDbClient(moduleCell); // CHANGE
             const referenceScheduler = window.USL?.scheduler?.forGarden ? window.USL.scheduler.forGarden(moduleCell) : null; // CHANGE
             function loadWorkingYear(targetYear) {
@@ -7400,6 +7400,7 @@ Draw.loadPlugin(function (ui) {
             const plantMessage = document.createElement("span");
             plantMessage.style.color = "var(--trellis-surface-muted,#666)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             addRow.appendChild(addCropsButton); addRow.appendChild(reloadPlants); addRow.appendChild(plantMessage); // CHANGE
+            if (window.TrellisInventories) { const suppliers = mkBtn('Supplier products', 'open', 'Choose active supplier catalogues and preferred products for future plantings.'); suppliers.addEventListener('click', () => window.TrellisInventories.openExchange({ ui, garden: moduleCell, year: currentYear, catalogues: true })); addRow.appendChild(suppliers); } // NEW
 
             footerActions.appendChild(exportButton); footerActions.appendChild(reset);
             closePrompt.appendChild(promptSave); closePrompt.appendChild(promptDiscard); closePrompt.appendChild(promptCancel);

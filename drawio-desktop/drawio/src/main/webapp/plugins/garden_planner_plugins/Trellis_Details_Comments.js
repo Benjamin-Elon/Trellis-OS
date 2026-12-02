@@ -209,7 +209,7 @@
         function actionButton(parent, label, type, item, disabled = false, tooltip = label) { // CHANGE
             const button = options.button(label, tooltip, () => { // CHANGE
                 if (type === 'edit') startEdit(item); // CHANGE
-                else if (type !== 'delete' || root.confirm('Delete this resolved comment? This removes it from the diagram.')) execute({ type, id: item.id, baseline: JSON.stringify(item) }); // CHANGE
+                else if (type !== 'delete' || root.confirm('Delete this resolved comment? This removes it from the diagram.')) { const apply = () => execute({ type, id: item.id, baseline: JSON.stringify(item) }); const alerts = options.graph.__trellisObservations; if (item.isAlert && ['resolve', 'removeAlert', 'delete'].includes(type) && alerts) alerts.offerRemoval(entry.cell, item, apply); else apply(); } // CHANGE // CHANGE
             }, type === 'delete' ? 'danger' : type === 'resolve' || type === 'reopen' || type === 'markAlert' || type === 'removeAlert' ? 'add' : 'neutral'); // CHANGE // CHANGE: explicit action semantics.
             button.dataset.commentAction = type; button.disabled = disabled || !editable(); parent.appendChild(button); // CHANGE
         } // CHANGE
@@ -217,11 +217,15 @@
             const article = document.createElement('article'); article.dataset.commentId = item.id; article.style.cssText = 'padding:6px 0;border-bottom:1px solid var(--trellis-surface-border,#e2e8f0);'; // CHANGE
             article.dataset.trellisSurface = 'entry'; // NEW: posted comments remain compact, without extra elevation.
             const meta = document.createElement('div'); meta.style.cssText = 'font-size:10px;color:var(--trellis-surface-muted,#64748b);'; // CHANGE
-            meta.textContent = item.authorName + ' · ' + new Date(item.createdAt).toLocaleString() + (item.updatedAt !== item.createdAt ? ' · edited' : ''); // CHANGE
+            meta.textContent = item.authorName + ' · ' + new Date(item.observedAt ?? item.createdAt).toLocaleString() + (item.updatedAt !== item.createdAt ? ' · edited' : ''); // CHANGE
             if (item.isAlert) { const flag = document.createElement('strong'); flag.textContent = ' · Alert'; flag.style.color = 'var(--trellis-red,#b91c1c)'; meta.appendChild(flag); } // CHANGE
             const body = document.createElement('div'); body.className = 'trellis-comment-body trellis-object-details-editor'; body.style.overflowWrap = 'anywhere'; body.innerHTML = core.normalizeHtml(item.html); // CHANGE
             body.tabIndex = 0; body.addEventListener('focus', () => toolbar.deactivate()); body.addEventListener('pointerdown', () => toolbar.deactivate()); // CHANGE: selecting posted text must not format the private composer through a stale toolbar target.
-            article.append(meta, body); // CHANGE
+            article.append(meta, body);
+            for (const [index, photo] of (item.photos || []).entries()) { // NEW
+                const image = document.createElement('img'), open = options.button('View photo ' + (index + 1), 'Open observation photo', () => { const dialog = document.createElement('dialog'), full = document.createElement('img'), close = document.createElement('button'); full.src = photo.dataUrl; full.alt = 'Observation photo ' + (index + 1); full.style.cssText = 'max-width:85vw;max-height:75vh;display:block;'; close.textContent = 'Close'; close.onclick = () => { dialog.close(); dialog.remove(); }; dialog.append(full, close); dialog.addEventListener('close', () => dialog.remove()); document.body.append(dialog); dialog.showModal(); }); // NEW
+                image.src = photo.thumbnail; image.alt = 'Observation photo ' + (index + 1); image.style.cssText = 'width:80px;height:64px;object-fit:cover;'; open.prepend(image); article.append(open); // NEW
+            } // NEW // CHANGE
             if (item.resolvedAt !== null) { // CHANGE
                 const resolution = document.createElement('div'); resolution.style.cssText = 'font-size:10px;color:var(--trellis-surface-muted,#64748b);'; // CHANGE
                 resolution.textContent = 'Resolved by ' + item.resolvedByName + ' · ' + new Date(item.resolvedAt).toLocaleString() + ' · Deletion available ' + new Date(item.resolvedAt + core.COMMENT_RETENTION_MS).toLocaleString(); article.appendChild(resolution); // CHANGE
@@ -234,6 +238,8 @@
                 actionButton(controls, item.resolvedAt === null ? 'Resolve' : 'Reopen', item.resolvedAt === null ? 'resolve' : 'reopen', item); // CHANGE
                 if (item.resolvedAt !== null) actionButton(controls, 'Delete', 'delete', item, Date.now() - item.resolvedAt < core.COMMENT_RETENTION_MS, 'Delete after 30 continuous days resolved'); // CHANGE
             } // CHANGE
+            const alerts = options.graph.__trellisObservations; // NEW
+            if (item.isAlert && alerts) { const existing = alerts.linkedTask(entry.cell.getAttribute('trellis_field_object_id'), item.id), task = options.button(existing ? 'Open linked task' : 'Create task', 'Follow-up work for this alert', () => alerts.openTask(entry.cell, item)); task.dataset.commentAction = 'createTask'; controls.append(task); } // NEW
             article.appendChild(controls); return article; // CHANGE
         } // CHANGE
         function renderSection(label, records, open, currentActor) { // CHANGE
@@ -254,7 +260,7 @@
             if (loadedDraft !== saved.drafts[saved.active]) loadDraft(); // NEW: an accepted draft may have been cleared by another mount.
             try { records = core.parseComments(options.read()); } catch (failure) { error = failure.message; } // CHANGE
             if (entry.activeTab === 'alerts') records = records.filter(item => item.isAlert); // CHANGE: both tabs read the same canonical records and share one composer.
-            const signature = JSON.stringify([options.read(), entry.activeTab, currentActor, pending || !!operation, records.map(item => item.resolvedAt !== null && Date.now() - item.resolvedAt >= core.COMMENT_RETENTION_MS)]); // CHANGE
+            const signature = JSON.stringify([options.read(), entry.activeTab, currentActor, pending || !!operation, records.map(item => options.graph.__trellisObservations?.linkedTask(entry.cell.getAttribute('trellis_field_object_id'), item.id)?.id || ''), records.map(item => item.resolvedAt !== null && Date.now() - item.resolvedAt >= core.COMMENT_RETENTION_MS)]); // CHANGE
             if (signature !== fingerprint) { // CHANGE
                 fingerprint = signature; list.replaceChildren(); // CHANGE
                 records.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)); // CHANGE

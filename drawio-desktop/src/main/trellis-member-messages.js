@@ -13,7 +13,7 @@ export const memberEditDeadline = message => message.editSession ? message.editS
 /** Reject unsupported or malformed chat checkpoint state before accepting portable authority. */ // NEW
 export function validateMemberMessageState(state) { // NEW
     const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-    if (state?.memberMessagingProtocol !== undefined && (![1, 2].includes(state.memberMessagingProtocol) || !hash(state.memberMessagesRoot) || !Array.isArray(state.memberConversations) || state.memberConversations.some(id => !hash(id)) || new Set(state.memberConversations).size !== state.memberConversations.length)) reject('Invalid member messaging checkpoint.'); // CHANGE
+    if (state?.memberMessagingProtocol !== undefined && (![1, 2, 3].includes(state.memberMessagingProtocol) || !hash(state.memberMessagesRoot) || !Array.isArray(state.memberConversations) || state.memberConversations.some(id => !hash(id)) || new Set(state.memberConversations).size !== state.memberConversations.length)) reject('Invalid member messaging checkpoint.'); // CHANGE
     for (const [id, epoch] of [...Object.entries(state?.memberMessageMemberships || {}), ...Object.entries(state?.memberMessageDeviceMemberships || {})]) { safeId(id); if (!Number.isSafeInteger(epoch) || epoch < 0) reject('Invalid message membership epoch.'); }
 } // NEW
 export const memberProjectGroup = canvas => ({ kind: 'project', id: canvas.diagramId, anchor: canonical([canvas.shareId, canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey]) }); // NEW
@@ -31,19 +31,24 @@ export function memberText(value) { // NEW
     textLimit(value, Math.min(LIMITS.text || 32768, 32768)); return value;
 } // NEW
 export const memberKeys = { conversation: id => 'conversation-' + id, message: id => 'message-' + digest(id), ordinal: (id, number) => 'ordinal-' + digest(canonical([id, number])), operation: id => 'operation-' + digest(id) }; // NEW
-export const memberIntentHash = p => digest(canonical({ action: p.action, conversationId: p.conversationId, messageId: p.messageId, identityId: p.identityId, participants: p.participants, expectedVersion: p.expectedVersion ?? null, body: p.envelope?.payload?.body || null, ...(p.version === 2 ? { version: 2, sessionId: p.sessionId || null, windowId: p.windowId || null, authorDeviceId: p.authorDeviceId } : {}) })); // CHANGE
+export const memberIntentHash = p => digest(canonical({ action: p.action, conversationId: p.conversationId, messageId: p.messageId, identityId: p.identityId, participants: p.participants, expectedVersion: p.expectedVersion ?? null, body: p.envelope?.payload?.body || null, ...(p.version === 2 ? { version: 2, sessionId: p.sessionId || null, windowId: p.windowId || null, authorDeviceId: p.authorDeviceId } : {}), ...(p.version === 3 ? { version: 3, nameBody: p.nameEnvelope?.payload?.body || null, expectedNameVersion: p.expectedNameVersion ?? null } : {}) })); // CHANGE
+/** Names are plain, bounded text inside the participants' encrypted envelope; empty clears a name. */ // NEW
+export function memberConversationName(value) { // NEW
+    if (typeof value !== 'string' || value.length > 120 || /[\u0000-\u001f\u007f]/.test(value)) reject('Use a conversation name of up to 120 characters on one line.'); // NEW
+    return value.trim(); // NEW
+} // NEW
 
 /** Derive principals from accepted project/community state, including native approved device keys. */ // NEW
 export function memberPrincipals(state, canvas, kind) { // NEW
     if (kind === 'community') {
         const directory = state.state || state, devices = communityDevices(directory);
         const people = new Map();
-        for (const proof of directory.evidence.values()) for (const person of proof.payload.members || []) {
+        for (const garden of directory.gardens) { const proof = directory.evidence.get(garden.anchor.shareId); if (proof?.payload?.binding?.communityId !== directory.community.id || proof.payload.binding.generation !== garden.bindingGeneration) continue; for (const person of proof.payload.members || []) { // CHANGE: detached or stale garden evidence cannot provide names or devices.
             if (!directory.members.has(person.identityId)) continue;
             const entry = people.get(person.identityId) || { id: person.identityId, name: person.name || person.identityId, membershipEpoch: directory.memberMessageMemberships?.[person.identityId] || 0, devices: [] }; // CHANGE
             for (const device of person.devices || []) if (devices.some(approved => approved.deviceId === device.deviceId && approved.publicKey === device.publicKey) && !entry.devices.some(approved => approved.deviceId === device.deviceId)) entry.devices.push({ ...device, membershipEpoch: directory.memberMessageDeviceMemberships?.[device.deviceId] || 0 }); // CHANGE
             people.set(entry.id, entry);
-        }
+        } } // CHANGE
         return [...people.values()];
     }
     const document = inspectDiagram(state.xml);
@@ -53,7 +58,7 @@ export function memberPrincipals(state, canvas, kind) { // NEW
 /** Verify an immutable author intent against the currently accepted roster. */ // NEW
 export function verifyMemberIntent(record, group, members) { // NEW
     const p = record?.payload;
-    if (p?.kind !== 'member-message-intent' || ![1, 2].includes(p.version) || p.groupKey !== memberGroupKey(group) || !['send', 'edit', 'delete', ...(p.version === 2 ? ['begin-edit', 'renew-edit', 'end-edit'] : [])].includes(p.action)) reject('Invalid message intent.'); // CHANGE
+    if (p?.kind !== 'member-message-intent' || ![1, 2, 3].includes(p.version) || p.groupKey !== memberGroupKey(group) || !['send', 'edit', 'delete', ...(p.version === 2 ? ['begin-edit', 'renew-edit', 'end-edit'] : []), ...(p.version === 3 ? ['rename'] : [])].includes(p.action) || p.version === 3 && !['send', 'rename'].includes(p.action)) reject('Invalid message intent.'); // CHANGE
     if (p.version === 2 && (sessionAction(p.action) || p.action === 'edit')) { safeId(p.sessionId); safeId(p.windowId); if (!Number.isSafeInteger(p.expectedVersion) || p.expectedVersion < 1) reject('Invalid edit content version.'); } // CHANGE
     if (p.action === 'begin-edit' && p.sessionId !== p.operationId) reject('An edit session must use its unique begin operation ID.'); // CHANGE: an ended generation cannot be recreated by a different begin operation.
     for (const name of ['operationId', 'messageId', 'identityId', 'authorDeviceId', 'conversationId']) safeId(p[name]);
@@ -64,6 +69,9 @@ export function verifyMemberIntent(record, group, members) { // NEW
     if (p.participants && (!p.participants.includes(person.id) || p.action === 'send' && p.newConversation && p.participants.some(id => !members.some(member => member.id === id)))) reject('Choose current members for a private conversation.');
     if (['send', 'edit'].includes(p.action) && (!p.envelope?.payload?.body?.data || p.envelope.payload.channelId !== 'member-chat-' + p.conversationId || !verifyRecord(p.envelope, device.publicKey))) reject('The encrypted message is invalid.'); // CHANGE
     const eligibleDevices = new Set(members.filter(member => !p.participants || p.participants.includes(member.id)).flatMap(member => member.devices.map(entry => entry.deviceId))); // NEW
+    if (p.nameEnvelope || p.action === 'rename') { // NEW
+        if (p.version !== 3 || !p.participants || !['send', 'rename'].includes(p.action) || !p.nameEnvelope?.payload?.body?.data || p.nameEnvelope.payload.channelId !== 'member-name-' + p.conversationId || !verifyRecord(p.nameEnvelope, device.publicKey) || (p.nameEnvelope.payload.envelopes || []).some(wrap => !eligibleDevices.has(wrap.deviceId))) reject('Invalid private conversation name.'); // NEW
+    } // NEW
     if (['send', 'edit'].includes(p.action) && (p.envelope.payload.envelopes || []).some(wrap => !eligibleDevices.has(wrap.deviceId))) reject('Message recipients changed. Reconnect before delivery.'); // CHANGE
     if (Buffer.byteLength(canonical(record)) > LIMITS.record) reject('The message exceeds its delivery limit.');
     return p;
@@ -71,6 +79,11 @@ export function verifyMemberIntent(record, group, members) { // NEW
 
 /** Build the four deterministic heads once for preparation and verified replay. */ // NEW
 function messageHeads(p, old, before, members, at) { // NEW
+    if (p.action === 'rename') { // NEW
+        const conversation = { ...before, name: { envelope: p.nameEnvelope, author: p.identityId, at, version: (before.name?.version || 0) + 1 } }; // NEW
+        const outcome = { type: 'member-operation', id: p.operationId, author: p.identityId, conversationId: p.conversationId, messageId: p.messageId, acceptedAt: at, requestHash: memberIntentHash(p), envelope: p.nameEnvelope }; // NEW
+        return [[memberKeys.conversation(p.conversationId), conversation], [memberKeys.operation(p.operationId), outcome]]; // NEW
+    } // NEW
     if (sessionAction(p.action)) { // CHANGE: leases update archive state without creating content activity.
         const message = { ...old }, lease = old.editSession;
         if (p.action === 'begin-edit') message.editSession = { id: p.sessionId, deviceId: p.authorDeviceId, windowId: p.windowId, expectedVersion: old.version, membershipEpoch: p.membershipEpoch || 0, deviceMembershipEpoch: p.deviceMembershipEpoch || 0, remainingMs: memberEditDeadline(old) - at, expiresAt: at + MEMBER_EDIT_LEASE_MS }; // CHANGE
@@ -85,13 +98,19 @@ function messageHeads(p, old, before, members, at) { // NEW
     if (p.action !== 'delete') for (const member of members) if (member.id !== p.identityId && (!p.participants || p.participants.includes(member.id))) incoming[member.id] = version;
     const activity = { ...(before?.activity || {}) }; if (p.action !== 'delete') activity[p.identityId] = version; // NEW
     const recentChanges = [...(before?.recentChanges || []), { id: p.messageId, version }].slice(-MEMBER_PAGE_SIZE); // NEW
-    const conversation = { type: 'member-conversation', id: p.conversationId, participants: p.participants, count: Math.max(before?.count || 0, ordinal), version, incoming, activity, recentChanges, at: at, envelope: message.envelope }; // CHANGE
+    const name = before?.name || (p.nameEnvelope ? { envelope: p.nameEnvelope, author: p.identityId, at, version: 1 } : null); // NEW
+    const conversation = { type: 'member-conversation', id: p.conversationId, participants: p.participants, count: Math.max(before?.count || 0, ordinal), version, incoming, activity, recentChanges, at: at, envelope: message.envelope, ...(name ? { name } : {}) }; // CHANGE
     const outcome = { type: 'member-operation', id: p.operationId, author: p.identityId, conversationId: p.conversationId, messageId: p.messageId, acceptedAt: at, requestHash: memberIntentHash(p), envelope: message.envelope }; // CHANGE
     return [[memberKeys.conversation(p.conversationId), conversation], [memberKeys.message(p.messageId), message], [memberKeys.ordinal(p.conversationId, ordinal), message], [memberKeys.operation(p.operationId), outcome]];
 } // NEW
 
 /** Validate authorship and leases before writing heads and again when replaying accepted proofs. */ // CHANGE
-function validateMessageChange(p, old, acceptedAt, protocol) {
+function validateMessageChange(p, old, acceptedAt, protocol, before) { // CHANGE
+    if (p.action === 'rename') { // NEW
+        if (!before?.participants || !before.participants.includes(p.identityId) || p.expectedNameVersion !== (before.name?.version || 0)) reject('The conversation name changed. Refresh before renaming.'); // NEW
+        return; // NEW
+    } // NEW
+    if (p.nameEnvelope && before) reject('Rename the existing conversation explicitly.'); // NEW
     if (old && (p.action === 'send' || old.conversationId !== p.conversationId || old.author !== p.identityId || old.deleted)) reject('Only the author can change an available message.'); // CHANGE
     if (!old && p.action !== 'send') reject('The original message is unavailable.'); // CHANGE
     if (p.action === 'begin-edit') { // CHANGE
@@ -102,13 +121,13 @@ function validateMessageChange(p, old, acceptedAt, protocol) {
         const lease = old.editSession;
         if (!lease || lease.id !== p.sessionId || lease.deviceId !== p.authorDeviceId || lease.windowId !== p.windowId || lease.expectedVersion !== old.version || p.expectedVersion !== old.version || lease.membershipEpoch !== (p.membershipEpoch || 0) || lease.deviceMembershipEpoch !== (p.deviceMembershipEpoch || 0)) reject('The editing session changed. Open a fresh editor.'); // CHANGE
         if (p.action !== 'end-edit' && acceptedAt >= lease.expiresAt) reject('The editing session expired. Open a fresh editor.'); // CHANGE
-    } else if (p.action === 'edit' && (protocol === 2 || acceptedAt >= old.editUntil || p.expectedVersion !== old.version)) reject('The five-minute editing window expired or the message changed.'); // CHANGE
+    } else if (p.action === 'edit' && (protocol >= 2 || acceptedAt >= old.editUntil || p.expectedVersion !== old.version)) reject('The five-minute editing window expired or the message changed.'); // CHANGE
 } // CHANGE
 
 /** Pure acceptance validation shared by live commits, checkpoint replay, and community proofs. */ // NEW
 export function applyMemberMessageRecord(previous, messageRecord, group, members, acceptedAt = messageRecord?.at) { // NEW
     const r = messageRecord, p = verifyMemberIntent(r?.intent, group, members);
-    if (!Number.isFinite(r.at) || !Number.isFinite(acceptedAt) || r.at > acceptedAt || r.version !== p.version || r.beforeRoot !== (previous.memberMessagesRoot || null) || !Array.isArray(r.changes) || r.changes.length !== 4) reject('Invalid message acceptance position.'); // CHANGE
+    if (!Number.isFinite(r.at) || !Number.isFinite(acceptedAt) || r.at > acceptedAt || r.version !== p.version || r.beforeRoot !== (previous.memberMessagesRoot || null) || !Array.isArray(r.changes) || r.changes.length !== (p.action === 'rename' ? 2 : 4)) reject('Invalid message acceptance position.'); // CHANGE
     const old = r.previousMessage, before = r.previousConversation;
     if (!before && p.participants?.some(id => !members.some(member => member.id === id))) reject('Choose current members for a private conversation.'); // NEW
     const originalRoot = r.beforeRoot;
@@ -116,7 +135,7 @@ export function applyMemberMessageRecord(previous, messageRecord, group, members
     prior(memberKeys.conversation(p.conversationId), before, r.conversationProof);
     prior(memberKeys.message(p.messageId), old, r.messageProof);
     if (verifyExchangeArchiveProof(originalRoot, memberKeys.operation(p.operationId), r.operationProof)) reject('This operation was already accepted.');
-    validateMessageChange(p, old, acceptedAt, previous.memberMessagingProtocol); // CHANGE
+    validateMessageChange(p, old, acceptedAt, previous.memberMessagingProtocol, before); // CHANGE
     const expected = messageHeads(p, old, before, members, r.at); // CHANGE
     let root = originalRoot;
     for (let index = 0; index < expected.length; index++) {
@@ -137,7 +156,7 @@ export function createMemberMessageArchive({ directory, writeImmutable }) { // N
         const [conversation, message, operation] = await Promise.all([lookup(root, memberKeys.conversation(p.conversationId)), lookup(root, memberKeys.message(p.messageId)), lookup(root, memberKeys.operation(p.operationId))]);
         if (operation.head) { if (operation.head.requestHash !== memberIntentHash(p)) reject('Message operation ID was reused with different contents.'); return { duplicate: operation.head }; } // CHANGE
         const record = { version: p.version, at, intent, beforeRoot: root, previousConversation: conversation.head, previousMessage: message.head, conversationProof: conversation.proof, messageProof: message.proof, operationProof: operation.proof, changes: [] }; // CHANGE
-        validateMessageChange(p, message.head, at, previous.memberMessagingProtocol); // CHANGE
+        validateMessageChange(p, message.head, at, previous.memberMessagingProtocol, conversation.head); // CHANGE
         let currentRoot = root; // CHANGE
         for (const [key, value] of messageHeads(p, message.head, conversation.head, members, at)) { // CHANGE
             const address = await archive.storeHead(value), change = await archive.prepare(currentRoot, key, address);

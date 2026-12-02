@@ -1,5 +1,6 @@
 /** Offline field views and signed package transport; no complete diagram is loaded. // NEW */
 import { openStore } from './field-store.js';
+import { createAlertsUI, materializeObservations } from './field-alerts.js'; // NEW
 const p = globalThis.TrellisFieldProtocol, identity = globalThis.TrellisIdentityProtocol;
 const native = globalThis.Capacitor?.registerPlugin ? globalThis.Capacitor.registerPlugin('TrellisSync') : globalThis.Capacitor?.Plugins?.TrellisSync;
 const db = await openStore();
@@ -10,6 +11,7 @@ const day = () => { const d = new Date(); return d.getFullYear() + '-' + String(
 function button(label, action) { const value = node('button', label); value.addEventListener('click', () => Promise.resolve(action()).catch(error => { status.textContent = error.message; })); return value; }
 function field(label, type = 'text') { const wrap = node('label'), input = node('input'); input.type = type; wrap.append(node('span', label), input); return { wrap, input }; }
 const recordKey = (work, installed = account) => 'work:' + installed.identityId + ':' + work.diagramId + ':' + work.workerId; // CHANGE: asynchronous work retains its owning identity after a selection change.
+const alerts = createAlertsUI({ main, db, node, button, context: () => ({ identityId: account?.identityId || '', record: current, works, day, editTask, reloadWorks: loadWorks, reportError(error) { status.textContent = error.message; }, selectWork(id) { current = works.find(item => item.work.diagramId === id); }, showAlerts() { tab = 'alerts'; } }), submit: queueEdits, render }); // NEW
 async function nativeCall(method, payload = {}) { if (!native) throw new Error('Native synchronization is available in the Android app.'); return native[method](payload); }
 async function exportJson(value, filename) { await nativeCall('exportFile', { text: JSON.stringify(value, null, 2), filename }); }
 async function importJson() { const result = await nativeCall('importFile'); return result.canceled ? null : JSON.parse(result.text); }
@@ -71,8 +73,13 @@ async function acceptWork(incoming, installed = account) { // CHANGE
     await db.update(key, old => { // CHANGE: package refresh and local editing must serialize in one IndexedDB transaction.
         if (old && old.work.exportedAt > work.exportedAt) return old; // CHANGE
         const pending = old?.pending || { schema: 1, kind: 'task-updates', diagramId: work.diagramId, workerId: work.workerId, operations: [] }; // CHANGE
+        const rejected = new Map(work.acknowledgments.filter(ack => ack.status !== 'applied').map(ack => [ack.id, ack])); // NEW
+        const retained = new Map((old?.failed || []).map(operation => [operation.id, operation])); // NEW
+        for (const operation of pending.operations) if (operation.field === 'alert' && rejected.has(operation.id)) { const ack = rejected.get(operation.id); retained.set(operation.id, { ...operation, outcome: ack.message || ack.status, objectLabel: old?.work.observations?.objects.find(object => object.id === operation.taskId)?.label || 'Location unavailable' }); } // NEW
+        const acceptedIds = new Set(work.acknowledgments.filter(ack => ack.status === 'applied').map(ack => ack.id)); // NEW
+        for (const operation of pending.operations.filter(op => op.field === 'alert' && op.value.type !== 'post' && acceptedIds.has(op.id))) for (const failed of retained.values()) if (failed.taskId === operation.taskId && failed.value.alertId === operation.value.alertId && failed.value.type === operation.value.type && p.compareVersions(operation.version, failed.version) > 0) retained.delete(failed.id); // NEW: a successful explicit retry clears its earlier warning.
         const refreshed = p.refreshWork(work, pending); // CHANGE
-        return { work, pending: refreshed.pending, display: refreshed.work, queued: old?.queued || [], lastSaved: old?.lastSaved || null }; // CHANGE: keep desktop acknowledgments separate from the optimistic local overlay.
+        return { ...old, work, failed: [...retained.values()], pending: refreshed.pending, display: refreshed.work, queued: old?.queued || [], lastSaved: old?.lastSaved || null }; // CHANGE: keep desktop acknowledgments separate from the optimistic local overlay.
     }); // CHANGE
     await db.update('work-index:' + installed.identityId, keys => [...new Set([...(keys || []), key])]); // CHANGE
 }
@@ -97,7 +104,7 @@ async function resumeBackgroundTransfers(selectedIdentityId) { // NEW
 } // NEW
 async function sync() {
     if (!account || busy) return;
-    busy = true;
+    busy = true; let awaitingObservations = false; // CHANGE
     const installed = account, credentials = unlocked, stillCurrent = () => account === installed && unlocked === credentials; // NEW: public transport can finish, but library display and signing belong to the initiating session.
     const previousPackageId = current?.work.packageId; // NEW: unchanged polls must not reset the garden's pan and zoom.
     try {
@@ -111,11 +118,11 @@ async function sync() {
         if (!reduced.devices.some(device => device.id === installed.deviceId)) { if (account === installed) { unlocked = null; render(); } throw new Error('This device was removed.'); } // CHANGE
         await nativeCall('configureIdentity', { identityId: installed.identityId, devices: reduced.devices }); // CHANGE
         if (!stillCurrent()) return; // NEW
-        const approved = new Map(reduced.records.filter(record => record.payload.device).map(record => [record.payload.device.id, record.payload.device.publicKey]));
+        const approved = new Map(reduced.devices.map(device => [device.id, device.publicKey])); // CHANGE: revoked devices cannot supply snapshots or media.
         if (unlocked) for (const record of records.filter(record => record.relative.includes('/work/'))) {
-            const value = record.value, key = approved.get(value.payload?.author);
+            const value = record.value, key = approved.get(value.payload?.author); if (!key) continue; // CHANGE: old revoked-device snapshots cannot block a new authorized publication.
             if (!key || value.payload.identityId !== installed.identityId || value.payload.kind !== 'field-work' || !await identity.verify(value, key)) throw new Error('Field-work signature is invalid.'); // CHANGE
-            if (!stillCurrent()) return; await acceptWork(value.payload.work, installed); // CHANGE
+            if (!stillCurrent()) return; const materialized = await materializeObservations(value.payload.work, records, installed, approved, identity); if (!stillCurrent()) return; if (materialized) await acceptWork(materialized, installed); else awaitingObservations = true; // CHANGE // CHANGE
         }
         if (credentials && stillCurrent()) { // CHANGE
             await loadWorks();
@@ -124,16 +131,20 @@ async function sync() {
                 const queued = record.queued || []; // NEW: writing an outbox record is not proof of remote delivery.
                 const fresh = record.pending.operations.filter(op => !queued.includes(op.id)); // NEW
                 if (!fresh.length) continue; // CHANGE: don't create another signed file every poll.
-                const signed = await signUpdates({ ...record.pending, operations: fresh }, installed, credentials); // CHANGE
-                if (!stillCurrent()) return; // NEW
-                await nativeCall('writeRecord', { identityId: installed.identityId, relative: 'field/' + record.work.diagramId + '/' + record.work.workerId + '/updates/' + signed.payload.id + '.json', text: JSON.stringify(signed) }); // CHANGE
-                await db.update(recordKey(record.work, installed), value => ({ ...value, queued: [...new Set([...(value.queued || []), ...fresh.map(op => op.id)])] })); // CHANGE
-                if (!stillCurrent()) return; // NEW
+                for (const operation of fresh) { // NEW: each photo-bearing action is independently bounded and retryable.
+                    const updates = { ...record.pending, operations: [operation] }; // NEW
+                    if (new TextEncoder().encode(JSON.stringify(updates)).length > p.MAX_BYTES - 65536) throw Error('This field update exceeds its transfer limit.'); // NEW
+                    const signed = await signUpdates(updates, installed, credentials); // NEW
+                    if (!stillCurrent()) return; // NEW
+                    await nativeCall('writeRecord', { identityId: installed.identityId, relative: 'field/' + record.work.diagramId + '/' + record.work.workerId + '/updates/' + signed.payload.id + '.json', text: JSON.stringify(signed) }); // NEW
+                    await db.update(recordKey(record.work, installed), value => ({ ...value, queued: [...new Set([...(value.queued || []), operation.id])] })); // NEW
+                    if (!stillCurrent()) return; // NEW
+                } // NEW
             }
             await loadWorks();
             if (!stillCurrent()) return; // NEW
-            if (!document.activeElement?.matches('input') && (tab !== 'garden' || current?.work.packageId !== previousPackageId)) render(); // CHANGE: replace the map only when a new package changes its contents.
-            status.textContent = incoming.waitingForWifi ? 'Waiting for Wi-Fi. Edits remain saved on this device.' : incoming.networkAvailable === false ? 'Offline. Edits remain saved on this device until synchronization resumes.' : 'Sync available. Changes remain pending until desktop acknowledges them.'; // CHANGE: a blocked transport still permits verified cached work and signed local outbox writes.
+            if (!alerts.active() && !document.activeElement?.matches('input,textarea,select') && (tab !== 'garden' || current?.work.packageId !== previousPackageId)) render(); // CHANGE: replace the map only when a new package changes its contents.
+            status.textContent = awaitingObservations ? 'Observations and photos are still arriving. Saved work remains available.' : incoming.waitingForWifi ? 'Waiting for Wi-Fi. Edits remain saved on this device.' : incoming.networkAvailable === false ? 'Offline. Edits remain saved on this device until synchronization resumes.' : 'Sync available. Changes remain pending until desktop acknowledges them.'; // CHANGE: a blocked transport still permits verified cached work and signed local outbox writes.
         }
     } catch (error) { if (account === installed) status.textContent = 'Sync pending: ' + error.message + ' Your edits remain saved on this device.'; } // CHANGE: a late error belongs to its original identity.
     finally { // CHANGE
@@ -142,6 +153,15 @@ async function sync() {
         busy = false; // CHANGE
     } // CHANGE
 }
+/** Persist all selected completion/resolution actions together before attempting transport. */ // NEW
+async function queueEdits(edits, expected = current) { // NEW
+    if (!unlocked || !current || (current.work.diagramId !== expected?.work.diagramId || current.work.workerId !== expected?.work.workerId)) throw Error('The selected garden or identity changed.'); // NEW
+    const installed = account, credentials = unlocked, key = recordKey(expected.work, installed), counterKey = 'counter:' + installed.identityId + ':' + installed.deviceId; // NEW
+    await db.recordOperations(counterKey, key, previous => edits.map((edit, index) => ({ ...edit, value: edit.field === 'alert' ? p.alertCommand(edit.value) : p.progress(edit.value), id: installed.deviceId + ':' + (previous + index + 1), version: { time: Date.now(), deviceId: installed.deviceId, counter: previous + index + 1 } })), (work, pending) => p.refreshWork(work, pending).work); // NEW
+    if (account !== installed || unlocked !== credentials) return; // NEW
+    await loadWorks(); if (account !== installed || unlocked !== credentials) return; // NEW
+    if (!alerts.active()) render(); void sync(); // NEW
+} // NEW
 async function editTask(taskId, name, value) {
     if (!unlocked || !current) throw new Error('Log in before editing field work.');
     const installed = account, credentials = unlocked, key = recordKey(current.work, installed), counterKey = 'counter:' + installed.identityId + ':' + installed.deviceId; // CHANGE
@@ -177,12 +197,12 @@ function renderWork() {
     const list = node('section'); main.append(query.wrap, filters, list);
     function draw() {
         list.replaceChildren();
-        for (const task of (current.display || current.work).tasks.filter(task => (task.title + ' ' + task.instructions).toLowerCase().includes(search.toLowerCase())).filter(task => filter === 'all' || filter === 'completed' ? filter === 'all' || task.progress.state === 'DONE' : task.progress.state !== 'DONE' && (filter === 'today' ? !task.plannedDay || task.plannedDay <= day() : task.plannedDay > day()))) {
+        for (const task of (current.display || current.work).tasks.filter(task => task.assignedToMe !== false).filter(task => (task.title + ' ' + task.instructions).toLowerCase().includes(search.toLowerCase())).filter(task => filter === 'all' || filter === 'completed' ? filter === 'all' || task.progress.state === 'DONE' : task.progress.state !== 'DONE' && (filter === 'today' ? !task.plannedDay || task.plannedDay <= day() : task.plannedDay > day()))) {
             const article = node('article'); article.append(node('h2', task.title), node('p', (task.responsibilities || []).join(', ')), node('p', 'Planned: ' + (task.plannedDay || 'Not specified')), node('p', task.instructions));
             const progress = node('div'); progress.className = 'row';
-            for (const state of ['TODO', 'DOING', 'DONE']) { const control = button(state, () => editTask(task.id, 'progress', { state, completedDay: state === 'DONE' ? day() : null })); if (state === task.progress.state) control.className = 'active'; progress.append(control); }
-            const note = field('Annotation (40 characters)'); note.input.value = task.annotation; note.input.addEventListener('change', () => { note.input.value = p.normalizeAnnotation(note.input.value); editTask(task.id, 'annotation', note.input.value).catch(error => { status.textContent = error.message; }); });
-            article.append(progress, note.wrap);
+            for (const state of ['TODO', 'DOING', 'DONE']) { const control = button(state, () => state === 'DONE' ? alerts.completeTask(task, () => editTask(task.id, 'progress', { state, completedDay: day() })) : editTask(task.id, 'progress', { state, completedDay: null })); if (state === task.progress.state) control.className = 'active'; control.disabled = task.canProgress === false; progress.append(control); }
+            const note = field('Annotation (40 characters)'); note.input.value = task.annotation; note.input.disabled = task.canAnnotate === false; note.input.addEventListener('change', () => { note.input.value = p.normalizeAnnotation(note.input.value); editTask(task.id, 'annotation', note.input.value).catch(error => { status.textContent = error.message; }); });
+            article.append(progress, note.wrap); alerts.objectControls(task.id, article); // CHANGE
             const locations = task.locations.filter(id => current.work.gardens.some(garden => garden.regions.some(region => region.id === id && region.kind === 'planting-group'))); // CHANGE
             if (locations.length) article.append(button('Show planting groups', () => { selectedTaskId = task.id; tab = 'garden'; render(); })); else article.append(node('small', 'Location unavailable')); // CHANGE
             const operations = current.pending.operations.filter(op => op.taskId === task.id);
@@ -212,8 +232,9 @@ function renderGarden() {
         const resize = () => { layer.style.width = garden.width * scale + 'px'; layer.style.height = garden.height * scale + 'px'; };
         const details = node('article');
         for (const region of garden.regions) {
-            const hit = button('', () => { details.replaceChildren(node('h2', region.label || 'Garden location')); for (const [name, value] of Object.entries(region.details || {})) if (value) details.append(node('p', name + ': ' + value)); for (const task of (current.display || current.work).tasks.filter(task => task.locations.includes(region.id))) details.append(node('p', task.title + ' · ' + task.progress.state)); });
+            const hit = button('', () => { details.replaceChildren(node('h2', region.label || 'Garden location')); for (const [name, value] of Object.entries(region.details || {})) if (value) details.append(node('p', name + ': ' + value)); for (const task of (current.display || current.work).tasks.filter(task => task.locations.includes(region.id))) details.append(node('p', task.title + ' · ' + task.progress.state)); alerts.objectControls(region.id, details); });
             hit.className = 'map-region' + (region.kind === 'planting-group' && selectedLocations.has(region.id) ? ' selected' : ''); hit.setAttribute('aria-label', region.label || 'Inspect garden location'); // CHANGE: beds and individual plants remain selectable but are never substituted for a linked group.
+            const alertCount = alerts.objectAlertCount(region.id); if (alertCount) { const notice = node('span', '!'); notice.className = 'map-alert-badge'; notice.setAttribute('aria-hidden', 'true'); hit.append(notice); hit.setAttribute('aria-label', (region.label || 'Garden location') + ' · ' + alertCount + ' open alerts'); } // NEW
             hit.style.left = region.x / garden.width * 100 + '%'; hit.style.top = region.y / garden.height * 100 + '%'; hit.style.width = region.width / garden.width * 100 + '%'; hit.style.height = region.height / garden.height * 100 + '%'; layer.append(hit);
             if (region.rotation) hit.style.transform = 'rotate(' + region.rotation + 'deg)'; // NEW: the highlight shares the planting frame's rotation and center.
         }
@@ -232,11 +253,12 @@ function renderSettings() {
 }
 function render() {
     const header = document.getElementById('identity'); header.replaceChildren();
-    if (unlocked) header.append(node('span', 'Logged in as ' + account.username), button('Log out', () => { unlocked.privateKey = null; unlocked = null; current = null; works = []; render(); }));
-    if (!unlocked) { renderLogin(); return; }
-    if (tab === 'garden') renderGarden(); else if (tab === 'settings') renderSettings(); else renderWork();
+    if (unlocked) header.append(node('span', 'Logged in as ' + account.username), button('Log out', () => { unlocked.privateKey = null; unlocked = null; alerts.reset(); current = null; works = []; render(); }));
+    for (const [name, value] of [['work', 'work'], ['garden', 'garden'], ['alerts', 'alerts'], ['settings', 'settings']]) { const control = document.getElementById(name + '-tab'); control.classList.toggle('active', tab === value); control.setAttribute('aria-current', tab === value ? 'page' : 'false'); } // NEW
+    if (!unlocked) { alerts.reset(); renderLogin(); return; }
+    if (tab === 'alerts') { Promise.resolve(alerts.render()).catch(error => { status.textContent = error.message; }); } else if (tab === 'garden') renderGarden(); else if (tab === 'settings') renderSettings(); else renderWork(); // CHANGE
 }
-for (const [name, value] of [['work', 'work'], ['garden', 'garden'], ['settings', 'settings']]) document.getElementById(name + '-tab').addEventListener('click', () => { tab = value; render(); });
+for (const [name, value] of [['work', 'work'], ['garden', 'garden'], ['alerts', 'alerts'], ['settings', 'settings']]) document.getElementById(name + '-tab').addEventListener('click', () => { tab = value; render(); });
 const selected = await db.get('selected-account'); if (selected) account = await db.get('account:' + selected);
 accounts = await Promise.all((await db.get('accounts') || []).map(id => db.get('account:' + id))); // NEW
 render(); setInterval(sync, 10000); if (account) sync();

@@ -1,4 +1,5 @@
 /** Real input, menus, selection and rendering with production Graph, Actions, Menus and Toolbar definitions. */ // NEW
+const startupProfile = process.env.TRELLIS_TEST_PROFILE === '1', childEntryAt = startupProfile ? Date.now() : 0; // NEW: optional cross-process wall timestamps require a continuous campaign for timing interpretation.
 const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
@@ -73,6 +74,7 @@ async function verifyManipulationSizing(win, evaluate, until) { // NEW
     console.log('EXTRA_INFO_SIZE_PRESERVED: native/handle/resize/rotation/library/cancellation and subsequent user resizing'); // NEW
 } // NEW
 app.whenReady().then(async () => { // NEW
+    const appReadyAt = startupProfile ? Date.now() : 0; // NEW: separate process initialization from fresh window/graph construction.
     const win = new BrowserWindow({ show: false, width: 1100, height: 850, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Details renderer: ' + event.message); }); // NEW
     let exportWindow; const evaluate = source => win.webContents.executeJavaScript('try {\n' + source + '\n} catch (error) { console.error(error.stack); throw error; }'); // NEW
@@ -93,7 +95,18 @@ app.whenReady().then(async () => { // NEW
     } // NEW
     async function screenshot(name) { fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, name + '.png'), (await capture(win)).toPNG()); } // NEW
     async function clickElement(selector) { // NEW
-        const point = await evaluate(`(() => { const rect=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(rect.left+rect.width/2),y:Math.round(rect.top+rect.height/2)}; })()`); // NEW
+        const point = await evaluate(`(() => { // CHANGE: click the visible part of a scrolled control without setting focus or changing its layout.
+            const element=document.querySelector(${JSON.stringify(selector)}),rect=element.getBoundingClientRect(); // CHANGE
+            let left=Math.max(0,rect.left),top=Math.max(0,rect.top),right=Math.min(innerWidth,rect.right),bottom=Math.min(innerHeight,rect.bottom); // CHANGE
+            for(let parent=element.parentElement;parent;parent=parent.parentElement){ // CHANGE
+                const style=getComputedStyle(parent),bounds=parent.getBoundingClientRect(); // CHANGE
+                if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,bounds.left+parent.clientLeft);right=Math.min(right,bounds.left+parent.clientLeft+parent.clientWidth);} // CHANGE
+                if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,bounds.top+parent.clientTop);bottom=Math.min(bottom,bounds.top+parent.clientTop+parent.clientHeight);} // CHANGE
+            } // CHANGE
+            const x=Math.round((left+right)/2),y=Math.round((top+bottom)/2),hit=document.elementFromPoint(x,y); // CHANGE
+            if(right<=left||bottom<=top||!element.contains(hit))throw Error('Native click target is clipped or obstructed: '+${JSON.stringify(selector)}); // CHANGE
+            return {x,y}; // CHANGE
+        })()`); // CHANGE
         win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); // NEW
         win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); // NEW
         await delay(30); // NEW: native event turns may run blur-triggered refreshes before mouseup.
@@ -147,6 +160,10 @@ app.whenReady().then(async () => { // NEW
         const loader = require('@babel/parser').parse(bootstrap).program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'mxscript'); // NEW
         await evaluate(bootstrap.slice(loader.start, loader.end) + ';mxscript("plugins/garden_planner_plugins/Trellis_Object_Details.js");void 0;'); // CHANGE: test production dependency loading instead of preloading helpers.
         await until('!!graph.__trellisObjectDetails && !!window.TrellisContextMenu?._getOrderedIdsForTests().includes("objectDetails")', 'details plugin and context menu dependencies'); // NEW
+        if (startupProfile) { // NEW: observe the existing renderer boundary without changing its setup or native assertions.
+            const readyAt = Date.now(), launchAt = Number(process.env.TRELLIS_TEST_LAUNCH_AT); // NEW
+            console.log('ELECTRON_STARTUP_PROFILE:' + JSON.stringify({ version: 1, helper: 'object-details', mode: process.argv.includes('--size-regression-only') ? 'size-regression-only' : process.argv.includes('--projection-only') ? 'projection-only' : 'complete', processLaunchToEntryMs: Number.isFinite(launchAt) && launchAt > 0 ? childEntryAt - launchAt : null, moduleAndAppReadyMs: appReadyAt - childEntryAt, freshRendererSetupMs: readyAt - appReadyAt, launchToRendererReadyMs: Number.isFinite(launchAt) && launchAt > 0 ? readyAt - launchAt : null })); // NEW: fresh renderer setup is not all shareable launch overhead.
+        } // NEW
         if (process.argv.includes('--size-regression-only')) { // NEW: exercise real observers independently of native PDF printing availability.
             win.webContents.focus(); await verifyManipulationSizing(win, evaluate, until); // NEW
             console.log('OBJECT_DETAILS_SIZE_RESULT:passed'); win.destroy(); app.exit(0); return; // NEW
@@ -344,8 +361,11 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await evaluate('graph.__trellisObjectDetails.flush()'), true, await evaluate('document.querySelector("[data-collaboration-object-id=details-a] [role=status]").textContent')); // NEW
         stage = 'comment tabs and native rich-text input'; // CHANGE
         await clickElement('[data-collaboration-object-id="details-a"] [data-details-tab="comments"]'); // CHANGE
+        await until('document.querySelector("[data-collaboration-object-id=details-a] [data-details-tab=comments]")?.getAttribute("aria-pressed")==="true"', 'native comments tab activation'); // CHANGE: the mounted hidden composer exists before the native tab click is delivered.
         await evaluate('window.commentField=document.querySelector("[data-collaboration-object-id=details-a] .trellis-comment-editor");commentField.scrollIntoView({block:"nearest"});void 0;'); // CHANGE
+        await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE: settle the scroll and resulting panel placement before measuring a native hit target.
         await clickElement('[data-collaboration-object-id="details-a"] .trellis-comment-editor'); // CHANGE
+        await until('document.activeElement===commentField', 'native comment focus'); // CHANGE: observe native focus before delivering characters. // CHANGE
         for (const character of 'COMMENT EXCLUDED FROM EXPORT') win.webContents.sendInputEvent({ type: 'char', keyCode: character }); // CHANGE
         await until('commentField.textContent==="COMMENT EXCLUDED FROM EXPORT"', 'native comment typing'); // CHANGE
         await evaluate('selectText(commentField);ui.actions.get("bold").funct();void 0;'); // CHANGE

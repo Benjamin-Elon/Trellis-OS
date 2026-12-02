@@ -1,3 +1,5 @@
+import { verifyCommunityProofAuthorization } from './trellis-community-proof-authorization.js'; // NEW
+import { communityProofFacts } from './trellis-community-facts.js'; // NEW
 /** Typed inventory decisions share the garden's accepted state, author checks and durable receipts. */ // NEW
 import { canonical, digest, inspectDiagram, safeId, verifyRecord, hasCanvasAccess } from './trellis-share-protocol.js'; // NEW
 import { permissionSnapshot, permissions } from './trellis-permission-policy.js'; // NEW
@@ -49,7 +51,7 @@ export function principalAuthorized(context, row, at, canvas) { // CHANGE
 function originDecision(maintenance, row) { // NEW
     const certificate = maintenance.certificate, anchor = row.originAnchor; // NEW
     requireThat(anchor && certificate?.gardenEvidence && certificate.receipt, 'Accepted originating-garden evidence is required.'); // CHANGE
-    let accepted; try { accepted = verifyExchangeGardenReceipt(certificate, anchor); } catch (error) { throw new Error('Invalid originating-garden receipt: ' + error.message); } // CHANGE
+    let accepted; try { accepted = verifyExchangeGardenReceipt(certificate, anchor); } catch (error) { if (error.code) throw error; throw new Error('Invalid originating-garden receipt: ' + error.message); } // CHANGE
     const { receipt, proposal, coordinatorPublicKey } = accepted, submitted = proposal.exchangeRecord; // NEW
     const record = submitted?.type === 'batch' ? submitted.records?.find(record => record.type === 'trade' && record.id === row.agreementId) : submitted; // NEW: related source heads share a single accepted garden receipt.
     requireThat(verifyRecord(receipt.proposal, coordinatorPublicKey) && proposal.kind === 'exchange-record' && proposal.deviceId === receipt.deviceId && proposal.userId === 'coordination' && record?.type === 'trade' && record.id === row.agreementId && record.garden?.diagramId === anchor.diagramId, 'The originating decision belongs to a different agreement.'); // CHANGE
@@ -218,12 +220,12 @@ function receivedLines(previous, command, inventory) { // CHANGE
     const bootstrap = pin ? source?.communityEntry || previous.community?.bootstrap?.payload?.data?.entry : previous.community?.bootstrap?.payload?.data?.entry; // NEW
     requireThat(bootstrap && source?.communityProof && source.receipt, 'Verified source handover evidence is required.'); // NEW
     if (pin) requireThat(pin.kind === 'agreement-authorization' && pin.communityId === bootstrap.id && pin.genesisHash === bootstrap.genesisHash, 'The private agreement has a different pinned community trust anchor.'); // NEW
-    const authority = verifyCommunityAuthority(source.communityProof, bootstrap); // NEW
+    const authority = communityProofFacts(source.communityProof, bootstrap); // NEW
     const receipt = source.receipt.payload, request = receipt?.proposal?.payload, handover = receiptInventoryCommand(source, request); // CHANGE: disclose and verify only this encrypted source command.
-    const garden = authority.state.gardens.find(garden => garden.anchor.shareId === receipt?.shareId); // NEW
+    const garden = authority.garden(receipt?.shareId); // NEW
     requireThat(garden, 'The source garden has no trusted community registration.'); // NEW
     if (pin) requireThat(pin.sources.some(approved => same(approved.anchor, garden.anchor) && approved.garden.diagramId === handover?.garden?.diagramId && refKey(approved.garden) === refKey(handover.garden)), 'This source garden was not approved for the private agreement.'); // CHANGE
-    const evidence = source.gardenEvidence || authority.state.evidence.get(garden.anchor.shareId); // CHANGE: a physical handover retains its valid source epoch after coordinator handoff.
+    const evidence = source.gardenEvidence || authority.evidence(garden.anchor.shareId); // CHANGE: a physical handover retains its valid source epoch after coordinator handoff.
     const verified = verifyGardenEvidence(evidence, garden.anchor); // NEW
     verifyExchangeGardenReceipt({ receipt: source.receipt, gardenEvidence: evidence }, garden.anchor); // CHANGE: the source's acknowledged successor can attest an earlier accepted handover receipt.
     requireThat(receipt.diagramId === garden.anchor.diagramId && request.shareId === receipt.shareId && request.diagramId === receipt.diagramId && request.id === receipt.id && Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0, 'Source receipt scope does not match its registered garden.'); // NEW
@@ -273,20 +275,21 @@ function approvedCommitments(command, context) { // NEW
 
 /** Pin public trust and explicitly approved source effects in the existing protected inventory receipt ledger. */ // NEW
 function authorizeAgreement(previous, inventory, command, context, proposal, canvas) { // CHANGE
-    requireThat(Object.keys(command).every(key => ['kind', 'garden', 'actorIdentityId', 'agreementId', 'termsDigest', 'communityProof', 'originAnchor', 'sources', 'commitments'].includes(key)), 'Agreement authorization cannot store private terms or supplied authority.'); // NEW
+    requireThat(Object.keys(command).every(key => ['kind', 'garden', 'actorIdentityId', 'agreementId', 'termsDigest', 'communityProof', 'authorization', 'originAnchor', 'sources', 'commitments'].includes(key)), 'Agreement authorization cannot store private terms or supplied authority.'); // NEW
     const key = authorizationKey(command), prior = inventory.receipts[key], bootstrap = previous.community?.bootstrap?.payload?.data?.entry; // CHANGE
     requireThat(command.originAnchor && Array.isArray(command.sources) && command.sources.length > 0 && command.sources.length <= 128, 'Choose the pinned originating and source gardens.'); // CHANGE
     // Existing pins retain discovery provenance. Renewing current garden approval never reopens or expands that discovery decision. // NEW
     let authority; // NEW
     if (!prior) { // NEW
         requireThat(bootstrap && command.communityProof, 'Current community evidence and the approved source gardens are required.'); // CHANGE
-        authority = verifyCommunityAuthority(command.communityProof, bootstrap); // CHANGE
-        requireThat(authority.state.members.has(context.user.portableIdentityId), 'Current community membership is required for a new agreement authorization.'); // CHANGE
-        requireThat(authority.state.gardens.some(garden => same(garden.anchor, command.originAnchor)), 'The originating garden has no trusted community registration.'); // CHANGE
+        authority = communityProofFacts(command.communityProof, bootstrap); // CHANGE
+        if (command.authorization) verifyCommunityProofAuthorization(command.authorization, command.communityProof, bootstrap, command.authorization.intent); // NEW // CHANGE
+        requireThat(authority.member(context.user.portableIdentityId), 'Current community membership is required for a new agreement authorization.'); // CHANGE
+        requireThat(same(authority.garden(command.originAnchor.shareId)?.anchor, command.originAnchor), 'The originating garden has no trusted community registration.'); // CHANGE
     } // NEW
     const sources = command.sources.map(source => { // NEW
         requireThat(source && Object.keys(source).every(key => ['anchor', 'garden'].includes(key)) && source.garden && Object.keys(source.garden).every(key => ['diagramId', 'pageId', 'gardenId'].includes(key)), 'Only public garden references belong in agreement authorization evidence.'); // NEW
-        const registered = (prior?.sources || authority.state.gardens).find(garden => same(garden.anchor, source.anchor)), proof = authority && registered && authority.state.evidence.get(registered.anchor.shareId); // CHANGE
+        const registered = (prior ? prior.sources.find(garden => same(garden.anchor, source.anchor)) : authority.garden(source.anchor.shareId, source.anchor.diagramId)), proof = authority && registered && authority.evidence(registered.anchor.shareId); // CHANGE
         requireThat(registered && source.garden?.diagramId === registered.anchor.diagramId && typeof source.garden.gardenId === 'string' && source.garden.gardenId && (!authority || proof.payload.exchangeScopes?.some(scope => scope.gardenId === source.garden.gardenId && (scope.pageId || '') === (source.garden.pageId || '') && scope.capabilities.includes('manage_seed_exchange'))), 'Each private source needs coordinator-attested seed-trading authority.'); // CHANGE
         return { anchor: structuredClone(registered.anchor), garden: { diagramId: source.garden.diagramId, pageId: source.garden.pageId || '', gardenId: source.garden.gardenId } }; // NEW
     }).sort((left, right) => canonical(left).localeCompare(canonical(right), 'en')); // NEW

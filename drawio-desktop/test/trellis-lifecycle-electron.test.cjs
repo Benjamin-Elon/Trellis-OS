@@ -13,7 +13,7 @@ const { monitorOwnedShutdown, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('.
 function launch(profile, mode = 'quit', forceColor, files = []) { // CHANGE: scope startup file arguments and color overrides to the child.
     const env = { ...process.env, TRELLIS_LIFECYCLE_PROFILE: profile, TRELLIS_LIFECYCLE_MODE: mode }; delete env.ELECTRON_RUN_AS_NODE; // NEW
     if (forceColor !== undefined) env.FORCE_COLOR = forceColor; // CHANGE: exercise both console formats without changing the parent environment.
-    const child = spawn(require('electron'), [helper, ...files, '--no-sandbox'], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); // CHANGE: forward the input before the test-only Chromium switch.
+    const child = spawn(require('electron'), [helper, ...files, ...(mode === 'invite-file' ? [] : ['--no-sandbox'])], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); // CHANGE: invitation acceptance must run with the production Chromium sandbox.
     let output = '', stderr = '', closed = false; // CHANGE
     const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(path.join(profile, String(child.pid) + '.quit'), '') }); // NEW
     const readyWindows = new Set(), readinessWaiters = new Set(); // CHANGE: readiness and relaunch acknowledgements are independent signals.
@@ -82,6 +82,11 @@ test('cold and running production editors review invitation files without replac
     await fs.writeFile(path.join(directory, 'Warm garden.trellis-invite'), encodeBlock('INVITE', { ...invite, label: 'Warm garden', inviteId: 'warm-invite' })); // NEW
     const run = launch(directory, 'invite-file', undefined, [filename]); // NEW
     const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_INVITATION_FILE: passed\r?$/m); // NEW
+    const sandbox = result.output.match(/^LIFECYCLE_SANDBOX: (.+)\r?$/m); assert.ok(sandbox, result.output); // NEW: invitation success alone cannot establish sandboxed startup.
+    const evidence = JSON.parse(sandbox[1]); // NEW
+    assert.equal(evidence.sandbox, true); assert.equal(evidence.contextIsolation, true); assert.equal(evidence.nodeIntegration, false); // NEW
+    if (process.platform === 'linux') assert.equal(evidence.seccomp, 2, result.output); // NEW: require the renderer's kernel filter, not just its requested preferences.
+    console.log('LIFECYCLE_SANDBOX: ' + JSON.stringify(evidence)); // NEW: retain successful native evidence in the test runner's raw event log.
 }); // NEW
 for (const forceColor of ['0', '1']) { // CHANGE: the owner must remain reachable with numeric console coloring disabled or enabled.
     test('a second instance is rejected while the owning profile stays reachable: FORCE_COLOR=' + forceColor, { timeout: 2 * (95000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS) }, async t => { // CHANGE

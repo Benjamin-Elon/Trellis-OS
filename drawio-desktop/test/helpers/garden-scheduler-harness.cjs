@@ -22,56 +22,73 @@ const SCHEDULER_CORE_PATHS = [
     'Garden_Scheduler_Perennial_Core.js'
 ].map(fileName => path.join(PLUGIN_DIR, fileName));
 
+/** Load the shipped scheduler with optional test-owned cleanup; injected clocks retain caller ownership. */ // NEW
 function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration can supply reference-data fixtures.
     const dom = new JSDOM('<!doctype html><html><body></body></html>');
-    const hostGraph = options.graph || {}; // CHANGE
-    const context = vm.createContext({
-        console, crypto: require('node:crypto').webcrypto, // CHANGE
-        Date,
-        Math,
-        Promise,
-        setTimeout,
-        clearTimeout,
-        document: dom.window.document,
-        Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, // CHANGE
-        mxUtils: { button(label, callback) { const button = dom.window.document.createElement('button'); button.textContent = label; button.addEventListener('click', callback); return button; } }, // CHANGE: exercise the actual scheduler UI.
-        window: {
-            __TRELLIS_PLANTING_SCHEDULER_TEST__: true, crypto: require('node:crypto').webcrypto, // CHANGE
+    const nativeSetTimeout = setTimeout, nativeClearTimeout = clearTimeout; // NEW: handles remain paired with the provider captured by the original loader, even after a global mock changes.
+    const timers = new Set(); let disposed = false; // NEW: only default native timers belong to this fixture.
+    function schedule(callback, delay, ...args) { // NEW
+        if (disposed) return null; // NEW: asynchronous work cannot reopen a retired fixture.
+        const timer = nativeSetTimeout(() => { timers.delete(timer); callback.apply(timer, args); }, delay); // NEW: retain the native Timeout callback receiver and arguments.
+        timers.add(timer); return timer; // NEW
+    } // NEW
+    function cancel(timer) { timers.delete(timer); nativeClearTimeout(timer); } // NEW
+    function dispose() { // NEW
+        if (disposed) return; disposed = true; // NEW
+        for (const timer of timers) nativeClearTimeout(timer); timers.clear(); dom.window.close(); // NEW
+    } // NEW
+    try { // NEW
+        options.t?.after(dispose); // NEW: register before source loading and close the DOM if registration itself fails.
+        const hostGraph = options.graph || {}; // CHANGE
+        const context = vm.createContext({
+            console, crypto: require('node:crypto').webcrypto, // CHANGE
+            Date,
+            Math,
+            Promise,
+            setTimeout: schedule, // CHANGE
+            clearTimeout: cancel, // CHANGE
             document: dom.window.document,
-            dispatchEvent: dom.window.dispatchEvent.bind(dom.window), // CHANGE: reusable stage saves notify active planners.
-            addEventListener: dom.window.addEventListener.bind(dom.window), removeEventListener: dom.window.removeEventListener.bind(dom.window), // CHANGE
-            getComputedStyle: dom.window.getComputedStyle.bind(dom.window), localStorage: { getItem: () => null, setItem() {} }, // CHANGE
-            dbBridge: options.dbBridge || { resolvePath: async () => ({ dbPath: 'scheduler-test' }), open: async () => ({ dbId: 'scheduler-test' }), query: async () => ({ rows: [] }), exec: async () => ({}), close: async () => ({}) } // CHANGE: default tests have no stored templates.
-        },
-        Draw: {
-            loadPlugin(register) {
-                register({ editor: { graph: hostGraph } }); // CHANGE: exercise read-only growth context against an explicit graph fixture.
-            }
-        },
-        ...options.globals // CHANGE: real mxGraph save integration supplies the production change/geometry constructors.
-    });
-
-    vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-personal-preferences.js'), 'utf8'), context); // NEW: mirror the required production preference dependency.
-    vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-reference-core.js'), 'utf8'), context); context.window.TrellisReferenceCore = context.TrellisReferenceCore; // CHANGE
-    vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-quickstart-catalog.js'), 'utf8'), context); // CHANGE: match production so optional guide bindings cannot hide undefined controls.
-    for (const corePath of SCHEDULER_CORE_PATHS) {
-        vm.runInContext(fs.readFileSync(corePath, 'utf8'), context, {
-            filename: corePath
+            Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, // CHANGE
+            mxUtils: { button(label, callback) { const button = dom.window.document.createElement('button'); button.textContent = label; button.addEventListener('click', callback); return button; } }, // CHANGE: exercise the actual scheduler UI.
+            window: {
+                setTimeout: options.globals?.setTimeout || schedule, clearTimeout: options.globals?.clearTimeout || cancel, // NEW: injected clocks retain their existing owner.
+                __TRELLIS_PLANTING_SCHEDULER_TEST__: true, crypto: require('node:crypto').webcrypto, // CHANGE
+                document: dom.window.document,
+                dispatchEvent: dom.window.dispatchEvent.bind(dom.window), // CHANGE: reusable stage saves notify active planners.
+                addEventListener: dom.window.addEventListener.bind(dom.window), removeEventListener: dom.window.removeEventListener.bind(dom.window), // CHANGE
+                getComputedStyle: dom.window.getComputedStyle.bind(dom.window), localStorage: { getItem: () => null, setItem() {} }, // CHANGE
+                dbBridge: options.dbBridge || { resolvePath: async () => ({ dbPath: 'scheduler-test' }), open: async () => ({ dbId: 'scheduler-test' }), query: async () => ({ rows: [] }), exec: async () => ({}), close: async () => ({}) } // CHANGE: default tests have no stored templates.
+            },
+            Draw: {
+                loadPlugin(register) {
+                    register({ editor: { graph: hostGraph } }); // CHANGE: exercise read-only growth context against an explicit graph fixture.
+                }
+            },
+            ...options.globals // CHANGE: real mxGraph save integration supplies the production change/geometry constructors.
         });
-    }
-    vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-edit-context.js'), 'utf8'), context); // CHANGE: save tests exercise the production commit owner.
-    vm.runInContext(fs.readFileSync(SCHEDULER_PATH, 'utf8'), context, {
-        filename: SCHEDULER_PATH
-    });
 
-    const rootHooks = context.window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__; // CHANGE
-    const C = context.window.TrellisReferenceCore; const store = C.putCatalogBatch(C.newStore({}), Object.fromEntries(C.CATALOGS.map(kind => [kind, { version: 1, items: [] }]))); // CHANGE
-    const projection = { store, manifestId: store.current, bridge: new Proxy({}, { get: (_target, key) => context.window.dbBridge?.[key] }), filterRows: (_table, rows) => rows, ...options.referenceScope }; // CHANGE: SQL model fixtures explicitly supply a captured view.
-    const hooks = rootHooks.forReferenceScope(projection); // CHANGE
-    if (!hooks) throw new Error('Garden scheduler test hooks were not installed.');
-    context.window.USL.scheduler = { ...context.window.USL.scheduler, ...hooks.schedulerApi }; // CHANGE: public calls share the captured view while retaining registered calculation cores.
-    hooks.__testWindow = context.window; hooks.__testGraph = hostGraph; hooks.__referenceScope = projection; // CHANGE
-    return hooks;
+        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-personal-preferences.js'), 'utf8'), context); // NEW: mirror the required production preference dependency.
+        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-reference-core.js'), 'utf8'), context); context.window.TrellisReferenceCore = context.TrellisReferenceCore; // CHANGE
+        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-quickstart-catalog.js'), 'utf8'), context); // CHANGE: match production so optional guide bindings cannot hide undefined controls.
+        for (const corePath of SCHEDULER_CORE_PATHS) {
+            vm.runInContext(fs.readFileSync(corePath, 'utf8'), context, {
+                filename: corePath
+            });
+        }
+        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-edit-context.js'), 'utf8'), context); // CHANGE: save tests exercise the production commit owner.
+        vm.runInContext(fs.readFileSync(SCHEDULER_PATH, 'utf8'), context, {
+            filename: SCHEDULER_PATH
+        });
+
+        const rootHooks = context.window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__; // CHANGE
+        const C = context.window.TrellisReferenceCore; const store = C.putCatalogBatch(C.newStore({}), Object.fromEntries(C.CATALOGS.map(kind => [kind, { version: 1, items: [] }]))); // CHANGE
+        const projection = { store, manifestId: store.current, bridge: new Proxy({}, { get: (_target, key) => context.window.dbBridge?.[key] }), filterRows: (_table, rows) => rows, ...options.referenceScope }; // CHANGE: SQL model fixtures explicitly supply a captured view.
+        const hooks = rootHooks.forReferenceScope(projection); // CHANGE
+        if (!hooks) throw new Error('Garden scheduler test hooks were not installed.');
+        context.window.USL.scheduler = { ...context.window.USL.scheduler, ...hooks.schedulerApi }; // CHANGE: public calls share the captured view while retaining registered calculation cores.
+        hooks.__testWindow = context.window; hooks.__testGraph = hostGraph; hooks.__referenceScope = projection; hooks.__testDispose = dispose; // CHANGE
+        return hooks;
+    } catch (error) { dispose(); throw error; } // NEW: release timers and DOM after partial initialization.
 }
 
 function makeCity(hooks, meanC = 20) {

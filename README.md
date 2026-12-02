@@ -11,6 +11,7 @@
 - Plan multi-crop turnovers and companions.
 - Manage and coordinate tasks with Automated, linked Kanban boards.
 - Build multi-person workflows and ownership.
+- Run [project-based courses and community events](drawio-desktop/docs/events-courses.md), with reusable teaching outlines, private participant lists and explicit chat announcements. <!-- NEW -->
 - Track and visualize diagram edits, exploring change history directly on the canvas.
 - Built on a fast, responsive graphical canvas with local-first document support.
 
@@ -39,7 +40,7 @@ In the root directory of this repo:
 **Getting started:**
 
 1. Install, Run or build the project.
-2. Go to plugin menu (under extras) and install the built in plugins.
+2. Go to **Settings → Extensions & Libraries → Plugins** and install the built-in plugins. <!-- CHANGE: updated menu location. -->
 3. Create modules --> team and garden modules
 4. Most actions are in the right click context menu.
 5. **Have Fun and contribute if you so desire!**

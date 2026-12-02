@@ -726,7 +726,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function readCatalog(moduleCell, consumer = null, options = {}) { // CHANGE
-        if (!graph.__trellisReferences) throw new Error('Load Garden references before reading this garden catalog.'); window.TrellisReferenceCore.requireGarden(moduleCell); // NEW
+        if (!graph.__trellisReferences) throw new Error('Reference data is still loading. Reopen this garden catalog.'); window.TrellisReferenceCore.requireGarden(moduleCell); // NEW
         const scope = consumer && graph.__trellisReferences ? graph.__trellisReferences.scopeForConsumer(moduleCell, consumer) : moduleCell; // NEW
         const parsed = graph.__trellisReferences.catalog(scope, ATTRS.CATALOG_JSON, options); // CHANGE
         const items = parsed && Array.isArray(parsed.items) ? parsed.items : [];
@@ -738,7 +738,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function writeCatalog(moduleCell, catalog) { // CHANGE
-        if (!graph.__trellisReferences) throw new Error('Garden references are still loading.'); // CHANGE
+        if (!graph.__trellisReferences) throw new Error('Reference data is still loading.'); // CHANGE
         window.TrellisReferenceCore.requireGarden(moduleCell); // CHANGE
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit('writeCatalog', () => writeCatalog(moduleCell, catalog)); // CHANGE
         const items = (catalog && Array.isArray(catalog.items) ? catalog.items : catalog || []).map(normalizeCatalogPart).filter(Boolean); // CHANGE
@@ -2686,32 +2686,35 @@ Draw.loadPlugin(function (ui) {
         return visit(targetCell);
     }
 
-    function autoPipePartIdForConnection(moduleCell, sourceConnector, targetConnector) {
-        const catalog = readCatalog(moduleCell);
+    function autoPipePartIdForConnection(moduleCell, sourceConnector, targetConnector, search = null) { // CHANGE: search snapshots never escape one synchronous operation.
+        const catalog = search ? search.catalog : readCatalog(moduleCell); // CHANGE
         const pipeSize = sourceConnector && targetConnector && sourceConnector.nominalSize === targetConnector.nominalSize ? sourceConnector.nominalSize : "";
+        if (search && search.pipePartIds.has(pipeSize)) return search.pipePartIds.get(pipeSize); // NEW
         const candidates = catalog.items.filter(function (part) {
-            const p = normalizeCatalogPart(part);
+            const p = search ? part : normalizeCatalogPart(part); // CHANGE: readCatalog already normalized the search snapshot.
             if (!pipeSize) return false;
             return p && p.category === "pipe_tubing" && validateCatalogPart(p).ok &&
                 p.connectors.input.nominalSize === pipeSize &&
                 p.connectors.output.nominalSize === pipeSize;
-        }).map(normalizeCatalogPart);
+        }).map(function (part) { return search ? part : normalizeCatalogPart(part); }); // CHANGE
         candidates.sort(function (a, b) {
             const stockA = STOCK_AVAILABLE.has(a.stockState) ? 0 : 1;
             const stockB = STOCK_AVAILABLE.has(b.stockState) ? 0 : 1;
             return (stockA - stockB) || (finiteNumber(a.unitCost, a.cost) - finiteNumber(b.unitCost, b.cost)) || String(a.name).localeCompare(String(b.name));
         });
-        return candidates[0] ? candidates[0].id : "";
+        const selected = candidates[0] ? candidates[0].id : ""; // CHANGE
+        if (search) search.pipePartIds.set(pipeSize, selected); // NEW: stock, cost and name ranking are fixed within this snapshot.
+        return selected; // CHANGE
     }
 
     function connectorsRequirePipe(sourceConnector, targetConnector) {
         return connectorRecordsRequirePipe(sourceConnector, targetConnector);
     }
 
-    function connectorConnectionMode(moduleCell, sourceConnector, targetConnector) {
+    function connectorConnectionMode(moduleCell, sourceConnector, targetConnector, search = null) { // CHANGE
         const matched = connectorRecordsMatchingPair(sourceConnector, targetConnector, null); // NEW
         if (matched.ok && connectorRecordsRequirePipe(matched.sourceConnector, matched.targetConnector)) { // CHANGE
-            const pipePartId = ConnectorRules.autoPipePartIdForConnection(moduleCell, matched.sourceConnector, matched.targetConnector); // CHANGE
+            const pipePartId = ConnectorRules.autoPipePartIdForConnection(moduleCell, matched.sourceConnector, matched.targetConnector, search); // CHANGE
             if (!pipePartId) { const rejected = { ok: false, reason: "No compatible pipe part found for this connection." }; irrigationDebug("connectorConnectionMode:rejected", { reason: rejected.reason, mode: "pipe-part", sourceConnector, targetConnector }); return rejected; }
             return { ok: true, reason: "", mode: "pipe", pipePartId };
         }
@@ -5709,6 +5712,7 @@ Draw.loadPlugin(function (ui) {
         controls.className = "trellis-irrigation-bom-controls"; // CHANGE: anchor in-place result replacement ahead of footer controls
         controls.style.cssText = "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:flex-end;";
         controls.appendChild(button("Export CSV", function () { downloadBomCsv(moduleCell, buildBomDialogViewData(moduleCell, state).visibleRows, state); }, null, "Export the currently filtered bill of materials as CSV.")); // CHANGE: export current in-place search results
+        if (window.TrellisInventories) controls.appendChild(button("Supplier products", function () { window.TrellisInventories.openExchange({ purchasing: true, garden: { diagramId: graph.__trellisSharing?.context?.().diagramId || '', pageId: ui.currentPage?.getId?.() || '', gardenId: String(moduleCell.id) } }); }, null, "Choose supplier products and review combined purchases for the saved garden design.")); // NEW
         controls.appendChild(button("Close", function () { closeBomDialog(state); }, "close")); // CHANGE: BOM dismissal uses the shared red outline.
         container.appendChild(controls);
     }
@@ -6468,6 +6472,7 @@ Draw.loadPlugin(function (ui) {
         }, "danger", "Delete this part definition from the garden's irrigation catalog.")); // CHANGE: explicit action tooltip.
         controls.appendChild(button("Close", hideDialog, "close")); // CHANGE: catalog dismissal uses the shared red outline.
         form.node.appendChild(controls);
+        graph.__trellisReferences?.attachEditor?.(form.node, moduleCell); // CHANGE: catalog drafts retain local submission and review within the existing part editor.
         return form.node; // NEW
     } // NEW
 
@@ -9997,16 +10002,17 @@ Draw.loadPlugin(function (ui) {
         const targetConnector = bridge.targetConnector;
         const searchTargetConnector = bridgeSearchPrimaryConnector(targetConnector); // NEW
         const catalog = readCatalog(moduleCell);
+        const search = { catalog, bridge, pipePartIds: new Map() }; // NEW: retain fresh module data and the endpoints' independently scoped connectors.
         const sourcePart = { id: "source_port", name: "Selected outlet", category: "source_adapter", stockState: "in_stock", cost: 0, connectors: { inputs: 0, outputs: 1, output: sourceConnector }, specs: {} };
         const items = sortRawCatalogParts(catalog.items).map(normalizeCatalogPart).filter(function (part) { return part && bridgeSuggestionPartAllowed(part) && validateCatalogPart(part).ok; }); // CHANGE: bridge planning keeps raw candidate order so display taxonomy does not alter selected chains
         const queue = [{ last: sourcePart, parts: [], seen: new Set(["source_port"]) }];
         const results = [];
         const matchCache = new Map(); // NEW
         function addBridgeSearchResult(parts) { // NEW
-            const plan = planBridgeConnectionChain(moduleCell, sourcePort, targetPort, parts); // NEW
+            const plan = planBridgeConnectionChain(moduleCell, sourcePort, targetPort, parts, search); // CHANGE
             if (plan.ok) results.push(makeHealSuggestion(plan.partEntries)); // NEW
         } // NEW
-        function searchConnectorsMatch(source, target) { return bridgeSearchConnectorsMatch(moduleCell, source, target, matchCache); } // NEW
+        function searchConnectorsMatch(source, target) { return bridgeSearchConnectorsMatch(moduleCell, source, target, matchCache, search); } // CHANGE
         while (queue.length && results.length < 40) {
             const state = queue.shift();
             if (state.parts.length > 0 && searchConnectorsMatch(state.last.connectors.output, searchTargetConnector)) { // CHANGE
@@ -10033,10 +10039,10 @@ Draw.loadPlugin(function (ui) {
         }).slice(0, 5);
     }
 
-    function bridgeSearchConnectorsMatch(moduleCell, sourceConnector, targetConnector, cache) { // CHANGE
+    function bridgeSearchConnectorsMatch(moduleCell, sourceConnector, targetConnector, cache, search) { // CHANGE
         const key = bridgeSearchConnectorCacheKey(sourceConnector) + ">" + bridgeSearchConnectorCacheKey(targetConnector); // NEW
         if (cache && cache.has(key)) return cache.get(key); // NEW
-        const ok = ConnectorRules.connectionMode(moduleCell, sourceConnector, targetConnector).ok; // CHANGE
+        const ok = ConnectorRules.connectionMode(moduleCell, sourceConnector, targetConnector, search).ok; // CHANGE
         if (cache) cache.set(key, ok); // NEW
         return ok; // NEW
     } // NEW
@@ -10082,15 +10088,16 @@ Draw.loadPlugin(function (ui) {
         }); // NEW
     } // NEW
 
-    function planBridgeConnectionChain(moduleCell, sourcePort, targetPort, parts) {
-        const bridge = ConnectorRules.bridgeSuggestionEligibility(moduleCell, sourcePort, targetPort);
+    function planBridgeConnectionChain(moduleCell, sourcePort, targetPort, parts, search = null) { // CHANGE
+        const bridge = search ? search.bridge : ConnectorRules.bridgeSuggestionEligibility(moduleCell, sourcePort, targetPort); // CHANGE: eligibility and scoped endpoint connectors are stable throughout suggestion search.
         if (!bridge.ok) return Object.assign({}, bridge, { ok: false });
         const partEntries = (parts || []).map(normalizeBridgePlanPartEntry).filter(Boolean); // CHANGE
         if (!partEntries.length) return { ok: false, reason: "No bridge parts selected." };
         if (!partEntries.every(function (entry) { return bridgeSuggestionPartAllowed(entry.part); })) return { ok: false, reason: "Bridge suggestions must use one-inlet, one-outlet adapters or fittings." }; // CHANGE
         const sourceNode = { kind: "existing", cell: bridge.sourceCell, port: normalizePort(sourcePort), outputIndex: bridge.source.index }; // NEW
         const targetNode = { kind: "existing", cell: bridge.targetCell, port: normalizePort(targetPort), inputIndex: bridge.target.index }; // NEW
-        const resolved = resolveBridgePartNodes(moduleCell, sourceNode, targetNode, partEntries); // NEW
+        if (search) { sourceNode.outputConnector = bridge.sourceConnector; targetNode.inputConnector = bridge.targetConnector; } // NEW
+        const resolved = resolveBridgePartNodes(moduleCell, sourceNode, targetNode, partEntries, search); // CHANGE
         if (!resolved.ok) return { ok: false, reason: resolved.reason || "Bridge parts are not compatible." }; // NEW
         const nodes = [sourceNode].concat(resolved.partNodes).concat([targetNode]); // CHANGE
         const plannedEntries = resolved.partNodes.map(function (node) { return { part: node.part, flipped: !!node.flipped }; }); // NEW
@@ -10111,17 +10118,17 @@ Draw.loadPlugin(function (ui) {
         }); // NEW
     } // NEW
 
-    function resolveBridgePartNodes(moduleCell, sourceNode, targetNode, partEntries) { // NEW
+    function resolveBridgePartNodes(moduleCell, sourceNode, targetNode, partEntries, search) { // CHANGE
         function walk(index, previousNode, partNodes, hops) { // NEW
             if (index >= partEntries.length) { // NEW
-                const finalHop = bridgeHopDecision(moduleCell, previousNode, targetNode); // NEW
+                const finalHop = bridgeHopDecision(moduleCell, previousNode, targetNode, search); // CHANGE
                 return finalHop.ok ? { ok: true, partNodes, hops: hops.concat([finalHop]) } : finalHop; // NEW
             } // NEW
             let fallback = null; // NEW
             const options = bridgePlanNodeOptions(partEntries[index], index); // NEW
             for (let i = 0; i < options.length; i++) { // NEW
                 const node = options[i]; // NEW
-                const hop = bridgeHopDecision(moduleCell, previousNode, node); // NEW
+                const hop = bridgeHopDecision(moduleCell, previousNode, node, search); // CHANGE
                 if (!hop.ok) { if (!fallback) fallback = hop; continue; } // NEW
                 const resolved = walk(index + 1, node, partNodes.concat([node]), hops.concat([hop])); // NEW
                 if (resolved.ok) return resolved; // NEW
@@ -10132,21 +10139,23 @@ Draw.loadPlugin(function (ui) {
         return walk(0, sourceNode, [], []); // NEW
     } // NEW
 
-    function bridgeHopDecision(moduleCell, sourceNode, targetNode) { // NEW
+    function bridgeHopDecision(moduleCell, sourceNode, targetNode, search) { // CHANGE
         const sourceConnector = chainNodeOutputConnector(moduleCell, sourceNode); // NEW
         const targetConnector = chainNodeInputConnector(moduleCell, targetNode); // NEW
-        const compatibility = ConnectorRules.connectionMode(moduleCell, sourceConnector, targetConnector); // NEW
+        const compatibility = ConnectorRules.connectionMode(moduleCell, sourceConnector, targetConnector, search); // CHANGE
         return compatibility.ok ? Object.assign({}, compatibility, { sourceNode, targetNode, sourceConnector, targetConnector }) : Object.assign({}, compatibility, { sourceNode, targetNode, sourceConnector, targetConnector }); // NEW
     } // NEW
 
     function chainNodeInputConnector(moduleCell, node) {
         if (!node) return null;
+        if (node.inputConnector) return node.inputConnector; // NEW: captured from the target's own reference scope, not the module catalog.
         if (node.kind === "existing") return ConnectorRules.portConnectorForCell(moduleCell, node.cell, "input");
         return node.part && node.part.connectors && (node.flipped ? node.part.connectors.output : node.part.connectors.input); // CHANGE
     }
 
     function chainNodeOutputConnector(moduleCell, node) {
         if (!node) return null;
+        if (node.outputConnector) return node.outputConnector; // NEW: captured from the source's own reference scope.
         if (node.kind === "existing") return ConnectorRules.portConnectorForCell(moduleCell, node.cell, "output");
         return node.part && node.part.connectors && (node.flipped ? node.part.connectors.input : node.part.connectors.output); // CHANGE
     }

@@ -28,6 +28,22 @@ test('unconfirmed termination rejects rather than allowing a caller to delete a 
     t.mock.timers.tick(PARENT_SHUTDOWN_MS + OUTER_MARGIN_MS); await rejected; assert.equal(process.exitCode, null); // NEW
 }); // NEW
 
+test('an exited child with open stdio still receives the existing close deadline', async t => { // NEW
+    t.mock.timers.enable({ apis: ['setTimeout'] }); const process = child(); process.exitCode = 0; let destroyed = 0, kills = 0; // NEW
+    process.stdout = { destroy() { destroyed++; } }; process.stderr = { destroy() { destroyed++; } }; // NEW
+    const shutdown = monitorOwnedShutdown(process, { requestStop() {}, diagnostic() {}, kill() { kills++; } }); // NEW
+    const rejected = assert.rejects(shutdown.stop('deadline'), /did not close after forced termination/); // NEW
+    t.mock.timers.tick(PARENT_SHUTDOWN_MS + OUTER_MARGIN_MS); await rejected; // NEW
+    assert.equal(kills, 0); assert.equal(destroyed, 2); // NEW
+}); // NEW
+
+test('an exit during graceful shutdown cannot leave observation pipes pending indefinitely', async t => { // NEW
+    t.mock.timers.enable({ apis: ['setTimeout'] }); const process = child(); let kills = 0; // NEW
+    const shutdown = monitorOwnedShutdown(process, { requestStop() {}, diagnostic() {}, kill() { kills++; } }); // NEW
+    const rejected = assert.rejects(shutdown.stop(), /did not close after forced termination/); process.exitCode = 0; // NEW
+    t.mock.timers.tick(PARENT_SHUTDOWN_MS + OUTER_MARGIN_MS); await rejected; assert.equal(kills, 0); // NEW
+}); // NEW
+
 test('spawn failures reject and clean closure cancels pending escalation', async t => { // NEW
     t.mock.timers.enable({ apis: ['setTimeout'] }); const process = child(); let kills = 0; // NEW
     const shutdown = monitorOwnedShutdown(process, { requestStop() {}, diagnostic() {}, kill() { kills++; } }); // NEW

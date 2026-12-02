@@ -1,6 +1,7 @@
 /** Accepted CSA decisions. All inputs come from authenticated coordinator adapters. */ // NEW
 import { canonical, digest, safeId } from './trellis-share-protocol.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Allocation_Core.js';
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 const A = globalThis.TrellisAllocationCore;
 export const csaFailure = message => { throw Object.assign(new Error(message), { code: 'CSA_REJECTED' }); };
 const requireThat = (condition, message) => { if (!condition) csaFailure(message); };
@@ -67,6 +68,13 @@ export function applyCsaOperation(input, operation, context, trusted = {}) {
     requireThat(context.owner || context.enrolled || context.member, 'Current CSA access is required.');
     const active = () => requireThat(season.state === 'active', 'This season is closed.');
     switch (operation.kind) {
+    case 'csa.availability': { // NEW: publication is explicitly reviewed and independent of private recipe or yield projections.
+        ownerRequired(context); active(); requireThat(context.member, 'Current community membership is required to publish crop availability.'); // NEW
+        let rows; try { rows = globalThis.TrellisProcurementCore.availability(data.rows || []); } catch (error) { csaFailure(error.message); } // CHANGE: malformed public data receives an exact rejected outcome.
+        const known = new Set(season.pickups.flatMap(pickup => pickup.recipe.map(component => JSON.parse(season.resources[component.cropKey].key)[0]))); // CHANGE: a CSA summary advertises offered crops rather than unrelated crops in the producer's private plan.
+        requireThat(rows.every(row => known.has(row.cropRef) && row.periods.every(period => period.from >= season.pickups[0].plannedDate && period.to <= season.pickups.at(-1).plannedDate)), 'Choose season crops and availability periods within its calendar.'); // NEW
+        season.cropAvailability = rows; season.offerRevision++; season.publication = { revision: season.offerRevision, visible: season.visible }; break; // NEW
+    } // NEW
     case 'csa.withdraw': case 'csa.republish':
         ownerRequired(context); active(); requireThat(operation.kind !== 'csa.republish' || context.member, 'Rejoin the community before republishing.');
         season.visible = operation.kind === 'csa.republish'; season.offerRevision++; season.publication = { revision: season.offerRevision, visible: season.visible }; break;

@@ -13,6 +13,22 @@ export async function openStore() {
         });
     }
     return {
+        /** Allocate a combined task/alert request atomically; each action receives its own durable outcome. */ // NEW
+        recordOperations(counterKey, workKey, createOperations, overlay) { // NEW
+            return transaction('readwrite', (records, done) => { // NEW
+                const counter = records.get(counterKey), work = records.get(workKey); let received = 0; // NEW
+                function apply() { // NEW
+                    if (++received !== 2) return; // NEW
+                    try { // NEW
+                        const previous = counter.result?.counter || 0, operations = createOperations(previous), value = work.result; // NEW
+                        if (!value || !operations.length) throw Error('Field work is unavailable.'); // NEW
+                        const pending = { ...value.pending, operations: [...value.pending.operations, ...operations] }, updated = { ...value, pending, display: overlay(value.work, pending), lastSaved: Date.now() }; // NEW
+                        records.put({ counter: previous + operations.length }, counterKey); records.put(updated, workKey); done(updated); // NEW
+                    } catch (_) { records.transaction.abort(); } // NEW
+                } // NEW
+                counter.onsuccess = apply; work.onsuccess = apply; // NEW
+            }); // NEW
+        }, // NEW
         get(key) { return transaction('readonly', (records, done) => { const request = records.get(key); request.onsuccess = () => done(request.result); }); },
         put(key, value) { return transaction('readwrite', (records, done) => { records.put(value, key); done(value); }); },
         update(key, transform) { return transaction('readwrite', (records, done) => { const request = records.get(key); request.onsuccess = () => { try { const value = transform(request.result); records.put(value, key); done(value); } catch (_) { records.transaction.abort(); } }; }); },

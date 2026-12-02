@@ -134,12 +134,12 @@ app.whenReady().then(async () => { // NEW
         for (const movingKind of ['structure', 'bed']) { // CHANGE
             await run(` // CHANGE
                 graph.clearSelection();graph.removeCells(graph.getChildVertices(garden)); // CHANGE
-                for(const id of ['small','medium','large'])garden.value.setAttribute('default_path_'+id+'_enabled','0'); // CHANGE
+                window.pathDefaults=TrellisPreferences.install(ui).bucket('garden-creation',[String(garden.id)],{cell:garden});pathDefaults.patch(Object.fromEntries(['small','medium','large'].map(id=>['default_path_'+id+'_enabled','0']))); // CHANGE
                 window.snapStructure=api.create(garden);graph.model.setGeometry(snapStructure,new mxGeometry(${movingKind === 'structure' ? 550 : 300},300,120,100));graph.setCellStyles('rotation','30',[snapStructure]); // CHANGE
                 window.snapBed=graph.insertVertex(garden,'snap-bed',value({garden_bed:'1',label:'Snap bed'}),${movingKind === 'bed' ? 550 : 300},300,120,100,'rotation=${movingKind === 'bed' ? -15 : 0};'); // CHANGE
                 window.snapActive=${movingKind === 'structure' ? 'snapStructure' : 'snapBed'};window.snapOther=${movingKind === 'structure' ? 'snapBed' : 'snapStructure'}; // CHANGE
                 window.snapProposed=snapActive.geometry.clone();snapProposed.x-=20;window.snapTarget=snapDistance(snapActive,snapOther,snapProposed)-5; // CHANGE
-                garden.value.setAttribute('default_path_small_enabled','1');garden.value.setAttribute('default_path_small_width_cm',String(snapTarget/.9)); // CHANGE
+                pathDefaults.patch({default_path_small_enabled:'1',default_path_small_width_cm:snapTarget/.9}); // CHANGE
                 graph.setSelectionCell(snapActive);undoManager.clear();window.beforeSnap=snapSnapshot();frames(); // CHANGE
             `); // CHANGE
             const point = await run('(()=>{const r=graph.container.getBoundingClientRect(),s=graph.view.getState(snapActive);return{x:Math.round(r.left+s.getCenterX()+graph.panDx),y:Math.round(r.top+s.getCenterY()+graph.panDy)}})()'); // CHANGE

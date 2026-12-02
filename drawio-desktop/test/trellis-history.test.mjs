@@ -9,6 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { createHash } from 'node:crypto'; // NEW
 import { normalizeDocument, createDocumentDelta, applyDocumentDelta, encodePayload } from '../src/main/trellis-history-codec.js';
 import { createHistoryService } from '../src/main/trellis-history-service.js';
+import { fixtureProfile } from './helpers/fixture-profile.mjs'; // NEW
 
 function fixture(edit = 0, populated = true) {
     const gardens = Array.from({ length: 50 }, (_, i) => { // NEW: populated gardens, with distinct persisted bed/planting data.
@@ -53,15 +54,24 @@ test('real SQLite initialization preserves legacy history and unrelated tables a
     } finally { store.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('50 gardens and 500 edits reconstruct exactly with bounded chains and at least 80% payload savings', async () => {
+test('50 gardens and 500 edits reconstruct exactly with bounded chains and at least 80% payload savings', async t => { // CHANGE: optional phases preserve all 500 edits.
+    const profile = fixtureProfile(t, "history"); // NEW
     const store = service(); await initialize(store); let fullBytes = encodePayload(normalizeDocument(fixture())).length, last;
+    profile.mark("setup"); // NEW
     const start = performance.now();
-    for (let i = 1; i <= 500; i++) { const xml = fixture(i); last = await record(store, xml); fullBytes += encodePayload(normalizeDocument(xml)).length; }
+    for (let i = 1; i <= 500; i++) { // CHANGE: preserve the complete benchmark while separating opt-in accounting phases.
+        const xml = fixture(i); profile.mark("fixture-generation"); // CHANGE
+        last = await record(store, xml); profile.mark("recording"); // CHANGE
+        fullBytes += encodePayload(normalizeDocument(xml)).length; profile.mark("full-size-accounting"); // CHANGE
+    } // CHANGE
     const captureMs = performance.now() - start, readStart = performance.now();
+    profile.mark("recording-500-edits"); // NEW
     assert.equal((await store.run('read', { revisionId: last.id })).xml, normalizeDocument(fixture(500)));
     const totals = store._test.database.prepare('SELECT SUM(payload_bytes) AS bytes, MAX(depth) AS depth FROM history_v2_revisions').get();
     assert.ok(totals.depth <= 30); assert.ok(totals.bytes < fullBytes * 0.2, JSON.stringify({ totals, fullBytes }));
+    profile.mark("reconstruction-and-assertions"); // NEW
     console.log('History benchmark:', JSON.stringify({ captureMs: Math.round(captureMs), reconstructMs: Math.round(performance.now() - readStart), payloadBytes: totals.bytes, fullSnapshotBytes: fullBytes, savedPercent: Math.round(100 * (1 - totals.bytes / fullBytes)), maxDepth: totals.depth })); store.close();
+    profile.mark("cleanup"); profile.finish(); // NEW
 });
 
 test('checkpoints are standalone, corrupt dependencies fail, and failed writes are atomic', async () => {

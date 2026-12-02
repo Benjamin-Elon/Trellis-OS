@@ -167,7 +167,7 @@ test('Electron file filter admits bundled media and managed images and blocks pr
 test('tray filters retained registrations while preserving actionable current sync states', async () => { // NEW
     const { isTrayStatusVisible } = await import('../src/main/trellis-sharing-tray.js'); // NEW
     for (const key of ['localOnly', 'retired', 'fenced', 'revoked', 'localRemoved']) assert.equal(isTrayStatusVisible({ [key]: true }), false); // NEW
-    for (const state of ['paused', 'awaitingApproval', 'initializing', 'unavailable', 'syncing', 'upToDate']) assert.equal(isTrayStatusVisible({ state, protocolVersion: 5 }), true); // CHANGE
+    for (const state of ['paused', 'awaitingApproval', 'initializing', 'unavailable', 'syncing', 'upToDate']) assert.equal(isTrayStatusVisible({ state, protocolVersion: 6 }), true); // CHANGE
     for (const protocolVersion of [3, 4]) assert.equal(isTrayStatusVisible({ protocolVersion }), false); // CHANGE
     assert.equal(isTrayStatusVisible({ label: 'Account', state: 'initializing' }), true); // NEW
 }); // NEW

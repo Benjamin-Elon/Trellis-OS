@@ -115,6 +115,19 @@ async function verifySingleWindow(win) { // NEW
 /** Drive both the initial command line and the running instance's native file handoff in a disposable editor. */ // NEW
 async function verifyInvitationFile(win) { // NEW
     const assert = require('node:assert/strict'); // NEW
+    const switches = ['no-sandbox', 'disable-setuid-sandbox', 'single-process', 'no-zygote']; // NEW: inherited disabling switches must fail this acceptance test.
+    for (const name of switches) assert.equal(app.commandLine.hasSwitch(name), false, 'Sandbox-disabling switch: ' + name); // NEW
+    const preferences = win.webContents.getLastWebPreferences(); // NEW
+    assert.equal(preferences.sandbox, true); assert.equal(preferences.contextIsolation, true); assert.equal(preferences.nodeIntegration, false); // NEW
+    const evidence = { platform: process.platform, rendererPid: win.webContents.getOSProcessId(), sandbox: preferences.sandbox, contextIsolation: preferences.contextIsolation, nodeIntegration: preferences.nodeIntegration }; // NEW
+    if (process.platform === 'linux') { // NEW
+        const status = fs.readFileSync('/proc/' + evidence.rendererPid + '/status', 'utf8'); // NEW: inspect the actual production renderer's kernel state.
+        evidence.seccomp = Number(status.match(/^Seccomp:\s*(\d+)/m)?.[1]); // NEW
+        evidence.noNewPrivileges = Number(status.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]); // NEW
+        console.log('LIFECYCLE_SANDBOX_STATUS: ' + JSON.stringify(evidence)); // NEW: preserve failed as well as successful sandbox diagnostics.
+        assert.equal(evidence.seccomp, 2, 'Production renderer must have active seccomp filtering'); // NEW
+    } // NEW
+    console.log('LIFECYCLE_SANDBOX: ' + JSON.stringify(evidence)); // NEW
     const run = code => win.webContents.executeJavaScript(code); // NEW
     async function until(code) { // NEW
         const deadline = Date.now() + 12000; // NEW

@@ -4,7 +4,7 @@ const { verifyQualification, verifyRuntime } = require('./check-coordinator-qual
 const read = filename => JSON.parse(fs.readFileSync(filename, 'utf8')); // NEW
 const fail = message => { throw Error('Saving redesign qualification remains closed: ' + message); }; // NEW
 function verifyInteractionWorkload(result, protocol, sourceRoot) { // NEW
-    if (protocol !== 5 || result.sampleCount !== 5 || result.statistic !== 'slowest-three-mean') fail('Five samples and the slowest-three-mean statistic are required.'); // CHANGE
+    if (protocol !== 6 || result.sampleCount !== 5 || result.statistic !== 'slowest-three-mean') fail('Five samples and the slowest-three-mean statistic are required.'); // CHANGE
     if (result.fullApplication !== true || result.scenario !== 'bed-then-dill' || result.gardenProtocol !== protocol || path.resolve(result.sourceRoot || '.') !== sourceRoot || result.stable !== true || result.mutations !== 0 || result.rejections?.length !== 0 || result.frameTimeouts !== 0) fail('Missing stable, source-bound full-application evidence.'); // NEW
     if (result.selectionStable !== true || result.selectionMutations !== 0 || result.undoRedoRestored !== true) fail('Selection and undo/redo must preserve content without rejection loops.'); // NEW
     if (result.pointerTargetVerified !== true) fail('Pointer input must hit a visible generated planting circle.'); // NEW
@@ -18,9 +18,9 @@ function verifyInteractionWorkload(result, protocol, sourceRoot) { // NEW
 } // NEW
 function verifyInteractionQualification(project, filename) { // NEW
     const summary = read(filename), sourceRoot = path.resolve(summary.sourceRoot || '.'); // NEW
-    if (summary.complete !== true || summary.accepted !== true || summary.requestedCampaigns !== 1 || summary.sampleCount !== 5 || summary.statistic !== 'slowest-three-mean' || summary.targetMs !== 100 || summary.runs?.length !== 1) fail('One full-application campaign for protocol 5 must pass.'); // CHANGE
-    const run = summary.runs[0]; // CHANGE: the only supported workload is protocol 5, repetition 1.
-    if (run.gardenProtocol !== 5 || run.campaignIndex !== 1 || run.exitCode !== 0) fail('Missing, duplicated, or failed interaction campaign.'); // CHANGE
+    if (summary.complete !== true || summary.accepted !== true || summary.requestedCampaigns !== 1 || summary.sampleCount !== 5 || summary.statistic !== 'slowest-three-mean' || summary.targetMs !== 100 || summary.runs?.length !== 1) fail('One full-application campaign for protocol 6 must pass.'); // CHANGE
+    const run = summary.runs[0]; // CHANGE: the only supported workload is protocol 6, repetition 1.
+    if (run.gardenProtocol !== 6 || run.campaignIndex !== 1 || run.exitCode !== 0) fail('Missing, duplicated, or failed interaction campaign.'); // CHANGE
     verifyInteractionWorkload(read(run.resultFile), run.gardenProtocol, sourceRoot); // CHANGE
     if (run.resultHash !== crypto.createHash('sha256').update(fs.readFileSync(run.resultFile)).digest('hex')) fail('Raw interaction evidence changed.'); // CHANGE
     const candidateHash = verifyRuntime(project, sourceRoot); if (summary.candidateHash !== candidateHash) fail('Candidate manifest identity is missing or changed.'); return { accepted: true, sourceRoot, candidateHash, workloads: 1 }; // CHANGE

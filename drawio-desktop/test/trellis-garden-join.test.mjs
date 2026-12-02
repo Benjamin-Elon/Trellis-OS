@@ -5,8 +5,8 @@ import fs from 'node:fs/promises'; // NEW
 import os from 'node:os'; // NEW
 import path from 'node:path'; // NEW
 import { createGardenJoinService, parseGardenInvitation } from '../src/main/trellis-garden-join-service.js'; // NEW
-import { encodeBlock } from '../src/main/trellis-share-protocol.js'; // NEW
-const invite = overrides => ({ protocolVersion: 5, shareId: 'share', diagramId: 'diagram', inviteId: 'invitation', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'public-key', folderId: 'trellis-v5-share', filename: 'Garden.drawio', label: 'Community garden', code: 'SECRET-CODE', ...overrides }); // CHANGE
+import { encodeBlock, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // CHANGE
+const invite = overrides => ({ protocolVersion: 6, shareId: 'share', diagramId: 'diagram', inviteId: 'invitation', pendingUserId: 'member', email: 'member@example.org', expiresAt: Date.now() + 86400000, deviceId: Array(8).fill('AAAAAAA').join('-'), coordinatorPublicKey: 'public-key', folderId: SYNC_PROTOCOL.gardenFolder('share'), filename: 'Garden.drawio', label: 'Community garden', code: 'SECRET-CODE', ...overrides }); // CHANGE
 const block = overrides => encodeBlock('INVITE', invite(overrides)); // NEW
 
 test('verified personal profiles survive join restart and ignore project-specific overrides', async t => { // NEW

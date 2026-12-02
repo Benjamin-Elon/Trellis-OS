@@ -62,10 +62,9 @@ export function createGardenLibraryService({ identities, legacyService, listLega
                 if (data.kind !== 'garden-record' || !data.entry) throw new Error('Unsupported library record.');
                 if (typeof data.entry.name !== 'string' || !data.entry.name.trim()) throw new Error('Invalid project name in library metadata.'); // NEW
                 safe(data.entry.diagramId); safe(data.entry.shareId);
-                const localOnly = data.entry.protocolVersion === undefined || [1, 2, 3, 4].includes(data.entry.protocolVersion) || data.entry.protocolVersion === 5 && data.entry.contractRevision !== SYNC_PROTOCOL.contractRevision; // CHANGE
-                if (!localOnly && !SYNC_PROTOCOL.supportedGardens.includes(data.entry.protocolVersion)) { // CHANGE
-                    entries.delete(data.entry.diagramId); // CHANGE: a newer unsupported record cannot resurrect an older descriptor.
-                    errors?.push('Unsupported project metadata: protocol ' + data.entry.protocolVersion + '. Only protocol 5 is supported; existing files and registrations are preserved.'); continue; // CHANGE
+                const localOnly = data.entry.protocolVersion === undefined || [1, 2, 3, 4].includes(data.entry.protocolVersion) || data.entry.protocolVersion !== SYNC_PROTOCOL.garden || data.entry.contractRevision !== SYNC_PROTOCOL.contractRevision; // CHANGE
+                if (localOnly && data.entry.protocolVersion !== undefined && ![1, 2, 3, 4].includes(data.entry.protocolVersion)) { // CHANGE
+                    errors?.push('Unsupported project metadata: protocol ' + data.entry.protocolVersion + '. Only protocol 6 using the current contract is supported; existing files and registrations are preserved.'); // CHANGE
                 } // CHANGE
                 const previous = entries.get(data.entry.diagramId); // CHANGE
                 const entry = localOnly ? { ...data.entry, localOnly: true } : data.entry; // CHANGE
@@ -150,8 +149,8 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const reference = cityRecord(referenceRecords.filter(record => record.payload.kind === 'reference-city').at(-1)?.payload.city); // CHANGE
         const result = [], accessRemovedDiagramIds = [], observations = [], awaitingRestoration = [], excludedNotices = new Set(); let noticeDeviceId; // CHANGE
         for (const entry of entries) { const retirement = projectLifecycle(retirements, entry.diagramId); if (retirement.state !== 'active' || retirement.pending) excludedNotices.add('garden:' + entry.diagramId); } // NEW
-        if (input.diagramId !== undefined) safe(input.diagramId); // NEW
-        for (const entry of entries.filter(entry => input.diagramId === undefined || entry.diagramId === input.diagramId)) {
+        if (input.diagramId !== undefined) safe(input.diagramId); if (input.diagramIds !== undefined && (!Array.isArray(input.diagramIds) || input.diagramIds.length > 30 || input.diagramIds.some(id => { safe(id); return false; }))) throw new Error('Choose at most one directory page of project details.'); // CHANGE
+        for (const entry of entries.filter(entry => (input.diagramId === undefined || entry.diagramId === input.diagramId) && (input.diagramIds === undefined || input.diagramIds.includes(entry.diagramId)))) {
             const retirement = projectLifecycle(retirements, entry.diagramId); // CHANGE
             if (retirement.state !== 'active' || retirement.pending) { excludedNotices.add('garden:' + entry.diagramId); continue; } // CHANGE
             const summaryKey = session.identityId + ':' + entry.diagramId; // NEW
@@ -211,6 +210,15 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const removed = accessRemovedDiagramIds.filter(id => blocked.has(id) || !noticeResults.some(n => n.entityId === id && n.restored && !n.inactive)); // NEW
         return { ok: true, gardens: result.filter(row => !blocked.has(row.diagramId)).sort((a, b) => a.name.localeCompare(b.name) || a.diagramId.localeCompare(b.diagramId)), errors, accessRemovedDiagramIds: [...new Set([...removed, ...blocked])], accessNotices: noticeResults }; // CHANGE: older replicas neither reinstate a revoked garden nor revoke a verified restoration.
     }
+    /** Browsing indexes use signed catalog summaries and current local flags; only a selected page opens project documents. */ // NEW
+    async function directoryMetadata() { // NEW
+        const session = own(), current = await identities.state(session.identityId), errors = [], entries = await catalog(session.identityId, errors, current), retirements = await lifecycle.lifecycleRecords(session.identityId, current), daemon = await identities.transport(session.identityId), registrations = await daemon.listCanvases(), result = []; // NEW
+        for (const entry of entries) { // NEW
+            const retirement = projectLifecycle(retirements, entry.diagramId), local = registrations.find(row => row.shareId === entry.shareId), summary = summaries.get(session.identityId + ':' + entry.diagramId) || entry.summary || {}; // NEW
+            if (retirement.state !== 'active' || retirement.pending || local?.localOnly || local?.revoked || local?.retired || local?.fenced || summary.accessible === false) continue; // NEW
+            result.push({ diagramId: entry.diagramId, shareId: entry.shareId, name: summary.name || entry.name, description: summary.description || '', classification: summary.classification || (entry.shared ? 'shared' : 'private'), moduleCities: summary.moduleCities || [], gardenModuleCount: summary.gardenModuleCount ?? null, locationsComplete: summary.locationsComplete === true, userCount: summary.userCount ?? null, joined: true, metadataStale: true }); // NEW
+        } assertIdentitySession(session); return { rows: result, errors }; // NEW
+    } // NEW
     /** Prepare a registered selected garden before the renderer reads its mutable local projection. */ // NEW
     async function prepareOpen(input = {}, _callerId, observation = {}) { // NEW
         const session = identities.session(); if (!session) { if (input.diagramId) throw new Error('Log in before opening a library project.'); return { ok: true, path: input.path }; } // CHANGE: cached managed selections cannot fall through to standalone Browse.
@@ -600,5 +608,5 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             return await daemon.collaborationAction(caller, { shareId: entry.shareId, kind: 'save', baseXml: snapshot.xml, xml: state.document.serialize() }); // NEW
         } finally { daemon.forgetContext(caller); } // NEW
     } // NEW
-    return { profileTargets, publishMemberProfile, projectImages, setProjectImage, accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
+    return { directoryMetadata, profileTargets, publishMemberProfile, projectImages, setProjectImage, accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
 }

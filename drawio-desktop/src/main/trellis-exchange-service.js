@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'; // NEW
 import { SYNC_PROTOCOL } from './trellis-share-protocol.js'; // NEW
 import { countryCurrency } from './trellis-exchange-rates.js'; // NEW
-const METHODS = new Set(['offer.publish', 'offer.withdraw', 'want.publish', 'want.withdraw', 'trade.propose', 'trade.request.withdraw', 'trade.accept', 'trade.amend', 'trade.amend.accept', 'trade.amend.decline', 'trade.amend.withdraw', 'trade.cancel', 'trade.close.propose', 'trade.close.accept', 'trade.handover', 'trade.receive', 'csa.publish', 'csa.review', 'csa.withdraw', 'csa.update', 'csa.request', 'csa.decide', 'csa.amend', 'csa.amend.accept', 'csa.revise', 'csa.collect', 'csa.end', 'csa.republish', 'csa.correct', 'csa.capacity', 'csa.request.withdraw', 'csa.increase', 'csa.apply', 'csa.message', 'csa.bulk', 'csa.pickup.change', 'csa.missed', 'csa.collection.correct', 'csa.read', 'csa.unread', 'message']); // CHANGE: completion and compensation commands remain internal to the coordinator.
+const METHODS = new Set(['offer.publish', 'offer.withdraw', 'want.publish', 'want.withdraw', 'trade.propose', 'trade.request.withdraw', 'trade.accept', 'trade.amend', 'trade.amend.accept', 'trade.amend.decline', 'trade.amend.withdraw', 'trade.cancel', 'trade.close.propose', 'trade.close.accept', 'trade.handover', 'trade.receive', 'csa.availability', 'csa.publish', 'csa.review', 'csa.withdraw', 'csa.update', 'csa.request', 'csa.decide', 'csa.amend', 'csa.amend.accept', 'csa.revise', 'csa.collect', 'csa.end', 'csa.republish', 'csa.correct', 'csa.capacity', 'csa.request.withdraw', 'csa.increase', 'csa.apply', 'csa.message', 'csa.bulk', 'csa.pickup.change', 'csa.missed', 'csa.collection.correct', 'csa.read', 'csa.unread', 'message']); // CHANGE: completion and compensation commands remain internal to the coordinator.
 const ADAPTER = ['qualified', 'readExchange', 'commitExchange', 'refreshExchange', 'onExchangeStatus', 'availability', 'lookupOperation', 'readInbox', 'readThread', 'markRead', 'notificationPreferences']; // CHANGE: readiness requires the complete member-facing contract.
 const CLOSED = 'The Grand Exchange is awaiting qualified coordinator peer and community synchronization, garden authorization, and durable inventory reservation receipts.'; // NEW
 const empty = () => ({ discovery: { offers: [], wants: [], programs: [] }, trades: [], agreements: [], programs: [], enrollments: [], threads: {}, inbox: [] }); // CHANGE
@@ -18,7 +18,7 @@ export function createExchangeService({ identities, library, communities, rates,
         const current = identities.session(); if (current?.identityId !== session.identityId || current.generation !== session.generation) throw new Error('Your identity changed. Reopen The Grand Exchange.'); // NEW
     } // NEW
     async function readiness(session, input = {}) { // CHANGE
-        const supported = SYNC_PROTOCOL.garden === 5 && SYNC_PROTOCOL.community === 2 && SYNC_PROTOCOL.coordinatorExtensions?.ownerInventories === 1 && SYNC_PROTOCOL.coordinatorExtensions.inventory === 1 && SYNC_PROTOCOL.capabilities.peerProposals === true && SYNC_PROTOCOL.capabilities.communities === true; // CHANGE
+        const supported = SYNC_PROTOCOL.garden === 6 && SYNC_PROTOCOL.community === 3 && SYNC_PROTOCOL.coordinatorExtensions?.ownerInventories === 1 && SYNC_PROTOCOL.coordinatorExtensions.inventory === 1 && SYNC_PROTOCOL.capabilities.peerProposals === true && SYNC_PROTOCOL.capabilities.communities === true; // CHANGE
         const implemented = supported && !!coordinator && ADAPTER.every(name => typeof coordinator[name] === 'function'); // NEW
         const qualified = implemented && await coordinator.qualified() === true; // NEW
         unchanged(session); // NEW
@@ -37,7 +37,7 @@ export function createExchangeService({ identities, library, communities, rates,
         if (!current.available) { const accessible = input.communityId ? {} : await communities.list({ scope: 'accessible' }); unchanged(session); return { ...empty(), ...current, ...accessible }; } // CHANGE
         if (input.agreementId) { const result = await coordinator.readExchange({ agreementId: id(input.agreementId), session }); unchanged(session); return { ...empty(), ...result, ...current }; } // NEW
         if (!input.communityId) { const result = await communities.list({ scope: 'accessible' }), privateState = current.workflows?.privateCoordination ? await coordinator.readExchange({ session }) : {}; unchanged(session); return { ...empty(), ...result, ...privateState, ...current }; } // CHANGE
-        const result = await coordinator.readExchange({ communityId: id(input.communityId), session }); unchanged(session); // NEW
+        const result = await coordinator.readExchange({ communityId: id(input.communityId), cursor: input.cursor, session }); unchanged(session); // NEW
         return { ...result, ...current }; // NEW
     } // NEW
     async function execute(input, session) { // CHANGE

@@ -168,6 +168,7 @@
             ordered.forEach((item, index) => { item.panel.style.zIndex = String(GRAPH_OVERLAY_Z.CONTROL - ordered.length + index + 1); }); // NEW: all fields remain below badges while retaining interaction order.
         } // NEW
         /** Match the planting overlay's joined selector without replacing either editor DOM or its native selection. */ // CHANGE
+        root.TrellisObservationsRuntime?.install(ui); // NEW
         function installTabs(entry) { // CHANGE
             const row = document.createElement('div'), toggle = document.createElement('div'); // CHANGE
             row.style.cssText = 'padding:4px 6px;flex-shrink:0;border-bottom:1px solid var(--trellis-surface-border,#e2e8f0);'; // CHANGE

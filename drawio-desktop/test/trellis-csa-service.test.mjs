@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setup } from './helpers/csa-integration.mjs';
+import { createCsaRuntime } from '../src/main/trellis-csa-runtime.js'; // NEW
+import { writeAtomic, writeImmutable } from '../src/main/trellis-file-persistence.js'; // NEW
 import { createCsaService } from '../src/main/trellis-csa-service.js';
 
 async function recovered(t) {
@@ -13,7 +15,7 @@ async function recovered(t) {
     const preview = await f.read('alice', 'preview'); await f.command('apply', 'csa.apply', { previewDigest: preview.previewDigest });
     let time = Date.parse('2026-06-01T16:30:00Z'), online = true, loseReply = false, calls = [];
     f.setTime(time); const endpoint = await f.bob.transport.endpoint(), origin = await f.alice.transport.endpoint();
-    const route = { anchor: f.alice.anchor, endpoint: origin, position: { ...(await f.alice.store.snapshot()), deviceId: f.alice.deviceId } };
+    // CHANGE: discovery below publishes and verifies the actual producer route.
     const session = { identityId: 'bob', generation: 1 }, root = path.join(f.root, 'member-profile');
     const identities = {
         requireSession: async () => {}, session: () => ({ ...session }), metadataRoot: () => root,
@@ -26,10 +28,12 @@ async function recovered(t) {
             if (loseReply) { loseReply = false; throw new Error('Lost the accepted reply'); } return result;
         } } })
     };
-    const communities = { exchangeDirectory: async () => ({ entry: f.entry, proof: await f.directory.exportEvidence(), listings: [{ type: 'program', id: 'season', csaRoute: route, garden: f.alice.garden, name: 'CSA' }] }) };
+    const publisher = createCsaRuntime({ profile: path.join(f.root, 'discovery-publisher'), canvases: () => [f.alice.canvas], storeFor: () => f.alice.store, transport: { ...f.alice.transport, ...f.communityTransport }, configureChannel: async () => {}, writeAtomic, writeImmutable, isOnline: () => true }); // NEW
+    try { await publisher.tick(); assert.deepEqual(publisher.status(), []); } finally { publisher.cancel(); await publisher.drain(); } // NEW
+    const communities = { exchangeDirectory: input => f.discovery(input) }; // CHANGE
     const make = () => createCsaService({ identities, communities, now: () => time }), service = make();
     await service.read({ seasonId: 'season', communityId: f.entry.id });
-    return { ...f, service, make, root, session, calls, disconnect: () => { online = false; }, reconnect: () => { online = true; }, lose: () => { loseReply = true; } };
+    return { ...f, service, make, root, session, calls, communities, disconnect: () => { online = false; }, reconnect: () => { online = true; }, lose: () => { loseReply = true; } };
 }
 const report = { kind: 'csa.collect', target: 'season', operationId: 'retained-pickup', data: { enrollmentId: 'enrollment', pickupId: 'pickup-2026-06-01' } };
 
@@ -37,11 +41,11 @@ test('CSA publication retries stale or missing endpoints at the same offer revis
     const { createCsaRuntime } = await import('../src/main/trellis-csa-runtime.js'), { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // CHANGE
     const f = await setup(t); await f.command('publish', 'csa.publish', f.data); // CHANGE
     const stale = await f.bob.transport.endpoint(); let publications = 0; // CHANGE
-    const transport = { ...f.alice.transport, current: () => f.directory.read(), publishCsa: async ({ advertisement }) => { // CHANGE
+    const transport = { ...f.alice.transport, ...f.communityTransport, publishCsa: async ({ advertisement }) => { // CHANGE
         publications++; const listing = structuredClone(advertisement.listing); // CHANGE
         if (publications === 1) listing.csaRoute.endpoint = stale; // CHANGE: the directory can still advertise the incumbent while accepting the successor publication.
         if (publications === 2) delete listing.csaRoute; // CHANGE: an incomplete acknowledgement cannot suppress a retry either.
-        return { state: { exchangeListings: { [listing.id]: listing } } }; // CHANGE
+        return { listing }; // CHANGE
     } }; // CHANGE
     const runtime = createCsaRuntime({ profile: path.join(f.root, 'publication-runtime'), canvases: () => [f.alice.canvas], storeFor: () => f.alice.store, transport, writeAtomic, writeImmutable, configureChannel: async () => {}, isOnline: () => true, now: () => Date.parse('2026-05-01T12:00:00Z') }); // CHANGE
     t.after(async () => { runtime.cancel(); await runtime.drain(); }); // CHANGE
@@ -103,3 +107,11 @@ test('ordinary projects skip CSA verification, directory challenges and channel 
     const runtime = createCsaRuntime({ profile: '.', canvases: () => [canvas], storeFor: () => ({ csaWorkAvailable: () => false, snapshot: async () => { reads++; throw new Error('No CSA work'); } }), transport: { endpoint: async () => ({ payload: { deviceId: 'device' } }), current: async () => { throw new Error('No directory read'); } }, configureChannel: async () => { channels++; }, writeAtomic: async () => {}, writeImmutable: async () => {}, isOnline: () => true });
     await runtime.tick(); runtime.cancel(); assert.equal(reads, 0); assert.equal(channels, 0); assert.deepEqual(runtime.status(), []);
 });
+
+/** A previously saved contact cannot conceal contradictory current directory evidence. */ // NEW
+test('CSA retained contacts block invalid current directory evidence', async t => { // NEW
+    const f = await recovered(t); // NEW
+    f.communities.exchangeDirectory = async () => { throw Object.assign(new Error('Contradictory signed source'), { code: 'PROOF_CONTRADICTION' }); }; // NEW
+    await assert.rejects(f.service.read({ seasonId: 'season', communityId: f.entry.id }), { code: 'PROOF_CONTRADICTION' }); // NEW
+    assert.equal(f.calls.length, 0); // NEW
+}); // NEW

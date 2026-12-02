@@ -12,11 +12,6 @@
         ["Default bed sizes apply to beds added later. Edit existing bed and garden dimensions on the canvas.", '[data-trellis-quickstart="settings-units"]'], // CHANGE: explain decisions and consequences.
         ["OK saves pending Garden and Project settings together. Save City stores a city record separately, so cancelling Settings does not undo that city save.", '[data-trellis-quickstart="settings-save"]'] // CHANGE: explain decisions and consequences.
     ]);
-    section('layout', 'Beds and layout', 'Garden', [
-        ["Select the intended Garden module to reveal its layout controls. Its Team, Task and Roadmap companions belong to the same garden cluster.", '[data-trellis-quickstart="add-bed"]'], // CHANGE: explain decisions and consequences.
-        ["New beds use the saved bed-size defaults. Check their dimensions before allocating plantings; changing defaults does not resize existing beds."], // CHANGE: explain decisions and consequences.
-        ["Use move handles to arrange footprints within the garden. Remove a garden cluster from its Garden module, rather than deleting an individual companion."] // CHANGE: explain decisions and consequences.
-    ]);
     section('irrigation', 'Irrigation', 'Garden', [
         ["A bed needs a source with a compatible connector. Enter the source’s available flow and pressure before evaluating the supply.", '[data-trellis-quickstart="irrigation-source"]'], // CHANGE: explain decisions and consequences.
         ["Bed orientation, row spacing and inlet parts determine its irrigation layout. Configure the bed before connecting it to the source."], // CHANGE: explain decisions and consequences.
@@ -85,11 +80,7 @@
         ["Crew requirements, work-time rules, maintenance and cost assumptions affect planning. Match the definition to the tasks where it will be used."], // CHANGE: explain decisions and consequences.
         ["A suggested tool is advisory until applied. Resolve the editor’s warnings before saving the definition you intend to use."] // CHANGE: explain decisions and consequences.
     ]);
-    section('references', 'Garden references', 'Tools', [
-        ["Reference definitions belong to the intended garden. Check that garden before editing crops, methods or task types used by its plans."], // CHANGE: explain decisions and consequences.
-        ["Copies with similar names can have different reference identities. Review dependencies when importing rather than assuming names establish a shared definition."], // CHANGE: explain decisions and consequences.
-        ["Follow the draft and acceptance controls for your permissions. A rejected or invalid draft needs correction before consumers can use the accepted definition."] // CHANGE: explain decisions and consequences.
-    ]);
+    // CHANGE: the retired References manager has no standalone Quickstart surface.
 
 
     section('accounts', 'Accounts and devices', 'Projects', [
@@ -202,7 +193,6 @@
     const planGroups = Object.freeze(['year-crops', 'growing', 'harvest', 'crop-packages', 'demand-setup', 'demand-values', 'review', 'save']); // NEW
     /** Essential groups refer to explicitly registered native controls, never translated button labels. */ // NEW
     const controls = { // NEW
-        layout: [['beds', 'add-bed'], ['dimensions'], ['history']], // NEW
         'crop-picker': [['selection', 'plan-crop-search', 'plan-crop-add'], ['apply', 'plan-crop-apply']], // NEW
         'package-picker': [['selection', 'plan-package-add'], ['apply', 'plan-package-apply']], // NEW
         scheduler: [['planting', 'schedule-crop', 'schedule-method', 'schedule-dates'], ['tasks', 'schedule-tasks', 'schedule-recipe'], ['save', 'schedule-save']], // NEW
@@ -216,7 +206,7 @@
         tasks: [['board', 'tasks-board'], ['details', 'tasks-edit'], ['progress', 'tasks-progress']], // NEW
         recipes: [['choose', 'recipes-tabs', 'recipes-search', 'recipes-new'], ['definition', 'recipes-definition', 'recipes-schedule'], ['save', 'recipes-save']], // NEW
         equipment: [['choose', 'equipment-choose'], ['rules', 'equipment-rules'], ['save', 'equipment-save']], // NEW
-        references: [['choose', 'references-tabs'], ['definition', 'references-editor'], ['save', 'references-save']], // NEW
+        // CHANGE: the retired References surface has no guide-control registration.
         accounts: [['identity', 'account-identity'], ['pairing', 'account-devices'], ['security', 'account-security']], // NEW
         access: [['invitation', 'join-text', 'join-continue'], ['approval', 'join-continue', 'join-request'], ['open', 'join-open']], // NEW
         people: [['recipient', 'share-create'], ['access', 'share-role', 'share-areas'], ['delivery', 'share-submit', 'share-status']], // NEW

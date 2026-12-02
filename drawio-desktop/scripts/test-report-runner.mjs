@@ -310,7 +310,7 @@ export function parseCliArgs(argv) { // CHANGE: exercise flag/path routing witho
 
 /** Keep native windows and daemon owners serial while ordinary files use Node's normal concurrency. */ // CHANGE
 export function planTestLanes(testArgs, files, defaultDiscovery = false) { // CHANGE
-	const serialRuntime = /(?:trellis-(?:[\w-]+-runtime|save-stress|phase5-recovery|garden-communities|syncthing))\.test\.mjs$/; // CHANGE: crash sweeps, directory benchmarks and service handoff timing need the same isolated resource window as daemon owners.
+	const serialRuntime = /(?:trellis-(?:[\w-]+-runtime|save-stress|phase5-recovery|garden-communities|syncthing|proof-native))\.test\.mjs$/; // CHANGE: crash sweeps, directory benchmarks and service handoff timing need the same isolated resource window as daemon owners.
 	const native = /(?:-electron|(?:^|\/)(?:splash-dialog|trellis-file-opening|trellis-identity-gate))\.test\.cjs$/; // CHANGE: legacy mixed files also launch real Electron windows.
 	if (!defaultDiscovery) return [{ name: 'selected', testArgs: ['--test-concurrency=1', ...testArgs] }]; // CHANGE: explicit paths, globs and filter arguments pass through intact.
 	const flags = testArgs.filter(arg => !DEFAULT_TEST_PATTERNS.includes(arg)); // CHANGE

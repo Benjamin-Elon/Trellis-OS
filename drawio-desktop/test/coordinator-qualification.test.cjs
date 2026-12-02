@@ -4,20 +4,20 @@ const fs = require('node:fs/promises'), path = require('node:path'), os = requir
 const { verifyQualification, verifyWorkload, verifyRuntime } = require('../scripts/check-coordinator-qualification.cjs'); // CHANGE
 const operations = ['manual', 'autosave', 'overlap', 'unchanged', 'refresh', 'checkpoint', 'invitation']; // NEW
 /** Execute the benchmark's actual I/O guard so a missing protocol path cannot silently report zero scans. */ // NEW
-test('archive audit blocks covered reads and enumeration in protocol 5', async () => { // CHANGE
+test('archive audit blocks covered reads and enumeration in protocol 6', async () => { // CHANGE
     const parser = require('@babel/parser'), traverse = require('@babel/traverse').default, vm = require('node:vm'); // NEW
     const source = await fs.readFile(path.join(__dirname, 'helpers/garden-save-performance-electron.cjs'), 'utf8'); let guard; // NEW
     traverse(parser.parse(source), { noScope: true, AssignmentExpression(entry) { const node = entry.node; if (node.left.object?.name === 'fs' && node.left.property?.name === 'method' && node.right.type === 'FunctionExpression') guard = source.slice(node.right.start, node.right.end); } }); // NEW
     assert.ok(guard, 'The production benchmark I/O guard must be exercised.'); // NEW
     const folderPath = path.resolve('isolated-audit-project'), audit = { archiveScans: 0, historicalRecordsRead: 0, coveredSequence: 100 }; // NEW
     const context = { path, canvas: { folderPath }, archiveAudit: audit, method: 'readFile', original: async () => 'allowed' }, invoke = vm.runInNewContext('(' + guard + ')', context); // NEW
-    const epoch = path.join(folderPath, '.trellis', 'collaboration-v5', 'epochs', 'epoch'); // CHANGE
+    const epoch = path.join(folderPath, '.trellis', 'collaboration-v6', 'epochs', 'epoch'); // CHANGE
     for (const method of ['open', 'readFile']) { context.method = method; await assert.rejects(invoke(path.join(epoch, '000000000100.json')), /covered historical decision/); } // NEW
     assert.equal(audit.historicalRecordsRead, 2); // NEW
     for (const method of ['readdir', 'opendir']) { context.method = method; await assert.rejects(invoke(epoch), /enumerate committed archives/); } // NEW
     assert.equal(audit.archiveScans, 2); context.method = 'readFile'; // NEW
     assert.equal(await invoke(path.join(epoch, '000000000101.json')), 'allowed'); // NEW: current uncovered tail records remain readable.
-    assert.equal(await invoke(path.join(folderPath, '..', 'other-project', '.trellis', 'collaboration-v5', 'epochs', 'epoch', '000000000100.json')), 'allowed'); // CHANGE
+    assert.equal(await invoke(path.join(folderPath, '..', 'other-project', '.trellis', 'collaboration-v6', 'epochs', 'epoch', '000000000100.json')), 'allowed'); // CHANGE
     context.archiveAudit = null; assert.equal(await invoke(path.join(epoch, '000000000100.json')), 'allowed'); // NEW: fixture seeding occurs outside the measured audit.
 }); // NEW
 async function fixture(t, timingMode = 'split') { // CHANGE: all fixtures use the versioned evidence emitted by current runners.
@@ -32,9 +32,9 @@ async function fixture(t, timingMode = 'split') { // CHANGE: all fixtures use th
         await fs.writeFile(original, contents); await fs.writeFile(frozen, contents); manifest[relative] = crypto.createHash('sha256').update(contents).digest('hex'); // NEW
     } // NEW
     await fs.writeFile(path.join(sourceRoot, 'manifest.json'), JSON.stringify(manifest)); // NEW
-    const summary = { candidateHash: verifyRuntime(project, sourceRoot), complete: true, accepted: true, requestedCampaigns: 1, protocols: [5], editCounts: [0, 10000], sampleCount: 5, statistic: 'slowest-three-mean', targetMs: 5000, sourceRoot, runs: [] }; // CHANGE
+    const summary = { candidateHash: verifyRuntime(project, sourceRoot), complete: true, accepted: true, requestedCampaigns: 1, protocols: [6], editCounts: [0, 10000], sampleCount: 5, statistic: 'slowest-three-mean', targetMs: 5000, sourceRoot, runs: [] }; // CHANGE
     summary.autosaveTimingMode = timingMode; // CHANGE
-    const gardenProtocol = 5, campaignIndex = 1; // CHANGE
+    const gardenProtocol = 6, campaignIndex = 1; // CHANGE
     for (const edits of [0, 10000]) { // CHANGE
         const resultFile = path.join(project, 'protocol-' + gardenProtocol + '-run-' + campaignIndex + '-' + edits + '.json'); // NEW
         const rendererTimings = operations.flatMap(operation => Array.from({ length: 5 }, () => ({ phase: 'save UI completion', operation }))).concat(Array.from({ length: 5 }, () => ({ phase: 'save queue', automatic: true }))); // CHANGE
@@ -169,10 +169,10 @@ test('qualification options default to split timing and explicitly retire pilot 
 
 test('resume requires compatible sampling, statistic, and scheduling without accepting pilot reports', () => { // CHANGE
     const { verifyResumePolicy } = require('../scripts/benchmark-coordinator-saves.cjs'); // CHANGE
-    const prior = { requestedCampaigns: 1, editCounts: [0, 10000], protocols: [5], sampleCount: 5, statistic: 'slowest-three-mean', autosaveTimingMode: 'split', runs: [{ autosaveTimingMode: 'split' }] }; // CHANGE
+    const prior = { requestedCampaigns: 1, editCounts: [0, 10000], protocols: [6], sampleCount: 5, statistic: 'slowest-three-mean', autosaveTimingMode: 'split', runs: [{ autosaveTimingMode: 'split' }] }; // CHANGE
     verifyResumePolicy(prior, 'split'); // CHANGE
     for (const obsolete of [{ requestedCampaigns: 3 }, { editCounts: [10000] }]) assert.throws(() => verifyResumePolicy({ ...prior, ...obsolete }, 'split'), /one repetition/); // CHANGE
-    assert.throws(() => verifyResumePolicy({ ...prior, protocols: [4, 5] }, 'split'), /protocol 5/); // CHANGE
+    assert.throws(() => verifyResumePolicy({ ...prior, protocols: [4, 5] }, 'split'), /protocol 6/); // CHANGE
     verifyResumePolicy({ ...prior, autosaveTimingMode: 'real', runs: [{ autosaveTimingMode: 'real' }] }, 'real'); // CHANGE
     assert.throws(() => verifyResumePolicy({ ...prior, pilot: true }, 'split'), /Pilot reports/); // CHANGE
     for (const incompatible of [{ sampleCount: 30 }, { statistic: 'p95' }, { statistic: undefined }]) assert.throws(() => verifyResumePolicy({ ...prior, ...incompatible }, 'split'), /five samples/); // CHANGE

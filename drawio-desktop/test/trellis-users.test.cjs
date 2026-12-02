@@ -321,6 +321,76 @@ function buttonByText(document, text) {
     return Array.from(document.querySelectorAll("button")).find(button => button.textContent === text);
 }
 
+/** Keep ownership, grants, and cross-garden role cards distinct in the relationship projection. */ // NEW
+function scopeRelationshipFixture(t) { // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // NEW
+    t.after(() => h.document.defaultView.close()); // NEW
+    identityFixture.seedProject(users, 'Alice'); // NEW
+    const bob = identityFixture.addMember(users, 'Bob', false).user; // NEW
+    const teamModule = appendChild(h.layer, makeXmlCell(h.document, 'relationships-team-module', { team_module: '1' })); // NEW
+    const team = appendChild(teamModule, makeTeamSectionCell(h, users, 'relationships-team', 'Growers')); // NEW
+    const role = appendChild(team, new TestCell('relationships-role', makeXmlCell(h.document, 'role-value', { [users.attrs.roleUser]: bob.id }).value, 'role_card=1;')); // NEW
+    const field = appendChild(role, new TestCell('relationships-name', 'Bob', 'role_name=1;')); // NEW
+    const secondRole = appendChild(teamModule, new TestCell('relationships-second-role', role.value.cloneNode(true), 'role_card=1;')); // NEW
+    secondRole.setAttribute('trellis_role_garden_module_id', 'other-garden'); // NEW
+    h.module.style = 'module=1;'; h.outside.style = 'module=1;'; // NEW
+    h.module.setAttribute(users.attrs.owner, bob.id); h.outside.setAttribute(users.attrs.owner, bob.id); // NEW
+    h.module.setAttribute(users.attrs.accessGrants, JSON.stringify([{ subjectType: 'team', teamId: team.id, preset: 'gardener' }, { userId: bob.id, preset: 'coordinator' }, { userId: bob.id, preset: 'gardener', derived: true, sourceTeamIds: [team.id] }])); // NEW
+    const bed = appendChild(h.module, makeXmlCell(h.document, 'relationships-bed', { garden_bed: '1' })); // NEW
+    const board = appendChild(h.module, makeXmlCell(h.document, 'relationships-board', { board_key: 'KANBAN_BOARD', [users.attrs.owner]: bob.id })); // NEW
+    const roadmap = appendChild(h.module, makeXmlCell(h.document, 'relationships-roadmap', { roadmap_type: 'board', [users.attrs.owner]: bob.id })); // NEW
+    const pairs = selection => Array.from(users.getSelectedScopeRelationships(selection), item => [item.subjectCell.id, item.scopeCell.id, item.kind, item.preset || ''].join(':')).sort(); // NEW
+    return { ...h, users, bob, teamModule, team, role, field, secondRole, bed, board, roadmap, pairs }; // NEW
+} // NEW
+
+test('selected scope relationships distinguish direct ownership and team grants without expanding inheritance', t => { // NEW
+    const h = scopeRelationshipFixture(t); // NEW
+    const rolePairs = h.pairs([h.role]); // NEW
+    assert.equal(rolePairs.length, 4); // NEW
+    for (const scope of [h.module, h.outside, h.board, h.roadmap]) assert.ok(rolePairs.includes([h.role.id, scope.id, 'ownership', ''].join(':'))); // NEW
+    assert.equal(rolePairs.some(pair => pair.includes(h.bed.id)), false); // NEW
+    assert.deepEqual(h.pairs([h.field]), rolePairs); // NEW
+    assert.deepEqual(h.pairs([h.team]), [[h.team.id, h.module.id, 'team-access', 'gardener'].join(':')]); // NEW
+    const relationships = h.users.getSelectedScopeRelationships([h.module]); // NEW
+    assert.equal(relationships.length, 3); // NEW
+    assert.equal(relationships.filter(item => item.kind === 'ownership').length, 2); // NEW
+    assert.equal(relationships.find(item => item.kind === 'team-access').presetLabel, 'Gardener'); // NEW
+    assert.deepEqual(h.pairs([h.teamModule]), []); // NEW
+}); // NEW
+
+test('relationship selection unions endpoints and is read-only and confined to live page cells', t => { // NEW
+    const h = scopeRelationshipFixture(t); // NEW
+    const snapshot = () => Array.from(h.model.cells.values(), cell => [cell.id, cell.style, cell.value?.outerHTML || cell.value]); // NEW
+    const before = snapshot(), writes = h.model.setValueCalls || 0; // NEW
+    const expected = [...new Set([...h.pairs([h.team]), ...h.pairs([h.outside])])].sort(); // NEW
+    assert.deepEqual(h.pairs([h.team, h.outside, h.team]), expected); // NEW
+    const detached = makeXmlCell(h.document, 'off-page', { garden_bed: '1', [h.users.attrs.owner]: h.bob.id }); // NEW
+    assert.deepEqual(h.pairs([detached]), []); assert.deepEqual(h.pairs([]), []); // NEW
+    assert.equal(h.pairs([h.role]).some(pair => pair.includes(detached.id)), false); // NEW
+    assert.deepEqual(snapshot(), before); assert.equal(h.model.setValueCalls || 0, writes); // NEW
+    const store = h.users._test.readStore(); store.usersEnabled = false; h.users._test.writeStore(store); assert.deepEqual(h.pairs([h.role, h.team, h.module]), []); // NEW
+}); // NEW
+
+test('relationships drop inactive, unlinked, disabled, missing, archived, and unassigned subjects', t => { // NEW
+    const h = scopeRelationshipFixture(t); // NEW
+    h.role.setAttribute('trellis_role_inactive', '1'); assert.deepEqual(h.pairs([h.role]), []); // NEW
+    h.secondRole.removeAttribute(h.users.attrs.roleUser); assert.deepEqual(h.pairs([h.outside]), []); // NEW
+    h.role.removeAttribute('trellis_role_inactive'); h.role.setAttribute(h.users.attrs.roleUser, 'missing-user'); assert.deepEqual(h.pairs([h.role]), []); // NEW
+    h.role.setAttribute(h.users.attrs.roleUser, h.bob.id); assert.equal(h.users.setUserDisabled(h.bob.id, true).ok, true); assert.deepEqual(h.pairs([h.role]), []); // NEW
+    h.team.setAttribute(h.users.attrs.teamArchived, '1'); assert.deepEqual(h.pairs([h.team]), []); // NEW
+    h.team.removeAttribute(h.users.attrs.teamArchived); h.team.setAttribute(h.users.attrs.teamUnassigned, '1'); assert.deepEqual(h.pairs([h.team]), []); // NEW
+}); // NEW
+
+test('relationship projection uses accepted ownership and grants when a shared policy is present', t => { // NEW
+    const h = scopeRelationshipFixture(t), id = h.users.getDiagramKey(true); // NEW
+    const store = JSON.parse(h.layer.getAttribute('trellis_users_json')); // NEW
+    const key = JSON.stringify(['', h.module.id]); // NEW
+    h.graph.__trellisSharedPolicy = { diagramId: id, store, cells: new Map([[key, { attributes: { [h.users.attrs.owner]: 'unknown-owner', [h.users.attrs.accessGrants]: '[]' } }]]) }; // NEW
+    assert.deepEqual(h.pairs([h.module]), []); // NEW
+    assert.equal(h.pairs([h.role]).some(pair => pair.includes(':module:')), false); // NEW
+    assert.equal(h.pairs([h.role]).some(pair => pair.includes(':outside:')), true); // NEW
+}); // NEW
+
 function buttonByTextIn(root, text) {
     return Array.from(root.querySelectorAll("button")).find(button => button.textContent === text);
 }

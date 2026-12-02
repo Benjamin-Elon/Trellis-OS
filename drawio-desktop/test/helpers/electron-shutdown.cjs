@@ -5,6 +5,7 @@ const GRACEFUL_SHUTDOWN_MS = 60000, PARENT_SHUTDOWN_MS = 75000, OUTER_MARGIN_MS 
 /** Observe real child closure; request Quit before escalating, and never report a deadline as success. */ // NEW
 function monitorOwnedShutdown(child, { requestStop, diagnostic = console.error, kill = killOwnedChild }) { // NEW
     let requested = false, forced = false, timedOut = false, closed = false, forceTimer, exitTimer; // NEW
+    const started = performance.now(); // NEW: observed elapsed time does not imply active CPU time.
     let resolve, reject; // NEW
     const result = new Promise((yes, no) => { resolve = yes; reject = no; }); // NEW
     result.catch(() => {}); // NEW: callers may await teardown after an earlier startup failure; retain the rejection for them.
@@ -13,14 +14,17 @@ function monitorOwnedShutdown(child, { requestStop, diagnostic = console.error, 
     child.once('close', (code, signal) => { closed = true; clear(); resolve({ code, signal, forced, timedOut }); }); // NEW
     function stop(reason = 'teardown') { // NEW
         if (reason === 'deadline') timedOut = true; // NEW
-        if (closed || requested || child.exitCode != null || child.signalCode != null) return result; // CHANGE
-        requested = true; diagnostic('ELECTRON_SHUTDOWN: ' + JSON.stringify({ pid: child.pid, phase: 'requested', reason })); // NEW
+        if (closed || requested) return result; // CHANGE: process exit can precede stdio closure; it must not disable the close deadline.
+        requested = true; diagnostic('ELECTRON_SHUTDOWN: ' + JSON.stringify({ pid: child.pid, phase: 'requested', reason, at: new Date().toISOString(), elapsedMs: performance.now() - started })); // CHANGE
         forceTimer = setTimeout(() => { // NEW
             if (closed || child.exitCode != null || child.signalCode != null) return; // NEW
             forced = true; diagnostic('ELECTRON_SHUTDOWN: ' + JSON.stringify({ pid: child.pid, phase: 'forced', reason })); // NEW
             try { kill(child); } catch (error) { diagnostic('Owned child termination failed: ' + error.message); } // NEW
         }, PARENT_SHUTDOWN_MS); // NEW
-        exitTimer = setTimeout(() => { clear(); reject(new Error('Owned Electron child did not close after forced termination: ' + child.pid)); }, PARENT_SHUTDOWN_MS + OUTER_MARGIN_MS); // NEW
+        exitTimer = setTimeout(() => { // CHANGE
+            clear(); reject(new Error('Owned Electron child did not close after forced termination: ' + child.pid)); // CHANGE
+            if (child.exitCode != null || child.signalCode != null) { child.stdout?.destroy(); child.stderr?.destroy(); } // NEW: release our observation pipes after confirmed process exit, preserving the failure and retained profile.
+        }, PARENT_SHUTDOWN_MS + OUTER_MARGIN_MS); // CHANGE
         Promise.resolve().then(requestStop).catch(error => diagnostic('Quit request failed: ' + error.message)); // NEW
         return result; // NEW
     } // NEW
@@ -65,11 +69,21 @@ async function runProductionFixture(helper, env, timeoutMs, args = []) { // CHAN
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-fixture-run-')); // NEW
     if (path.dirname(path.resolve(directory)) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('trellis-fixture-run-')) throw Error('Invalid fixture control directory.'); // NEW
     const stopFile = path.join(directory, 'stop'), environment = { ...process.env, ...env, TRELLIS_FIXTURE_STOP_FILE: stopFile }; delete environment.ELECTRON_RUN_AS_NODE; // NEW
+    const started = performance.now(); let confirmedClose = false, readyMs = null, timeoutLatenessMs = null; // NEW
     const child = require('node:child_process').spawn(require('electron'), [helper, ...args], { env: environment, windowsHide: true }); // NEW
-    let stdout = '', stderr = ''; child.stdout.on('data', data => { stdout += data; }); child.stderr.on('data', data => { stderr += data; }); // NEW
+    let stdout = '', stderr = ''; child.stdout.on('data', data => { stdout += data; if (environment.TRELLIS_TEST_PROFILE === '1' && readyMs === null && stdout.includes('LIVE_PREFERENCES_READY')) readyMs = performance.now() - started; }); child.stderr.on('data', data => { stderr += data; }); // CHANGE: diagnostic readiness includes process launch and IPC delivery; ordinary runs do not scan output.
     const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(stopFile, '') }); // NEW
-    const timer = setTimeout(() => { void shutdown.stop('deadline'); }, timeoutMs); // NEW
-    try { return { ...await shutdown.result, stdout, stderr }; } // NEW
-    finally { clearTimeout(timer); if (child.pid == null || child.exitCode != null || child.signalCode != null) await fs.rm(directory, { recursive: true, force: true }); } // NEW
+    const deadline = performance.now() + timeoutMs; // NEW: measure lateness from timer registration, separately from process launch.
+    const timer = setTimeout(() => { timeoutLatenessMs = Math.max(0, performance.now() - deadline); void shutdown.stop('deadline'); }, timeoutMs); // CHANGE
+    try { const result = await shutdown.result; confirmedClose = true; return { ...result, stdout, stderr }; } // CHANGE
+    catch (error) { // NEW: a rejected close observation must not discard the buffered failure evidence.
+        console.error('ELECTRON_FIXTURE_FAILURE:' + JSON.stringify({ helper: path.basename(helper), pid: child.pid, controlDirectory: directory })); // NEW
+        if (stdout) console.error(stdout); if (stderr) console.error(stderr); throw error; // NEW
+    } // NEW
+    finally { // CHANGE
+        clearTimeout(timer); // CHANGE
+        if (environment.TRELLIS_TEST_PROFILE === '1') console.log('FIXTURE_PROCESS_PROFILE:' + JSON.stringify({ helper: path.basename(helper), elapsedMs: performance.now() - started, productionReadyMs: readyMs, timeoutLatenessMs, confirmedClose })); // NEW
+        if (child.pid == null || confirmedClose) await fs.rm(directory, { recursive: true, force: true }); // CHANGE: an exit event alone cannot authorize deleting the controls.
+    } // CHANGE
 } // NEW
 module.exports.runProductionFixture = runProductionFixture; // NEW

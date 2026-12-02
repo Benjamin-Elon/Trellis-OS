@@ -2,7 +2,7 @@
 
 Open **Add plant** or **Edit** from the scheduler's crop controls. The desktop
 plant editor includes a **Crop data generator** above the existing form. A
-signed-in profile needs an OpenAI key saved through **Extras → API keys…**.
+signed-in profile needs an OpenAI key saved through **Settings → Advanced Settings → API keys…**. <!-- CHANGE -->
 Generation runs in the desktop runtime; Python is not required by the app.
 
 ## Single crops and batches

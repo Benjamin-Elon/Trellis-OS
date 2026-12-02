@@ -26,9 +26,9 @@ function references() { // NEW
 } // NEW
 
 function fixture(t) { // NEW
-    const h = loadPlantTilerMxGraph(), { window: w, graph, ui } = h; t.after(() => h.close()); // NEW
+    const h = loadPlantTilerMxGraph(), { window: w, graph, ui } = h; const file = { isEditable: () => true, save(_force, done) { this.data = ui.getFileData ? ui.getFileData() : w.mxUtils.getXml(new w.mxCodec().encode(graph.model)); done(); } }; ui.getCurrentFile = () => file; t.after(() => h.close()); // CHANGE
     const load = name => w.eval(fs.readFileSync(new URL('../drawio/src/main/webapp/' + name, import.meta.url), 'utf8')); // NEW
-    load('js/trellis-reference-core.js'); load('js/trellis-project-location.js'); // NEW
+    load('js/trellis-reference-core.js'); load('js/trellis-project-location.js'); load('js/trellis-garden-home.js'); // CHANGE
     const store = references(), service = createReferenceDatabaseService({ Database: Sqlite, readDefaults() { throw new Error('No ambient defaults permitted.'); } }); // NEW
     t.after(() => service.closeOwner('test')); // NEW
     const node = attributes => { const value = w.mxUtils.createXmlDocument().createElement('object'); for (const [key, item] of Object.entries(attributes)) value.setAttribute(key, String(item)); return value; }; // NEW
@@ -99,7 +99,7 @@ test('Garden Settings inherits the project city and keeps it read-only for nonad
     f.graph.__trellisReferences.templates = async () => []; // NEW
     f.graph.__trellisUsers = { isEnabled: () => true, getCurrentUser: () => ({ id: 'member', admin: false }) }; // NEW
     let dialog; f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; // NEW
-    await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); // NEW
+    await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); [...dialog.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); // CHANGE
     assert.match(dialog.textContent, /Project city.*[Aa]pplies to all garden modules/u); // CHANGE: support the shared city picker's separate explanatory sentence.
     const city = dialog.querySelector('[aria-label="Project city (administrator controlled)"]'); assert.ok(city); assert.equal(city.firstChild.inert, true); // NEW
     assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); assert.equal(f.window.TrellisProjectLocation.read(f.ui).city.city_id, 1); // NEW
@@ -108,7 +108,7 @@ test('Garden Settings inherits the project city and keeps it read-only for nonad
 test('an administrator saves the project city once without creating module overrides', async t => { // NEW
     const f = fixture(t), L = f.window.TrellisProjectLocation; let dialog; // NEW
     f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
-    await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); // NEW
+    await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); [...dialog.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); // CHANGE
     const city = dialog.querySelector('[data-trellis-quickstart="settings-city"]'); city.value = '2'; // NEW
     [...dialog.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); // NEW
     for (let count = 0; count < 30 && L.read(f.ui).city.city_id !== 2; count++) await new Promise(resolve => setTimeout(resolve, 10)); // NEW
@@ -118,7 +118,7 @@ test('an administrator saves the project city once without creating module overr
 }); // NEW
 test('Garden Settings saves shared project use with its existing city and garden transaction', async t => { // NEW
     const f = fixture(t); f.load('js/trellis-project-license.js'); let dialog; f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
-    f.ui.confirm = (_message, yes) => yes(); await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); const modes = dialog.querySelectorAll('[aria-label="Project use"] button'); assert.equal(modes[0].getAttribute('aria-pressed'), 'true'); // CHANGE: use the confirmed personal/commercial buttons in the current Settings form.
+    f.ui.confirm = (_message, yes) => yes(); await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); [...dialog.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); const modes = dialog.querySelectorAll('[aria-label="Project use"] button'); assert.equal(modes[0].getAttribute('aria-pressed'), 'true'); // CHANGE: use the confirmed personal/commercial buttons in the current Settings form.
     modes[1].click(); dialog.querySelector('[aria-label="Project organisation (optional)"]').value = 'Community farm'; assert.match(dialog.textContent, /does not grant approval/); // CHANGE
     dialog.querySelector('[data-trellis-quickstart="settings-save"]').click(); for (let count = 0; count < 30 && dialog.isConnected; count++) await new Promise(resolve => setTimeout(resolve, 10)); // NEW
     assert.equal(dialog.isConnected, false, dialog.textContent); const license = f.window.TrellisProjectLicense.read(f.ui); assert.equal(f.window.TrellisProjectLicense.enabled(license, f.window.TrellisProjectLicense.currentYear()), true); assert.equal(license.organization, 'Community farm'); // CHANGE: verify current-year use and organization at the existing atomic save boundary.
@@ -140,7 +140,7 @@ test('an administrator saves the shared city from a garden on another page', asy
     const projectPage = { root: projectRoot, getId: () => 'project-page' }, otherPage = { root: otherRoot, getId: () => 'other-page' }; // NEW
     f.ui.pages = [projectPage, otherPage]; f.ui.currentPage = otherPage; let dialog; // NEW
     f.ui.showDialog = node => { dialog = node; w.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
-    await f.graph.__trellisStarterSettings.open(garden, null, () => {}); // NEW
+    await f.graph.__trellisStarterSettings.open(garden, null, () => {}); [...dialog.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); // CHANGE
     dialog.querySelector('[data-trellis-quickstart="settings-city"]').value = '2'; // NEW
     [...dialog.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); // NEW
     for (let count = 0; count < 30 && L.read(f.ui).city.city_id !== 2; count++) await new Promise(resolve => setTimeout(resolve, 10)); // NEW

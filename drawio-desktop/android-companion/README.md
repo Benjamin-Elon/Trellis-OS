@@ -1,5 +1,7 @@
 # Trellis Android field companion
 
+The companion includes object-linked observations, photos, an Alerts tab and optional follow-up tasks. Drafts and rejected reports remain recoverable on the phone; desktop acceptance uses existing task/comment permissions. See [mobile observations](../docs/mobile-observations.md) for behavior, compatibility and focused checks. <!-- NEW -->
+
 This is a locally bundled Capacitor app with its own native Syncthing process. No separately installed synchronization app, Trellis account server, or remote web application is required. The current physical-device build supports ARM64 Android 8 (API 26) and later. x86 emulator and 32-bit ARM packages are not included.
 
 Build from this directory with `npm ci`, then `npm run build:android`. Set `ANDROID_HOME` and `JAVA_HOME` if Android Studio is not in the default Windows locations. The build downloads and checks Go 1.26.2 and Syncthing 2.1.6, keeps tools under `.tool-cache`, compiles the engine into `jniLibs/arm64-v8a/libsyncthing.so`, copies the shared desktop protocols, and runs Gradle. The resulting debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`.

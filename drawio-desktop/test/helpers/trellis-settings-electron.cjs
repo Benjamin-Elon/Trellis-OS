@@ -4,12 +4,13 @@ const { app, BrowserWindow, ipcMain } = require('electron'); // NEW
 const root = path.resolve(__dirname, '../..'), webapp = path.join(root, 'drawio/src/main/webapp'), output = path.join(root, '.test-artifacts/tabbed-settings'); // NEW
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-tabbed-settings-')); app.setPath('userData', profile); // NEW
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // NEW
-const watchdog = setTimeout(() => { console.error('Settings layout fixture timed out'); app.exit(1); }, 90000); // NEW
+const watchdog = setTimeout(() => { console.error('Settings layout fixture timed out'); app.exit(1); }, 150000); // CHANGE: exercise ordinary save recovery as well as initial setup within the parent's bound.
 app.whenReady().then(async () => { // NEW
     const { createReferenceDatabaseService } = await import('../../src/main/trellis-reference-database.js'), Database = require('better-sqlite3'); // NEW
     const service = createReferenceDatabaseService({ Database, readDefaults: () => new Database(path.join(root, 'trellis_database/Trellis_database.sqlite'), { readonly: true }) }); // NEW
     ipcMain.handle('settings-reference', (_event, method, payload) => service.request('settings-test', method, payload)); // NEW
-    const win = new BrowserWindow({ show: false, width: 1500, height: 1000, webPreferences: { sandbox: false, nodeIntegration: true, contextIsolation: false, backgroundThrottling: false } }); // NEW
+    const win = new BrowserWindow({ show: false, width: 1500, height: 1000, webPreferences: { sandbox: false, nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true } }); // CHANGE: hidden preparation stages need the same native frame clock as the existing cluster fixture.
+    win.webContents.setFrameRate(60); // CHANGE: retain real compositor frames and the existing first-save deadline.
     const run = source => win.webContents.executeJavaScript(source), load = relative => run(fs.readFileSync(path.join(webapp, relative), 'utf8') + '\n;void 0;'); // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); }); // NEW
     try { // NEW
@@ -145,7 +146,8 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('unitsControl().value'),'imperial'); // CHANGE
         assert.deepEqual(await run('pathState()'),[[true,false,'1.969'],[false,true,'2.461'],[true,false,'3.937']]); // CHANGE
         await run('ui.hideDialog();void 0;'); // CHANGE
+        await require('./settings-save-feedback.cjs')({ run, win, output }); // NEW: ordinary Settings waits for persistence and retains applied settings across Retry/cancellation.
         await require('./first-save-feedback.cjs')({ run, win, output }); // NEW: native focus and failure recovery run against the production initial-save controller and Settings form.
-        console.log('TABBED_SETTINGS:passed'); clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); app.exit(0); // NEW
+        clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); console.log('TABBED_SETTINGS:passed'); app.exit(0); // CHANGE: report completion after renderer and database cleanup.
     } catch (error) { console.error(error.stack || error); fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'layout-failure.png'), (await win.webContents.capturePage()).toPNG()); clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); app.exit(1); } // NEW
 }).catch(error => { console.error(error); app.exit(1); }); // NEW

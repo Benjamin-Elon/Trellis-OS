@@ -1,3 +1,6 @@
+import { projectAuthorityParent } from './trellis-coordinator-policy.js'; // NEW
+import { verifyCommunityProofAuthorization } from './trellis-community-proof-authorization.js'; // NEW
+import { communityProofFacts } from './trellis-community-facts.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 /** Garden managers authorize access; the coordinator only validates and publishes their signed decision. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, inspectDiagram, verifyRecord, safeId, hasCanvasAccess, activeAccessTeams } from './trellis-share-protocol.js'; // NEW
@@ -16,10 +19,11 @@ export function managesCommunityScope(state, user, cell) { // NEW
         if (grants.some(grant => (grant.userId === user.id || grant.subjectType === 'team' && teams.has(grant.teamId)) && grant.capabilities?.includes('manage_access'))) return true; // NEW
     } return false; // NEW
 } // NEW
-function associationEntry(receipt, canvas, state) { // NEW
+function associationEntry(receipt, canvas, state, authority) { // NEW
     const p = receipt?.payload, signer = p?.epoch === state.epoch && p.deviceId === canvas.coordinatorDeviceId ? canvas.coordinatorPublicKey : canvas.coordinatorHistory?.find(item => item.epoch === p?.epoch && item.deviceId === p.deviceId && item.sequence >= p.sequence)?.publicKey; // NEW
+    const parent = authority?.version === 2 ? projectAuthorityParent(authority, p.epoch) : null, retainedSigner = parent?.deviceId === p.deviceId && parent.parent.sequence >= p.sequence ? parent.coordinatorPublicKey || parent.members.find(member => member.deviceId === p.deviceId)?.publicKey : null; // NEW
     const proposal = p?.proposal?.payload, command = proposal?.command?.payload; // NEW
-    if (p?.schema !== canvas.protocolVersion || p.shareId !== canvas.shareId || p.diagramId !== canvas.diagramId || p.kind !== 'receipt' || !Number.isSafeInteger(p.sequence) || p.sequence < 1 || p.sequence > state.sequence || !verifyRecord(receipt, signer) || p.payloadHash !== digest(canonical(proposal)) || proposal.kind !== 'community-command' || command.kind !== 'bootstrap' || command.shareId !== canvas.shareId || command.diagramId !== canvas.diagramId || command.data.entry.id !== command.data.communityId) throw new Error('Access request has no accepted project association.'); // NEW
+    if (p?.schema !== canvas.protocolVersion || p.shareId !== canvas.shareId || p.diagramId !== canvas.diagramId || p.kind !== 'receipt' || !Number.isSafeInteger(p.sequence) || p.sequence < 1 || p.sequence > state.sequence || !verifyRecord(receipt, signer || retainedSigner) || p.payloadHash !== digest(canonical(proposal)) || proposal.kind !== 'community-command' || command.kind !== 'bootstrap' || command.shareId !== canvas.shareId || command.diagramId !== canvas.diagramId || command.data.entry.id !== command.data.communityId) throw new Error('Access request has no accepted project association.'); // NEW
     return command.data.entry; // NEW
 } // NEW
 /** Called only after request/manager verification; keep the unique owner binding and Users suspension boundary. */ // NEW
@@ -34,8 +38,9 @@ export function communityRequestAccount(state, request, manager, at) { // NEW
 export function applyCommunityAccess(previous, proposal, canvas) { // NEW
     const grant = proposal.grant, request = grant?.request, decision = grant?.decision, r = request?.payload, d = decision?.payload?.data; // NEW
     if (proposal.deviceId !== canvas.coordinatorDeviceId || proposal.kind !== 'community-access' || r?.schema !== SYNC_PROTOCOL.community || r.kind !== 'access-request' || r.data?.shareId !== canvas.shareId || r.data.diagramId !== canvas.diagramId || decision?.payload?.kind !== 'access-decision' || d?.approved !== true || d.requestId !== r.id || d.requestHash !== communityHash(request) || d.shareId !== canvas.shareId || !Object.hasOwn(COMMUNITY_PRESETS, d.preset) || !Array.isArray(d.scopes) || !d.scopes.length) throw new Error('Invalid immutable access-manager decision.'); // NEW
-    const entry = associationEntry(grant.associationReceipt, canvas, previous), community = verifyCommunityEvidence(grant.communityProof, entry); // NEW
-    if (r.communityId !== entry.id || !community.members.has(r.actorIdentityId) || !community.gardens.some(garden => garden.anchor.shareId === grant.sourceAnchor?.shareId && garden.anchor.genesisCoordinatorPublicKey === grant.sourceAnchor.genesisCoordinatorPublicKey) || !community.gardens.some(garden => garden.anchor.shareId === canvas.shareId) || grant.sourceEvidence?.payload?.binding?.communityId !== entry.id) throw new Error('The requester lacks verified source community membership.'); // NEW
+    const entry = associationEntry(grant.associationReceipt, canvas, previous, grant.associationAuthority), community = communityProofFacts(grant.communityProof, entry); // NEW
+    if (grant.authorization) verifyCommunityProofAuthorization(grant.authorization, grant.communityProof, entry, grant.authorization.intent); // NEW
+    if (r.communityId !== entry.id || !community.member(r.actorIdentityId) || community.garden(grant.sourceAnchor?.shareId)?.anchor.genesisCoordinatorPublicKey !== grant.sourceAnchor.genesisCoordinatorPublicKey || !community.garden(canvas.shareId) || grant.sourceEvidence?.payload?.binding?.communityId !== entry.id) throw new Error('The requester lacks verified source community membership.'); // NEW
     verifyGardenEvidence(grant.sourceEvidence, grant.sourceAnchor); const requester = evidenceSigner(grant.sourceEvidence, request); // NEW
     if (!requester || !Array.isArray(r.data.devices) || !r.data.devices.length || r.data.devices.some(device => !requester.devices.some(approved => approved.deviceId === device.deviceId && approved.publicKey === device.publicKey))) throw new Error('Unapproved requester device.'); // NEW
     const state = inspectDiagram(previous.xml), manager = state.store.users?.find(user => user.portableIdentityId === decision.payload.actorIdentityId && !user.disabled && hasCanvasAccess(state, user.id, proposal.at)), device = canvas.members.find(device => device.deviceId === decision.payload.authorDeviceId && device.userId === manager?.id); // NEW

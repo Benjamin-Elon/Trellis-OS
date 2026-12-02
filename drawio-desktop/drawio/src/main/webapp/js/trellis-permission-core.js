@@ -3,24 +3,49 @@
   'use strict'; // NEW
 
   const COMMENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // NEW
+  /** Validate embedded normalized raster attachments without accepting HTML image markup. */ // NEW
+  function commentPhotos(value) { // NEW
+    if (!Array.isArray(value) || value.length > 3) throw new Error('Choose at most three photos.'); // NEW
+    return value.map(photo => { // NEW
+      if (!photo || Object.keys(photo).sort().join(',') !== 'dataUrl,thumbnail') throw new Error('Invalid observation photo.'); // NEW
+      for (const [key, maximum] of [['dataUrl', 2 * 1024 * 1024], ['thumbnail', 128 * 1024]]) { // NEW
+        const data = photo[key]; // NEW
+        if (typeof data !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > Math.ceil(maximum * 4 / 3) + 32) throw new Error('Observation photo exceeds its limit.'); // NEW
+        if (root.TrellisContentPolicy?.rasterInfo) { // NEW
+          const raw = data.slice(data.indexOf(',') + 1), bytes = root.Buffer ? new Uint8Array(root.Buffer.from(raw, 'base64')) : Uint8Array.from(root.atob(raw), c => c.charCodeAt(0)); // NEW
+          const info = root.TrellisContentPolicy.rasterInfo(bytes); // NEW
+          if (info.mime !== 'image/jpeg' || Math.max(info.width, info.height) > (key === 'thumbnail' ? 480 : 2048)) throw new Error('Invalid observation photo dimensions.'); // NEW
+        } // NEW
+      } // NEW
+      return { dataUrl: photo.dataUrl, thumbnail: photo.thumbnail }; // NEW
+    }); // NEW
+  } // NEW
+  /** Canonical defaults permit upgrading legacy records without changing their meaning. */ // NEW
+  function observationComment(item) { return { ...item, photos: item.photos || [], observedAt: item.observedAt ?? null, observation: item.observation === true }; } // NEW
+  function encodeComments(comments, raw = '') { // NEW
+    if (!comments.length) return ''; // NEW
+    const version = raw && JSON.parse(raw).version === 3 || comments.some(item => item.observation || item.photos?.length) ? 3 : 2; // NEW
+    return JSON.stringify({ version, comments: version === 3 ? comments.map(observationComment) : comments }); // NEW
+  } // NEW
   function parseComments(raw) { // NEW
     if (!raw) return []; // CHANGE
     const value = JSON.parse(raw), // NEW
       ids = new Set(); // CHANGE
-    if (!value || Object.keys(value).length !== 2 || ![1, 2].includes(value.version) || !Array.isArray(value.comments)) throw new Error('Unsupported or damaged comments data.'); // CHANGE
+    if (!value || Object.keys(value).length !== 2 || ![1, 2, 3].includes(value.version) || !Array.isArray(value.comments)) throw new Error('Unsupported or damaged comments data.'); // CHANGE
     return value.comments.map(record => { // NEW
       const timestamp = number => Number.isSafeInteger(number) && number >= 0; // CHANGE
       const keys = ['id', 'authorUserId', 'authorName', 'html', 'createdAt', 'updatedAt', 'resolvedAt', 'resolvedByUserId', 'resolvedByName']; // CHANGE
-      if (value.version === 2) keys.push('isAlert'); // CHANGE: version 1 remains readable without rewriting saved discussion.
+      if (value.version >= 2) keys.push('isAlert'); if (value.version === 3) keys.push('photos', 'observedAt', 'observation'); // CHANGE // CHANGE: version 1 remains readable without rewriting saved discussion.
       if (!record || Object.keys(record).length !== keys.length || !keys.every(key => Object.prototype.hasOwnProperty.call(record, key)) || // NEW
       !['id', 'authorUserId', 'authorName', 'html'].every(key => typeof record[key] === 'string' && record[key].trim()) || ids.has(record.id) || // NEW
-      !timestamp(record.createdAt) || !timestamp(record.updatedAt) || record.updatedAt < record.createdAt || value.version === 2 && typeof record.isAlert !== 'boolean' || // NEW
+      !timestamp(record.createdAt) || !timestamp(record.updatedAt) || record.updatedAt < record.createdAt || value.version >= 2 && typeof record.isAlert !== 'boolean' || // NEW
       !(record.resolvedAt === null && record.resolvedByUserId === null && record.resolvedByName === null || // NEW
       timestamp(record.resolvedAt) && record.resolvedAt >= record.updatedAt && typeof record.resolvedByUserId === 'string' && record.resolvedByUserId && typeof record.resolvedByName === 'string' && record.resolvedByName)) throw new Error('Unsupported or damaged comments data.'); // CHANGE
+      if (value.version === 3) { commentPhotos(record.photos); if (typeof record.observation !== 'boolean' || !(record.observedAt === null || timestamp(record.observedAt))) throw new Error('Invalid observation metadata.'); } // NEW
       ids.add(record.id); // NEW
       return { // NEW
         ...Object.fromEntries(keys.map(key => [key, record[key]])), // NEW
-        isAlert: value.version === 2 ? record.isAlert : false // NEW
+        isAlert: value.version >= 2 ? record.isAlert : false // NEW
       }; // CHANGE
     }); // CHANGE
   } // CHANGE
@@ -28,11 +53,11 @@
   /** A single policy shared by the UI and Users model guard; history replay remains the host's responsibility. */ // CHANGE
   function commentsChangeAllowed(beforeRaw, afterRaw, actor, now, normalizeHtml, maximumAge = 60000) { // NEW
     try { // NEW
-      if (!actor || !actor.enabled || !actor.editable || !actor.user || !actor.user.id) return false; // CHANGE
-      const before = parseComments(beforeRaw), // NEW
-        after = parseComments(afterRaw), // NEW
+      if (!actor || !actor.enabled || !(actor.editable || actor.canReport) || !actor.user || !actor.user.id) return false; // CHANGE
+      const before = parseComments(beforeRaw).map(observationComment), // CHANGE // NEW
+        after = parseComments(afterRaw).map(observationComment), // CHANGE // NEW
         previous = new Map(before.map(item => [item.id, item])); // CHANGE
-      if (beforeRaw && afterRaw && JSON.parse(beforeRaw).version === 2 && JSON.parse(afterRaw).version !== 2) return false; // CHANGE: old writers must not downgrade alert-aware discussion.
+      if (beforeRaw && afterRaw && JSON.parse(beforeRaw).version > JSON.parse(afterRaw).version) return false; // CHANGE: old writers must not downgrade alert-aware discussion.
       const moderator = item => item.authorUserId === actor.user.id || actor.user.admin || actor.ownerUserId === actor.user.id; // CHANGE
       const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right); // CHANGE
       const recent = time => time <= now && now - time < maximumAge; // CHANGE: allow synchronous model listeners to run milliseconds after the command timestamp.
@@ -42,11 +67,13 @@
         previous.delete(item.id); // CHANGE
         if (old && equal(old, item)) continue; // CHANGE
         changes++; // CHANGE
+        if (!actor.editable && (old || !item.observation || !item.isAlert)) return false; // NEW: reporting cannot moderate or rewrite existing content.
         if (item.html !== normalizeHtml(item.html)) return false; // CHANGE
         if (!old) { // NEW
           if (item.authorUserId !== actor.user.id || item.authorName !== actor.user.name || !recent(item.createdAt) || item.updatedAt !== item.createdAt || item.resolvedAt !== null) return false; // CHANGE
           continue; // CHANGE
         } // CHANGE
+        if (item.observation !== old.observation || item.observedAt !== old.observedAt || JSON.stringify(item.photos) !== JSON.stringify(old.photos)) return false; // NEW: attachment editing requires a separate explicit workflow.
         if (item.authorUserId !== old.authorUserId || item.authorName !== old.authorName || item.createdAt !== old.createdAt) return false; // CHANGE
         if (item.html !== old.html) { // NEW
           if (old.authorUserId !== actor.user.id || !recent(item.updatedAt) || item.updatedAt < old.updatedAt || item.resolvedAt !== null) return false; // CHANGE
@@ -64,7 +91,7 @@
       } // CHANGE
       for (const old of previous.values()) { // NEW
         changes++; // NEW
-        if (!moderator(old) || old.resolvedAt === null || now - old.resolvedAt < COMMENT_RETENTION_MS) return false; // NEW
+        if (!actor.editable || !moderator(old) || old.resolvedAt === null || now - old.resolvedAt < COMMENT_RETENTION_MS) return false; // NEW
       } // CHANGE
       return changes === 1; // CHANGE: one user action cannot smuggle unrelated comment changes.
     } catch (_) { // NEW
@@ -502,7 +529,7 @@
   /** Action permissions exclude freshness, activity reservations, document locks and UI state. */ // NEW
   function authorize(snapshot, actor, action, key, at, legacyInventoryAuthority = false) { // NEW
     try { // NEW
-      if (!['edit', 'move', 'add', 'delete', 'createPlanting', 'managePlanting', 'moveTask', 'editTaskDetails', 'manageContent', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'transferOwnership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(false, 'Unknown permission action.'); // CHANGE
+      if (!['reportObservation', 'edit', 'move', 'add', 'delete', 'createPlanting', 'managePlanting', 'moveTask', 'editTaskDetails', 'manageContent', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'transferOwnership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) return decision(false, 'Unknown permission action.'); // CHANGE
       const accessAction = ['manageAccess', 'transferOwnership', 'manageScopeGrants'].includes(action); // NEW
       if (!snapshot.store.usersEnabled) return decision(!accessAction && !['manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)); // NEW
       const account = user(snapshot, actor, at), // NEW
@@ -510,6 +537,7 @@
       if (!account) return decision(false, 'Log in as an active project user.'); // NEW
       if (action === 'add' && (!cell || cell.root || cell.layer)) return decision(true); // NEW
       if (!cell || cell.root || ['move', 'delete'].includes(action) && cell.layer) return decision(false); // NEW
+      if (action === 'reportObservation') return decision(!cell.layer && accessSources(snapshot, actor, key, at).length > 0, 'Garden access is required to report an observation.'); // NEW
       if (action === 'manageTeamMembership') { // CHANGE
         const garden = membershipGarden(snapshot, cell); // CHANGE
         return decision(account.admin || garden && flag(garden, 'garden_module') && authorize(snapshot, actor, 'manageAccess', garden.key, at).allowed, 'Only project admins and this garden’s owners or managers may change team membership.'); // CHANGE
@@ -764,7 +792,7 @@
       if (!options.commentsChangeAllowed || !options.commentsChangeAllowed(old?.attributes.trellis_comments_json || '', next?.attributes.trellis_comments_json || '', { // NEW
         enabled: !!policy.store.usersEnabled, // NEW
         user: account, // NEW
-        editable, // NEW
+        editable, canReport: !!old && can('reportObservation', key), // CHANGE
         ownerUserId: nearestOwner?.attributes[OWNER] || '' // NEW
       }, at)) return decision(false, 'The comment change is not permitted.'); // NEW
     } // NEW
@@ -844,7 +872,7 @@
     if (!structure && (navigationCleanup || derived)) return decision(true); // NEW
     if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name)) && can('moveTask', key)) return decision(true); // NEW: completion and reopening use the existing task-movement permission.
     if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name) && can('moveTask', key) || TASK_DETAILS.has(name) && can('editTaskDetails', key))) return decision(true); // NEW: quantity corrections and completion may share one save; each field still requires its existing permission.
-    if (content.length && !(type(old, 'task') ? content.every(name => TASK_DETAILS.has(name)) && can('editTaskDetails', key) || can('manageContent', key) : planting ? can('managePlanting', key) : can('edit', key))) return decision(false, 'You cannot change this object content.'); // NEW
+    if (content.length && !(content.every(name => name === 'trellis_comments_json') && can('reportObservation', key) || (type(old, 'task') ? content.every(name => TASK_DETAILS.has(name)) && can('editTaskDetails', key) || can('manageContent', key) : planting ? can('managePlanting', key) : can('edit', key)))) return decision(false, 'You cannot change this object content.'); // NEW
     if (structure && !can('move', key)) return decision(false, 'You cannot change this object structure.'); // NEW
 
     return decision(true); // NEW
@@ -872,7 +900,14 @@
 
   /** Orchestrate whole-proposal authorization; a failed object rejects every effect. */ // NEW
   function validateTransition(before, after, actor, at, options = {}) { // NEW
-    try { // NEW
+    try {
+      const alertLinks = new Set(); // NEW
+      for (const cell of Object.values(after.cells)) { // NEW
+        const raw = cell.attributes.trellis_alert_source_json; if (!raw) continue; // NEW
+        const source = JSON.parse(raw); // NEW
+        if (!type(cell, 'task') || Object.keys(source).sort().join(',') !== 'alertId,objectId' || ![source.alertId, source.objectId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 160) || alertLinks.has(JSON.stringify([source.objectId, source.alertId]))) return decision(false, 'An alert may have only one linked task.'); // NEW
+        alertLinks.add(JSON.stringify([source.objectId, source.alertId])); // NEW
+      } // NEW // NEW
       const context = transitionContext(before, after, actor, at, options); // NEW
       const storeChanged = !equal(before.store, after.store); // CHANGE
       if (storeChanged && !rosterChangeAllowed(context.policy, after, actor, at)) return decision(false, 'The roster change is not authorized.'); // CHANGE
@@ -924,7 +959,7 @@
   } // NEW
   root.TrellisPermissionCore = Object.freeze({ // NEW
     CAPABILITIES, // NEW
-    parseComments, // NEW
+    COMMENT_RETENTION_MS, parseComments, commentPhotos, observationComment, encodeComments, // CHANGE // NEW
     commentsChangeAllowed, // NEW
     snapshot, // NEW
     authorize, // NEW

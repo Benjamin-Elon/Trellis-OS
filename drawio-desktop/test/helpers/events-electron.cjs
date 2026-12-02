@@ -1,0 +1,37 @@
+/** NEW: Hidden Chromium exercises shipped UI and a real native service; only project discovery/chat destinations are fixtures. */
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url');
+const { app, BrowserWindow, ipcMain } = require('electron');
+const { installExchangeWorkspaceFixture } = require('./exchange-workspace-fixture.cjs');
+const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'), plugins = path.join(webapp, 'plugins/garden_planner_plugins'), output = path.join(project, '.test-artifacts/events');
+const profile = path.join(app.getPath('temp'), 'trellis-events-ui-' + process.pid); fs.mkdirSync(profile, { recursive: true }); app.setPath('userData', profile);
+app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu');
+app.on('window-all-closed', () => {}); // NEW: finish native cleanup before the test determines its exit code.
+app.whenReady().then(async () => { // NEW
+    const cleanup = [], { eventsFixture, teachingCourse, teachingOffering, communityEvent } = await import('./events-fixture.mjs'), native = await eventsFixture({ after: callback => cleanup.push(callback) });
+    ipcMain.handle('events-fixture', async (event, method, input) => { try { assert.equal(event.senderFrame, event.sender.mainFrame); return { value: await native.service[method](input) }; } catch (error) { return { error: { message: error.message, code: error.code } }; } });
+    const win = new BrowserWindow({ show: false, width: 1600, height: 1050, webPreferences: { preload: path.join(__dirname, 'events-electron-preload.cjs'), contextIsolation: true, sandbox: false, backgroundThrottling: false } }); // CHANGE: use the repository's disposable Electron fixture configuration; production security settings are untouched.
+    const run = code => win.webContents.executeJavaScript(code), pause = () => run('new Promise(resolve=>setTimeout(resolve,90))');
+    async function wait(expression) { for (let i = 0; i < 100; i++) { if (await run(expression)) return; await pause(); } throw Error('Timed out: ' + expression); }
+    async function click(label) { await wait("document.querySelector('.trellis-events')?.getAttribute('aria-busy')!=='true'"); await run('button(' + JSON.stringify(label) + ').click();void 0;'); await pause(); }
+    async function capture(name) { console.log('Rendering ' + name); await pause(); await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); await run('new Promise(resolve=>{requestAnimationFrame(()=>requestAnimationFrame(resolve));setTimeout(resolve,150)})'); fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); } // CHANGE: hidden windows may not receive animation frames until a capture.
+    try {
+        const course = teachingCourse(); course.sessions[0].links.push({ kind: 'web', label: 'Garden planning guide', url: 'https://example.org/guide' });
+        await native.cmd('course.save', { record: course, expectedRevision: 0 }); await native.cmd('offering.save', { record: teachingOffering(), expectedRevision: 0 }); await native.cmd('publish', { id: 'offering-1', expectedRevision: 1 });
+        await native.cmd('event.save', { record: communityEvent(), expectedRevision: 0 }); await native.cmd('publish', { id: 'event-1', expectedRevision: 1 });
+        console.log('Native records ready'); fs.mkdirSync(output, { recursive: true }); const html = path.join(profile, 'fixture.html'); fs.writeFileSync(html, '<!doctype html><meta charset="utf-8"><base href="' + pathToFileURL(webapp + path.sep).href + '"><body><textarea id="underlying">Unsaved garden</textarea>'); await win.loadURL(pathToFileURL(html).href); console.log('Renderer loaded'); // CHANGE
+        await run('(' + installExchangeWorkspaceFixture.toString() + ')(window);window.Draw={loadPlugin(){}};window.button=text=>[...document.querySelectorAll(".trellis-events button")].find(node=>node.textContent===text);window.field=text=>[...document.querySelectorAll(".trellis-events label")].find(node=>node.querySelector("span")?.textContent===text)?.querySelector("input,select,textarea");void 0;');
+        for (const file of ['js/trellis-personal-preferences.js', 'js/sanitizer/purify.min.js', 'js/trellis-content-policy.js', 'js/trellis-journal.js']) await run(fs.readFileSync(path.join(webapp, file), 'utf8'));
+        for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Allocation_Core.js', 'Trellis_Events_Core.js', 'Trellis_Events.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(plugins, name), 'utf8'));
+        console.log('Opening Exchange'); await run("TrellisInventories.openExchange({ui:{},events:{projectId:'project',id:'offering-1'}})"); console.log('Exchange opened'); await wait("!!document.querySelector('.events-card')"); await capture('browse-desktop'); // CHANGE
+        assert.equal(await run("document.querySelector('.trellis-events').textContent.includes('Read your growing space')"), true);
+        await run("TrellisInventories.openExchange({ui:{},events:{view:'manage',projectId:'project',id:'course-1'}})"); await wait("!!field('Course title')"); await capture('course-editor');
+        await run("TrellisInventories.openExchange({ui:{},events:{view:'manage',projectId:'project',id:'offering-1'}})"); await wait("!!button('Participants')"); await click('Participants'); await wait("!!button('+ Add participant')"); await click('+ Add participant');
+        await run("field('Name').value='Jordan Lee';field('Contact (optional)').value='jordan@example.org';button('Save participant').click();void 0;"); await wait("!button('Save participant')&&document.querySelector('.trellis-events').textContent.includes('Jordan Lee')"); await capture('participants');
+        await click('Announce in chat'); await wait("!!button('Send announcement')"); assert.equal(native.messages.length, 0); await capture('announcement'); await click('Cancel');
+        await click('Browse'); await wait("!!document.querySelector('.events-card')"); assert.equal(await run("document.querySelector('.trellis-events').textContent.includes('Jordan Lee')"), false);
+        win.setSize(640, 950); await capture('browse-narrow'); assert.equal(await run("document.querySelector('.exchange-body').scrollWidth<=document.querySelector('.exchange-body').clientWidth+1"), true);
+        await run('Trellis.ui.dialogTheme.setNightMode(true);void 0;'); await capture('browse-midnight'); assert.equal(await run('document.documentElement.dataset.trellisDialogTheme'), 'midnight');
+        assert.equal(await run("document.getElementById('underlying').value"), 'Unsaved garden'); assert.equal(win.isVisible(), false);
+        console.log('EVENTS_UI_RESULT:' + JSON.stringify({ output, screenshots: 6, hidden: true, nativeService: true })); win.destroy(); for (const callback of cleanup) await callback(); app.exit(0);
+    } catch (error) { console.error(error.stack || error); console.error(await Promise.race([run('document.body.innerText').catch(() => ''), new Promise(resolve => setTimeout(() => resolve('Renderer unavailable'), 1000))])); win.destroy(); for (const callback of cleanup) await callback(); app.exit(1); } // CHANGE
+});

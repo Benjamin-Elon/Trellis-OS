@@ -1,3 +1,4 @@
+import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Public agreement routing contains no participants, negotiated terms, pickup details or conversation content. */ // NEW
 import { canonical, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 const sameGarden = (left, right) => left?.diagramId === right?.diagramId && (left?.pageId || '') === (right?.pageId || '') && left?.gardenId === right?.gardenId; // NEW
@@ -14,7 +15,7 @@ export function applyExchangeReference(references, input, record, gardens, evide
     safeId(anchor?.shareId); safeId(anchor?.diagramId); // NEW
     requireThat(Object.keys(anchor).every(key => ['shareId', 'diagramId', 'genesisCoordinatorPublicKey'].includes(key)) && typeof anchor.genesisCoordinatorPublicKey === 'string' && anchor.genesisCoordinatorPublicKey && garden.diagramId === anchor.diagramId, 'Pin the original agreement coordinator ancestry.'); // NEW
     const source = gardens.find(source => canonical(source.anchor) === canonical(anchor)), proof = source && evidence.get(anchor.shareId)?.payload; // NEW
-    const coordinator = proof?.coordination?.authority?.payload; // NEW
+    const coordinator = projectAuthorityRecord(proof?.coordination)?.payload; // NEW
     requireThat(proof && !proof.deleted && proof.binding?.communityId === p.communityId && proof.binding.generation === source.bindingGeneration && p.actorIdentityId === null && p.authorDeviceId === coordinator.deviceId && verifyRecord(record, proof.descriptor.coordinatorPublicKey), 'The current originating garden coordinator must publish agreement routing.'); // NEW
     const capabilities = reference.type === 'trade' ? ['manage_seed_exchange'] : ['manage_csa', 'publish_csa']; // NEW
     requireThat(proof.exchangeScopes?.some(scope => scope.gardenId === garden.gardenId && (scope.pageId || '') === (garden.pageId || '') && capabilities.some(capability => scope.capabilities.includes(capability)) && proof.members.some(member => member.identityId === scope.identityId && member.devices.length > 0)), 'The originating garden has no current agreement authority.'); // NEW

@@ -2,6 +2,7 @@
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { pathToFileURL } = require('node:url'); // NEW
 const { app, session, dialog } = require('electron'), { createFixtureQuit } = require('./electron-shutdown.cjs'); // CHANGE
+const { observeRenderer } = require('./renderer-observation.cjs'); // NEW: readiness errors and their diagnostics share the existing bounded observation.
 const finish = createFixtureQuit(app, dialog), profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-preferences-live-')); // NEW
 console.log('LIVE_PREFERENCES_PROFILE:', profile); // NEW: the parent removes this exact disposable root after owned resources close.
 for (const name of ['appData', 'userData', 'documents', 'sessionData']) { const directory = path.join(profile, name); fs.mkdirSync(directory); app.setPath(name, directory); } // NEW
@@ -22,8 +23,8 @@ const delay = milliseconds => new Promise(resolve => setTimeout(resolve, millise
 const run = source => win.webContents.executeJavaScript(source); // NEW
 async function until(source, label, milliseconds = 60000) { // NEW
     stage = label; const deadline = Date.now() + milliseconds; // NEW
-    while (Date.now() < deadline) { let timer; const value = await Promise.race([run(source).catch(() => false), new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); })]).finally(() => clearTimeout(timer)); if (value) return; await delay(100); } // CHANGE: a renderer replacement cannot strand the fixture's observation promise.
-    console.error('LIVE_READINESS:',await run('({ready:document.readyState,draw:!!window.Draw,gate:!!window.TrellisIdentityGate,identity:!!window.trellisIdentity,ui:!!window.liveTestUi})').catch(()=>({unavailable:true}))); throw Error('Timed out: ' + label); // CHANGE
+    while (Date.now() < deadline) { if (await observeRenderer(win?.webContents, source)) return; await delay(100); } // CHANGE: unfinished navigation cannot accumulate pending evaluations or strand observation.
+    console.error('LIVE_READINESS:', await observeRenderer(win?.webContents, '({ready:document.readyState,draw:!!window.Draw,gate:!!window.TrellisIdentityGate,identity:!!window.trellisIdentity,ui:!!window.liveTestUi})', { unavailable: true })); throw Error('Timed out: ' + label); // CHANGE: failed diagnostics obey the same observation budget; all work and watchdog deadlines remain unchanged.
 } // NEW
 const watchdog = setTimeout(() => { console.error('LIVE_PREFERENCES_TIMEOUT:', stage); finish(1); }, 180000); // NEW
 const stop = process.env.TRELLIS_FIXTURE_STOP_FILE, parentControl = stop ? setInterval(() => { if (fs.existsSync(stop)) finish(1); }, 100) : null; // NEW
@@ -33,6 +34,7 @@ app.once('will-quit', () => { clearTimeout(watchdog); clearInterval(parentContro
     await import(pathToFileURL(path.resolve(__dirname, '../../src/main/electron.js'))); // NEW
     await until('!!window.Draw?.loadPlugin && !!window.trellisIdentity && !!window.TrellisIdentityGate', 'production scripts'); // CHANGE
     await run('Draw.loadPlugin(ui=>{window.liveTestUi=ui});void 0'); await until('!!window.liveTestUi', 'production renderer'); // NEW // NEW
+    if (process.env.TRELLIS_TEST_PROFILE === '1') console.log('LIVE_PREFERENCES_READY'); // NEW: parent-observed launch-to-shipped-renderer readiness, before identity/scenario work.
     stage = 'disposable identity and transport bootstrap'; // NEW: distinguish fixture identity initialization from authenticated preference application.
     await run(`(async()=>{const city=(await trellisGardenLibrary.cities()).cities[0];const created=await trellisIdentity.create({username:'Live Sample',password:'disposable-reload-password',keepLoggedIn:false,homeCityId:city.cityId,license:{version:'3',termsVersion:'2',name:'Live Sample',signature:'Live Sample',email:'reload@example.test',oathCompletedAt:new Date().toISOString()}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:'Live Sample'}});const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(b=>b.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(b=>b.textContent==='Back to log in').click();}})()`); // NEW
     await until('TrellisIdentityGate.isReady(liveTestUi)&&!liveTestUi.openingFile', 'initial authenticated startup'); // NEW

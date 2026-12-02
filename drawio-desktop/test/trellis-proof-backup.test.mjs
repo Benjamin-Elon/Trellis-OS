@@ -55,8 +55,15 @@ test('restore requires signed-root verification and never replaces an existing p
 test('missing original sources block a complete backup and traversal addresses are rejected', async t => { // NEW
     const f = await fixture(t); await fs.unlink(f.store.location(f.old)); // NEW
     await assert.rejects(collect(exportProofBackup(f)), { code: 'PROOF_PENDING' }); // NEW
-    const header = canonical({ format: 'trellis-proof-backup', version: 1, scope: f.scope, roots: [f.latest] }); // NEW
-    const object = canonical({ kind: 'object', ref: { ...f.old, hash: '../../escape' }, base64: 'eA==' }); // NEW
+    const header = canonical({ format: 'trellis-proof-backup', version: 2, storage: 'store', scope: f.scope, roots: [f.latest] }); // NEW
+    const object = canonical({ kind: 'object', ref: { ...f.old, hash: '../../escape' } }); // NEW
     await assert.rejects(restoreProofBackup({ ...f, input: chunks(Buffer.from(header + '\n' + object + '\n')) }), { code: 'INVALID_PROOF' }); // NEW
     await assert.rejects(fs.stat(path.join(f.parent, 'escape')), { code: 'ENOENT' }); // NEW
+}); // NEW
+
+/** Existing 128 MiB signed history objects remain valid while every transport frame stays small. */ // NEW
+test('a history object larger than the raster limit streams through bounded chunks and staged restore', async t => { // NEW
+    const f = await fixture(t), history = await f.store.putRecord({ retained: 'x'.repeat(33 * 1024 * 1024) }, [], { kind: 'history' }); let maximumChunk = 0; // NEW
+    async function* stream() { for await (const chunk of exportProofBackup(f)) { maximumChunk = Math.max(maximumChunk, chunk.length); yield chunk; } } // NEW
+    const restored = await restoreProofBackup({ ...f, input: stream() }), store = createProofStore({ directory: restored.directory, scope: f.scope }); assert.equal(restored.objects, 3); assert.ok(maximumChunk < 512 * 1024); assert.equal((await store.readRecord(history)).value.retained.length, 33 * 1024 * 1024); // NEW
 }); // NEW

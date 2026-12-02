@@ -48,6 +48,26 @@
         identifier(value.workerId, 'worker identity');
         return value;
     }
+    /** Typed alert commands retain schema-1 task progress compatibility. */ // NEW
+    function alertCommand(value) { // NEW
+        if (!value || !['post', 'resolve', 'reopen', 'removeAlert', 'delete', 'createTask', 'deleteTask'].includes(value.type)) fail('Unsupported alert action.'); // NEW
+        identifier(value.alertId, 'alert identity'); // NEW
+        if (value.type === 'post') { // NEW
+            if (typeof value.text !== 'string' || value.text.length > 4000 || !Number.isSafeInteger(value.observedAt) || value.observedAt < 0) fail('Invalid observation.'); // NEW
+            const photos = globalThis.TrellisPermissionCore.commentPhotos(value.photos || []); // NEW
+            if (!value.text.trim() && !photos.length) fail('Add text or a photo.'); // NEW
+            return { type: value.type, alertId: value.alertId, text: value.text.trim().replace(/\r\n?/g, '\n'), observedAt: value.observedAt, photos }; // NEW
+        } // NEW
+        if (value.type === 'createTask') { // NEW
+            identifier(value.boardId, 'board identity'); // NEW
+            if (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 120) fail('Enter a task title up to 120 characters.'); // NEW
+            if (value.assigneeId) identifier(value.assigneeId, 'assignee identity'); // NEW
+            return { type: value.type, alertId: value.alertId, boardId: value.boardId, title: value.title.trim(), assigneeId: value.assigneeId || '', due: value.due ? calendarDay(value.due) : null }; // NEW
+        } // NEW
+        if (typeof value.baseline !== 'string' || value.baseline.length > MAX_BYTES) fail('A current alert baseline is required.'); // NEW
+        if (value.type === 'deleteTask') identifier(value.linkedTaskId, 'linked task identity'); // NEW
+        return { type: value.type, alertId: value.alertId, baseline: value.baseline, ...(value.type === 'deleteTask' ? { linkedTaskId: value.linkedTaskId } : {}) }; // NEW
+    } // NEW
     function validateUpdates(input) {
         const value = parse(input, 'task-updates');
         if (!Array.isArray(value.operations) || value.operations.length > 10000) fail('Invalid operation list.');
@@ -57,11 +77,11 @@
             identifier(op.taskId, 'task identity');
             if (seen.has(op.id)) fail('Duplicate operation in package.');
             seen.add(op.id);
-            if (!['progress', 'annotation'].includes(op.field)) fail('Unsupported task field.');
+            if (!['progress', 'annotation', 'alert'].includes(op.field)) fail('Unsupported task field.');
             if (op.field === 'annotation' && typeof op.value !== 'string') fail('Invalid annotation.');
             const stamp = version(op.version);
             if (op.id !== stamp.deviceId + ':' + stamp.counter || stamp.counter < 1) fail('Operation identity does not match its version.');
-            return { id: op.id, taskId: op.taskId, field: op.field, value: op.field === 'progress' ? progress(op.value) : normalizeAnnotation(op.value), version: stamp };
+            return { id: op.id, taskId: op.taskId, field: op.field, value: op.field === 'alert' ? alertCommand(op.value) : op.field === 'progress' ? progress(op.value) : normalizeAnnotation(op.value), version: stamp };
         });
         return { schema: SCHEMA, kind: 'task-updates', diagramId: value.diagramId, workerId: value.workerId, operations };
     }
@@ -101,6 +121,7 @@
         const outcomes = [];
         for (const op of updates.operations) {
             if (ledger.has(op.id)) { outcomes.push(ledger.get(op.id)); continue; }
+            if (op.field === 'alert') continue; // NEW: command application belongs to desktop orchestration, never an optimistic merge.
             const task = byId.get(op.taskId);
             let status;
             if (!task) status = options.hasObject?.(op.taskId) ? 'permission-rejected' : 'missing-object'; // CHANGE: omitted unauthorized tasks remain distinguishable from deleted objects.
@@ -122,5 +143,5 @@
         const remaining = { ...updates, operations: updates.operations.filter(op => !acknowledged.has(op.id)) };
         return { work: mergeUpdates(work, remaining).work, pending: remaining };
     }
-    root.TrellisFieldProtocol = Object.freeze({ SCHEMA, MAX_BYTES, identifier, normalizeAnnotation, calendarDay, version, compareVersions, progress, validateWork, validateUpdates, mergeUpdates, refreshWork });
+    root.TrellisFieldProtocol = Object.freeze({ SCHEMA, MAX_BYTES, identifier, alertCommand, normalizeAnnotation, calendarDay, version, compareVersions, progress, validateWork, validateUpdates, mergeUpdates, refreshWork });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

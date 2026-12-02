@@ -1,3 +1,5 @@
+import { communityProofFacts } from './trellis-community-facts.js'; // NEW
+import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Identity-scoped CSA entry points, encrypted contact recovery and retained collection intent. */ // NEW
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -6,7 +8,7 @@ import { readJson } from './trellis-input-policy.js';
 import { writeAtomic } from './trellis-syncthing-service.js';
 import { verifyCommunityAuthority } from './trellis-community-current-state.js';
 const collectionCommands = new Set(['csa.collect', 'csa.missed', 'csa.collection.correct']);
-const commands = new Set(['csa.publish', 'csa.withdraw', 'csa.republish', 'csa.correct', 'csa.capacity', 'csa.request', 'csa.request.withdraw', 'csa.decide', 'csa.increase', 'csa.apply', 'csa.message', 'csa.bulk', 'csa.pickup.change', 'csa.collect', 'csa.missed', 'csa.collection.correct', 'csa.end', 'csa.read', 'csa.unread']);
+const commands = new Set(['csa.availability', 'csa.publish', 'csa.withdraw', 'csa.republish', 'csa.correct', 'csa.capacity', 'csa.request', 'csa.request.withdraw', 'csa.decide', 'csa.increase', 'csa.apply', 'csa.message', 'csa.bulk', 'csa.pickup.change', 'csa.collect', 'csa.missed', 'csa.collection.correct', 'csa.end', 'csa.read', 'csa.unread']);
 const optional = filename => readJson(filename).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
 export function createCsaService({ identities, communities, now = Date.now }) {
     let queue = Promise.resolve(), catalogQueue = Promise.resolve(), refreshTask, pendingTask, cacheScope, expectedContacts = 0; const activityCache = new Map(); // NEW
@@ -27,11 +29,11 @@ export function createCsaService({ identities, communities, now = Date.now }) {
         const communityId = input.communityId || contact?.communityId; // NEW
         if (communityId) { // CHANGE
             try {
-                const directory = await communities.exchangeDirectory({ communityId }); unchanged(session);
-                const state = verifyCommunityAuthority(directory.proof, directory.entry).state;
+                const directory = await communities.exchangeDirectory({ communityId, listingIds: [seasonId], includeSources: true }); unchanged(session);
+                const state = directory.facts || communityProofFacts(directory.proof, directory.entry);
                 const listing = directory.listings.find(row => row.type === 'program' && row.id === seasonId && row.csaRoute);
-                if (listing && state.members.has(session.identityId)) contact = { seasonId, communityId, route: { ...listing.csaRoute, evidence: state.evidence.get(listing.csaRoute.anchor.shareId) }, garden: listing.garden, name: listing.name };
-            } catch (error) { if (!contact) throw error; }
+                if (listing && state.member(session.identityId)) contact = { seasonId, communityId, route: { ...listing.csaRoute, entry: directory.entry, evidence: state.evidence(listing.csaRoute.anchor.shareId) }, garden: listing.garden, name: listing.name }; // CHANGE
+            } catch (error) { if (!contact || !['PROOF_PENDING', 'COMMUNITY_PENDING', 'COMMUNITY_ACCESS_UNAVAILABLE', 'EXCHANGE_OFFLINE', 'CSA_PENDING', 'ENOENT', 'REPLAY_TIMEOUT'].includes(error.code)) throw error; } // CHANGE: a retained contact never hides invalid signatures, contradictions, or a changed identity.
         }
         if (!contact) throw new Error('Open the CSA offer from its community before continuing.');
         await remember(session, contact); return contact;
@@ -42,15 +44,15 @@ export function createCsaService({ identities, communities, now = Date.now }) {
         return daemon.csa.request(contact.route, { ...payload, identityId: session.identityId, communityId: contact.communityId, seasonId: contact.seasonId, garden: contact.garden }, () => unchanged(session));
     }
     async function publicationContact(session, input) {
-        const directory = await communities.exchangeDirectory({ communityId: input.communityId }); unchanged(session);
-        const { state } = verifyCommunityAuthority(directory.proof, directory.entry);
-        const garden = input.data.garden, source = state.gardens.find(row => row.anchor.diagramId === garden?.diagramId);
-        if (!source || !state.members.has(session.identityId)) throw new Error('Choose an owned garden in the selected community.');
-        const proof = state.evidence.get(source.anchor.shareId), authority = proof.payload.coordination.authority.payload;
-        const candidates = [...directory.endpoints, ...Object.values(state.exchangeListings || {}).filter(row => row.type === 'program' && row.csaRoute?.anchor.shareId === source.anchor.shareId).map(row => row.csaRoute.endpoint)]; // NEW
+        const directory = await communities.exchangeDirectory({ communityId: input.communityId, listingIds: [], diagramIds: [input.data.garden?.diagramId].filter(Boolean), endpoints: true }); unchanged(session);
+        const state = directory.facts || communityProofFacts(directory.proof, directory.entry);
+        const garden = input.data.garden, source = state.gardenDiagram(garden?.diagramId);
+        if (!source || !state.member(session.identityId)) throw new Error('Choose an owned garden in the selected community.'); // CHANGE
+        const proof = state.evidence(source.anchor.shareId), authority = projectAuthorityRecord(proof.payload.coordination).payload; // CHANGE
+        const candidates = [...directory.endpoints, ...(directory.listings || []).filter(row => row.type === 'program' && row.csaRoute?.anchor.shareId === source.anchor.shareId).map(row => row.csaRoute.endpoint)]; // NEW
         const endpoint = candidates.find(endpoint => endpoint.payload.deviceId === authority.deviceId && endpoint.payload.publicKey === proof.payload.descriptor.coordinatorPublicKey); // CHANGE
         if (!endpoint) throw new Error('The producer coordinator contact is still arriving.');
-        return { seasonId: safeId(input.target || input.data.id || crypto.randomUUID()), communityId: input.communityId, name: input.data.name, garden, route: { anchor: source.anchor, endpoint, evidence: proof, position: { ...authority.parent, deviceId: authority.deviceId } } };
+        return { seasonId: safeId(input.target || input.data.id || crypto.randomUUID()), communityId: input.communityId, name: input.data.name, garden, route: { anchor: source.anchor, entry: directory.entry, endpoint, evidence: proof, position: { ...authority.parent, deviceId: authority.deviceId } } }; // CHANGE
     }
     async function runCommand(input, session) {
         unchanged(session); if (!commands.has(input.kind)) throw new Error('Unsupported CSA command.');

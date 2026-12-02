@@ -62,7 +62,7 @@ async function initialize(win) { // NEW
         await run('window.Draw.loadPlugin=()=>{};void 0;'); await run((fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'))); await run('window.Draw.loadPlugin=callback=>callback(ui);void 0;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
     } // NEW
-    if (!baseline) await run(fs.readFileSync(path.join(webapp, 'js/trellis-settings.js'), 'utf8') + '\n;void 0;'); // NEW: configurable module limits use the shipped local preference controller.
+    if (!baseline) await run(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'js/trellis-settings.js'), 'utf8') + '\n;void 0;'); // CHANGE: configurable module limits use the shipped local preference controller.
     for (const name of ['Modules_Standalone.js', 'Garden_Dashboard.js', 'Vertex_Linking_Standalone.js']) { // NEW
         const source = baseline ? execFileSync('git', ['show', 'HEAD:drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/' + name], { cwd: path.resolve(__dirname, '../../..'), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) : fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8'); // NEW
         await run(source + '\n//# sourceURL=' + name); // NEW

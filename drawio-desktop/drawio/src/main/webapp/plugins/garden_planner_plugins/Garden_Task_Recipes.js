@@ -311,6 +311,7 @@
         search.addEventListener('input', renderList); cropFilter.addEventListener('change', renderList); methodFilter.addEventListener('change', renderList); stageFilter.addEventListener('change', renderList); panel.addEventListener('input', refreshActions); panel.addEventListener('change', refreshActions); // CHANGE
         let allowClose = false, dialog; // CHANGE
         ui.showDialog(panel, Math.min(1260, Math.max(650, (root.innerWidth || 1400) - 80)), Math.min(800, Math.max(480, (root.innerHeight || 900) - 100)), true, false, cleanup, false, false, { width: 500, height: 400 }, true); dialog = ui.dialog; // CHANGE
+        if (!options.setup) ui.editor?.graph?.__trellisReferences?.attachEditor?.(sidebar, garden); // CHANGE: legacy recipe drafts remain recoverable in the existing scrollable editor.
         if (dialog?.close) { const originalClose = dialog.close; dialog.close = function () { if (!allowClose) { requestClose().catch(showError); return false; } return originalClose.apply(this, arguments); }; } // CHANGE
         if (dialog?.container) dialog.container.classList.add('trellis-surfaces'); // CHANGE
         root.addEventListener('trellisReferencesChanged', historyChanged); root.addEventListener('trellisTaskRecipesChanged', historyChanged); root.addEventListener('trellisUsersStoreChanged', historyChanged); model.addListener?.(root.mxEvent?.CHANGE || 'change', historyChanged); document.addEventListener('keydown', keydown, true); // CHANGE

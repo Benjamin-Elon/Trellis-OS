@@ -1,3 +1,4 @@
+import { projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.js'; // NEW
 /** Encrypted channel, source transport and exact-outcome recovery. */ // CHANGE
 import test from "node:test"; // CHANGE
 import assert from "node:assert/strict"; // CHANGE
@@ -95,7 +96,7 @@ test('private channel owner connects signed current representatives to encrypted
     assert.deepEqual(await owner.process(), []); assert.equal(f.executions(), 1); assert.equal((await f.peer.outcome(queued.submission)).status, 'accepted'); // NEW
     const response = await f.reply(queued.submission); assert.deepEqual(await f.bob.transport.open(response, 'exchange-channel-trade'), { operationId: 'member-delivery-one', state: 'accepted' }); // NEW
     assert.equal(await f.alice.transport.open(response, 'exchange-channel-trade'), null); assert.equal((await f.origin.read()).history.thread.count, 1); // NEW
-    const slots = await fs.readFile(path.join(f.directory, '.trellis', 'collaboration-v5', 'submissions', 'streams', f.bob.deviceId, '000000000001.json'), 'utf8'); // NEW
+    const slots = await fs.readFile(path.join(f.directory, '.trellis', 'collaboration-v6', 'submissions', 'streams', f.bob.deviceId, '000000000001.json'), 'utf8'); // NEW
     assert.equal(slots.includes('PRIVATE MEMBER TEXT'), false); assert.equal(JSON.stringify(await f.alice.store.snapshot()).includes('PRIVATE MEMBER TEXT'), false); // NEW
     await f.enqueue('delivery-two', undefined, { intent: queued.intent }); assert.deepEqual(await owner.process(), []); assert.equal(f.executions(), 1); assert.equal((await f.origin.read()).history.thread.count, 1); // NEW
 }); // NEW
@@ -186,10 +187,10 @@ test('changed logical operation IDs reject durably while later independent priva
 
 test('a signed outer ID collision after generic rejection has a distinct accepted cursor and cannot block later slots', async t => { // NEW
     const f = await channelFixture(t), first = await f.enqueue('reused-delivery', undefined, { userId: 'another-person' }), owner = f.createOwner(); assert.deepEqual(await owner.process(), []); // NEW
-    const base = path.join(f.directory, '.trellis', 'collaboration-v5', 'submissions'), original = JSON.parse(await fs.readFile(path.join(base, 'streams', f.bob.deviceId, '000000000001.json'))); // NEW
+    const base = path.join(f.directory, '.trellis', 'collaboration-v6', 'submissions'), original = JSON.parse(await fs.readFile(path.join(base, 'streams', f.bob.deviceId, '000000000001.json'))); // NEW
     const proposal = signRecord({ ...original.payload.proposal.payload, userId: 'bob' }, f.bob.keys.privateKey), slot = signRecord({ ...original.payload, sequence: 2, previous: digest(canonical(original)), proposal }, f.bob.keys.privateKey); // NEW
     await writeImmutable(path.join(base, 'streams', f.bob.deviceId, '000000000002.json'), slot); // NEW
-    await writeAtomic(path.join(base, 'heads', f.bob.deviceId + '.json'), JSON.stringify(signRecord({ schema: 5, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, contractRevision: SYNC_PROTOCOL.contractRevision, compatibility: SYNC_PROTOCOL.compatibility, kind: 'peer-head', deviceId: f.bob.deviceId, sequence: 2, hash: digest(canonical(slot)) }, f.bob.keys.privateKey))); // NEW
+    await writeAtomic(path.join(base, 'heads', f.bob.deviceId + '.json'), JSON.stringify(signRecord({ schema: 6, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, contractRevision: SYNC_PROTOCOL.contractRevision, compatibility: SYNC_PROTOCOL.compatibility, kind: 'peer-head', deviceId: f.bob.deviceId, sequence: 2, hash: digest(canonical(slot)) }, f.bob.keys.privateKey))); // NEW
     assert.deepEqual(await owner.process(), []); assert.equal((await f.peer.outcome(slot.payload)).code, 'PROPOSAL_ID_COLLISION'); assert.equal((await f.getOrigin().channelCursor('trade', f.bob.deviceId)).sequence, 2); assert.equal(f.executions(), 0); // NEW
 }); // NEW
 
@@ -227,10 +228,10 @@ test('application private runtime restores accepted registrations and exchanges 
 }); // NEW
 
 test('private policy reads disclose current agreement scope only to the freshly authenticated requesting endpoint and reuse exact encrypted outcomes', async t => { // NEW
-    const f = await channelFixture(t), endpoint = await f.bob.transport.endpoint(), wrapper = signRecord({ schema: 5, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, id: 'private-policy-read', deviceId: f.bob.deviceId, userId: 'bob', sessionId: 'exchange', kind: 'exchange-policy-read', nonce: 'member-policy-challenge', replyEndpoint: endpoint }, f.bob.keys.privateKey); // NEW
+    const f = await channelFixture(t), endpoint = await f.bob.transport.endpoint(), wrapper = signRecord({ schema: 6, shareId: f.canvas.shareId, diagramId: f.canvas.diagramId, id: 'private-policy-read', deviceId: f.bob.deviceId, userId: 'bob', sessionId: 'exchange', kind: 'exchange-policy-read', nonce: 'member-policy-challenge', replyEndpoint: endpoint }, f.bob.keys.privateKey); // NEW
     const submission = await f.peer.enqueue(wrapper), owner = f.createOwner(); assert.deepEqual(await owner.process(), []); // NEW
     const ciphertext = await f.reply(submission), response = await f.bob.transport.open(ciphertext, 'exchange-channel-trade'); // NEW
-    assert.deepEqual(response.agreement, f.agreement); assert.equal(response.state, 'accepted'); assert.equal(verifySeedChannelPolicy(response.policy, response.agreement, 'member-policy-challenge').members.some(member => member.identityId === 'bob'), true); // NEW
+    assert.deepEqual(response.agreement, f.agreement); assert.equal(response.state, 'accepted'); assert.equal(verifySeedChannelPolicy(await f.preparePolicy(response.policy), response.agreement, 'member-policy-challenge').members.some(member => member.identityId === 'bob'), true); // NEW
     assert.equal(await f.alice.transport.open(ciphertext, 'exchange-channel-trade'), null); assert.equal(f.executions(), 0); assert.equal((await f.origin.read()).history.thread.count, 0); // NEW
     const sequence = (await f.alice.store.snapshot()).sequence; await f.peer.enqueue(wrapper); await f.createOwner().process(); assert.deepEqual(await f.reply(submission), ciphertext); assert.equal((await f.alice.store.snapshot()).sequence, sequence); // NEW
     const badKey = signRecord({ ...endpoint.payload, exchangeKey: { ...endpoint.payload.exchangeKey, d: 'private-key-field' } }, f.bob.keys.privateKey), bad = await f.peer.enqueue(signRecord({ ...wrapper.payload, id: 'invalid-policy-endpoint', replyEndpoint: badKey }, f.bob.keys.privateKey)); // NEW
@@ -239,14 +240,20 @@ test('private policy reads disclose current agreement scope only to the freshly 
 
 test('accepted channel registration rejects substituted bootstraps, creation through maintenance and rollback of witnessed originating positions', async t => { // NEW
     const f = await runtimeFixture(t), registrations = createExchangeRegistrations({ canvas: f.bob.canvas, store: f.bob.store, transport: f.bob.transport, isOnline: () => true }), original = (await registrations.read('trade'))[0]; // NEW
+    const acceptedSequence = (await f.bob.store.snapshot()).sequence, beforeDirectory = (await f.directory.read()).state; // NEW
+    await f.directory.accept(f.communityRecord(f.alice, 'details', { name: 'Updated directory', description: '', homeLocation: beforeDirectory.community.homeLocation }, beforeDirectory)); // NEW
+    const freshProof = await f.directory.exportEvidence(); // NEW
+    await registrations.acceptReference({ ...f.input, proof: freshProof, retainProof: target => target.retainProof(freshProof, f.directory.proofRepository, Object.values(f.gardens).map(source => ({ scope: { kind: 'project', id: source.canvas.shareId } }))) }); // NEW
+    assert.equal((await f.bob.store.snapshot()).sequence, acceptedSequence); assert.deepEqual((await registrations.read('trade'))[0].communityProof, original.communityProof); // NEW: newer discovery evidence never rewrites the accepted operation's provenance.
     const changed = structuredClone(f.input.bootstrap); changed.payload.body.data = Buffer.from('unaccepted ciphertext').toString('base64'); // NEW
     await assert.rejects(registrations.acceptReference({ ...f.input, bootstrap: changed }), /accepted community directory/); // NEW
     await assert.rejects(registrations.update({ ...original, agreement: { ...original.agreement, id: 'not-registered' } }), /accepted community reference/); // NEW
     const submitted = await f.enqueue('witness-origin-progress'); assert.equal((await f.settle(submitted)).status, 'accepted'); // NEW
     const witnessed = structuredClone((await registrations.read('trade'))[0]), authority = await f.alice.store.exchangeAuthority(), originIndex = witnessed.sources.findIndex(source => source.anchor.shareId === f.alice.anchor.shareId); // CHANGE
+    await f.bob.store.retainProof(authority.evidence.payload.coordination.ref, f.alice.store.proofRepository, [{ scope: { kind: 'project', id: f.alice.canvas.shareId } }]); // NEW
     witnessed.sources[originIndex] = { anchor: f.alice.anchor, evidence: authority.evidence, coordinatorEndpoint: await f.alice.transport.endpoint() }; await registrations.update(witnessed); // CHANGE: record an explicit trusted result; ordinary messages no longer challenge every remote source.
     const current = (await registrations.read('trade'))[0], priorOrigin = original.sources.find(source => source.anchor.shareId === f.alice.anchor.shareId), currentOrigin = current.sources.find(source => source.anchor.shareId === f.alice.anchor.shareId); // NEW
-    assert.ok(currentOrigin.evidence.payload.coordination.authority.payload.parent.sequence > priorOrigin.evidence.payload.coordination.authority.payload.parent.sequence); // NEW
+    assert.ok(projectAuthorityRecord(currentOrigin.evidence.payload.coordination).payload.parent.sequence > projectAuthorityRecord(priorOrigin.evidence.payload.coordination).payload.parent.sequence); // NEW
     await assert.rejects(registrations.update(original), /regressed|unrelated coordinator branch/); // NEW
 }); // NEW
 
@@ -255,7 +262,7 @@ test('member policy client uses accepted routing and exact original peer deliver
     const parameters = { route, sourceAnchor: f.bob.anchor, directory: f.channelDirectory, profile: path.join(f.root, 'runtime-member'), deviceId: f.bob.deviceId, keys: f.bob.keys, session: { identityId: 'bob' }, assertSession: () => { if (!active) throw new Error('Your identity changed.'); }, transport: f.bob.transport, isOnline: () => f.online.bob, writeAtomic, writeImmutable }; // NEW
     const client = createExchangeChannelClient(parameters); assert.deepEqual(await client.beginPolicy('client-policy-read'), { operationId: 'client-policy-read', state: 'submitted' }); // NEW
     const original = await f.peer.restore('client-policy-read'); assert.equal((await f.settle(original.submission)).status, 'accepted'); // NEW
-    assert.deepEqual((await client.policyResult('client-policy-read')).agreement, f.agreement); // NEW
+    assert.deepEqual((await client.policyResult('client-policy-read')).agreement, f.agreement); // CHANGE // NEW
     const reopened = createExchangeChannelClient(parameters); await reopened.beginPolicy('client-policy-read'); assert.deepEqual(await f.peer.restore('client-policy-read'), original); assert.equal((await reopened.policyResult('client-policy-read')).state, 'accepted'); // NEW
     f.online.bob = false; await assert.rejects(async () => reopened.beginPolicy('not-an-offline-queue'), { code: 'EXCHANGE_OFFLINE' }); f.online.bob = true; assert.equal(await f.peer.restore('not-an-offline-queue'), null); // NEW
     active = false; await assert.rejects(async () => reopened.policyResult('client-policy-read'), /identity changed/); active = true; // NEW
@@ -323,7 +330,7 @@ test('delayed cached source reply recovers after the authority floor advances', 
     try { // CHANGE
         await Promise.race([writing, serving.then(items => { throw Error('The stale reply did not reach publication: ' + JSON.stringify(items)); })]); // CHANGE
         await correctStock(f.bob, 90, 'after-cached-source-response'); // CHANGE
-        const nonce = 'newer-source-floor'; f.proofs.set(f.bob.anchor.shareId, verifyExchangeAuthorityResponse(await f.bob.transport.exchangeAuthority({ shareId: f.bob.anchor.shareId, nonce }), { anchor: f.bob.anchor, nonce })); // CHANGE
+        const nonce = 'newer-source-floor'; f.proofs.set(f.bob.anchor.shareId, verifyExchangeAuthorityResponse(await f.bob.transport.exchangeAuthority({ shareId: f.bob.anchor.shareId, nonce }), { anchor: f.bob.anchor, nonce })); await server.publishEvidence(f.proofs.get(f.bob.anchor.shareId)); // CHANGE: the newer accepted floor includes its original immutable authority closure. // CHANGE
         const publications = []; // CHANGE
         const restarted = f.createPort(f.alice, { onPublish: async () => { // CHANGE
             const request = JSON.parse(await fs.readFile(filename, 'utf8')); publications.push(request); // CHANGE
@@ -337,3 +344,15 @@ test('delayed cached source reply recovers after the authority floor advances', 
         assert.deepEqual(opened, { garden: source.garden, operation }); // CHANGE
     } finally { release(); await serving; } // CHANGE
 }); // CHANGE
+
+test('same-process source calls retain fresh evidence in each owning project without sibling-cache fallback', async t => { // NEW
+    const f = await sourcePortFixture(t), at = Date.now(), hour = Math.floor(at / 3600000) * 3600000; // NEW
+    for (const source of [f.alice, f.bob]) await source.store.acceptUptimeReport(signRecord({ version: 1, kind: 'coordination-uptime', shareId: source.canvas.shareId, diagramId: source.canvas.diagramId, deviceId: source.deviceId, sequence: 1, at, buckets: [{ hour, up: Math.min(1000, at - hour), covered: Math.min(1000, at - hour) }] }, source.keys.privateKey)); // NEW
+    const origin = (await f.alice.store.exchangeAuthority()).evidence, before = await Promise.all([f.alice.store.snapshot(), f.bob.store.snapshot()]); // NEW
+    await assert.rejects(f.bob.store.proofRepository.readRecord(origin.payload.coordination.ref), { code: 'PROOF_PENDING' }); // NEW
+    const provider = { proofRepository: f.bob.store.proofRepository, retainProof: (ref, source, origins, budget) => f.bob.store.retainProof(ref, source, origins, budget), authority: nonce => f.bob.transport.exchangeAuthority({ shareId: f.bob.canvas.shareId, nonce }), operate() { throw new Error('An authority request cannot apply stock effects.'); } }; // NEW
+    const port = f.createPort(f.alice, { localSource: async anchor => anchor.shareId === f.bob.canvas.shareId ? provider : null }); // NEW
+    const result = await port.authority(f.bob.anchor); // NEW
+    await f.bob.store.proofRepository.readRecord(origin.payload.coordination.ref); await f.alice.store.proofRepository.readRecord(result.evidence.payload.coordination.ref); // NEW
+    assert.deepEqual((await Promise.all([f.alice.store.snapshot(), f.bob.store.snapshot()])).map(state => state.sequence), before.map(state => state.sequence)); // NEW
+}); // NEW

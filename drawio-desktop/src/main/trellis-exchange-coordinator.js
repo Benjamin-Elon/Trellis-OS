@@ -46,7 +46,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
         return result; // NEW
     } // NEW
     function qualified() { // NEW
-        return SYNC_PROTOCOL.garden === 5 && SYNC_PROTOCOL.community === 2 && SYNC_PROTOCOL.coordinatorExtensions?.ownerInventories === 1 && SYNC_PROTOCOL.coordinatorExtensions.inventory === 1 && SYNC_PROTOCOL.coordinatorExtensions.exchangeDiscovery === 1 && ['exchangeDirectory', 'exchangeAvailability', 'exchangeOperation', 'publishExchange'].every(name => typeof communities[name] === 'function') && typeof inventories.access === 'function'; // CHANGE
+        return SYNC_PROTOCOL.garden === 6 && SYNC_PROTOCOL.community === 3 && SYNC_PROTOCOL.coordinatorExtensions?.ownerInventories === 1 && SYNC_PROTOCOL.coordinatorExtensions.inventory === 1 && SYNC_PROTOCOL.coordinatorExtensions.exchangeDiscovery === 1 && ['exchangeDirectory', 'exchangeAvailability', 'exchangeOperation', 'publishExchange'].every(name => typeof communities[name] === 'function') && typeof inventories.access === 'function'; // CHANGE
     } // NEW
     async function availability({ session, communityId, operation } = {}) { // NEW
         await authenticate(session); // NEW
@@ -65,7 +65,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
         const result = await communities.exchangeAvailability({ communityId }); unchanged(session); // NEW
         if (supported && result.online && operation && PUBLIC_COMMANDS.has(operation.kind)) { // NEW
             let garden = operation.data?.garden; // NEW
-            if (!garden && operation.target && communityId) garden = (await directory(communityId, session)).current.exchangeListings?.[operation.target]?.garden; // NEW
+            if (!garden && operation.target && communityId) garden = (await directory(communityId, session, { listingIds: [operation.target] })).listings.find(row => row.id === operation.target)?.garden; // NEW
             if (garden) { // NEW
                 try { const source = await inventories.access(garden, context => sourceAvailability(context)); unchanged(session); if (!source.online || !source.authorized) return { ...result, ...source, supported, workflows: WORKFLOWS }; } // NEW
                 catch (error) { unchanged(session); return { ...result, online: false, authorized: false, supported, workflows: WORKFLOWS, reason: error.message }; } // NEW
@@ -74,44 +74,45 @@ export function createExchangeCoordinator({ identities, communities, inventories
         if (!operation && !communityId && !result.online && (activitySupported() ? activity.page(session, { limit: 1 }).rows.length : (await privateReferences(session)).length)) return { online: true, authorized: true, supported: true, workflows: workflows(), discoveryOnline: false, reason: 'Public discovery is unavailable. Existing private agreements use their own garden authorities.' }; // NEW
         return { ...result, supported, workflows: workflows(), reason: !supported ? 'This Exchange workflow is awaiting production integration.' : result.reason }; // CHANGE
     } // NEW
-    async function directory(communityId, session) { // NEW
-        const result = await communities.exchangeDirectory({ communityId: safeId(communityId) }); unchanged(session); // NEW
+    async function directory(communityId, session, selection = {}) { // NEW
+        const result = await communities.exchangeDirectory({ communityId: safeId(communityId), ...selection }); unchanged(session); // NEW
+        if (result.facts) { if (result.entry.id !== communityId || result.facts.metadata.archived || !result.facts.member(session.identityId)) fail('EXCHANGE_ACCESS_DENIED', 'Current community membership is required for discovery.'); return { ...result, current: result.facts }; } // NEW
         const verified = verifyCommunityAuthority(result.proof, result.entry); // NEW
         if (result.entry.id !== communityId || verified.state.archived || !verified.state.members.has(session.identityId)) fail('EXCHANGE_ACCESS_DENIED', 'Current community membership is required for discovery.'); // NEW
         return { ...result, current: verified.state }; // NEW
     } // NEW
-    async function readExchange({ communityId, agreementId, session }) { // CHANGE
+    async function readExchange({ communityId, agreementId, session, cursor }) { // CHANGE
         await authenticate(session); // NEW
         if (agreementId) { const result = await privateRequest(agreementId, 'readAgreement', {}, session); return { trades: result.agreement ? [{ ...result.agreement, termsDigest: tradeTermsDigest(result.agreement) }] : [], state: result.state, operationId: result.operationId, activity: result.activity, workflows: workflows() }; } // NEW
         const agreements = await privateReferences(session); if (!communityId) return { agreements, workflows: workflows() }; // NEW
-        const source = await directory(communityId, session), state = globalThis.TrellisExchangeCore.empty(); // CHANGE
-        for (const listing of Object.values(source.current.exchangeListings || {})) { // NEW
+        const source = await directory(communityId, session, { cursor }), state = globalThis.TrellisExchangeCore.empty(); // CHANGE
+        for (const listing of source.listings || Object.values(source.current.exchangeListings || {})) { // NEW
             const collection = listing.type === 'offer' ? state.offers : listing.type === 'want' ? state.wants : state.programs; // NEW
             if (listing.type === 'program' && listing.visible === false) continue; // NEW
             collection[listing.id] = { ...listing, visible: true, ...(listing.type === 'program' ? { status: 'active' } : {}) }; // NEW
         } // NEW
         const discovery = globalThis.TrellisExchangeCore.discovery(state); // CHANGE
-        const inventoryNames = new Map(source.current.gardens.map(garden => [garden.anchor.diagramId, source.current.evidence.get(garden.anchor.shareId)?.payload.name || garden.name])); // CHANGE
+        const inventoryNames = source.sourceNames || new Map(source.current.gardens.map(garden => [garden.anchor.diagramId, source.current.evidence.get(garden.anchor.shareId)?.payload.name || garden.name])); // CHANGE
         for (const listing of discovery.offers) { // CHANGE
             listing.listingDigest = seedListingDigest({ ...listing, type: 'offer' }); // CHANGE: the request is bound to the exact quote the owner reviewed.
             listing.sourceName = inventoryNames.get(listing.garden.diagramId) || ''; // CHANGE: display only the public project name from the accepted directory.
         } // CHANGE
         unchanged(session); // CHANGE
-        return { discovery, agreements, workflows: workflows() }; // CHANGE
+        return { discovery, agreements, next: source.next || null, workflows: workflows() }; // CHANGE
     } // NEW
     function publication(operation, communityId, session, source) { // NEW
         const type = operation.kind.startsWith('offer.') ? 'offer' : 'want', data = operation.data || {}; // NEW
         if (Object.keys(data).some(name => !LISTING_FIELDS.has(name)) || type === 'want' && (data.terms !== undefined || data.wantId !== undefined)) fail('EXCHANGE_INVALID_LISTING', 'Unsupported listing field.'); // NEW
         if (operation.kind.endsWith('.withdraw')) { // NEW
             if (Object.keys(data).length) fail('EXCHANGE_INVALID_LISTING', 'Withdraw the original listing without changing its contents.'); // NEW
-            const previous = source.current.exchangeListings?.[safeId(operation.target)]; // NEW
+            const previous = source.current.listing ? source.current.listing(safeId(operation.target)) : source.current.exchangeListings?.[safeId(operation.target)]; // NEW
             if (!previous || previous.type !== type) fail('EXCHANGE_LISTING_UNAVAILABLE', 'This listing is no longer advertised.'); // NEW
             return { id: previous.id, type, garden: previous.garden, withdraw: true }; // NEW
         } // NEW
         if (operation.target || !data.id || !data.garden) fail('EXCHANGE_INVALID_LISTING', 'Choose a stable listing identity and source garden.'); // NEW
         safeId(data.id); // NEW
         if (data.terms?.kind === 'sale' && data.currencyConfirmed !== true) fail('EXCHANGE_CURRENCY_CONFIRMATION', 'Confirm the advertised currency before publishing this price.'); // NEW
-        const previous = source.current.exchangeListings?.[data.id], { currencyConfirmed, ...values } = structuredClone(data); // NEW
+        const previous = source.current.listing ? source.current.listing(data.id) : source.current.exchangeListings?.[data.id], { currencyConfirmed, ...values } = structuredClone(data); // NEW
         const listing = { ...values, communityId, owner: previous?.owner || session.identityId }; // NEW
         validatePublicListing(type, listing); // NEW: private nested fields are rejected before signed publication, including proposals that a coordinator would later reject.
         return { id: data.id, type, garden: listing.garden, listing }; // NEW
@@ -173,11 +174,11 @@ export function createExchangeCoordinator({ identities, communities, inventories
                 return { pinned: prior, reservations: inventory.reservations, userId: context.user.id, members: context.canvas.members || [] }; // CHANGE
             }); // CHANGE
             const pinned = local.pinned; // CHANGE
-            if (!pinned && !directoryState) directoryState = await directory(communityId || trade.communityId, session); // CHANGE
+            if (!pinned && !directoryState) directoryState = await directory(communityId || trade.communityId, session, { listingIds: [], diagramIds: [...new Set(trade.lines.flatMap(line => [line.from.diagramId, line.to.diagramId]))] }); // CHANGE
             let sources = pinned?.sources; // CHANGE
             if (!sources) { // CHANGE
                 const refs = [...new Map(trade.lines.flatMap(line => [line.from, line.to]).map(ref => [canonical([ref.diagramId, ref.pageId || '', ref.gardenId]), ref])).values()]; // CHANGE
-                sources = refs.map(ref => { const registered = directoryState.current.gardens.find(source => source.anchor.diagramId === ref.diagramId); if (!registered) fail('EXCHANGE_ACCESS_DENIED', 'Every new trade source must belong to the community.'); return { anchor: registered.anchor, garden: ref }; }); // CHANGE
+                sources = refs.map(ref => { const registered = directoryState.current.gardenDiagram ? directoryState.current.gardenDiagram(ref.diagramId) : directoryState.current.gardens.find(source => source.anchor.diagramId === ref.diagramId); if (!registered) fail('EXCHANGE_ACCESS_DENIED', 'Every new trade source must belong to the community.'); return { anchor: registered.anchor, garden: ref }; }); // CHANGE
             } // CHANGE
             const commitments = trade.lines.flatMap((line, index) => { // CHANGE
                 if (!globalThis.TrellisExchangeCore.sameGarden(line.from, garden)) return []; // CHANGE
@@ -185,7 +186,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
                 return [{ lineId: 'line-' + index, reservationId: existing?.[0] || (trade.id.startsWith('seed-request-') && !['accepted', 'paused', 'handing-over'].includes(trade.status) ? seedReservationId(trade.id, termsDigest, index) : 'owner-reservation-' + digest(canonical([trade.id, termsDigest, operation.id, session.identityId, garden, index]))), line }]; // CHANGE
             }); // CHANGE
             const operationId = 'owner-approval-' + digest(canonical([operation.id, garden, termsDigest, session.identityId])); // CHANGE
-            const command = { kind: 'approve', agreementId: trade.id, termsDigest, originAnchor: reference.route.originAnchor, sources, commitments, ...(!pinned ? { communityProof: directoryState.proof } : {}) }; // CHANGE
+            const command = { kind: 'approve', agreementId: trade.id, termsDigest, originAnchor: reference.route.originAnchor, sources, commitments, ...(!pinned ? { communityProof: directoryState.proof, ...(directoryState.authorization ? { authorization: directoryState.authorization } : {}) } : {}) }; // CHANGE
             await inventories.exchangeCommand({ garden, operationId, command }); unchanged(session); approvals.push({ garden, operationId }); // CHANGE
         } // CHANGE
         return privateRequest(trade.id, 'trade.accept', { party, approvals }, session, operation.id); // CHANGE
@@ -200,7 +201,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
         if (existing?.state === 'rejected') fail(existing.code || 'EXCHANGE_COMMAND_REJECTED', existing.reason || 'The original request was rejected.'); // CHANGE
         if (existing?.state === 'pending') return { state: 'awaiting-validation', agreementId: id, operationId: operation.id }; // CHANGE
         if (existing?.state === 'accepted') return { state: existing.delivered ? 'delivered' : 'awaiting-validation', agreementId: id, operationId: operation.id }; // CHANGE
-        const directoryState = await directory(communityId, session); // CHANGE
+        const directoryState = await directory(communityId, session, { listingIds: [...(operation.data?.offers || []).map(row => row.id), ...(operation.data?.wantId ? [operation.data.wantId] : [])], diagramIds: [operation.data?.garden?.diagramId].filter(Boolean), includeSources: true }); // CHANGE
         const { agreement, state } = prepareSeedRequest(directoryState.current, communityId, session.identityId, operation, Date.now()); // CHANGE
         await inventories.access(agreement.originGarden, context => { // CHANGE
             const available = sourceAvailability(context); // CHANGE
@@ -208,7 +209,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
         }); // CHANGE
         const trade = state.trades[id], termsDigest = tradeTermsDigest(trade); // CHANGE
         const commitments = trade.lines.flatMap((line, index) => globalThis.TrellisExchangeCore.sameGarden(line.from, agreement.originGarden) ? [{ lineId: 'line-' + index, reservationId: seedReservationId(id, termsDigest, index), line }] : []); // CHANGE
-        await inventories.exchangeCommand({ garden: agreement.originGarden, operationId: seedRequestApprovalId(id), command: { kind: 'approve', agreementId: id, termsDigest, originAnchor: agreement.originAnchor, sources: agreement.gardens, commitments, communityProof: directoryState.proof }, seedRequest: operation }); // CHANGE
+        await inventories.exchangeCommand({ garden: agreement.originGarden, operationId: seedRequestApprovalId(id), command: { kind: 'approve', agreementId: id, termsDigest, originAnchor: agreement.originAnchor, sources: agreement.gardens, commitments, communityProof: directoryState.proof, ...(directoryState.authorization ? { authorization: directoryState.authorization } : {}) }, seedRequest: operation }); // CHANGE
         unchanged(session); // CHANGE
         return { state: 'awaiting-validation', agreementId: id, operationId: operation.id }; // CHANGE
     } // CHANGE
@@ -237,7 +238,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
         if (!PUBLIC_COMMANDS.has(operation.kind)) fail('EXCHANGE_UNSUPPORTED', 'This Exchange workflow is awaiting production integration.'); // NEW
         const online = await availability({ communityId, session, operation }); // NEW
         if (!online.online) fail('EXCHANGE_OFFLINE', online.reason); // NEW
-        const source = await directory(communityId, session), prior = await communities.exchangeOperation({ communityId, operationId: operation.id }); unchanged(session); // NEW
+        const source = await directory(communityId, session, { listingIds: [operation.target || operation.data?.id].filter(Boolean) }), prior = await communities.exchangeOperation({ communityId, operationId: operation.id }); unchanged(session); // NEW
         if (['rejected', 'conflict'].includes(prior.state)) fail(prior.code || 'EXCHANGE_REJECTED', prior.reason || 'The submitted publication was not accepted.'); // NEW
         let advertisement; // NEW
         if (prior.state === 'accepted' && operation.kind.endsWith('.withdraw')) { // NEW

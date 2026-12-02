@@ -8,11 +8,18 @@ import { EventEmitter } from 'node:events'; // NEW
 import { canonical, digest, safeId, verifyRecord, inspectDiagram } from './trellis-share-protocol.js'; // NEW
 import { readJson, readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 import { managesCommunityScope } from './trellis-community-access.js'; // NEW
-import { createMemberMessageArchive, memberConversationId, memberGroupKey, memberKeys, memberText, memberEditDeadline, MEMBER_PAGE_SIZE, MEMBER_EDIT_LEASE_MS } from './trellis-member-messages.js'; // CHANGE
+import { createMemberMessageArchive, memberConversationId, memberGroupKey, memberKeys, memberText, memberConversationName, memberEditDeadline, MEMBER_PAGE_SIZE, MEMBER_EDIT_LEASE_MS } from './trellis-member-messages.js'; // CHANGE
+import { projectDirectory, memberDirectorySnapshot, filterDirectory } from './trellis-member-directory.js'; // NEW
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Events_Core.js'; // NEW: typed resource references share the renderer's allowlist.
 
 const timestamp = value => Number.isFinite(value) ? value : Date.parse(value) || 0; // NEW
 const failure = (message, code = 'MEMBER_MESSAGE_REJECTED') => Object.assign(new Error(message), { code }); // NEW
 const jsonText = value => canonical(JSON.parse(JSON.stringify(value))); // NEW: optional fields must never produce non-JSON persisted state.
+/** Optional encrypted references preserve plain-text compatibility and never act as access grants. */ // NEW
+export function memberResourceReferences(value = []) { // NEW
+    if (!Array.isArray(value) || value.length > 8) throw failure('Choose at most eight resource links.'); // NEW
+    return value.map(item => { if (!item || Object.keys(item).some(key => !['label', 'reference'].includes(key)) || typeof item.label !== 'string' || !item.label.trim() || item.label.length > 160) throw failure('Invalid resource link.'); return { label: item.label.trim(), reference: globalThis.TrellisEventsCore.reference(item.reference) }; }); // NEW
+} // NEW
 async function optional(filename) { return readJson(filename, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); } // NEW
 /** Keep canonical protected JSON and unchanged-content detection while sharing durable publication. */ // CHANGE
 async function persistJson(filename, value, beforeCommit) { // CHANGE
@@ -41,10 +48,11 @@ async function mirrorArchive(source, destination, root, immutable) { // NEW
     await copy('index', root);
 } // NEW
 
-export function createMemberHubService({ identities, library, communities, exchange, directory, protect, unprotect, now = Date.now, notify = () => {}, onError = () => {} }) { // NEW
+export function createMemberHubService({ identities, library, communities, exchange, directory: storageDirectory, protect, unprotect, now = Date.now, notify = () => {}, onError = () => {} }) { // CHANGE: storage and the directory operation have separate names.
     const events = new EventEmitter(), contexts = new Map(), snapshots = new Map(), cursors = new Map(), discoveries = new Map(), adoptionTickets = new Map(), unavailable = new Set(); // CHANGE
+    const directoryProjects = new Map(); // NEW: bounded accepted-revision projections, scoped to the viewing identity.
     let local, loading, queue = Promise.resolve(), polling, stopped = false, savedText, alertScope; const alerted = new Map(); // CHANGE
-    const file = path.join(directory, 'outbox.json');
+    const file = path.join(storageDirectory, 'outbox.json'); // CHANGE
     const work = createServiceWork('Member messages'); // CHANGE
     const atomic = (filename, value) => persistJson(filename, value, work.assertActive); // CHANGE
     const immutable = (filename, value, options = {}) => writeImmutable(filename, options.canonicalText ? value : canonical(value), { ...options, canonicalText: true, directoryMode: 0o700, beforeCommit: work.assertActive }); // CHANGE
@@ -58,7 +66,7 @@ export function createMemberHubService({ identities, library, communities, excha
     }
     const owner = id => local.owners[id] ||= { groups: {}, outbox: {}, read: {}, muted: {}, desktop: false };
     async function persist() { const text = jsonText(local); if (text === savedText) return; const encoded = { version: 1, sealed: await protect(text) }; if (Buffer.byteLength(jsonText(encoded)) > LIMITS.record) throw failure('The submitted message queue is full. Let pending messages finish before sending more.'); await atomic(file, encoded); savedText = text; } // CHANGE
-    const terminalFile = (identityId, id) => path.join(directory, 'operations', digest(identityId), digest(safeId(id)) + '.json'); // NEW
+    const terminalFile = (identityId, id) => path.join(storageDirectory, 'operations', digest(identityId), digest(safeId(id)) + '.json'); // CHANGE
     async function terminal(identityId, id) { const saved = await optional(terminalFile(identityId, id)); if (!saved) return null; const value = JSON.parse(await unprotect(saved.sealed)); if (value.identityId !== identityId || value.operationId !== id) throw failure('Invalid protected operation receipt.'); return value; } // NEW
     async function finishCompleted(identityId, data) { // NEW: completed operations leave the active outbox and remain point-addressable.
         for (const job of Object.values(data.outbox).filter(job => ['accepted', 'cancelled'].includes(job.state))) {
@@ -116,8 +124,11 @@ export function createMemberHubService({ identities, library, communities, excha
             const conversation = (await archive.lookup(saved.state.memberMessagesRoot, memberKeys.conversation(p.conversationId))).head;
             if (!conversation || conversation.participants && !conversation.participants.includes(identityId)) continue;
             const source = contexts.get(cacheKey(identityId, saved.key))?.daemon || native, ownEndpoint = await source.communities.endpoint();
-            for (const id of p.messageIds) {
-                safeId(id); const message = (await archive.lookup(saved.state.memberMessagesRoot, memberKeys.message(id))).head; if (!message || message.deleted || message.conversationId !== p.conversationId) continue;
+            const envelopes = []; // NEW
+            for (const id of p.messageIds) { safeId(id); const message = (await archive.lookup(saved.state.memberMessagesRoot, memberKeys.message(id))).head; if (message && !message.deleted && message.conversationId === p.conversationId) envelopes.push(message.envelope); } // CHANGE
+            if (p.includeName && conversation.name) envelopes.push(conversation.name.envelope); // NEW: paired devices use the identity's frozen conversation head.
+            for (const envelope of envelopes) { // CHANGE
+                const message = { envelope }; // CHANGE
                 const hash = digest(canonical(message.envelope)), destination = path.join(mirror, 'grants', hash, device.syncthingId + '.json'); if (await optional(destination)) continue;
                 const ownGrant = await optional(path.join(mirror, 'grants', hash, ownEndpoint.payload.deviceId + '.json'));
                 const grant = await source.communities.memberGrant(message.envelope, target, ownGrant); if (grant) await atomic(destination, grant);
@@ -230,9 +241,11 @@ export function createMemberHubService({ identities, library, communities, excha
             if (!target || !endpoint || !verifyRecord(endpoint, device.publicKey) || !Array.isArray(p.messageIds) || p.messageIds.length > MEMBER_PAGE_SIZE) continue;
             const conversation = (await archive.lookup(ctx.state.memberMessagesRoot || null, memberKeys.conversation(p.conversationId))).head;
             if (!conversation || conversation.participants && (!conversation.participants.includes(identityId) || !conversation.participants.includes(target.id))) continue;
-            for (const id of p.messageIds) {
-                safeId(id); const message = (await archive.lookup(ctx.state.memberMessagesRoot, memberKeys.message(id))).head;
-                if (!message || message.deleted || message.conversationId !== conversation.id) continue;
+            const envelopes = []; // NEW
+            for (const id of p.messageIds) { safeId(id); const message = (await archive.lookup(ctx.state.memberMessagesRoot, memberKeys.message(id))).head; if (message && !message.deleted && message.conversationId === conversation.id) envelopes.push(message.envelope); } // CHANGE
+            if (p.includeName && conversation.name) envelopes.push(conversation.name.envelope); // NEW
+            for (const envelope of envelopes) { // CHANGE
+                const message = { envelope }; // CHANGE
                 const address = digest(canonical(message.envelope)), targetFile = path.join(ctx.directory, 'grants', address, device.deviceId + '.json');
                 if (await optional(targetFile)) continue;
                 const selfEndpoint = await ctx.daemon.communities.endpoint(), ownGrant = await optional(path.join(ctx.directory, 'grants', address, selfEndpoint.payload.deviceId + '.json')); // NEW
@@ -248,7 +261,7 @@ export function createMemberHubService({ identities, library, communities, excha
 
         const archive = createMemberMessageArchive({ directory: ctx.directory, writeImmutable: immutable });
         const outcome = (await archive.lookup(ctx.state.memberMessagesRoot || null, memberKeys.operation(job.id))).head;
-        if (outcome) { job.state = 'accepted'; job.acceptedAt = outcome.acceptedAt; job.editSession = outcome.editSession; job.editUntil = outcome.editUntil; job.text = undefined; job.base = undefined; return; } // CHANGE
+        if (outcome) { job.state = 'accepted'; job.acceptedAt = outcome.acceptedAt; job.editSession = outcome.editSession; job.editUntil = outcome.editUntil; job.text = undefined; job.base = undefined; job.name = undefined; job.nameBase = undefined; return; } // CHANGE
         if (!me?.devices.some(device => device.deviceId === endpoint.payload.deviceId)) { job.state = 'rejected'; job.reason = 'Project/community or device access was removed.'; return; } // CHANGE: an accepted outcome remains accepted even when membership was subsequently removed.
         const receipt = await optional(path.join(ctx.directory, 'receipts', endpoint.payload.deviceId + '.json'));
         if (job.intent && receipt?.payload?.operationId === job.id && receipt.payload.requestHash === digest(canonical(job.intent)) && verifyRecord(receipt, ctx.coordinator.publicKey)) {
@@ -259,10 +272,14 @@ export function createMemberHubService({ identities, library, communities, excha
         if (!job.intent) {
             const recipients = await endpoints(ctx, job.participants); if (!recipients.length) return;
             if (['send', 'edit'].includes(job.action)) { // CHANGE
-                if (!job.base) job.base = await ctx.daemon.communities.seal({ text: job.text }, [endpoint], 'member-chat-' + job.conversationId);
+                if (!job.base) job.base = await ctx.daemon.communities.seal({ text: job.text, ...(job.references?.length ? { references: job.references } : {}) }, [endpoint], 'member-chat-' + job.conversationId); // CHANGE
                 job.envelope = await ctx.daemon.communities.memberRecipients(job.base, recipients);
             }
-            job.intent = await ctx.daemon.communities.sign({ kind: 'member-message-intent', version: job.protocol || 1, operationId: job.id, groupKey: job.groupKey, conversationId: job.conversationId, participants: job.participants, identityId, authorDeviceId: endpoint.payload.deviceId, membershipEpoch: job.membershipEpoch || 0, deviceMembershipEpoch: job.deviceMembershipEpoch || 0, messageId: job.messageId, action: job.action, expectedVersion: job.expectedVersion ?? null, ...(job.protocol === 2 ? { sessionId: job.sessionId, windowId: job.windowId } : {}), ...(['send', 'edit'].includes(job.action) ? { envelope: job.envelope } : {}) }); // CHANGE
+            if (job.name !== undefined) { // NEW
+                if (!job.nameBase) job.nameBase = await ctx.daemon.communities.seal({ name: job.name }, [endpoint], 'member-name-' + job.conversationId); // NEW
+                job.nameEnvelope = await ctx.daemon.communities.memberRecipients(job.nameBase, recipients); // NEW
+            } // NEW
+            job.intent = await ctx.daemon.communities.sign({ kind: 'member-message-intent', version: job.protocol || 1, operationId: job.id, groupKey: job.groupKey, conversationId: job.conversationId, participants: job.participants, identityId, authorDeviceId: endpoint.payload.deviceId, membershipEpoch: job.membershipEpoch || 0, deviceMembershipEpoch: job.deviceMembershipEpoch || 0, messageId: job.messageId, action: job.action, expectedVersion: job.expectedVersion ?? null, ...(job.protocol === 2 ? { sessionId: job.sessionId, windowId: job.windowId } : {}), ...(job.nameEnvelope ? { nameEnvelope: job.nameEnvelope, expectedNameVersion: job.expectedNameVersion ?? null } : {}), ...(['send', 'edit'].includes(job.action) ? { envelope: job.envelope } : {}) }); // CHANGE
             job.state = 'sending'; await persist();
         }
         await atomic(path.join(ctx.directory, 'requests', endpoint.payload.deviceId + '.json'), job.intent);
@@ -311,13 +328,68 @@ export function createMemberHubService({ identities, library, communities, excha
         safeId(key); await discover(captured.identityId); current(captured);
         const saved = owner(captured.identityId).groups[key]; if (!saved) throw failure('This project or community is unavailable.'); return saved;
     }
+    /** Resolve fresh authority before exposing directory information or selecting recipients. */ // NEW
+    async function currentGroup(captured, key) { // NEW
+        try { // NEW
+            const saved = await groupFor(captured, key), ctx = await refreshContext(captured.identityId, saved); current(captured); // NEW
+            if (!ctx || owner(captured.identityId).groups[key].archived || !ctx.members.some(person => person.id === captured.identityId)) throw failure('Current project or community membership is required.', 'MEMBER_ACCESS_REMOVED'); // NEW
+            return { saved: owner(captured.identityId).groups[key], ctx }; // NEW
+        } catch (error) { if (error.code === 'MEMBER_ACCESS_REMOVED') for (const cache of directoryProjects.keys()) if (cache.startsWith(captured.identityId + ':')) directoryProjects.delete(cache); throw error; } // NEW
+    } // NEW
+    /** Cache parsed document facts by accepted revision; never fetch an unjoined project. */ // NEW
+    function directoryProject(captured, ctx) { // NEW
+        const key = cacheKey(captured.identityId, memberGroupKey(ctx.group)), revision = jsonText([ctx.state.memberDirectoryMemberships || {}, ctx.members]); // CHANGE
+        const old = directoryProjects.get(key); if (old?.revision === revision && old.xml === ctx.state.xml) return old.value; // CHANGE: unrelated messages do not invalidate document statistics.
+        const value = projectDirectory(ctx.state, { id: ctx.group.id, name: ctx.name || ctx.group.id }, now()); // NEW
+        if (directoryProjects.size >= 128) directoryProjects.delete(directoryProjects.keys().next().value); directoryProjects.set(key, { revision, xml: ctx.state.xml, value }); return value; // CHANGE
+    } // NEW
+    async function directorySnapshot(captured, key) { // NEW
+        const { saved, ctx } = await currentGroup(captured, key), projects = new Map(); // NEW
+        if (ctx.group.kind === 'project') projects.set(ctx.group.id, directoryProject(captured, ctx)); // NEW
+        else { // NEW
+            const state = ctx.state.state || ctx.state; // NEW
+            for (const garden of state.gardens) { // NEW
+                const proof = state.evidence.get(garden.anchor.shareId)?.payload; // NEW
+                if (!proof?.members.some(member => member.identityId === captured.identityId)) continue; // NEW
+                const project = Object.values(owner(captured.identityId).groups).find(item => item.group.kind === 'project' && item.group.id === garden.anchor.diagramId && !item.archived); // NEW
+                if (!project) continue; // NEW
+                try { const fresh = await currentGroup(captured, project.key); projects.set(garden.anchor.diagramId, directoryProject(captured, fresh.ctx)); } catch (error) { current(captured); onError(error); } // NEW
+            } // NEW
+        } // NEW
+        current(captured); return memberDirectorySnapshot({ ...ctx, key: saved.key, name: saved.name }, projects, captured.identityId); // NEW
+    } // NEW
+    async function directory(input = {}) { // NEW
+        const captured = await session(input), value = await directorySnapshot(captured, input.groupKey), rows = filterDirectory(value, input); // NEW
+        const filter = jsonText([input.query || '', input.projectId || '', input.sort || 'name', input.direction || 'asc']); let offset = 0; // NEW
+        if (input.after) { const position = cursors.get(input.after); if (!position || position.expires < now() || position.identityId !== captured.identityId || position.generation !== captured.generation || position.groupKey !== input.groupKey || position.kind !== 'directory' || position.filter !== filter || position.revision !== value.revision) throw failure('The member directory changed. Refresh to continue.', 'MEMBER_INVALID_CURSOR'); offset = position.offset; } // NEW
+        const selectedRows = rows.slice(offset, offset + MEMBER_PAGE_SIZE).map(({ profile, profileRevision, ownership, ...row }) => ({ ...row, avatar: profile?.avatar || null })); // NEW
+        const next = offset + selectedRows.length < rows.length ? cursor({ ...captured, kind: 'directory', groupKey: input.groupKey, revision: value.revision, filter, offset: offset + selectedRows.length }) : null; // NEW
+        current(captured); return { ...value, identityId: captured.identityId, memberIds: value.rows.map(row => row.id), rows: selectedRows, total: value.rows.length, filteredTotal: rows.length, next }; // NEW
+    } // NEW
+    async function memberDetails(input) { // NEW
+        const captured = await session(input), value = await directorySnapshot(captured, input.groupKey), member = value.rows.find(row => row.id === input.memberId); // NEW
+        if (!member) throw failure('This person is no longer a current member.'); current(captured); return { identityId: captured.identityId, groupKey: value.groupKey, member, coverage: value.coverage }; // NEW
+    } // NEW
+    /** Decryption follows the existing frozen root and grant paths; names never enter plaintext metadata. */ // NEW
+    async function conversationName(captured, saved, head) { // NEW
+        if (!head?.name) return { name: '', nameVersion: 0, namePending: false }; // NEW
+        if (!head.participants?.includes(captured.identityId)) throw failure('Private conversation access is required.'); // NEW
+        const ctx = contexts.get(cacheKey(captured.identityId, saved.key)), daemon = ctx?.daemon || await identities.transport(captured.identityId), endpoint = await daemon.communities.endpoint(); // NEW
+        const hash = digest(canonical(head.name.envelope)), mirror = mirrorDirectory(captured.identityId, saved.key), filename = path.join(mirror, 'grants', hash, endpoint.payload.deviceId + '.json'); // NEW
+        const grant = await optional(filename) || (ctx && await optional(path.join(ctx.directory, 'grants', hash, endpoint.payload.deviceId + '.json'))); // NEW
+        if (grant) await atomic(filename, grant); // NEW
+        let name = '', namePending = false; // NEW
+        try { const body = await daemon.communities.memberOpen(head.name.envelope, grant); current(captured); if (body) name = memberConversationName(body.name); else namePending = true; } catch (error) { current(captured); onError(error); namePending = true; } // NEW
+        return { name, nameVersion: head.name.version, namePending, renamedBy: saved.members.find(person => person.id === head.name.author)?.name || head.name.author, renamedAt: head.name.at }; // NEW
+    } // NEW
     async function chatRows(captured, saved) {
         const archive = createMemberMessageArchive({ directory: mirrorDirectory(captured.identityId, saved.key), writeImmutable: immutable }), rows = [];
         for (const id of saved.state.memberConversations || []) {
             const head = (await archive.lookup(saved.state.memberMessagesRoot, memberKeys.conversation(id))).head; if (!head || head.participants && !head.participants.includes(captured.identityId)) continue;
             const incomingVersion = Math.max(head.incoming[captured.identityId] || 0, ...Object.entries(head.activity || {}).filter(([author]) => author !== captured.identityId).map(([, version]) => version)), unread = incomingVersion > (owner(captured.identityId).read[id] || 0), muted = !!owner(captured.identityId).muted[id]; // CHANGE
             const names = (head.participants || []).filter(id => id !== captured.identityId).map(id => saved.members.find(member => member.id === id)?.name || id);
-            rows.push({ id, kind: 'conversation', groupKey: saved.key, label: head.participants ? names.join(', ') : 'Shared conversation', participants: head.participants, at: head.at, incomingVersion, unread, muted, needsAction: false, archived: saved.archived });
+            const named = await conversationName(captured, saved, head); // NEW
+            rows.push({ id, kind: 'conversation', groupKey: saved.key, label: named.name || (head.participants ? names.join(', ') : 'Shared conversation'), participantLabel: names.join(', '), ...named, participants: head.participants, at: head.at, incomingVersion, unread, muted, needsAction: false, archived: saved.archived }); // CHANGE
         }
         const shared = memberConversationId(saved.group); if (!saved.archived && !rows.some(row => row.id === shared)) rows.unshift({ id: shared, kind: 'conversation', groupKey: saved.key, label: 'Shared conversation', participants: null, unread: false, at: 0 });
         return rows;
@@ -340,6 +412,11 @@ export function createMemberHubService({ identities, library, communities, excha
             if (!user) continue;
             const scopes = document.cells.filter(cell => ['garden_module', 'team_module', 'task_module', 'garden_bed', 'gardenBed', 'is_garden_bed'].some(name => cell.node.getAttribute(name) === '1') || ['KANBAN_BOARD', 'MAIN_KANBAN_BOARD'].includes(cell.node.getAttribute('board_key')) || cell.node.getAttribute('roadmap_type') === 'board' || /(?:^|;)module=1(?:;|$)/.test(cell.node.getElementsByTagName('mxCell')[0]?.getAttribute('style') || '')).filter(cell => managesCommunityScope(document, user, cell)); // NEW
             saved.canManageAccess = scopes.length > 0 || !!user.admin; saved.manageableScopes = scopes.map(cell => ({ id: cell.id, pageId: document.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || '', label: cell.node.getAttribute('label') || cell.node.getAttribute('garden_name') || cell.id })); // CHANGE
+            for (const request of Object.values(ctx.state.coordination?.requests || {})) { // NEW
+                const requester = document.store.users.find(item => item.id === request.userId && !item.disabled); // NEW
+                const member = requester && ctx.members.some(person => person.id === requester.portableIdentityId && person.devices.some(device => device.deviceId === request.deviceId)); // NEW
+                if (user.admin && request.status === 'pending' && member) rows.push({ id: 'coordination:' + saved.key + ':' + request.id, kind: 'coordination', groupKey: saved.key, label: 'Backup eligibility request', detail: (requester.name || 'A member') + ' requests coordination for their computer.', needsAction: true, unread: false, at: request.at, route: { diagramId: saved.group.id, itemId: request.id } }); // NEW
+            } // NEW
             for (const request of document.store.accessRequests || []) {
                 const cell = document.cells.find(cell => cell.id === request.scopeCellId);
                 if (request.status === 'pending' && cell && managesCommunityScope(document, user, cell)) rows.push({ id: 'access:' + saved.key + ':' + request.id, kind: 'access', groupKey: saved.key, label: 'Access request', detail: (request.requesterName || document.store.users.find(person => person.id === request.requesterUserId)?.name || 'A member') + ' requested access to ' + (request.scopeLabel || 'this project'), needsAction: true, unread: false, at: request.createdAt, route: { diagramId: saved.group.id, itemId: request.id, scopeCellId: request.scopeCellId, pageId: pageId(cell) } });
@@ -398,7 +475,7 @@ export function createMemberHubService({ identities, library, communities, excha
     }
     async function members(input) { const captured = await session(input), saved = await groupFor(captured, input.groupKey); return saved.archived ? [] : saved.members.map(person => ({ id: person.id, name: person.name })); } // NEW
     async function startConversation(input) { // NEW
-        const captured = await session(input), saved = await groupFor(captured, input.groupKey);
+        const captured = await session(input), { saved } = await currentGroup(captured, input.groupKey); // CHANGE
         const participants = [...new Set([captured.identityId, ...(input.participants || [])])].sort();
         if (saved.archived || participants.some(id => !saved.members.some(person => person.id === id))) throw failure('Choose current members.');
         return { id: memberConversationId(saved.group, participants), participants };
@@ -412,27 +489,28 @@ export function createMemberHubService({ identities, library, communities, excha
         const page = await archive.page(saved.state.memberMessagesRoot, input.conversationId, before);
         const participants = page.head?.participants ?? input.participants ?? null;
         if (input.conversationId !== memberConversationId(saved.group, participants) || participants && !participants.includes(captured.identityId)) throw failure('Private conversation access is required.');
+        const named = await conversationName(captured, saved, page.head); // NEW
         const ctx = contexts.get(cacheKey(captured.identityId, saved.key)), daemon = ctx?.daemon || await identities.transport(captured.identityId), endpoint = await daemon.communities.endpoint(), rows = [], missing = [], known = new Set(page.messages.map(message => message.id)), updates = []; // CHANGE
         if (Number.isSafeInteger(input.sinceVersion) && input.sinceVersion >= 0) for (const change of page.head?.recentChanges || []) if (change.version > input.sinceVersion && !known.has(change.id)) { const message = (await archive.lookup(saved.state.memberMessagesRoot, memberKeys.message(change.id))).head; if (message && !updates.some(item => item.id === message.id)) updates.push(message); } // NEW
         for (const message of [...page.messages, ...updates]) { // CHANGE
-            let text = '';
+            let text = '', references = []; // CHANGE
             if (!message.deleted) {
                 const hash = digest(canonical(message.envelope)), mirror = mirrorDirectory(captured.identityId, saved.key), grant = await optional(path.join(mirror, 'grants', hash, endpoint.payload.deviceId + '.json')) || (ctx && await optional(path.join(ctx.directory, 'grants', hash, endpoint.payload.deviceId + '.json'))); // CHANGE
                 if (grant) await atomic(path.join(mirror, 'grants', hash, endpoint.payload.deviceId + '.json'), grant); // NEW
-                try { const body = await daemon.communities.memberOpen(message.envelope, grant); current(captured); if (body) text = memberText(body.text); else missing.push(message.id); } catch (error) { current(captured); onError(error); missing.push(message.id); } // CHANGE
+                try { const body = await daemon.communities.memberOpen(message.envelope, grant); current(captured); if (body) { text = memberText(body.text); try { references = memberResourceReferences(body.references); } catch (_) { references = []; } } else missing.push(message.id); } catch (error) { current(captured); onError(error); missing.push(message.id); } // CHANGE: unavailable links do not make readable message text disappear.
             }
-            rows.push({ id: message.id, ordinal: message.ordinal, author: message.author, authorName: saved.members.find(member => member.id === message.author)?.name || message.author, text, pendingHistory: missing.includes(message.id), acceptedAt: message.acceptedAt, editUntil: memberEditDeadline(message), editSession: message.editSession || null, version: message.version, deleted: message.deleted, edited: message.edited }); // CHANGE
+            rows.push({ id: message.id, ordinal: message.ordinal, author: message.author, authorName: saved.members.find(member => member.id === message.author)?.name || message.author, text, ...(references.length ? { references } : {}), pendingHistory: missing.includes(message.id), acceptedAt: message.acceptedAt, editUntil: memberEditDeadline(message), editSession: message.editSession || null, version: message.version, deleted: message.deleted, edited: message.edited }); // CHANGE
         }
-        if (missing.length && ctx && !saved.archived) await atomic(path.join(ctx.directory, 'key-requests', endpoint.payload.deviceId + '.json'), await daemon.communities.sign({ kind: 'member-key-request', deviceId: endpoint.payload.deviceId, conversationId: input.conversationId, messageIds: missing.slice(0, MEMBER_PAGE_SIZE) })); // CHANGE
-        if (missing.length) { // NEW: another paired device can supply only this identity's frozen received history.
+        if ((missing.length || named.namePending) && ctx && !saved.archived) await atomic(path.join(ctx.directory, 'key-requests', endpoint.payload.deviceId + '.json'), await daemon.communities.sign({ kind: 'member-key-request', deviceId: endpoint.payload.deviceId, conversationId: input.conversationId, messageIds: missing.slice(0, MEMBER_PAGE_SIZE), includeName: named.namePending })); // CHANGE
+        if (missing.length || named.namePending) { // CHANGE: another paired device supplies only this identity's frozen received history and name.
             const personal = await identities.transport(captured.identityId), ownEndpoint = await personal.communities.endpoint();
-            await atomic(path.join(identities.metadataRoot(captured.identityId), 'member-archive-requests', ownEndpoint.payload.deviceId + '.json'), await personal.communities.sign({ kind: 'member-archive-request', identityId: captured.identityId, groupKey: saved.key, conversationId: input.conversationId, messageIds: missing.slice(0, MEMBER_PAGE_SIZE) })); // CHANGE
+            await atomic(path.join(identities.metadataRoot(captured.identityId), 'member-archive-requests', ownEndpoint.payload.deviceId + '.json'), await personal.communities.sign({ kind: 'member-archive-request', identityId: captured.identityId, groupKey: saved.key, conversationId: input.conversationId, messageIds: missing.slice(0, MEMBER_PAGE_SIZE), includeName: named.namePending })); // CHANGE
         } // NEW
         let next = null; if (page.next !== null) next = cursor({ ...captured, conversationId: input.conversationId, before: page.next }); // CHANGE
         const outbox = Object.values(owner(captured.identityId).outbox).filter(job => job.conversationId === input.conversationId && ['send', 'edit', 'delete'].includes(job.action) && !['accepted', 'cancelled'].includes(job.state)).map(job => ({ id: job.id, messageId: job.messageId, action: job.action, state: job.receiptAccepted ? 'accepted-pending' : job.state, text: job.text || '', reason: job.reason })); // CHANGE
         current(captured); // NEW: no decrypted page may cross a lock or identity change during history-key publication.
         const label = participants ? participants.filter(id => id !== captured.identityId).map(id => saved.members.find(member => member.id === id)?.name || id).join(', ') : 'Shared conversation'; // NEW
-        return { identityId: captured.identityId, groupKey: saved.key, groupName: saved.name, label, conversationId: input.conversationId, participants, messages: rows.filter(message => known.has(message.id)), updates: rows.filter(message => !known.has(message.id)), latestOrdinal: page.head?.count || 0, historyReset: input.sinceVersion > 0 && input.sinceVersion < (page.head?.recentChanges?.[0]?.version || 0) - 1, next, version: page.head?.version || 0, readThrough: owner(captured.identityId).read[input.conversationId] || 0, archived: saved.archived, canSend: saved.canSend && !saved.archived, muted: !!owner(captured.identityId).muted[input.conversationId], outbox }; // CHANGE
+        return { identityId: captured.identityId, groupKey: saved.key, groupName: saved.name, label: named.name || label, participantLabel: label, ...named, conversationId: input.conversationId, participants, messages: rows.filter(message => known.has(message.id)), updates: rows.filter(message => !known.has(message.id)), latestOrdinal: page.head?.count || 0, historyReset: input.sinceVersion > 0 && input.sinceVersion < (page.head?.recentChanges?.[0]?.version || 0) - 1, next, version: page.head?.version || 0, readThrough: owner(captured.identityId).read[input.conversationId] || 0, archived: saved.archived, canSend: saved.canSend && !saved.archived, muted: !!owner(captured.identityId).muted[input.conversationId], outbox }; // CHANGE
     }
 
     async function submit(input, action, windowId) { // CHANGE
@@ -442,14 +520,27 @@ export function createMemberHubService({ identities, library, communities, excha
             if (saved.archived || !saved.canSend) throw failure('Current membership and an approved device are required.');
             const participants = input.participants ?? null, conversationId = memberConversationId(saved.group, participants);
             if (conversationId !== input.conversationId || participants && !participants.includes(captured.identityId)) throw failure('Invalid conversation audience.');
-            const isSession = ['begin-edit', 'renew-edit', 'end-edit'].includes(action), protocol = isSession || action === 'edit' ? 2 : 1; // CHANGE
+            const name = input.name === undefined ? undefined : memberConversationName(input.name); // NEW
+            if (name !== undefined && (!participants || !['send', 'rename'].includes(action)) || action === 'rename' && name === undefined) throw failure('Only private conversations can have a shared name.'); // NEW
+            const isSession = ['begin-edit', 'renew-edit', 'end-edit'].includes(action), protocol = action === 'rename' || name !== undefined ? 3 : isSession || action === 'edit' ? 2 : 1; // CHANGE
             const text = ['send', 'edit'].includes(action) ? memberText(input.text) : undefined, id = input.operationId || crypto.randomUUID(); safeId(id); // CHANGE
             const sessionId = action === 'begin-edit' ? id : input.sessionId; // CHANGE
             if (protocol === 2) { safeId(windowId); safeId(sessionId); } // CHANGE: window identity is injected by native IPC, never trusted from renderer payloads.
-            const data = owner(captured.identityId), prior = data.outbox[id] || await terminal(captured.identityId, id), messageId = input.messageId || prior?.messageId || (action === 'send' ? crypto.randomUUID() : null); safeId(messageId); // CHANGE
-            const authorizationHash = digest(jsonText({ groupKey: saved.key, conversationId, messageId, participants, action, text: text ?? null, expectedVersion: input.expectedVersion ?? null, ...(protocol === 2 ? { sessionId, windowId } : {}) })); // CHANGE
+            const data = owner(captured.identityId), prior = data.outbox[id] || await terminal(captured.identityId, id), messageId = input.messageId || prior?.messageId || (['send', 'rename'].includes(action) ? crypto.randomUUID() : null); safeId(messageId); // CHANGE
+            let references = memberResourceReferences(input.references === undefined && prior ? prior.references : input.references); // NEW
+            if (action === 'edit' && input.references === undefined && !prior) { // NEW: editing text preserves the original encrypted links, including from older clients.
+                const fresh = await currentGroup(captured, input.groupKey), mirror = mirrorDirectory(captured.identityId, saved.key), archive = createMemberMessageArchive({ directory: mirror, writeImmutable: immutable }), original = (await archive.lookup(fresh.saved.state.memberMessagesRoot, memberKeys.message(messageId))).head; // NEW
+                if (!original || original.author !== captured.identityId) throw failure('Only the author can edit this message.'); // NEW
+                const endpoint = await fresh.ctx.daemon.communities.endpoint(), hash = digest(canonical(original.envelope)), grant = await optional(path.join(mirror, 'grants', hash, endpoint.payload.deviceId + '.json')) || await optional(path.join(fresh.ctx.directory, 'grants', hash, endpoint.payload.deviceId + '.json')); // NEW
+                const body = await fresh.ctx.daemon.communities.memberOpen(original.envelope, grant); current(captured); if (!body) throw failure('Wait for the original message history before editing.'); references = memberResourceReferences(body.references); // NEW
+            } // NEW
+            if (references.length && !['send', 'edit'].includes(action)) throw failure('Resource links belong to message text.'); // NEW
+            const authorizationHash = digest(jsonText({ groupKey: saved.key, conversationId, messageId, participants, action, text: text ?? null, expectedVersion: input.expectedVersion ?? null, ...(references.length ? { references } : {}), ...(protocol === 3 ? { name, expectedNameVersion: input.expectedNameVersion ?? null } : {}), ...(protocol === 2 ? { sessionId, windowId } : {}) })); // CHANGE
             if (prior) { if (prior.authorizationHash !== authorizationHash) throw failure('Operation ID was reused with different contents.'); await persist(); return { operationId: id, messageId, state: prior.state }; } // CHANGE
-            if (action !== 'send') {
+            if (action === 'rename') { // NEW
+                const fresh = await currentGroup(captured, input.groupKey), archive = createMemberMessageArchive({ directory: fresh.ctx.directory, writeImmutable: immutable }), head = (await archive.lookup(fresh.ctx.state.memberMessagesRoot, memberKeys.conversation(conversationId))).head; // NEW
+                if (!head?.participants?.includes(captured.identityId) || input.expectedNameVersion !== (head.name?.version || 0)) throw failure('The conversation name changed. Refresh before renaming.'); // NEW
+            } else if (action !== 'send') { // CHANGE
                 const archive = createMemberMessageArchive({ directory: mirrorDirectory(captured.identityId, saved.key), writeImmutable: immutable }), original = (await archive.lookup(saved.state.memberMessagesRoot, memberKeys.message(messageId))).head;
                 if (!original || original.author !== captured.identityId || original.conversationId !== conversationId || original.deleted) throw failure('Only the author can change this message.');
                 if (protocol === 2 && input.expectedVersion !== original.version) throw failure('The message changed. Open a fresh editor.'); // CHANGE
@@ -457,7 +548,7 @@ export function createMemberHubService({ identities, library, communities, excha
             }
             const author = saved.members.find(person => person.id === captured.identityId), ctx = contexts.get(cacheKey(captured.identityId, saved.key)), endpoint = await (ctx?.daemon || await identities.transport(captured.identityId)).communities.endpoint(), device = author.devices.find(device => device.deviceId === endpoint.payload.deviceId); // NEW
             if (protocol === 2 && !contexts.get(cacheKey(captured.identityId, saved.key))?.available) throw failure('Reconnect to the coordinator before editing.', 'MEMBER_OFFLINE'); // CHANGE
-            data.outbox[id] = { id, groupKey: saved.key, conversationId, messageId, participants, action, text, authorizationHash, protocol, sessionId, windowId, expectedVersion: input.expectedVersion, membershipEpoch: saved.group.kind === 'community' ? author.membershipEpoch || 0 : device?.membershipEpoch || 0, deviceMembershipEpoch: device?.membershipEpoch || 0, state: 'queued', createdAt: now() }; // CHANGE
+            data.outbox[id] = { id, groupKey: saved.key, conversationId, messageId, participants, action, text, ...(references.length ? { references } : {}), name, expectedNameVersion: input.expectedNameVersion, authorizationHash, protocol, sessionId, windowId, expectedVersion: input.expectedVersion, membershipEpoch: saved.group.kind === 'community' ? author.membershipEpoch || 0 : device?.membershipEpoch || 0, deviceMembershipEpoch: device?.membershipEpoch || 0, state: 'queued', createdAt: now() }; // CHANGE
             current(captured); try { await persist(); } catch (error) { delete data.outbox[id]; throw error; } changed(); queueMicrotask(() => void poll()); // CHANGE: Send succeeds only after the submitted operation is durable.
             return { operationId: id, messageId, state: 'queued' };
         });
@@ -489,7 +580,7 @@ export function createMemberHubService({ identities, library, communities, excha
     async function cancelQueued(input) { const captured = await session(input); return run(async () => { current(captured); const data = owner(captured.identityId), job = data.outbox[input.operationId]; if (!job || !(job.state === 'rejected' || job.state === 'queued' && !job.intent)) throw failure('Check the original send outcome before changing this message.'); job.state = 'cancelled'; job.text = undefined; await finishCompleted(captured.identityId, data); await persist(); changed(); return { state: 'cancelled' }; }); } // CHANGE
     async function operationStatus(input) { const captured = await session(input), job = owner(captured.identityId).outbox[input.operationId]; if (!job) return await terminal(captured.identityId, input.operationId) || { state: 'unknown' }; return { state: job.receiptAccepted ? 'accepted' : job.state, reason: job.reason, messageId: job.messageId, acceptedAt: job.acceptedAt }; } // CHANGE
     async function notificationPreferences(input = {}) { const captured = await session(input); if (input.desktop !== undefined && typeof input.desktop !== 'boolean') throw failure('Invalid notification preference.'); return run(async () => { current(captured); const data = owner(captured.identityId); if (input.desktop !== undefined) data.desktop = input.desktop; await persist(); return { desktop: data.desktop }; }); } // NEW
-    const api = { summary, inbox, members, startConversation, conversation, send: input => submit(input, 'send'), edit: (input, windowId) => confirmedEdit(input, 'edit', windowId), beginEdit: (input, windowId) => confirmedEdit(input, 'begin-edit', windowId), renewEdit: (input, windowId) => confirmedEdit(input, 'renew-edit', windowId), endEdit: (input, windowId) => confirmedEdit(input, 'end-edit', windowId), remove: input => submit(input, 'delete'), markRead, setMuted, cancelQueued, operationStatus, notificationPreferences, poll, invalidate: identityId => { discoveries.delete(identityId); snapshots.clear(); }, refresh: async input => { const captured = await session(input); await run(tick); current(captured); return summary({ expectedIdentityId: captured.identityId, refresh: true }); }, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, stop: options => { stopped = true; return work.stop(options); } }; // CHANGE
+    const api = { summary, inbox, members, directory, memberDetails, renameConversation: input => submit(input, 'rename'), startConversation, conversation, send: input => submit(input, 'send'), edit: (input, windowId) => confirmedEdit(input, 'edit', windowId), beginEdit: (input, windowId) => confirmedEdit(input, 'begin-edit', windowId), renewEdit: (input, windowId) => confirmedEdit(input, 'renew-edit', windowId), endEdit: (input, windowId) => confirmedEdit(input, 'end-edit', windowId), remove: input => submit(input, 'delete'), markRead, setMuted, cancelQueued, operationStatus, notificationPreferences, poll, invalidate: identityId => { discoveries.delete(identityId); snapshots.clear(); for (const key of directoryProjects.keys()) if (!identityId || key.startsWith(identityId + ':')) directoryProjects.delete(key); }, refresh: async input => { const captured = await session(input); await run(tick); current(captured); return summary({ expectedIdentityId: captured.identityId, refresh: true }); }, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, stop: options => { stopped = true; return work.stop(options); } }; // CHANGE
     for (const name of Object.keys(api)) if (!['onStatus', 'invalidate', 'stop'].includes(name)) { const action = api[name]; api[name] = (...args) => work.track(() => action(...args)); } // CHANGE: exported reads can also publish keys, endpoints and archives.
     return api; // CHANGE
 } // NEW

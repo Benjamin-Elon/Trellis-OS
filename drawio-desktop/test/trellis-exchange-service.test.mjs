@@ -37,7 +37,7 @@ function connectedFixture(overrides = {}) { // NEW
     return { service, calls, setOnline(value) { online = value; }, setSession(value) { session = value; } }; // NEW
 } // NEW
 
-test('protocol 5 uses the complete production adapter and supplies only the authenticated command author', async () => { // NEW
+test('protocol 6 uses the complete production adapter and supplies only the authenticated command author', async () => { // NEW
     const f = connectedFixture(), status = await f.service.status(); // NEW
     assert.equal(status.supported, true); assert.equal(status.implemented, true); assert.equal(status.qualified, true); assert.equal(status.online, true); assert.equal(status.available, true); // NEW
     const result = await f.service.command({ kind: 'offer.publish', communityId: 'community', operationId: 'publish', data: { id: 'offer' } }); // NEW

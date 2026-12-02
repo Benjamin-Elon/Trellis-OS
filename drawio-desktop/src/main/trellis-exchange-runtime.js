@@ -1,10 +1,15 @@
+import { proofInputReferences } from './trellis-proof-input.js'; // NEW
+import { cloneGardenEvidence } from './trellis-community-protocol.js'; // NEW
+import { readCommunityProof } from './trellis-community-proof-reader.js'; // NEW
+import { communityFactsFromSelected } from './trellis-community-facts.js'; // NEW
+import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Application-owned private source serving and agreement delivery run independently of community polling. */ // NEW
 import path from 'node:path'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import { AsyncLocalStorage } from 'node:async_hooks'; // NEW
 import { canonical, digest, makeId, safeId, verifyRecord, SYNC_PROTOCOL } from './trellis-share-protocol.js'; // CHANGE
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
-import { createExchangeRegistrations } from './trellis-exchange-registration.js'; // NEW
+import { createExchangeRegistrations, cloneExchangeRegistration } from './trellis-exchange-registration.js'; // NEW
 import { createExchangeSourcePort } from './trellis-exchange-source-port.js'; // NEW
 import { createExchangeSourceService } from './trellis-exchange-source-service.js'; // NEW
 import { createSeedChannelPolicy, verifySeedChannelPolicy, exchangeAgreementScope, seedChannelMembers } from './trellis-exchange-channel-policy.js'; // CHANGE
@@ -257,7 +262,7 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
     /** Apply source coverage through the existing accepted origin; unchanged facts produce no writes. */ // CHANGE
     async function reconcileOwnerCoverage(channel, snapshot) { // CHANGE
         if (!['accepted', 'paused', 'handing-over'].includes(snapshot.trade.status)) return; // CHANGE
-        const reports = structuredClone([...(channel.coverageReports?.values() || [])]), decision = ownerCoverageDecision(snapshot.trade, channel.value.agreement, reports); // CHANGE
+        const reports = [...(channel.coverageReports?.values() || [])].map(report => ({ ...structuredClone(report), evidence: cloneGardenEvidence(report.evidence) })), decision = ownerCoverageDecision(snapshot.trade, channel.value.agreement, reports); // CHANGE
         if (!decision.known && !decision.affectedLines.length) return; // CHANGE
         const requestHash = digest(canonical({ kind: 'owner-coverage', agreementId: snapshot.trade.id, termsDigest: tradeTermsDigest(snapshot.trade), decision })), operationId = 'owner-coverage-' + digest(canonical([requestHash, snapshot.position])); // CHANGE
         const change = current => { // CHANGE
@@ -273,7 +278,7 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
     /** Inspect only registered peer heads; a new command does not wait for the slower whole-application poll. */ // NEW
     async function wakeOwner(channel) { // NEW
         if (!channel.owner || channel.ownerTask || !channel.active) return; // NEW
-        const heads = await Promise.all((channel.peerDevices || []).map(async device => { try { const stat = await fs.stat(path.join(directoryFor(channel.value.agreement.id), '.trellis', 'collaboration-v5', 'submissions', 'heads', device + '.json')); return [device, stat.size, stat.mtimeMs]; } catch (error) { if (error.code === 'ENOENT') return [device, null]; throw error; } })), stamp = digest(canonical(heads)); // NEW
+        const heads = await Promise.all((channel.peerDevices || []).map(async device => { try { const stat = await fs.stat(path.join(directoryFor(channel.value.agreement.id), '.trellis', 'collaboration-v6', 'submissions', 'heads', device + '.json')); return [device, stat.size, stat.mtimeMs]; } catch (error) { if (error.code === 'ENOENT') return [device, null]; throw error; } })), stamp = digest(canonical(heads)); // NEW
         if (stamp !== channel.deliveryStamp || channel.status === 'unavailable' && performance.now() - channel.lastAttempt >= 1000) { channel.deliveryStamp = stamp; processOwner(channel); } // NEW
     } // NEW
     function registrationOwner(canvas, active = () => true) { return createExchangeRegistrations({ canvas, store: storeFor(canvas), transport, isOnline: () => active() && available(canvas) }); } // NEW
@@ -299,15 +304,15 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
         const authority = await originEvidence(); // CHANGE
         const currentOwner = authority.evidence.payload.members.find(member => member.identityId === intent.actorIdentityId && member.userId === intake.principalUserId); // CHANGE
         if (!currentOwner?.devices.some(device => exchangeScope(authority.evidence, intent.actorIdentityId, intake.garden, 'manage_seed_exchange', device.deviceId))) throw new Error('The receiving garden no longer grants seed-request authority.'); // CHANGE: a revoked author cannot receive delivery, but another current device of the same owner can recover an already accepted intent.
-        const current = await transport.seedRequestDirectory(canvas, state); // CHANGE
+        const current = await transport.seedRequestDirectory(canvas, state, intent); // CHANGE
         const origin = createExchangeOrigin({ canvas, store, transport, writeImmutable, gardenEvidence: async () => (await originEvidence()).evidence, isOnline: () => expected === generation && available(canvas) }); // CHANGE
         let publication; // CHANGE
         if (state.exchangeRecords?.[id]?.type === 'trade') { // CHANGE
             const existing = await origin.read(id); publication = existing.bootstrap; // CHANGE
             if (publication?.deliveryId !== intake.deliveryId || publication?.intentHash !== intake.intentHash) throw new Error('This request identity already has different accepted terms.'); // CHANGE
         } else { // CHANGE
-            const reviewed = verifyCommunityAuthority(acceptedRequest?.intent.command.inventory.communityProof || opened.communityProof, current.entry).state; // CHANGE
-            if (!current.directory.members.has(intent.actorIdentityId)) throw new Error('The receiving owner no longer belongs to this community.'); // CHANGE
+            const originalProof = acceptedRequest?.intent.command.inventory.communityProof || opened.communityProof, reviewed = originalProof?.kind === 'record' ? communityFactsFromSelected(await readCommunityProof(originalProof, current.entry, { repository: store.proofRepository }), current.entry) : verifyCommunityAuthority(originalProof, current.entry).state; // CHANGE
+            if (!(current.directory.member ? current.directory.member(intent.actorIdentityId) : current.directory.members.has(intent.actorIdentityId))) throw new Error('The receiving owner no longer belongs to this community.'); // CHANGE
             const request = prepareSeedRequest(reviewed, current.entry.id, intent.actorIdentityId, intent.operation, intent.at || now()); // CHANGE
             if (!same(request.agreement.originAnchor, { shareId: canvas.shareId, diagramId: canvas.diagramId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey })) throw new Error('The receiving project must originate the request.'); // CHANGE
             const trade = request.state.trades[id], termsDigest = tradeTermsDigest(trade); // CHANGE
@@ -319,8 +324,8 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
             trade.localApprovals = { [canonical([intake.garden.diagramId, intake.garden.pageId || '', intake.garden.gardenId])]: acceptedApproval }; // CHANGE
             const scope = exchangeAgreementScope(request.agreement); // CHANGE
             const sources = scope.sources.map(({ anchor }) => { // CHANGE
-                const evidence = anchor.shareId === canvas.shareId ? authority.evidence : current.directory.evidence.get(anchor.shareId); // CHANGE
-                const proof = verifyGardenEvidence(evidence, anchor), signer = proof.coordination.authority.payload.deviceId; // CHANGE
+                const evidence = anchor.shareId === canvas.shareId ? authority.evidence : current.directory.evidence instanceof Map ? current.directory.evidence.get(anchor.shareId) : current.directory.evidence(anchor.shareId); // CHANGE
+                const proof = verifyGardenEvidence(evidence, anchor), signer = projectAuthorityRecord(proof.coordination).payload.deviceId; // CHANGE
                 const coordinatorEndpoint = anchor.shareId === canvas.shareId ? authority.coordinatorEndpoint : current.endpoints.get(signer); // CHANGE
                 if (!coordinatorEndpoint) throw Object.assign(new Error('Waiting for the supplier coordinator to publish its encryption endpoint.'), { code: 'EXCHANGE_KEYS_UNAVAILABLE' }); // CHANGE
                 verifyExchangeCoordinatorEndpoint(coordinatorEndpoint, proof); // CHANGE
@@ -329,13 +334,13 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
             const recipients = [...new Map(sources.map(source => [source.coordinatorEndpoint.payload.deviceId, source.coordinatorEndpoint])).values()]; // CHANGE
             const bootstrap = await transport.seal({ agreement: request.agreement, sources }, recipients, 'exchange-bootstrap-' + id, undefined, { anonymousRecipients: true }); // CHANGE
             const reference = { id, type: 'trade', originAnchor: request.agreement.originAnchor, originGarden: request.agreement.originGarden, bootstrapHash: digest(canonical(bootstrap)), generation: 1 }; // CHANGE
-            publication = { reference, bootstrap, deliveryId: intake.deliveryId, intentHash: intake.intentHash }; // CHANGE
+            publication = { reference, bootstrap, dependencies: proofInputReferences(sources), deliveryId: intake.deliveryId, intentHash: intake.intentHash }; // CHANGE
             await origin.initialize(id, intake.garden, request.state, 'seed-initialize-' + digest(intake.deliveryId), intake.intentHash, publication, assertActive); // CHANGE
             publication = (await origin.read(id)).bootstrap; // CHANGE: recover the originally accepted ciphertext if initialization was interrupted.
         } // CHANGE
         const sourceEvidence = (await transport.garden({ shareId: canvas.shareId })).proof; assertActive(); // CHANGE: directory publication must select the successor’s current full project authority.
         const proof = await transport.publishSeedReference({ entry: current.entry, ...publication, sourceEvidence, assertActive }); // CHANGE
-        await registrationOwner(canvas, () => expected === generation).acceptReference({ entry: current.entry, proof, referenceId: id, bootstrap: publication.bootstrap }); // CHANGE
+        await registrationOwner(canvas, () => expected === generation).acceptReference({ entry: current.entry, proof, referenceId: id, bootstrap: publication.bootstrap, retainProof: (target, sources) => transport.retainDirectoryProof(current.entry, proof, target, sources) }); // CHANGE
         await store.finishExchangeSubmission(intake.deliveryId, assertActive); // CHANGE
     } // CHANGE
 
@@ -348,7 +353,7 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
                 if (expected !== generation || !available(canvas) || canvas.coordinatorDeviceId !== deviceId()) continue; // CHANGE
                 const pending = Object.values(storeFor(canvas).peek()?.exchangeSubmissions || {}); // CHANGE
                 for (const submission of pending) { // CHANGE
-                    try { await consumeSeedRequest(canvas, submission, expected); } catch (error) { errors.push(error.message); } // CHANGE
+                    try { await consumeSeedRequest(canvas, submission, expected); } catch (error) { errors.push(error.message); if (error.message !== intakeError) { try { onDiagnostic(error); } catch (_) { /* Diagnostics preserve the original intake and retry identity. */ } } } // CHANGE
                 } // CHANGE
             } // CHANGE
             intakeError = errors[0] || ''; // CHANGE
@@ -375,17 +380,18 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
         return changed; // NEW
     } // NEW
     function instantiate(value) { // NEW
-        const agreement = value.agreement, expected = generation, directory = directoryFor(agreement.id), channel = { value: structuredClone(value), active: true, status: 'waiting', reason: '', ownerTask: null }; // NEW
+        const agreement = value.agreement, expected = generation, directory = directoryFor(agreement.id), channel = { value: cloneExchangeRegistration(value), active: true, status: 'waiting', reason: '', ownerTask: null }; // NEW
         const online = () => expected === generation && channel.active && isOnline() === true; // NEW
         const provider = async anchor => { // NEW
             const canvas = local(anchor); if (!available(canvas)) return null; const services = new Map(); // NEW
-            return { authority: nonce => transport.exchangeAuthority({ shareId: canvas.shareId, nonce, gardens: agreement.gardens.filter(source => same(source.anchor, anchor)).map(source => source.garden), capabilities: ['manage_seed_exchange'] }), operate: (garden, operation) => { // NEW
+            return { proofRepository: storeFor(canvas).proofRepository, retainProof: (ref, source, origins, budget) => storeFor(canvas).retainProof(ref, source, origins, budget), authority: nonce => transport.exchangeAuthority({ shareId: canvas.shareId, nonce, gardens: agreement.gardens.filter(source => same(source.anchor, anchor)).map(source => source.garden), capabilities: ['manage_seed_exchange'] }), operate: (garden, operation) => { // NEW
                 const key = canonical(garden); if (!services.has(key)) services.set(key, createExchangeSourceService({ agreement, garden, canvas, store: storeFor(canvas), transport, writeImmutable, isOnline: () => online() && available(canvas) })); // NEW
                 return services.get(key).operate(operation); // NEW
             } }; // NEW
         }; // NEW
         const originEvidence = async () => { const canvas = local(agreement.originAnchor); if (!available(canvas)) throw Object.assign(new Error('The originating garden coordinator is unavailable on this device.'), { code: 'EXCHANGE_OFFLINE' }); return (await storeFor(canvas).exchangeAuthority(agreement.gardens.filter(source => same(source.anchor, agreement.originAnchor)).map(source => source.garden), ['manage_seed_exchange'])).evidence; }; // NEW
-        channel.port = createExchangeSourcePort({ agreement, directory, transport, localSource: provider, originEvidence, sourceEvidence: async anchor => { // NEW
+        const proofCanvas = local(agreement.originAnchor) || agreement.gardens.map(source => local(source.anchor)).find(canvas => available(canvas)), proofOwner = proofCanvas && storeFor(proofCanvas); // NEW
+        channel.port = createExchangeSourcePort({ agreement, directory, transport, proofRepository: proofOwner?.proofRepository, communityId: value.communityId, communityEntry: value.communityEntry, retainProof: proofOwner ? (ref, source, origins = [], budget) => proofOwner.retainProof(ref, source, [...agreement.gardens.map(source => ({ scope: { kind: 'project', id: source.anchor.shareId } })), ...origins], budget) : undefined, localSource: provider, originEvidence, sourceEvidence: async anchor => { // NEW
             const canvas = local(anchor); if (available(canvas)) { const nonce = makeId(), response = await transport.exchangeAuthority({ shareId: canvas.shareId, nonce, gardens: agreement.gardens.filter(source => same(source.anchor, anchor)).map(source => source.garden), capabilities: ['manage_seed_exchange'] }); return { evidence: response.payload.evidence, coordinatorEndpoint: response.payload.coordinatorEndpoint }; } // NEW
             return channel.value.sources.find(source => same(source.anchor, anchor)); // NEW
         }, rememberOriginAuthority: async ({ sourceAnchor, anchor, evidence, coordinatorEndpoint }) => { // NEW
@@ -393,19 +399,21 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
             const registrations = registrationOwner(canvas, online), value = (await registrations.read(agreement.id))[0], prior = value?.sources.find(source => same(source.anchor, anchor)); // NEW
             if (!prior) throw new Error('The accepted channel no longer contains this originating authority.'); // NEW
             requireExchangeAuthorityProgress(prior.evidence, evidence, anchor); // NEW
-            if (!same(prior.evidence, evidence) || !same(prior.coordinatorEndpoint, coordinatorEndpoint)) { const next = structuredClone(value); next.sources[next.sources.findIndex(source => same(source.anchor, anchor))] = { anchor, evidence, coordinatorEndpoint }; await registrations.update(next); channel.value = next; } // NEW
+            if (!same(prior.evidence, evidence) || !same(prior.coordinatorEndpoint, coordinatorEndpoint)) { const next = cloneExchangeRegistration(value); next.sources[next.sources.findIndex(source => same(source.anchor, anchor))] = { anchor, evidence, coordinatorEndpoint }; await registrations.update(next); channel.value = next; // CHANGE
+ } // NEW
         }, writeAtomic, writeImmutable, isOnline: online, onPublish: filenames => announceFiles(agreement.id, directory, filenames) }); // NEW
         const originCanvas = local(agreement.originAnchor); // NEW
         if (originCanvas) { // NEW
             const authorization = new AsyncLocalStorage(), scope = exchangeAgreementScope(agreement); // NEW
             const policy = createSeedChannelPolicy({ agreement, transport, acceptedSource: async anchor => { // CHANGE
                 const canvas = local(anchor); // CHANGE
-                if (available(canvas)) { const nonce = makeId(), response = await transport.exchangeAuthority({ shareId: canvas.shareId, nonce, gardens: agreement.gardens.filter(source => same(source.anchor, anchor)).map(source => source.garden), capabilities: ['manage_seed_exchange'] }); return { evidence: response.payload.evidence, coordinatorEndpoint: response.payload.coordinatorEndpoint, position: response.payload.evidence.payload.coordination.authority.payload.parent }; } // CHANGE
+                if (available(canvas)) { const nonce = makeId(), response = await transport.exchangeAuthority({ shareId: canvas.shareId, nonce, gardens: agreement.gardens.filter(source => same(source.anchor, anchor)).map(source => source.garden), capabilities: ['manage_seed_exchange'] }); return { evidence: response.payload.evidence, coordinatorEndpoint: response.payload.coordinatorEndpoint, position: projectAuthorityRecord(response.payload.evidence.payload.coordination).payload.parent }; } // CHANGE
                 const accepted = channel.value.sources.find(source => same(source.anchor, anchor)); // CHANGE
                 if (!accepted) throw new Error('The accepted source coordinator result is unavailable.'); // CHANGE
-                return { ...accepted, position: accepted.evidence.payload.coordination.authority.payload.parent }; // CHANGE
+                return { ...accepted, position: projectAuthorityRecord(accepted.evidence.payload.coordination).payload.parent }; // CHANGE
             }, isOnline: () => online() && available(originCanvas) }); // CHANGE
-            const readPolicy = async nonce => { const record = await policy.read(nonce); channel.routingSources = verifySeedChannelPolicy(record, agreement, nonce).sources; return record; }; // NEW
+            const readPolicy = async nonce => { const record = await policy.read(nonce); await channel.port.publishEvidence(record); // CHANGE
+ channel.routingSources = verifySeedChannelPolicy(record, agreement, nonce).sources; return record; }; // NEW
             channel.readPolicy = readPolicy; // NEW
             channel.policy = async () => { const nonce = makeId(); return verifySeedChannelPolicy(await readPolicy(nonce), agreement, nonce); }; // NEW
             const authorizedLive = async requested => (await channel.policy()).members.some(member => member.identityId === requested.identityId && (!requested.deviceId || member.deviceId === requested.deviceId)); // NEW
@@ -456,7 +464,7 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
     async function route(channel) { // NEW
         const devices = new Set([deviceId()]); // NEW
         // Folder membership permits encrypted transport only; current challenges still authorize every read, effect and reply. // NEW
-        for (const source of channel.routingSources || channel.value.sources) { const proof = source.evidence.payload; devices.add(proof.coordination.authority.payload.deviceId); for (const member of proof.members) if (proof.exchangeScopes?.some(scope => scope.identityId === member.identityId && scope.capabilities.includes('manage_seed_exchange') && channel.value.agreement.gardens.some(row => row.anchor.shareId === source.anchor.shareId && row.garden.gardenId === scope.gardenId && (row.garden.pageId || '') === (scope.pageId || '')))) for (const device of member.devices) devices.add(device.deviceId); for (const candidate of proof.coordination.authority.payload.candidates || []) devices.add(candidate.deviceId); } // NEW
+        for (const source of channel.routingSources || channel.value.sources) { const proof = source.evidence.payload; devices.add(projectAuthorityRecord(proof.coordination).payload.deviceId); for (const member of proof.members) if (proof.exchangeScopes?.some(scope => scope.identityId === member.identityId && scope.capabilities.includes('manage_seed_exchange') && channel.value.agreement.gardens.some(row => row.anchor.shareId === source.anchor.shareId && row.garden.gardenId === scope.gardenId && (row.garden.pageId || '') === (scope.pageId || '')))) for (const device of member.devices) devices.add(device.deviceId); for (const candidate of projectAuthorityRecord(proof.coordination).payload.candidates || []) devices.add(candidate.deviceId); } // NEW
         const input = { kind: 'exchange', id: channel.value.agreement.id, directory: directoryFor(channel.value.agreement.id), devices: [...devices].sort() }; // NEW
         channel.peerDevices = input.devices; // NEW
         if (channel.routeHash !== digest(canonical(input))) { await configureChannel(input); channel.routeHash = digest(canonical(input)); } // NEW
@@ -497,14 +505,15 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
                 const canvas = local(source.anchor); if (!available(canvas)) continue; // CHANGE
                 const gardens = channel.value.agreement.gardens.filter(row => same(row.anchor, source.anchor)).map(row => row.garden), coverage = await storeFor(canvas).inventoryCoverage(gardens, channel.value.agreement.id); // CHANGE
                 const response = await transport.exchangeAuthority({ shareId: canvas.shareId, nonce: 'source-policy-' + digest(channel.value.agreement.id), gardens, capabilities: ['manage_seed_exchange'] }); // CHANGE
-                if (!same(coverage.position, response.payload.evidence.payload.coordination.authority.payload.parent)) continue; // CHANGE: authority and stock coverage must describe the same accepted source revision.
+                if (!same(coverage.position, projectAuthorityRecord(response.payload.evidence.payload.coordination).payload.parent)) continue; // CHANGE: authority and stock coverage must describe the same accepted source revision.
                 const value = { evidence: response.payload.evidence, coordinatorEndpoint: response.payload.coordinatorEndpoint, coverage }; // CHANGE
                 channel.coverageReports ||= new Map(); channel.coverageReports.set(source.anchor.shareId, { shareId: source.anchor.shareId, coverage, evidence: value.evidence }); // CHANGE
                 const origin = channel.value.sources.find(row => same(row.anchor, channel.value.agreement.originAnchor)), recipient = local(channel.value.agreement.originAnchor) ? await transport.endpoint() : origin.coordinatorEndpoint; // CHANGE
-                const policyHash = digest(canonical({ members: value.evidence.payload.members, scopes: value.evidence.payload.exchangeScopes, binding: value.evidence.payload.binding, coverage: coverage.sources, endpoint: value.coordinatorEndpoint, recipient })); // CHANGE
+                const policyHash = digest(canonical({ proofProtocol: 1, members: value.evidence.payload.members, scopes: value.evidence.payload.exchangeScopes, binding: value.evidence.payload.binding, coverage: coverage.sources, endpoint: value.coordinatorEndpoint, recipient })); // CHANGE
                 const filename = path.join(directoryFor(channel.value.agreement.id), 'source-policies', safeId(canvas.shareId) + '.json'); // CHANGE
                 const previous = await readJson(filename, LIMITS.metadata).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE
                 if (previous?.payload.policyHash === policyHash && verifyRecord(previous, keys().publicKey)) continue; // CHANGE
+                await channel.port.publishEvidence(value, storeFor(canvas).proofRepository); // NEW: immutable authority dependencies precede their encrypted source-policy head.
                 const message = await transport.seal(value, [recipient], 'exchange-source-policy-' + channel.value.agreement.id); // CHANGE
                 const record = await transport.sign({ schema: 1, kind: 'exchange-source-policy', agreementId: channel.value.agreement.id, shareId: canvas.shareId, policyHash, message }); // CHANGE
                 if (!channel.active || !available(canvas) || canvas.coordinatorDeviceId !== deviceId()) return; // CHANGE
@@ -523,6 +532,7 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
                 if (!record) continue; channel.policyHeads ||= new Map(); const stamp = digest(canonical(record)); if (channel.policyHeads.get(source.anchor.shareId) === stamp) continue; // CHANGE
                 const p = record.payload; if (p?.kind !== 'exchange-source-policy' || p.agreementId !== channel.value.agreement.id || p.shareId !== source.anchor.shareId || p.contractRevision !== SYNC_PROTOCOL.contractRevision) throw new Error('Invalid accepted source policy scope.'); // CHANGE
                 const current = await transport.open(p.message, 'exchange-source-policy-' + channel.value.agreement.id); // CHANGE
+                if (!current) throw Object.assign(new Error('Waiting for the source-policy encryption key.'), { code: 'PROOF_PENDING' }); await channel.port.prepareEvidence(current, source.anchor); // NEW: serialized source roles are prepared before policy or coverage checks.
                 const proof = requireExchangeAuthorityProgress(source.evidence, current.evidence, source.anchor); // CHANGE
                 const observed = channel.coverageReports?.get(source.anchor.shareId)?.evidence; // CHANGE: an unchanged report still advances the observed source position.
                 if (observed && !same(observed, source.evidence)) requireExchangeAuthorityProgress(observed, current.evidence, source.anchor); // CHANGE
@@ -530,13 +540,13 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
                 if (p.authorDeviceId !== endpoint.deviceId || !verifyRecord(record, endpoint.publicKey) || !same(p.message.payload.sender, current.coordinatorEndpoint)) throw new Error('The source coordinator must authenticate its policy result.'); // CHANGE
                 if (current.coverage) { // CHANGE
                     const gardens = channel.value.agreement.gardens.filter(row => same(row.anchor, source.anchor)).map(row => row.garden); // CHANGE
-                    if (!same(current.coverage.position, proof.coordination.authority.payload.parent) || !Array.isArray(current.coverage.sources) || current.coverage.sources.length !== gardens.length || new Set(current.coverage.sources.map(row => canonical(row.garden))).size !== gardens.length || !current.coverage.sources.every(row => gardens.some(garden => E.sameGarden(garden, row.garden)))) throw new Error('Source coverage changed its accepted revision or garden scope.'); // CHANGE
+                    if (!same(current.coverage.position, projectAuthorityRecord(proof.coordination).payload.parent) || !Array.isArray(current.coverage.sources) || current.coverage.sources.length !== gardens.length || new Set(current.coverage.sources.map(row => canonical(row.garden))).size !== gardens.length || !current.coverage.sources.every(row => gardens.some(garden => E.sameGarden(garden, row.garden)))) throw new Error('Source coverage changed its accepted revision or garden scope.'); // CHANGE
                     channel.coverageReports ||= new Map(); channel.coverageReports.set(source.anchor.shareId, { shareId: source.anchor.shareId, coverage: current.coverage, evidence: current.evidence }); // CHANGE
                 } // CHANGE
                 const policy = row => canonical({ members: row.evidence.payload.members, scopes: row.evidence.payload.exchangeScopes, binding: row.evidence.payload.binding, endpoint: row.coordinatorEndpoint }); // CHANGE
                 if (policy(source) !== policy(current)) { // CHANGE
                     const canvas = local(channel.value.agreement.originAnchor); if (!available(canvas) || !channel.active) return; // CHANGE
-                    const registrations = registrationOwner(canvas, () => channel.active), value = (await registrations.read(channel.value.agreement.id))[0]; if (!value) return; const next = structuredClone(value); // CHANGE
+                    const registrations = registrationOwner(canvas, () => channel.active), value = (await registrations.read(channel.value.agreement.id))[0]; if (!value) return; const next = cloneExchangeRegistration(value); // CHANGE
                     next.sources[next.sources.findIndex(row => same(row.anchor, source.anchor))] = { anchor: source.anchor, evidence: current.evidence, coordinatorEndpoint: current.coordinatorEndpoint }; // CHANGE
                     await registrations.update(next); channel.value = next; // CHANGE
                 } // CHANGE

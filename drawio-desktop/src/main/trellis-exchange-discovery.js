@@ -1,11 +1,14 @@
+import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Community advertisements contain deliberately public fields and coordinator-attested garden authority. */ // NEW
 import { verifyExchangeCoordinatorEndpoint, requireExchangePositionProgress } from './trellis-exchange-evidence.js'; // NEW
 import { canonical, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 
 const PUBLIC_FIELDS = Object.freeze({ // NEW
+    catalogue: ['id', 'communityId', 'garden', 'owner', 'name', 'catalogue'], // NEW
     offer: ['id', 'communityId', 'garden', 'cropRef', 'varietyRef', 'seeds', 'area', 'owner', 'name', 'description', 'terms', 'wantId'], // CHANGE
     want: ['id', 'communityId', 'garden', 'cropRef', 'varietyRef', 'seeds', 'area', 'owner', 'name', 'description'], // NEW
-    program: ['id', 'communityId', 'garden', 'name', 'year', 'start', 'end', 'weekday', 'currency', 'timeZone', 'sizes', 'capacity', 'area', 'operator', 'offerRevision', 'visible', 'pickupDates', 'recurrence', 'csaRoute'] // NEW
+    program: ['id', 'communityId', 'garden', 'name', 'year', 'start', 'end', 'weekday', 'currency', 'timeZone', 'sizes', 'capacity', 'area', 'operator', 'offerRevision', 'visible', 'pickupDates', 'recurrence', 'csaRoute', 'cropAvailability'] // NEW
 }); // NEW
 const positive = value => typeof value === 'number' && Number.isFinite(value) && value > 0; // NEW
 const currency = value => typeof value === 'string' && /^[A-Z]{3}$/.test(value); // NEW
@@ -13,6 +16,12 @@ const text = (value, maximum, required = false) => value === undefined ? !requir
 
 /** Validate public values independently of the caller that prepared the publication preview. */ // NEW
 export function validatePublicListing(type, listing, proof) { // CHANGE: producers validate before signing or writing any public transport bytes.
+    if (type === 'catalogue') { // NEW
+        if (!listing.garden || Object.keys(listing.garden).some(key => !['diagramId', 'pageId', 'gardenId'].includes(key)) || !text(listing.garden.diagramId, 160, true) || !text(listing.garden.gardenId, 1024, true) || !text(listing.name, 120, true)) throw new Error('Invalid public catalogue source.'); // NEW
+        const value = globalThis.TrellisProcurementCore.catalogue(listing.catalogue); // NEW
+        if (canonical(value) !== canonical(listing.catalogue) || value.id !== listing.id || value.owner !== listing.owner || value.projectId !== listing.garden?.diagramId) throw new Error('Invalid published supplier catalogue.'); // NEW
+        return; // NEW
+    } // NEW
     if (!text(listing.area, 200) || !text(listing.name, 120) || !text(listing.description, 1000) || !listing.garden || Object.keys(listing.garden).some(field => !['diagramId', 'pageId', 'gardenId'].includes(field)) || !text(listing.garden.diagramId, 160, true) || !text(listing.garden.gardenId, 1024, true) || !text(listing.garden.pageId, 1024)) throw new Error('Invalid public Exchange description or garden.'); // NEW
     if (type !== 'program') { // NEW
         if (!text(listing.cropRef, 160, true) || !text(listing.varietyRef, 160) || !Number.isSafeInteger(listing.seeds) || listing.seeds <= 0) throw new Error('Publish a positive whole seed count and portable crop identity.'); // NEW
@@ -27,6 +36,10 @@ export function validatePublicListing(type, listing, proof) { // CHANGE: produce
     } // NEW
     const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value + 'T12:00:00Z')) && new Date(value + 'T12:00:00Z').toISOString().slice(0, 10) === value; // NEW
     if (!Number.isSafeInteger(listing.year) || listing.year < 1900 || listing.year > 9999 || !validDate(listing.start) || !validDate(listing.end) || listing.start > listing.end || Number(listing.start.slice(0, 4)) !== listing.year || !Number.isInteger(listing.weekday) || listing.weekday < 0 || listing.weekday > 6 || !positive(listing.capacity) || !currency(listing.currency)) throw new Error('Invalid advertised CSA calendar, capacity or currency.'); // NEW
+    if (listing.cropAvailability !== undefined) { // NEW
+        const summary = globalThis.TrellisProcurementCore.availability(listing.cropAvailability); // NEW
+        if (canonical(summary) !== canonical(listing.cropAvailability) || summary.some(row => row.periods.some(period => period.from < listing.start || period.to > listing.end))) throw new Error('Invalid public crop availability summary.'); // NEW
+    } // NEW
     if (typeof listing.timeZone !== 'string' || !listing.timeZone) throw new Error('Confirm the pickup timezone before publication.'); // NEW
     new Intl.DateTimeFormat('en', { timeZone: listing.timeZone }); // NEW
     if (!proof.payload.members.some(member => member.identityId === listing.operator)) throw new Error('The advertised CSA operator needs current garden access.'); // NEW
@@ -51,12 +64,13 @@ export function exchangeScope(proof, identityId, garden, capability, deviceId) {
 export function applyExchangeAdvertisement(listings, data, record, gardens, evidence) { // NEW
     const p = record.payload, garden = data.garden; safeId(data.id); // NEW
     const source = gardens.find(source => source.anchor.diagramId === garden?.diagramId), proof = source && evidence.get(source.anchor.shareId); // NEW
-    const systemCsa = data.type === 'program' && p.actorIdentityId === null && p.authorDeviceId === proof?.payload?.coordination?.authority?.payload?.deviceId && verifyRecord(record, proof?.payload?.descriptor?.coordinatorPublicKey); // NEW
+    const systemCsa = data.type === 'program' && p.actorIdentityId === null && p.authorDeviceId === projectAuthorityRecord(proof?.payload?.coordination)?.payload?.deviceId && verifyRecord(record, proof?.payload?.descriptor?.coordinatorPublicKey); // NEW
     const member = proof?.payload?.members.find(member => member.identityId === p.actorIdentityId), device = member?.devices.find(device => device.deviceId === p.authorDeviceId); // NEW
     const capability = data.type === 'program' ? 'publish_csa' : 'manage_seed_exchange'; // NEW
     if (!systemCsa && (!device || proof.payload.binding?.communityId !== p.communityId || proof.payload.binding.generation !== source.bindingGeneration || !verifyRecord(record, device.publicKey) || !exchangeScope(proof, p.actorIdentityId, garden, capability, p.authorDeviceId))) throw new Error('Current source-garden Exchange authority is required.'); // CHANGE
     if (Object.keys(data).some(field => !['id', 'type', 'garden', 'listing', 'withdraw'].includes(field))) throw new Error('Unsupported public Exchange field.'); // NEW
     const next = structuredClone(listings || {}), previous = next[data.id]; // NEW
+    if (previous?.type === 'catalogue' && previous.owner !== p.actorIdentityId) throw new Error('Only the original catalogue publisher may change or withdraw it.'); // NEW
     if (previous && (previous.type !== data.type || canonical(previous.garden) !== canonical(garden))) throw new Error('A published Exchange identity cannot change its source garden.'); // NEW
     if (previous?.offerRevision && !systemCsa) throw new Error('An accepted CSA offer requires its project coordinator publication path.'); // NEW
     if (systemCsa) { // NEW
@@ -69,6 +83,8 @@ export function applyExchangeAdvertisement(listings, data, record, gardens, evid
     const fields = Object.hasOwn(PUBLIC_FIELDS, data.type) ? PUBLIC_FIELDS[data.type] : null; // CHANGE
     if (!fields || !data.listing || data.listing.id !== data.id || data.listing.communityId !== p.communityId || canonical(data.listing.garden) !== canonical(garden) || Object.keys(data.listing).some(field => !fields.includes(field))) throw new Error('Invalid public Exchange advertisement.'); // NEW
     validatePublicListing(data.type, data.listing, proof); // CHANGE
+    if (data.type === 'catalogue' && data.listing.owner !== p.actorIdentityId) throw new Error('Only the original catalogue publisher may publish its revisions.'); // NEW
+    if (previous?.type === 'catalogue' && (data.listing.catalogue.revision < previous.catalogue.revision || data.listing.catalogue.revision === previous.catalogue.revision && canonical(data.listing.catalogue) !== canonical(previous.catalogue))) throw new Error('Catalogue publication revision is stale or conflicting.'); // NEW
     if (previous?.type === 'want' && ['cropRef', 'varietyRef', 'seeds'].some(field => (previous[field] ?? '') !== (data.listing[field] ?? ''))) throw new Error('Publish a new wanted listing to change its variety or quantity.'); // CHANGE
     if (data.listing.wantId !== undefined && (data.type !== 'offer' || next[data.listing.wantId]?.type !== 'want' || next[data.listing.wantId].owner === p.actorIdentityId)) throw new Error('Choose another owner’s active wanted listing for a nonbinding availability response.'); // CHANGE // CHANGE
     if (data.type !== 'program' && data.listing.owner !== (previous?.owner || p.actorIdentityId)) throw new Error('Public attribution must retain the original authorized publisher.'); // NEW

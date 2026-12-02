@@ -1,0 +1,3 @@
+/** NEW: Test-only isolated bridge to the real disposable native Events service. */
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('trellisEvents', Object.fromEntries(['status', 'list', 'read', 'roster', 'command', 'upload', 'media', 'recovery', 'resolveLink', 'resources', 'announcementTargets', 'announce', 'contact', 'operationStatus'].map(method => [method, async input => { const result = await ipcRenderer.invoke('events-fixture', method, input); if (result.error) throw Object.assign(new Error(result.error.message), { code: result.error.code }); return result.value; }])));

@@ -6,6 +6,7 @@ import os from 'node:os'; // CHANGE
 import path from 'node:path'; // CHANGE
 import crypto from 'node:crypto'; // CHANGE
 import zlib from 'node:zlib'; // CHANGE
+import { writeAtomic as persistAtomic, writeImmutable } from '../src/main/trellis-file-persistence.js'; // CHANGE: observe the real writer without replacing canonical serialization or commit guards.
 import { gardenDraftsDisabled } from '../src/main/trellis-draft-policy.js'; // CHANGE
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // CHANGE
 import { objects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
@@ -26,9 +27,9 @@ test('garden policy recognizes registrations and compressed project metadata wit
 test('discard rolls back the affected group without snapshots or changes to accepted content', async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-discard-')); t.after(() => fs.rm(root, { recursive: true, force: true })); // CHANGE
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) }; // CHANGE
-    const canvas = { shareId: 'project', diagramId: 'diagram', folderPath: root, diagramPath: path.join(root, 'garden.drawio'), filename: 'garden.drawio', protocolVersion: 5, members: [], coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey }; // CHANGE
-    const writes = [], writeAtomic = async (file, value) => { writes.push(file); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); }; // CHANGE
-    const journal = createCollaborationStore({ canvas, deviceId: 'device', keys, profile: root, writeAtomic, writeImmutable: async (file, value) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(value), { flag: 'wx' }); } }); // CHANGE
+    const canvas = { shareId: 'project', diagramId: 'diagram', folderPath: root, diagramPath: path.join(root, 'garden.drawio'), filename: 'garden.drawio', protocolVersion: 6, members: [], coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey }; // CHANGE
+    const writes = [], writeAtomic = async (file, value, options) => { writes.push(file); return persistAtomic(file, value, options); }; // CHANGE
+    const journal = createCollaborationStore({ canvas, deviceId: 'device', keys, profile: root, writeAtomic, writeImmutable }); // CHANGE
     await journal.initialize(base); writes.length = 0; // CHANGE
     const draft = base.replace('label="A"', 'label="Unfinished A"').replace('label="B"', 'label="Unfinished B"'); // CHANGE
     const result = await journal.action(1, 'alice', { kind: 'discard-holds', baseXml: base, xml: draft, targets: [key('a')] }); // CHANGE

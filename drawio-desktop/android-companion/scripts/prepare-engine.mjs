@@ -46,3 +46,8 @@ for (const target of targets) {
     console.log('Built Android engine:', target.abi);
 }
 await fs.copyFile(path.join(sourceRoot, 'LICENSE'), path.join(root, 'www', 'SYNCTHING-LICENSE.txt'));
+// NEW: Standard-library Ed25519 signing shares the pinned Android toolchain and ABI with the sync engine.
+for (const target of targets) {
+    const output = path.join(root, 'android', 'app', 'src', 'main', 'jniLibs', target.abi, 'libtrelliscrypto.so');
+    await run(go, ['build', '-trimpath', '-buildmode=pie', '-ldflags', '-s -w', '-o', output, path.join(root, 'crypto', 'main.go')], { env: { ...process.env, GOOS: 'android', GOARCH: target.goarch, CGO_ENABLED: '0', GOCACHE: path.join(cache, 'go-build'), GOTOOLCHAIN: 'local' } });
+} // NEW

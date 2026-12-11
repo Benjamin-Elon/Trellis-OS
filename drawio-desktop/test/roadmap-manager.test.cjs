@@ -26,6 +26,7 @@ function harness(t, extraPlugins = []) {
     const ui = { editor: { graph, getGraphXml: () => new w.mxCodec().encode(model) }, alert: message => alerts.push(message), showDialog: body => { dialogs.push(body); w.document.body.appendChild(body); }, hideDialog: () => { dialogs.forEach(body => body.remove()); dialogs.length = 0; }, actions: { get: key => actions.get(key) || { funct() {} }, addAction: (key, fn) => { const action = { funct: fn }; actions.set(key, action); return action; } }, menus: { createPopupMenu() {}, get: () => ({ funct() {} }) }, format: { refresh() {} } };
     w.Draw = { loadPlugin: fn => fn(ui) };
     w.ExportDialog = { exportFile(editorUi) { return editorUi.editor.getGraphXml(); } };
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-popup.js'), 'utf8')); // NEW: match the required desktop presentation dependency.
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-permission-core.js'), 'utf8')); // NEW
@@ -1440,4 +1441,17 @@ test('Roadmap scopes portable owners and independently addressed views without a
     assert.equal(bucket.fields().includes(JSON.stringify(['today','multiplier'])),true); assert.equal(bucket.fields().includes(JSON.stringify(['inception','multiplier'])),true); // NEW
     actor='bob'; assert.equal(h.api.getViewState(h.board).today.multiplier,1); actor='alice'; assert.equal(h.api.getViewState(h.board).today.multiplier,2); assert.equal(h.xml(),before); assert.equal(h.undo.canUndo(),false); // NEW
     documentId=''; const stored=h.w.localStorage.length; h.api.setViewState(h.board,{today:{multiplier:4}}); assert.equal(h.api.getViewState(h.board).today.multiplier,4); assert.equal(h.w.localStorage.length,stored); // NEW
+}); // NEW
+
+/** Retained cost fields participate in the same Commit/Discard/Stay lifecycle as other forms. */ // NEW
+test('roadmap cost popup retains scroll-hidden edits, guards selection and retains failed commits', async t => { // NEW
+    const h = harness(t); h.w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-popup.js'), 'utf8')); h.w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-editing-holds.js'), 'utf8')); // NEW
+    let decision = 'stay', decisions = 0; const registry = h.w.TrellisEditingHolds.create(h.ui, { isCollaborative: () => false, status() {}, decide: async () => { decisions++; return decision; } }); // NEW
+    h.graph.__trellisSharing = { registerObjectForm: registry.registerForm }; h.graph.setSelectionCell(h.object); h.api.refresh(); await frame(h); graphButton(h, 'Add Cost').click(); // NEW
+    const picker = h.graph.container.querySelector('.trellis-roadmap-cost-picker'), amount = picker.querySelector('input[type=number]'), original = h.xml(); // NEW
+    amount.value = '12'; amount.dispatchEvent(new h.w.Event('input', { bubbles: true })); await picker.__draftEditor.requestClose('anchor-hidden'); // NEW
+    assert.equal(picker.hidden, true); assert.equal(h.xml(), original); assert.equal(decisions, 0); graphButton(h, 'Add Cost').click(); assert.equal(h.graph.container.querySelector('.trellis-roadmap-cost-picker'), picker); // NEW
+    await h.graph.getSelectionModel().setCells([h.process]); assert.equal(h.graph.getSelectionCell(), h.object); assert.equal(amount.value, '12'); assert.equal(picker.hidden, false); // NEW
+    amount.value = '-1'; amount.dispatchEvent(new h.w.Event('input', { bubbles: true })); decision = 'commit'; assert.equal(await picker.__draftEditor.requestClose('escape'), false); assert.equal(amount.value, '-1'); assert.equal(picker.hidden, false); // NEW
+    decision = 'discard'; await h.graph.getSelectionModel().setCells([h.process]); assert.equal(h.graph.getSelectionCell(), h.process); assert.equal(h.xml(), original); // NEW
 }); // NEW

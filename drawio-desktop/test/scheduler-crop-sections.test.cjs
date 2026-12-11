@@ -183,14 +183,15 @@ test('shared picker callers remain expanded unless explicitly configured', t => 
     assert.equal(panel.classList.contains('trellis-surfaces'), false); // CHANGE
     assert.equal(panel.querySelector('[data-crop-section]'), null); assert.equal(panel.querySelectorAll('[role="option"]').length, 5); // CHANGE
     const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js'), 'utf8'); // CHANGE
-    assert.equal((source.match(/sectionExpansion: installCropSectionPreferences\(\)/g) || []).length, 1); // CHANGE
+    assert.equal((source.match(/sectionExpansion: installCropSectionPreferences\('[^']+'\)/g) || []).length, 4); // CHANGE
 }); // CHANGE
 
 test('production scheduler folding leaves garden XML and undo history unchanged', async t => { // CHANGE
     const f = createSchedulerOverlapFixture(t); await f.open(); // CHANGE
     const before = f.snapshot(), history = f.undoManager.history.length; // CHANGE
     const trigger = f.getDialog().querySelector('.usl-scheduler-crop-combobox-wrap button'); trigger.click(); // CHANGE
-    const panel = f.api.__testWindow.document.querySelector('.usl-crop-combobox-panel'); heading(panel, 'annual').click(); // CHANGE
-    await waitFor(() => panel.querySelector('[role="option"]')); heading(panel, 'annual').click(); trigger.click(); // CHANGE
+    await waitFor(() => f.api.__testWindow.document.querySelector('.usl-crop-combobox-panel')); // CHANGE
+    const panel = f.api.__testWindow.document.querySelector('.usl-crop-combobox-panel'); heading(panel, 'other').click(); // CHANGE
+    await waitFor(() => panel.querySelector('[role="option"]')); heading(panel, 'other').click(); trigger.click(); // CHANGE
     assert.equal(f.snapshot(), before); assert.equal(f.undoManager.history.length, history); // CHANGE
 }); // CHANGE

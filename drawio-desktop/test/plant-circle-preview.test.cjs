@@ -15,7 +15,7 @@ function fixture(t, { html = 0, scale = 1, angle = 0 } = {}) { // CHANGE
     const xml = () => w.mxUtils.getXml(h.ui.getXmlFileData()), frame = () => new Promise(resolve => w.requestAnimationFrame(resolve)); // CHANGE
     function paint(cell) { // CHANGE
         const state = graph.view.getState(cell), ellipse = [...state.shape.node.querySelectorAll('ellipse')].find(node => node.getAttribute('stroke') === '#111827'); // CHANGE
-        return { x: state.shape.bounds.x, y: state.shape.bounds.y, labelX: state.text.bounds.getCenterX(), labelY: state.text.bounds.getCenterY(), radius: Number(ellipse.getAttribute('rx')), outline: !!state.shape.node.querySelector('ellipse[stroke="#2563eb"]'), stateX: state.x, stateY: state.y }; // CHANGE
+        return { x: state.shape.bounds.x, y: state.shape.bounds.y, labelX: state.text.bounds.getCenterX(), labelY: state.text.bounds.getCenterY(), radius: Number(state.shape.node.querySelector('ellipse[stroke="#2563eb"]')?.getAttribute('rx')), harvestRadius: Number(ellipse.getAttribute('rx')), outline: !!state.shape.node.querySelector('ellipse[stroke="#2563eb"]'), stateX: state.x, stateY: state.y }; // CHANGE
     } // CHANGE
     function start(cells = [a], dx = 30, dy = 10) { // CHANGE
         graph.setSelectionCells(cells); graph.isMouseDown = true; const state = graph.view.getState(cells[0]); handler.start(cells[0], state.getCenterX(), state.getCenterY(), cells); // CHANGE
@@ -28,7 +28,7 @@ for (const html of [0, 1]) for (const transformed of [false, true]) test(`live $
     const h = fixture(t, { html, angle: transformed ? 25 : 0, scale: transformed ? 1.6 : 1 }), initial = h.paint(h.a), baseline = h.xml(); h.start(); // CHANGE
     const expected = h.paint(h.a); assert.equal(expected.x, initial.x + 30); assert.equal(expected.y, initial.y + 10); // CHANGE
     assert.ok(Math.abs(expected.labelX - initial.labelX - 30) < 1e-6); assert.ok(Math.abs(expected.labelY - initial.labelY - 10) < 1e-6); // CHANGE
-    h.growth.setShowHarvestSize(h.moduleCell, true); // CHANGE
+    h.growth.setShowCurrentGrowth(h.moduleCell, true); // CHANGE
     for (let pass = 0; pass < 3; pass++) { // CHANGE
         h.growth.refresh(); h.graph.view.revalidate(); assert.deepEqual(h.paint(h.a), expected); // CHANGE
         h.graph.refresh(); assert.deepEqual(h.paint(h.a), expected); await h.frame(); await h.frame(); assert.deepEqual(h.paint(h.a), expected); // CHANGE
@@ -40,18 +40,18 @@ for (const html of [0, 1]) for (const transformed of [false, true]) test(`live $
 }); // CHANGE
 
 test('late climate results update unrelated circles while moving circles retain their original ratio until cleanup', async t => { // CHANGE
-    const h = fixture(t), requests = new Map(); h.w.USL.scheduler.resolvePlantGrowthContext = cell => new Promise(resolve => requests.set(cell, resolve)); // CHANGE
+    const h = fixture(t), requests = new Map(); h.growth.setShowCurrentGrowth(h.moduleCell, true); h.growth.refresh(); h.w.USL.scheduler.resolvePlantGrowthContext = cell => new Promise(resolve => requests.set(cell, resolve)); // CHANGE
     h.growth.refresh(); await Promise.resolve(); await Promise.resolve(); const initial = h.paint(h.a), otherRadius = h.paint(h.b).radius; h.start(); // CHANGE
     const rates = {}; for (let day = 11; day <= 30; day++) rates['2026-01-' + day] = day < 21 ? 10 : 0; // CHANGE
     requests.get(h.group)({ dailyRates: rates }); await Promise.resolve(); await h.frame(); await h.frame(); // CHANGE
-    assert.equal(h.growth.estimate(h.group).areaRatio, 1); assert.equal(h.paint(h.a).radius, initial.radius); assert.ok(h.paint(h.b).radius > otherRadius); assert.equal(h.paint(h.a).x, initial.x + 30); // CHANGE
+    assert.equal(h.growth.estimate(h.group).areaRatio, 1); assert.equal(h.paint(h.a).radius, initial.radius); assert.ok(h.paint(h.b).radius > otherRadius); assert.equal(h.paint(h.b).harvestRadius, initial.harvestRadius); assert.equal(h.paint(h.a).harvestRadius, initial.harvestRadius); assert.equal(h.paint(h.a).x, initial.x + 30); // CHANGE
     h.graph.view.revalidate(); h.graph.refresh(); await h.frame(); assert.equal(h.paint(h.a).radius, initial.radius); // CHANGE
     h.handler.reset(); await h.frame(); assert.ok(h.paint(h.a).radius > initial.radius); assert.equal(h.paint(h.a).x, initial.x); // CHANGE
 }); // CHANGE
 
 test('multiple moving circles share the native offset and release commits one contained Undo action', async t => { // CHANGE
     const h = fixture(t), before = [h.paint(h.a), h.paint(h.b)], geometries = [h.a.geometry.clone(), h.b.geometry.clone()]; h.start([h.a, h.b], 999, 10); // CHANGE
-    h.growth.setShowHarvestSize(h.moduleCell, true); h.graph.view.revalidate(); // CHANGE
+    h.growth.setShowCurrentGrowth(h.moduleCell, true); h.graph.view.revalidate(); // CHANGE
     for (const [i, cell] of [h.a, h.b].entries()) { assert.equal(h.paint(cell).x, before[i].x + 999); assert.ok(cell.geometry.equals(geometries[i])); } // CHANGE
     h.handler.mouseUp(h.graph, { isConsumed: () => false, getCell: () => null, getEvent: () => ({ type: 'mouseup', clientX: 999, clientY: 200 }), consume() {} }); await h.frame(); // CHANGE
     assert.equal(h.undoManager.history.length, 1); assert.equal(h.a.parent, h.group); assert.equal(h.b.parent, h.group); // CHANGE
@@ -60,7 +60,7 @@ test('multiple moving circles share the native offset and release commits one co
 }); // CHANGE
 
 for (const event of ['escape', 'blur', 'pointercancel', 'touchcancel', 'fileLoaded', 'pageSelected']) test(`${event} cancels the preview without changing authored content or Undo`, async t => { // CHANGE
-    const h = fixture(t), baseline = h.xml(), initial = h.paint(h.a); h.start(); h.growth.setShowHarvestSize(h.moduleCell, true); // CHANGE
+    const h = fixture(t), baseline = h.xml(), initial = h.paint(h.a); h.start(); h.growth.setShowCurrentGrowth(h.moduleCell, true); // CHANGE
     if (event === 'escape') h.graph.fireEvent(new h.w.mxEventObject(h.w.mxEvent.ESCAPE)); // CHANGE
     else if (event === 'fileLoaded' || event === 'pageSelected') h.ui.editor.fireEvent(new h.w.mxEventObject(event)); // CHANGE
     else h.w.dispatchEvent(new h.w.Event(event)); // CHANGE
@@ -79,9 +79,9 @@ for (const mutation of ['move', 'reparent', 'delete', 'ancestor-resize', 'root']
 
 test('clone mode and suspension restore original artwork and resume with a fresh native preview', async t => { // CHANGE
     const h = fixture(t), initial = h.paint(h.a); h.start(); h.handler.cloning = true; h.handler.checkPreview(); h.handler.updatePreview(); // CHANGE
-    h.growth.setShowHarvestSize(h.moduleCell, true); h.growth.refresh(); assert.equal(h.paint(h.a).x, initial.x); assert.equal(h.paint(h.a).outline, true); // CHANGE
+    h.growth.setShowCurrentGrowth(h.moduleCell, true); h.growth.refresh(); assert.equal(h.paint(h.a).x, initial.x); assert.equal(h.paint(h.a).outline, true); // CHANGE
     h.handler.cloning = false; h.handler.checkPreview(); h.handler.updatePreview(); assert.equal(h.paint(h.a).x, initial.x + 30); // CHANGE
-    h.handler.suspend(); h.growth.setShowHarvestSize(h.moduleCell, false); h.growth.refresh(); assert.equal(h.paint(h.a).x, initial.x); assert.equal(h.paint(h.a).outline, false); // CHANGE
+    h.handler.suspend(); h.growth.setShowCurrentGrowth(h.moduleCell, false); h.growth.refresh(); assert.equal(h.paint(h.a).x, initial.x); assert.equal(h.paint(h.a).outline, false); // CHANGE
     h.handler.resume(); h.handler.updatePreview(); h.graph.view.revalidate(); assert.equal(h.paint(h.a).x, initial.x + 30); assert.equal(h.paint(h.a).outline, false); h.handler.reset(); // CHANGE
 }); // CHANGE
 
@@ -90,7 +90,7 @@ for (const native of [false, true]) test(`${native ? 'native preview' : 'ordinar
     const state = h.graph.view.getState(h.a), paint = state.shape.paintVertexShape; let throws = true; // CHANGE
     state.shape.paintVertexShape = function () { if (throws) { throws = false; throw new Error('Injected paint failure'); } return paint.apply(this, arguments); }; // CHANGE
     assert.throws(() => native ? h.handler.updatePreview() : h.graph.cellRenderer.redraw(state, true), /Injected paint failure/); // CHANGE
-    assert.equal(h.handler.first, null); assert.equal(h.graph.view.getState(h.a).x, initial.stateX); h.growth.setShowHarvestSize(h.moduleCell, true); h.growth.refresh(); // CHANGE
+    assert.equal(h.handler.first, null); assert.equal(h.graph.view.getState(h.a).x, initial.stateX); h.growth.setShowCurrentGrowth(h.moduleCell, true); h.growth.refresh(); // CHANGE
     assert.equal(h.paint(h.a).x, initial.x); assert.equal(h.paint(h.a).outline, true); assert.equal(h.xml(), baseline); assert.equal(h.undoManager.history.length, 0); // CHANGE
 }); // CHANGE
 
@@ -101,5 +101,5 @@ test('disposing during a drag removes guards and cancels queued preview refreshe
 
 test('destroying the native handler restores moving glyphs and prevents queued preview resurrection', async t => { // CHANGE
     const h = fixture(t), initial = h.paint(h.a), baseline = h.xml(); h.start(); h.graph.refresh(); h.handler.destroy(); // CHANGE
-    h.growth.setShowHarvestSize(h.moduleCell, true); await h.frame(); h.graph.view.revalidate(); assert.equal(h.handler.first, null); assert.equal(h.paint(h.a).x, initial.x); assert.equal(h.paint(h.a).outline, true); assert.equal(h.xml(), baseline); // CHANGE
+    h.growth.setShowCurrentGrowth(h.moduleCell, true); await h.frame(); h.graph.view.revalidate(); assert.equal(h.handler.first, null); assert.equal(h.paint(h.a).x, initial.x); assert.equal(h.paint(h.a).outline, true); assert.equal(h.xml(), baseline); // CHANGE
 }); // CHANGE

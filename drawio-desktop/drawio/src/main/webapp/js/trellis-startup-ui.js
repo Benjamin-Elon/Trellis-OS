@@ -5,6 +5,7 @@
     function ensure(sidebar) { // NEW
         const state = states.get(sidebar); if (!state || state.ready) return Promise.resolve(); if (state.promise) return state.promise; // NEW
         const generation = state.generation; // NEW
+        const loadingScope = root.TrellisLoading?.begin('shape-library', { owner: sidebar.wrapper }); // NEW
         state.promise = new Promise((resolve, reject) => { // NEW
             state.finish = resolve; // NEW
             function batch() { // NEW
@@ -16,8 +17,9 @@
                     state.ready = true; state.loading?.remove(); resolve(); // NEW
                 } catch (error) { state.executing = false; state.promise = null; state.loading.textContent = 'Shapes could not be loaded. Click to retry.'; state.loading.onclick = () => { state.loading.onclick = null; void ensure(sidebar).catch(() => {}); }; reject(error); } // NEW
             } // NEW
-            root.setTimeout(batch, 0); // NEW
+            if (loadingScope) loadingScope.ready.then(() => root.setTimeout(batch, 0), reject); else root.setTimeout(batch, 0); // CHANGE
         }); // NEW
+        if (loadingScope) state.promise = state.promise.finally(() => loadingScope.finish()); // NEW
         return state.promise; // NEW
     } // NEW
     function registerPalettes(sidebar, steps) { // NEW

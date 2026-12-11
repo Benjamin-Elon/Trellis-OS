@@ -37,6 +37,7 @@ function snapshot(dialog) { // CHANGE
 /** Measure responsive layout after applying the same production position and collision helpers. */ // CHANGE
 function measureTimingLayout(stage, hoverAbbr, taskIndex = null) { // CHANGE
     const popup = document.querySelector('[data-scheduler-timing-popover],[data-scheduler-window-popover]'); // CHANGE
+    const confirmation = popup?.querySelector('[data-scheduler-timing-navigation]'); // CHANGE
     const trigger = document.querySelector('[data-scheduler-timing-summary="' + stage + '"],[data-usl-lifecycle-stage="' + stage + '"]'); // CHANGE
     const summaries = [...document.querySelectorAll('[data-scheduler-timing-summary]')]; // CHANGE
     (trigger || summaries[0])?.scrollIntoView({ block: 'center' }); // CHANGE
@@ -50,10 +51,10 @@ function measureTimingLayout(stage, hoverAbbr, taskIndex = null) { // CHANGE
         marker.dispatchEvent(new MouseEvent('mouseenter')); // CHANGE
     } // CHANGE
     const container = document.querySelector('.usl-scheduler-dialog'), marker = popup?.hasAttribute('data-scheduler-window-popover') ? document.querySelector('[data-scheduler-window-kind="' + popup.dataset.schedulerWindowPopover + '"]') : document.querySelector('[data-usl-lifecycle-stage="' + stage + '"]'); // CHANGE
-    if (popup) positionSchedulerPopover({ popup, trigger, anchor: marker || trigger, placement: 'above-left' }, container); // CHANGE
+    if (popup) positionSchedulerPopover({ popup, trigger, anchor: marker || trigger, placement: popup.hasAttribute('data-scheduler-window-popover') ? 'above-center' : 'above-left', boundsElement: document.querySelector('[data-scheduler-timeline]'), clipElement: document.querySelector('.usl-scheduler-body') }, container); // CHANGE: snapshot stress cases use each production placement; live handler placement is verified separately.
     const rect = popup?.getBoundingClientRect(); // CHANGE
     const dialog = container.getBoundingClientRect(), anchor = (marker || trigger)?.getBoundingClientRect(); // CHANGE
-    const fitsAboveLeft = !!rect && anchor.left - rect.width - 8 >= Math.max(8, dialog.left + 8) && anchor.top - rect.height - 8 >= Math.max(8, dialog.top + 8) && anchor.left - 8 <= Math.min(innerWidth - 8, dialog.right - 8) && anchor.top - 8 <= Math.min(innerHeight - 8, dialog.bottom - 8); // CHANGE: scrolled-off anchors require viewport clamping even when space exists above them.
+    const fitsAboveLeft = !!rect && !popup.hasAttribute('data-scheduler-window-popover') && anchor.left - rect.width - 8 >= Math.max(8, dialog.left + 8) && anchor.top - rect.height - 8 >= Math.max(8, dialog.top + 8) && anchor.left - 8 <= Math.min(innerWidth - 8, dialog.right - 8) && anchor.top - 8 <= Math.min(innerHeight - 8, dialog.bottom - 8); // CHANGE: window explanations use centered placement; circle editors retain above-left placement.
     const tooltip = hoverAbbr ? document.querySelector('.usl-lifecycle-marker-tooltip') : null; // CHANGE
     const tooltipRect = tooltip?.getBoundingClientRect(), trackRect = tooltip?.parentElement.getBoundingClientRect(); // CHANGE
     const intervalLabel = document.querySelector('[data-usl-first-harvest-interval]:not([hidden]) .usl-scheduler-first-harvest-label'); // CHANGE
@@ -75,6 +76,7 @@ function measureTimingLayout(stage, hoverAbbr, taskIndex = null) { // CHANGE
         intervalAligned: !intervalRect || Math.abs(intervalRect.left - expectedLabelLeft) < 1, intervalPainted: !intervalFill || fillRect.width > 0 && fillRect.height === 8 && getComputedStyle(intervalFill).backgroundColor !== 'rgba(0, 0, 0, 0)', // CHANGE
         intervalOpacity: intervalFill ? Number(getComputedStyle(intervalFill).opacity) : null, intervalTextOpacity: intervalLabel ? Number(getComputedStyle(intervalLabel).opacity) : null, // CHANGE
         taskRevealed, // CHANGE
+        confirmation: confirmation ? { labels: [...confirmation.querySelectorAll('button')].map(button => button.textContent), actionsHidden: popup.querySelector('.usl-scheduler-timing-actions').hidden, buttonsReachable: [...confirmation.querySelectorAll('button')].every(button => { const r = button.getBoundingClientRect(); return r.width > 0 && r.height > 0 && button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }) } : null, // CHANGE
         popup: rect ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } : null, viewport: { width: innerWidth, height: innerHeight }, // CHANGE
         popupOverflow: !!popup && popup.scrollWidth > popup.clientWidth + 1, // CHANGE
         dialog: { left: dialog.left, right: dialog.right, top: dialog.top, bottom: dialog.bottom }, // CHANGE
@@ -127,6 +129,7 @@ app.whenReady().then(async () => { // CHANGE
             if (measurements.intervalVisible) { assert.equal(measurements.intervalOpacity, hoverAbbr === 'HS' ? 1 : 0.5, name + ' fill opacity follows HS emphasis'); assert.equal(measurements.intervalTextOpacity, 1, name + ' duration text stays opaque'); } // CHANGE
             if (taskIndex != null) assert.equal(measurements.taskRevealed, true, name + ' offscreen task editor is revealed and focused within the scheduler'); // CHANGE
             assert.equal(measurements.popupOverflow, false, name + ' long default labels and validation fit'); assert.equal(measurements.tooltipFits, true, name + ' tooltip fits'); // CHANGE
+            if (measurements.confirmation) { assert.deepEqual(measurements.confirmation.labels, ['Apply', 'Discard', 'Keep editing']); assert.equal(measurements.confirmation.actionsHidden, true); assert.equal(measurements.confirmation.buttonsReachable, true, name + ' confirmation buttons remain visible and pointer reachable'); } // CHANGE
             if (measurements.popup) { const r = measurements.popup, d = measurements.dialog; assert.ok(r.left >= Math.max(8, d.left + 8) - 1 && r.right <= Math.min(measurements.viewport.width - 8, d.right - 8) + 1 && r.top >= Math.max(8, d.top + 8) - 1 && r.bottom <= Math.min(measurements.viewport.height - 8, d.bottom - 8) + 1, name + ' popover fits both transformed dialog and viewport'); assert.equal(measurements.aboveLeftAligned, true, name + ' bottom-right corner anchors above-left: ' + JSON.stringify(measurements)); } // CHANGE
             await win.webContents.executeJavaScript('new Promise(resolve => { setTimeout(resolve, 150); requestAnimationFrame(() => requestAnimationFrame(resolve)); })'); // CHANGE
             fs.writeFileSync(file.replace(/\.html$/, '.png'), (await win.webContents.capturePage()).toPNG()); // CHANGE: capture the original editor before synthetic error stress changes its painted frame.
@@ -143,6 +146,10 @@ app.whenReady().then(async () => { // CHANGE
             await waitFor(() => direct.getDialog().querySelector('[data-scheduler-timing-popover]')); await render(direct, abbr.toLowerCase(), stage); // CHANGE
             direct.getDialog().querySelector('[aria-label="Close timing editor"]').click(); // CHANGE
         } // CHANGE
+        direct.getDialog().querySelector('[data-usl-lifecycle-stage=HARVEST_END]').click(); // CHANGE
+        const harvestInput = direct.getDialog().querySelector('[data-scheduler-timing-popover] input[type=number]'); harvestInput.value = '14'; direct.dispatch(harvestInput, 'input'); // CHANGE
+        direct.getDialog().querySelector('[data-usl-lifecycle-stage=HARVEST_END]').click(); await render(direct, 'he-confirmation', 'HARVEST_END'); // CHANGE
+        direct.getDialog().querySelector('[aria-label="Close timing editor"]').click(); // CHANGE
         direct.getDialog().querySelector('[data-scheduler-window-kind=compatible]').focus(); await render(direct, 'green-window'); direct.button('Tasks').click(); direct.button('Schedule').click(); // CHANGE
         const warning = createSchedulerOverlapFixture(); fixtures.push(warning); // CHANGE
         Object.assign(warning.plants[0], { establishment_temp_max_c: 25, establishment_heat_window_days: 1, establishment_heat_policy: 'warn' }); // CHANGE

@@ -28,6 +28,7 @@ app.whenReady().then(async () => { // CHANGE
             window.__USL_YEAR_PLANNER_TEST_HOOK__=true;window.nativeErrors=[]; // CHANGE
             addEventListener('error',event=>nativeErrors.push(event.message)); // CHANGE
         `); // CHANGE
+        await load('js/trellis-popup.js'); // NEW: standalone planner controls use the desktop popup dependency.
         await load('js/trellis-editing-holds.js'); // CHANGE
         await run('const tabStyleLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=tabStyleLoader;void 0;'); // NEW: exercise the same shared dialog styles as the shipped application.
         await load('plugins/garden_planner_plugins/Trellis_Allocation_Core.js'); // CHANGE

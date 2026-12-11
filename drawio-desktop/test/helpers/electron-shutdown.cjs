@@ -71,12 +71,16 @@ async function runProductionFixture(helper, env, timeoutMs, args = []) { // CHAN
     const stopFile = path.join(directory, 'stop'), environment = { ...process.env, ...env, TRELLIS_FIXTURE_STOP_FILE: stopFile }; delete environment.ELECTRON_RUN_AS_NODE; // NEW
     const started = performance.now(); let confirmedClose = false, readyMs = null, timeoutLatenessMs = null; // NEW
     const child = require('node:child_process').spawn(require('electron'), [helper, ...args], { env: environment, windowsHide: true }); // NEW
-    let stdout = '', stderr = ''; child.stdout.on('data', data => { stdout += data; if (environment.TRELLIS_TEST_PROFILE === '1' && readyMs === null && stdout.includes('LIVE_PREFERENCES_READY')) readyMs = performance.now() - started; }); child.stderr.on('data', data => { stderr += data; }); // CHANGE: diagnostic readiness includes process launch and IPC delivery; ordinary runs do not scan output.
+    let stdout = '', stderr = ''; child.stdout.on('data', data => { stdout += data; if (environment.TRELLIS_FIXTURE_LIVE_OUTPUT === '1') process.stdout.write(data); if (environment.TRELLIS_TEST_PROFILE === '1' && readyMs === null && stdout.includes('LIVE_PREFERENCES_READY')) readyMs = performance.now() - started; }); child.stderr.on('data', data => { stderr += data; if (environment.TRELLIS_FIXTURE_LIVE_OUTPUT === '1') process.stderr.write(data); }); // CHANGE: opt-in live output supports long foreground captures without altering ordinary fixtures.
     const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(stopFile, '') }); // NEW
     const deadline = performance.now() + timeoutMs; // NEW: measure lateness from timer registration, separately from process launch.
     const timer = setTimeout(() => { timeoutLatenessMs = Math.max(0, performance.now() - deadline); void shutdown.stop('deadline'); }, timeoutMs); // CHANGE
-    try { const result = await shutdown.result; confirmedClose = true; return { ...result, stdout, stderr }; } // CHANGE
+    try { // CHANGE: observe early process exit before awaiting any filesystem work.
+        if (environment.TRELLIS_FIXTURE_OWNER_FILE) await fs.writeFile(environment.TRELLIS_FIXTURE_OWNER_FILE, JSON.stringify({ pid: child.pid, helper, stopFile, controlDirectory: directory })); // NEW: allow cooperative cancellation of this exact owned foreground fixture.
+        const result = await shutdown.result; confirmedClose = true; return { ...result, stdout, stderr }; // CHANGE
+    } // NEW
     catch (error) { // NEW: a rejected close observation must not discard the buffered failure evidence.
+        if (child.pid != null && !confirmedClose) { try { await shutdown.stop('fixture failure'); confirmedClose = true; } catch (stopError) { console.error('Fixture failure cleanup:', stopError.message); } } // NEW: ownership-record failures still request native Quit and await confirmed closure.
         console.error('ELECTRON_FIXTURE_FAILURE:' + JSON.stringify({ helper: path.basename(helper), pid: child.pid, controlDirectory: directory })); // NEW
         if (stdout) console.error(stdout); if (stderr) console.error(stderr); throw error; // NEW
     } // NEW

@@ -38,25 +38,25 @@ app.whenReady().then(async () => { // NEW
                 group('complete','Harvest complete',710,295,{sow_date:'2025-12-01',germ_date:'2025-12-11',harvest_start:'2026-01-01',harvest_end:'2026-01-11'}); // NEW
                 graph.setSelectionCell(garden); await new Promise(resolve=>setTimeout(resolve,100)); // NEW
                 const growth=graph.__trellisPlantingGroup.growth; growth.refresh(); // NEW
-                const checkbox=document.querySelector('[data-trellis-harvest-size]'); if(!checkbox)throw new Error('Harvest-size checkbox did not mount'); // NEW
+                const checkbox=document.querySelector('[data-trellis-current-growth]'); if(!checkbox)throw new Error('Current-growth checkbox did not mount'); // NEW
                 const tile=graph.getChildVertices(growing).find(cell=>cell.getAttribute('plant_tiler')==='1'); // NEW
                 const ellipses=()=>Array.from(graph.view.getState(tile).shape.node.querySelectorAll('ellipse')).filter(node=>node.getAttribute('visibility')!=='hidden'); // NEW
                 const before=mxUtils.getXml(new mxCodec().encode(graph.model));undoManager.clear(); // NEW
-                checkbox.click(); await new Promise(resolve=>requestAnimationFrame(resolve));growth.refresh(); const toggled=ellipses().length===2&&growth.getShowHarvestSize(garden); // NEW
+                checkbox.click(); await new Promise(resolve=>requestAnimationFrame(resolve));growth.refresh(); const toggled=ellipses().length===2&&growth.getShowCurrentGrowth(garden); // NEW
                 const unchanged=before===mxUtils.getXml(new mxCodec().encode(graph.model))&&undoManager.history.length===0; // NEW
                 const initialBlack=ellipses().find(node=>node.getAttribute('stroke')==='#111827'), initialRadius=Number(initialBlack.getAttribute('rx')); // CHANGE
                 const dashed=!!ellipses().find(node=>node.getAttribute('stroke')==='#2563eb')?.getAttribute('stroke-dasharray')&&!initialBlack.hasAttribute('stroke-dasharray'); // CHANGE
                 checkbox.click();graph.setSelectionCell(growing);growth.refresh(); const groupOff=ellipses().length===1; // CHANGE
                 graph.setSelectionCell(tile);growth.refresh(); const selected=ellipses().length===1; // CHANGE: selection cannot override an unchecked checkbox.
                 graph.setSelectionCells([tile,seed]);growth.refresh(); const multiOff=[tile,graph.getChildVertices(seed).find(child=>child.getAttribute('plant_tiler')==='1')].every(child=>!graph.view.getState(child).shape.node.querySelector('ellipse[stroke="#2563eb"]')); // CHANGE
-                const growthSizePreserved=Number(ellipses()[0].getAttribute('rx'))===initialRadius; // CHANGE
+                const harvestSizePreserved=Number(ellipses()[0].getAttribute('rx'))===initialRadius; // CHANGE
                 graph.setSelectionCell(tile);growth.refresh(); // CHANGE: verify dragging a current-growth circle with outlines disabled.
                 const centerBefore=Number(ellipses().at(-1).getAttribute('cx'));graph.moveCells([tile],12,5);growth.refresh(); // NEW
                 const moved=Math.abs(Number(ellipses().at(-1).getAttribute('cx'))-centerBefore-12)<1; // NEW
                 graph.setSelectionCell(garden); await new Promise(resolve=>setTimeout(resolve,100)); checkbox.click();growth.refresh(); // NEW
                 const allGroupsOutlined=[growing,seed,harvest,rotated].every(cell=>graph.getChildVertices(cell).filter(child=>child.getAttribute('plant_tiler')==='1').every(child=>graph.view.getState(child).shape.node.querySelector('ellipse[stroke="#2563eb"]')?.hasAttribute('stroke-dasharray'))); // CHANGE
                 graph.setSelectionCell(growing);growth.refresh(); const checkedSelection=ellipses().length===2; graph.setSelectionCell(garden);growth.refresh(); // CHANGE
-                const badge=document.querySelector('[data-trellis-growth-badge="rotated"]'), box=badge.getBoundingClientRect(), rotatedState=graph.view.getState(rotated), container=graph.container.getBoundingClientRect(),angle=25*Math.PI/180,dx=rotatedState.width/2-17,dy=-rotatedState.height/2+17; // CHANGE
+                const badge=document.querySelector('[data-trellis-growth-badge="rotated"]'), box=badge.getBoundingClientRect(), rotatedState=graph.view.getState(rotated), container=graph.container.getBoundingClientRect(),angle=25*Math.PI/180,dx=rotatedState.width/2-26,dy=-rotatedState.height/2+17; // CHANGE: single-value pills are 48 px wide, with the existing 2 px header inset.
                 const expectedBadge={x:container.left-graph.container.scrollLeft+rotatedState.x+rotatedState.width/2+dx*Math.cos(angle)-dy*Math.sin(angle),y:container.top-graph.container.scrollTop+rotatedState.y+rotatedState.height/2+dx*Math.sin(angle)+dy*Math.cos(angle)}; // NEW: independently rotate the fixed-size control's logical header corner.
                 const labelChecks=[]; // CHANGE: inspect live glyphs synchronously, before any scheduled growth refresh can mask a flash.
                 graph.isHtmlLabel=cell=>String(graph.getCellStyle(cell).html)==='1'; // CHANGE: native style parsing may represent the flag as a number.
@@ -65,9 +65,8 @@ app.whenReady().then(async () => { // NEW
                         const state=graph.view.getState(cell), text=state.text; // CHANGE
                         if((text.dialect===mxConstants.DIALECT_STRICTHTML)!==!!html)throw new Error('Label fixture did not use the requested dialect'); // CHANGE
                         const glyph=text.node.querySelector('text')||Array.from(text.node.querySelectorAll('div')).findLast(node=>!node.childElementCount); // CHANGE
-                        const ratio=Math.min(1,Math.max(Math.sqrt(growth.estimate(seed).areaRatio),Math.min(4,state.width)/state.width)); // CHANGE
                         const matrix=glyph.namespaceURI==='http://www.w3.org/2000/svg'?glyph.getScreenCTM():null; // CHANGE: SVG canvas fonts already include canvas scaling; HTML uses the native CSS scale.
-                        const expected=Math.max(8,text.size*text.scale*ratio), actual=parseFloat(getComputedStyle(glyph).fontSize)*(matrix?Math.hypot(matrix.a,matrix.b):text.scale); // CHANGE
+                        const expected=Math.max(8,text.size*text.scale), actual=parseFloat(getComputedStyle(glyph).fontSize)*(matrix?Math.hypot(matrix.a,matrix.b):text.scale); // CHANGE
                         const glyphBounds=glyph.getBoundingClientRect(), circleBounds=state.shape.node.querySelector('ellipse[stroke="#111827"]').getBoundingClientRect(); // CHANGE
                         labelChecks.push({html,name,expected,actual,visible:getComputedStyle(text.node).visibility!=='hidden',centerError:Math.hypot(glyphBounds.x+glyphBounds.width/2-circleBounds.x-circleBounds.width/2,glyphBounds.y+glyphBounds.height/2-circleBounds.y-circleBounds.height/2)}); // CHANGE
                     }; // CHANGE
@@ -79,7 +78,7 @@ app.whenReady().then(async () => { // NEW
                     const growingState=graph.view.getState(growingTile), growingText=growingState.text; // CHANGE
                     const growingGlyph=growingText.node.querySelector('text')||Array.from(growingText.node.querySelectorAll('div')).findLast(node=>!node.childElementCount); // CHANGE
                     const growingMatrix=growingGlyph.namespaceURI==='http://www.w3.org/2000/svg'?growingGlyph.getScreenCTM():null; // CHANGE
-                    labelChecks.push({html,name:'proportional growing label',expected:Math.max(8,growingText.size*growingText.scale*Math.sqrt(growth.estimate(growing).areaRatio)),actual:parseFloat(getComputedStyle(growingGlyph).fontSize)*(growingMatrix?Math.hypot(growingMatrix.a,growingMatrix.b):growingText.scale),visible:getComputedStyle(growingText.node).visibility!=='hidden'}); // CHANGE
+                    labelChecks.push({html,name:'stable harvest-sized label',expected:Math.max(8,growingText.size*growingText.scale),actual:parseFloat(getComputedStyle(growingGlyph).fontSize)*(growingMatrix?Math.hypot(growingMatrix.a,growingMatrix.b):growingText.scale),visible:getComputedStyle(growingText.node).visibility!=='hidden'}); // CHANGE
                     graph.refresh(seed); measure('forced redraw before animation frame',seedTile); // CHANGE
                     const preview=graph.__trellisBedTransforms.createPreview([], [seed]); preview.update(()=>({dx:5})); // CHANGE
                     graph.refresh(seed); // CHANGE: a native redraw during a preview must preserve the original's suppressed visibility.
@@ -93,12 +92,32 @@ app.whenReady().then(async () => { // NEW
                     if(!glyph||Math.abs(parseFloat(glyph.getAttribute('font-size')||glyph.style.fontSize)-state.text.size)>0.01)throw new Error('Export label lost its native font size'); // CHANGE
                 } // CHANGE
                 graph.setSelectionCell(garden); growth.refresh(); // CHANGE
-                const checks={toggled,unchanged,selected,groupOff,multiOff,growthSizePreserved,dashed,checkedSelection,moved,allGroupsOutlined,labelChecks,gardenStyle:garden.style,selectedIds:graph.getSelectionCells().map(cell=>cell.id),checkboxDisabled:checkbox.disabled,checkboxChecked:checkbox.checked,outlineEnabled:growth.getShowHarvestSize(garden),ellipseCount:ellipses().length,badgeCount:document.querySelectorAll('[data-trellis-growth-badge]').length,badgeBounds:{width:box.width,height:box.height,centerX:box.left+box.width/2,centerY:box.top+box.height/2,expected:expectedBadge},rotatedBadgeVisible:box.width===30&&box.height===30&&Math.hypot(box.left+15-expectedBadge.x,box.top+15-expectedBadge.y)<1}; // CHANGE
+                const pills=Array.from(document.querySelectorAll('[data-trellis-growth-badge]'),node=>({id:node.dataset.trellisGrowthBadge,text:node.textContent,title:node.title,accessible:node.getAttribute('aria-label'),width:node.getBoundingClientRect().width,height:node.getBoundingClientRect().height,fits:node.scrollWidth<=node.clientWidth})); // CHANGE: verify real Chromium text sizing and tooltip accessibility.
+                const previewGeometry=[growing,seed,harvest].map(group=>{ // CHANGE: verify the swapped geometry in genuine Chromium artwork.
+                    const tile=graph.getChildVertices(group).find(cell=>cell.getAttribute('plant_tiler')==='1'), state=graph.view.getState(tile); // CHANGE
+                    const nodes=Array.from(state.shape.node.querySelectorAll('ellipse')).filter(node=>node.getAttribute('visibility')!=='hidden'); // CHANGE
+                    const solid=nodes.find(node=>node.getAttribute('stroke')==='#111827'), blue=nodes.find(node=>node.getAttribute('stroke')==='#2563eb'); // CHANGE
+                    return {stage:growth.estimate(group).stage,full:state.width,solid:Number(solid.getAttribute('rx'))*2,preview:Number(blue.getAttribute('rx'))*2,expected:state.width*Math.min(1,Math.max(Math.sqrt(growth.estimate(group).areaRatio),Math.min(4,state.width)/state.width)),blueLast:nodes.indexOf(blue)>nodes.indexOf(solid)}; // CHANGE
+                }); // CHANGE
+                const checks={previewGeometry,toggled,unchanged,selected,groupOff,multiOff,harvestSizePreserved,dashed,checkedSelection,moved,allGroupsOutlined,labelChecks,pills,gardenStyle:garden.style,selectedIds:graph.getSelectionCells().map(cell=>cell.id),checkboxDisabled:checkbox.disabled,checkboxChecked:checkbox.checked,outlineEnabled:growth.getShowCurrentGrowth(garden),ellipseCount:ellipses().length,badgeCount:document.querySelectorAll('[data-trellis-growth-badge]').length,badgeBounds:{width:box.width,height:box.height,centerX:box.left+box.width/2,centerY:box.top+box.height/2,expected:expectedBadge},rotatedBadgeVisible:box.width===48&&box.height===30&&Math.hypot(box.left+24-expectedBadge.x,box.top+15-expectedBadge.y)<1}; // CHANGE
                 return checks; // NEW
             })(); // NEW
         `); // NEW
-        for (const key of ['toggled', 'unchanged', 'selected', 'groupOff', 'multiOff', 'growthSizePreserved', 'dashed', 'checkedSelection', 'moved', 'allGroupsOutlined', 'rotatedBadgeVisible']) assert.equal(result[key], true, JSON.stringify(result)); // CHANGE
+        for (const key of ['toggled', 'unchanged', 'selected', 'groupOff', 'multiOff', 'harvestSizePreserved', 'dashed', 'checkedSelection', 'moved', 'allGroupsOutlined', 'rotatedBadgeVisible']) assert.equal(result[key], true, JSON.stringify(result)); // CHANGE
+        for (const geometry of result.previewGeometry) { // CHANGE
+            assert.ok(Math.abs(geometry.solid-geometry.full)<0.01, JSON.stringify(geometry)); // CHANGE
+            assert.ok(Math.abs(geometry.preview-geometry.expected)<0.01, JSON.stringify(geometry)); assert.equal(geometry.blueLast,true); // CHANGE
+        } // CHANGE
         assert.equal(result.badgeCount, 6); // NEW
+        for (const pill of result.pills) { // CHANGE
+            assert.equal(pill.width, pill.id === 'harvest' ? 84 : 48); assert.equal(pill.height, 30); assert.equal(pill.fits, true, pill.id); // CHANGE
+            assert.equal(pill.accessible, pill.title); assert.doesNotMatch(pill.title, /Basis:|Estimated for|not recorded yield/); // CHANGE
+        } // CHANGE
+        assert.deepEqual(result.pills.find(pill => pill.id === 'growing').title.split('\n').slice(0, 3), ['Overall harvest readiness: 67%', 'Current stage: Growing · 50%', 'Days until completion: 20']); // CHANGE
+        assert.equal(result.pills.find(pill => pill.id === 'harvest').text, '100% · 50%'); // CHANGE
+        assert.deepEqual(result.pills.find(pill => pill.id === 'harvest').title.split('\n').slice(0, 3), ['Overall harvest readiness: 100%', 'Current stage: Harvest window · 50%', 'Days until completion: 10']); // CHANGE
+        const complete = result.pills.find(pill => pill.id === 'complete'); // CHANGE
+        assert.equal(complete.text, '100%'); assert.equal(complete.title, 'Completed'); assert.equal(complete.accessible, 'Completed'); // CHANGE
         for (const check of result.labelChecks) { assert.equal(check.visible, true, JSON.stringify(check)); assert.ok(Math.abs(check.actual-check.expected)<0.1, JSON.stringify(check)); if (check.centerError != null) assert.ok(check.centerError<2, JSON.stringify(check)); } // CHANGE: both dialects render centered text at the 8 px minimum before growth.refresh().
         assert.equal(result.checkboxDisabled, false); assert.equal(result.checkboxChecked, true); assert.equal(result.outlineEnabled, true); // NEW
         await win.webContents.executeJavaScript('graph.setSelectionCell(graph.model.getCell("rotated"));graph.__trellisPlantingGroup.overlay.syncSelection();graph.__trellisPlantingGroup.growth.refresh();new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))))'); // CHANGE: capture both upright controls on the rotated planting.
@@ -108,7 +127,7 @@ app.whenReady().then(async () => { // NEW
         await win.webContents.executeJavaScript(`window.viewActions=new Map();ui.actions={get:key=>viewActions.get(key),addAction(key,funct){const action={funct,setToggleAction(){},setSelectedCallback(){}};viewActions.set(key,action);return action;}};void 0;`); // NEW: use the production attribution action through the actual dropdown.
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'js/trellis-object-attribution.js'), 'utf8')); // NEW
         await win.webContents.executeJavaScript('TrellisObjectAttribution.install(ui);new Promise(resolve=>setTimeout(resolve,100))'); // NEW: verify late installation enables the checkbox.
-        const wideLayout = await toolbarLayout(); assert.equal(wideLayout.afterZoom, true); assert.equal(wideLayout.checkboxes, 6); assert.equal(wideLayout.noOverlap, true, JSON.stringify(wideLayout)); // CHANGE: include the current six personal canvas view options.
+        const wideLayout = await toolbarLayout(); assert.equal(wideLayout.afterZoom, true); assert.equal(wideLayout.checkboxes, 5); assert.equal(wideLayout.noOverlap, true, JSON.stringify(wideLayout)); // CHANGE: include the current six personal canvas view options.
         win.setContentSize(800, 800); await win.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
         const narrowLayout = await toolbarLayout(); assert.equal(narrowLayout.noOverlap, true, JSON.stringify(narrowLayout)); assert.equal(narrowLayout.withinWindow, true); assert.ok(narrowLayout.zoomWidth > 30 && narrowLayout.controlsWidth > 0); // NEW
         fs.writeFileSync(path.join(root, 'test-results/canvas-view-controls-narrow.png'), (await win.webContents.capturePage()).toPNG()); // NEW

@@ -3,6 +3,7 @@
     function install(ui) {
         const C = root.TrellisReferenceCore, graph = ui.editor.graph, model = graph.getModel();
         if (graph.__trellisReferences) return;
+        let referencesDisposed = false; // CHANGE
         const drafts = new Map(), contexts = new Set(), authorizedReferenceChanges = new WeakSet(), defaultChanges = new WeakSet(), draftLoads = new Map(), draftWrites = new Map(), draftReady = new Set(); // CHANGE
         const attr = (cell, key) => cell?.getAttribute?.(key) ?? cell?.value?.getAttribute?.(key) ?? '';
         const json = (cell, key, fallback) => { const raw = attr(cell, key); return raw ? JSON.parse(raw) : fallback; };
@@ -97,6 +98,7 @@
         };
         /** A context captures both garden and consumer pin. No ambient selection is used by its SQL calls. */
         function sqlContext(cell, options = {}) {
+            if (referencesDisposed) throw new Error("This reference editor has closed."); // CHANGE
             const project = options.project === true, garden = project ? cell : gardenFor(cell) || cell; // CHANGE: project city scopes use the real metadata owner, never a synthetic garden.
             if (!options.store) C.requireGarden(garden); // CHANGE: there is no shared-database fallback for older gardens.
             const base = options.store || read(garden), pin = options.manifestId || attr(cell, C.PIN) || base.current; // CHANGE
@@ -371,7 +373,7 @@
             if (!proposal || !items.length || items.some(entity => decided.has(entity) || !proposal.changes.some(item => item.entityId === entity))) throw new Error('Refresh the selected proposal items.');
             log.decisions.push({ id: C.uuid(), proposalId, actor: actor(), items, status: 'declined', note, at: new Date().toISOString() }); transact(() => set(cell, C.PROPOSALS, log));
         }
-        function button(label, fn, parent, variant = 'neutral') { const control = document.createElement('button'); control.textContent = label; control.type = 'button'; control.addEventListener('click', () => Promise.resolve().then(fn).catch(error => ui.handleError ? ui.handleError(error) : mxUtils.alert(error.message))); parent.appendChild(control); root.Trellis?.ui?.applyButtonStyle?.(control, variant); return control; } // CHANGE: semantic roles belong to action owners.
+        function button(label, fn, parent, variant = 'neutral', tooltip) { const control = document.createElement('button'); control.textContent = label; control.type = 'button'; if (tooltip) control.title = tooltip; control.addEventListener('click', () => Promise.resolve().then(fn).catch(error => ui.handleError ? ui.handleError(error) : mxUtils.alert(error.message))); parent.appendChild(control); root.Trellis?.ui?.applyButtonStyle?.(control, variant); return control; } // CHANGE: semantic roles belong to action owners. // CHANGE: P2 tooltip scope and prerequisites.
         function text(parent, value) { const node = document.createElement('div'); node.textContent = value; parent.appendChild(node); return node; }
         /** Every mounted review belongs to one identity, document and page, even across same-user relogins. */ // CHANGE
         function captureReviewContext() { // CHANGE
@@ -394,8 +396,8 @@
                 assertCurrent(); if (!box.isConnected || busy) return; if (model.getCell(cell.id) !== cell || !editor(cell) || drafts.get(draftKey(cell)) !== draft) throw new Error('This draft or your editing access changed. Refresh Reference changes.'); busy = true; send.disabled = discard.disabled = true; // CHANGE
                 try { await operation(); assertCurrent(); await refresh(); } finally { busy = false; send.disabled = discard.disabled = false; } // CHANGE
             } // CHANGE
-            const send = button('Send proposal to selected gardens', () => run(async () => { const selected = Array.from(target.selectedOptions).map(option => targets.get(option.value)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await persistDraft(cell); assertCurrent(); await sendDraft(cell, draft, selected, note.value, assertCurrent); }), box, 'add'); // CHANGE
-            const discard = button('Discard draft', () => run(async () => { const key = draftKey(cell); await persistDraft(cell, true, key); assertCurrent(); if (drafts.get(key) === draft) drafts.delete(key); }), box, 'danger'); // CHANGE
+            const send = button('Send proposal to selected gardens', () => run(async () => { const selected = Array.from(target.selectedOptions).map(option => targets.get(option.value)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await persistDraft(cell); assertCurrent(); await sendDraft(cell, draft, selected, note.value, assertCurrent); }), box, 'add', "Save this draft and send its reference-data proposal to the selected receiving gardens."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            const discard = button('Discard draft', () => run(async () => { const key = draftKey(cell); await persistDraft(cell, true, key); assertCurrent(); if (drafts.get(key) === draft) drafts.delete(key); }), box, 'danger', "Discard this garden’s saved reference-data draft."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         } // CHANGE
         /** Mount recoverable drafts and owner review without introducing another manager dialog. */ // CHANGE
         function renderChanges(parent, options = {}) { // CHANGE
@@ -488,7 +490,7 @@
                         }, box, "open"); // CHANGE: shared button contract.
                         checked.forEach(entry => entry.check.addEventListener('change', () => { invalidatePreview(); })); // CHANGE
                         accept = button('Accept preview', () => { assertCurrent(); if (!box.isConnected || !prepared || prepared.conflicts.length) return; const reviewed = prepared; invalidatePreview(); commit(reviewed); return refresh(); }, box, "add"); invalidatePreview(); text(box, 'Preview the current selection and resolve conflicts before accepting.'); // CHANGE
-                        button('Decline selected', () => { assertCurrent(); if (!box.isConnected) return; reject(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId)); return refresh(); }, box, "danger"); // CHANGE
+                        button('Decline selected', () => { assertCurrent(); if (!box.isConnected) return; reject(cell, proposal.id, checked.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.item.entityId)); return refresh(); }, box, "danger", "Decline the selected reference-data changes in this proposal."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                     }
                 });
             }); return count;
@@ -529,10 +531,14 @@
         const api = { read, owner, editor, defaultAccess, gardenFor, activeGarden, recipeGardens, validateGardenFile, sqlContext, saveDefaults, query, catalog, saveCatalog, saveCatalogBatch, snapshot, templates, initialize, submit, preview, commit, reject, messages, renderMessages, renderChanges, attachEditor, pendingCount, pin, consumerCell, scopeForConsumer, changeAllowed, putDraft, drafts, getDraft: cell => drafts.get(draftKey(cell)), isDraftReady: cell => draftReady.has(draftKey(cell)) || drafts.has(draftKey(cell)), restoreDraft, persistDraft, flushDrafts: () => Promise.all([...draftWrites.values()]), settings, request }; // CHANGE
         graph.__trellisReferences = api; root.Trellis = root.Trellis || {}; root.Trellis.references = api;
         // CHANGE: the retired References manager contributes no action or menu entry; editors and Messages host its remaining workflows.
-        ui.editor.addListener?.('fileLoaded', () => { drafts.clear(); draftLoads.clear(); draftReady.clear(); for (const context of contexts) context.release().catch(() => {}); }); // CHANGE
-        root.addEventListener('trellisUsersSessionChanged', () => { // CHANGE: same-user policy revalidation must not close a valid in-flight SQL view.
+        function releaseReferences() { drafts.clear(); draftLoads.clear(); draftReady.clear(); for (const context of [...contexts]) context.release().catch(() => {}); } // CHANGE
+        ui.editor.addListener?.('fileLoaded', releaseReferences); // CHANGE
+        function referenceIdentityChanged() { // CHANGE: same-user policy revalidation must not close a valid in-flight SQL view.
             for (const context of contexts) { try { context.guard(); } catch (_) { context.release().catch(() => {}); } } // NEW: actor, document and write-authority changes still invalidate their captured context.
-        }); // NEW
+        } // CHANGE
+        root.addEventListener('trellisUsersSessionChanged', referenceIdentityChanged); // CHANGE
+        const destroyReferencesGraph = graph.destroy; // CHANGE
+        graph.destroy = function () { referencesDisposed = true; releaseReferences(); root.removeEventListener('trellisUsersSessionChanged', referenceIdentityChanged); ui.editor.removeListener?.(releaseReferences); return destroyReferencesGraph.apply(this, arguments); }; // CHANGE
     }
     Draw.loadPlugin(ui => { const ready = () => root.indexedDB && !root.TrellisReferenceDrafts ? mxscript('js/trellis-reference-drafts.js', () => install(ui)) : install(ui); if (root.TrellisReferenceCore) ready(); else mxscript('js/trellis-reference-core.js', ready); }); // CHANGE
 })(window); // NEW

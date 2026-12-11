@@ -28,6 +28,20 @@ function sourceBetween(source, startMarker, endMarker) {
     return source.slice(startIndex, endIndex);
 }
 
+/** Exercise scheduling controls on the shipped graph and overlay; only permission replies and dialog opening are controlled. */ // CHANGE
+function schedulingOverlayFixture(t) { // CHANGE
+    const h = require('./helpers/plant-tiler-mxgraph-harness.cjs').loadPlantTilerMxGraph(); t.after(() => h.close()); // CHANGE
+    const state = { permission: { allowed: true }, opened: [] }; // CHANGE
+    h.window.Trellis = { ...h.window.Trellis, users: { isEnabled: () => true, getCurrentUser: () => ({ id: 'editor' }), getPermissionDecision: () => state.permission } }; // CHANGE
+    h.window.USL.scheduler = { openScheduleDialog: async (_ui, cell) => state.opened.push({ cell, mode: 'edit' }), openDerivedScheduleDialog: async (_ui, cell, options) => state.opened.push({ cell, mode: options.mode }) }; // CHANGE
+    const value = h.window.mxUtils.createXmlDocument().createElement('object'); // CHANGE
+    for (const [key, text] of Object.entries({ tiler_group: '1', plant_name: 'Radish', sow_date: '2026-08-27', harvest_end: '2026-10-18' })) value.setAttribute(key, text); // CHANGE
+    const group = h.graph.insertVertex(h.moduleCell, 'scheduled', value, 100, 100, 100, 100); h.graph.setSelectionCell(group); // CHANGE
+    const render = () => h.graph.__trellisPlantingGroup.overlay.showScheduleOnly(group); render(); // CHANGE
+    const button = label => { const node = [...h.window.document.querySelectorAll('button')].find(node => node.textContent === label); assert.ok(node, 'Missing scheduling action: ' + label); return node; }; // CHANGE
+    return { ...h, state, group, render, button }; // CHANGE
+} // CHANGE
+
 test("lane overlay headers do not use browser title tooltips", () => {
     const source = readSource();
     const headerSource = sourceBetween(source, "function createLaneHeader", "function renderCardView");
@@ -164,18 +178,23 @@ test("selected planting overlay clamps to cluster top instead of measuring occup
     assert.doesNotMatch(boundsSource, /getOccupancyNavigatorBoundsForPanel|rectsOverlap|occupancyNavigatorBounds/); // CHANGE: avoid render-order-sensitive Occupancy DOM measurement.
 });
 
-test("schedule action button mirrors Trellis user planting permissions", () => {
-    const source = readSource();
-    const helperSource = sourceBetween(source, "function canScheduleTilerGroup", "function getOccupancyNavigatorApi");
-    const buttonSource = sourceBetween(source, "function createScheduleActionButton", "function createSetPlantActionButton");
-
-    assert.match(helperSource, /window\.Trellis && window\.Trellis\.users/);
-    assert.match(helperSource, /users\.isEnabled\(\)[\s\S]*users\.canManagePlanting\(cell\)/);
-    assert.match(buttonSource, /const allowed = canScheduleTilerGroup\(source\);/);
-    assert.match(buttonSource, /button\.title = scheduleActionButtonTitleFor\(source, opener, allowed\);/);
-    assert.match(buttonSource, /button\.disabled = !opener \|\| !allowed;/);
-    assert.match(buttonSource, /if \(!canScheduleTilerGroup\(liveSource\)\) return;/);
-});
+test('schedule actions show actual permission reasons and revalidate before opening', t => { // CHANGE
+    const h = schedulingOverlayFixture(t), labels = ['Edit schedule', 'Add Companion', 'Add Turnover']; // CHANGE
+    for (const label of labels) { // CHANGE
+        h.state.permission = { allowed: true }; h.render(); const button = h.button(label); assert.equal(button.disabled, false); // CHANGE
+        h.state.permission = { allowed: false, reason: 'Log in as an active project user.' }; button.click(); // CHANGE
+        assert.equal(h.state.opened.length, 0, label + ' must reject stale permission'); // CHANGE
+        assert.equal(h.button(label).disabled, true); assert.equal(h.button(label).title, h.state.permission.reason); // CHANGE
+    } // CHANGE
+    h.state.permission = { allowed: false, reason: 'This garden reference is unavailable.' }; h.render(); // CHANGE
+    for (const label of labels) assert.equal(h.button(label).title, h.state.permission.reason); // CHANGE
+    h.state.permission = { allowed: false, reason: 'This action is not permitted.' }; h.render(); // CHANGE
+    for (const label of labels) assert.equal(h.button(label).title, 'You do not have permission to schedule this planting group.'); // CHANGE
+    h.window.Trellis.users = { isEnabled: () => true, canManagePlanting: () => false }; h.render(); // CHANGE
+    assert.equal(h.button('Edit schedule').title, 'You do not have permission to schedule this planting group.'); // CHANGE
+    h.window.Trellis.users.canManagePlanting = () => true; h.render(); h.button('Edit schedule').click(); // CHANGE
+    assert.equal(h.state.opened[0].cell, h.group); assert.equal(h.state.opened[0].mode, 'edit'); // CHANGE
+}); // CHANGE
 
 test("schedule action button label uses ordinary schedule wording for all plantings", () => {
     const source = readSource();
@@ -207,14 +226,25 @@ test("occupancy interval prefers transplant date, then sow date, and requires ha
     assert.match(source, /renderOccupancyUnscheduledSection\(entry, body, unscheduledItems\);/);
 });
 
-test("derived schedule actions are gated by schedule dates and annual turnover", () => {
-    const source = readSource();
-    const helperSource = sourceBetween(source, "function createDerivedScheduleActionButton", "function hasAssignedPlant");
-    assert.match(helperSource, /button\.textContent = mode === 'turnover' \? 'Add Turnover' : 'Add Companion';/);
-    assert.match(helperSource, /const hasDates = sourceOccupancyCompleteForDerived\(source\);/);
-    assert.match(helperSource, /const annualOk = mode !== 'turnover' \|\| sourceIsAnnual\(source\);/);
-    assert.match(helperSource, /await opener\(ui, liveSource, \{ mode \}\);/);
-});
+test('derived schedule actions explain dates, annual turnover and unavailable plugins', t => { // CHANGE
+    const h = schedulingOverlayFixture(t); // CHANGE
+    h.group.setAttribute('harvest_end', ''); h.render(); // CHANGE
+    for (const label of ['Add Companion', 'Add Turnover']) { assert.equal(h.button(label).disabled, true); assert.equal(h.button(label).title, 'Source occupancy dates are required.'); } // CHANGE
+    h.group.setAttribute('perennial', '1'); h.group.setAttribute('lifespan_start', '2026-08-27'); h.group.setAttribute('lifespan_end', '2028-10-18'); h.render(); // CHANGE
+    assert.equal(h.button('Add Companion').disabled, false); assert.equal(h.button('Add Turnover').disabled, true); // CHANGE
+    assert.equal(h.button('Add Turnover').title, 'Turnover is available only for annual source groups.'); // CHANGE
+    h.button('Add Companion').click(); assert.equal(h.state.opened[0].mode, 'companion'); // CHANGE
+    h.group.setAttribute('perennial', '0'); h.group.setAttribute('lifespan_start', ''); h.group.setAttribute('harvest_end', '2026-10-18'); h.render(); // CHANGE
+    const turnover = h.button('Add Turnover'); h.group.setAttribute('harvest_end', ''); turnover.click(); // CHANGE
+    assert.equal(h.state.opened.length, 1, 'dates must be revalidated after rendering'); // CHANGE
+    h.group.setAttribute('harvest_end', '2026-10-18'); h.render(); h.button('Add Turnover').click(); assert.equal(h.state.opened[1].mode, 'turnover'); // CHANGE
+    const scheduler = h.window.USL.scheduler; h.window.USL.scheduler = {}; h.render(); // CHANGE
+    for (const label of ['Edit schedule', 'Add Companion', 'Add Turnover']) { assert.equal(h.button(label).disabled, true); assert.equal(h.button(label).title, 'Scheduler plugin is unavailable.'); } // CHANGE
+    h.group.setAttribute('sow_date', ''); h.render(); assert.equal(h.button('Set schedule').disabled, true); // CHANGE
+    h.window.USL.scheduler = scheduler; h.render(); assert.equal(h.button('Set schedule').disabled, false); // CHANGE
+    const setSchedule = h.button('Set schedule'); h.window.USL.scheduler = {}; setSchedule.click(); // CHANGE
+    assert.equal(h.state.opened.length, 2, 'plugin availability must also be rechecked after rendering'); assert.equal(h.button('Set schedule').title, 'Scheduler plugin is unavailable.'); // CHANGE
+}); // CHANGE
 
 test("occupancy relationship badges expose only explicit turnover gaps by tooltip", () => {
     const source = readSource();
@@ -249,22 +279,23 @@ test("role-card multi-selection dispatches to the multi-role link renderer", () 
     assert.match(selectionSource, /refreshCurrentHighlight\(\);/);
 });
 
-test("selection visual refresh event rebuilds link and schedule overlays", () => {
-    const source = readSource();
-    const selectionSource = sourceBetween(source, "graph.getSelectionModel().addListener(mxEvent.CHANGE", "// -------------------- Context Menu Hook");
-
-    assert.match(source, /const TRELLIS_SELECTION_VISUALS_REFRESH_EVENT = 'trellisSelectionVisualsRefresh';/);
-    assert.match(source, /graph\.addListener\('trellisSelectionVisualsRefresh', syncSelection\)/); // CHANGE
-});
+test("selection visual refresh event rebuilds link and schedule overlays", () => { // CHANGE
+    const h = require('./helpers/plant-tiler-mxgraph-harness.cjs').loadPlantTilerMxGraph(); // CHANGE
+    try { // CHANGE
+        let refreshed = 0; h.graph.__trellisPlantingGroup.overlay.detailControl.refresh = () => refreshed++; // CHANGE
+        h.graph.fireEvent(new h.window.mxEventObject('trellisSelectionVisualsRefresh')); // CHANGE
+        assert.equal(refreshed, 1); // CHANGE: exercise dispatch to the installed controller instead of matching its registration syntax.
+    } finally { h.close(); } // CHANGE
+}); // CHANGE
 
 test("multi-selected role cards draw links without opening task overlays", () => {
     const source = readSource();
     const multiRoleSource = sourceBetween(source, "function highlightLinkedRoleCards", "function highlightLinked(cell)");
 
     assert.match(multiRoleSource, /clearAllHighlights\(\);/);
-    assert.match(multiRoleSource, /pruneBrokenLinks\(cell\);/);
+    assert.doesNotMatch(multiRoleSource, /pruneBrokenLinks|beginUpdate|endUpdate/); // CHANGE: highlighting must stay visual.
     assert.match(multiRoleSource, /highlight\(cell, selIsPrimary \? YELLOW : ORDINARY_LINK_OVERLAY_COLOR\);/); // CHANGE: ordinary multi-role outlines are blue.
-    assert.match(multiRoleSource, /if \(linkedIds\.size === 0\) continue;/);
+    assert.match(multiRoleSource, /if \(targets\.length === 0\) continue;/); // CHANGE
     assert.match(multiRoleSource, /\? YELLOW : ORDINARY_LINK_OVERLAY_COLOR/); // CHANGE: ordinary multi-role connector lines are blue, not red.
     assert.match(multiRoleSource, /visibleLinkOverlayRecords\.push\(\{ source: cell, other, exitHint, edgeColor, label, labelOffset: \{ x: 0, y: 0 \} \}\);/);
     assert.match(multiRoleSource, /linkOverlays\.setLinkOverlay\(record\.source, record\.other, record\.exitHint, record\.edgeColor, record\.label, record\.labelOffset\);/);

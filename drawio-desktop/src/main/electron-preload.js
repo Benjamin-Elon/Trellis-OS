@@ -8,6 +8,20 @@ const {
 
 let reqId = 1;
 const documentRequestPrefix = 'trellis:' + globalThis.crypto.randomUUID() + ':'; // NEW: a delayed old-document reply must never resolve a new-document request with the same counter.
+const loadingConnection = ipcRenderer.invoke('trellisLoading', { method: 'connect', documentId: documentRequestPrefix }).catch(error => { // CHANGE
+    if (/No handler registered for ['"]trellisLoading['"]/.test(error.message || '')) { console.warn('Trellis loading scheduling is unavailable until the application is fully restarted.'); return null; } // NEW: a renderer reload can pick up new sources while an older main process is still running.
+    throw error; // NEW: invalid senders and retired document capabilities remain errors.
+}); // NEW
+loadingConnection.catch(error => console.warn('Trellis loading connection:', error.message)); // NEW
+contextBridge.exposeInMainWorld('trellisLoading', { // NEW
+    async request(method, payload = {}) { if (!['begin', 'pause', 'resume', 'finish', 'state'].includes(method)) throw new Error('Unsupported loading operation.'); const connection = await loadingConnection; if (!connection) return { id: null, supported: false }; return ipcRenderer.invoke('trellisLoading', { ...payload, method, session: connection.session }); }, // CHANGE
+    onState(callback) { // NEW
+        const publish = ({ visible, minimized, running }) => callback({ visible, minimized, running }); // NEW: document capabilities remain inside the isolated preload.
+        let active = true; const listener = (_event, value) => { void loadingConnection.then(connection => { if (active && connection && value.session === connection.session) publish(value); }).catch(() => {}); }; // CHANGE
+        ipcRenderer.on('trellisLoadingState', listener); void loadingConnection.then(value => { if (active && value) publish(value); }).catch(() => {}); // CHANGE
+        return () => { active = false; ipcRenderer.removeListener('trellisLoadingState', listener); }; // NEW
+    } // NEW
+}); // NEW
 let reqInfo = {};
 let fileChangedListeners = {};
 let msgListeners = {};
@@ -231,6 +245,29 @@ contextBridge.exposeInMainWorld('trellisApiKeys', { // NEW: deliberately no read
     save: payload => identityRequest('trellisApiKeys', 'save', payload),
     remove: payload => identityRequest('trellisApiKeys', 'remove', payload)
 });
+contextBridge.exposeInMainWorld('trellisInvitations', { // NEW
+    describe: payload => identityRequest('trellisInvitations', 'describe', payload), // NEW
+    classify: payload => identityRequest('trellisInvitations', 'classify', payload), // NEW
+    preview: payload => identityRequest('trellisInvitations', 'preview', payload), // NEW
+    createProject: payload => identityRequest('trellisInvitations', 'createProject', payload), // NEW
+    createCommunity: payload => identityRequest('trellisInvitations', 'createCommunity', payload), // NEW
+    accept: payload => identityRequest('trellisInvitations', 'accept', payload), // NEW
+    poll: payload => identityRequest('trellisInvitations', 'poll', payload), // NEW
+    approve: payload => identityRequest('trellisInvitations', 'approve', payload), // NEW
+    list: () => identityRequest('trellisInvitations', 'list'), // NEW
+    revoke: payload => identityRequest('trellisInvitations', 'revoke', payload), // NEW
+}); // NEW
+contextBridge.exposeInMainWorld('trellisConnections', { // NEW
+    status: () => identityRequest('trellisConnections', 'status'),
+    resume: payload => identityRequest('trellisConnections', 'resume', payload), // NEW // NEW
+    begin: payload => identityRequest('trellisConnections', 'begin', payload), // NEW
+    connect: payload => identityRequest('trellisConnections', 'connect', payload), // NEW
+    poll: payload => identityRequest('trellisConnections', 'poll', payload), // NEW
+    approve: payload => identityRequest('trellisConnections', 'approve', payload), // NEW
+    cancel: payload => identityRequest('trellisConnections', 'cancel', payload), // NEW
+    takeLink: () => identityRequest('trellisConnections', 'takeLink'), // NEW
+    onLink(listener) { const receive = () => listener(); ipcRenderer.on('trellisConnectionLink', receive); return () => ipcRenderer.removeListener('trellisConnectionLink', receive); } // NEW
+}); // NEW
 contextBridge.exposeInMainWorld('trellisIdentity', {
     startupSession: typeof ipcRenderer.sendSync === 'function' ? ipcRenderer.sendSync('trellisPreferenceSession') : null, // NEW: a read-only native snapshot also covers source-mode parser initialization.
     taskReadState: payload => identityRequest('trellisIdentity', 'taskReadState', payload), // NEW
@@ -253,9 +290,6 @@ contextBridge.exposeInMainWorld('trellisIdentity', {
 	lock: () => identityRequest('trellisIdentity', 'lock'),
 	getDevices: () => identityRequest('trellisIdentity', 'getDevices'),
 	changePassword: payload => identityRequest('trellisIdentity', 'changePassword', payload),
-	createPairRequest: payload => identityRequest('trellisIdentity', 'createPairRequest', payload),
-	approvePairRequest: payload => identityRequest('trellisIdentity', 'approvePairRequest', payload),
-	importSetup: payload => identityRequest('trellisIdentity', 'importSetup', payload),
 	removeDevice: payload => identityRequest('trellisIdentity', 'removeDevice', payload),
 	onStatus(listener) { const receive = (_event, data) => listener(data); ipcRenderer.on('trellisIdentityStatus', receive); return () => ipcRenderer.removeListener('trellisIdentityStatus', receive); },
 	onLocked(listener) { const receive = () => listener(); ipcRenderer.on('trellisIdentityLocked', receive); return () => ipcRenderer.removeListener('trellisIdentityLocked', receive); }
@@ -279,6 +313,7 @@ contextBridge.exposeInMainWorld('trellisInviteMail', { // NEW
 	clear: () => identityRequest('trellisInviteMail', 'clear') // NEW
 }); // NEW
 contextBridge.exposeInMainWorld('trellisGardenCommunities', {
+    membership: payload => identityRequest('trellisGardenCommunities', 'membership', payload), // NEW
     coordination: payload => identityRequest('trellisGardenCommunities', 'coordination', payload), // NEW // NEW
 	image: payload => identityRequest('trellisGardenCommunities', 'image', payload), // NEW
 	browse: payload => identityRequest('trellisGardenCommunities', 'browse', payload), // NEW
@@ -384,12 +419,8 @@ contextBridge.exposeInMainWorld('trellisExchange', { // NEW
     notifications: payload => identityRequest('trellisExchange', 'notifications', payload), // CHANGE
     onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisExchangeStatus', receive); return () => ipcRenderer.removeListener('trellisExchangeStatus', receive); } // NEW
 }); // NEW
-contextBridge.exposeInMainWorld('trellisField', { // NEW: packages stay outside generic renderer filesystem access.
-	publishWork: payload => identityRequest('trellisField', 'publishWork', payload),
-	pendingUpdates: payload => identityRequest('trellisField', 'pendingUpdates', payload),
-	importUpdates: payload => identityRequest('trellisField', 'importUpdates', payload),
-	acknowledge: payload => identityRequest('trellisField', 'acknowledge', payload)
-});
+contextBridge.exposeInMainWorld('trellisField', { status: () => identityRequest('trellisField', 'status', {}) }); // CHANGE: automatic providers own transfers and commits.
+
   
 
 contextBridge.exposeInMainWorld(

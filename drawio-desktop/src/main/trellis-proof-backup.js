@@ -24,7 +24,7 @@ async function checkEdges(store, ref, resolve) { // CHANGE
 async function* addresses(store) { // NEW
     for (const kind of namespaces) { // NEW
         let entries; try { entries = await fs.opendir(path.join(store.directory, kind)); } catch (error) { if (error.code === 'ENOENT') continue; throw error; } // NEW
-        for await (const entry of entries) { const match = /^([a-f0-9]{64})\.(json|bin)$/.exec(entry.name); if (!entry.isFile() || !match || match[2] !== (kind === 'image' ? 'bin' : 'json')) throw proofError('INVALID_PROOF', 'Unexpected retained proof storage content.'); yield await store.describe(kind, match[1]); } // NEW
+        for await (const entry of entries) { const match = /^([a-f0-9]{64})\.(json|bin)$/.exec(entry.name); if (!entry.isFile() || !match || match[2] !== (kind === 'image' ? 'bin' : 'json')) throw Object.assign(proofError('INVALID_PROOF', 'Unexpected retained proof storage content.'), { namespace: kind, entry: entry.name }); yield await store.describe(kind, match[1]); } // NEW
     } // NEW
 } // NEW
 /** Export is an explicit owner operation. Namespace enumeration never crosses into sibling projects. */ // NEW

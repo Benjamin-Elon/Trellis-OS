@@ -64,3 +64,26 @@ test('shared non-timing callers keep the existing fixed-position preference', ()
     const f = fixture({ placement: undefined }); delete f.state.placement; delete f.state.anchor; f.update(); // CHANGE
     assert.equal(f.state.popup.style.left, '200px'); assert.equal(f.state.popup.style.top, '492px'); // CHANGE: insufficient room below retains the existing above-trigger fallback.
 }); // CHANGE
+
+test('window explanations center above their segment within the Timeline panel', () => { // CHANGE
+    const f = fixture({ placement: 'above-center', marker: rect(600, 500, 100, 16) }); // CHANGE
+    f.state.boundsElement = { getBoundingClientRect: () => rect(380, 200, 500, 500) }; f.update(); const popup = f.placed(); // CHANGE
+    assert.equal(popup.left + popup.width / 2, 650); assert.equal(popup.bottom, 492); assert.ok(popup.left >= 388 && popup.right <= 872); // CHANGE
+}); // CHANGE
+
+test('window explanations fall below when there is insufficient room above', () => { // CHANGE
+    const f = fixture({ placement: 'above-center', marker: rect(600, 95, 100, 16) }); f.update(); // CHANGE
+    assert.equal(f.placed().top, 119); // CHANGE
+}); // CHANGE
+
+test('window explanations shrink to narrow panels and stay inside the visible scheduler body', () => { // CHANGE
+    const f = fixture({ placement: 'above-center', marker: rect(700, 350, 80, 16) }); f.size.height = 1000; // CHANGE
+    f.state.boundsElement = { getBoundingClientRect: () => rect(600, 200, 250, 400) }; // CHANGE
+    f.state.clipElement = { getBoundingClientRect: () => rect(100, 200, 800, 300) }; f.update(); const popup = f.placed(); // CHANGE
+    assert.equal(popup.width, 234); assert.ok(popup.left >= 608 && popup.right <= 842); assert.ok(popup.top >= 208 && popup.bottom <= 492); // CHANGE
+}); // CHANGE
+
+test('centered window placement preserves the transformed host coordinate conversion', () => { // CHANGE
+    const f = fixture({ placement: 'above-center', scale: 1.25, marker: rect(500, 500, 100, 16) }); f.update(); const popup = f.placed(); // CHANGE
+    assert.equal(popup.left + popup.width / 2, 550); assert.equal(popup.bottom, 492); // CHANGE
+}); // CHANGE

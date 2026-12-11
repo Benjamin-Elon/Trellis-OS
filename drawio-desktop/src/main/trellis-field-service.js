@@ -2,14 +2,41 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { DOMParser } from '@xmldom/xmldom'; // NEW
-import { writeImmutable } from './trellis-file-persistence.js'; // NEW
+import { verifyFieldObservationEffects } from './trellis-field-observation-effects.js'; // CHANGE
+import { writeImmutable, writeAtomic } from './trellis-file-persistence.js'; // CHANGE
+import { fieldChannelId } from './trellis-field-processing.js'; // NEW
 import { readJson } from './trellis-input-policy.js'; // NEW
 import { inspectDiagram, digest, canonical } from './trellis-share-protocol.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-field-protocol.js';
 import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW
 const p = globalThis.TrellisFieldProtocol;
 export function createFieldService({ identities, library }) {
+    /** The signed library and public device authority establish every subscription without opening an editor window. */ // NEW
+    async function refresh() { // NEW
+        if (!identities.session()) return { ok: true, state: 'locked' }; // NEW
+        await identities.requireReadySession(); const session = identities.session(), proof = await identities.publicAuthority(), current = await identities.state(session.identityId); // NEW
+        const hasFieldDevices = current.devices.some(device => device.kind === 'android' && device.fieldExchangeKey), hadFieldDevices = proof.records.some(record => record.payload.device?.kind === 'android' && record.payload.device.fieldExchangeKey); // CHANGE
+        if (!hasFieldDevices && !hadFieldDevices) return { ok: true, state: 'no-field-devices' }; // CHANGE: the last phone's removal must still reach every previously authorized project, even after a missing local route file.
+        const daemon = await identities.transport(session.identityId), catalog = await library.catalog(session.identityId), registered = await daemon.listCanvases(); // NEW
+        const result = []; // NEW
+        for (const entry of catalog) { // NEW
+            const local = registered.find(canvas => canvas.shareId === entry.shareId && !canvas.revoked && !canvas.pending && !canvas.localRemoved && !canvas.projectRetired && !canvas.projectFenced); if (!local) continue; // NEW
+            const active = identities.session(); if (active?.identityId !== session.identityId || active.generation !== session.generation) throw Error('The identity changed during automatic field setup.'); // NEW
+            try { // NEW
+                const descriptor = await daemon.libraryDescriptor(entry.shareId), filename = path.join(identities.metadataRoot(session.identityId), 'field-routes', fieldChannelId(entry.shareId, session.identityId) + '.json'); // NEW
+                let record = await readJson(filename, p.MAX_BYTES).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+                if (!record?.transportProof || canonical(record.payload.identityProof) !== canonical(proof) || record.payload.genesisCoordinatorPublicKey !== descriptor.genesisCoordinatorPublicKey || record.payload.coordinatorDeviceId !== descriptor.coordinatorDeviceId) { // CHANGE
+                    const authorityPin = record?.payload?.genesisCoordinatorPublicKey === descriptor.genesisCoordinatorPublicKey && record.payload.workerId === entry.workerId && record.payload.authorityPin || await daemon.fieldProcessing.subscriptionAuthority(entry.shareId); // CHANGE: preserve the established verification starting point across identity refresh and handoff.
+                    record = await identities.signAction('field-subscription', { shareId: entry.shareId, diagramId: entry.diagramId, workerId: entry.workerId, genesisCoordinatorPublicKey: descriptor.genesisCoordinatorPublicKey, coordinatorDeviceId: descriptor.coordinatorDeviceId, authorityPin, identityProof: proof }); // CHANGE
+                    record.transportProof = await daemon.communities.sign({ version: 1, kind: 'field-subscription-identity', shareId: entry.shareId, identityId: session.identityId, identityDeviceId: session.deviceId, requestHash: digest(canonical(record)) }); // NEW
+                    if (identities.session()?.generation !== session.generation) throw Error('The identity changed during automatic field setup.'); // NEW
+                    await writeAtomic(filename, JSON.stringify(record)); // NEW
+                } // NEW
+                await daemon.fieldProcessing.subscribe(record); result.push({ diagramId: entry.diagramId, state: 'automatic' }); // NEW
+            } catch (error) { result.push({ diagramId: entry.diagramId, state: 'pending', reason: error.message }); } // NEW
+        } return { ok: true, projects: result }; // NEW
+    } // NEW
+    async function status() { if (!identities.session()) return { state: 'locked', projects: [] }; const daemon = await identities.transport(identities.session().identityId); return { state: 'automatic', projects: daemon.fieldProcessing.status() }; } // NEW
     async function context(diagramId) {
         await identities.requireSession();
         const session = identities.session(), entry = await library.getEntry(diagramId);
@@ -97,30 +124,8 @@ export function createFieldService({ identities, library }) {
         const previous = await library.verifiedRecords(ctx.session.identityId, path.join(ctx.directory, 'work')); // NEW
         const known = new Set(previous.filter(record => record.payload.kind === 'field-work' && record.payload.work?.diagramId === work.diagramId && record.payload.work?.workerId === work.workerId).flatMap(record => record.payload.work.acknowledgments || []).map(ack => ack.id)); // NEW
         const packets = (await pendingUpdates({ diagramId: work.diagramId })).packages; // NEW
-        const operations = new Map(packets.filter(packet => packet.senderAuthorized !== false).flatMap(packet => packet.operations).map(op => [op.id, op])); // NEW
-        const fresh = incoming.filter(ack => !known.has(ack.id)).sort((a, b) => p.compareVersions(a.version, b.version)); // NEW
-        const lastModeration = new Map(), removed = new Set(fresh.map(ack => ack.result?.removedTaskId).filter(Boolean)); // NEW
-        for (const ack of fresh) { // NEW
-            const op = operations.get(ack.id); if (!op || op.field !== 'alert' || op.taskId !== ack.taskId || canonical(op.version) !== canonical(ack.version)) throw Error('Applied observation has no authorized signed request.'); // NEW
-            const command = op.value, source = objects.get(op.taskId), raw = source?.getAttribute('trellis_comments_json') || ''; // NEW
-            const item = globalThis.TrellisPermissionCore.parseComments(raw).find(item => item.id === command.alertId); // NEW
-            if (command.type === 'post') { // NEW
-                if (!item || item.authorUserId !== work.workerId || item.observedAt !== command.observedAt || canonical(item.photos || []) !== canonical(command.photos)) throw Error('Observation content is not durably saved.'); // NEW
-                const body = /^<p>([\s\S]*)<\/p>$/.exec(item.html)?.[1]; // NEW
-                if (body === undefined || /<(?!br\s*\/?>)/.test(body)) throw Error('Observation text is not durably saved.'); // NEW
-                const text = new DOMParser().parseFromString('<text>' + body.replace(/<br\s*\/?>/g, '\n').replace(/&nbsp;/g, '&#160;') + '</text>', 'text/xml').documentElement.textContent; // NEW
-                if (text !== (command.text || 'Photo observation')) throw Error('Observation text is not durably saved.'); // NEW
-            } else if (command.type === 'createTask') { // NEW
-                const task = objects.get(ack.result?.linkedTaskId); // NEW
-                if (!task && !removed.has(ack.result?.linkedTaskId) || task && task.getAttribute('trellis_alert_source_json') !== JSON.stringify({ objectId: op.taskId, alertId: command.alertId })) throw Error('Linked task is not durably saved.'); // NEW
-            } else if (command.type === 'deleteTask') { // NEW
-                if (objects.has(command.linkedTaskId)) throw Error('Linked task deletion is not durably saved.'); // NEW
-            } else lastModeration.set(JSON.stringify([op.taskId, command.alertId]), { command, item }); // NEW
-        } // NEW
-        for (const { command, item } of lastModeration.values()) { // NEW
-            if (command.type === 'delete' ? !!item : !item || (command.type === 'resolve' ? item.resolvedAt === null : command.type === 'reopen' ? item.resolvedAt !== null : item.isAlert)) throw Error('Alert moderation is not durably saved.'); // NEW
-        } // NEW
-    } // NEW
+        verifyFieldObservationEffects(work, objects, known, packets); // CHANGE
+    } // CHANGE
     /** Verify the saved hash before publishing acknowledgments or refreshed previews. */
     async function acknowledge(input) {
         const work = p.validateWork(input.work), ctx = await context(work.diagramId);
@@ -148,5 +153,5 @@ export function createFieldService({ identities, library }) {
         } // NEW
         return publishWork({ work });
     }
-    return { publishWork, pendingUpdates, importUpdates, acknowledge };
+    return { refresh, status, publishWork, pendingUpdates, importUpdates, acknowledge }; // CHANGE
 }

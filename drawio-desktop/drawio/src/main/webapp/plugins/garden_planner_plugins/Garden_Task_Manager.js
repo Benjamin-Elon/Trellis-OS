@@ -1624,44 +1624,116 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
       const bucket = taskViewBucket(cell); // NEW
       return key.endsWith('_json') ? readTaskMap(bucket, key) : bucket?.read(key, defaults[key] ?? null) ?? defaults[key] ?? null; // NEW
     } // NEW
-    /** Capture cell identity as well as direct XML/geometry changes made by native layout helpers. */ // NEW
-    function captureTaskDisplay() { // NEW
-      return { // NEW
-        paging: new Map(lanePagingStates), // NEW
-        cells: { // NEW
-          ...model.cells // NEW
-        }, // NEW
-        states: new Map(Object.values(model.cells || {}).map(cell => [cell, { // NEW
-          value: cell.value?.cloneNode ? cell.value.cloneNode(true) : cell.value, // NEW
-          geometry: cell.geometry?.clone?.() || cell.geometry, // NEW
-          style: cell.style, // NEW
-          visible: cell.visible, // NEW
-          collapsed: cell.collapsed, // NEW
-          parent: cell.parent, // NEW
-          children: cell.children?.slice() || null // NEW
-        }])) // NEW
-      }; // NEW
-    } // NEW
-    function replayTaskDisplay(snapshot) { // NEW
-      lanePagingStates.clear(); // NEW
-      for (const [id, state] of snapshot.paging) lanePagingStates.set(id, state); // NEW
-      for (const cell of Object.values(model.cells || {})) if (!snapshot.states.has(cell)) cell.parent = null; // NEW
-      model.cells = { // NEW
-        ...snapshot.cells // NEW
-      }; // NEW
-      for (const [cell, state] of snapshot.states) { // NEW
-        cell.value = state.value?.cloneNode ? state.value.cloneNode(true) : state.value; // NEW
-        cell.geometry = state.geometry?.clone?.() || state.geometry; // NEW
-        cell.style = state.style; // NEW
-        cell.visible = state.visible; // NEW
-        cell.collapsed = state.collapsed; // NEW
-        cell.parent = state.parent; // NEW
-        cell.children = state.children?.slice() || null; // NEW
-      } // NEW
-    } // NEW
+    /** Clone presentation data while retaining native cell identities in paging records. */ // CHANGE
+    function cloneTaskDisplayData(value) { // CHANGE
+      if (value == null || typeof value !== 'object' || value.vertex || value.edge) return value; // CHANGE
+      if (value.cloneNode) return value.cloneNode(true); // CHANGE
+      if (value.clone) return value.clone(); // CHANGE
+      if (Array.isArray(value)) return value.map(cloneTaskDisplayData); // CHANGE
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneTaskDisplayData(item)])); // CHANGE
+    } // CHANGE
+    function taskDisplayEqual(a, b) { // CHANGE
+      if (a === b) return true; // CHANGE
+      if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object') return false; // CHANGE
+      if (a.vertex || a.edge || b.vertex || b.edge) return false; // CHANGE
+      if (a.isEqualNode) return !!b.isEqualNode && a.isEqualNode(b); // CHANGE
+      const keys = Object.keys(a); // CHANGE
+      return keys.length === Object.keys(b).length && keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && taskDisplayEqual(a[key], b[key])); // CHANGE
+    } // CHANGE
+    /** Full captures are temporary comparison inputs, never a replay target. */ // CHANGE
+    function captureTaskDisplay() { // CHANGE
+      return { // CHANGE
+        root: model.getRoot(), // CHANGE
+        paging: new Map(Array.from(lanePagingStates, ([id, state]) => [id, cloneTaskDisplayData(state)])), // CHANGE
+        cells: { ...model.cells }, // CHANGE
+        states: new Map(Object.values(model.cells || {}).map(cell => [cell, { // CHANGE
+          value: cloneTaskDisplayData(cell.value), geometry: cloneTaskDisplayData(cell.geometry), // CHANGE
+          style: cell.style, visible: cell.visible, collapsed: cell.collapsed, // CHANGE
+          parent: cell.parent, children: cell.children?.slice() || null // CHANGE
+        }])) // CHANGE
+      }; // CHANGE
+    } // CHANGE
+    /** Replay only fields changed by this task render. Native folding and other adapters keep their own state. */ // CHANGE
+    function taskDisplayChanges(before, after) { // CHANGE
+      if (before.root !== after.root) return []; // CHANGE
+      const changes = [], root = before.root; // CHANGE
+      const structural = new Set([...before.states.keys(), ...after.states.keys()].filter(cell => !before.states.has(cell) || !after.states.has(cell))); // CHANGE
+      const current = cell => model.getRoot() === root && (model.getCell(cell.id) === cell || structural.has(cell) && !model.getCell(cell.id)); // CHANGE
+      for (const id of new Set([...Object.keys(before.cells), ...Object.keys(after.cells)])) { // CHANGE
+        const previous = before.cells[id], next = after.cells[id]; // CHANGE
+        if (previous === next) continue; // CHANGE
+        let undo = true; // CHANGE
+        changes.push({ execute() { // CHANGE
+          if (model.getRoot() !== root || model.cells[id] !== (undo ? next : previous)) return; // CHANGE
+          const target = undo ? previous : next; // CHANGE
+          if (target) model.cells[id] = target; else delete model.cells[id]; // CHANGE
+          undo = !undo; // CHANGE
+        } }); // CHANGE
+      } // CHANGE
+      for (const cell of new Set([...before.states.keys(), ...after.states.keys()])) { // CHANGE
+        const existing = before.states.get(cell) || after.states.get(cell); // CHANGE
+        const detached = { ...existing, parent: null, children: null }; // CHANGE
+        const a = before.states.get(cell) || detached, b = after.states.get(cell) || detached; // CHANGE
+        const fields = ['style', 'visible', 'collapsed', 'parent'].filter(key => a[key] !== b[key]); // CHANGE
+        const sameXmlShape = a.value?.nodeType === 1 && b.value?.nodeType === 1 && a.value.nodeName === b.value.nodeName && a.value.namespaceURI === b.value.namespaceURI && Array.from(a.value.childNodes).length === Array.from(b.value.childNodes).length && Array.from(a.value.childNodes).every((node, index) => node.isEqualNode(b.value.childNodes[index])); // CHANGE
+        const attributes = sameXmlShape ? [...new Set([...Array.from(a.value.attributes, attr => attr.name), ...Array.from(b.value.attributes, attr => attr.name)])].filter(key => a.value.getAttribute(key) !== b.value.getAttribute(key)) : []; // CHANGE
+        if (!sameXmlShape && !taskDisplayEqual(a.value, b.value)) fields.push('value'); // CHANGE
+        const geometryKeys = a.geometry && b.geometry ? [...new Set([...Object.keys(a.geometry), ...Object.keys(b.geometry)])].filter(key => !taskDisplayEqual(a.geometry[key], b.geometry[key])) : []; // CHANGE
+        if ((!a.geometry || !b.geometry) && a.geometry !== b.geometry) fields.push('geometry'); // CHANGE
+        const childrenChanged = (a.children || []).length !== (b.children || []).length || (a.children || []).some((child, index) => child !== b.children[index]); // CHANGE
+        if (!fields.length && !attributes.length && !geometryKeys.length && !childrenChanged) continue; // CHANGE
+        let undo = true; // CHANGE
+        changes.push({ cell, execute() { // CHANGE
+          if (!current(cell)) return; // CHANGE
+          const target = undo ? a : b, source = undo ? b : a; // CHANGE
+          if (target.parent && !current(target.parent)) return; // CHANGE: never attach a cell to a deleted or replaced parent.
+          const foldedDifferently = !!cell.collapsed !== !!source.collapsed; // CHANGE
+          if (geometryKeys.length && cell.geometry) { // CHANGE
+            const geometry = cell.geometry.clone(); // CHANGE
+            // Position offsets move both bound sets. A later native fold owns its visible and alternate sizes. // CHANGE
+            for (const key of ['x', 'y']) if (geometryKeys.includes(key)) { // CHANGE
+              const offset = target.geometry[key] - source.geometry[key]; // CHANGE
+              geometry[key] += offset; // CHANGE
+              if (geometry.alternateBounds) geometry.alternateBounds[key] += offset; // CHANGE
+            } // CHANGE
+            for (const key of geometryKeys) if (key !== 'x' && key !== 'y' && !(foldedDifferently && ['width', 'height', 'alternateBounds'].includes(key))) geometry[key] = cloneTaskDisplayData(target.geometry[key]); // CHANGE
+            cell.geometry = geometry; // CHANGE
+          } // CHANGE
+          for (const key of fields) cell[key] = key === 'parent' ? target[key] : cloneTaskDisplayData(target[key]); // CHANGE
+          if (attributes.length && cell.value?.nodeType === 1) { // CHANGE
+            const value = cell.value.cloneNode(true); // CHANGE
+            for (const key of attributes) { const text = target.value.getAttribute(key); if (text == null) value.removeAttribute(key); else value.setAttribute(key, text); } // CHANGE
+            cell.value = value; // CHANGE
+          } // CHANGE
+          if (childrenChanged) { // CHANGE
+            const managed = new Set([...(a.children || []), ...(b.children || [])]); // CHANGE
+            const children = (cell.children || []).filter(child => !managed.has(child)); // CHANGE
+            (target.children || []).filter(current).forEach((child, index) => children.splice(Math.min(index, children.length), 0, child)); // CHANGE
+            cell.children = children.length ? children : target.children == null ? null : []; // CHANGE
+          } // CHANGE
+          undo = !undo; // CHANGE
+        } }); // CHANGE
+      } // CHANGE
+      for (const id of new Set([...before.paging.keys(), ...after.paging.keys()])) { // CHANGE
+        const a = before.paging.get(id), b = after.paging.get(id); // CHANGE
+        if (taskDisplayEqual(a, b)) continue; // CHANGE
+        let undo = true; // CHANGE
+        changes.push({ execute() { // CHANGE
+          if (model.getRoot() !== root || (a?.lane && !current(a.lane)) || (b?.lane && !current(b.lane))) return; // CHANGE
+          const target = undo ? a : b; // CHANGE
+          if (target === undefined) lanePagingStates.delete(id); else lanePagingStates.set(id, cloneTaskDisplayData(target)); // CHANGE
+          undo = !undo; // CHANGE
+        } }); // CHANGE
+      } // CHANGE
+      return changes; // CHANGE
+    } // CHANGE
+    /** Canonical encoding and error recovery reverse the same owned changes, without emitting model events. */ // CHANGE
+    function reverseTaskDisplay(changes) { // CHANGE
+      for (const change of changes.slice().reverse()) change.execute(); // CHANGE
+    } // CHANGE
     /** Encode a complete Full arrangement without publishing derived schedule calculations or changing the live view. */ // NEW
     function canonicalTaskPresentation() { // NEW
-      const snapshot = captureTaskDisplay(), // NEW
+      const snapshot = captureTaskDisplay(), previousCanonical = canonicalTaskView, previousRendering = renderingTaskView, // CHANGE
         refresh = graph.refresh; // NEW
       canonicalTaskView = renderingTaskView = true; // NEW
       graph.refresh = function () {}; // NEW
@@ -1683,13 +1755,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
           cell.value = value; // NEW
         } // NEW
       } catch (error) { // NEW
-        replayTaskDisplay(snapshot); // NEW
+        reverseTaskDisplay(taskDisplayChanges(snapshot, captureTaskDisplay())); // CHANGE
         throw error; // NEW
       } finally { // NEW
         graph.refresh = refresh; // NEW
-        canonicalTaskView = renderingTaskView = false; // NEW
+        canonicalTaskView = previousCanonical; renderingTaskView = previousRendering; // CHANGE
       } // NEW
-      return () => replayTaskDisplay(snapshot); // NEW
+      const changes = taskDisplayChanges(snapshot, captureTaskDisplay()); // CHANGE
+      return () => reverseTaskDisplay(changes); // CHANGE
     } // NEW
     /** Reuse module sizing and peer collision policy, entirely inside the reversible renderer. */ // NEW
     function projectTaskModuleBounds() { // NEW
@@ -1697,6 +1770,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
       if (!modules) return; // NEW
       const parents = Object.values(model.cells || {}).filter(isTaskModule).sort((a, b) => String(a.id).localeCompare(String(b.id))); // NEW
       for (const parent of parents) { // NEW
+        if (graph.isCellCollapsed(parent)) continue; // CHANGE: preserve the native collapsed bounds until expansion.
         modules.applyModuleMargins?.(parent, { // NEW
           allowShrink: true, // NEW
           manageUpdate: false // NEW
@@ -1712,20 +1786,23 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         modules.enforceModuleExternalMargins?.([parent]); // NEW
       } // NEW
     } // NEW
-    function restoreTaskPresentation() { // NEW
-      const before = new Map(Object.values(model.cells || {}).map(cell => [cell, model.getGeometry(cell)?.clone()])); // NEW
-      projectedTaskCells.clear(); // NEW
-      renderingTaskView = true; // NEW
-      try { // NEW
-        scanAllBoards({ // NEW
-          insideUpdate: false // NEW
-        }); // NEW
-        projectTaskModuleBounds(); // NEW
-        for (const [cell, geometry] of before) if (geometry && !geometryMatchesRounded(geometry, model.getGeometry(cell))) projectedTaskCells.add(cell); // NEW
-      } finally { // NEW
-        renderingTaskView = false; // NEW
-      } // NEW
-    } // NEW
+    /** One owned journal replaces the native changes from this render, avoiding duplicate replay. */ // CHANGE
+    function restoreTaskPresentation() { // CHANGE
+      const before = captureTaskDisplay(), edit = model.currentEdit, start = edit?.changes.length || 0; // CHANGE
+      const previousRendering = renderingTaskView; // CHANGE
+      projectedTaskCells.clear(); // CHANGE
+      renderingTaskView = true; // CHANGE
+      try { // CHANGE
+        scanAllBoards({ insideUpdate: false }); // CHANGE
+        projectTaskModuleBounds(); // CHANGE
+        for (const [cell, state] of before.states) if (state.geometry && !geometryMatchesRounded(state.geometry, model.getGeometry(cell))) projectedTaskCells.add(cell); // CHANGE
+      } catch (error) { // CHANGE
+        reverseTaskDisplay(taskDisplayChanges(before, captureTaskDisplay())); // CHANGE
+        if (edit && model.currentEdit === edit) edit.changes.splice(start); // CHANGE
+        throw error; // CHANGE
+      } finally { renderingTaskView = previousRendering; } // CHANGE
+      if (edit && model.currentEdit === edit) edit.changes.splice(start, edit.changes.length - start, ...taskDisplayChanges(before, captureTaskDisplay())); // CHANGE
+    } // CHANGE
     const taskBadgeSignatures = new WeakMap(); // CHANGE: rendering caches never enter native cells; older serialized properties remain untouched.
 
     // -------------------- Runtime constants and plugin-local attributes --------------------
@@ -1797,6 +1874,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     let activeDashboardTaskContext = null;
     let suppressDashboardSeenSelection = false;
     const transientUnseenHighlightOverlays = new Map();
+    const taskDisposers = [], taskOverlayTimers = new Set(); // CHANGE
+    function listenTaskDom(target, name, handler, capture) { target.addEventListener(name, handler, capture); taskDisposers.push(() => target.removeEventListener(name, handler, capture)); } // CHANGE
+    const destroyTaskGraph = graph.destroy; // CHANGE
+    graph.destroy = function () { // CHANGE
+        taskDisposed = true; clearTimeout(readRetryTimer); cancelPendingKanbanRepairs(); taskDisposers.splice(0).reverse().forEach(dispose => dispose()); // CHANGE
+        taskOverlayTimers.forEach(clearTimeout); taskOverlayTimers.clear(); hideTaskOverlayGestureElements(); taskOverlayGestureRefreshers.clear(); // CHANGE
+        return destroyTaskGraph.apply(this, arguments); // CHANGE
+    }; // CHANGE
     const personalReadCutoffs = new Map(), pendingReadWrites = new Map(); let readingPersonalState = false, readOwner = '', readRetryTimer=null, taskDisposed=false, readAgain=false; // NEW
     function readSubject(board, year) { const c = preferences?.context({ cell: board }); return c?.documentId ? JSON.stringify([c.documentId, c.pageId, String(board.id), String(year)]) : null; } // NEW
     /** Retry captured acknowledgements without using a later user's credentials or a later timestamp. */ // NEW
@@ -2475,7 +2560,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         geo.width = totalW;
         const weekContentHeight = mode === 'WEEK' ? Math.max(SCHEDULE_MIN_CARD_HEIGHT, maxLaneHeight, laneHeights.TODO_STAGED || 0) : maxLaneHeight;
         geo.height = mode === 'WEEK' ? y + weekContentHeight + BOARD_BOTTOM_PADDING : (getPersistedFullLaneHeight(board) ? y + maxLaneHeight + BOARD_BOTTOM_PADDING : BOARD_GEOM.h);
-        if (!geometryMatchesRounded(board.getGeometry && board.getGeometry(), geo)) model.setGeometry(board, geo);
+        if (!graph.isCellCollapsed(board) && !geometryMatchesRounded(board.getGeometry && board.getGeometry(), geo)) model.setGeometry(board, geo); // CHANGE: folded boards retain native visible and alternate bounds.
         graph.refresh(board);
     }
 
@@ -3330,9 +3415,30 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         try { graph.setSelectionCell(cell); } finally { taskPagingSelectionGuard = false; }
     }
 
+    /** Resolve navigation intent against the filtered page plan, independently of rendering. */ // CHANGE
+    function resolveTaskLanePageIndex(plan, cards, options, savedAnchor) { // CHANGE
+        if (Number.isFinite(Number(options.targetPageIndex))) return Math.max(0, Math.min(plan.pages.length - 1, Math.trunc(Number(options.targetPageIndex)))); // CHANGE
+        const anchor = options.anchorCardId == null ? savedAnchor : String(options.anchorCardId); // CHANGE
+        const index = cards.findIndex(card => taskCellId(card) === String(anchor || '')); // CHANGE
+        return index >= 0 ? findPageIndexForCardIndex(plan.pages, index) : 0; // CHANGE
+    } // CHANGE
+
     function applyLanePaging(lane, laneKey, sortedCards, opts) { // CHANGE: task manager owns height planning, visibility, anchor, and selection repair
         if (!lane) return null;
         const options = opts || {};
+        if (taskPresentation && !renderingTaskView) { // CHANGE: page commands publish intent; only the owned renderer changes visibility and geometry.
+            const board = options.board || findBoardAncestor(lane); // CHANGE
+            const candidates = isSelectedBacklogLane(board, laneKey) ? (sortedCards || []).filter(card => isPendingSelectedBacklogCard(card, board)) : sortedCards || []; // CHANGE
+            const cards = applyStagedSearchFilter(lane, laneKey, candidates.filter(isRenderableKanbanCard), options); // CHANGE
+            const plan = buildTaskLanePagePlan(cards.map(card => model.getGeometry(card)?.height || DEFAULT_TASK_CARD_HEIGHT), model.getGeometry(lane)?.height || TASK_LANE_MIN_HEIGHT); // CHANGE
+            const pageIndex = resolveTaskLanePageIndex(plan, cards, options, getAttr(lane, TASK_PAGE_ANCHOR_ATTR)); // CHANGE
+            const card = !isWeekDayLane(laneKey) && plan.paged ? cards[plan.pages[pageIndex]?.start] : null; // CHANGE
+            setAttrNoUndo(lane, TASK_PAGE_ANCHOR_ATTR, card ? taskCellId(card) : null, true); // CHANGE: unpaged searches clear the saved anchor.
+            taskPresentation.refresh(); // CHANGE
+            if (options.explicitNavigation) setPagingSelectionCell(lane); // CHANGE
+            requestLanePagerOverlayRefresh(); // CHANGE
+            return lanePagingStates.get(taskCellId(lane)) || null; // CHANGE
+        } // CHANGE
         const board = options.board || findBoardAncestor(lane); // NEW
         const candidates = isSelectedBacklogLane(board, laneKey) ? (sortedCards || []).filter(card => isPendingSelectedBacklogCard(card, board)) : sortedCards || []; // NEW
         const renderableCards = canonicalTaskView ? candidates.filter(isRenderableKanbanCard) : applyStagedSearchFilter(lane, laneKey, candidates.filter(isRenderableKanbanCard), options); // CHANGE
@@ -3368,13 +3474,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         let pageIndex = 0;
 
         if (plan.paged) {
-            if (Number.isFinite(Number(options.targetPageIndex))) {
-                pageIndex = Math.max(0, Math.min(plan.pages.length - 1, Math.trunc(Number(options.targetPageIndex))));
-            } else {
-                const anchorId = options.anchorCardId == null ? getAttr(lane, TASK_PAGE_ANCHOR_ATTR) : String(options.anchorCardId);
-                const anchorIndex = renderableCards.findIndex(card => taskCellId(card) === String(anchorId || ''));
-                pageIndex = anchorIndex >= 0 ? findPageIndexForCardIndex(plan.pages, anchorIndex) : 0; // NEW: missing anchors reset to page one
-            }
+            pageIndex = resolveTaskLanePageIndex(plan, renderableCards, options, getAttr(lane, TASK_PAGE_ANCHOR_ATTR)); // CHANGE
             const anchorCard = renderableCards[plan.pages[pageIndex].start];
             setAttrNoUndo(lane, TASK_PAGE_ANCHOR_ATTR, taskCellId(anchorCard), true); // NEW: canonical page-first rebasing
         } else {
@@ -5924,7 +6024,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
     /** Project authored day agendas without moving cells, changing the selected week, or writing derived attributes. */ // NEW
     function fieldScheduleForTasks(taskCells) { // NEW
-        const tasks = new Map(), breaks = [], requested = new Map(); // NEW
+        const tasks = new Map(), breaks = [], requested = new Map(), requestedTasks = new Set(taskCells); // NEW
         for (const card of taskCells) { // NEW
             const board = findBoardAncestor(card), day = getAttr(card, TASK_ASSIGNED_DAY_ATTR); // NEW
             if (!board || !parseTaskCalendarISO(day)) continue; // NEW
@@ -5942,7 +6042,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             records.forEach((record, order) => { // NEW
                 const item = plan.items[order], schedule = { board, assignedDay: day, order, closed: plan.closed, startMinute: plan.closed ? null : item.startMinute, durationMinutes: plan.closed ? null : item.durationMinutes }; // NEW
                 if (isScheduleBreakCard(record.cell)) breaks.push({ cell: record.cell, ...schedule }); // NEW
-                else tasks.set(record.cell, schedule); // NEW
+                else if (requestedTasks.has(record.cell)) tasks.set(record.cell, schedule); // NEW: other workers reserve time without contributing exported task metadata.
             }); // NEW
         } // NEW
         return { tasks, breaks }; // NEW
@@ -7069,7 +7169,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             graph.panningHandler.addListener(mxEvent.PAN_END || 'panEnd', endTaskOverlayGesture);
         }
         const mouseUpTarget = window && window.addEventListener ? window : (document && document.addEventListener ? document : null);
-        if (mouseUpTarget) mouseUpTarget.addEventListener('mouseup', endTaskOverlayGesture, true);
+        if (mouseUpTarget) listenTaskDom(mouseUpTarget, 'mouseup', endTaskOverlayGesture, true); // CHANGE
     }
 
     function createDeferredTaskOverlayRefresh(refresh) {
@@ -7080,18 +7180,19 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 hideTaskOverlayGestureElements();
                 return;
             }
-            if (pending) return;
+            if (taskDisposed || pending) return; // CHANGE
             pending = true;
-            setTimeout(function () {
+            const timer = setTimeout(function () { // CHANGE
+                taskOverlayTimers.delete(timer); if (taskDisposed) return; // CHANGE
                 pending = false;
                 if (taskOverlayGestureActive) { hideTaskOverlayGestureElements(); return; }
                 refresh();
-            }, 0);
+            }, 0); taskOverlayTimers.add(timer); // CHANGE
         };
     }
 
     function bindTeamPermissionModeOverlayRefresh(refresh) {
-        if (typeof window !== 'undefined' && window.addEventListener && refresh) window.addEventListener('trellisTeamPermissionModeChanged', function (evt) { if (evt && evt.detail && evt.detail.active) hideTaskOverlayGestureElements(); refresh(); }); // NEW
+        if (typeof window !== 'undefined' && window.addEventListener && refresh) listenTaskDom(window, 'trellisTeamPermissionModeChanged', function (evt) { if (evt && evt.detail && evt.detail.active) hideTaskOverlayGestureElements(); refresh(); }); // NEW
     }
 
     function addGraphViewRefreshListener(refresh) {
@@ -7633,9 +7734,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         addGraphViewRefreshListener(requestRefresh);
         bindTeamPermissionModeOverlayRefresh(requestRefresh); // NEW
         graph.addListener('linksChanged', requestRefresh);
-        window.addEventListener('trellisHistoryAfterRestore', requestRefresh);
-        window.addEventListener('trellisRoleAvatarsChanged', requestRefresh); // NEW: profile photos refresh the assignee badge layer without touching task edits.
-        document.addEventListener('keydown', function (evt) { if (expandedAssigneeCardId && (evt.key === 'Escape' || evt.keyCode === 27)) { consumeDomEvent(evt); collapseExpandedAssigneeCard(requestRefresh); } });
+        listenTaskDom(window, 'trellisHistoryAfterRestore', requestRefresh); // CHANGE
+        listenTaskDom(window, 'trellisRoleAvatarsChanged', requestRefresh); // NEW: profile photos refresh the assignee badge layer without touching task edits.
+        listenTaskDom(document, 'keydown', function (evt) { if (expandedAssigneeCardId && (evt.key === 'Escape' || evt.keyCode === 27)) { consumeDomEvent(evt); collapseExpandedAssigneeCard(requestRefresh); } }); // CHANGE
         requestRefresh();
     }
 
@@ -8394,6 +8495,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             pendingToggleCell = null;
             pendingClickAnchor = null;
             pendingAnchorCell = null; // NEW
+            // CHANGE: Native images extend outside their cells, so inspect control identity before deep hit testing retargets the mouse event.
+            const target = evt && (mxEvent.getSource ? mxEvent.getSource(evt) : evt.target); let foldModule = null; // CHANGE
+            graph.view.states?.visit?.((_key, state) => { // CHANGE
+                if (foldModule || !state.control?.node?.contains(target)) return; // CHANGE
+                for (let cell = state.cell; cell; cell = model.getParent(cell)) if (isTaskModule(cell)) { foldModule = cell; break; } // CHANGE
+            }); // CHANGE
+            if (foldModule) { manuallyHiddenTaskModule = foldModule; hideOverlay(); return; } // CHANGE: keep the popup clear through native release/click; ordinary body clicks retain the existing toggle.
             if (!isTaskModuleCursorAnchorEvent(evt)) return; // CHANGE
             const selected = selectedTaskModule();
             const cell = taskMouseEventCell(me, evt);
@@ -8519,6 +8627,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         } // NEW
 
         function closeAssignmentPicker(restoreActions) {
+            assignmentPicker?.__popup?.dispose(); assignmentPicker?.__draftEditor?.dispose(); // NEW
             if (assignmentPicker && assignmentPicker.parentNode) assignmentPicker.parentNode.removeChild(assignmentPicker);
             assignmentPicker = null;
             assignmentPickerSignature = '';
@@ -8583,6 +8692,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (isTeamPermissionModeActiveForTaskOverlay()) { closeAssignmentPicker(false); overlay.style.display = 'none'; return; } // NEW
             const context = getAssignmentSelectionContext(cards);
             if (!context) return;
+            if (assignmentPicker && assignmentPickerSignature === assignmentContextSignature(context) && assignmentPicker.__draftEditor?.active()) { assignmentPicker.__popup?.open(); assignBtn.setAttribute('aria-expanded', 'true'); assignmentPicker.querySelector('input')?.focus(); return; } // NEW: reopen the retained draft without reconstructing its controls.
             const rosterIds = new Set(context.roster.map(profile => profile.id));
             const profileById = new Map(context.roster.map(profile => [profile.id, profile]));
             context.cards.forEach(card => resolveCardAssigneeProfiles(card, context.board).forEach(profile => profileById.set(profile.id, profile)));
@@ -8693,10 +8803,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const apply = document.createElement('button'); apply.type = 'button'; apply.textContent = 'Apply'; applyTaskButtonStyle(apply, 'neutral', { compact: true });
             apply.title = "Apply the chosen role assignments to the selected task cards."; // CHANGE: explicit action tooltip.
             cancel.addEventListener('click', function (evt) { consumeDomEvent(evt); closeAssignmentPicker(); });
-            apply.addEventListener('click', function (evt) {
-                consumeDomEvent(evt);
+            function saveAssignments() { // NEW: Apply and the existing editor decision share this domain command.
                 const liveContext = getAssignmentSelectionContext(selectedKanbanCards());
-                if (!liveContext || assignmentContextSignature(liveContext) !== assignmentPickerSignature) { closeAssignmentPicker(); return; }
+                if (!liveContext || assignmentContextSignature(liveContext) !== assignmentPickerSignature) { return false; }
                 const nextIdsByCard = new Map();
                 liveContext.cards.forEach(card => {
                     const next = new Set(getTaskAssigneeRoleIds(card));
@@ -8709,14 +8818,22 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                     nextIdsByCard.set(card, Array.from(next));
                 });
                 taskCommands.applyTaskAssignmentSets(liveContext.cards, nextIdsByCard); // CHANGE
-                closeAssignmentPicker();
-            });
+                return true; // NEW
+            } // NEW
+            apply.addEventListener('click', function (evt) { consumeDomEvent(evt); if (picker.__draftEditor?.guarded) void picker.__draftEditor.commit().then(ok => { if (ok) closeAssignmentPicker(); }); else if (saveAssignments()) closeAssignmentPicker(); }); // CHANGE
             footer.appendChild(cancel); footer.appendChild(apply); picker.appendChild(footer);
             host.appendChild(picker);
             const pickerBounds = getCellStateBounds(context.cards, picker.parentNode);
             if (!positionAssignmentPickerFromBounds(picker, pickerBounds)) { picker.parentNode.removeChild(picker); return; }
             assignmentPicker = picker;
             assignmentPickerSignature = assignmentContextSignature(context);
+            const valid = () => !!getAssignmentSelectionContext(selectedKanbanCards()) && assignmentContextSignature(getAssignmentSelectionContext(selectedKanbanCards())) === assignmentPickerSignature && context.cards.every(card => !graph.isCellEditable || graph.isCellEditable(card)); // NEW
+            picker.__popup = window.TrellisPopup?.create({ element: picker, owner: graph.container, anchor: () => window.TrellisPopup.graphAnchor(graph, context.cards), boundary: graph.container, requestClose(reason, event) { const result = picker.__draftEditor.requestClose(reason, event); if (reason === 'anchor-hidden' || reason === 'modal') { assignBtn.setAttribute('aria-expanded', 'false'); requestRefresh(); } return result; } }); // NEW
+            if (picker.__popup) picker.__draftEditor = window.TrellisPopup.editor({ ui, element: picker, popup: picker.__popup, title: 'task assignments', cells: context.cards, valid, // NEW
+                capture: () => ({ drafts: [...drafts].map(([id, draft]) => [id, { selected: draft.selected, existing: draft.existing, all: draft.all, savedExisting: draft.savedExisting }]), fields: [...picker.querySelectorAll('input[type=checkbox]')].map(field => ({ checked: field.checked, disabled: field.disabled })) }), // NEW
+                restore(snapshot) { for (const [id, draft] of snapshot.drafts) Object.assign(drafts.get(id), draft); picker.querySelectorAll('input[type=checkbox]').forEach((field, i) => Object.assign(field, snapshot.fields[i])); }, // NEW
+                save: saveAssignments, discard: reason => closeAssignmentPicker(reason === 'owner-lost' ? false : undefined), reveal: () => graph.scrollCellToVisible?.(context.cards[0]), returnFocus: () => { if (assignBtn.isConnected) assignBtn.focus({ preventScroll: true }); } }); // NEW
+            picker.__popup?.open(); // NEW
             assignBtn.setAttribute('aria-expanded', 'true');
             overlay.style.display = 'none';
             search.focus();
@@ -8756,8 +8873,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             planningOwner=preferences?.bucket('task-planning-draft',[],{cell:card}); planningCard = card; planningSignature = signature; planning.replaceChildren(); // CHANGE // CHANGE
             const editable = canEditTaskPlanning(card), originalValue = card.value; // CHANGE
             const message = document.createElement('div'); message.setAttribute('role', 'status'); message.style.cssText = 'font-size:11px;max-width:320px;white-space:normal;'; // CHANGE
-            function button(label, action, parent = planning, variant = 'neutral') { // CHANGE
-                const node = document.createElement('button'); node.type = 'button'; node.textContent = label; // CHANGE
+            function button(label, action, parent = planning, variant = 'neutral', tooltip) { // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                const node = document.createElement('button'); node.type = 'button'; node.textContent = label; if (tooltip) node.title = tooltip; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 applyTaskButtonStyle(node, variant, { compact: true }); node.addEventListener('click', event => { consumeDomEvent(event); action(); }); // CHANGE
                 parent.appendChild(node); return node; // CHANGE
             } // CHANGE
@@ -8782,8 +8899,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 const scope = document.createElement('div'); scope.className = 'trellis-task-planning-scope'; scope.setAttribute('role', 'group'); scope.setAttribute('aria-label', 'Apply planning change to'); // CHANGE
                 scope.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;padding:6px 0;'; // CHANGE
                 const note = document.createElement('div'); note.textContent = 'Apply to this occurrence or the series?'; note.style.width = '100%'; scope.appendChild(note); // CHANGE
-                button('This occurrence', () => void save(patch, 'occurrence'), scope, "add"); // CHANGE
-                const series = button('Series', () => void save(patch, 'series'), scope, "add"); // CHANGE
+                button('This occurrence', () => void save(patch, 'occurrence'), scope, "add", "Save this planning change for this occurrence only."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                const series = button('Series', () => void save(patch, 'series'), scope, "add", "Save this planning change for the recurring source series."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 const users = graph.__trellisUsers || window.Trellis?.users; // CHANGE
                 series.disabled = !!info.reason || !window.USL?.scheduler?.taskPlanning || !!(users?.canManagePlanting && !users.canManagePlanting(info.source)); // CHANGE
                 if (series.disabled) series.title = info.reason || 'Source planting editing is unavailable or not permitted.'; // CHANGE
@@ -8839,9 +8956,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (!result.candidates.length && !result.selected.length) { const empty = document.createElement('div'); empty.textContent = context.taskType ? 'No matching tools. Link this task type under Helps with in Equipment.' : 'Choose a task type to see tools.'; list.appendChild(empty); } // CHANGE
             list.appendChild(estimate); updateEstimate(); // CHANGE
             const actions = document.createElement('div'); actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;'; tools.appendChild(actions); // CHANGE
-            button('Apply tools', () => chooseScope({ equipmentIds: [...draft] }, tools), actions, "open").disabled = !editable; // CHANGE
-            button('No tools', () => chooseScope({ equipmentIds: [] }, tools), actions, "open").disabled = !editable; // CHANGE
-            button('Use suggestions', () => chooseScope({ equipmentIds: null }, tools), actions, "open").disabled = !editable; // CHANGE
+            button('Apply tools', () => chooseScope({ equipmentIds: [...draft] }, tools), actions, "open", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Apply the selected tools; choose occurrence or series scope when requested.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            button('No tools', () => chooseScope({ equipmentIds: [] }, tools), actions, "open", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Explicitly use no tools for this task.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            button('Use suggestions', () => chooseScope({ equipmentIds: null }, tools), actions, "open", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Clear the explicit tool override and use suggested tools for this task.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             planning.appendChild(tools); // CHANGE
             const pageId = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
             planningHold = graph.__trellisSharing?.registerEditor?.({ // CHANGE
@@ -8860,7 +8977,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             units.value = context.quantity?.unit || getAttr(card, 'task_quantity_basis') || context.taskType?.defaultQuantityBasis || 'tasks'; units.disabled = !editable; // CHANGE
             const amount = document.createElement('input'); amount.type = 'number'; amount.min = '0'; amount.step = 'any'; amount.setAttribute('aria-label', 'Job quantity'); amount.style.width = '80px'; amount.value = context.quantity?.value ?? getAttr(card, 'task_quantity_value') ?? ''; amount.disabled = !editable; // CHANGE
             quantity.appendChild(amount); quantity.appendChild(units); // CHANGE
-            button('Save quantity', () => { if (amount.value === '' || !amount.checkValidity()) { message.textContent = 'Enter a non-negative job quantity.'; return; } void save({ quantityBasis: units.value, quantityValue: Number(amount.value) }, 'occurrence'); }, quantity, "add").disabled = !editable; // CHANGE
+            button('Save quantity', () => { if (amount.value === '' || !amount.checkValidity()) { message.textContent = 'Enter a non-negative job quantity.'; return; } void save({ quantityBasis: units.value, quantityValue: Number(amount.value) }, 'occurrence'); }, quantity, "add", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Save this job quantity for the selected occurrence.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             planning.appendChild(quantity); // CHANGE
             if (getAttr(card, 'task_equipment_estimate_note')) message.textContent = getAttr(card, 'task_equipment_estimate_note'); // CHANGE
             if (!editable) message.textContent = isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'Read only — task-detail editing is not permitted.'; // CHANGE
@@ -8895,16 +9012,16 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (isTeamPermissionModeActiveForTaskOverlay()) { closeAssignmentPicker(false); overlay.style.display = 'none'; return; } // NEW
             const cards = selectedKanbanCards();
             const assignmentContext = getAssignmentSelectionContext(cards);
+            if (assignmentPicker?.__draftEditor && !assignmentPicker.__draftEditor.active()) closeAssignmentPicker(false); // NEW: retire drafts belonging to an obsolete author/document.
             if (assignmentPicker && assignmentContextSignature(assignmentContext) !== assignmentPickerSignature) closeAssignmentPicker(false);
             if (!cards.length) { closeAssignmentPicker(false); renderPlanningControls(null); overlay.style.display = 'none'; return; } // CHANGE
             if (manuallyHiddenCard && singleSelectedCard() === manuallyHiddenCard) { closeAssignmentPicker(false); overlay.style.display = 'none'; return; } // NEW
             renderPlanningControls(cards.length === 1 ? cards[0] : null); // NEW
             const bounds = getCellStateBounds(cards, overlay.parentNode);
-            if (!bounds) { closeAssignmentPicker(false); overlay.style.display = 'none'; return; }
+            if (!bounds) { if (assignmentPicker?.__popup) assignmentPicker.__popup.hide(); else closeAssignmentPicker(false); overlay.style.display = 'none'; return; } // CHANGE: culling an offscreen graph state must not discard its draft.
             if (assignmentPicker) {
-                if (!positionAssignmentPickerFromBounds(assignmentPicker, bounds)) closeAssignmentPicker(false);
-                overlay.style.display = 'none';
-                return;
+                if (assignmentPicker.__popup) assignmentPicker.__popup.reposition(); else if (!positionAssignmentPickerFromBounds(assignmentPicker, bounds)) closeAssignmentPicker(false); // CHANGE
+                if (assignmentPicker && !assignmentPicker.hidden) { overlay.style.display = 'none'; return; } // NEW: a hidden retained draft must leave its reopen action accessible.
             }
             const single = cards.length === 1;
             const card = cards[0];
@@ -8946,16 +9063,16 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         [mxEvent.CELLS_MOVED, mxEvent.CELLS_RESIZED, mxEvent.ESCAPE].forEach(name => graph.addListener(name, cancelCardToggle)); // NEW
         graph.addListener('trellisOverlayVisibilityChanged', (_sender, event) => { if (event.getProperty('suppressed')) cancelCardToggle(); }); // NEW
         if (graph.panningHandler?.addListener) graph.panningHandler.addListener(mxEvent.PAN_START, cancelCardToggle); // NEW
-        ['pointercancel', 'touchcancel'].forEach(name => document.addEventListener(name, cancelCardToggle, true)); // NEW
-        ['mouseup', 'pointerup'].forEach(name => document.addEventListener(name, evt => { if (!graph.container.contains(evt.target)) cancelCardToggle(); }, true)); // NEW
-        document.addEventListener('keydown', evt => { if (evt.key === 'Escape' || evt.keyCode === 27) cancelCardToggle(); }, true); // NEW
-        window.addEventListener('blur', cancelCardToggle); // NEW
+        ['pointercancel', 'touchcancel'].forEach(name => listenTaskDom(document, name, cancelCardToggle, true)); // NEW
+        ['mouseup', 'pointerup'].forEach(name => listenTaskDom(document, name, evt => { if (!graph.container.contains(evt.target)) cancelCardToggle(); }, true)); // NEW
+        listenTaskDom(document, 'keydown', evt => { if (evt.key === 'Escape' || evt.keyCode === 27) cancelCardToggle(); }, true); // NEW
+        listenTaskDom(window, 'blur', cancelCardToggle); // NEW
         bindTeamPermissionModeOverlayRefresh(requestRefresh); // NEW
         addGraphViewRefreshListener(requestRefresh);
-        ['trellisEquipmentPluginReady', 'trellisEquipmentChanged', 'trellisTaskTypesChanged', 'trellisEquipmentCapabilitiesChanged', 'trellisWorkloadAssumptionsChanged'].forEach(name => document.addEventListener(name, requestRefresh)); // CHANGE
-        ['trellisReferencesChanged', 'trellisUsersSessionChanged', 'trellisUsersStoreChanged', 'trellisRoleAvatarsChanged'].forEach(name => window.addEventListener(name, requestRefresh)); // CHANGE
-        document.addEventListener('mousedown', function (evt) { if (assignmentPicker && !assignmentPicker.contains(evt.target) && evt.target !== assignBtn) closeAssignmentPicker(); }, true);
-        document.addEventListener('keydown', function (evt) { if (assignmentPicker && (evt.key === 'Escape' || evt.keyCode === 27)) { consumeDomEvent(evt); closeAssignmentPicker(); } });
+        ['trellisEquipmentPluginReady', 'trellisEquipmentChanged', 'trellisTaskTypesChanged', 'trellisEquipmentCapabilitiesChanged', 'trellisWorkloadAssumptionsChanged'].forEach(name => listenTaskDom(document, name, requestRefresh)); // CHANGE
+        ['trellisReferencesChanged', 'trellisUsersSessionChanged', 'trellisUsersStoreChanged', 'trellisRoleAvatarsChanged'].forEach(name => listenTaskDom(window, name, requestRefresh)); // CHANGE
+        listenTaskDom(document, 'mousedown', function (evt) { if (assignmentPicker && !assignmentPicker.__popup && !assignmentPicker.contains(evt.target) && evt.target !== assignBtn) closeAssignmentPicker(); }, true); // CHANGE
+        listenTaskDom(document, 'keydown', function (evt) { if (assignmentPicker && !assignmentPicker.__popup && (evt.key === 'Escape' || evt.keyCode === 27)) { consumeDomEvent(evt); closeAssignmentPicker(); } }); // CHANGE
         requestRefresh();
     }
 
@@ -9045,14 +9162,16 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
         if ((replacement.mode !== 'replace' && replacement.mode !== 'sync') || !targetGroupId) return;
 
+        const documentRoot = model.getRoot(), page = ui.currentPage, actor = graph.__trellisUsers?.getCurrentUser?.()?.id, source = model.getCell(targetGroupId); // NEW: legacy events belong to this exact document and source.
         setTimeout(function () {
+            if (taskDisposed || model.getRoot() !== documentRoot || ui.currentPage !== page || graph.__trellisUsers?.getCurrentUser?.()?.id !== actor || !source || model.getCell(targetGroupId) !== source) return; // NEW
             runTrellisHistoryTransaction({ category: replacement.mode === 'sync' ? "Garden scheduling" : "Tasks", action: replacement.mode, origin: "Garden_Task_Manager", title: replacement.mode === 'sync' ? "Synchronize generated tasks" : "Replace generated tasks", affectedCellIds: [targetGroupId] }, function () {
                 taskCommands.applySchedulerTaskReplacement(replacement);
             });
         }, 0);
     }
 
-    window.addEventListener('tasksCreated', handleTasksCreatedEvent);
+    listenTaskDom(window, 'tasksCreated', handleTasksCreatedEvent); // CHANGE
 
     // Rebuild projection from the current user's session set; ordinary scheduling owns history. // NEW
     function refreshSelectedBacklogSession() { // NEW
@@ -9064,10 +9183,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         scheduleTaskOverlayGestureRefresh(); // NEW
     } // NEW
 
-    preferences?.subscribe(reason => { if (reason.identity) { personalReadCutoffs.clear(); void refreshPersonalReads(); } }); // NEW
+    taskDisposers.push(preferences?.subscribe(reason => { if (reason.identity) { personalReadCutoffs.clear(); void refreshPersonalReads(); } })); // CHANGE
     void refreshPersonalReads(); // NEW
-    window.addEventListener('trellisUsersSessionChanged', refreshSelectedBacklogSession); // NEW
-    window.addEventListener('trellisUsersStoreChanged', refreshSelectedBacklogSession); // NEW
+    listenTaskDom(window, 'trellisUsersSessionChanged', refreshSelectedBacklogSession); // NEW
+    listenTaskDom(window, 'trellisUsersStoreChanged', refreshSelectedBacklogSession); // NEW
     if (ui.editor && typeof ui.editor.addListener === 'function') { // NEW
         ui.editor.addListener('fileLoaded', function () { // NEW
             selectedBacklogsByPage.clear(); // NEW: opening or reloading a document discards every user's working set.
@@ -9076,15 +9195,15 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         ui.editor.addListener('pageSelected', refreshSelectedBacklogSession); // NEW
     } // NEW
 
-    window.addEventListener('trellisHistoryBeforeRestore', function () {
+    listenTaskDom(window, 'trellisHistoryBeforeRestore', function () { // CHANGE
         cancelPendingKanbanRepairs();
     });
 
-    window.addEventListener('trellisHistoryAfterRestore', function () {
+    listenTaskDom(window, 'trellisHistoryAfterRestore', function () { // CHANGE
         try { taskCommands.scanAllBoards({ insideUpdate: false }); } catch (e) { }
     });
 
-    window.addEventListener("yearFilterChanged", function (ev) {
+    listenTaskDom(window, "yearFilterChanged", function (ev) { // CHANGE
         try {
             // simplest: rescan boards so paging respects year_hidden
             taskCommands.scanAllBoards({ insideUpdate: false });
@@ -9094,14 +9213,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     if (preferences && window.TrellisLocalView) { // NEW
         taskPresentation = window.TrellisLocalView.install(ui).registerPresentation('task-board-view', { // NEW
             prepareChange(change) { if (!(change instanceof mxGeometryChange) || !change.geometry || !projectedTaskCells.has(change.cell)) return; const display=model.getGeometry(change.cell)?.clone(), incoming=change.geometry.clone(); if (!display) return; return actual => { const base=model.getGeometry(actual.cell)?.clone(); if (base) { base.x += incoming.x-display.x; base.y += incoming.y-display.y; base.width += incoming.width-display.width; base.height += incoming.height-display.height; actual.geometry=actual.previous=base; } return actual; }; }, // NEW
-            always: true, getState: () => ({}), capture: captureTaskDisplay, replay: replayTaskDisplay, // NEW
+            always: true, getState: () => ({}), // CHANGE: task changes use the existing native presentation journal.
             canonical: canonicalTaskPresentation, // CHANGE
             restore: restoreTaskPresentation // CHANGE // NEW
         }); // NEW
         const exportVariables=graph.getExportVariables; graph.getExportVariables=function() { const entries=[]; for (const cell of Object.values(model.cells || {})) if (isBoardCell(cell) || findBoardAncestor(cell) || isTaskModule(cell) || projectedTaskCells.has(cell)) entries.push({ id:String(cell.id), parent:String(cell.parent?.id || ''), index:cell.parent?.children?.indexOf(cell) ?? 0, visible:graph.isCellVisible(cell), xml:mxUtils.getXml(new mxCodec().encode(cell)) }); return { ...(exportVariables?.apply(this,arguments)||{}), __trellisTaskProjection: { [preferences.context().pageId]:entries } }; }; // NEW
-        preferences.subscribe(reason => { if (reason.identity) { cancelPendingKanbanRepairs(); graph.escape?.(); graph.stopEditing?.(true); graph.graphHandler?.reset?.(); personalReadCutoffs.clear(); readOwner=''; taskPresentation.refresh(); void refreshPersonalReads(); } }); // CHANGE
-        const unsubscribeReads=window.trellisIdentity?.onStatus?.(() => { void refreshPersonalReads(); }); graph.addListener(mxEvent.DESTROY || 'destroy',() => { taskDisposed=true; if (readRetryTimer!=null) clearTimeout(readRetryTimer); unsubscribeReads?.(); }); // NEW // NEW
-        window.addEventListener('trellisGardenToolsReady',() => taskPresentation.refresh()); // NEW: modules may finish loading after Task Manager.
+        taskDisposers.push(preferences.subscribe(reason => { if (reason.identity) { cancelPendingKanbanRepairs(); graph.escape?.(); graph.stopEditing?.(true); graph.graphHandler?.reset?.(); personalReadCutoffs.clear(); readOwner=''; taskPresentation.refresh(); void refreshPersonalReads(); } })); // CHANGE
+        const unsubscribeReads=window.trellisIdentity?.onStatus?.(() => { void refreshPersonalReads(); }); if (unsubscribeReads) taskDisposers.push(unsubscribeReads); // CHANGE // NEW // NEW
+        listenTaskDom(window, 'trellisGardenToolsReady',() => taskPresentation.refresh()); // NEW: modules may finish loading after Task Manager.
         graph.__trellisTaskManager.views=Object.freeze({ // NEW
             read(cell) { return Object.fromEntries([...personalTaskFields].map(field => [field,personalTaskValue(cell,field)])); }, // NEW
             patch(cell, values) { if (!cell || model.getCell(cell.id)!==cell || !findBoardAncestor(cell) && !isBoardCell(cell) && !isTaskModule(cell)) throw new Error('Choose a current task board, lane or card.'); for (const field of Object.keys(values)) if (!personalTaskFields.has(field)) throw new Error('Task domain edits require a task command.'); if (values.task_view_mode && !TASK_VIEW_MODES.includes(values.task_view_mode)) throw new Error('Choose Full or Week.'); for (const [field,value] of Object.entries(values)) setAttrNoUndo(cell,field,value,true); taskPresentation.refresh(); }, // NEW
@@ -9151,7 +9270,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (!taskModule || !model.isVertex(taskModule) || !isTaskModule(taskModule)) return;
             const documentRoot = model.getRoot(), page = ui.currentPage, actor = graph.__trellisUsers?.getCurrentUser?.()?.id; // CHANGE: a timer belongs to the document and actor that created its module.
             setTimeout(function () { // CHANGE: enter provenance at the deferred mutation boundary, preserving explicit board-command behavior.
-                if (model.getRoot() !== documentRoot || ui.currentPage !== page || graph.__trellisUsers?.getCurrentUser?.()?.id !== actor || model.getCell(taskModule.id) !== taskModule) return; // CHANGE: removed modules and obsolete page/actor callbacks cannot publish initialization.
+                if (taskDisposed || model.getRoot() !== documentRoot || ui.currentPage !== page || graph.__trellisUsers?.getCurrentUser?.()?.id !== actor || model.getCell(taskModule.id) !== taskModule) return; // CHANGE: removed modules and obsolete page/actor callbacks cannot publish initialization.
                 const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
                 if (context) context.scope('generated-content', () => taskCommands.ensureBoardTemplateInUpdate(taskModule)); // NEW
                 else taskCommands.ensureBoardTemplateInUpdate(taskModule); // NEW

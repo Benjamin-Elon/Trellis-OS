@@ -52,6 +52,24 @@ test('refresh retains pending edits until an actual desktop acknowledgment arriv
     const acknowledged = p.mergeUpdates(work(), local).work;
     assert.equal(p.refreshWork(acknowledged, local).pending.operations.length, 0);
 });
+test('additive agenda metadata survives pending edits without changing planning or assigned dates', () => { // NEW
+    const schedule = { boardId: 'board', boardLabel: 'Garden work', order: 1, closed: false, startMinute: 570, durationMinutes: 30 };
+    const input = { ...work(), agendaVersion: 1, breaks: [{ id: 'break', title: 'Break', assignedDay: '2026-10-02', ...schedule }] };
+    Object.assign(input.tasks[0], { planningStartDay: '2026-10-01', planningEndDay: '2026-10-05', assignedDay: '2026-10-02', schedule });
+    const result = p.refreshWork(input, update('progress', { state: 'DONE', completedDay: '2026-10-03' }));
+    assert.equal(result.work.tasks[0].assignedDay, '2026-10-02');
+    assert.equal(result.work.tasks[0].planningStartDay, '2026-10-01');
+    assert.equal(result.work.tasks[0].schedule.startMinute, 570);
+    assert.deepEqual(result.work.breaks, input.breaks);
+    for (const patch of [{ startMinute: -1 }, { durationMinutes: 0 }, { startMinute: '570' }, { closed: true }, { order: -1 }]) {
+        const invalid = structuredClone(input); Object.assign(invalid.tasks[0].schedule, patch);
+        assert.throws(() => p.validateWork(invalid), /schedule|Closed/);
+    }
+    const duplicate = structuredClone(input); duplicate.breaks[0].id = 'task'; assert.throws(() => p.validateWork(duplicate), /break/);
+    const wrongDay = structuredClone(input); wrongDay.tasks[0].assignedDay = '2026-02-30'; assert.throws(() => p.validateWork(wrongDay), /day/);
+    assert.equal(p.validateWork(work()).agendaVersion, undefined, 'Schema-1 legacy packages remain valid.');
+}); // NEW
+
 test('annotations count Unicode points and completion days are real calendar dates', () => {
     assert.equal(Array.from(p.normalizeAnnotation('🌱'.repeat(45))).length, 40);
     assert.equal(p.normalizeAnnotation(' a\n b '), 'a b');

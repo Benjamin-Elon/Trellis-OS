@@ -2489,8 +2489,8 @@ test('switching sowing seasons preserves an in-window sow date and otherwise def
 
 test('sowing season change refreshes derived UI after harvest recomputation', () => {
     const source = fs.readFileSync(schedulerPath, 'utf8');
-    const handlerStart = source.indexOf("sowingSeasonSel.addEventListener('change'");
-    const handlerEnd = source.indexOf("seasonYearInput.addEventListener", handlerStart);
+    const handlerStart = source.indexOf('async function handleSowingSeasonChange('); // CHANGE: live selector changes delegate to the awaitable season workflow.
+    const handlerEnd = source.indexOf("sowingSeasonSel.addEventListener('change'", handlerStart); // CHANGE
     assert.ok(handlerStart >= 0 && handlerEnd > handlerStart, 'expected to find sowing season change handler');
     const handlerBody = source.slice(handlerStart, handlerEnd);
     const harvestIndex = handlerBody.indexOf('await recomputeLastHarvestFromSchedule()');
@@ -3175,6 +3175,9 @@ test('scheduler permission guard blocks unauthorized planting groups', () => {
         assert.throws(() => hooks.requireCanSchedulePlantingGroup(makeSchedulerGuardCell()), /Scheduler requires a planting group/);
         hooks.__testWindow.Trellis.users.canManagePlanting = () => true;
         assert.doesNotThrow(() => hooks.requireCanSchedulePlantingGroup(tiler));
+        hooks.__testWindow.Trellis.users.getPermissionDecision = (action, cell) => { assert.equal(action, 'managePlanting'); assert.equal(cell, tiler); return { allowed: false, reason: 'Log in as an active project user.' }; }; // CHANGE: direct entry points must use the actual decision rather than a stale boolean result.
+        assert.throws(() => hooks.requireCanSchedulePlantingGroup(tiler), { message: 'Log in as an active project user.' }); // CHANGE
+        hooks.__testWindow.Trellis.users.getPermissionDecision = () => ({ allowed: true }); assert.doesNotThrow(() => hooks.requireCanSchedulePlantingGroup(tiler)); // CHANGE
     } finally {
         delete hooks.__testWindow.Trellis;
     }

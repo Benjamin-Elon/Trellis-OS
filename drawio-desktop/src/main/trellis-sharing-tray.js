@@ -20,7 +20,7 @@ export async function setSharingStartup(app, enabled, store) {
         if (enabled) {
             const command = getLinuxStartupCommand(app); // CHANGE: AppImage mounts disappear when the running process exits.
             await fs.mkdir(directory, { recursive: true });
-            await fs.writeFile(filename, '[Desktop Entry]\nType=Application\nName=Trellis OS Sharing\nExec=' + command + '\nTerminal=false\nX-GNOME-Autostart-enabled=true\n', { mode: 0o600 }); // CHANGE: validate before creating startup files.
+            await fs.writeFile(filename, '[Desktop Entry]\nType=Application\nName=TrellisOS Sharing\nExec=' + command + '\nTerminal=false\nX-GNOME-Autostart-enabled=true\n', { mode: 0o600 }); // CHANGE: validate before creating startup files.
         } else await fs.rm(filename, { force: true });
     } else {
         app.setLoginItemSettings({ openAtLogin: enabled, path: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), '--trellis-background'] });
@@ -44,9 +44,9 @@ export async function createSharingTray({ app, Tray, Menu, nativeImage, iconPath
     function update() { // CHANGE: aggregate service notifications always rebuild the complete transport list.
         if (disposed) return; // NEW
         const statuses = service.listStatus().filter(isTrayStatusVisible); // CHANGE // NEW
-        tray.setToolTip('Trellis OS sharing'); // CHANGE: Trellis OS branding.
+        tray.setToolTip('TrellisOS sharing'); // CHANGE: TrellisOS branding.
         tray.setContextMenu(Menu.buildFromTemplate([
-            { label: 'Open Trellis OS', click: () => openWindow() }, // CHANGE: Electron passes a MenuItem argument to click handlers, not a canvas path.
+            { label: 'Open TrellisOS', click: () => openWindow() }, // CHANGE: Electron passes a MenuItem argument to click handlers, not a canvas path.
             { type: 'separator' },
             ...statuses.map(status => ({ label: status.label + ': ' + (status.connectedCollaborators == null ? 'connection count unavailable' : status.connectedCollaborators + ' connected collaborators') + ' (' + (status.state === 'initializing' ? 'Starting syncing' : status.state) + ')', click: () => openWindow(status.diagramPath) })),
             { type: 'separator' },
@@ -54,7 +54,7 @@ export async function createSharingTray({ app, Tray, Menu, nativeImage, iconPath
             { label: 'Resume All Syncing', click: () => service.setPaused({ paused: false }).catch(showError) }, // CHANGE
             { label: 'Restart Sharing', click: () => service.stop().then(() => service.start()).catch(showError) }, // CHANGE
             { label: 'Start Trellis at Sign-in', type: 'checkbox', checked: !!store?.get('trellisSharingStartup'), click: item => setSharingStartup(app, item.checked, store).then(() => update()).catch(showError) }, // CHANGE
-            { label: 'Quit Trellis OS', click: () => app.quit() } // CHANGE: Trellis OS branding.
+            { label: 'Quit TrellisOS', click: () => app.quit() } // CHANGE: TrellisOS branding.
         ]));
     }
     function showError(error) { if (!disposed) tray.setToolTip(error.message); } // NEW: late requests cannot access a destroyed tray.

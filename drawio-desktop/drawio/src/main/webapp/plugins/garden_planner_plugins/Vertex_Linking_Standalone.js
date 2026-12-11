@@ -1149,32 +1149,8 @@ Draw.loadPlugin(function (ui) {
             }
         }
 
-        /** Merge derived relationships into ordinary pairs, then space all connectors from each origin together. */ // NEW
-        function addRelationshipOverlays(records) { // NEW
-            if (!records.length) return; // NEW
-            for (const record of records) { // NEW
-                const existing = registry.get(pairKey(record.source.id, record.other.id)); // NEW
-                if (existing) existing.label = record.relationshipLabel + ' · ' + existing.label; // NEW
-                else setLinkOverlay(record.source, record.other, null, ORDINARY_LINK_OVERLAY_COLOR, record.relationshipLabel + ' · ' + getRawTextLabel(record.other)); // NEW
-            } // NEW
-            const origins = new Map(); // NEW
-            for (const entry of registry.values()) { // NEW
-                if (!origins.has(entry.srcId)) origins.set(entry.srcId, []); // NEW
-                origins.get(entry.srcId).push(entry); // NEW
-            } // NEW
-            for (const [id, entries] of origins) { // NEW
-                const source = model.getCell(id), targets = entries.map(entry => model.getCell(entry.trgId)).filter(Boolean); // NEW
-                if (!source) continue; // NEW
-                const exits = computeExitParamsForOrigin(source, targets); // NEW
-                for (const entry of entries) entry.exitHint = exits.get(entry.trgId); // NEW
-                assignStandardLinkLabelOffsets(entries); // NEW
-                for (const entry of entries) createOrUpdatePolyline(entry); // NEW
-            } // NEW
-        } // NEW
-
         return {
             setLinkOverlay,
-            addRelationshipOverlays, // NEW: derived records share ordinary rendering, navigation, and visibility.
             clearAll,
             getLinkMetaForNode,
             refreshAll
@@ -1289,7 +1265,7 @@ Draw.loadPlugin(function (ui) {
         const trg = m.getCell(meta.trgId);
         if (!src && !trg) return;
 
-        const curSel = selectedRoleCardAncestor(graph.getSelectionCell()); // CHANGE: role fields navigate to the opposite relationship endpoint.
+        const curSel = graph.getSelectionCell();
         let next = null;
         if (curSel && src && curSel === src && trg) next = trg;
         else if (curSel && trg && curSel === trg && src) next = src;
@@ -1354,9 +1330,14 @@ Draw.loadPlugin(function (ui) {
         return operation();
     }
 
+    /** Resolve stored references without repairing authored data; hidden/folded vertices remain live. */ // CHANGE
+    function liveLinkedVertices(cell) { // CHANGE
+        return Array.from(getLinkSet(cell), id => model.getCell(id)).filter(other => other && model.isVertex(other) && model.contains(other)); // CHANGE
+    } // CHANGE
+
     /** Resolve the complete write set, including partners not present in the current selection. */ // CHANGE
     function linkedMutationTargets(cell) { // CHANGE
-        return [cell, ...Array.from(getLinkSet(cell), id => graph.getModel().getCell(id))]; // CHANGE
+        return [cell, ...liveLinkedVertices(cell)]; // CHANGE: missing/non-vertex references only require a source write.
     } // CHANGE
 
     /** Preflight is pure: denied, locked, deleted, and stale targets must never create history. */ // CHANGE
@@ -1489,35 +1470,28 @@ Draw.loadPlugin(function (ui) {
     }
 
 
-    // Unlink this vertex from every linked partner; returns {checked, removed}
-    function unlinkAllFor(cell) {
-        return runLinkMutation(linkedMutationTargets(cell), { category: "Data", action: "unlinkAllVertices", origin: "Vertex_Linking_Standalone", title: "Remove all vertex links", affectedCellIds: historyCellIds([cell]), tags: ["Links"] }, function () { // CHANGE
-        const ids = Array.from(getLinkSet(cell));
-        let checked = 0, removed = 0;
-
-        const m = graph.getModel();
-        m.beginUpdate();
-        try {
-            for (const id of ids) {
-                const other = m.getCell(id);
-                if (!other || !m.isVertex(other)) continue;
-                checked++;
-                if (removeBidirectionalLink(cell, other)) {
-                    removed++;
-                    graph.refresh(cell);
-                    graph.refresh(other);
-                }
-            }
-        } finally {
-            m.endUpdate();
-        }
-
-        if (removed > 0) {
-            try { graph.fireEvent(new mxEventObject('linksChanged', 'cells', [cell])); } catch (_) { }
-        }
-        return { checked, removed };
-        });
-    }
+    /** Explicit cleanup owns repairs: selection rendering must never rewrite stored references. */ // CHANGE
+    function unlinkAllFor(cell) { // CHANGE
+        const targets = linkedMutationTargets(cell), reason = linkMutationReason(targets); // CHANGE
+        if (reason) throw new Error(reason); // CHANGE
+        if (getLinkSet(cell).size === 0) return { checked: 0, removed: 0 }; // CHANGE: stale no-op menus create no transaction or history.
+        return runLinkMutation(targets, { category: "Data", action: "unlinkAllVertices", origin: "Vertex_Linking_Standalone", title: "Remove all vertex links", affectedCellIds: historyCellIds([cell]), tags: ["Links"] }, function () { // CHANGE
+            const partners = liveLinkedVertices(cell), denied = linkMutationReason([cell, ...partners]); // CHANGE: resolve and recheck immediately before writing.
+            if (denied) throw new Error(denied); // CHANGE
+            const removed = getLinkSet(cell).size; // CHANGE
+            model.beginUpdate(); // CHANGE
+            try { // CHANGE
+                for (const other of partners) { // CHANGE
+                    const links = getLinkSet(other); // CHANGE
+                    if (other !== cell && links.delete(cell.id)) { setLinkSet(other, links); graph.refresh(other); } // CHANGE
+                } // CHANGE
+                setLinkSet(cell, new Set()); // CHANGE: clear dangling IDs in the same undoable edit as live reciprocals.
+                graph.refresh(cell); // CHANGE
+            } finally { model.endUpdate(); } // CHANGE
+            try { graph.fireEvent(new mxEventObject('linksChanged', 'cells', [cell])); } catch (_) { } // CHANGE
+            return { checked: partners.length, removed }; // CHANGE
+        }); // CHANGE
+    } // CHANGE
 
 
     // Add bidirectional link
@@ -1602,79 +1576,49 @@ Draw.loadPlugin(function (ui) {
 
 
     function selectedLinkableVertices() {
-        return Array.from(new Set(asVertexArray(graph.getSelectionCells && graph.getSelectionCells()).map(selectedRoleCardAncestor))); // CHANGE: role fields share the card's link context.
+        return asVertexArray(graph.getSelectionCells && graph.getSelectionCells());
     }
 
+    let linkingDisposed = false, highlightRefreshTimer = null, viewRefreshTimer = null; // CHANGE
     let highlightRefreshPending = false; // NEW: coalesce model/year changes after board reflow
-    let refreshingCurrentHighlight = false; // NEW: highlight cleanup may itself emit a model change
-    let linkVisualsDestroyed = false; // NEW: queued view refreshes cannot recreate overlays after disposal.
+    let refreshingCurrentHighlight = false; // CHANGE: protect visual refresh from synchronous overlay callbacks
 
     /** Rebuilds connector membership once after the current model changes settle. */ // NEW
     function requestCurrentHighlightRefresh() { // NEW
-        if (linkVisualsDestroyed || highlightRefreshPending || refreshingCurrentHighlight) return; // CHANGE
+        if (linkingDisposed || highlightRefreshPending || refreshingCurrentHighlight) return; // CHANGE // NEW
         highlightRefreshPending = true; // NEW
-        setTimeout(function () { // NEW
+        highlightRefreshTimer = setTimeout(function () { // CHANGE
+            if (linkingDisposed) return; // CHANGE
             highlightRefreshPending = false; // NEW
             refreshCurrentHighlight(); // NEW
         }, 0); // NEW
     } // NEW
 
-    function refreshCurrentHighlight() { // CHANGE: prevent recursive refreshes from link cleanup
-        if (linkVisualsDestroyed || refreshingCurrentHighlight) return; // CHANGE
+    function refreshCurrentHighlight() { // CHANGE: selection reads authored links and only updates visual overlays
+        if (refreshingCurrentHighlight) return; // NEW
         refreshingCurrentHighlight = true; // NEW
         try { // NEW
             const selected = selectedLinkableVertices(); // CHANGE
-            const users = graph.__trellisUsers || window.Trellis?.users; // NEW
-            const relationships = users?.getSelectedScopeRelationships?.(selected) || []; // NEW: late-bound for either plugin load order.
 
             if (!selected || selected.length === 0) { // CHANGE
                 highlightLinked(null); // CHANGE
-            } else if (selected.length === 1) { // CHANGE
+                return; // CHANGE
+            } // CHANGE
+
+            if (selected.length === 1) { // CHANGE
                 const cell = selected[0]; // CHANGE
                 if (cell && model.isVertex(cell)) highlightLinked(cell); // CHANGE
                 else highlightLinked(null); // CHANGE
-            } else if (selected.every(isRoleCard)) { // CHANGE
+                return; // CHANGE
+            } // CHANGE
+
+            if (selected.every(isRoleCard)) { // CHANGE
                 highlightLinkedRoleCards(selected); // CHANGE
-            } else if (relationships.length) { // NEW
-                highlightLinkedRoleCards(selected, true); // NEW: mixed selections retain ordinary links for each selected endpoint.
             } else { // CHANGE
                 highlightLinked(null); // CHANGE
             } // CHANGE
-            highlightScopeRelationships(relationships, selected); // NEW
         } finally { refreshingCurrentHighlight = false; } // NEW
     }
-
-    /** Selecting a name/avatar field has the same relationship context as selecting its role card. */ // NEW
-    function selectedRoleCardAncestor(cell) { // NEW
-        for (let cursor = cell; cursor; cursor = model.getParent(cursor)) if (isRoleCard(cursor)) return cursor; // NEW
-        return cell; // NEW
-    } // NEW
-
-    /** Derived connectors stay in the view: hidden endpoints are skipped and no reciprocal links are written. */ // NEW
-    function highlightScopeRelationships(relationships, selected) { // NEW
-        const selection = new Set(selected), records = new Map(); // NEW
-        for (const { subjectCell, scopeCell, kind, presetLabel } of relationships) { // NEW
-            if (!isScopeRelationshipEndpointRendered(subjectCell) || !isScopeRelationshipEndpointRendered(scopeCell)) continue; // NEW
-            const source = selection.has(scopeCell) && !selection.has(subjectCell) ? scopeCell : subjectCell; // NEW
-            const other = source === subjectCell ? scopeCell : subjectCell; // NEW
-            const key = [source.id, other.id].sort().join('|'); // NEW
-            const relationshipLabel = kind === 'ownership' ? (source === subjectCell ? 'Owns' : 'Owned by') : 'Team access: ' + presetLabel; // NEW
-            if (!records.has(key)) records.set(key, { source, other, relationshipLabel }); // NEW
-            highlight(subjectCell, isPrimary(subjectCell) ? '#ffd400' : ORDINARY_LINK_OVERLAY_COLOR); // NEW
-            highlight(scopeCell, isPrimary(scopeCell) ? '#ffd400' : ORDINARY_LINK_OVERLAY_COLOR); // NEW
-        } // NEW
-        linkOverlays.addRelationshipOverlays(Array.from(records.values())); // NEW
-    } // NEW
-
-    /** Ancestor visibility is checked explicitly because view states can survive until the next redraw. */ // NEW
-    function isScopeRelationshipEndpointRendered(cell) { // NEW
-        if (!model.contains(cell) || !graph.getView().getState(cell)) return false; // NEW
-        for (let cursor = cell; cursor; cursor = model.getParent(cursor)) { // NEW
-            if (!model.isVisible(cursor) || cursor !== cell && model.isCollapsed(cursor)) return false; // NEW
-        } // NEW
-        const clusters = graph.__trellisModules?.clusters; // NEW
-        return !clusters || clusters.isRendered(cell); // NEW
-    } // NEW
 
     function assignStandardLinkLabelOffsets(records) {
         const groups = { left: [], right: [], top: [], bottom: [] };
@@ -1702,135 +1646,110 @@ Draw.loadPlugin(function (ui) {
     // Config: whether a Primary vertex should be highlighted even without links
     const ALLOW_PRIMARY_WHEN_UNLINKED = true; // set to false to require links
 
-    function highlightLinkedRoleCards(cells, includeOtherVertices = false) { // CHANGE
+    // CHANGE: Highlighting is visual only. Even an empty model transaction revalidates local view and replaces native click targets.
+    function highlightLinkedRoleCards(cells) {
         const YELLOW = '#ffd400';
-        const selectedRoleCards = (cells || []).filter(cell => cell && model.isVertex(cell) && (includeOtherVertices || isRoleCard(cell))); // CHANGE
+        const selectedRoleCards = (cells || []).filter(cell => cell && model.isVertex(cell) && isRoleCard(cell));
 
-        model.beginUpdate();
-        try {
-            clearAllHighlights();
-            if (selectedRoleCards.length === 0) return;
+        clearAllHighlights(); // CHANGE
+        if (selectedRoleCards.length === 0) return; // CHANGE
 
-            const visibleLinkOverlayRecords = [];
-            for (const cell of selectedRoleCards) {
-                pruneBrokenLinks(cell);
-                const linkedIds = getLinkSet(cell);
-                const selIsPrimary = isPrimary(cell);
-                highlight(cell, selIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary role-card outlines match ordinary link blue.
-                if (linkedIds.size === 0) continue;
+        const visibleLinkOverlayRecords = []; // CHANGE
+        for (const cell of selectedRoleCards) { // CHANGE
+            const targets = liveLinkedVertices(cell); // CHANGE
+            const selIsPrimary = isPrimary(cell); // CHANGE
+            highlight(cell, selIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary role-card outlines match ordinary link blue.
+            if (targets.length === 0) continue; // CHANGE
 
-                const targets = [];
-                for (const id of linkedIds) {
-                    const other = model.getCell(id);
-                    if (other && model.isVertex(other)) targets.push(other);
-                }
+            const exitMap = computeExitParamsForOrigin(cell, targets); // CHANGE
+            for (const other of targets) { // CHANGE
+                const otherIsPrimary = isPrimary(other); // CHANGE
+                highlight(other, otherIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary linked role-card outlines match ordinary link blue.
+                const laneColor = getLinkLaneColor(cell, other); // CHANGE
+                const edgeColor = laneColor ? laneColor : ((selIsPrimary || otherIsPrimary) ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: only connector overlays use blue for ordinary links.
+                const label = getRawTextLabel ? getRawTextLabel(other) : ''; // CHANGE
+                const exitHint = exitMap.get(other.id); // CHANGE
+                if (shouldShowEdgeInternal(cell, other) && !shouldSuppressStandardRoadmapDependencyOverlay(cell, other)) { // CHANGE
+                    visibleLinkOverlayRecords.push({ source: cell, other, exitHint, edgeColor, label, labelOffset: { x: 0, y: 0 } }); // CHANGE
+                } // CHANGE
+            } // CHANGE
+        } // CHANGE
 
-                const exitMap = computeExitParamsForOrigin(cell, targets);
-                for (const other of targets) {
-                    const otherIsPrimary = isPrimary(other);
-                    highlight(other, otherIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary linked role-card outlines match ordinary link blue.
-                    const laneColor = getLinkLaneColor(cell, other);
-                    const edgeColor = laneColor ? laneColor : ((selIsPrimary || otherIsPrimary) ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: only connector overlays use blue for ordinary links.
-                    const label = getRawTextLabel ? getRawTextLabel(other) : '';
-                    const exitHint = exitMap.get(other.id);
-                    if (shouldShowEdgeInternal(cell, other) && !shouldSuppressStandardRoadmapDependencyOverlay(cell, other)) { // CHANGE
-                        visibleLinkOverlayRecords.push({ source: cell, other, exitHint, edgeColor, label, labelOffset: { x: 0, y: 0 } });
-                    }
-                }
-            }
-
-            assignStandardLinkLabelOffsets(visibleLinkOverlayRecords);
-            for (const record of visibleLinkOverlayRecords) {
-                linkOverlays.setLinkOverlay(record.source, record.other, record.exitHint, record.edgeColor, record.label, record.labelOffset);
-            }
-        } finally {
-            model.endUpdate();
-        }
+        assignStandardLinkLabelOffsets(visibleLinkOverlayRecords); // CHANGE
+        for (const record of visibleLinkOverlayRecords) { // CHANGE
+            linkOverlays.setLinkOverlay(record.source, record.other, record.exitHint, record.edgeColor, record.label, record.labelOffset); // CHANGE
+        } // CHANGE
     }
 
     function highlightLinked(cell) {
         const YELLOW = '#ffd400';
         const SAME_CROP_HIGHLIGHT = '#2563eb';
 
-        model.beginUpdate();
-        try {
-            clearAllHighlights();
-            if (!cell) return;
+        clearAllHighlights(); // CHANGE
+        if (!cell) return; // CHANGE
 
-            const pruned = pruneBrokenLinks(cell);
+        const targets = liveLinkedVertices(cell); // CHANGE
+        const selIsPrimary = isPrimary(cell); // CHANGE
+        const hasLinks = targets.length > 0; // CHANGE
+        const selectedIsTilerGroup = isTilerGroup(cell); // CHANGE
 
-            let linkedIds = getLinkSet(cell);
-            const selIsPrimary = isPrimary(cell);
-            const hasLinks = linkedIds.size > 0;
-            const selectedIsTilerGroup = isTilerGroup(cell);
+        if (!hasLinks && selectedIsTilerGroup) { // CHANGE
+            highlight(cell, selIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary selected tiler outlines match ordinary link blue.
 
-            if (!hasLinks && selectedIsTilerGroup) {
-                highlight(cell, selIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary selected tiler outlines match ordinary link blue.
+            return; // CHANGE
+        } // CHANGE
 
-                return;
-            }
+        if (!hasLinks && !(ALLOW_PRIMARY_WHEN_UNLINKED && selIsPrimary)) { // CHANGE
+            return; // CHANGE
+        } // CHANGE
 
-            if (!hasLinks && !(ALLOW_PRIMARY_WHEN_UNLINKED && selIsPrimary)) {
-                return;
-            }
+        highlight(cell, selIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary selected outlines match ordinary link blue.
 
-            highlight(cell, selIsPrimary ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE: ordinary selected outlines match ordinary link blue.
+        if (!hasLinks) return; // CHANGE
 
-            if (!hasLinks) return;
+        const sameBoardLinkedCards = collectSameBoardLinkedKanbanCards(cell, targets); // CHANGE
+        const selectedTilerTaskSiblingIds = collectLinkedTaskCardSiblingIdsForTiler(cell, targets); // CHANGE
+        const taskManager = graph.__trellisTaskManager; // NEW: linking and task plugins may initialize in either order
+        const repeatLinkVisibility = selectedIsTilerGroup && taskManager && typeof taskManager.getRepeatLinkVisibility === 'function' // NEW
+            ? taskManager.getRepeatLinkVisibility(targets) : null; // NEW
+        const connectorTargets = targets.filter(other => shouldShowEdgeInternal(cell, other, repeatLinkVisibility) && !shouldSuppressStandardRoadmapDependencyOverlay(cell, other)); // NEW
+        const exitMap = computeExitParamsForOrigin(cell, connectorTargets); // CHANGE: hidden occurrences cannot distort visible endpoint spacing
+        const visibleLinkOverlayRecords = []; // CHANGE
 
-            const targets = [];
-            for (const id of linkedIds) {
-                const other = model.getCell(id);
-                if (other && model.isVertex(other))
-                    targets.push(other);
-            }
+        for (const other of targets) { // CHANGE
+            const otherIsPrimary = isPrimary(other); // CHANGE
+            const linkedTargetHighlight = selectedTilerTaskSiblingIds.has(other.id) ? SAME_CROP_HIGHLIGHT : ORDINARY_LINK_OVERLAY_COLOR; // CHANGE: ordinary target outlines match ordinary link blue.
+            highlight(other, otherIsPrimary ? YELLOW : linkedTargetHighlight); // CHANGE
 
-            const sameBoardLinkedCards = collectSameBoardLinkedKanbanCards(cell, targets);
-            const selectedTilerTaskSiblingIds = collectLinkedTaskCardSiblingIdsForTiler(cell, targets);
-            const taskManager = graph.__trellisTaskManager; // NEW: linking and task plugins may initialize in either order
-            const repeatLinkVisibility = selectedIsTilerGroup && taskManager && typeof taskManager.getRepeatLinkVisibility === 'function' // NEW
-                ? taskManager.getRepeatLinkVisibility(targets) : null; // NEW
-            const connectorTargets = targets.filter(other => shouldShowEdgeInternal(cell, other, repeatLinkVisibility) && !shouldSuppressStandardRoadmapDependencyOverlay(cell, other)); // NEW
-            const exitMap = computeExitParamsForOrigin(cell, connectorTargets); // CHANGE: hidden occurrences cannot distort visible endpoint spacing
-            const visibleLinkOverlayRecords = [];
+            // If link touches a Kanban task card, edge color = lane fillColor   // CHANGE
+            const laneColor = getLinkLaneColor(cell, other); // CHANGE
+            const edgeColor = laneColor // CHANGE
+                ? laneColor // CHANGE
+                : ((selIsPrimary || otherIsPrimary) ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR); // CHANGE
 
-            for (const other of targets) {
-                const otherIsPrimary = isPrimary(other);
-                const linkedTargetHighlight = selectedTilerTaskSiblingIds.has(other.id) ? SAME_CROP_HIGHLIGHT : ORDINARY_LINK_OVERLAY_COLOR; // CHANGE: ordinary target outlines match ordinary link blue.
-                highlight(other, otherIsPrimary ? YELLOW : linkedTargetHighlight);
+            const label = getRawTextLabel ? getRawTextLabel(other) : ''; // CHANGE
+            const exitHint = exitMap.get(other.id); // CHANGE
 
-                // If link touches a Kanban task card, edge color = lane fillColor  
-                const laneColor = getLinkLaneColor(cell, other);
-                const edgeColor = laneColor
-                    ? laneColor
-                    : ((selIsPrimary || otherIsPrimary) ? YELLOW : ORDINARY_LINK_OVERLAY_COLOR);
+            // Decide visibility using internal lane-based policy                // CHANGE
+            const shouldShow = shouldShowEdgeInternal(cell, other, repeatLinkVisibility); // CHANGE: use the same series choice for geometry and drawing
+            if (shouldShow && !shouldSuppressStandardRoadmapDependencyOverlay(cell, other)) { // CHANGE
+                visibleLinkOverlayRecords.push({ other, exitHint, edgeColor, label, labelOffset: { x: 0, y: 0 } }); // CHANGE
+            } // CHANGE
+        } // CHANGE
 
-                const label = getRawTextLabel ? getRawTextLabel(other) : '';
-                const exitHint = exitMap.get(other.id);
+        assignStandardLinkLabelOffsets(visibleLinkOverlayRecords); // CHANGE
+        for (const record of visibleLinkOverlayRecords) { // CHANGE
+            linkOverlays.setLinkOverlay( // CHANGE
+                cell, record.other, record.exitHint, record.edgeColor, record.label, record.labelOffset // CHANGE
+            ); // CHANGE
+        } // CHANGE
 
-                // Decide visibility using internal lane-based policy               
-                const shouldShow = shouldShowEdgeInternal(cell, other, repeatLinkVisibility); // CHANGE: use the same series choice for geometry and drawing
-                if (shouldShow && !shouldSuppressStandardRoadmapDependencyOverlay(cell, other)) { // CHANGE
-                    visibleLinkOverlayRecords.push({ other, exitHint, edgeColor, label, labelOffset: { x: 0, y: 0 } });
-                }
-            }
-
-            assignStandardLinkLabelOffsets(visibleLinkOverlayRecords);
-            for (const record of visibleLinkOverlayRecords) {
-                linkOverlays.setLinkOverlay(
-                    cell, record.other, record.exitHint, record.edgeColor, record.label, record.labelOffset
-                );
-            }
-
-            for (const otherCard of sameBoardLinkedCards) {
-                const otherIsPrimary = isPrimary(otherCard);
-                highlight(otherCard, otherIsPrimary ? YELLOW : SAME_CROP_HIGHLIGHT, 1.5);
-            }
+        for (const otherCard of sameBoardLinkedCards) { // CHANGE
+            const otherIsPrimary = isPrimary(otherCard); // CHANGE
+            highlight(otherCard, otherIsPrimary ? YELLOW : SAME_CROP_HIGHLIGHT, 1.5); // CHANGE
+        } // CHANGE
 
 
-        } finally {
-            model.endUpdate();
-        }
     }
 
     // -------------------- Ctrl Click Handling --------------------
@@ -2486,7 +2405,6 @@ Draw.loadPlugin(function (ui) {
     // Keep link overlays attached on zoom/pan and geometry changes                 
     const view = graph.getView();
     graph.addListener('trellisClustersChanged', requestCurrentHighlightRefresh); // NEW: release connector overlays when either endpoint leaves the rendered set.
-    graph.addListener(mxEvent.SIZE, requestCurrentHighlightRefresh); // NEW: local folds redraw the graph without emitting authored model changes.
     if (view && view.addListener) {
         function refreshViewOnlyLinkVisuals() {
             linkOverlays.refreshAll();
@@ -2494,7 +2412,8 @@ Draw.loadPlugin(function (ui) {
 
             // The host editor may recreate SVG nodes during zoom/pan, so reapply DOM highlights
             // after the view has finished its redraw cycle.
-            setTimeout(function () {
+            clearTimeout(viewRefreshTimer); viewRefreshTimer = setTimeout(function () { // CHANGE
+                if (linkingDisposed) return; // CHANGE
                 refreshCurrentHighlight();
                 linkOverlays.refreshAll();
 
@@ -2513,33 +2432,35 @@ Draw.loadPlugin(function (ui) {
     });
 
     window.addEventListener('yearFilterChanged', requestCurrentHighlightRefresh); // NEW: year filtering can change without an undoable model edit
-    window.TrellisPreferences.install(ui).subscribe(() => { linkVisibilityPreferences.clear(); linkOverlays.refreshAll(); }); // NEW
-    window.addEventListener('trellisUsersSessionChanged', requestCurrentHighlightRefresh); // CHANGE: account and accepted-policy changes rebuild relationship membership.
-    window.addEventListener('trellisUsersStoreChanged', requestCurrentHighlightRefresh); // CHANGE: Users can finish initializing after this plugin.
-    window.addEventListener('trellisGardenToolsReady', requestCurrentHighlightRefresh); // NEW: Users announces readiness even when its initial store needs no writes.
+    const unsubscribeLinkPreferences = window.TrellisPreferences.install(ui).subscribe(() => { linkVisibilityPreferences.clear(); linkOverlays.refreshAll(); }); // CHANGE
+    window.addEventListener('trellisUsersSessionChanged', linkOverlays.refreshAll); // NEW: restore this user's connector preference without altering highlights or links.
+    window.addEventListener('trellisUsersStoreChanged', linkOverlays.refreshAll); // NEW: Users can finish initializing after this plugin.
     function reloadLinkVisibilityPreference(event) { // NEW
         if (event.key != null && !event.key.startsWith('trellis.showLinks.v1:')) return; // NEW
         if (event.key == null) linkVisibilityPreferences.clear(); else linkVisibilityPreferences.delete(event.key); linkOverlays.refreshAll(); // NEW
     } // NEW
     window.addEventListener('storage', reloadLinkVisibilityPreference); // NEW
     const destroyLinkVisibilityGraph = graph.destroy; // NEW
-    graph.destroy = function () { // NEW
-        linkVisualsDestroyed = true; // NEW
-        window.removeEventListener('trellisUsersSessionChanged', requestCurrentHighlightRefresh); window.removeEventListener('trellisUsersStoreChanged', requestCurrentHighlightRefresh); // CHANGE
-        window.removeEventListener('trellisGardenToolsReady', requestCurrentHighlightRefresh); // NEW
+    graph.destroy = function () { // CHANGE
+        linkingDisposed = true; clearTimeout(highlightRefreshTimer); clearTimeout(viewRefreshTimer); unsubscribeLinkPreferences(); // CHANGE
+        window.removeEventListener('yearFilterChanged', requestCurrentHighlightRefresh); // CHANGE
+        window.removeEventListener('trellisHistoryBeforeRestore', beforeLinkHistoryRestore); window.removeEventListener('trellisHistoryAfterRestore', afterLinkHistoryRestore); // CHANGE
+        window.removeEventListener('trellisUsersSessionChanged', linkOverlays.refreshAll); window.removeEventListener('trellisUsersStoreChanged', linkOverlays.refreshAll); // NEW
         window.removeEventListener('storage', reloadLinkVisibilityPreference); // NEW
         linkOverlays.clearAll(); linkVisibilityPreferences.clear(); return destroyLinkVisibilityGraph.apply(this, arguments); // NEW
     }; // NEW
 
-    window.addEventListener('trellisHistoryBeforeRestore', function () {
+    function beforeLinkHistoryRestore() { // CHANGE
         try { clearAllHighlights(); } catch (e) { }
-    });
+    } // CHANGE
 
-    window.addEventListener('trellisHistoryAfterRestore', function () {
+    function afterLinkHistoryRestore() { // CHANGE
         try { refreshCurrentHighlight(); } catch (e) { }
         try { linkOverlays.refreshAll(); } catch (e) { }
-    });
+    } // CHANGE
 
+
+    window.addEventListener('trellisHistoryBeforeRestore', beforeLinkHistoryRestore); window.addEventListener('trellisHistoryAfterRestore', afterLinkHistoryRestore); // CHANGE
 
     /** Linking context is late-bound because plugins can finish loading in either order. */ // CHANGE
     graph.__trellisPlantingLinking = { // CHANGE
@@ -2550,6 +2471,5 @@ Draw.loadPlugin(function (ui) {
     }; // CHANGE
     if (graph.__trellisPlantingGroup) graph.__trellisPlantingGroup.overlay.syncSelection(); // CHANGE
     graph.fireEvent(new mxEventObject('trellisPlantingLinkingReady')); // CHANGE
-    requestCurrentHighlightRefresh(); // NEW: render an existing selection when Users initialized first.
     vertexLinkLog('[ManualLinker] Plugin loaded.');
 });

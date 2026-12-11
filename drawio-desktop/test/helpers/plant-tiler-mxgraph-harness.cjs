@@ -4,7 +4,7 @@ const { JSDOM } = require('jsdom'); // CHANGE
 const { createPreviewHistoryUi } = require('./preview-history-ui.cjs'); // CHANGE
 
 /** Runs the complete production tiler against the bundled mxGraph model and SVG renderer. */ // CHANGE
-function loadPlantTilerMxGraph() { // CHANGE
+function loadPlantTilerMxGraph(options = {}) { // CHANGE
     const dom = new JSDOM('<!doctype html><body><div id="graph"></div></body>', { url: 'https://trellis.test/', runScripts: 'outside-only', pretendToBeVisual: true }); // CHANGE: local preferences require a non-opaque origin.
     const window = dom.window; // CHANGE
     window.mxLoadResources = false; window.mxLoadStylesheets = false; // CHANGE
@@ -23,8 +23,10 @@ function loadPlantTilerMxGraph() { // CHANGE
     window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW // NEW: shared preference ownership.
     window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW
     window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-edit-context.js'), 'utf8')); // NEW: exercise generator provenance on the native model.
+    window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-popup.js'), 'utf8')); // NEW: match desktop popup presentation.
     window.eval(fs.readFileSync(path.join(webapp, 'js/trellis-settings.js'), 'utf8')); // NEW: Settings uses the same shell loaded by the desktop entry point.
     window.Draw = { loadPlugin(callback) { callback(ui); } }; // CHANGE
+    options.beforePlugin?.({ window, graph, ui }); // NEW: observe plugin-owned resources before initialization.
     window.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Planting_Group.js'), 'utf8')); // CHANGE
     function value(attrs) { // CHANGE
         const node = window.mxUtils.createXmlDocument().createElement('object'); // CHANGE

@@ -1216,7 +1216,7 @@ Draw.loadPlugin(function (ui) {
         return {...(exportVariables?.apply(this,arguments)||{}),__trellisBedLabels:{[page]:labels}}; // NEW
     }; // NEW
     const unsubscribeUnits=window.TrellisPreferences?.install(ui).subscribe(reason => { if (reason.identity || 'storage' in reason || reason.changed?.includes('"display"')) {syncGeneratedBedLabels(); refreshSelectedBedOverlaysSoon();} }); // NEW
-    graph.addListener?.(mxEvent.DESTROY,() => unsubscribeUnits?.()); // NEW
+
 
     /** Read live mode state so replacement and reopening cannot retain a compact overlay. */ // CHANGE
     function isAllocationModeActiveForBedOverlay() { // CHANGE
@@ -1330,10 +1330,11 @@ Draw.loadPlugin(function (ui) {
         });
     }
 
+    let bedsDisposed = false, bedRefreshTimer = null; // CHANGE
     function refreshSelectedBedOverlaysSoon() {
-        if (refreshSelectedBedOverlaysSoon.pending) return;
+        if (bedsDisposed || refreshSelectedBedOverlaysSoon.pending) return; // CHANGE
         refreshSelectedBedOverlaysSoon.pending = true;
-        setTimeout(function () { refreshSelectedBedOverlaysSoon.pending = false; syncGeneratedBedLabels(); syncSelectedBedOverlays(); }, 0);
+        bedRefreshTimer = setTimeout(function () { refreshSelectedBedOverlaysSoon.pending = false; if (!bedsDisposed) { syncGeneratedBedLabels(); syncSelectedBedOverlays(); } }, 0); // CHANGE
     }
 
     graph.addListener && graph.addListener('trellisOverlayVisibilityChanged', function (_sender, event) { // NEW
@@ -1351,10 +1352,20 @@ Draw.loadPlugin(function (ui) {
     if (graph.container && graph.container.addEventListener) graph.container.addEventListener("scroll", refreshSelectedBedOverlaysSoon, { passive: true });
     if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("trellisIrrigationModeChanged", refreshSelectedBedOverlaysSoon);
     if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("trellisInteractionModeChanged", refreshSelectedBedOverlaysSoon); // CHANGE: restore conditions even when selection does not change.
-    if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) clearSelectedBedOverlays(); else refreshSelectedBedOverlaysSoon(); }); // NEW
+    function bedPermissionChanged(evt) { if (evt?.detail?.active) clearSelectedBedOverlays(); else refreshSelectedBedOverlaysSoon(); } // CHANGE
+    window.addEventListener("trellisTeamPermissionModeChanged", bedPermissionChanged); // CHANGE
     if (graph.addMouseListener) graph.addMouseListener({ mouseDown: function (_sender, evt) { beginSelectedBedOverlayDrag(evt); }, mouseMove: function (_sender, evt) { updateSelectedBedOverlayDrag(evt); }, mouseUp: function () { finishSelectedBedOverlayDrag(); } }); // NEW
     if (typeof window !== "undefined" && window.addEventListener) ["mouseup", "pointerup", "pointercancel", "blur"].forEach(function (eventName) { window.addEventListener(eventName, finishSelectedBedOverlayDrag); }); // CHANGE: cancellation must also release conditions-panel drag suppression.
-    graph.addListener && graph.addListener(mxEvent.DESTROY, clearSelectedBedOverlays);
+    const destroyBedsGraph = graph.destroy; // CHANGE
+    graph.destroy = function () { // CHANGE
+        bedsDisposed = true; clearTimeout(bedRefreshTimer); unsubscribeUnits?.(); finishSelectedBedOverlayDrag(); clearSelectedBedOverlays(); // CHANGE
+        for (const name of ["trellisIrrigationModeChanged", "trellisInteractionModeChanged"]) window.removeEventListener(name, refreshSelectedBedOverlaysSoon); // CHANGE
+        window.removeEventListener("trellisTeamPermissionModeChanged", bedPermissionChanged); // CHANGE
+        for (const name of ["mouseup", "pointerup", "pointercancel", "blur"]) window.removeEventListener(name, finishSelectedBedOverlayDrag); // CHANGE
+        graph.container?.removeEventListener("scroll", refreshSelectedBedOverlaysSoon); // CHANGE
+        [model, selectionModel, graph.view].forEach(source => source?.removeListener?.(refreshSelectedBedOverlaysSoon)); // CHANGE
+        return destroyBedsGraph.apply(this, arguments); // CHANGE
+    }; // CHANGE
 
     window.TrellisGardenBeds = {
         getBedName: getBedName, // CHANGE: consumers share the canonical Garden Bed fallback.

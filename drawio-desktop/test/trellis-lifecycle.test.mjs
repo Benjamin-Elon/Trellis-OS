@@ -171,3 +171,20 @@ test('runtime cleanup retains profiles after forced or unconfirmed owned shutdow
         } // CHANGE
     } // CHANGE
 }); // CHANGE
+
+/** A later normal stop cannot erase an earlier failed shutdown, and all other owners still stop. */ // NEW
+for (const outcome of ['forced', 'unconfirmed', 'rejected', 'graceful']) test('runtime cleanup remembers an earlier ' + outcome + ' stop', async () => { // NEW
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // NEW
+    const { cleanupRuntimeServices } = await import('./helpers/runtime-lifecycle.mjs'); // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-cleanup-history-')), stopped = []; // NEW
+    try { // NEW
+        const services = [0, 1].map(id => ({ stop: async () => { stopped.push(id); return { ok: true, forced: false }; } })); // NEW
+        const promise = outcome === 'rejected' ? Promise.reject(new Error('Earlier stop rejected.')) : Promise.resolve({ ok: outcome !== 'unconfirmed', forced: outcome === 'forced' }); // NEW
+        const cleanup = cleanupRuntimeServices(services, root, { priorStops: [{ label: 'intermediate stop', promise }] }); // NEW
+        if (outcome === 'graceful') { await cleanup; await assert.rejects(fs.stat(root), { code: 'ENOENT' }); } // NEW
+        else { await assert.rejects(cleanup, outcome === 'rejected' ? /still unconfirmed/ : /forced or unconfirmed/); assert.equal((await fs.stat(root)).isDirectory(), true); } // NEW
+        assert.deepEqual(stopped, [0, 1]); // NEW
+    } finally { // NEW
+        assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-cleanup-history-')); await fs.rm(root, { recursive: true, force: true }); // NEW
+    } // NEW
+}); // NEW

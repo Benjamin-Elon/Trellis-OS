@@ -42,98 +42,71 @@ test('primary changes remain one undoable command and menu reads stay pure', t =
     items.find(item => item.label.startsWith('Mark as Primary')).run(); assert.equal(h.a.value.getAttribute('manualLinkPrimary'), '1'); assert.equal(h.b.value.getAttribute('manualLinkPrimary'), '1'); assert.equal(h.undoManager.history.length, 1); // CHANGE
     h.undoManager.undo(); assert.equal(h.xml(), before); // CHANGE
 }); // CHANGE
+/** Write authored test references through the native model, outside selection assertions. */ // CHANGE
+function references(h, cell, ids, attrs = {}) { // CHANGE
+    const node = h.window.mxUtils.createXmlDocument().createElement('object'); node.setAttribute('label', cell.id); node.setAttribute('linkedTo', ids.join(',')); // CHANGE
+    Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value)); h.graph.model.setValue(cell, node); // CHANGE
+} // CHANGE
+const settle = h => new Promise(resolve => h.window.setTimeout(resolve, 10)); // CHANGE
 
-/** Drive the real connector renderer with the read-only Users relationship interface. */ // NEW
-function relationshipFixture(t) { // NEW
-    const h = fixture(t), w = h.window, graph = h.graph; // NEW
-    graph.getModel().setStyle(h.a, 'role_card=1;'); // NEW
-    const field = graph.insertVertex(h.a, 'role-name', 'Alice', 0, 0, 20, 10, 'role_name=1;'); // NEW
-    const team = graph.insertVertex(null, 'team', 'Growers', 10, 180, 80, 40, 'trellis_team_section=1;'); // NEW
-    const scope = graph.insertVertex(null, 'scope', 'North Bed', 200, 180, 80, 40); // NEW
-    let relationships = [{ subjectCell: h.a, scopeCell: h.b, kind: 'ownership' }, { subjectCell: team, scopeCell: scope, kind: 'team-access', preset: 'gardener', presetLabel: 'Gardener' }]; // NEW
-    graph.__trellisUsers.getSelectedScopeRelationships = selected => relationships.filter(item => selected.includes(item.subjectCell) || selected.includes(item.scopeCell)); // NEW
-    const settle = () => new Promise(resolve => w.setTimeout(resolve, 15)); // NEW
-    const nodes = () => Array.from(graph.getView().getOverlayPane().querySelectorAll('*')).filter(node => node.__manualLinkMeta); // NEW
-    const pairs = () => [...new Set(nodes().map(node => [node.__manualLinkMeta.srcId, node.__manualLinkMeta.trgId].sort().join('|')))].sort(); // NEW
-    const labels = () => nodes().filter(node => node.style.pointerEvents === 'all').map(node => node.textContent); // NEW
-    function refresh(type = 'trellisUsersStoreChanged') { w.dispatchEvent(new w.CustomEvent(type)); } // NEW
-    function replace(items, type) { relationships = items; refresh(type); } // NEW
-    return { ...h, field, team, scope, settle, nodes, pairs, labels, refresh, replace }; // NEW
-} // NEW
+test('selection, role highlights, refresh and zoom never transact or repair authored references', async t => { // CHANGE
+    const h = fixture(t), { graph, window: w } = h, model = graph.model; // CHANGE
+    const edge = graph.insertEdge(null, 'not-a-vertex', '', h.a, h.b); model.setVisible(h.b, false); // CHANGE
+    references(h, h.a, [h.b.id, edge.id, 'missing'], { manualLinkPrimary: '1' }); references(h, h.b, ['missing-too']); // CHANGE
+    const role = graph.insertVertex(null, 'role', 'Role', 100, 80, 50, 40, 'role_card=1;'); references(h, role, [h.a.id, 'missing-role']); // CHANGE
+    graph.setCellStyles('role_card', '1', [h.a]); await settle(h); graph.clearSelection(); await settle(h); // CHANGE
+    const surface = w.document.createElement('div'); graph.container.append(surface); surface.addEventListener('mousedown', event => event.stopPropagation()); // CHANGE
+    surface.dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true, button: 0 })); // CHANGE: isolate highlighting from the independently tested planting-budget refresh.
+    h.undoManager.clear(); const before = h.xml(); let transactions = 0, writes = 0, changes = 0, history = 0, refreshes = 0, revalidations = 0; // CHANGE
+    const begin = model.beginUpdate, execute = model.execute, refresh = graph.__trellisLocalView.refresh, revalidate = graph.view.revalidate; // CHANGE
+    model.beginUpdate = function () { transactions++; return begin.apply(this, arguments); }; model.execute = function () { writes++; return execute.apply(this, arguments); }; // CHANGE
+    model.addListener(w.mxEvent.CHANGE, () => changes++); graph.__trellisLocalView.refresh = function () { refreshes++; return refresh.apply(this, arguments); }; // CHANGE
+    graph.view.revalidate = function () { revalidations++; return revalidate.apply(this, arguments); }; // CHANGE
+    w.Trellis = { ...w.Trellis, history: { run(metadata, operation) { history++; return operation(); } } }; // CHANGE
+    for (const selection of [[h.a], [h.a, role], [h.b], []]) { // CHANGE
+        graph.setSelectionCells(selection); graph.fireEvent(new w.mxEventObject('trellisSelectionVisualsRefresh')); await settle(h); // CHANGE
+    } // CHANGE
+    assert.equal(revalidations, 0, 'highlighting revalidated local view'); // CHANGE
+    graph.view.setScale(0.8); await settle(h); const baseline = revalidations; // CHANGE
+    graph.setSelectionCells([h.a, role]); graph.view.setScale(1.2); await settle(h); // CHANGE
+    assert.equal(revalidations - baseline, baseline, 'selected zoom added a highlight-triggered revalidation'); // CHANGE
+    assert.deepEqual({ transactions, writes, changes, history, refreshes }, { transactions: 0, writes: 0, changes: 0, history: 0, refreshes: 0 }); // CHANGE
+    assert.equal(h.xml(), before); assert.equal(h.undoManager.history.length, 0); assert.equal(h.b.value.getAttribute('linkedTo'), 'missing-too'); // CHANGE
+}); // CHANGE
 
-test('ownership and team access reuse selected vertex connectors without model or undo writes', async t => { // NEW
-    const h = relationshipFixture(t); await h.settle(); h.undoManager.clear(); const before = h.xml(); // NEW
-    h.graph.setSelectionCells([h.a, h.team]); await h.settle(); // NEW
-    assert.deepEqual(h.pairs(), ['a|b', 'scope|team']); // NEW
-    assert.ok(h.labels().some(label => label.includes('Owns') && label.includes('Plain B'))); // NEW
-    assert.ok(h.labels().some(label => label.includes('Team access: Gardener') && label.includes('North Bed'))); // NEW
-    assert.equal(h.xml(), before); assert.equal(h.undoManager.history.length, 0); // NEW
-    h.graph.clearSelection(); assert.deepEqual(h.pairs(), []); // NEW
-    h.graph.setSelectionCell(h.b); assert.deepEqual(h.pairs(), ['a|b']); // NEW
-    assert.ok(h.labels().some(label => label.includes('Owned by') && label.includes('Plain A'))); // NEW
-    h.graph.setSelectionCells([h.team, h.b]); assert.deepEqual(h.pairs(), ['a|b', 'scope|team']); // NEW
-    assert.equal(h.xml(), before); assert.equal(h.undoManager.history.length, 0); // NEW
-}); // NEW
+test('explicit cleanup removes dangling-only and mixed links atomically with complete Undo and Redo', t => { // CHANGE
+    for (const mixed of [false, true]) { // CHANGE
+        const h = fixture(t), edge = h.graph.insertEdge(null, 'edge', '', h.a, h.b); // CHANGE
+        references(h, h.a, ['missing', edge.id, ...(mixed ? [h.b.id] : [])]); if (mixed) references(h, h.b, [h.a.id, 'keep-missing']); // CHANGE
+        h.undoManager.clear(); const before = h.xml(), remove = h.menu([h.a]).find(item => item.label.startsWith('Remove Links')); // CHANGE
+        assert.ok(remove); assert.notEqual(remove.enabled, false); assert.equal(h.xml(), before, 'opening the menu repaired links'); remove.run(); // CHANGE
+        assert.equal(h.a.value.getAttribute('linkedTo'), ''); if (mixed) assert.equal(h.b.value.getAttribute('linkedTo'), 'keep-missing'); // CHANGE
+        const after = h.xml(); assert.equal(h.undoManager.history.length, 1); h.undoManager.undo(); assert.equal(h.xml(), before); h.undoManager.redo(); assert.equal(h.xml(), after); // CHANGE
+        h.undoManager.clear(); remove.run(); assert.equal(h.xml(), after); assert.equal(h.undoManager.history.length, 0, 'stale no-op cleanup recorded an edit'); // CHANGE
+    } // CHANGE
+}); // CHANGE
 
-test('derived and ordinary links share a connector and labels, visibility, and navigation', async t => { // NEW
-    const h = relationshipFixture(t), w = h.window; // NEW
-    h.menu([h.a, h.b]).find(item => item.label.startsWith('Link Selected')).run(); await h.settle(); // NEW
-    h.graph.setSelectionCell(h.field); await h.settle(); h.undoManager.clear(); const before = h.xml(); // NEW
-    assert.deepEqual(h.pairs(), ['a|b']); assert.equal(h.labels().length, 1); // NEW
-    assert.match(h.labels()[0], /^Owns · Plain B$/); // NEW
-    h.graph.__trellisPlantingLinking.setShowLinks(false); assert.deepEqual(h.pairs(), []); // NEW
-    h.graph.__trellisPlantingLinking.setShowLinks(true); assert.deepEqual(h.pairs(), ['a|b']); // NEW
-    const label = h.nodes().find(node => node.style.pointerEvents === 'all'); // NEW
-    label.dispatchEvent(new w.MouseEvent('mousedown', { button: 0, bubbles: true })); await h.settle(); // NEW
-    assert.equal(h.graph.getSelectionCell(), h.b); assert.equal(h.xml(), before); assert.equal(h.undoManager.history.length, 0); // NEW
-    h.replace([]); await h.settle(); assert.deepEqual(h.pairs(), ['a|b']); // NEW
-    assert.equal(h.labels().some(text => /Owns|Owned by/.test(text)), false); // NEW
-}); // NEW
+test('cleanup re-resolves live partners at execution and rejects denied, locked or deleted sources', t => { // CHANGE
+    const h = fixture(t); references(h, h.a, ['missing']); const stale = h.menu([h.a]).find(item => item.label.startsWith('Remove Links')); // CHANGE
+    references(h, h.a, ['missing', h.b.id]); references(h, h.b, [h.a.id]); h.denied.add(h.b.id); h.undoManager.clear(); const before = h.xml(); // CHANGE
+    stale.run(); assert.equal(h.xml(), before); assert.equal(h.undoManager.history.length, 0); // CHANGE
+    h.denied.clear(); h.denied.add(h.a.id); stale.run(); assert.equal(h.xml(), before); // CHANGE
+    h.denied.clear(); const locked = h.graph.isCellLocked; h.graph.isCellLocked = cell => cell === h.b || locked.call(h.graph, cell); stale.run(); assert.equal(h.xml(), before); // CHANGE
+    h.graph.isCellLocked = locked; h.graph.removeCells([h.a]); h.undoManager.clear(); const deleted = h.xml(); stale.run(); assert.equal(h.xml(), deleted); assert.equal(h.undoManager.history.length, 0); // CHANGE
+}); // CHANGE
 
-test('relationships refresh after loading Users, policy changes, collapse, undo, and geometry changes', async t => { // NEW
-    const h = relationshipFixture(t), w = h.window, graph = h.graph; // NEW
-    const query = graph.__trellisUsers.getSelectedScopeRelationships; delete graph.__trellisUsers.getSelectedScopeRelationships; // NEW
-    graph.setSelectionCell(h.a); assert.deepEqual(h.pairs(), []); // NEW
-    graph.__trellisUsers.getSelectedScopeRelationships = query; h.refresh('trellisGardenToolsReady'); await h.settle(); assert.deepEqual(h.pairs(), ['a|b']); // NEW
-    const parent = graph.insertVertex(null, 'parent', 'Container', 200, 0, 160, 100, 'container=1;'); // NEW
-    graph.addCell(h.b, parent); await h.settle(); h.undoManager.clear(); graph.getModel().setCollapsed(parent, true); await h.settle(); // NEW
-    assert.deepEqual(h.pairs(), []); graph.getModel().setCollapsed(parent, false); await h.settle(); assert.deepEqual(h.pairs(), ['a|b']); // NEW
-    assert.equal(h.undoManager.history.length, 0, 'personal folding stays outside authored history'); // NEW
-    const path = () => h.nodes().find(node => node.style.pointerEvents === 'stroke')?.innerHTML; // NEW
-    const original = path(); graph.moveCells([h.b], 80, 30); await h.settle(); assert.notEqual(path(), original); // NEW
-    h.undoManager.undo(); await h.settle(); assert.equal(path(), original); h.undoManager.redo(); await h.settle(); assert.notEqual(path(), original); // NEW
-    const moved = path(); graph.getView().setScale(1.5); graph.getView().setTranslate(20, 30); await h.settle(); assert.notEqual(path(), moved); // NEW
-    h.undoManager.clear(); const before = h.xml(); h.replace([], 'trellisUsersSessionChanged'); await h.settle(); // NEW
-    assert.deepEqual(h.pairs(), []); assert.equal(h.xml(), before); assert.equal(h.undoManager.history.length, 0); // NEW
-    h.replace([{ subjectCell: h.team, scopeCell: h.scope, kind: 'team-access', presetLabel: 'Visitor' }]); graph.setSelectionCell(h.team); await h.settle(); // NEW
-    assert.ok(h.labels().some(label => label.includes('Team access: Visitor'))); // NEW
-    graph.removeCells([h.scope]); await h.settle(); assert.deepEqual(h.pairs(), []); // NEW
-    graph.getModel().setRoot(new w.mxGraphModel().getRoot()); await h.settle(); assert.deepEqual(h.pairs(), []); // NEW
-}); // NEW
-
-test('production Users ownership transfers and team grant changes update vertex links through undo and redo', async t => { // NEW
-    const h = relationshipFixture(t), w = h.window, graph = h.graph; // NEW
-    const webapp = path.join(__dirname, '../drawio/src/main/webapp'); // NEW
-    for (const file of ['js/trellis-personal-profile.js', 'js/trellis-permission-core.js', 'plugins/garden_planner_plugins/Trellis_Users.js']) w.eval(fs.readFileSync(path.join(webapp, file), 'utf8')); // NEW
-    const users = w.Trellis.users, identity = require('./helpers/project-identity-fixture.cjs'); // NEW
-    await h.settle(); await users.whenLoginRestored(); // NEW: fixture login follows the startup timer and initial membership restoration.
-    identity.register(users, w, graph); const alice = identity.seedProject(users, 'Alice').user, bob = identity.addMember(users, 'Bob', false).user; // NEW
-    function value(cell, attributes) { // NEW
-        const node = w.mxUtils.createXmlDocument().createElement('object'); // NEW
-        Object.entries(attributes).forEach(([key, text]) => node.setAttribute(key, text)); graph.model.setValue(cell, node); // NEW
-    } // NEW
-    value(h.a, { label: 'Alice', trellis_role_user_id: alice.id }); // NEW
-    value(h.b, { label: 'Owned Bed', garden_bed: '1', trellis_owner_user_id: alice.id }); // NEW
-    value(h.team, { label: 'Growers', trellis_team_section: '1', trellis_team_id: 'growers' }); // NEW
-    value(h.scope, { label: 'Shared Bed', garden_bed: '1', trellis_owner_user_id: bob.id }); // NEW
-    assert.equal(users.setTeamScopeGrant(h.scope, h.team, 'gardener').ok, true); // NEW
-    graph.setSelectionCells([h.a, h.team]); await h.settle(); h.undoManager.clear(); const before = h.xml(); // NEW
-    assert.deepEqual(h.pairs(), ['a|b', 'scope|team']); assert.ok(h.labels().includes('Owns · Owned Bed')); // NEW
-    assert.equal(h.xml(), before); assert.equal(h.undoManager.history.length, 0); // NEW
-    const transfer = users.setOwner(h.b, bob.id); assert.equal(transfer.ok, true, transfer.reason); await h.settle(); assert.deepEqual(h.pairs(), ['scope|team']); // NEW
-    h.undoManager.undo(); await h.settle(); assert.deepEqual(h.pairs(), ['a|b', 'scope|team']); // NEW
-    h.undoManager.redo(); await h.settle(); assert.deepEqual(h.pairs(), ['scope|team']); // NEW
-    assert.equal(users.removeTeamScopeGrant(h.scope, h.team).ok, true); await h.settle(); assert.deepEqual(h.pairs(), []); // NEW
-    h.undoManager.undo(); await h.settle(); assert.deepEqual(h.pairs(), ['scope|team']); // NEW
-    h.undoManager.redo(); await h.settle(); assert.deepEqual(h.pairs(), []); // NEW
-}); // NEW
+test('hidden one-way partners remain valid for rendering data and cleanup permissions', t => { // CHANGE
+    const h = fixture(t); references(h, h.a, [h.b.id, 'missing']); h.graph.model.setVisible(h.b, false); h.denied.add(h.b.id); h.undoManager.clear(); // CHANGE
+    const before = h.xml(), remove = h.menu([h.a]).find(item => item.label.startsWith('Remove Links')); assert.equal(h.xml(), before); assert.equal(remove.enabled, false); // CHANGE
+    remove.run(); assert.equal(h.xml(), before); h.denied.clear(); h.menu([h.a]).find(item => item.label.startsWith('Remove Links')).run(); // CHANGE
+    assert.equal(h.a.value.getAttribute('linkedTo'), ''); assert.equal(h.b.value, 'Plain B'); h.undoManager.undo(); assert.equal(h.xml(), before); // CHANGE
+}); // CHANGE
+test('rendering ignores missing and non-vertex references while retaining one-way and folded targets', async t => { // CHANGE
+    const h = fixture(t), { graph, window: w } = h; // CHANGE
+    const edge = graph.insertEdge(null, 'edge-reference', '', h.a, h.b), folded = graph.insertVertex(null, 'folded-target', 'Folded', 130, 20, 50, 40, 'collapsible=1;'); // CHANGE
+    graph.insertVertex(folded, 'folded-child', 'Child', 5, 10, 10, 10); graph.foldCells(true, false, [folded]); // CHANGE
+    references(h, h.a, [h.b.id, folded.id, edge.id, 'missing']); await settle(h); const before = h.xml(); // CHANGE
+    graph.setSelectionCell(h.a); graph.view.validate(); await settle(h); // CHANGE
+    const targets = Array.from(w.document.querySelectorAll('*')).map(node => node.__manualLinkMeta).filter(Boolean).map(meta => meta.trgId).sort(); // CHANGE
+    assert.deepEqual([...new Set(targets)], [h.b.id, folded.id].sort()); assert.equal(h.xml(), before); assert.equal(h.b.value, 'Plain B'); // CHANGE
+}); // CHANGE

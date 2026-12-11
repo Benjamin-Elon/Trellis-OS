@@ -16,8 +16,8 @@
         return eventsReady; // NEW
     } // NEW
     function element(tag, text) { const node = document.createElement(tag); if (text != null) node.textContent = text; return node; } // NEW
-    function button(text, action, variant = 'neutral') { // CHANGE: callers explicitly describe each action's semantic role.
-        const node = element('button', text); node.type = 'button'; node.addEventListener('click', action); // NEW
+    function button(text, action, variant = 'neutral', tooltip) { // CHANGE: callers explicitly describe each action's semantic role. // CHANGE: P2 tooltip scope and prerequisites.
+        const node = element('button', text); node.type = 'button'; if (tooltip) node.title = tooltip; node.addEventListener('click', action); // NEW // CHANGE: P2 tooltip scope and prerequisites.
         root.Trellis?.ui?.applyButtonStyle?.(node, variant); return node; // CHANGE
     } // NEW
     function showError(error) { root.alert(error.message || String(error)); } // NEW
@@ -54,7 +54,17 @@
             const header = element('header'), brand = element('div'), back = button(options.returnLabel || 'Back to garden', close, "close"); header.className = 'exchange-header'; brand.append(element('strong', 'Trellis'), heading); header.append(brand, back); dialog.prepend(header); // CHANGE: return copy follows the originating surface.
             body.classList.add('exchange-body'); footer.classList.add('exchange-footer'); back.focus(); // NEW
         } // NEW
-        return { body, footer, status, dialog, close, destroy, isClosed: () => closed, onClose: fn => closed ? fn() : disposers.push(fn), dirty: fn => { dirty = fn; }, addDirty: fn => extraDirty.push(fn), onDiscard: fn => discarders.push(fn), async run(action) { if (busy || closed) return; busy = true; status.textContent = ''; status.style.color = ''; try { return await action(); } catch (error) { if (!closed) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; } } finally { busy = false; } } }; // CHANGE
+        return { body, footer, status, dialog, close, destroy, isClosed: () => closed, onClose: fn => closed ? fn() : disposers.push(fn), dirty: fn => { dirty = fn; }, addDirty: fn => extraDirty.push(fn), onDiscard: fn => discarders.push(fn), async run(action) { // CHANGE: foreground inventory actions own scheduling and retry attention.
+            if (busy || closed) return; // NEW
+            busy = true; let loadingScope; // CHANGE: activation is part of the exclusive action, including its failure path.
+            try { // CHANGE
+                loadingScope = root.TrellisLoading?.begin('inventory-action', { owner: dialog }); root.TrellisLoading?.clearInput(dialog); // CHANGE
+                if (loadingScope) await loadingScope.ready; // CHANGE
+                if (closed) return; // NEW: forced disposal (for example identity loss) cancels queued activation.
+                status.textContent = ''; status.style.color = ''; return await action(); // CHANGE
+            } catch (error) { if (!closed) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; root.TrellisLoading?.requireInput(dialog, 'inventory-retry'); } } // CHANGE
+            finally { try { if (loadingScope) await loadingScope.finish().catch(() => {}); } finally { busy = false; } } // CHANGE
+        } }; // CHANGE
     } // NEW
     /** Scope workspace layout to Exchange; inventory dialogs and the editor retain their existing styles. */ // NEW
     function ensureExchangeWorkspaceStyles() { // NEW
@@ -121,7 +131,7 @@
         return { // CHANGE
             reference: workspace.gardenRef, // NEW: contextual help follows the selected private workspace.
             async read() { const snapshot = workspace.snapshot; return { ...snapshot, ...S.planningStatus(snapshot.seeds, snapshot.plans, snapshot.references), inventoryPending: false }; }, // CHANGE
-            async save(_snapshot, items) { await workspace.save({ kind: 'seeds.save', items }); return { persistence: workspace.managed ? 'accepted' : 'diagram-draft' }; }, // CHANGE
+            async save(editorSnapshot, items) { const accepted = await workspace.save({ kind: 'seeds.save', items }); Object.assign(editorSnapshot, accepted); return { persistence: workspace.managed ? 'accepted' : 'diagram-draft' }; }, // CHANGE: top-level workspace replacements must reach the editor's comparison snapshot.
             equipment() { // CHANGE
                 if (!root.TrellisEquipmentEditor) throw new Error('The Equipment editor is still loading.'); // CHANGE
                 root.TrellisEquipmentEditor.open({ ...JSON.parse(JSON.stringify(workspace.snapshot)), garden: workspace.gardenRef }, catalogs => workspace.save({ kind: 'equipment.save', equipment: catalogs.equipment_inventory_json, taskTypes: catalogs.task_type_registry_json, capabilities: catalogs.equipment_capability_registry_json }), { surfaceTheme: options.surfaceTheme }); // CHANGE: carry the current opening theme through the shared owner workspace editor.
@@ -130,15 +140,20 @@
     } // CHANGE
     async function chooseGarden(options) { // NEW
         if (!root.trellisInventories) throw new Error('Inventories requires the Trellis desktop bridge.'); // NEW
+        const loadingScope = root.TrellisLoading?.begin('inventory-choose'); // NEW
+        try { // NEW
+        if (loadingScope) await loadingScope.ready; // NEW
         const result = await root.trellisInventories.list(), choices = result.inventories || result.gardens; // CHANGE // NEW
         if (!choices.length) throw new Error(result.errors?.[0]?.message || 'Add a garden with accepted crop references to Garden Projects first.'); // NEW
         if (choices.length === 1) return choices[0]; // NEW
-        return new Promise(resolve => { // NEW
+        if (loadingScope) await loadingScope.pauseForInput('choose-inventory'); // NEW
+        return await new Promise(resolve => { // CHANGE
             const view = modal('Choose an owner inventory', options); let selected = choices[0]; // NEW
             view.body.append(select(choices.map((garden, index) => ({ id: String(index), label: garden.name })), '0', index => { selected = choices[Number(index)]; })); // NEW
             view.footer.prepend(button('Open inventory', () => { resolve(selected); view.close(); }, "open")); // NEW // CHANGE: shared button contract.
             view.onClose(() => resolve(null)); // NEW
         }); // NEW
+        } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
     } // NEW
     async function provider(options) { // NEW
         if (options.garden && options.ui) return graphAdapter(options.ui, options.garden, options); // CHANGE
@@ -172,7 +187,7 @@
     async function openSeeds(options = {}) {
         if (!options.editTransitionResolved && root.Trellis?.sharing?.transitionEditor) return root.Trellis.sharing.transitionEditor(() => openSeeds({ ...options, editTransitionResolved: true })); // CHANGE // NEW
         const source = await provider(options); if (!source) return; // NEW
-        const snapshot = await source.read(), view = modal('Seeds inventory', options), items = JSON.parse(JSON.stringify(snapshot.seeds.items)), choices = cropChoices(snapshot.workspaceReferences || snapshot.references); // NEW
+        const snapshot = await (root.TrellisLoading ? root.TrellisLoading.run('inventory-open', () => source.read()) : source.read()), view = modal('Seeds inventory', options), items = JSON.parse(JSON.stringify(snapshot.seeds.items)), choices = cropChoices(snapshot.workspaceReferences || snapshot.references); // CHANGE
         root.TrellisQuickstartCatalog?.bindSurface(view.dialog, 'inventory', { projectId: source.reference?.diagramId, pageId: source.reference?.pageId, gardenId: source.reference?.gardenId }, view.dialog.querySelector('h2')); // NEW
         root.TrellisQuickstartCatalog?.bindControls({ 'inventory-workspace': view.dialog.querySelector('h2') }); // NEW: semantic guide targets retain native behavior.
         let baseline = JSON.stringify(items); view.dirty(() => baseline !== JSON.stringify(items) || [...view.body.querySelectorAll('input')].some(node => node.value !== node.defaultValue)); // NEW
@@ -213,11 +228,13 @@
         view.onClose(() => hold?.dispose(true)); // NEW
         view.body.addEventListener('input', () => hold?.touch()); view.body.addEventListener('change', () => hold?.touch()); // NEW
         async function save() { // NEW
+            const learning = options.ui?.editor?.graph?.__trellisQuickstart?.captureTask?.('inventory-saved'); // NEW
             if (hold?.frozen?.()) return false; // CHANGE: programmatic Save cannot mutate a retained inventory draft.
             return view.run(async () => { // NEW
                 for (const node of [...view.body.querySelectorAll('input')]) { if (!node.checkValidity()) { node.reportValidity(); throw new Error('Correct the highlighted inventory quantity.'); } if (node.value !== node.defaultValue) node.dispatchEvent(new Event('change')); } // NEW
                 if (hold && root.Trellis?.sharing?.getInfo?.()?.managed) await hold.acquire(); // NEW
                 const submitted = JSON.stringify(items), result = await source.save(snapshot, JSON.parse(submitted)); // CHANGE: native IPC receives immutable choices while later typing stays local.
+                if (result.persistence === 'accepted') options.ui?.editor?.graph?.__trellisQuickstart?.completeTask?.(learning); // NEW
                 const unchanged = JSON.stringify(items) === submitted; // CHANGE
                 if (unchanged) items.splice(0, items.length, ...JSON.parse(JSON.stringify(snapshot.seeds.items))); // CHANGE
                 baseline = JSON.stringify(snapshot.seeds.items); render(); if (unchanged) hold?.complete?.(); // CHANGE
@@ -227,7 +244,7 @@
         if (snapshot.canEdit) { // NEW
             const picker = select([{ id: '', label: 'Choose a crop / variety' }, ...choices.map(choice => ({ id: S.key(choice), label: choice.label }))], '', () => {}); // NEW
             view.body.append(picker, button('Add seed definition', () => { const choice = choices.find(choice => S.key(choice) === picker.value); if (!choice || items.some(item => S.key(item) === S.key(choice))) return; items.push({ ...choice, seeds: 0, unit: 'seed', seedsPerUnit: 1 }); render(); }, "add")); // NEW // CHANGE: shared button contract.
-            view.footer.prepend(button('Save', save, "add")); // NEW // CHANGE: shared button contract.
+            view.footer.prepend(button('Save', save, "add", "Save the edited seed inventory for the selected inventory source.")); // NEW // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             root.TrellisQuickstartCatalog?.bindControls({ 'inventory-save': view.footer.firstElementChild, 'inventory-workspace': picker }); // NEW: semantic guide targets retain native behavior.
         } // NEW
         render(); hold?.checkpoint?.(); // CHANGE: retain the editor's in-memory discard baseline without persistent garden draft storage.
@@ -246,8 +263,10 @@
         menu.style.cssText = 'position:fixed;z-index:13000;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#9ca3af);border-radius:6px;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 20px rgba(0,0,0,.18);'; menu.style.left = Math.max(0, Math.min(bounds.left, root.innerWidth - 180)) + 'px'; menu.style.top = bounds.bottom + 4 + 'px'; // CHANGE: match the garden picker shell and trigger gap.
         const ownerDialog = anchor.closest('.geDialog,.geTransDialog'), ownerZ = ownerDialog ? parseInt(root.getComputedStyle(ownerDialog).zIndex, 10) || 0 : 0; // NEW
         menu.style.zIndex = String(Math.max(13000, ownerZ + 1)); // NEW: the library launcher lives inside a native dialog above the editor's overlay layer.
+        let popupController; // NEW
         const close = () => { // CHANGE: every dismissal releases document listeners and launcher state.
-            menu.remove(); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('focusin', outside, true); document.removeEventListener('keydown', escape, true); // NEW
+            popupController?.dispose(); menu.remove(); document.removeEventListener('pointerdown', outside, true); // CHANGE
+             document.removeEventListener('focusin', outside, true); document.removeEventListener('keydown', escape, true); // NEW
             anchor.setAttribute('aria-expanded', 'false'); anchor.removeAttribute('aria-controls'); if (activeMenu?.menu === menu) activeMenu = null; // NEW
         }; // NEW
         const outside = event => { if (!menu.contains(event.target) && !anchor.contains(event.target)) close(); }; // CHANGE: trigger descendants belong to the toggle, including its pointerdown.
@@ -257,7 +276,9 @@
             item.setAttribute('role', 'menuitem'); root.Trellis?.ui?.applyButtonStyle?.(item, 'open'); menu.append(item); // NEW: inventory entries open editors under the shared blue action contract.
         } // NEW
         activeMenu = { anchor, menu, close }; anchor.setAttribute('aria-haspopup', 'menu'); anchor.setAttribute('aria-expanded', 'true'); anchor.setAttribute('aria-controls', menu.id); // NEW
-        document.body.append(menu); document.addEventListener('pointerdown', outside, true); document.addEventListener('focusin', outside, true); document.addEventListener('keydown', escape, true); menu.firstChild.focus(); // CHANGE
+        (anchor.closest('.trellis-projects-root,.trellis-garden-dashboard-toolbar') || document.body).append(menu); // CHANGE: preserve the launcher's owning theme when promoted.
+        popupController = root.TrellisPopup?.create({ element: menu, owner: anchor.closest('.trellis-projects-root') || anchor, anchor, boundary: anchor.closest('.trellis-projects-root')?.querySelector('.trellis-library-content') || root.TrellisPopup.boundaryFor(anchor, options.ui?.editor?.graph?.container), requestClose(reason) { close(); if (reason === 'escape') anchor.focus(); } }); // NEW
+        if (popupController) popupController.open(); else { document.addEventListener('pointerdown', outside, true); document.addEventListener('focusin', outside, true); document.addEventListener('keydown', escape, true); } menu.firstChild.focus(); // CHANGE // CHANGE
     } // NEW
     let exchangeTooltipId = 0; // NEW
     /** Scope Exchange colors separately from the shared blue navigation buttons and inline host styles. */ // NEW
@@ -526,8 +547,12 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         return target => load(undefined, target); // NEW
     } // NEW
     async function openExchange(options = {}, checkedStatus = null) {
-        if (options.activity && activeExchange?.showActivity) return activeExchange.showActivity(options.agreementId); // NEW
-        if (options.events && activeExchange) { if (activeExchange.showEvents) return activeExchange.showEvents(options.events); activeExchange.pendingEvents = options.events; activeExchange.focus(); return; } // NEW
+        const loadingScope = root.TrellisLoading?.begin('exchange-load'); // NEW: explicit work owns temporary background scheduling.
+        try { // NEW
+            if (loadingScope) await loadingScope.ready; // NEW
+
+        if (options.activity && activeExchange?.showActivity) return await activeExchange.showActivity(options.agreementId); // NEW
+        if (options.events && activeExchange) { if (activeExchange.showEvents) return await activeExchange.showEvents(options.events); activeExchange.pendingEvents = options.events; activeExchange.focus(); return; } // NEW
         if (activeExchange) { activeExchange.focus(); return; } // NEW: entrypoints share one mounted workspace and its drafts.
         // Identity-level entrypoints share discovery and subscriber contacts without opening a project. // CHANGE
         const view = modal('The Grand Exchange', { ...options, exchangeWorkspace: true }), tabs = element('div'), content = element('div'); view.body.append(tabs, content); tabs.className = 'exchange-nav trellis-dialog-tabs'; // CHANGE
@@ -583,6 +608,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         if (status.qualified && status.online !== false) seed = await view.run(() => seedLibrary(view, panels.get('Seed Library').panel, status, options)); else panels.get('Seed Library').panel.append(element('p', 'Connect to browse community seed listings. Local purchasing remains available.')); // CHANGE
         if (!view.isClosed() && status.workflows?.csa) csa = await view.run(() => csaPanel(view, panels.get('CSA').panel, status, options)); // CHANGE
         if (purchasing) view.dirty(purchasing.dirty); // NEW: seed-library draft setup must not replace the purchasing discard guard.
+        } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
     } // NEW
 
 
@@ -631,11 +657,12 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             monthPanel.append(toolbar, grid, element('p', 'Pickup times use each season’s timezone.')); layout.append(monthPanel, dayPanel); calendar.append(layout); showDay(selectedDay || dates.find(date => date.startsWith(calendarMonth)) || calendarMonth + '-01'); // NEW
             if (!calendarRows.length) calendar.prepend(element('p', 'No accepted subscriptions with scheduled pickups. Discover seasons or review your pending requests below.')); // NEW
         } // NEW
-        async function action(kind, seasonId, data, after, commandCommunity = currentCommunity) { // CHANGE
+        async function action(kind, seasonId, data, after, commandCommunity = currentCommunity) {
+            const learning = kind === 'csa.publish' ? options.ui?.editor?.graph?.__trellisQuickstart?.captureTask?.('season-published') : null; // NEW // CHANGE
             const result = await service.command({ kind, ...(seasonId ? { target: seasonId } : {}), ...((!seasonId || kind === 'csa.request') && commandCommunity ? { communityId: commandCommunity } : {}), data }); // CHANGE: discovery requests carry their offer community; existing commitments retain their own season routes.
             if (disposed) return;
             feedback.textContent = result.state === 'accepted' ? 'CSA change accepted. Publication and notices may still be arriving.' : 'CSA action is pending. Check its exact outcome before sending another action.';
-            if (result.state === 'accepted') await after?.(result);
+            if (result.state === 'accepted') { options.ui?.editor?.graph?.__trellisQuickstart?.completeTask?.(learning); await after?.(result); } // CHANGE
             await showPending(); return result;
         }
         async function showPending() {
@@ -643,12 +670,12 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             pending.replaceChildren();
             for (const row of result.actions) {
                 const item = element('p', row.kind.replace('csa.', '') + ' · ' + row.reason);
-                const retry = button('Send retained CSA action', () => view.run(async () => { const result = await service.csaRetry({ operationId: row.operationId }); feedback.textContent = result.state === 'accepted' ? 'Retained CSA action accepted.' : 'The original CSA action is still pending.'; await showPending(); }), 'add'); // CHANGE: shared button contract.
+                const retry = button('Send retained CSA action', () => view.run(async () => { const result = await service.csaRetry({ operationId: row.operationId }); feedback.textContent = result.state === 'accepted' ? 'Retained CSA action accepted.' : 'The original CSA action is still pending.'; await showPending(); }), 'add', !row.eligible || row.state !== 'unknown' ? row.reason || 'This retained CSA action is not eligible for another submission.' : 'Retry the retained original CSA action.'); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                 retry.disabled = !row.eligible || row.state !== 'unknown'; pending.append(item, retry); // CHANGE
-                if (row.conflict) pending.append(button('Keep current pickup decision', () => view.run(async () => { await service.csaRetry({ operationId: row.operationId, reviewed: true }); feedback.textContent = 'The current pickup decision is retained. Your original action remains in encrypted recovery history.'; await showPending(); }), 'close')); // NEW // CHANGE: shared button contract.
+                if (row.conflict) pending.append(button('Keep current pickup decision', () => view.run(async () => { await service.csaRetry({ operationId: row.operationId, reviewed: true }); feedback.textContent = 'The current pickup decision is retained. Your original action remains in encrypted recovery history.'; await showPending(); }), 'close', "Retain the current pickup decision after review; the original action stays in encrypted recovery history.")); // NEW // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             }
         }
-        function actionButton(label, kind, callback, enrollmentId, variant = 'add') { const control = button(label, callback, variant); control.dataset.csaAction = kind; if (enrollmentId) control.dataset.csaEnrollment = enrollmentId; return control; } // CHANGE: preview callers override the commit default explicitly.
+        function actionButton(label, kind, callback, enrollmentId, variant = 'add', tooltip) { const control = button(label, callback, variant, tooltip); control.dataset.csaAction = kind; if (enrollmentId) control.dataset.csaEnrollment = enrollmentId; return control; } // CHANGE: preview callers override the commit default explicitly. // CHANGE: P2 tooltip scope and prerequisites.
         function labeled(label, value = '', type = 'text') { const node = input(value, () => {}, type); return { node, field: exchangeField(label, node) }; }
         function retainForm(form, scope) { // NEW
             const key = draftKey(identityId, 'csa-form', scope), controls = () => [...form.querySelectorAll('input,select,textarea')]; // NEW
@@ -657,10 +684,10 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             const remember = () => { if (draftIdentity === identityId) exchangeDrafts.set(key, controls().map(control => ({ value: control.value, checked: control.checked }))); }; // NEW
             form.addEventListener('input', remember); form.addEventListener('change', remember); view.onClose(remember); // NEW
         } // NEW
-        function actionForm(container, label, fields, callback, variant = 'add') { // CHANGE: destructive forms opt into solid red.
+        function actionForm(container, label, fields, callback, variant = 'add', tooltip) { // CHANGE: destructive forms opt into solid red. // CHANGE: P2 tooltip scope and prerequisites.
             const form = element('form'), controls = {};
             for (const [name, title, value, type] of fields) { const control = labeled(title, value, type); controls[name] = control.node; form.append(control.field); }
-            form.append(button(label, () => form.requestSubmit(), variant)); // CHANGE: shared button contract.
+            form.append(button(label, () => form.requestSubmit(), variant, tooltip)); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             form.addEventListener('submit', event => { event.preventDefault(); void view.run(() => callback(Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.type === 'number' ? Number(control.value) : control.value])))); });
             container.append(form); retainForm(form, (container.dataset.csaSeason || '') + ':' + label); return controls;
         }
@@ -676,7 +703,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             const id = saved.id || root.crypto.randomUUID(), row = element('div'), name = labeled('Size name', saved.name ?? (sizeRows.length ? '' : 'Base')), multiplier = labeled('Base-share multiplier', saved.multiplier ?? 1, 'number'), price = labeled('Price per pickup', saved.price ?? 0, 'number'); // CHANGE
             multiplier.node.min = '0.001'; multiplier.node.step = 'any'; price.node.min = '0'; price.node.step = 'any'; price.node.addEventListener('input', () => { confirmation.checked = false; });
             const entry = { id, name: name.node, multiplier: multiplier.node, price: price.node };
-            row.append(name.field, multiplier.field, price.field, button('Remove size', () => { sizeRows.splice(sizeRows.indexOf(entry), 1); row.remove(); rememberSizes(); }, "danger")); sizeRows.push(entry); sizes.append(row); row.addEventListener('input', rememberSizes); rememberSizes(); // CHANGE // CHANGE: shared button contract.
+            row.append(name.field, multiplier.field, price.field, button('Remove size', () => { sizeRows.splice(sizeRows.indexOf(entry), 1); row.remove(); rememberSizes(); }, "danger", "Remove this share size from the season draft.")); sizeRows.push(entry); sizes.append(row); row.addEventListener('input', rememberSizes); rememberSizes(); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
         }
         function publicationData() {
             if (!forecast || garden.value === '' || forecast.year !== Number(year.value) || JSON.stringify(forecast.garden) !== JSON.stringify(gardenRef(gardens[Number(garden.value)]))) throw new Error('Preview the saved plan for this garden and year.');
@@ -690,7 +717,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 if (garden.value === '') throw new Error('Choose an owned garden.');
                 forecast = await root.trellisInventories.csaPreview({ garden: gardenRef(gardens[Number(garden.value)]), year: Number(year.value) });
                 fields.capacity.node.value = String(forecast.capacity); preview.textContent = forecast.pickups.length + ' pickups · ' + forecast.pickups.map(row => row.plannedDate).join(', ');
-            }), "open"), preview, ...Object.values(fields).map(value => value.field), sizes, button('Add share size', addSize, "add"), exchangeField('I confirm the original currency and per-pickup prices', confirmation), button('Publish CSA season', () => publication.requestSubmit(), "add")); // CHANGE: shared button contract.
+            }), "open"), preview, ...Object.values(fields).map(value => value.field), sizes, button('Add share size', addSize, "add"), exchangeField('I confirm the original currency and per-pickup prices', confirmation), button('Publish CSA season', () => publication.requestSubmit(), "add", "Publish this CSA season using the reviewed saved plan and share sizes.")); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             retainForm(publication, 'publication'); // NEW
             root.TrellisQuickstartCatalog?.bindControls({ 'csa-submit': [preview, publication.lastElementChild] }); // NEW: semantic guide targets retain native behavior.
             view.onClose(rememberSizes); // NEW
@@ -725,25 +752,25 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             } // NEW
             for (const row of rows) {
                 const item = element('p', (row.member === identityId ? 'Your enrollment' : row.member) + ' · ' + row.status + ' · ' + row.quote.total + ' ' + row.quote.currency + ' original quote');
-                if (result.owner && row.status === 'requested') item.append(actionButton('Accept CSA request', 'csa.decide', () => view.run(() => send('csa.decide', { enrollmentId: row.id, accept: true })), row.id), button('Decline CSA request', () => view.run(() => send('csa.decide', { enrollmentId: row.id, accept: false })), "danger")); // CHANGE: shared button contract.
-                if (!result.owner && row.status === 'requested') item.append(button('Withdraw CSA request', () => view.run(() => send('csa.request.withdraw', { enrollmentId: row.id })), "danger")); // CHANGE: shared button contract.
+                if (result.owner && row.status === 'requested') item.append(actionButton('Accept CSA request', 'csa.decide', () => view.run(() => send('csa.decide', { enrollmentId: row.id, accept: true })), row.id, undefined, "Accept this enrollment request for the selected CSA season."), button('Decline CSA request', () => view.run(() => send('csa.decide', { enrollmentId: row.id, accept: false })), "danger", "Decline this CSA enrollment request.")); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
+                if (!result.owner && row.status === 'requested') item.append(button('Withdraw CSA request', () => view.run(() => send('csa.request.withdraw', { enrollmentId: row.id })), "danger", "Withdraw this CSA enrollment request.")); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                 for (const [id, collection] of Object.entries(row.collections || {})) item.append(element('span', ' · ' + id + ' ' + collection.status));
                 (result.owner ? subscriberTools : body).append(item); // CHANGE
             }
-            if (!result.owner) body.append(actionButton('Report collection', 'csa.collect', () => view.run(() => send('csa.collect', { enrollmentId: enrollment.value, pickupId: pickup.value })))); // CHANGE
+            if (!result.owner) body.append(actionButton('Report collection', 'csa.collect', () => view.run(() => send('csa.collect', { enrollmentId: enrollment.value, pickupId: pickup.value })), undefined, undefined, "Report collection for this enrollment’s selected pickup.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             if (result.owner) {
-                settingsTools.append(button(season.visible ? 'Unpublish season' : 'Republish season', () => view.run(() => send(season.visible ? 'csa.withdraw' : 'csa.republish', {})), season.visible ? 'danger' : 'add')); // CHANGE // CHANGE: shared button contract.
+                settingsTools.append(button(season.visible ? 'Unpublish season' : 'Republish season', () => view.run(() => send(season.visible ? 'csa.withdraw' : 'csa.republish', {})), season.visible ? 'danger' : 'add', season.visible ? 'Hide this CSA season’s enrollment offer.' : 'Republish this CSA season’s enrollment offer.')); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                 const preview = element('p'); let digest;
-                pickupTools.append(actionButton('Preview future allocations', 'csa.apply', () => view.run(async () => { const result = await service.csaRead({ seasonId, method: 'preview' }); digest = result.previewDigest; preview.style.whiteSpace = 'pre-line'; preview.textContent = (result.previewRows || []).map(row => row.date + ' · ' + row.crop + ' · expected ' + row.available.toFixed(2) + ' ' + row.unit + ' · committed ' + row.required.toFixed(2) + ' ' + row.unit + (row.shortage ? ' · shortage ' + row.shortage.toFixed(2) + ' ' + row.unit : '')).join('\n') || 'No future unfrozen allocations to apply.'; }), undefined, 'open'), preview, button('Apply previewed allocations', () => view.run(async () => { if (!digest) throw new Error('Preview the current forecast first.'); await send('csa.apply', { previewDigest: digest }); }), "add")); // CHANGE // CHANGE: shared button contract.
-                pickupTools.append(actionButton('Confirm collection', 'csa.collect', () => view.run(() => send('csa.collect', { enrollmentId: enrollment.value, pickupId: pickup.value, confirm: true }))), button('Record missed pickup', () => view.run(() => send('csa.missed', { enrollmentId: enrollment.value, pickupId: pickup.value })), "add")); // CHANGE // CHANGE: shared button contract.
-                actionForm(pickupTools, 'Correct collection record', [['status', 'Corrected status (confirmed or missed)', 'confirmed'], ['reason', 'Correction reason', '']], data => send('csa.collection.correct', { ...data, enrollmentId: enrollment.value, pickupId: pickup.value })); // CHANGE
+                pickupTools.append(actionButton('Preview future allocations', 'csa.apply', () => view.run(async () => { const result = await service.csaRead({ seasonId, method: 'preview' }); digest = result.previewDigest; preview.style.whiteSpace = 'pre-line'; preview.textContent = (result.previewRows || []).map(row => row.date + ' · ' + row.crop + ' · expected ' + row.available.toFixed(2) + ' ' + row.unit + ' · committed ' + row.required.toFixed(2) + ' ' + row.unit + (row.shortage ? ' · shortage ' + row.shortage.toFixed(2) + ' ' + row.unit : '')).join('\n') || 'No future unfrozen allocations to apply.'; }), undefined, 'open'), preview, button('Apply previewed allocations', () => view.run(async () => { if (!digest) throw new Error('Preview the current forecast first.'); await send('csa.apply', { previewDigest: digest }); }), "add", "Apply the reviewed future CSA pickup allocations.")); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
+                pickupTools.append(actionButton('Confirm collection', 'csa.collect', () => view.run(() => send('csa.collect', { enrollmentId: enrollment.value, pickupId: pickup.value, confirm: true })), undefined, undefined, "Confirm collection for this enrollment’s selected pickup."), button('Record missed pickup', () => view.run(() => send('csa.missed', { enrollmentId: enrollment.value, pickupId: pickup.value })), "add", "Record this enrollment’s selected pickup as missed.")); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
+                actionForm(pickupTools, 'Correct collection record', [['status', 'Corrected status (confirmed or missed)', 'confirmed'], ['reason', 'Correction reason', '']], data => send('csa.collection.correct', { ...data, enrollmentId: enrollment.value, pickupId: pickup.value }), undefined, "Correct the selected enrollment’s collection record using the entered status and reason."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 const increaseSize = select(season.sizes.map(size => ({ id: size.id, label: size.name + ' · ' + size.price + ' ' + season.currency + ' per pickup' })), season.sizes[0]?.id, () => {}); subscriberTools.append(exchangeField('Share size for increase', increaseSize), exchangeField('Enrollment for changes', enrollment.cloneNode(true))); subscriberTools.lastChild.lastChild.addEventListener('change', event => { enrollment.value = event.target.value; }); // CHANGE
-                actionForm(subscriberTools, 'Increase future enrollment', [['count', 'Whole share count', 1, 'number']], data => send('csa.increase', { ...data, sizeId: increaseSize.value, enrollmentId: enrollment.value, pickupId: pickup.value })); // CHANGE
-                actionForm(settingsTools, 'Change capacity', [['capacity', 'Base-share capacity', season.capacity, 'number']], data => send('csa.capacity', data)); // CHANGE
-                actionForm(pickupTools, 'Change future pickup', [['date', 'New local pickup date', '', 'date'], ['startTime', 'Window starts', '', 'time'], ['endTime', 'Window ends', '', 'time'], ['location', 'Private address', ''], ['announcement', 'Announcement for accepted subscribers', '']], data => send('csa.pickup.change', { ...data, pickupId: pickup.value, cancelled: false })); // CHANGE
-                actionForm(pickupTools, 'Cancel future pickup', [['announcement', 'Cancellation announcement', '']], data => send('csa.pickup.change', { ...data, pickupId: pickup.value, cancelled: true }), 'danger'); // CHANGE
-                actionForm(subscriberTools, 'Message accepted subscribers', [['text', 'Private bulk message', '']], data => send('csa.bulk', data)); // CHANGE
-                actionForm(settingsTools, 'Close season', [['reason', 'Closure reason', ''], ['announcement', 'Closure announcement', '']], data => send('csa.end', data), 'danger'); // CHANGE
+                actionForm(subscriberTools, 'Increase future enrollment', [['count', 'Whole share count', 1, 'number']], data => send('csa.increase', { ...data, sizeId: increaseSize.value, enrollmentId: enrollment.value, pickupId: pickup.value }), undefined, "Increase this enrollment’s future share count starting with the selected pickup."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                actionForm(settingsTools, 'Change capacity', [['capacity', 'Base-share capacity', season.capacity, 'number']], data => send('csa.capacity', data), undefined, "Change the selected CSA season’s base-share capacity."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                actionForm(pickupTools, 'Change future pickup', [['date', 'New local pickup date', '', 'date'], ['startTime', 'Window starts', '', 'time'], ['endTime', 'Window ends', '', 'time'], ['location', 'Private address', ''], ['announcement', 'Announcement for accepted subscribers', '']], data => send('csa.pickup.change', { ...data, pickupId: pickup.value, cancelled: false }), undefined, "Change the selected future pickup and announce the update to accepted subscribers."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                actionForm(pickupTools, 'Cancel future pickup', [['announcement', 'Cancellation announcement', '']], data => send('csa.pickup.change', { ...data, pickupId: pickup.value, cancelled: true }), 'danger', "Cancel the selected future pickup and send its cancellation announcement."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                actionForm(subscriberTools, 'Message accepted subscribers', [['text', 'Private bulk message', '']], data => send('csa.bulk', data), undefined, "Send this private bulk message to accepted subscribers of this season."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                actionForm(settingsTools, 'Close season', [['reason', 'Closure reason', ''], ['announcement', 'Closure announcement', '']], data => send('csa.end', data), 'danger', "Close this CSA season using the entered reason and announcement."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 if (!season.visible && !season.acceptedEver && season.state === 'active') {
                     settingsTools.append(button('Prepare season correction', () => view.run(async () => { // CHANGE
                         const result = await service.csaRead({ seasonId, method: 'plan' }), plan = structuredClone(result.plan), section = element('section'); // NEW
@@ -758,13 +785,13 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                         function component(entry = {}) { // NEW
                             const crop = select(plan.crops.map(row => ({ id: row.id, label: row.name || row.id })), entry.cropId || plan.crops[0]?.id, () => {}), quantity = labeled('Quantity per base share', entry.qty || 1, 'number'), unit = labeled('Saved crop package unit', entry.unit || 'kg'); // NEW
                             const line = element('div'), row = { crop, quantity: quantity.node, unit: unit.node }; recipe.push(row); // NEW
-                            line.append(exchangeField('Recipe crop', crop), quantity.field, unit.field, button('Remove recipe component', () => { recipe.splice(recipe.indexOf(row), 1); line.remove(); }, "danger")); section.append(line); // NEW // CHANGE: shared button contract.
+                            line.append(exchangeField('Recipe crop', crop), quantity.field, unit.field, button('Remove recipe component', () => { recipe.splice(recipe.indexOf(row), 1); line.remove(); }, "danger", "Remove this component from the correction recipe draft.")); section.append(line); // NEW // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                         } // NEW
                         plan.csa.components.forEach(component); section.append(button('Add recipe component', () => component(), "add")); // NEW // CHANGE: shared button contract.
                         section.append(button('Accept corrected plan and season', () => view.run(() => { // NEW
                             plan.csa = { ...plan.csa, start: start.node.value, end: end.node.value, recurrence: { frequency: frequency.value, weekday: Number(weekday.value), ...(frequency.value === 'monthly' ? { ordinal: ordinal.value === 'last' ? 'last' : Number(ordinal.value) } : {}) }, components: recipe.map(row => ({ cropId: row.crop.value, qty: Number(row.quantity.value), unit: row.unit.value })) }; // NEW
                             return send('csa.correct', { plan, name: season.name, area: season.area, capacity: season.capacity, currency: season.currency, timeZone: season.timeZone, sizes: season.sizes, location: season.pickups[0].location, startTime: season.pickups[0].start, endTime: season.pickups[0].end }); // NEW
-                        }), "add")); settingsTools.append(section); start.node.focus(); // CHANGE // CHANGE: shared button contract.
+                        }), "add", "Accept the corrected plan and update this season using the reviewed correction.")); settingsTools.append(section); start.node.focus(); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                     }), "open")); // CHANGE: shared button contract.
                 }
             }
@@ -779,10 +806,10 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             const olderMessages = button('Older CSA messages', () => view.run(() => readThread(true)), "open"); olderMessages.hidden = true; // CHANGE: shared button contract.
             const draft = draftKey(identityId, 'csa-message', seasonId); message.rows = 3; message.maxLength = 10000; message.value = exchangeDrafts.get(draft) || '';
             message.addEventListener('input', () => exchangeDrafts.set(draft, message.value));
-            body.append(button('Read private messages', () => view.run(() => readThread()), "open"), olderMessages, exchangeField('Private CSA message', message), button('Send CSA message', () => view.run(async () => { const original = message.value; const result = await action('csa.message', seasonId, { enrollmentId: enrollment.value, text: original }); if (result?.state === 'accepted' && message.value === original) { message.value = ''; exchangeDrafts.delete(draft); await readThread(); } }), "add")); // CHANGE: shared button contract.
+            body.append(button('Read private messages', () => view.run(() => readThread()), "open"), olderMessages, exchangeField('Private CSA message', message), button('Send CSA message', () => view.run(async () => { const original = message.value; const result = await action('csa.message', seasonId, { enrollmentId: enrollment.value, text: original }); if (result?.state === 'accepted' && message.value === original) { message.value = ''; exchangeDrafts.delete(draft); await readThread(); } }), "add", "Send the composed message to this CSA conversation.")); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             if (result.owner && season.state === 'ended') { // NEW
                 const settlement = new Set(['Confirm collection', 'Record missed pickup', 'Correct collection record', 'Message accepted subscribers', 'Read private messages', 'Older CSA messages', 'Send CSA message']); // NEW
-                for (const control of body.querySelectorAll('button')) if (!settlement.has(control.textContent)) control.disabled = true; // NEW
+                for (const control of body.querySelectorAll('button')) if (!settlement.has(control.textContent)) { control.disabled = true; if (control.title) control.title = 'This season is closed; only settlement actions remain available.'; } // NEW // CHANGE: P2 tooltip scope and prerequisites.
             } // NEW
             if (targetAction.enrollmentId) enrollment.value = targetAction.enrollmentId; // NEW
             if (targetAction.pickupId) pickup.value = targetAction.pickupId; // NEW
@@ -884,7 +911,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                     trackedWithdrawal = button('Withdraw pending request', () => view.run(async () => { // CHANGE
                         const result = await withdrawTrackedRequest(tracking); if (disposed) return; // CHANGE
                         root.localStorage.removeItem(requestTrackingKey); updateRequestTracking(); view.status.textContent = result.reason; // CHANGE
-                    }), "danger"); requestTracking.append(trackedWithdrawal); // CHANGE // CHANGE: shared button contract.
+                    }), "danger", "Withdraw this pending seed request."); requestTracking.append(trackedWithdrawal); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                 } // CHANGE
                 view.status.textContent = outcome.reason || (outcome.state === 'delivered' ? 'The request was delivered. Refresh Your seed agreements.' : outcome.state === 'unknown' ? 'No submitted request was found. Prepare a new request from an availability listing.' : 'Request outcome · ' + outcome.state); // CHANGE
             }))); // CHANGE
@@ -914,7 +941,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         const terms = select([{ id: 'gift', label: 'Gift' }, { id: 'sale', label: 'Sale' }, { id: 'barter', label: 'Barter' }], 'gift', () => { confirmed.checked = false; updatePreview(); }); // NEW
         const amount = input('', () => { confirmed.checked = false; updatePreview(); }, 'number'), currency = input(initialStatus.currency || '', () => { confirmed.checked = false; updatePreview(); }), confirmed = element('input'); // NEW
         amount.min = '0'; amount.step = 'any'; currency.maxLength = 3; confirmed.type = 'checkbox'; confirmed.addEventListener('change', updatePreview); // NEW
-        const responseLabel = element('div'), priced = element('div'), preview = element('pre'), submit = button('Publish listing', () => form.requestSubmit(), "add"); // NEW // CHANGE: shared button contract.
+        const responseLabel = element('div'), priced = element('div'), preview = element('pre'), submit = button('Publish listing', () => form.requestSubmit(), "add", "Publish this reviewed seed offer or wanted listing."); // NEW // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
         mutationControls.add(submit); priced.append(exchangeField('Advertised price for this listed quantity', amount), exchangeField('Original currency (three-letter code)', currency), exchangeField('I confirm this advertised currency', confirmed)); // NEW
         preview.style.cssText = 'white-space:pre-wrap;padding:12px;border:1px solid #888;border-radius:4px;font:inherit;'; preview.setAttribute('aria-label', 'Public publication preview'); // NEW
         form.append(element('h4', 'Publish to this community'), responseLabel, exchangeField('Listing type', kind), exchangeField('Garden', garden), exchangeField('Crop and variety', crop), exchangeField('Whole seed count', quantity), exchangeField('Public title', name), exchangeField('General area', area), exchangeField('Public description', description), exchangeField('Advertised terms', terms), priced, preview, element('p', 'These fields are public within the selected community. Keep exact pickup details out of the listing. Send private requests from an availability listing.'), submit); // NEW
@@ -932,9 +959,9 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         form.addEventListener('input', updatePreview); form.addEventListener('submit', event => { event.preventDefault(); void view.run(publish); }); // NEW
         function updateControls() { // NEW
             const online = currentStatus.qualified && currentStatus.online !== false && currentStatus.available !== false && currentStatus.identityId === identityId; // NEW
-            mutationControls.forEach(control => { control.disabled = !online || !(control.dataset.exchangeCommunity || selectedCommunity) || !!submitted; }); // CHANGE
+            mutationControls.forEach(control => { control.disabled = !online || !(control.dataset.exchangeCommunity || selectedCommunity) || !!submitted; if (control.dataset.exchangeTitle === undefined) control.dataset.exchangeTitle = control.title; if (control.dataset.exchangeTitle) control.title = !online ? currentStatus.reason || 'Reconnect the exchange authority before changing listings.' : !(control.dataset.exchangeCommunity || selectedCommunity) ? 'Choose a community before changing this listing.' : submitted ? 'Check the original submitted operation before changing this listing.' : control.dataset.exchangeTitle; }); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             if (!online) view.status.textContent = currentStatus.reason || 'Reconnect to continue. Your form is preserved.'; // NEW
-            submit.disabled ||= !source?.canTrade || !crop.value; // NEW
+            submit.disabled ||= !source?.canTrade || !crop.value; if (online && !submitted && selectedCommunity) submit.title = !source?.canTrade ? 'The selected inventory source is not currently available for trading.' : !crop.value ? 'Choose a crop before publishing this listing.' : 'Publish this reviewed seed offer or wanted listing.'; // NEW // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         function updatePreview() { // NEW
             priced.hidden = kind.value !== 'offer' || terms.value !== 'sale'; terms.disabled = kind.value === 'want'; // NEW
@@ -975,7 +1002,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             if (row.terms?.price && initialStatus.currency && row.terms.price.currency !== initialStatus.currency) { // NEW
                 const estimate = element('p'); details.append(button('Show display-currency estimate', () => view.run(async () => { const rate = await service.estimate({ base: row.terms.price.currency, quote: initialStatus.currency, amount: row.terms.price.amount }); if (!disposed) estimate.textContent = rate.unavailable ? 'Conversion estimate unavailable. The original advertised currency remains ' + row.terms.price.currency + '.' : 'Estimated ' + rate.amount.toFixed(2) + ' ' + rate.quote + ' · rate dated ' + rate.date + (rate.stale ? ' · older cached rate' : '') + '. Original price: ' + row.terms.price.amount + ' ' + row.terms.price.currency + '.'; })), estimate); // NEW
             } // NEW
-            if (gardens.some(garden => garden.canTrade && sameRef(garden, row.garden))) { const withdraw = button('Withdraw listing', () => view.run(() => begin({ kind: row.type + '.withdraw', target: row.id, data: {} }, communityId)), "danger"); withdraw.dataset.exchangeCommunity = communityId; mutationControls.add(withdraw); details.append(withdraw); updateControls(); } // CHANGE // CHANGE: shared button contract.
+            if (gardens.some(garden => garden.canTrade && sameRef(garden, row.garden))) { const withdraw = button('Withdraw listing', () => view.run(() => begin({ kind: row.type + '.withdraw', target: row.id, data: {} }, communityId)), "danger", "Withdraw this seed listing from browsing."); withdraw.dataset.exchangeCommunity = communityId; mutationControls.add(withdraw); details.append(withdraw); updateControls(); } // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             if (initialStatus.workflows?.seedRequests && row.type === 'offer' && row.owner !== identityId) { // CHANGE
                 const want = row.wantId && available.wants.find(want => want.id === row.wantId && want.owner === identityId); // CHANGE
                 if (!row.wantId || want) details.append(button('Prepare seed request', () => view.run(() => openSeedRequest(row, want ? { want, seeds: Math.min(want.seeds, row.seeds) } : null, communityId, available)), "open")); // CHANGE // CHANGE: shared button contract.
@@ -983,7 +1010,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             if (initialStatus.workflows?.seedRequests && row.type === 'want' && row.owner !== identityId) { // CHANGE
                 details.append(button('Respond with availability', () => { // CHANGE
                     respondingTo = row; kind.value = 'offer'; kind.disabled = true; // CHANGE
-                    responseLabel.replaceChildren(element('p', 'Nonbinding availability response for ' + (row.name || row.cropRef)), button('Clear wanted listing', () => { respondingTo = null; kind.disabled = false; responseLabel.replaceChildren(); updatePreview(); }, "danger")); // CHANGE // CHANGE: shared button contract.
+                    responseLabel.replaceChildren(element('p', 'Nonbinding availability response for ' + (row.name || row.cropRef)), button('Clear wanted listing', () => { respondingTo = null; kind.disabled = false; responseLabel.replaceChildren(); updatePreview(); }, "danger", "Clear this wanted seed listing.")); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                     showEditor(); updatePreview(); garden.focus(); // CHANGE
                 }, "open")); // CHANGE // CHANGE: shared button contract.
             } // CHANGE
@@ -1020,7 +1047,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 const options = receiver ? cropChoices(receiver.workspaceReferences || receiver.references) : []; // CHANGE
                 const crop = select(options.map((row, index) => ({ id: String(index), label: row.label })), saved.crop || '', () => {}), quantity = input(saved.quantity || '', () => {}, 'number'), line = element('div'); // CHANGE
                 quantity.min = '1'; quantity.step = '1'; const entry = { options, crop, quantity }; barter.push(entry); // CHANGE
-                line.append(exchangeField('Your barter variety', crop), exchangeField('Your outgoing seed count', quantity), button('Remove outgoing line', () => { barter.splice(barter.indexOf(entry), 1); line.remove(); rememberInput(); }, "danger")); outgoing.append(line); // CHANGE // CHANGE: shared button contract.
+                line.append(exchangeField('Your barter variety', crop), exchangeField('Your outgoing seed count', quantity), button('Remove outgoing line', () => { barter.splice(barter.indexOf(entry), 1); line.remove(); rememberInput(); }, "danger", "Remove this outgoing seed line from the request draft.")); outgoing.append(line); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             } // CHANGE
             const addBarter = button('Add outgoing seed line', () => { addOutgoing(); rememberInput(); }, "add"); // NEW // CHANGE // CHANGE: shared button contract.
             if (listing.terms.kind === 'barter') form.append(outgoing, addBarter); // CHANGE
@@ -1038,14 +1065,14 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             } // NEW
             form.addEventListener('input', rememberInput); form.addEventListener('change', rememberInput); // NEW
             addBarter.disabled = true; // CHANGE
-            const send = button('Submit exact request', () => form.requestSubmit(), "add"), check = button('Check request outcome', () => view.run(checkRequest)), retry = button('Retry exact request', () => view.run(sendOriginal)), close = button('Close request form', () => { rememberInput(); requestDraft = null; recoverRequest = null; requests.replaceChildren(); updateRequestTracking(); requestTracking.hidden = false; }, "close"); // CHANGE // CHANGE: shared button contract.
+            const send = button('Submit exact request', () => form.requestSubmit(), "add", "Submit this reviewed seed request with its exact displayed terms."), check = button('Check request outcome', () => view.run(checkRequest)), retry = button('Retry exact request', () => view.run(sendOriginal), undefined, "Retry the same retained seed request without changing its terms."), close = button('Close request form', () => { rememberInput(); requestDraft = null; recoverRequest = null; requests.replaceChildren(); updateRequestTracking(); requestTracking.hidden = false; }, "close"); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             const withdraw = button('Withdraw pending request', () => view.run(async () => { // CHANGE
                 if (!pending || running || !mayWithdraw) return; // CHANGE
                 running = true; update(); // CHANGE
                 try { show(await withdrawTrackedRequest(pending)); } finally { running = false; update(); } // CHANGE
-            }), "danger"); // CHANGE // CHANGE: shared button contract.
+            }), "danger", "Withdraw this pending seed request."); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             form.append(send, check, retry, withdraw, close); form.addEventListener('submit', event => { event.preventDefault(); void view.run(submitRequest); }); // CHANGE
-            function update() { updateRequestTracking(); requestTracking.hidden = !!requestDraft; send.disabled = running || !!pending; check.hidden = !pending; check.disabled = running; retry.hidden = !original || !pending; retry.disabled = running || !mayRetry; withdraw.hidden = !pending || !mayWithdraw; withdraw.disabled = running; close.disabled = running; } // CHANGE
+            function update() { updateRequestTracking(); requestTracking.hidden = !!requestDraft; send.disabled = running || !!pending; send.title = running ? 'Wait for the current seed-request operation to finish.' : pending ? 'Check the outcome of the original request before submitting another.' : 'Submit this reviewed seed request with its exact displayed terms.'; retry.title = running ? 'Wait for the current seed-request operation to finish.' : !original ? 'The original request payload is unavailable for retry.' : !mayRetry ? 'Check the original request outcome before retrying it.' : 'Retry the same retained seed request without changing its terms.'; withdraw.title = running ? 'Wait for the current seed-request operation to finish.' : 'Withdraw this pending seed request.'; check.title = 'Check the outcome of the original seed request.'; check.hidden = !pending; check.disabled = running; retry.hidden = !original || !pending; retry.disabled = running || !mayRetry; withdraw.hidden = !pending || !mayWithdraw; withdraw.disabled = running; close.disabled = running; } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             function show(result) { // CHANGE
                 if (requestDraft !== form) return; // CHANGE
                 if (['delivered', 'rejected', 'conflict'].includes(result.state) || result.state === 'unknown' && !original) { root.localStorage.removeItem(trackedKey); pending = null; original = null; delete draft.original; } // CHANGE
@@ -1105,6 +1132,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             await sendOriginal(); // NEW
         } // NEW
         async function sendOriginal() { // NEW
+            const learning = submitted?.kind?.endsWith('.publish') ? options.ui?.editor?.graph?.__trellisQuickstart?.captureTask?.('listing-published') : null; // NEW
             let outcome; // CHANGE
             try { outcome = await service.command(submitted); } // NEW
             catch (error) { // NEW: a known pre-submission rejection cannot become a queued offline publication.
@@ -1112,7 +1140,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 throw error; // NEW
             } // NEW
             if (disposed) return; // NEW
-            if (outcome.state === 'accepted' || outcome.state === 'resolved') { root.localStorage.removeItem(publicIntentKey); submitted = null; if (submittedFormValues !== null) baseline = submittedFormValues; submittedFormValues = null; view.status.textContent = 'Public listing change accepted.'; await refreshListings(); if (navigation.panels.get('My listings').tab.getAttribute('aria-selected') === 'true') { ownDetail.replaceChildren(); await loadOwnListings(); } } // CHANGE: refresh management independently of discovery and preserve newer form edits.
+            if (outcome.state === 'accepted' || outcome.state === 'resolved') { if (outcome.state === 'accepted') options.ui?.editor?.graph?.__trellisQuickstart?.completeTask?.(learning); root.localStorage.removeItem(publicIntentKey); submitted = null; if (submittedFormValues !== null) baseline = submittedFormValues; submittedFormValues = null; view.status.textContent = 'Public listing change accepted.'; await refreshListings(); if (navigation.panels.get('My listings').tab.getAttribute('aria-selected') === 'true') { ownDetail.replaceChildren(); await loadOwnListings(); } } // CHANGE: refresh management independently of discovery and preserve newer form edits.
             else view.status.textContent = 'The submitted change is awaiting confirmation. Check its outcome before retrying.'; // NEW
             checkedOutcome = false; renderPending(); updateControls(); // NEW
         } // NEW
@@ -1137,8 +1165,8 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         } // NEW
         function renderPending() { // CHANGE
             pending.replaceChildren(); if (!submitted) return; pending.append(element('h4', 'Submitted public change'), element('p', 'This operation is retained on this computer. Check its durable outcome before retrying.')); // NEW
-            pending.append(button('Check submitted outcome', () => view.run(checkPublicOutcome))); // NEW
-            const retry = button('Retry original submission', () => view.run(async () => { if (!checkedOutcome) return; const outcome = await service.operationStatus({ communityId: submitted.communityId, operationId: submitted.operationId }); if (outcome.state === 'unknown' || !initialStatus.workflows?.activity && outcome.state === 'awaiting-validation') await sendOriginal(); else { checkedOutcome = false; view.status.textContent = 'The outcome changed. Check the submitted outcome again.'; renderPending(); } })); retry.disabled = !checkedOutcome; pending.append(retry); // NEW
+            pending.append(button('Check submitted outcome', () => view.run(checkPublicOutcome), undefined, "Check the outcome of the previously submitted operation.")); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+            const retry = button('Retry original submission', () => view.run(async () => { if (!checkedOutcome) return; const outcome = await service.operationStatus({ communityId: submitted.communityId, operationId: submitted.operationId }); if (outcome.state === 'unknown' || !initialStatus.workflows?.activity && outcome.state === 'awaiting-validation') await sendOriginal(); else { checkedOutcome = false; view.status.textContent = 'The outcome changed. Check the submitted outcome again.'; renderPending(); } }), undefined, "Retry the retained original submission without changing its payload."); retry.disabled = !checkedOutcome; retry.title = checkedOutcome ? 'Retry the retained original submission without changing its payload.' : 'Check the submitted outcome before retrying the original submission.'; pending.append(retry); // NEW // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         const invalidate = () => { const wasOnline = currentStatus.online !== false; void refreshStatus().then(() => { if (initialStatus.workflows?.activity && !wasOnline && currentStatus.online) return checkPublicOutcome().then(() => recoverRequest?.()); }).catch(error => { if (!disposed) { currentStatus = { available: false, reason: error.message }; updateControls(); } }); }; // NEW
         for (const [bridge, names] of [[service, ['onStatus']], [root.trellisIdentity, ['onStatus', 'onLocked']]]) for (const name of names) { const dispose = bridge?.[name]?.(invalidate); if (dispose) view.onClose(dispose); } // NEW
@@ -1182,12 +1210,12 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 if (useActivity) void recoverPending(); // NEW
             } // NEW
             const open = button('Open seed agreement · ' + reference.name, () => view.run(() => openCard()), 'open'), refreshButton = button('Refresh agreement', () => view.run(refresh)), older = button('Older messages', () => view.run(() => readMessages(next)), "open"), mark = button('Mark thread read', () => view.run(async () => { await available(); const progress = await service.markRead({ agreementId: reference.id, through }); if (!disposed) status.textContent = progress.unread ? progress.unread + ' unread messages remain.' : 'Messages marked read.'; })); // NEW // CHANGE: shared button contract.
-            message.rows = 3; message.maxLength = 10000; const send = button('Send private message', () => view.run(begin), "add"), check = button('Check private outcome', () => view.run(checkOutcome)), retry = button('Retry original message', () => view.run(async () => { if (!submitted || !checked || originalText === null) return; await available(); await deliver(); })); // NEW // CHANGE: shared button contract.
+            message.rows = 3; message.maxLength = 10000; const send = button('Send private message', () => view.run(begin), "add", "Send the composed private message to this seed-agreement conversation."), check = button('Check private outcome', () => view.run(checkOutcome), undefined, "Check the outcome of the previously submitted private message."), retry = button('Retry original message', () => view.run(async () => { if (!submitted || !checked || originalText === null) return; await available(); await deliver(); }), undefined, "Retry the retained original private message without changing its payload."); // NEW // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             form.append(exchangeField('Private message · ' + reference.name, message), send); form.addEventListener('submit', event => { event.preventDefault(); void view.run(begin); }); message.addEventListener('input', () => { draft.message = message.value; controls(); }); // NEW
             pending.append(element('p', 'The submitted message is retained by its operation ID. Check its durable outcome before retrying.'), check, retry); tradeStatus.setAttribute('role', 'status'); body.append(nextAction, actions, tradeStatus, summary, refreshButton, element('h4', 'Private messages'), thread, older, mark, form, pending, status); article.append(body); agreementDetails.append(article); open.classList.add('exchange-row'); agreementList.append(open); // CHANGE
             const back = button('Back to agreements', () => { workspace.classList.remove('exchange-show-detail'); article.hidden = true; open.focus(); }, "open"); back.classList.add('exchange-mobile-back'); body.prepend(back); // NEW // CHANGE: shared button contract.
             root.TrellisQuickstartCatalog?.bindSurface(article, 'exchange', { agreementId: reference.id }); article.dataset.quickstartTab = 'agreements'; root.TrellisQuickstartCatalog?.bindControls({ 'exchange-agreements': [summary, message], 'exchange-handover': [actions, nextAction, tradeStatus] }); // NEW: semantic guide targets retain native behavior.
-            function controls() { send.disabled = !online || !loaded || !!submitted || !message.value.trim(); refreshButton.disabled = !online; older.hidden = !next; older.disabled = !online; mark.disabled = !online || !through; pending.hidden = !submitted; check.disabled = !online; retry.disabled = !online || !checked || originalText === null; } // NEW
+            function controls() { send.disabled = !online || !loaded || !!submitted || !message.value.trim(); send.title = !online ? 'Reconnect the agreement authority before sending a private message.' : !loaded ? 'Wait for the agreement conversation to load.' : submitted ? 'Check the original message outcome before sending another.' : !message.value.trim() ? 'Enter a private message before sending.' : 'Send the composed private message to this seed-agreement conversation.'; retry.title = !online ? 'Reconnect the agreement authority before retrying this message.' : !checked ? 'Check the original message outcome before retrying it.' : originalText === null ? 'The original message payload is unavailable for retry.' : 'Retry the retained original private message without changing its payload.'; refreshButton.disabled = !online; older.hidden = !next; older.disabled = !online; mark.disabled = !online || !through; pending.hidden = !submitted; check.disabled = !online; retry.disabled = !online || !checked || originalText === null; } // NEW // CHANGE: P2 tooltip scope and prerequisites.
             async function available() { const current = await service.status({ operation: { kind: 'readThread', target: reference.id } }); if (disposed) throw new Error('The private view was closed.'); if (current.identityId !== identityId) { lock(); throw new Error('Your identity changed. Reopen The Grand Exchange.'); } online = current.available !== false && current.online !== false; controls(); if (!online) throw new Error(current.reason || 'The required agreement authority is unavailable.'); } // NEW
             async function readMessages(after) { // NEW
                 await available(); const page = await service.thread({ agreementId: reference.id, ...(after ? { after } : {}), limit: 30 }); if (disposed) return; // NEW
@@ -1238,7 +1266,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 tradeChecked = result.state === 'unknown'; // CHANGE
                 if (['accepted', 'resolved', 'rejected', 'conflict'].includes(result.state) || result.state === 'unknown' && !tradeOriginal) { clearTrade(); await refresh(); } // CHANGE
                 tradeStatus.textContent = result.reason || (result.state === 'unknown' && !tradeOriginal ? 'No submitted trade action was found. Review the current agreement before another action.' : tradeChecked ? 'No accepted operation was found. An unchanged retry is available while this view is open.' : 'Operation outcome · ' + result.state); // CHANGE
-                const retry = actions.querySelector('[data-trade-retry]'); if (retry) retry.disabled = !tradeOriginal || !tradeChecked; // CHANGE
+                const retry = actions.querySelector('[data-trade-retry]'); if (retry) { retry.disabled = !tradeOriginal || !tradeChecked; retry.title = !tradeOriginal ? 'The original trade-action payload is unavailable for retry.' : !tradeChecked ? 'Check the original trade-action outcome before retrying it.' : 'Retry the retained original trade action with its reviewed terms.'; } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             } // CHANGE
             async function submitTrade(kind, data) { // CHANGE
                 if (tradeTracking || tradeRunning) throw new Error('Resolve the submitted trade action first.'); // CHANGE
@@ -1268,31 +1296,31 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             function appendTradeTracking() { // CHANGE
                 if (!tradeTracking || actions.querySelector('[data-trade-retry]')) return; // CHANGE
                 actions.querySelectorAll('button').forEach(control => { control.disabled = true; }); // CHANGE: unresolved stock intent leaves outcome and unchanged-retry controls as the permitted actions.
-                const retry = button('Retry exact trade action', () => view.run(async () => { if (!tradeChecked) return; await available(); await sendTrade(); })); // CHANGE
-                retry.setAttribute('data-trade-retry', ''); retry.disabled = !tradeOriginal || !tradeChecked; // CHANGE
-                actions.append(button('Check trade action outcome', () => view.run(tradeOutcome)), retry); // CHANGE
+                const retry = button('Retry exact trade action', () => view.run(async () => { if (!tradeChecked) return; await available(); await sendTrade(); }), undefined, "Retry the retained original trade action with its reviewed terms."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                retry.setAttribute('data-trade-retry', ''); retry.disabled = !tradeOriginal || !tradeChecked; retry.title = !tradeOriginal ? 'The original trade-action payload is unavailable for retry.' : !tradeChecked ? 'Check the original trade-action outcome before retrying it.' : 'Retry the retained original trade action with its reviewed terms.'; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                actions.append(button('Check trade action outcome', () => view.run(tradeOutcome), undefined, "Check the outcome of the previously submitted trade action."), retry); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             } // CHANGE
             function tradeActions(trade) { // CHANGE
                 actions.replaceChildren(); if (trade.sourceSettlementPending) actions.append(element('p', 'Final settlement is waiting for one or more source inventories.')); if (trade.releasePending?.length) actions.append(element('p', 'Reservations are still being released at one or more sources.')); // CHANGE
                 if (trade.handoverIntent) actions.append(element('p', 'Handover is awaiting its source outcome. Resolve it before taking another action.')); // CHANGE
                 const own = garden => (trade.partyGardens?.[identityId] || []).some(row => sameRef(row, garden)); // CHANGE
-                const decision = (label, kind, data) => { const control = button(label, () => view.run(() => submitTrade(kind, data)), data.accept === false || kind === 'trade.cancel' || kind === 'trade.close.propose' ? 'danger' : 'add'); control.dataset.exchangeAction = kind; if (data.line !== undefined) control.dataset.exchangeLine = String(data.line); return control; }; // CHANGE: trade commands carry semantics independently of their display labels.
+                const decision = (label, kind, data, tooltip) => { const control = button(label, () => view.run(() => submitTrade(kind, data)), data.accept === false || kind === 'trade.cancel' || kind === 'trade.close.propose' ? 'danger' : 'add', tooltip); control.dataset.exchangeAction = kind; if (data.line !== undefined) control.dataset.exchangeLine = String(data.line); return control; }; // CHANGE: trade commands carry semantics independently of their display labels. // CHANGE: P2 tooltip scope and prerequisites.
                 const active = ['accepted', 'paused', 'handing-over'].includes(trade.status); // CHANGE
                 const delivered = ['delivered', 'awaiting-validation'].includes(trade.status); // CHANGE
-                if (delivered && !trade.approvals.includes(identityId)) actions.append(decision('Accept exact request', 'trade.accept', { termsDigest: trade.termsDigest })); // CHANGE
+                if (delivered && !trade.approvals.includes(identityId)) actions.append(decision('Accept exact request', 'trade.accept', { termsDigest: trade.termsDigest }, "Accept the exact displayed terms of this seed request.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 if (delivered && trade.approvals.includes(identityId)) actions.append(element('p', 'Waiting for the supplier to approve these terms.')); // CHANGE
-                if (!trade.handovers.length && !trade.handoverIntent && !trade.amendmentStage && (active || delivered)) actions.append(decision('Cancel agreement', 'trade.cancel', { termsDigest: trade.termsDigest })); // CHANGE
+                if (!trade.handovers.length && !trade.handoverIntent && !trade.amendmentStage && (active || delivered)) actions.append(decision('Cancel agreement', 'trade.cancel', { termsDigest: trade.termsDigest }, "Cancel this seed agreement before its remaining handovers.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 if (active && trade.handovers.length && trade.handovers.length < trade.lines.length && !trade.handoverIntent) { // CHANGE
-                    if (!trade.closure) actions.append(decision('Propose closing remaining lines', 'trade.close.propose', {})); // CHANGE
+                    if (!trade.closure) actions.append(decision('Propose closing remaining lines', 'trade.close.propose', {}, "Propose closing the remaining undelivered lines of this seed agreement.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                     else { // CHANGE
-                        if (trade.closure.proposedBy !== identityId) actions.append(decision('Accept partial closure', 'trade.close.accept', { proposalId: trade.closure.id })); // CHANGE
-                        actions.append(decision(trade.closure.proposedBy === identityId ? 'Withdraw partial closure' : 'Decline partial closure', 'trade.close.accept', { proposalId: trade.closure.id, accept: false })); // CHANGE
+                        if (trade.closure.proposedBy !== identityId) actions.append(decision('Accept partial closure', 'trade.close.accept', { proposalId: trade.closure.id }, "Accept the proposed closure of this agreement’s remaining lines.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                        actions.append(decision(trade.closure.proposedBy === identityId ? 'Withdraw partial closure' : 'Decline partial closure', 'trade.close.accept', { proposalId: trade.closure.id, accept: false }, trade.closure.proposedBy === identityId ? 'Withdraw your partial-closure proposal.' : 'Decline the other party’s partial-closure proposal.')); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                     } // CHANGE
                 } // CHANGE
                 trade.lines.forEach((line, index) => { // CHANGE
                     const pending = trade.handovers.includes(index); // CHANGE
                     if (active && !pending && !trade.amendmentStage && !trade.handoverIntent && !trade.closure && !trade.affectedLines?.includes(index) && own(line.from)) { // CHANGE
-                        actions.append(decision('Record whole handover · line ' + (index + 1), 'trade.handover', { line: index, termsDigest: trade.termsDigest })); // CHANGE
+                        actions.append(decision('Record whole handover · line ' + (index + 1), 'trade.handover', { line: index, termsDigest: trade.termsDigest }, 'Record handover of the entire seed quantity on line ' + (index + 1) + '.')); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                     } // CHANGE
                     if (pending && !trade.receipts.includes(index) && own(line.to)) { // CHANGE
                         const receive = button('Prepare whole receipt · line ' + (index + 1), () => view.run(async () => { // CHANGE
@@ -1302,7 +1330,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                             actions.append(exchangeField('Receiving variety · line ' + (index + 1), crop), button('Confirm whole receipt', () => view.run(() => { // CHANGE
                                 const chosen = crop.value !== '' && options[Number(crop.value)]; if (!chosen) throw new Error('Choose the receiving crop and variety.'); // CHANGE
                                 return submitTrade('trade.receive', { line: index, termsDigest: trade.termsDigest, cropRef: chosen.cropRef, varietyRef: chosen.varietyRef }); // CHANGE
-                            }), "add")); crop.focus(); // CHANGE // CHANGE: shared button contract.
+                            }), "add", "Confirm receipt of this entire seed line using the selected receiving variety.")); crop.focus(); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                         }), 'open'); receive.dataset.exchangeAction = 'trade.receive'; receive.dataset.exchangeLine = String(index); actions.append(receive); // CHANGE // CHANGE: shared button contract.
                     } // CHANGE
                 }); // CHANGE
@@ -1312,7 +1340,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                             const quantity = input(draft.amendment?.terms === trade.termsDigest ? draft.amendment.quantities[index] : line.seeds, () => {}, 'number'); quantity.addEventListener('input', () => { draft.amendment = { terms: trade.termsDigest, quantities: quantities.map(field => field.value) }; }); quantity.min = '1'; quantity.step = '1'; quantity.required = true; // CHANGE
                             form.append(exchangeField('Whole seed count · line ' + (index + 1), quantity)); return quantity; // CHANGE
                         }); // CHANGE
-                        form.append(button('Submit proposed quantities', () => form.requestSubmit(), "add")); // CHANGE // CHANGE: shared button contract.
+                        form.append(button('Submit proposed quantities', () => form.requestSubmit(), "add", "Submit the reviewed whole-seed quantities as an agreement amendment.")); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                         form.addEventListener('submit', event => { // CHANGE
                             event.preventDefault(); void view.run(() => submitTrade('trade.amend', { lines: trade.lines.map((line, index) => ({ ...line, seeds: Number(quantities[index].value) })) })); // CHANGE
                         }); // CHANGE
@@ -1322,8 +1350,8 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 if (trade.amendment) { // CHANGE
                     actions.append(element('p', 'Proposed quantities · ' + trade.amendment.terms.lines.map(line => line.seeds).join(', '))); // CHANGE
                     const ownProposal = trade.amendment.proposedBy === identityId; // CHANGE
-                    if (!ownProposal && !trade.amendment.approvals.includes(identityId)) actions.append(decision('Accept proposed quantities', 'trade.amend.accept', { proposalId: trade.amendment.id })); // CHANGE
-                    actions.append(decision(ownProposal ? 'Withdraw proposed changes' : 'Decline proposed changes', ownProposal ? 'trade.amend.withdraw' : 'trade.amend.decline', { proposalId: trade.amendment.id })); // CHANGE
+                    if (!ownProposal && !trade.amendment.approvals.includes(identityId)) actions.append(decision('Accept proposed quantities', 'trade.amend.accept', { proposalId: trade.amendment.id }, "Accept the proposed whole-seed quantities for this agreement.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                    actions.append(decision(ownProposal ? 'Withdraw proposed changes' : 'Decline proposed changes', ownProposal ? 'trade.amend.withdraw' : 'trade.amend.decline', { proposalId: trade.amendment.id }, ownProposal ? 'Withdraw your proposed quantity changes.' : 'Decline the other party’s proposed quantity changes.')); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 } // CHANGE
                 if (trade.amendmentStage) actions.append(element('p', 'The amendment is waiting for source accounting.')); // CHANGE
                 if (trade.amendmentReason) actions.append(element('p', trade.amendmentReason)); // CHANGE

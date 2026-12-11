@@ -26,14 +26,14 @@
         "succession-unavailable": "Add Turnover is unavailable. Review its native explanation, source dates, annual crop and editing permission. If no successor fits, use another suitable annual allocation and retry.", // NEW
         "succession-close-scheduler": "The succession is saved. Close the scheduler to explore the planting views and Occupancy.", // NEW
         "succession-wrong-scheduler": "This scheduler is not creating a turnover for the chosen source. Finish or close it, then use Add Turnover on that source.", // NEW
-        "succession-view-cards": "Choose Cards in the planting overlay to inspect linked tasks. This view is required only when linked tasks make it available.", // NEW
+        "succession-view-cards": "Choose Tasks in the planting overlay to inspect linked tasks. This view is required only when linked tasks make it available.", // CHANGE: match the renamed tab while preserving the narration identifier.
         "succession-view-schedule": "Choose Schedule in the planting overlay to inspect the planting's task dates. Viewing the schedule does not edit its dates.", // NEW
         "succession-view-spacing": "Choose Spacing to inspect spacing and offsets. Apply saves reviewed edits; leaving or cancelling discards a draft. You do not need to change spacing for this lesson.", // NEW
         "succession-occupancy-source": "In Occupancy, select the source planting's row. Read its dated bar and the Today marker; plantings outside its growing period are dimmed.", // NEW
         "succession-occupancy-successor": "In Occupancy, select the successor's row and compare its later dates. Previous and Next also navigate the succession, but this lesson verifies the two Occupancy row selections.", // NEW
         "succession-select-pair": "Select the source or its saved successor to show the planting views and Occupancy. Keep both in the same bed footprint.", // NEW
         "succession-return-garden": "Select the garden to show the next walkthrough controls. Your saved succession and completed viewing lesson are retained.", // NEW
-        "succession-select-view": "Select the highlighted planting to show the required view. Cards is available only when that planting has linked tasks.", // NEW
+        "succession-select-view": "Select the highlighted planting to show the required view. Tasks is available only when that planting has linked tasks.", // CHANGE: match the renamed tab.
         "succession-controls-loading": "The planting controls are not visible yet. Finish any active mode, expand the garden and check your access, then retry.", // NEW
         "source-create-details": "Name the source and check its connector and size against the bed connection you intend to supply.", // CHANGE: explain the native dependency or consequence.
         "source-create-supply": "Enter available source flow and static pressure, then choose Commit Source. Analysis uses this supply to evaluate the connected layout.", // CHANGE: explain the native dependency or consequence.
@@ -51,10 +51,10 @@
         "community-new-project": "Enter a name for the new garden, optionally add an image and garden description, then choose Create community. Save or cancel an active image crop before continuing.", // CHANGE: images are optional in community creation.
         "community-admission": "Choose the intended garden and description before requesting admission. A new garden needs a name; its image is optional. Pending admission still awaits approval.", // CHANGE: explain the native dependency or consequence.
         "community-bound-project": "Choose this walkthrough’s project to complete its community-sharing stage.", // NEW
-        "join-person": "Review the project and invitation sender, then check the display name that will identify you in the project.", // CHANGE: explain the native dependency or consequence.
+        "join-person": "Review the project invitation and continue using your own Trellis identity.", // CHANGE
         "join-device-details": "Review the project and invitation details for this computer before requesting device approval.", // CHANGE: explain the native dependency or consequence.
-        "join-submit": "Choose Request to join after checking the invitation. A submitted request remains pending until approval is confirmed.", // CHANGE: explain the native dependency or consequence.
-        "join-approval": "Copy the approval reply and send it to the person who invited you.", // NEW
+        "join-submit": "Continue after reviewing the invitation. Your access request and result are delivered automatically.", // CHANGE
+        "join-approval": "Your approval request is delivered automatically. Keep Trellis running while waiting for the result.", // CHANGE
         "join-email-reply": "To use email, enter the sender’s address and choose Open reply email. Review and send the draft in your mail app.", // NEW
         "settingsIntro": "Settings separates the shared project location from each garden's units and layout defaults.", // CHANGE
         "planIntro": "In Year Planner, choose crops and plan how much to grow.", // NEW
@@ -84,11 +84,11 @@
         "exit-irrigation": "Your bed is connected. Choose Exit to continue, or open Analysis to inspect the connection.", // NEW
         "walkthrough-finish": "You’ve reached the end of Quickstart. Choose Finish to close the guide.", // NEW
         "join-start": "Choose Join a garden project to open the invitation form.", // NEW
-        "join-invitation": "Paste the invitation email, or choose Open invitation file.", // NEW
+        "join-invitation": "Open or paste your Trellis invitation link.", // CHANGE
         "join-review": "Choose Continue to review the invitation.", // NEW
         "join-identity": "Sign in or connect your identity to continue.", // NEW
-        "join-request": "Review the invitation details, then choose Request to join.", // NEW
-        "join-waiting": "Send the approval reply to the sender. You can return through Pending invitations.", // NEW
+        "join-request": "Review the invitation details and continue using your own identity.", // CHANGE
+        "join-waiting": "Your request and result are delivered automatically. You can return through Pending invitations.", // CHANGE
         "join-downloading": "The project is downloading. Return when it is ready to open.", // NEW
         "join-ready": "Choose Open project to finish setting up access.", // NEW
         "join-retry": "Complete the requested access details, then choose Retry finishing join.", // NEW

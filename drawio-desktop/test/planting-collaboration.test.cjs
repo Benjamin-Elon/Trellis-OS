@@ -94,7 +94,7 @@ test('live preview redraws and cancellation produce no pending work or holds; re
     graph.getCompositeParent = cell => cell; const handler = graph.graphHandler; handler.maxLivePreview = 32; handler.allowLivePreview = true; graph.setSelectionCell(tile); await h.settle(); // CHANGE
     const baseline = h.ui.getFileData(), history = h.undo.history.length; h.activityCalls.length = 0; // CHANGE
     const start = () => { const state = graph.view.getState(tile); graph.isMouseDown = true; handler.start(tile, state.getCenterX(), state.getCenterY(), [tile]); handler.currentDx = 10; handler.currentDy = 5; handler.checkPreview(); handler.updatePreview(); assert.equal(handler.livePreviewUsed, true); }; // CHANGE
-    start(); graph.__trellisPlantingGroup.growth.setShowHarvestSize(null, true); graph.__trellisPlantingGroup.growth.refresh(); graph.view.revalidate(); graph.refresh(); await h.settle(); // CHANGE
+    start(); graph.__trellisPlantingGroup.growth.setShowCurrentGrowth(null, true); graph.__trellisPlantingGroup.growth.refresh(); graph.view.revalidate(); graph.refresh(); await h.settle(); // CHANGE
     w.dispatchEvent(new w.Event('pointercancel')); await h.settle(); // CHANGE
     assert.equal(h.ui.getFileData(), baseline); assert.equal(h.file.isModified(), false); assert.equal(h.undo.history.length, history); assert.equal(h.activityCalls.some(call => call.kind === 'claim'), false); assert.equal(h.badges().some(badge => badge.text.includes('pending project save')), false); // CHANGE
     start(); handler.mouseUp(graph, { isConsumed: () => false, getCell: () => null, getEvent: () => ({ type: 'mouseup', clientX: 200, clientY: 200 }), consume() {} }); await h.settle(); // CHANGE

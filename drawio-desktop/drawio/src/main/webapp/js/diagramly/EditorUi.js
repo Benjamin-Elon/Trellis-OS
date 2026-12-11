@@ -3110,7 +3110,10 @@
 			oldFile.close();
 		}
 		
-		this.editor.graph.model.clear();
+		var resetDepth = this.__trellisDocumentResetDepth; // NEW: retiring a document is not an authored roster deletion.
+		this.__trellisDocumentResetDepth = (resetDepth || 0) + 1; // NEW
+		try { this.editor.graph.model.clear(); } // CHANGE: scope the exception to synchronous native reset notifications.
+		finally { this.__trellisDocumentResetDepth = resetDepth; } // NEW: restore enclosing resets even if clearing fails.
 		this.editor.undoManager.clear();
 	
 		var noFile = mxUtils.bind(this, function()
@@ -3129,7 +3132,10 @@
 			}
 			
 			// File might have been loaded halfway
-			this.editor.graph.model.clear();
+			var resetDepth = this.__trellisDocumentResetDepth; // NEW: deferred failed-load cleanup needs its own reset scope.
+			this.__trellisDocumentResetDepth = (resetDepth || 0) + 1; // NEW
+			try { this.editor.graph.model.clear(); } // CHANGE
+			finally { this.__trellisDocumentResetDepth = resetDepth; } // NEW
 			this.editor.undoManager.clear();
 			this.setBackgroundImage(null);
 					
@@ -11801,7 +11807,8 @@
 
 		if (info != null)
 		{
-			info.parentNode.removeChild(info);
+			if (window.TrellisStartupSplash) window.TrellisStartupSplash.ready(info, this); // CHANGE: initialization continues while the startup presentation finishes.
+			else info.parentNode.removeChild(info); // CHANGE: retain the upstream handoff without the Trellis controller.
 		}
 
 		// Installs drag and drop handler for files

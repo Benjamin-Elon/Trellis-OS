@@ -17,6 +17,14 @@ function fixture() { // CHANGE
     return h; // CHANGE
 } // CHANGE
 
+test('queued Garden Settings reports missing reference setup through the host error handler', async t => { // NEW
+    const h = loadPlantTilerMxGraph(); t.after(() => h.close()); const jobs = [], errors = []; h.ui.handleError = error => errors.push(error.message); // NEW
+    const timeout = h.window.setTimeout.bind(h.window); h.window.setTimeout = (fn, ms, ...args) => ms === 0 ? (jobs.push(() => fn(...args)), jobs.length) : timeout(fn, ms, ...args); // NEW
+    h.graph.fireEvent(new h.window.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', h.moduleCell)); // NEW
+    while (jobs.length) jobs.shift()(); await new Promise(resolve => setImmediate(resolve)); // NEW
+    assert.ok(errors.some(message => /Reference data is still loading/.test(message))); // NEW
+}); // NEW
+
 test('one proposal creates only final circles, honors deferred selection, and round-trips with LOD and history', async () => { // CHANGE
     const h = fixture(); // CHANGE
     try { // CHANGE

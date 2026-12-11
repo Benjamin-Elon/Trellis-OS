@@ -21,19 +21,22 @@ async function verifyContextualHelp(win, run, settle, mouse) {
         window.contextHost=document.createElement('section');contextHost.setAttribute('role','dialog');
         contextHost.style.cssText='position:fixed;left:60px;top:100px;width:500px;height:500px;padding:16px;background:#fff;z-index:2000000000';
         const heading=document.createElement('h2');heading.textContent='Equipment planning';
-        window.contextDraft=document.createElement('textarea');contextDraft.value='Native unsaved text';contextDraft.style.width='300px';
+        window.contextDraft=document.createElement('textarea');contextDraft.value='Native unsaved text';contextDraft.style.width='300px';contextDraft.dataset.quickstartControls='equipment-rules';
         window.contextBlurs=0;contextDraft.addEventListener('blur',()=>contextBlurs++);contextHost.append(heading,contextDraft);
         TrellisQuickstartCatalog.bindSurface(contextHost,'equipment',{gardenId:garden.id},heading);document.body.append(contextHost);ui.dialog={container:contextHost};contextDraft.focus();void 0;
     `); await settle();
-    const point = await run(`(()=>{const box=contextHost.querySelector('[data-trellis-quickstart-help]').getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()`);
-    mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); await settle();
+    await run("graph.__trellisQuickstart.open()"); await settle(); // CHANGE
     assert.equal(await run('graph.__trellisQuickstart.getState().section'), 'equipment');
     assert.equal(await run('contextBlurs'), 0); assert.equal(await run('contextDraft.value'), 'Native unsaved text');
     const next = await run(`(()=>{const button=[...document.querySelectorAll('.trellis-quickstart-card button')].find(node=>node.textContent==='Next'),box=button.getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()`); // NEW
     mouse('mouseDown', next.x, next.y); mouse('mouseUp', next.x, next.y); await settle(); assert.equal(await run('contextBlurs'), 0); // NEW
+    const fieldPoint = await run('(()=>{const box=contextDraft.getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()'); // NEW
+    mouse('mouseDown', fieldPoint.x, fieldPoint.y); mouse('mouseUp', fieldPoint.x, fieldPoint.y); await settle(); // NEW
+    assert.equal(await run("graph.__trellisQuickstart.getState().preferences.learning.equipment.completed['equipment:rules']"), true, 'trusted native pointer input earns field credit'); // NEW
+    assert.equal(await run('document.activeElement===contextDraft'), true, 'automatic advancement retains native keyboard focus'); // NEW
     assert.equal(await run('!!graph.__trellisQuickstart.getCompanion(contextHost)'), true);
-    await run('graph.__trellisQuickstart.setShowHelp(false)'); await settle();
-    assert.equal(await run(`getComputedStyle(contextHost.querySelector('[data-trellis-quickstart-help]')).display`), 'none');
+    await run('graph.__trellisQuickstart.setPreferences({automatic:false})'); await settle();
+    assert.equal(await run(`contextHost.querySelector('[data-trellis-quickstart-help]')===null`), true); // CHANGE
     assert.equal(await run('graph.__trellisQuickstart.getState().active'), true);
     const after = await run('snapshot()'); assert.equal(after.xml, before.xml); assert.deepEqual(after.selection, before.selection);
     const output = path.resolve(__dirname, '../../.test-artifacts'); fs.mkdirSync(output, { recursive: true });
@@ -42,7 +45,8 @@ async function verifyContextualHelp(win, run, settle, mouse) {
         const point = await run(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.scrollIntoView({block:'nearest'});const box=node.getBoundingClientRect(),x=Math.round(box.left+box.width/2),y=Math.round(box.top+box.height/2);return {x,y,hit:node.contains(document.elementFromPoint(x,y))}})()`); // NEW
         assert.equal(point.hit, true, selector); mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); await settle(); // NEW
     }; // NEW
-    const guideProgress = await run('JSON.stringify(graph.__trellisQuickstart.getState().preferences.sections)'); // NEW
+    const guideStep = await run("document.querySelector('.trellis-quickstart-card').textContent.match(/Step \\d+ of \\d+/)[0]"); // CHANGE
+    const guideProgress = await run('JSON.stringify(graph.__trellisQuickstart.getState().preferences.learning)'); // NEW
     await clickGuide('[data-quickstart-focus="button:Browse help"]'); // NEW
     assert.deepEqual(await run("['projects','history','structures','roadmap','layout'].filter(key=>document.querySelector('[data-quickstart-topic='+key+']'))"), []); // NEW: retired topics never appear in the native help browser.
     assert.equal(await run("!!document.querySelector('[data-quickstart-topic=equipment]')"), true); // NEW: Equipment remains available.
@@ -56,8 +60,8 @@ async function verifyContextualHelp(win, run, settle, mouse) {
     await clickGuide('[data-quickstart-category=Tools] summary'); // NEW
     await clickGuide('[data-quickstart-topic=equipment]'); // NEW
     assert.equal(await run('contextBlurs'), 0); assert.equal(await run('contextDraft.value'), 'Native unsaved text'); // NEW
-    assert.equal(await run('JSON.stringify(graph.__trellisQuickstart.getState().preferences.sections)'), guideProgress); // NEW
-    assert.equal(await run("document.querySelector('.trellis-quickstart-card').textContent.includes('Step 2 of 3')"), true); // NEW
+    assert.equal(await run('JSON.stringify(graph.__trellisQuickstart.getState().preferences.learning)'), guideProgress); // NEW
+    assert.equal(await run("document.querySelector('.trellis-quickstart-card').textContent.match(/Step \\d+ of \\d+/)[0]"), guideStep); // NEW
     await clickGuide('[data-quickstart-focus="button:Browse help"]'); // NEW
     await run("window.categoryKeys=[];const summary=document.querySelector('[data-quickstart-category=Garden] summary');for(const type of ['keydown','keyup','click'])summary.addEventListener(type,event=>categoryKeys.push({type,key:event.key,canceled:event.defaultPrevented}));summary.focus();void 0"); // NEW
     await run('graph.__trellisQuickstart.refresh()'); await settle(); // NEW
@@ -76,13 +80,13 @@ async function verifyContextualHelp(win, run, settle, mouse) {
     win.setSize(460, 760); await settle();
     const narrow = await run('snapshot()'); assert.ok(narrow.x >= 8 && narrow.right <= narrow.width - 8, JSON.stringify(narrow));
     fs.writeFileSync(path.join(output, 'contextual-quickstart-narrow.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG());
-    await run('graph.__trellisQuickstart.close();contextHost.remove();ui.dialog=null;graph.__trellisQuickstart.setShowHelp(true);graph.__trellisQuickstart.show()'); await settle();
+    await run('graph.__trellisQuickstart.close();contextHost.remove();ui.dialog=null;graph.__trellisQuickstart.setPreferences({automatic:true});graph.__trellisQuickstart.show()'); await settle();
     win.setSize(1100, 850); await settle(); // NEW
     for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
     await run(fs.readFileSync(path.join(webapp, 'js/trellis-reference-core.js'), 'utf8')); // NEW
     await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // CHANGE: preserve the production core-before-editor dependency order.
     await run('TrellisInventories.openExchange({})'); await settle();
-    await run("document.querySelector('.trellis-exchange-workspace [data-trellis-quickstart-help]').click()"); await settle();
+    await run("graph.__trellisQuickstart.open()"); await settle();
     assert.equal(await run('graph.__trellisQuickstart.getState().section'), 'exchange-overview'); // NEW
     await run(`(()=>{const dialog=document.querySelector('.trellis-exchange-workspace'),card=graph.__trellisQuickstart.getCompanion(dialog),nodes=[...card.querySelectorAll('button,input,select,textarea,[tabindex]')].filter(node=>!node.disabled&&node.offsetParent!==null);nodes.at(-1).focus();})()`); // NEW
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); await settle();
@@ -106,7 +110,7 @@ async function verifyContextualHelp(win, run, settle, mouse) {
         const point = await run(`(()=>{const node=${selector};node.scrollIntoView({block:'nearest'});const r=node.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),hit:node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))}})()`); // NEW
         assert.equal(point.hit, true, selector); mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); await settle(); // NEW
     }; // NEW
-    await clickNative("document.querySelector('[data-quickstart-section=inventory] [data-trellis-quickstart-help]')"); // NEW
+    await run("graph.__trellisQuickstart.open()"); // NEW
     await clickNative("[...document.querySelectorAll('.trellis-quickstart-card button')].find(node=>node.textContent==='Next')"); // NEW
     assert.equal(await run("stockDraft.classList.contains('trellis-quickstart-target')"), true, await run("document.querySelector('.trellis-quickstart-card').textContent")); // CHANGE
     assert.equal(await run("document.querySelector('[data-seed-recovery-field=unit]').classList.contains('trellis-quickstart-target')"), true); // NEW
@@ -136,8 +140,7 @@ async function verifyOwnerLifecycle(win, run, settle, mouse) { // NEW
         const before = await run('({xml:mxUtils.getXml(new mxCodec().encode(graph.model)),selection:graph.getSelectionCells().map(cell=>cell.id)})'); // NEW
         assert.equal(await run("document.querySelector('.trellis-root-module-overlay [data-trellis-quickstart-help]')===null"), true); // NEW: regular module creation has no standalone guide.
         await run("TrellisQuickstartCatalog.bindSurface(document.querySelector('.trellis-root-module-overlay'),'equipment');void 0"); await settle(); // CHANGE: reuse the real native dismissal owner to exercise a retained topic.
-        const help = await run(`(()=>{const overlay=document.querySelector('.trellis-root-module-overlay'),box=overlay.querySelector('[data-trellis-quickstart-help]').getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()`); // NEW
-        mouse('mouseDown', help.x, help.y); mouse('mouseUp', help.x, help.y); await settle(); // NEW
+        await run("graph.__trellisQuickstart.open()"); await settle(); // CHANGE
         assert.equal(await run('graph.__trellisQuickstart.getState().section'), 'equipment'); // NEW
         await run(` // NEW
             window.closedOwnerMeasurements=0; // NEW
@@ -332,6 +335,7 @@ async function verifyRefreshInput(win, run, mouse) { // CHANGE
 /** Trusted input checks task navigation and focus in the real Chromium companion. */ // NEW
 async function verifyFieldGroups(win, run, settle, mouse) { // NEW
     async function clickGuide(label) { // NEW
+        await settle(); // CHANGE: measure after body reconciliation and placement.
         const point = await run("(() => { const node = [...document.querySelectorAll('.trellis-quickstart-card button')].find(node => node.textContent === " + JSON.stringify(label) + "); node.scrollIntoView({block:'nearest'}); const box = node.getBoundingClientRect(); return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}; })()"); // NEW
         mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); await settle(); // NEW
     }
@@ -343,10 +347,11 @@ async function verifyFieldGroups(win, run, settle, mouse) { // NEW
     ]; // NEW
     const before = await run('snapshot()'); // NEW
     for (const scenario of scenarios) { // NEW
+        console.log('Native field groups: ' + scenario.form); // CHANGE
         await run('window.groupScenario = ' + JSON.stringify(scenario)); // NEW
         await run([
             '(() => {',
-            'const api = graph.__trellisQuickstart; api.close(); api.show();',
+            'const api = graph.__trellisQuickstart; api.close(); api.getState().preferences.learning = {}; api.show();', // CHANGE: each viewport scenario starts a fresh lesson.
             "api.getState().preferences.journey = groupScenario.stage === 'access' ? 'invitee' : 'creator';",
             'api.getState().progress.stage = groupScenario.stage;',
             "delete api.getState().progress.positions[groupScenario.form + 'Group'];", // NEW
@@ -369,6 +374,11 @@ async function verifyFieldGroups(win, run, settle, mouse) { // NEW
         const second = JSON.stringify('[data-trellis-quickstart="' + scenario.second + '"]'); // NEW
         assert.equal(await run('document.querySelector(' + first + ').classList.contains("trellis-quickstart-target")'), true, scenario.form + ': ' + await run("document.querySelector('.trellis-quickstart-card').textContent")); // NEW
         await clickGuide('Next'); // NEW
+        for (let attempt = 0; attempt < 20 && !await run('document.querySelector(' + second + ').classList.contains("trellis-quickstart-target")'); attempt++) await settle(); // CHANGE: wait for the coalesced native render before measuring highlights.
+        if (!await run('document.querySelector(' + second + ').classList.contains("trellis-quickstart-target")')) { // CHANGE
+            fs.writeFileSync(path.join(__dirname, '../../.test-artifacts/quickstart-narrow-failure.png'), (await win.webContents.capturePage()).toPNG()); // CHANGE
+            console.log('Narrow guide state', await run("({text:document.querySelector('.trellis-quickstart-card').textContent,learning:graph.__trellisQuickstart.getState().preferences.learning})")); // CHANGE
+        } // CHANGE
         assert.equal(await run('document.querySelector(' + second + ').classList.contains("trellis-quickstart-target")'), true); // NEW
         const point = await run("(() => {const node=document.querySelector(" + second + ");node.scrollIntoView({block:'nearest'});const box=node.getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)};})()"); // NEW
         mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); // NEW

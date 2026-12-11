@@ -2,8 +2,8 @@
  * Trellis plugin: Selection Scale Overlay (Garden Modules + Garden Beds + Tiler Groups)
  *
  * Shows one compact unit-aware dimension chip for selected garden modules
- * (garden_module=1), garden beds (garden_bed=1), and tiler groups (tiler_group=1). The chip uses the nearest
- * garden module's unit_system setting, and the same formatter is reused for
+ * (garden_module=1), garden beds (garden_bed=1), and tiler groups (tiler_group=1). The chip uses the active user's personal display units. // CHANGE
+ * The same formatter is reused for
  * the host editor's built-in resize hint while garden modules, garden beds, and groups are resized.
  *
  * If a plant circle (plant_tiler=1) is selected, the overlay is shown for its
@@ -103,8 +103,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function resolveUnitSystem(cell) {
-        const moduleCell = findGardenModuleAncestor(cell);
-        return window.TrellisPreferences?.units(ui) || 'metric';
+        return window.TrellisPreferences?.units(ui) || 'metric'; // CHANGE: saved garden units do not override the viewer's display preference.
     }
 
     function formatMetricLengthCm(cm) {

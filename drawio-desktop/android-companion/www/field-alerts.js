@@ -622,6 +622,8 @@ export function createAlertsUI({ // NEW
     })); // NEW
   } // NEW
   function completeTask(task, complete) { // NEW
+    if (document.querySelector('dialog[open]')) return; // NEW: repeated taps cannot create duplicate completion requests.
+    const captured = context(), expected = captured.record; // NEW: a confirmation belongs to its initiating identity and garden.
     const linked = current()?.work.observations?.tasks.find(item => item.id === task.id), // NEW
       object = linked && objectFor(linked.source.objectId), // NEW
       item = object?.comments.find(item => item.id === linked.source.alertId && item.isAlert && item.resolvedAt === null); // NEW
@@ -672,7 +674,8 @@ export function createAlertsUI({ // NEW
             linkedTaskId: task.id // NEW
           } // NEW
         }); // NEW
-        await submit(commands); // NEW
+        if (context().identityId !== captured.identityId || current()?.work.diagramId !== expected.work.diagramId || current()?.work.workerId !== expected.work.workerId) throw Error('The selected identity or garden changed. Return to the task and retry.'); // NEW
+        await submit(commands, expected); // CHANGE
         dialog.close(); // NEW
         dialog.remove(); // NEW
       } catch (failure) { // NEW
@@ -690,6 +693,16 @@ export function createAlertsUI({ // NEW
   } // NEW
   return { // NEW
     render: renderAlerts, // NEW
+    /** A task may have its own observations and an originating alert on another object. */ // NEW
+    taskAlertCount(id) { // NEW
+      const linked = current()?.work.observations?.tasks.find(item => item.id === id); // NEW
+      return allAlerts().filter(row => row.item.resolvedAt === null && (row.object.id === id || (row.object.id === linked?.source.objectId && row.item.id === linked?.source.alertId))).length; // NEW
+    }, // NEW
+    taskControls(id, parent) { // NEW
+      objectControls(id, parent); // NEW
+      const linked = current()?.work.observations?.tasks.find(item => item.id === id); // NEW
+      if (linked && objectFor(linked.source.objectId)?.comments.some(item => item.id === linked.source.alertId)) parent.append(button('View originating alert', () => { context().showAlerts(); navigate('detail', linked.source.objectId, linked.source.alertId); })); // NEW
+    }, // NEW
     objectControls, objectAlertCount: id => { const object = objectFor(id); return object ? allAlerts().filter(row => row.object.id === object.id && row.item.resolvedAt === null).length : 0; }, // NEW
     completeTask, // NEW
     reset() { // NEW

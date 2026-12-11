@@ -376,10 +376,75 @@ test('standalone first-save wrapping preserves object authority and journal vali
     assert.equal(C.authorizePendingCreation(snapshot, snapshot, 'admin', 'edit', key('foreign'), 1001, { policy: snapshot }).allowed, false); // NEW
 }); // NEW
 
+test('pending planting management agrees across browser and main cores without mutating authority', t => { // CHANGE
+    const dom = new JSDOM('', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
+    dom.window.eval(fs.readFileSync(new URL('../drawio/src/main/webapp/js/trellis-permission-core.js', import.meta.url), 'utf8')); // CHANGE
+    const before = permissionSnapshot(inspectDiagram(fixture())); // CHANGE
+    for (const actor of ['admin', 'owner', 'gardener', 'coordinator', 'visitor', 'other', 'disabled']) { // CHANGE
+        const planting = { key: key('pending'), id: 'pending', parent: key('garden'), vertex: true, attributes: { tiler_group: '1', trellis_owner_user_id: actor } }; // CHANGE
+        const tile = { key: key('pending-tile'), id: 'pending-tile', parent: planting.key, vertex: true, attributes: { plant_tiler: '1', auto: '1' } }; // CHANGE
+        const after = C.snapshot({ ...before, cells: [...Object.values(before.cells), planting, tile] }), original = JSON.stringify([before, after]); // CHANGE
+        for (const core of [C, dom.window.TrellisPermissionCore]) for (const target of [planting.key, tile.key]) { // CHANGE
+            const result = core.authorizePendingCreation(before, after, actor, 'managePlanting', target, 1001, { policy: before }); // CHANGE
+            assert.equal(result.allowed, ['admin', 'owner', 'gardener', 'coordinator'].includes(actor), actor + ' managing ' + target + ': ' + result.reason); // CHANGE
+        } // CHANGE
+        assert.equal(JSON.stringify([before, after]), original); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('pending scheduling retains normal management rights and rejects proposed authority', () => { // CHANGE
+    const base = permissionSnapshot(inspectDiagram(fixture())); // CHANGE
+    const before = C.snapshot({ ...base, cells: Object.values(base.cells).map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([{ userId: 'gardener', capabilities: ['create_plantings'] }]) } } : cell) }); // CHANGE
+    const planting = { key: key('pending'), id: 'pending', parent: key('garden'), vertex: true, attributes: { tiler_group: '1' } }; // CHANGE
+    const proposal = (target, extras = {}) => C.snapshot({ ...before, ...extras, cells: [...Object.values(before.cells), target] }); // CHANGE
+    const after = proposal(planting); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, after, 'gardener', 'edit', planting.key, 1001).allowed, true, 'creation initialization remains allowed'); // CHANGE
+    assert.equal(C.authorize(after, 'gardener', 'managePlanting', planting.key, 1001).allowed, false); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, after, 'gardener', 'managePlanting', planting.key, 1001).allowed, false, 'creation alone cannot supply management rights'); // CHANGE
+    const forged = proposal({ ...planting, attributes: { ...planting.attributes, trellis_access_grants_json: JSON.stringify([grant('gardener', 'coordinator')]) } }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, forged, 'gardener', 'managePlanting', planting.key, 1001).allowed, false); // CHANGE
+    const promoted = proposal(planting, { store: { ...before.store, users: before.store.users.map(user => user.id === 'gardener' ? { ...user, admin: true } : user) } }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, promoted, 'gardener', 'managePlanting', planting.key, 1001).allowed, false, 'a proposed account promotion is not accepted authority'); // CHANGE
+    const injectedParent = C.snapshot({ ...before, cells: [...Object.values(before.cells).map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([grant('gardener', 'coordinator')]) } } : cell), planting] }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, injectedParent, 'gardener', 'managePlanting', planting.key, 1001).allowed, false, 'proposed changes cannot replace an accepted ancestor'); // CHANGE
+    const module = { key: key('pending-module'), id: 'pending-module', parent: key('1'), vertex: true, attributes: { module: '1', trellis_access_grants_json: JSON.stringify([grant('gardener', 'coordinator')]) } }; // CHANGE
+    const pendingGrant = C.snapshot({ ...before, cells: [...Object.values(before.cells), module, { ...planting, parent: module.key }] }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, pendingGrant, 'gardener', 'edit', planting.key, 1001).allowed, true, 'a new module may legitimately initialize grants'); // CHANGE
+    assert.equal(C.authorize(pendingGrant, 'gardener', 'managePlanting', planting.key, 1001).allowed, true); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, pendingGrant, 'gardener', 'managePlanting', planting.key, 1001).allowed, false, 'new ancestor grants still cannot supply pre-save scheduling authority'); // CHANGE
+    const teamPolicy = C.snapshot({ ...before, cells: Object.values(before.cells).map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([{ userId: 'gardener', capabilities: ['create_plantings'] }, { subjectType: 'team', teamId: 'forged-team', preset: 'coordinator' }]) } } : cell) }); // CHANGE
+    const forgedMembership = C.snapshot({ ...teamPolicy, memberships: { ...teamPolicy.memberships, gardener: ['forged-team'] }, cells: [...Object.values(teamPolicy.cells), planting] }); // CHANGE
+    assert.equal(C.authorize(forgedMembership, 'gardener', 'managePlanting', planting.key, 1001).allowed, true); // CHANGE
+    assert.equal(C.authorizePendingCreation(teamPolicy, forgedMembership, 'gardener', 'managePlanting', planting.key, 1001).allowed, false, 'only accepted team membership supplies authority'); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, after, 'admin', 'managePlanting', key('foreign'), 1001).allowed, false, 'an existing planting is not pending creation evidence'); // CHANGE
+    const ordinary = proposal({ ...planting, attributes: {} }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, ordinary, 'admin', 'managePlanting', planting.key, 1001).allowed, false); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, before, 'admin', 'managePlanting', planting.key, 1001).allowed, false); // CHANGE
+}); // CHANGE
+
+test('pending scheduling uses the latest accepted revocation and validates new ancestors', () => { // CHANGE
+    const before = permissionSnapshot(inspectDiagram(fixture())), actor = 'gardener'; // CHANGE
+    const planting = { key: key('pending'), id: 'pending', parent: key('garden'), vertex: true, attributes: { tiler_group: '1', trellis_owner_user_id: actor } }; // CHANGE
+    const after = C.snapshot({ ...before, cells: [...Object.values(before.cells), planting] }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, after, actor, 'managePlanting', planting.key, 1001).allowed, true); // CHANGE
+    for (const policy of [ // CHANGE
+        C.snapshot({ ...before, cells: Object.values(before.cells).map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: '[]' } } : cell) }), // CHANGE
+        C.snapshot({ ...before, store: { ...before.store, users: before.store.users.map(user => user.id === actor ? { ...user, disabled: true } : user) }, cells: Object.values(before.cells) }) // CHANGE
+    ]) assert.equal(C.authorizePendingCreation(before, after, actor, 'managePlanting', planting.key, 1002, { policy }).allowed, false); // CHANGE
+    const container = { key: key('pending-container'), id: 'pending-container', parent: key('garden'), vertex: true, attributes: {} }; // CHANGE
+    const nestedPlanting = { ...planting, parent: container.key, attributes: { ...planting.attributes, trellis_owner_user_id: 'owner' } }; // CHANGE
+    const nested = C.snapshot({ ...before, cells: [...Object.values(before.cells), container, nestedPlanting] }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, nested, 'owner', 'managePlanting', planting.key, 1001).allowed, true); // CHANGE
+    const forged = C.snapshot({ ...before, cells: [...Object.values(before.cells), { ...container, attributes: { trellis_owner_user_id: 'other' } }, nestedPlanting] }); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, forged, 'owner', 'managePlanting', planting.key, 1001).allowed, false, 'every new ancestor must have valid creation provenance'); // CHANGE
+}); // CHANGE
+
 test('cached pending creation evidence expires with invitations and cannot retain revoked policy', () => { // NEW
     const base = permissionSnapshot(inspectDiagram(fixture())), actor = 'invited', pending = { id: actor, name: 'Invited' }; // NEW
     const input = { store: { ...base.store, invites: [{ pendingUserId: actor, status: 'pending', expiresAt: 2000 }] }, cells: Object.values(base.cells).map(cell => cell.id === 'garden' ? { ...cell, attributes: { ...cell.attributes, trellis_owner_user_id: actor } } : cell), provisionalUsers: [pending] }; // NEW
-    const before = C.snapshot(input), after = C.snapshot({ ...input, cells: [...input.cells, { key: key('created'), id: 'created', parent: key('garden'), vertex: true, attributes: { label: 'New', trellis_owner_user_id: actor }, style: '' }] }); // NEW
+    const before = C.snapshot(input), after = C.snapshot({ ...input, cells: [...input.cells, { key: key('created'), id: 'created', parent: key('garden'), vertex: true, attributes: { label: 'New', tiler_group: '1', trellis_owner_user_id: actor }, style: '' }] }); // CHANGE: exercise scheduling against the same expiring invitation evidence.
+    assert.equal(C.authorizePendingCreation(before, after, actor, 'managePlanting', key('created'), 1999, { policy: before }).allowed, true); // CHANGE
+    assert.equal(C.authorizePendingCreation(before, after, actor, 'managePlanting', key('created'), 2000, { policy: before }).allowed, false); // CHANGE
     assert.equal(C.authorizePendingCreation(before, after, actor, 'edit', key('created'), 1999, { policy: before }).allowed, true); // NEW
     assert.equal(C.authorizePendingCreation(before, after, actor, 'edit', key('created'), 2000, { policy: before }).allowed, false); // NEW
     const revoked = C.snapshot({ ...input, store: { ...input.store, invites: [] } }); // NEW

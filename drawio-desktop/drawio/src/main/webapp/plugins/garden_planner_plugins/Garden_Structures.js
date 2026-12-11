@@ -153,8 +153,8 @@ Draw.loadPlugin(function (ui) { // NEW
     } // NEW
 
     /** Use shared semantic button styles, retaining matching static styles when loaded standalone. */ // CHANGE
-    function button(text, variant, callback) { // CHANGE
-        const node = document.createElement('button'); node.type = 'button'; node.textContent = text; // NEW
+    function button(text, variant, callback, tooltip) { // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+        const node = document.createElement('button'); node.type = 'button'; node.textContent = text; if (tooltip) node.title = tooltip; // NEW // CHANGE: P2 tooltip scope and prerequisites.
         const shared = window.Trellis?.ui; // CHANGE
         if (typeof shared?.applyButtonStyle === 'function') { // CHANGE
             shared.applyButtonStyle(node, variant); // CHANGE
@@ -205,10 +205,10 @@ Draw.loadPlugin(function (ui) { // NEW
         nameInput = input; panel.appendChild(input); // CHANGE
         window.TrellisQuickstartCatalog?.bindControls({ 'structure-name': input }); // NEW: semantic guide targets retain native behavior.
         if (session) { // NEW
-            panel.appendChild(button('Done', 'add', done)); panel.appendChild(button('Cancel', 'close', cancel)); // CHANGE
+            panel.appendChild(button('Done', 'add', done, "Apply the edited footprint to this structure.")); panel.appendChild(button('Cancel', 'close', cancel, "Discard this unfinished footprint edit.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         } else { // NEW
-            panel.appendChild(button('Edit Footprint', 'open', () => editFootprint(cell))); // CHANGE
-            panel.appendChild(button('Remove Structure', 'danger', () => { if (editable(cell)) graph.removeCells([cell]); })); // CHANGE
+            panel.appendChild(button('Edit Footprint', 'open', () => editFootprint(cell), "Edit this structure’s footprint corners.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            panel.appendChild(button('Remove Structure', 'danger', () => { if (editable(cell)) graph.removeCells([cell]); }, "Remove this structure from the garden.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         const status = document.createElement('div'); status.className = 'trellis-structure-status'; status.setAttribute('role', 'status'); panel.appendChild(status); // NEW
         graph.container.appendChild(panel); graph.__trellisOverlayVisibility?.mark(panel); // NEW
@@ -230,7 +230,7 @@ Draw.loadPlugin(function (ui) { // NEW
         nameInput.disabled = !!session || !editable(cell); // NEW
         const error = session ? draftError(session) : ''; // NEW
         panel.querySelector('.trellis-structure-status').textContent = error || message; // NEW
-        panel.querySelectorAll('button').forEach(node => { node.disabled = node.textContent === 'Cancel' ? false : !!error || !editable(cell); }); // NEW
+        panel.querySelectorAll('button').forEach(node => { node.disabled = node.textContent === 'Cancel' ? false : !!error || !editable(cell); node.title = node.disabled ? error || 'You do not have permission to edit this structure.' : node.textContent === 'Cancel' ? 'Discard this unfinished footprint edit.' : node.textContent === 'Done' ? 'Apply the edited footprint to this structure.' : node.textContent === 'Remove Structure' ? 'Remove this structure from the garden.' : 'Edit this structure’s footprint corners.'; }); // NEW // CHANGE: P2 tooltip scope and prerequisites.
     } // NEW
 
     /** Map a parent-local point through its native rendered state, including rotation and flip. */ // NEW
@@ -316,7 +316,7 @@ Draw.loadPlugin(function (ui) { // NEW
             dialog.style.cssText = 'position:fixed;z-index:2000000001;left:50%;top:35%;transform:translate(-50%,-50%);padding:16px;background:var(--trellis-surface-base,white);border:1px solid var(--trellis-control-border,#999);border-radius:6px;box-shadow:0 4px 24px #0005;font:13px Arial'; // NEW
             const text = document.createElement('p'); text.textContent = 'Discard your footprint changes?'; dialog.appendChild(text); // NEW
             const finish = result => { dialog.remove(); draft.confirmation = null; draft.dismissConfirmation = null; resolve(result); }; // NEW
-            dialog.appendChild(button('Keep Editing', 'open', () => finish(false))); dialog.appendChild(button('Discard Changes', 'danger', () => finish(true))); // CHANGE
+            dialog.appendChild(button('Keep Editing', 'open', () => finish(false))); dialog.appendChild(button('Discard Changes', 'danger', () => finish(true), "Discard the footprint changes and continue.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             dialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(false); } if (event.key === 'Tab') { event.preventDefault(); const buttons = dialog.querySelectorAll('button'); (document.activeElement === buttons[0] ? buttons[1] : buttons[0]).focus(); } }); // NEW
             graph.container.appendChild(dialog); dialog.querySelector('button').focus(); draft.dismissConfirmation = () => finish(false); // NEW
         }); // NEW

@@ -38,6 +38,39 @@ test('catalogue editor stages product changes until explicit save and guards pro
     h.button('Save catalogue').click(); await h.settle(); // NEW
     assert.equal(h.fixture.snapshot().state.catalogues.length, 2); assert.equal(h.fixture.snapshot().state.catalogues[1].name, 'New irrigation supplier'); // NEW
 }); // NEW
+
+/** Capture IPC arguments synchronously, then hold acceptance while the real editor remains editable. */ // NEW
+function delayPurchaseCommand(h) { // NEW
+    const original = h.window.trellisInventories.procurementCommand; let accept; // NEW
+    h.window.trellisInventories.procurementCommand = input => { const submitted = structuredClone(input); return new Promise(resolve => { accept = async () => resolve(await original(submitted)); }); }; // NEW
+    return () => accept(); // NEW
+} // NEW
+
+test('catalogue save retains edits typed after the submitted snapshot', async t => { // NEW
+    const h = await harness(t); h.tab('Catalogues').click(); const accept = delayPurchaseCommand(h); // NEW
+    const name = () => [...h.document.querySelectorAll('label')].find(node => node.firstChild.textContent === 'Catalogue name').querySelector('input'); // NEW
+    name().value = 'Submitted catalogue'; name().dispatchEvent(new h.window.Event('input')); h.button('Save catalogue').click(); await h.settle(); // NEW
+    name().value = 'Newer catalogue'; name().dispatchEvent(new h.window.Event('input')); await accept(); await h.settle(); // NEW
+    assert.equal(h.fixture.snapshot().state.catalogues[0].name, 'Submitted catalogue'); assert.equal(name().value, 'Newer catalogue'); // NEW
+    let asked = false; h.window.confirm = () => { asked = true; return false; }; h.button('Back to garden').click(); assert.equal(asked, true); // NEW
+}); // NEW
+
+test('withdrawing a catalogue retains edits typed while acceptance is pending', async t => { // NEW
+    const h = await harness(t); h.tab('Catalogues').click(); const accept = delayPurchaseCommand(h); // NEW
+    const name = () => [...h.document.querySelectorAll('label')].find(node => node.firstChild.textContent === 'Catalogue name').querySelector('input'); // NEW
+    const submitted = name().value; h.button('Withdraw catalogue').click(); await h.settle(); // NEW
+    name().value = 'Newer while withdrawing'; name().dispatchEvent(new h.window.Event('input')); await accept(); await h.settle(); // NEW
+    assert.equal(h.fixture.snapshot().state.catalogues[0].withdrawn, true); assert.equal(h.fixture.snapshot().state.catalogues[0].name, submitted); // NEW
+    assert.equal(name().value, 'Newer while withdrawing'); // NEW
+}); // NEW
+
+test('starter save retains quantities typed after the submitted snapshot', async t => { // NEW
+    const h = await harness(t); h.button('Inventory').click(); h.button('Add starter stock').click(); const accept = delayPurchaseCommand(h); // NEW
+    const panel = h.document.getElementById(h.tab('Purchasing').getAttribute('aria-controls')), quantity = () => panel.querySelector('tbody input[type=number]'); // NEW: ignore the mounted but hidden catalogue's pack inputs.
+    quantity().value = '10'; quantity().dispatchEvent(new h.window.Event('input')); h.button('Save starter stock').click(); await h.settle(); // NEW
+    quantity().value = '20'; quantity().dispatchEvent(new h.window.Event('input')); await accept(); await h.settle(); // NEW
+    assert.equal(h.fixture.snapshot().state.starters.items[0].plants, 10); assert.equal(quantity().value, '20'); // NEW
+}); // NEW
 test('CSA chart preserves gaps, shows pickup markers and keeps household matching local', async t => { // NEW
     const h = await harness(t); h.tab('CSA').click(); h.tab('Discover seasons').click(); await h.settle(); // NEW
     const community = [...h.document.querySelectorAll('label')].find(label => label.firstChild.textContent === 'CSA community').querySelector('select'); community.value = 'community-a'; community.dispatchEvent(new h.window.Event('change')); await h.settle(); // NEW

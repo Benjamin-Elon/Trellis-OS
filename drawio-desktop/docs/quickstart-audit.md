@@ -4,6 +4,8 @@ Quickstart serves people new to Trellis who understand basic gardening. A standa
 
 The browser exposes **29 task guides and the Management navigation hub**, reduced from 57 standalone entries. Seven categories remain. The References manager and its standalone topic are retired; retained draft and approval controls live in editors and Messages. Native workflows retain editing, validation, permissions and save boundaries. <!-- CHANGE -->
 
+Task-aware Quickstart retains these teaching explanations and semantic groups. Completion policies distinguish fresh field interaction, confirmed navigation and native operation success from explanation-only consequences. Explanatory groups do not require destructive actions or fictitious real-world activity. Automatic guidance and Help → Quickstart replace question-mark launchers. <!-- CHANGE -->
+
 ## Retained guides <!-- CHANGE -->
 
 Each row defines the task and the uncertainty its guidance must resolve. Stable identifiers remain when the task survives. <!-- CHANGE -->
@@ -43,7 +45,7 @@ Each row defines the task and the uncertainty its guidance must resolve. Stable 
 
 ## Removed and consolidated entries <!-- CHANGE -->
 
-Remove standalone Crop selection (`crop-picker`), User Preferences (`preferences`), Personal profile (`profile`), Details and comments (`details`), View options (`view`), API keys (`api-keys`), Updates (`updates`), Local database tools (`database`), Edit task card (`task-card`), Task instructions (`task-guide`), Request access (`access-request`) and Modules and organization (`module`). Garden projects (`projects`), History and changes (`history`), Structures (`structures`), Roadmaps (`roadmap`) and Beds and layout (`layout`) are also retired. Equipment planning remains available. Retired topics receive neither browser entries nor question-mark launchers. <!-- CHANGE -->
+Remove standalone Crop selection (`crop-picker`), User Preferences (`preferences`), Personal profile (`profile`), Details and comments (`details`), View options (`view`), API keys (`api-keys`), Updates (`updates`), Local database tools (`database`), Edit task card (`task-card`), Task instructions (`task-guide`), Request access (`access-request`) and Modules and organization (`module`). Garden projects (`projects`), History and changes (`history`), Structures (`structures`), Roadmaps (`roadmap`) and Beds and layout (`layout`) are also retired. Equipment planning remains available. Retired topics receive neither browser entries nor automatic standalone entry points. <!-- CHANGE -->
 
 | Former entry | Destination |
 |---|---|

@@ -38,6 +38,7 @@
     function installEditor({ ui, container, before, context, fields, read, fill, existingId, button, showError, clearError = () => {} }) { // CHANGE: the optional editor UI provides the existing API-key dialog.
         const bridge = root.trellisCityData;
         if (!bridge || !context) return null;
+        let generationLoading = null; // NEW: cancellation releases scheduling without waiting for a provider reply.
         const document = container.ownerDocument, panel = document.createElement('section');
         panel.dataset.cityGeneration = 'true'; panel.style.cssText = 'padding:10px;margin:10px 0;border:1px solid var(--trellis-border,#bbb)';
         const heading = document.createElement('strong'); heading.textContent = 'City weather data'; panel.appendChild(heading);
@@ -92,7 +93,7 @@
             } // NEW
             comparisons.clear(); // NEW
         } // CHANGE
-        function cancel() { version++; if (requestId) bridge.cancel({ requestId }).catch(() => {}); requestId = null; busy = false; enable(); }
+        function cancel() { void generationLoading?.finish(); generationLoading = null; version++; if (requestId) bridge.cancel({ requestId }).catch(() => {}); requestId = null; busy = false; enable(); } // CHANGE: user cancellation ends the scheduling lease before any late provider reply.
         function guard() { if (disposed || stale || !container.isConnected) throw new Error('Reopen City Manager before generating city data.'); context.guard(); }
         function location() { return Object.fromEntries(['city_name', 'country_name', 'country_code', 'region_name', 'region_code', 'latitude', 'longitude', 'timezone'].map(key => [key, ['latitude', 'longitude'].includes(key) ? (fields[key].value.trim() ? Number(fields[key].value) : null) : fields[key].value.trim()])); }
         function enable() {
@@ -102,7 +103,11 @@
         }
         /** Fingerprints reject late results even if a caller programmatically changes disabled controls. */
         async function perform(method, input, apply) {
-            cancel(); guard(); clearError(); busy = true; requestId = root.crypto.randomUUID(); // CHANGE
+            const loadingScope = root.TrellisLoading?.begin('city-generation', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
+            cancel(); generationLoading = loadingScope; guard(); clearError(); busy = true; requestId = root.crypto.randomUUID(); // CHANGE
             const currentVersion = version, fingerprint = JSON.stringify(location()), id = requestId; enable();
             try {
                 const result = await bridge[method]({ ...input, requestId: id });
@@ -111,6 +116,7 @@
                 apply(result);
             } catch (error) { if (currentVersion === version && !disposed) { status.textContent = error.message; showError(error.message); } }
             finally { if (currentVersion === version) { busy = false; requestId = null; enable(); } }
+            } finally { if (generationLoading === loadingScope) generationLoading = null; if (loadingScope) await loadingScope.finish().catch(() => {}); } // CHANGE
         }
         const find = button('Find city', () => {
             if (!fields.city_name.value.trim() || !fields.country_name.value.trim()) { showError('Enter city and country; region/state is optional.'); return; }

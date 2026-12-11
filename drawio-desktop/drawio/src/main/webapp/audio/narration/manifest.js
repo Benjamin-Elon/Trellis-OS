@@ -8014,6 +8014,132 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Review the project invitation and continue using your own Trellis identity.",
+      "file": "clip-0579.mp3",
+      "duration": 6.175,
+      "bytes": 75212,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Continue after reviewing the invitation. Your access request and result are delivered automatically.",
+      "file": "clip-0580.mp3",
+      "duration": 7.9,
+      "bytes": 95948,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Your approval request is delivered automatically. Keep Trellis running while waiting for the result.",
+      "file": "clip-0581.mp3",
+      "duration": 7,
+      "bytes": 85004,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open or paste your Trellis invitation link.",
+      "file": "clip-0582.mp3",
+      "duration": 3.625958,
+      "bytes": 44684,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Review the invitation details and continue using your own identity.",
+      "file": "clip-0583.mp3",
+      "duration": 5.825,
+      "bytes": 70892,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Your request and result are delivered automatically. You can return through Pending invitations.",
+      "file": "clip-0584.mp3",
+      "duration": 7.2,
+      "bytes": 87308,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Tasks in the planting overlay to inspect linked tasks. This view is required only when linked tasks make it available.",
+      "file": "clip-0585.mp3",
+      "duration": 8.95,
+      "bytes": 108332,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select the highlighted planting to show the required view. Tasks is available only when that planting has linked tasks.",
+      "file": "clip-0586.mp3",
+      "duration": 8.45,
+      "bytes": 102572,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Tasks shows linked tasks when available; Schedule shows their timing. These views inspect the same saved planting.",
+      "file": "clip-0587.mp3",
+      "duration": 8.475,
+      "bytes": 102860,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

@@ -18,7 +18,8 @@ function historyScripts() { // NEW
         window.installStructureHistoryUi=function(graph,undoManager){
             const ui=new EditorUi();ui.editor={graph,undoManager};ui.hideDialog=()=>{};
             ui.actions=Object.create(Actions.prototype);ui.actions.actions={};
-            (function(ui,Editor){${bindings}}).call(ui.actions,ui,Editor);
+            (function(ui,Editor){${bindings}
+            }).call(ui.actions,ui,Editor); // CHANGE: extracted action lines may end in source annotations.
             ui.updateActionStates=()=>{ui.actions.get('undo').setEnabled(ui.canUndo());ui.actions.get('redo').setEnabled(ui.canRedo());};
             undoManager.addListener(null,()=>ui.updateActionStates());ui.updateActionStates();return ui;
         };void 0;

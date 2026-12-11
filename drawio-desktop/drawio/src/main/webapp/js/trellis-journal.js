@@ -4,7 +4,7 @@
     const document = root.document, MAX_PHOTOS = 10; // NEW
     let activeViewer = null; // NEW
     const node = (tag, text, className) => { const value = document.createElement(tag); if (text != null) value.textContent = text; if (className) value.className = className; return value; }; // NEW
-    function button(label, action, primary = false) { const value = node('button', label); value.type = 'button'; if (primary) value.classList.add('trellis-journal-primary'); root.Trellis?.ui?.applyButtonStyle?.(value, primary ? 'action' : 'neutral'); value.addEventListener('click', action); return value; } // CHANGE
+    function button(label, action, primary = false, tooltip) { const value = node('button', label); value.type = 'button'; if (tooltip) value.title = tooltip; if (primary) value.classList.add('trellis-journal-primary'); root.Trellis?.ui?.applyButtonStyle?.(value, primary ? 'action' : 'neutral'); value.addEventListener('click', action); return value; } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
     function rich(value) { const host = node('div', null, 'trellis-journal-rich'); if (root.DOMPurify && root.TrellisContentPolicy) host.innerHTML = root.TrellisContentPolicy.richText(root.DOMPurify.sanitize(value || '', { ALLOWED_TAGS: ['p', 'div', 'br', 'strong', 'b', 'em', 'i', 'h3', 'ul', 'ol', 'li', 'a', 'span'], ALLOWED_ATTR: ['href'], ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i })); else host.textContent = value || ''; return host; } // NEW
     const date = value => value ? new Intl.DateTimeFormat(root.mxLanguage && root.mxLanguage !== 'none' ? root.mxLanguage : root.navigator.language, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(value)) : ''; // NEW
     function openDialog(dialog) { document.body.append(dialog); if (dialog.showModal) dialog.showModal(); else { dialog.setAttribute('open', ''); dialog.setAttribute('aria-modal', 'true'); } } // NEW
@@ -43,8 +43,8 @@
         const controller = { navigate, destroy, dialog }; activeViewer = controller; // NEW
         const valid = () => alive && (!options.isActive || options.isActive()); // NEW
         const call = (method, data = {}) => root.trellisJournal[method]({ owner: options.owner, expectedIdentityId: options.identityId, expectedGeneration: options.generation, ...data }); // CHANGE
-        function report(error) { if (!valid()) return; status.textContent = error.message || String(error); status.classList.add('is-error'); if (['JOURNAL_ACCESS_REMOVED', 'JOURNAL_IDENTITY_CHANGED'].includes(error.code)) { editor = null; for (const frame of auxiliary) frame.remove(); auxiliary.clear(); body.replaceChildren(); footer.replaceChildren(); } } // NEW
-        function clearStatus() { status.textContent = ''; status.classList.remove('is-error'); } // NEW
+        function report(error) { if (!valid()) return; root.TrellisLoading?.requireInput(dialog, 'journal-retry'); status.textContent = error.message || String(error); status.classList.add('is-error'); if (['JOURNAL_ACCESS_REMOVED', 'JOURNAL_IDENTITY_CHANGED'].includes(error.code)) { editor = null; for (const frame of auxiliary) frame.remove(); auxiliary.clear(); body.replaceChildren(); footer.replaceChildren(); } } // NEW
+        function clearStatus() { root.TrellisLoading?.clearInput(dialog); status.textContent = ''; status.classList.remove('is-error'); } // NEW
         function dirty() { return editor && JSON.stringify(editor.content()) !== editor.saved; } // NEW
         function setBusy(value) { busy = value || !!operation; dialog.setAttribute('aria-busy', String(busy)); for (const control of footer.querySelectorAll('button')) control.disabled = busy && !control.dataset.allowPending; if (editor) editor.panel.inert = busy; } // NEW
         /** Exit decisions remain inside the viewer; no browser confirm dialogs or silent draft loss. */ // NEW
@@ -54,10 +54,10 @@
             const crops = [...dialog.querySelectorAll('.trellis-avatar-control')].filter(control => control.trellisAvatarEdit); // NEW
             if (crops.length) { // NEW
                 if (crops.some(control => control.trellisAvatarEdit.saving)) { status.textContent = 'Wait for the image save to finish.'; return false; } // NEW
-                footer.replaceChildren(node('span', 'Save or discard the active image crop.'), button('Keep editing', () => { footer.replaceChildren(button('Done', () => navigate(home))); }), button('Discard crop', () => { for (const control of crops) root.TrellisSplashEnhancements.finishAvatarEditing(control, false); action(); }), button('Save crop', async () => { for (const control of crops) if (!await root.TrellisSplashEnhancements.saveAvatarDraft(control)) return; action(); }, true)); return false; // NEW
+                footer.replaceChildren(node('span', 'Save or discard the active image crop.'), button('Keep editing', () => { footer.replaceChildren(button('Done', () => navigate(home))); }), button('Discard crop', () => { for (const control of crops) root.TrellisSplashEnhancements.finishAvatarEditing(control, false); action(); }, undefined, "Discard the active image crop before continuing."), button('Save crop', async () => { for (const control of crops) if (!await root.TrellisSplashEnhancements.saveAvatarDraft(control)) return; action(); }, true, "Save the active image crop before continuing.")); return false; // NEW // CHANGE: P2 tooltip scope and prerequisites.
             } // NEW
             if (!dirty()) { action(); return true; } // NEW
-            footer.replaceChildren(node('span', 'You have unsaved changes.'), button('Keep editing', () => editor.footer()), button('Discard changes', () => { void call('recovery', { entryId: editor.id, clear: true }); editor = null; action(); }), button('Save draft', () => save(false, action), true)); return false; // NEW
+            footer.replaceChildren(node('span', 'You have unsaved changes.'), button('Keep editing', () => editor.footer()), button('Discard changes', () => { void call('recovery', { entryId: editor.id, clear: true }); editor = null; action(); }, undefined, "Discard this post’s unsaved changes and continue."), button('Save draft', () => save(false, action), true, "Save this journal draft for managers without publishing it.")); return false; // NEW // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         function destroy() { // NEW
             if (!alive) return; alive = false; ticket++; clearTimeout(pollTimer); clearTimeout(recoveryTimer); clearInterval(identityTimer); clearInterval(statusTimer); imagesCleanup?.(); for (const control of dialog.querySelectorAll('.trellis-avatar-control')) root.TrellisSplashEnhancements?.finishAvatarEditing(control, false); // NEW
@@ -103,7 +103,11 @@
             } // NEW
             return tools; // NEW
         } // NEW
-        async function home() { // NEW
+        async function home() {
+            const loadingScope = root.TrellisLoading?.begin('journal-view', { owner: dialog }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
             const version = resetView(); status.textContent = 'Loading journal…'; // NEW
             try { // NEW
                 journal = await call('read'); if (!valid() || ticket !== version) return; heading.textContent = journal.name || options.name; clearStatus(); body.append(toolbar()); // NEW
@@ -120,8 +124,13 @@
                 } else body.append(node('h3', 'Shared drafts'), node('p', 'Saved drafts are visible to current managers only.', 'trellis-journal-muted')); // NEW
                 const feed = node('div', null, 'trellis-journal-feed'); body.append(feed); await loadPage(feed, version); if (valid() && ticket === version && journal.readError) report(Error(journal.readError)); // CHANGE
             } catch (error) { report(error); } // NEW
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         } // NEW
-        async function loadPage(feed, version) { // NEW
+        async function loadPage(feed, version) {
+            const loadingScope = root.TrellisLoading?.begin('journal-view', { owner: dialog }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
             try { // NEW
                 const result = await call('list', { drafts: tab === 'drafts', ...(before === undefined ? {} : { before }) }); if (!valid() || ticket !== version) return; // NEW
                 for (const entry of result.entries) { // NEW
@@ -140,8 +149,13 @@
                 if (result.readError) report(Error(result.readError)); // NEW
                 if (before !== null) footer.prepend(button('Load older posts', event => { event.currentTarget.disabled = true; void loadPage(feed, version); })); // NEW
             } catch (error) { report(error); } // NEW
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         } // NEW
-        async function readPost(id) { // NEW
+        async function readPost(id) {
+            const loadingScope = root.TrellisLoading?.begin('journal-view', { owner: dialog }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
             const version = resetView(); status.textContent = 'Loading post…'; // NEW
             try { // NEW
                 const result = await call('entry', { entryId: id }); if (!valid() || ticket !== version) return; clearStatus(); // NEW
@@ -151,18 +165,23 @@
                 if (journal.canManage) footer.append(button('Edit post', () => compose(id))); footer.append(button('Close', () => navigate(destroy))); // NEW
                 if (root.trellisJournal.markRead) void acknowledge('markRead', { entryId: id }, version); // NEW: acknowledge only after the active viewer has rendered the post.
             } catch (error) { report(error); } // NEW
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         } // NEW
         function postActions(entry) { // NEW
-            footer.replaceChildren(node('span', 'Manage this post'), button('Cancel', () => home()), button('Unpublish', () => changeEntry(entry, 'unpublish')), button('Delete post', () => { // NEW
-                footer.replaceChildren(node('span', 'Delete this post and its saved draft?'), button('Cancel', home), button('Delete post', () => changeEntry(entry, 'remove'))); // NEW
-            })); // NEW
+            footer.replaceChildren(node('span', 'Manage this post'), button('Cancel', () => home()), button('Unpublish', () => changeEntry(entry, 'unpublish'), undefined, "Unpublish this journal post."), button('Delete post', () => { // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                footer.replaceChildren(node('span', 'Delete this post and its saved draft?'), button('Cancel', home), button('Delete post', () => changeEntry(entry, 'remove'), undefined, "Delete this journal post and its saved draft.")); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+            }, undefined, "Delete this journal post and its saved draft.")); // NEW // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         async function changeEntry(entry, method) { // NEW
             setBusy(true); try { const result = await call(method, { entryId: entry.id, expectedRevision: entry.revision, operationId: root.crypto.randomUUID() }); await finish(result, () => { tab = method === 'unpublish' ? 'drafts' : 'published'; void home(); }); } catch (error) { report(error); } finally { if (alive) setBusy(false); } // NEW
         } // NEW
 
         /** The composer shares saved revisions, with local protected recovery for unsaved changes. */ // NEW
-        async function compose(id) { // NEW
+        async function compose(id) {
+            const loadingScope = root.TrellisLoading?.begin('journal-view', { owner: dialog }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
             const version = resetView(); status.textContent = 'Loading draft…'; // NEW
             try { // NEW
                 const result = await call('entry', { entryId: id, draft: true }), recovery = await call('recovery', { entryId: id }); if (!valid() || ticket !== version) return; // NEW
@@ -202,7 +221,7 @@
                         const tile = node('div', null, 'trellis-journal-edit-photo'), preview = node('img'), caption = node('input'), alt = node('input'); tile.draggable = true; tile.dataset.photoIndex = String(index); preview.alt = image.alt || 'Draft photo'; caption.value = image.caption || ''; caption.maxLength = 500; alt.value = image.alt || ''; alt.maxLength = 500; // NEW
                         if (image.preview) preview.src = image.preview; else void call('media', { entryId: id, index, draft: true, thumbnail: true, photoAsset: image.asset }).then(value => { if (valid() && preview.isConnected) { preview.src = value.dataUrl; image.preview = value.dataUrl; } }).catch(report); // NEW
                         caption.addEventListener('input', () => { image.caption = caption.value; changed(); }); alt.addEventListener('input', () => { image.alt = alt.value; changed(); }); // NEW
-                        const tools = node('div', null, 'trellis-journal-photo-tools'); tools.append(button('Move left', () => reorder(index, index - 1)), button('Move right', () => reorder(index, index + 1)), button('Remove', () => { images.splice(index, 1); drawPhotos(); changed(); })); // NEW
+                        const tools = node('div', null, 'trellis-journal-photo-tools'); tools.append(button('Move left', () => reorder(index, index - 1), undefined, "Move this photo earlier in the post."), button('Move right', () => reorder(index, index + 1), undefined, "Move this photo later in the post."), button('Remove', () => { images.splice(index, 1); drawPhotos(); changed(); }, undefined, "Remove this photo from the current draft.")); // NEW // CHANGE: P2 tooltip scope and prerequisites.
                         tile.addEventListener('dragstart', event => { event.dataTransfer.setData('text/plain', String(index)); }); tile.addEventListener('dragover', event => event.preventDefault()); tile.addEventListener('drop', event => { event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (Number.isSafeInteger(from) && from >= 0 && from < images.length) reorder(from, index); }); // NEW
                         tile.append(preview, tools, field('Caption', caption), field('Image description', alt)); photos.append(tile); // NEW
                     }); // NEW
@@ -217,16 +236,17 @@
                         drawPhotos(); changed(); // NEW
                     } catch (error) { report(error); } finally { picker.value = ''; if (alive) setBusy(false); } // NEW
                 }); // NEW
-                function editorFooter() { footer.replaceChildren(node('span', editor.revision ? 'Saved draft · Revision ' + editor.revision : 'New draft'), button('Cancel', () => navigate(home)), button('Save draft', () => save(false)), button('Publish', () => save(true), true)); } // NEW
+                function editorFooter() { footer.replaceChildren(node('span', editor.revision ? 'Saved draft · Revision ' + editor.revision : 'New draft'), button('Cancel', () => navigate(home)), button('Save draft', () => save(false), undefined, "Save this journal draft for managers without publishing it."), button('Publish', () => save(true), true, "Publish this post’s current draft to the journal.")); } // NEW // CHANGE: P2 tooltip scope and prerequisites.
                 title.addEventListener('input', changed); text.addEventListener('input', changed); drawPhotos(); editorFooter(); // NEW
                 if (recovery.recovery) { // NEW
                     status.textContent = 'Unsaved work from this device is available.'; // NEW
                     footer.prepend(button('Restore unsaved work', () => { // NEW
                         const recovered = recovery.recovery; title.value = recovered.content.title; text.innerHTML = rich(recovered.content.body).innerHTML; images = recovered.content.photos.map((value, index) => ({ ...value, preview: recovered.previews?.[index] })); editor.revision = recovered.expectedRevision; drawPhotos(); changed(); status.textContent = 'Unsaved work restored. Review it before saving.'; // NEW
-                    })); // NEW
+                    }, undefined, "Restore the recovered unsaved work into this journal editor.")); // NEW // CHANGE: P2 tooltip scope and prerequisites.
                 } // NEW
                 title.focus(); // NEW
             } catch (error) { report(error); } // NEW
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         } // NEW
         async function save(publish, after) { // NEW
             if (!editor || busy) return; // NEW
@@ -248,7 +268,7 @@
                 if (error.code === 'JOURNAL_CONFLICT') footer.prepend(button('Review latest revision', () => { // NEW
                     const comparison = node('section', null, 'trellis-journal-conflict'); // NEW
                     void call('entry', { entryId: draft.id, draft: true }).then(result => { // NEW
-                        if (!valid() || !result.entry) return; comparison.replaceChildren(node('h3', 'Latest saved revision'), node('h4', result.entry.content.title), rich(result.entry.content.body), node('p', 'Your unsaved work remains in the editor. Copy any changes you need before retrying.'), button('Use this revision as the base for my edit', () => { draft.revision = result.entry.revision; comparison.remove(); status.textContent = 'Review your text, then save to replace the latest draft.'; })); body.prepend(comparison); // NEW
+                        if (!valid() || !result.entry) return; comparison.replaceChildren(node('h3', 'Latest saved revision'), node('h4', result.entry.content.title), rich(result.entry.content.body), node('p', 'Your unsaved work remains in the editor. Copy any changes you need before retrying.'), button('Use this revision as the base for my edit', () => { draft.revision = result.entry.revision; comparison.remove(); status.textContent = 'Review your text, then save to replace the latest draft.'; }, undefined, "Use the latest saved revision as the base for this edit; review your text before replacing the latest draft.")); body.prepend(comparison); // NEW // CHANGE: P2 tooltip scope and prerequisites.
                     }).catch(report); // NEW
                 })); // NEW
             } finally { if (alive) setBusy(false); } // NEW
@@ -271,17 +291,26 @@
             }; // NEW
             pollTimer = root.setTimeout(check, 1500); // NEW
         } // NEW
-        async function manageImages() { // NEW
+        async function manageImages() {
+            const loadingScope = root.TrellisLoading?.begin('journal-view', { owner: dialog }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
             resetView(); body.append(button('← Back to journal', () => navigate(home)), node('h3', 'Manage images')); // NEW
             if (options.manageImages) { const host = node('div', null, 'trellis-journal-image-manager'); body.append(host); options.manageImages(host); footer.append(button('Done', () => navigate(home))); return; } // NEW
             if (options.owner.kind === 'project') { report(Error('Download this project before managing its cover and thumbnail.')); footer.append(button('Back to journal', home)); return; } // NEW
             if (!root.TrellisSplashEnhancements) { report(Error('Image controls are still loading. Reopen this viewer.')); return; } // NEW
             const panel = node('section', null, 'trellis-journal-image-manager'), records = {}, controls = []; let current, photos = [], revisions = {}; // NEW
             body.append(node('p', 'The cover introduces your community. A custom thumbnail can use a different crop or photo.'), panel); // NEW
-            async function hydrate() { // NEW
+            async function hydrate() {
+                const loadingScope = root.TrellisLoading?.begin('journal-view', { owner: dialog }); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
                 current = (await call('entry', { entryId: 'cover', draft: true })).entry; photos = current?.content.photos || []; // NEW
                 for (let index = 0; index < Math.min(2, photos.length); index++) { const photo = photos[index], image = await call('media', { entryId: 'cover', index, draft: true }), source = photo.editing ? await call('media', { entryId: 'cover', index, draft: true, source: true }) : image; records[index === 0 ? 'full' : 'thumbnail'] = { version: '1', dataUrl: image.dataUrl, shape: photo.shape || (index ? 'landscape' : 'square'), editing: { sourceDataUrl: source.dataUrl, centerX: photo.editing?.centerX ?? .5, centerY: photo.editing?.centerY ?? .5, zoom: photo.editing?.zoom || 1, shape: photo.shape || (index ? 'landscape' : 'square') } }; } // NEW
                 if (photos.length < 2) records.thumbnail = null; // NEW
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             } // NEW
             try { await hydrate(); if (!valid() || !panel.isConnected) return; } catch (error) { report(error); return; } // NEW
             async function saveImage(target, image) { // NEW
@@ -300,6 +329,7 @@
                 host.append(widget); controls.push(widget.querySelector('.trellis-avatar-control')); // NEW
             } // NEW
             footer.append(button('Done', () => navigate(home))); // NEW
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         } // NEW
         openDialog(dialog); close.focus(); void home(); // NEW
         identityTimer = root.setInterval(() => { if (!valid()) destroy(); }, 1000); // NEW

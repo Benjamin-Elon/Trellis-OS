@@ -60,11 +60,11 @@ test('failure succession skips a connected but nonresponsive incumbent and an un
     assert.equal(adopted?.payload.successorDeviceId, 'C'); assert.equal(adopted.payload.mode, 'takeover'); // NEW
 }); // NEW
 
-test('inventory-enabled gardens require matching signed successor support without changing plain-garden compatibility', () => { // NEW
+test('every garden requires current field and membership support alongside its domain extensions', () => { // NEW
     const f = fixture(), current = f.transition('B'), payload = { ...current.payload.readiness.payload }; delete payload.extensions; // NEW
     const legacy = signRecord({ ...current.payload, readiness: signRecord(payload, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
-    assert.equal(verifyCoordinatorTransition(legacy, f).deviceId, 'B'); // NEW
-    f.state.inventoryProtocol = 1; assert.deepEqual(requiredCoordinatorExtensions(f.state), { inventory: 1 }); // NEW
+    assert.throws(() => verifyCoordinatorTransition(legacy, f), /required coordinator extensions/); // CHANGE: new pilot builds always require the automatic setup contract. // NEW
+    f.state.inventoryProtocol = 1; assert.deepEqual(requiredCoordinatorExtensions(f.state), { communityMembership: 1, fieldProcessing: 1, inventory: 1 }); // NEW
     assert.throws(() => verifyCoordinatorTransition(legacy, f), /required coordinator extensions/); // NEW
     assert.equal(verifyCoordinatorTransition(f.transition('B'), f).deviceId, 'B'); // NEW
     f.state.exchangeProtocol = 1; const privateReady = f.transition('B'), extensions = { ...privateReady.payload.readiness.payload.extensions }; delete extensions.privateCoordination; // CHANGE
@@ -75,7 +75,7 @@ test('inventory-enabled gardens require matching signed successor support withou
 
 test('private directory routing retains its coordinator requirement after active references are withdrawn', () => { // NEW
     const f = fixture(); f.state.state = { exchangeDirectoryProtocol: 1, exchangeReferences: {} }; // NEW
-    assert.deepEqual(requiredCoordinatorExtensions(f.state), { exchangeDirectory: 1 }); assert.equal(verifyCoordinatorTransition(f.transition('B'), f).deviceId, 'B'); // NEW
+    assert.deepEqual(requiredCoordinatorExtensions(f.state), { communityMembership: 1, fieldProcessing: 1, exchangeDirectory: 1 }); assert.equal(verifyCoordinatorTransition(f.transition('B'), f).deviceId, 'B'); // NEW
     const transition = f.transition('B'), readiness = { ...transition.payload.readiness.payload, extensions: { inventory: 1, exchangeDiscovery: 1, deviceRevocation: 1 } }; // NEW
     const unsupported = signRecord({ ...transition.payload, readiness: signRecord(readiness, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
     assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // NEW
@@ -93,7 +93,7 @@ test('portable coordinator ancestry retains the predecessor’s required invento
 
 test('linked-device retirement survives portable authority and succession and blocks unsupported readiness or dropped fences', () => { // NEW
     const f = fixture(), retired = { deviceId: 'E', userId: 'C', publicKey: f.pairs.E.publicKey, epoch: f.state.epoch, acceptedThrough: 4, retiredAt: 1, identityRevocation: { identityId: 'C-identity', revocationId: 'removed-personal-device' } }; // NEW
-    f.canvas.retiredMembers = [retired]; assert.deepEqual(requiredCoordinatorExtensions(f.state, f.canvas), { deviceRevocation: 1 }); // NEW
+    f.canvas.retiredMembers = [retired]; assert.deepEqual(requiredCoordinatorExtensions(f.state, f.canvas), { communityMembership: 1, fieldProcessing: 1, deviceRevocation: 1 }); // NEW
     const authority = projectAuthority(f.canvas, f.state, f.checkpointId, 'A', f.pairs.A.privateKey), transition = f.transition('B'), anchor = { shareId: 'garden', diagramId: 'diagram', genesisCoordinatorPublicKey: f.pairs.A.publicKey }; // NEW
     assert.deepEqual(verifyProjectAuthority({ ancestry: [], authority }, anchor).retiredMembers, [retired]); // NEW
     const readiness = { ...transition.payload.readiness.payload, extensions: { inventory: 1, exchangeDiscovery: 1 } }, unsupported = signRecord({ ...transition.payload, readiness: signRecord(readiness, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW
@@ -108,7 +108,7 @@ test('linked-device retirement survives portable authority and succession and bl
 
 test('directories retain their discovery support requirement even after the last advertisement is withdrawn', () => { // NEW
     const f = fixture(); f.state.state = { exchangeDiscoveryProtocol: 1, exchangeListings: {} }; // NEW
-    assert.deepEqual(requiredCoordinatorExtensions(f.state), { exchangeDiscovery: 1 }); // NEW
+    assert.deepEqual(requiredCoordinatorExtensions(f.state), { communityMembership: 1, fieldProcessing: 1, exchangeDiscovery: 1 }); // NEW
     const transition = f.transition('B'); assert.equal(verifyCoordinatorTransition(transition, f).deviceId, 'B'); // NEW
     const readiness = signRecord({ ...transition.payload.readiness.payload, extensions: { inventory: 1 } }, f.pairs.B.privateKey); // NEW
     const unsupported = signRecord({ ...transition.payload, readiness }, f.pairs.A.privateKey); assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // NEW
@@ -197,13 +197,13 @@ test('automatic backup trusts coordinator approval without granting personal own
     assert.equal(automaticBackupApproval(approval, canvas), true); // CHANGE
     const acceptance = signRecord({ version: 1, kind: 'backup-acceptance', approvalHash: digest(canonical(approval)), deviceId: 'E', enabled: true, ready: true, revision: 1 }, f.pairs.E.privateKey); // CHANGE
     assert.equal(verifyBackupConsent({ approval, acceptance, role: { deviceId: 'E', publicKey: f.pairs.E.publicKey } }, canvas, f.state.xml).rank, 1); // CHANGE
-    assert.deepEqual(requiredCoordinatorExtensions({ backupConsents: [{ approval }] }), { ownerInventories: 1 }); // CHANGE
+    assert.deepEqual(requiredCoordinatorExtensions({ backupConsents: [{ approval }] }), { communityMembership: 1, fieldProcessing: 1, ownerInventories: 1 }); // CHANGE
     const successor = f.transition('B'), legacyReadiness = { ...successor.payload.readiness.payload, extensions: { inventory: 1 } }; // CHANGE
     assert.throws(() => verifyCoordinatorTransition(signRecord({ ...successor.payload, readiness: signRecord(legacyReadiness, f.pairs.B.privateKey) }, f.pairs.A.privateKey), { ...f, state: { ...f.state, ownerInventoryProtocol: 1 } }), /required coordinator extensions/); // CHANGE
 }); // CHANGE
 
 test('accepted owner settlement requires successor support for archived local fences', () => { // CHANGE
-    assert.deepEqual(requiredCoordinatorExtensions({ ownerSettlementProtocol: 1 }), { ownerSettlements: 1 }); // CHANGE
+    assert.deepEqual(requiredCoordinatorExtensions({ ownerSettlementProtocol: 1 }), { communityMembership: 1, fieldProcessing: 1, ownerSettlements: 1 }); // CHANGE
 }); // CHANGE
 
 test('coordinator succession rejects a successor without archived owner accounting support', () => { // CHANGE
@@ -239,7 +239,7 @@ test('unchanged planned handoff preserves its offer until the successor can ackn
 
 test('seed request succession requires support for recovering the accepted original intent', () => { // CHANGE
     const f = fixture(); f.state.seedRequestProtocol = 1; // CHANGE
-    assert.deepEqual(requiredCoordinatorExtensions({ seedRequestProtocol: 1 }), { seedRequests: 1, seedRequestRecovery: 1 }); // CHANGE
+    assert.deepEqual(requiredCoordinatorExtensions({ seedRequestProtocol: 1 }), { communityMembership: 1, fieldProcessing: 1, seedRequests: 1, seedRequestRecovery: 1 }); // CHANGE
     const transition = f.transition('B'), extensions = { ...transition.payload.readiness.payload.extensions }; delete extensions.seedRequestRecovery; // CHANGE
     const unsupported = signRecord({ ...transition.payload, readiness: signRecord({ ...transition.payload.readiness.payload, extensions }, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // CHANGE
     assert.throws(() => verifyCoordinatorTransition(unsupported, f), /required coordinator extensions/); // CHANGE

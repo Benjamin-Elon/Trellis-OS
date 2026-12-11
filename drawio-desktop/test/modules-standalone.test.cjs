@@ -100,8 +100,8 @@ class TestModel {
         this.listeners.get(eventName).push(listener);
     }
 
-    fire(eventName) {
-        (this.listeners.get(eventName) || []).forEach(listener => listener(this, {}));
+    fire(eventName, event = {}) { // CHANGE
+        (this.listeners.get(eventName) || []).forEach(listener => listener(this, event)); // CHANGE
     }
 }
 
@@ -258,6 +258,7 @@ function makeHarness() {
     const ui = {
         editor: { graph, addListener(eventName, listener) { addMappedListener(editorListeners, eventName, listener); } }, // CHANGE
         actions,
+        showImageDialog(_title, _value, callback) { insertImageCalls++; callback('data:image/png;base64,test', 20, 20); }, // NEW: match the host image-picker callback, without inserting an unrelated graph vertex.
         prompt(message, value, callback) {
             promptCalls.push({ message, value });
             callback(promptValue);
@@ -292,6 +293,7 @@ function makeHarness() {
         },
         mxEvent: {
             CHANGE: "change",
+            BEFORE_UNDO: "beforeUndo", // CHANGE: summary finalization runs before native history notification.
             REMOVE_CELLS: "removeCells", // NEW
             ADD_CELLS: "addCells",
             CELLS_ADDED: "cellsAdded",
@@ -320,6 +322,7 @@ function makeHarness() {
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     return {
         dom,
+        ui, // NEW: exercise real picker cancellation through the host callback boundary.
         document,
         graph,
         model,
@@ -2350,7 +2353,7 @@ test("v2 role card summary syncs name and role without prefixing value fields", 
     assert.match(String(role.value), /Unspecified role/);
     harness.model.setValue(nameRow, "Bob");
     harness.model.setValue(titleRow, "Lead gardener");
-    harness.model.fire("change");
+    harness.model.fire("beforeUndo", makeEventObject("beforeUndo", ["edit", { changes: [{ cell: nameRow }, { cell: titleRow }] }])); // CHANGE
     assert.match(String(role.value), /Bob/);
     assert.match(String(role.value), /Lead gardener/);
     assert.equal(nameRow.value, "Bob");
@@ -2479,6 +2482,14 @@ test("canceling the native role image picker leaves the photo unchanged", async 
     await waitForTimers();
     assert.equal(getRoleAvatar(imageRow), null);
     assert.deepEqual(harness.electronRequests.map(item => item.action), ["getPicturesFolder", "showOpenDialog"]);
+}); // NEW
+
+test('cancelled browser role picker cannot intercept a later unrelated image', async t => { // NEW
+    const h = makeHarness(); t.after(() => h.dom.window.close()); const { role, imageRow } = createRoleFixture(h), original = h.graph.insertVertex; let finish; // NEW
+    h.ui.showImageDialog = (_title, _value, callback) => { finish = callback; }; h.ui.actions.get = () => ({ funct() { h.ui.showImageDialog('Image', '', () => {}); } }); // NEW
+    h.graph.__trellisModules.selectRoleImage(role); finish(null); assert.equal(h.graph.insertVertex, original); // NEW
+    const unrelated = h.graph.insertVertex(h.root, 'unrelated', '', 0, 0, 20, 20, 'shape=image;'); await waitForTimers(); // NEW
+    assert.equal(getRoleAvatar(imageRow), null); assert.equal(unrelated.parent, h.root); // NEW
 }); // NEW
 
 test("clicking an existing role avatar replaces it with a native image", async () => {

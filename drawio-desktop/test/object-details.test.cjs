@@ -2,6 +2,15 @@
 const assert = require('node:assert/strict'); // NEW
 const test = require('node:test'); // NEW
 const harness = require('./helpers/object-details-harness.cjs'); // NEW
+
+test('native graph destruction flushes details and removes the editor layer without a synthetic event', t => { // NEW
+    const h = harness(t), cell = h.vertex('dispose', '<p>Accepted</p>'); // NEW
+    h.controller.open(cell); const editor = h.type(cell, '<p>Keep on disposal</p>'); // NEW
+    h.graph.destroy(); // NEW
+    assert.equal(cell.getAttribute('trellis_details_html'), '<p>Keep on disposal</p>'); // NEW
+    assert.equal(editor.isConnected, false); // NEW
+    h.w.dispatchEvent(new h.w.Event('resize')); assert.equal(h.w.document.querySelector('.trellis-object-details'), null); // NEW
+}); // NEW
 test('discard closes an affected details panel without committing its text or altering unrelated edits', async t => { // CHANGE
     const h = harness(t), cell = h.vertex('held', '<p>Accepted</p>'), other = h.vertex('other', '<p>Other</p>'); h.controller.open(cell); h.type(cell, '<p>Unfinished private text</p>'); // CHANGE
     const field = h.input(cell); h.controller.discardHolds(['["page-a","held"]']); assert.equal(field.isConnected, false); // CHANGE

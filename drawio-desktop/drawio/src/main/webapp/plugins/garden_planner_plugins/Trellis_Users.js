@@ -10,6 +10,9 @@ Draw.loadPlugin(function (ui) {
     graph.__trellisUsersInstalled = true;
 
     const model = graph.getModel();
+    const usersDisposers = []; // CHANGE
+    const destroyUsersGraph = graph.destroy; // CHANGE
+    graph.destroy = function () { usersDisposers.splice(0).reverse().forEach(dispose => dispose()); return destroyUsersGraph.apply(this, arguments); }; // CHANGE
     const editContext = window.TrellisEditContext?.install(ui); // NEW: capture provenance before model observers and generators run.
 
     const ATTR_STORE = "trellis_users_json";
@@ -167,6 +170,7 @@ Draw.loadPlugin(function (ui) {
     };
 
     function diagramSharedPolicy() { // NEW: match policy to this document even while composing a draft write.
+        if (window.trellisFieldWorker) return graph.__trellisSharedPolicy || null; // NEW: the native job fixes the accepted project policy across its existing pages.
         const cell = metadataCell(), id = cell?.getAttribute?.(ATTR_HISTORY_ID) || cell?.getAttribute?.(ATTR_REMEMBER_DIAGRAM_ID);
         return id && graph.__trellisSharedPolicy?.diagramId === id ? graph.__trellisSharedPolicy : null; // CHANGE
     }
@@ -317,6 +321,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function readStore() {
+        if (window.trellisFieldWorker && graph.__trellisSharedPolicy) return normalizeStore(graph.__trellisSharedPolicy.store); // NEW
         const policy = sharedPolicy(); // CHANGE
         return policy ? normalizeStore(policy.store) : readLocalStore(); // CHANGE
     }
@@ -693,6 +698,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function getDiagramLoginKey(create) {
+        if (window.trellisFieldWorker) return window.trellisFieldWorker.context.diagramId; // NEW: all pages use the native job's verified project boundary.
         const cell = metadataCell();
         let key = getAttr(cell, ATTR_REMEMBER_DIAGRAM_ID);
         if (!key && !create) key = getAttr(cell, ATTR_HISTORY_ID);
@@ -713,6 +719,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     function currentUser() { // CHANGE
+        const actor = window.trellisFieldWorker?.context; // NEW: a native isolated renderer supplies one verified actor and has no personal identity keys.
+        if (actor) return readStore().users.find(user => user.id === actor.workerId && user.portableIdentityId === actor.identityId && !user.disabled) || null; // NEW
         if (!membershipSession || membershipSession.diagramKey !== getDiagramLoginKey(false)) return null; // CHANGE
         const users = readStore().users, matches = users.filter(user => user.portableIdentityId === membershipSession.identityId); // CHANGE
         if (matches.length === 1 && !matches[0].disabled && matches[0].id === currentUserId) return matches[0]; // CHANGE
@@ -1427,6 +1435,7 @@ Draw.loadPlugin(function (ui) {
 
     /** Bare graph models gain an editor page on opening; retain their accepted logical page until the first save. */ // NEW
     function permissionPageId() { // NEW
+        if (window.trellisFieldWorker) return window.TrellisFieldWorkerRuntime.currentPageId(); // NEW
         const page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '', metadata = metadataCell(), policy = graph.__trellisSharedPolicy; // NEW
         const diagram = metadata?.getAttribute?.(ATTR_HISTORY_ID) || metadata?.getAttribute?.(ATTR_REMEMBER_DIAGRAM_ID), id = String(cellStableId(metadata)); // NEW
         return policy && policy.diagramId === diagram && policy.cells.has(JSON.stringify(['', id])) && !policy.cells.has(JSON.stringify([page, id])) ? '' : page; // CHANGE
@@ -1694,7 +1703,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function syncTeamDerivedGrants() {
-        if (syncingTeamDerivedGrants) return; // NEW
+        if (syncingTeamDerivedGrants || ui.__trellisDocumentResetDepth > 0) return; // CHANGE: document disposal must not reconcile or author grants.
         if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => syncTeamDerivedGrants()); // CHANGE: derived mirrors must not make an automatic membership transaction look manual.
         const ownUpdate = !graph[INTERNAL_FLAG]; // NEW
         syncingTeamDerivedGrants = true; // NEW
@@ -1852,52 +1861,6 @@ Draw.loadPlugin(function (ui) {
         if (isGardenBed(cell)) return "garden bed";
         return "";
     }
-
-    /** // NEW
-     * Project direct relationships on this page without creating links, IDs, memberships, or grants. // NEW
-     * Role fields resolve to their card; either selected endpoint includes the relationship. // NEW
-     * @param {mxCell[]} selection Current page scopes, role cards, or team sections. // NEW
-     * @returns {Array<{subjectCell: mxCell, scopeCell: mxCell, kind: string, preset?: string, presetLabel?: string}>} Transient connector data. // NEW
-     */ // NEW
-    function getSelectedScopeRelationships(selection) { // NEW
-        const store = readStore(); // NEW
-        if (!store.usersEnabled || !selection?.length) return []; // NEW
-        const cells = allCellsMatching(function () { return true; }), live = new Set(cells); // NEW
-        const selected = new Set(), users = new Set(store.users.filter(user => !user.disabled).map(user => user.id)); // NEW
-        for (const cell of selection) { // NEW
-            if (!live.has(cell)) continue; // NEW
-            for (let cursor = cell; cursor; cursor = parentOf(cursor)) { // NEW
-                if (isRoleCard(cursor) || isTeamSection(cursor)) { selected.add(cursor); break; } // NEW
-                if (eligibleScopeType(cursor)) { if (cursor === cell) selected.add(cursor); break; } // NEW
-            } // NEW
-        } // NEW
-        if (!selected.size) return []; // NEW
-        const roles = new Map(), teams = new Map(); // NEW
-        for (const cell of cells) { // NEW
-            const userId = getAttr(cell, ATTR_ROLE_USER); // NEW
-            if (isRoleCard(cell) && getAttr(cell, ATTR_ROLE_INACTIVE) !== "1" && users.has(userId)) { // NEW
-                if (!roles.has(userId)) roles.set(userId, []); // NEW
-                roles.get(userId).push(cell); // NEW
-            } // NEW
-            if (isTeamSection(cell) && getAttr(cell, ATTR_TEAM_ARCHIVED) !== "1" && getAttr(cell, ATTR_TEAM_UNASSIGNED) !== "1") { // NEW
-                const id = teamSectionIdForRead(cell); // NEW
-                if (id) { if (!teams.has(id)) teams.set(id, []); teams.get(id).push(cell); } // NEW
-            } // NEW
-        } // NEW
-        const relationships = []; // NEW
-        function add(subjectCell, scopeCell, kind, preset) { // NEW
-            if (subjectCell !== scopeCell && (selected.has(subjectCell) || selected.has(scopeCell))) relationships.push({ subjectCell, scopeCell, kind, ...(preset ? { preset, presetLabel: presetLabel(preset) } : {}) }); // NEW
-        } // NEW
-        for (const scope of cells) { // NEW
-            if (!eligibleScopeType(scope)) continue; // NEW
-            for (const role of roles.get(getAttr(scope, ATTR_OWNER)) || []) add(role, scope, "ownership"); // NEW
-            for (const grant of getScopeGrants(scope)) { // NEW
-                if (grant.subjectType !== "team" || grant.derived) continue; // NEW
-                for (const team of teams.get(grant.teamId) || []) add(team, scope, "team-access", grant.preset); // NEW
-            } // NEW
-        } // NEW
-        return relationships; // NEW
-    } // NEW
 
     function cellLabel(cell) {
         const label = getAttr(cell, "label");
@@ -2432,9 +2395,9 @@ Draw.loadPlugin(function (ui) {
         const lines = [
             "You have been invited to collaborate on a Trellis garden project.", // CHANGE: project terminology.
             "",
-            "1. On the Trellis OS Home screen, choose Join a garden project and paste this invitation email.", // CHANGE
+            "1. On the TrellisOS Home screen, choose Join a garden project and paste this invitation email.", // CHANGE
             "2. Send the prepared device reply to the sender and wait for an admin to approve it.", // CHANGE
-            "3. Return to Pending invitations in Garden Projects and choose Open project when ready.", // CHANGE: Trellis OS branding.
+            "3. Return to Pending invitations in Garden Projects and choose Open project when ready.", // CHANGE: TrellisOS branding.
             "4. The guide accepts the invitation and adds the project to your Trellis identity.", // CHANGE
             "",
             "Trellis invite code: " + code,
@@ -3158,7 +3121,7 @@ Draw.loadPlugin(function (ui) {
 
     /** Validate one native transaction against captured prior authority, then retain the existing stamping/undo mechanics. */ // NEW
     function inspectModelChange(_sender, evt) { // CHANGE
-        if (graph[REJECT_FLAG] || (ui && ui.openingFile) || graphXmlLoading > 0) return; // CHANGE
+        if (graph[REJECT_FLAG] || (ui && (ui.openingFile || ui.__trellisDocumentResetDepth > 0)) || graphXmlLoading > 0) return; // CHANGE: native disposal clears identities without proposing a roster edit.
         const edit = evt?.getProperty?.('edit'); if (edit && (edit.undone || edit.redone)) return; // CHANGE
         const changes = edit?.changes || []; if (!changes.length) return; // CHANGE
         try { // CHANGE
@@ -3175,7 +3138,7 @@ Draw.loadPlugin(function (ui) {
             if (!graph[INTERNAL_FLAG]) stampAcceptedActorMetadata(edit, changes); // CHANGE: include creator binding in the same validated, reversible transaction.
             operationFacts = new WeakMap(); after = permissionSnapshotFor(pendingPermissionChanges(changes), false); // CHANGE: stamping mutates values; retain original authority.
             const referenceEffects = referencePermissionEffects(pending); // CHANGE
-            const result = window.TrellisPermissionCore.validateTransition(before, after, currentUserId, nowMs(), { policy: priorPolicy, seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)), referenceChangeAllowed: (old, next, names) => { const core = window.TrellisReferenceCore; return referenceEffects.has(old.key) && names.every(name => [...core.GARDEN_DEFAULT_ATTRIBUTES, core.ATTR, core.PROPOSALS, ...core.CATALOGS].includes(name)); }, commentsChangeAllowed: (a, b, actor, at) => window.TrellisDetailsCore?.commentsChangeAllowed(a, b, actor, at) || false }); // CHANGE
+            const result = window.TrellisPermissionCore.validateTransition(before, after, currentUser()?.id || '', nowMs(), { policy: priorPolicy, seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)), referenceChangeAllowed: (old, next, names) => { const core = window.TrellisReferenceCore; return referenceEffects.has(old.key) && names.every(name => [...core.GARDEN_DEFAULT_ATTRIBUTES, core.ATTR, core.PROPOSALS, ...core.CATALOGS].includes(name)); }, commentsChangeAllowed: (a, b, actor, at) => window.TrellisDetailsCore?.commentsChangeAllowed(a, b, actor, at) || false }); // CHANGE: validate the actual authenticated interactive or isolated worker actor.
             if (!result.allowed) { rejectEdit(edit, result.reason, { cell: cellFromChange(changes[0]) }); return; } // NEW
         } catch (_) { rejectEdit(edit, 'Invalid permission data.', { cell: cellFromChange(changes[0]) }); } finally { permissionOperation = null; permissionTransaction = null; operationFacts = null; } // CHANGE
     } // CHANGE
@@ -3756,6 +3719,7 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         if (!checking) card.appendChild(makeButton('Return to login', () => { void returnToLoginFromAccess(card, message); }, 'close')); // NEW
         authOverlay.appendChild(card); host.appendChild(authOverlay); setGraphAuthBlocked(true); // CHANGE
+        if (!checking) window.TrellisLoading?.requireInput(authOverlay, 'project-access'); // NEW
         const surface = authOverlay, focus = () => (card.querySelector('button:not(:disabled)') || card).focus({ preventScroll: true }); // NEW
         const keydown = event => { // NEW: editor shortcuts and tab navigation cannot escape the visible access screen.
             if (authOverlay !== surface) return; // NEW
@@ -3839,6 +3803,7 @@ Draw.loadPlugin(function (ui) {
     /** Settle captured waiters before a replacement attempt can take ownership. */ // NEW
     function settleAccessAttempt(attempt, result) { // NEW
         if (!attempt || accessAttempt !== attempt) return; // NEW
+        void attempt.loading?.finish(); // NEW
         if (graphOpenedDocument === attempt.document) graphOpenedDocument = null; // NEW: a completed direct XML load cannot consume a future independent fileLoaded event.
         accessAttempt = null; clearTimeout(attempt.timer); attempt.resolve(result); // NEW
     } // NEW
@@ -3870,6 +3835,7 @@ Draw.loadPlugin(function (ui) {
         settleAccessAttempt(accessAttempt, { ok: false, reason: 'The identity or project changed.' }); // NEW
         if (!isEnabled() || !ui.getCurrentFile?.()) { projectAccessState = 'idle'; applyAuthGateIfNeeded(); loginRestoration = Promise.resolve({ ok: false }); return loginRestoration; } // CHANGE
         const attempt = { request: ++membershipRequest, document: accessDocument, timer: null, resolve: null, promise: null }; // NEW
+        attempt.loading = window.TrellisLoading?.begin('project-access'); // NEW
         attempt.promise = new Promise(resolve => { attempt.resolve = resolve; }); accessAttempt = attempt; loginRestoration = attempt.promise; // NEW
         projectAccessState = 'checking'; projectAccessError = ''; applyAuthGateIfNeeded(); // NEW: preserve an already verified actor during an explicit synchronization recheck.
         attempt.timer = setTimeout(() => failAccessAttempt(attempt, 'The project access check did not respond within 15 seconds. Retry or return to login.'), 15000); // NEW
@@ -3880,7 +3846,11 @@ Draw.loadPlugin(function (ui) {
         }; // NEW
         try { // NEW: synchronous bridge failures use the same recovery as rejected IPC requests.
             if (!window.trellisIdentity?.getSession) throw new Error('The identity service is unavailable.'); // NEW
-            Promise.resolve(window.trellisIdentity.getSession()).then(receive, () => failAccessAttempt(attempt, 'Trellis could not read your authenticated identity. Retry or return to login.')).catch(() => failAccessAttempt(attempt, 'Trellis could not verify project membership. Retry or return to login.')); // NEW
+            const read = () => { // NEW
+                if (accessAttempt !== attempt) return; // NEW
+                return Promise.resolve(window.trellisIdentity.getSession()).then(receive, () => failAccessAttempt(attempt, 'Trellis could not read your authenticated identity. Retry or return to login.')).catch(() => failAccessAttempt(attempt, 'Trellis could not verify project membership. Retry or return to login.')); // CHANGE
+            }; // NEW
+            if (attempt.loading) attempt.loading.ready.then(read).catch(() => failAccessAttempt(attempt, 'The identity service is unavailable. Retry or return to login.')); else read(); // NEW
         } catch (_) { failAccessAttempt(attempt, 'The identity service is unavailable. Retry or return to login.'); } // NEW
         return attempt.promise; // NEW
     } // CHANGE
@@ -4153,7 +4123,9 @@ Draw.loadPlugin(function (ui) {
         refreshPanel();
     }
 
+    let gardenAccessPopup; // NEW
     function installGardenAccessDismissHandlers() {
+        if (window.TrellisPopup) return; // NEW: shared capture handling dismisses only the innermost popup.
         if (!document || gardenAccessOutsideHandler) return;
         gardenAccessOutsideHandler = function (evt) {
             if (!openGardenAccessUserId) return;
@@ -4242,7 +4214,9 @@ Draw.loadPlugin(function (ui) {
             empty.style.cssText = "color:var(--trellis-surface-muted,#6B7280);padding:4px 2px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             popover.appendChild(empty);
         }
-        dropdown.appendChild(popover);
+        dropdown.appendChild(popover); // CHANGE
+        gardenAccessPopup?.dispose(); const controller = window.TrellisPopup?.create({ element: popover, owner: dropdown, anchor: button, boundary: panel, requestClose(reason) { controller.hide(); closeGardenAccessPopover(); if (reason === 'escape') panel.querySelector('.trellis-users-garden-access-button')?.focus(); } }); gardenAccessPopup = controller; // NEW
+        if (controller) document.defaultView.queueMicrotask(() => controller.open()); // NEW
         parent.appendChild(dropdown);
         setTimeout(function () { if (search && typeof search.focus === "function") search.focus(); }, 0);
     }
@@ -5303,9 +5277,10 @@ Draw.loadPlugin(function (ui) {
     }
 
     function installTeamPermissionModeShortcuts() {
-        if (!document || document.__trellisTeamPermissionShortcutsInstalled) return; // NEW
-        document.__trellisTeamPermissionShortcutsInstalled = true; // NEW
-        document.addEventListener("keydown", function (evt) { if (evt && evt.key === "Escape" && teamPermissionMode) closeTeamPermissionMode(); }, true); // NEW
+        if (!document) return; // CHANGE: the plugin's graph install guard owns repeated initialization.
+        const escapePermissionMode = evt => { if (evt?.key === 'Escape' && teamPermissionMode) closeTeamPermissionMode(); }; // CHANGE
+        document.addEventListener('keydown', escapePermissionMode, true); // CHANGE
+        usersDisposers.push(() => { document.removeEventListener('keydown', escapePermissionMode, true); closeTeamPermissionMode(); closeRejectedEditPopover(); closeGardenAccessPopover(); }); // CHANGE
     }
 
     function installAction() {
@@ -5386,7 +5361,7 @@ Draw.loadPlugin(function (ui) {
             if (!editingText && !allowed(graph.getSelectionCells())) { event.preventDefault(); event.stopImmediatePropagation(); } // CHANGE
         }; // CHANGE
         for (const type of ['copy', 'cut']) document.addEventListener(type, onClipboardEvent, true); // CHANGE
-        if (mxEvent.DESTROY) graph.addListener?.(mxEvent.DESTROY, () => { for (const type of ['copy', 'cut']) document.removeEventListener(type, onClipboardEvent, true); }); // CHANGE
+        usersDisposers.push(() => { for (const type of ['copy', 'cut']) document.removeEventListener(type, onClipboardEvent, true); }); // CHANGE
     } // CHANGE
 
     let membershipPreview = null, membershipApproval = null, membershipHistoryApplying = false; // CHANGE
@@ -5489,7 +5464,7 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
     /** Suspend an unnotified native edit, preserving its exact reversible changes and previous Undo/Redo history. */ // CHANGE
     function gateMembershipEdit(edit) { // CHANGE
-        if (!edit?.changes?.length || graph[REJECT_FLAG] || ui.openingFile || graphXmlLoading || graph.__trellisSharingApplying || graph.__ccHistoryRestoring || graph.__trellisLocalViewChanging || membershipHistoryApplying) return; // CHANGE
+        if (!edit?.changes?.length || graph[REJECT_FLAG] || ui.openingFile || ui.__trellisDocumentResetDepth > 0 || graphXmlLoading || graph.__trellisSharingApplying || graph.__ccHistoryRestoring || graph.__trellisLocalViewChanging || membershipHistoryApplying) return; // CHANGE: disposing a document cannot initiate membership review.
         const membershipChanges = edit.changes.filter(change => affectsTeamMembership(change, true)); // CHANGE: retain provenance before appending generated grant mirrors.
         if (!membershipChanges.length) return; // CHANGE: geometry, profile text and ordinary garden edits do not need a project-wide membership scan.
         syncTeamDerivedGrants(); // CHANGE: mirrors join the originating edit before review, rather than becoming a later pending native write.
@@ -5594,12 +5569,12 @@ Draw.loadPlugin(function (ui) {
         canManageAccess,
         canCreatePlanting,
         canManagePlanting,
+        getPermissionDecision: permissionDecision, // CHANGE: scheduling feedback reuses the authoritative read-only decision without changing boolean callers.
         canMoveTask,
         canEditTaskDetails,
         effectiveCapabilitiesForCell,
         directCapabilitiesForCell, // CHANGE: default saves require a grant independent of administrator rank.
         getAccessSummary,
-        getSelectedScopeRelationships, // NEW: transient ownership and team-access connectors reuse vertex linking.
         getManagementSummary, // NEW: read-only section eligibility and access-expansion baselines.
         withActorMetadata,
         listUsers,
@@ -5734,16 +5709,17 @@ Draw.loadPlugin(function (ui) {
     window.TrellisSessionHistory?.install(ui, { // NEW: guard manager entry points without changing native compensation edits.
         user: currentUser, enabled: isEnabled, // NEW
         notice: message => ui.editor.setStatus?.(message), // NEW
-        validate: (before, after) => window.TrellisPermissionCore.validateTransition(before, after, currentUserId, nowMs(), { // NEW
+        validate: (before, after) => window.TrellisPermissionCore.validateTransition(before, after, currentUser()?.id || '', nowMs(), { // CHANGE
             policy: acceptedPermissionSnapshot(before), // NEW
             commentsChangeAllowed: (a, b, actor, at) => window.TrellisDetailsCore?.commentsChangeAllowed(a, b, actor, at) || false, // NEW
             seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)) // NEW
         }) // NEW
     }); // NEW
-    window.trellisIdentity?.onStatus?.(value => { // CHANGE: lock and identity changes invalidate membership immediately.
+    const unsubscribeIdentity = window.trellisIdentity?.onStatus?.(value => { // CHANGE: lock and identity changes invalidate membership immediately.
         const session = value?.session; // CHANGE
         if (session !== undefined && (!session || !membershipSession || session.identityId !== membershipSession.identityId || session.generation !== membershipSession.generation)) applyIdentitySession(session); // CHANGE: unchanged transport heartbeats preserve open access forms.
     }); // CHANGE
+    if (unsubscribeIdentity) usersDisposers.push(unsubscribeIdentity); // CHANGE
     installTrellisDebugSurface();
     consoleGroup("[TrellisUsers] loaded", usersDebugStatus());
     if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('trellisGardenToolsReady')); // NEW: notify document startup after installing this tool's API.

@@ -774,6 +774,13 @@ test('scoped scheduler reads the embedded data after the active garden changes, 
     assert.ok(!(await scheduler.listPlantOptions()).some(option => option.name === 'Embedded-only name'), 'an existing view remains pinned');
 });
 
+test('scheduler recreates a cached garden API after its reference scope is released', async t => { // NEW
+    const h = fixture(t), garden = h.garden('released-scheduler'); await h.initialize(garden); // NEW
+    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name); // NEW
+    const previous = h.w.USL.scheduler.forGarden(garden); assert.ok((await previous.listPlantOptions()).length); await previous.referenceContext.release(); // NEW
+    const current = h.w.USL.scheduler.forGarden(garden); assert.notEqual(current, previous); assert.ok((await current.listPlantOptions()).length); // NEW
+}); // NEW
+
 test('private unsent work survives reopening and stays isolated from another active user', async t => { // NEW
     const records = new Map(), storage = { read: async key => structuredClone(records.get(key)), write: async (key, value) => { records.set(key, structuredClone(value)); }, remove: async key => { records.delete(key); } }; // NEW
     const h = fixture(t, storage), garden = h.garden('persistent-draft'); await h.initialize(garden); // NEW
@@ -1072,4 +1079,11 @@ test('Garden shared failure saves personal defaults and retry only applies share
     const context=h.graph.__trellisEditContext, original=context.apply, storage=h.w.Storage.prototype, setItem=storage.setItem; let writes=0; storage.setItem=function(key,value) { if (key.includes('garden-creation')) writes++; return setItem.call(this,key,value); }; // NEW
     context.apply=() => {throw new Error('Injected shared failure');}; const save=panel.querySelector('[data-trellis-quickstart=settings-save]'); save.click(); await until(() => /Your layout defaults saved/.test(panel.textContent)); assert.equal(garden.getAttribute('garden_name'),'shared-failure'); assert.equal(h.w.TrellisPreferences.gardenDefaults(h.ui,garden).default_bed_width_cm,240); const savedWrites=writes; // NEW
     context.apply=original; save.click(); await until(() => !panel.isConnected, () => panel.textContent); assert.equal(garden.getAttribute('garden_name'),'Retry shared name'); assert.equal(writes,savedWrites); storage.setItem=setItem; // CHANGE
+}); // NEW
+
+test('native graph disposal releases captured reference views and rejects new contexts', async t => { // NEW
+    const h = fixture(t, undefined, {}, true), garden = h.garden('dispose-references'); await h.initialize(garden); // NEW
+    const context = h.api.sqlContext(garden); context.guard(); h.graph.destroy(); // NEW
+    assert.throws(() => context.guard(), /Reopen this dialog/); // CHANGE: release uses the existing captured-context diagnostic. // NEW
+    assert.throws(() => h.api.sqlContext(garden), /closed|disposed/i); // NEW
 }); // NEW

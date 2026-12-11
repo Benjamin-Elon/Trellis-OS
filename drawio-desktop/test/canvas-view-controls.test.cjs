@@ -22,7 +22,7 @@ function fixture(saved = {}, order = ['Vertex_Linking_Standalone.js', 'Garden_Da
     h.right = graph.insertVertex(h.moduleCell, 'right', h.value({ label: 'Right', linkedTo: 'left' }), 200, 10, 60, 30); // NEW
     h.growth = graph.__trellisPlantingGroup.growth; h.load = file => window.eval(fs.readFileSync(path.join(plugins, file), 'utf8')); // NEW
     order.forEach(h.load); // NEW
-    h.harvest = () => document.querySelector('[data-trellis-harvest-size]'); h.links = () => document.querySelector('[data-trellis-show-links]'); // NEW
+    h.harvest = () => document.querySelector('[data-trellis-current-growth]'); h.links = () => document.querySelector('[data-trellis-show-links]'); // NEW
     h.linkNodes = () => Array.from(graph.view.getOverlayPane().querySelectorAll('*')).filter(node => node.__manualLinkMeta); // NEW
     h.serialize = () => window.mxUtils.getXml(new window.mxCodec().encode(graph.model)); // NEW
     h.snapshot = () => Object.fromEntries(Array.from({ length: window.localStorage.length }, (_, i) => { const key = window.localStorage.key(i); return [key, window.localStorage.getItem(key)]; })); // NEW
@@ -39,14 +39,14 @@ test('controls live after zoom, follow active gardens in every workspace and sur
     try { // NEW
         await h.settle(); const harvest = h.harvest(), links = h.links(), wrap = ui.toolbar.container.querySelector('[data-trellis-canvas-view-controls]'); // CHANGE: the trigger and inputs have separate containers.
         assert.equal(ui.toolbar.container.querySelector('.geZoomInput').nextSibling, wrap); // NEW
-        assert.equal(window.document.querySelector('.trellis-garden-dashboard-toolbar [data-trellis-harvest-size]'), null); // NEW
+        assert.equal(window.document.querySelector('.trellis-garden-dashboard-toolbar [data-trellis-current-growth]'), null); // NEW
         assert.equal(harvest.disabled, false); assert.equal(harvest.checked, false); assert.equal(links.checked, true); // NEW
         for (const [attribute, link] of [['task_module', 'trellis_garden_module_id'], ['team_module', 'linkedTo'], ['roadmap_module', 'roadmap_garden_module_id']]) { // NEW
             const workspace = graph.insertVertex(null, attribute, h.value({ [attribute]: '1', [link]: h.moduleCell.id }), 0, 0, 100, 100, 'module=1;'); // NEW
             graph.setSelectionCell(workspace); await h.settle(); assert.equal(harvest.disabled, false, attribute); // NEW
         } // NEW
         const second = graph.insertVertex(null, 'garden-two', h.value({ garden_module: '1', label: 'Second garden' }), 0, 0, 100, 100, 'module=1;'); // NEW
-        graph.setSelectionCell(h.moduleCell); await h.settle(); harvest.click(); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), true); // NEW
+        graph.setSelectionCell(h.moduleCell); await h.settle(); harvest.click(); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), true); // NEW
         graph.setSelectionCell(second); await h.settle(); assert.equal(harvest.checked, false); assert.match(harvest.parentElement.title, /Second garden/); // NEW
         graph.clearSelection(); await h.settle(); assert.equal(harvest.disabled, true); assert.equal(links.disabled, false); // NEW
         graph.setSelectionCell(h.moduleCell); await h.settle(); assert.equal(harvest.checked, true); // NEW
@@ -54,8 +54,8 @@ test('controls live after zoom, follow active gardens in every workspace and sur
         assert.equal(ui.toolbar.container.querySelector('[data-trellis-canvas-view-controls]'), null); assert.equal(window.document.querySelector('[aria-label="Canvas view options"]').hidden, true); // CHANGE: text mode detaches the trigger while retaining the hidden reusable popover.
         ui.toolbar.container.replaceChildren(...nodes); await h.settle(); assert.equal(h.harvest(), harvest); // NEW
         wrap.remove(); await h.settle(); assert.equal(h.harvest(), harvest, 'toolbar rebuild reuses the original controls'); // NEW
-        let writes = 0; const setter = h.growth.setShowHarvestSize; h.growth.setShowHarvestSize = (...args) => { writes++; setter(...args); }; // NEW
-        harvest.click(); assert.equal(writes, 1); assert.equal(window.document.querySelectorAll('[data-trellis-harvest-size]').length, 1); // NEW
+        let writes = 0; const setter = h.growth.setShowCurrentGrowth; h.growth.setShowCurrentGrowth = (...args) => { writes++; setter(...args); }; // NEW
+        harvest.click(); assert.equal(writes, 1); assert.equal(window.document.querySelectorAll('[data-trellis-current-growth]').length, 1); // NEW
         graph.setEnabled(false); assert.equal(harvest.disabled, false); harvest.click(); assert.equal(writes, 2, 'personal view changes remain usable in read-only graphs'); // NEW
         delete graph.__trellisPlantingGroup.growth; window.dispatchEvent(new window.CustomEvent('trellisPlantGrowthReady')); await h.settle(); assert.equal(harvest.disabled, true); // NEW
         graph.__trellisPlantingGroup.growth = h.growth; window.dispatchEvent(new window.CustomEvent('trellisPlantGrowthReady')); await h.settle(); assert.equal(harvest.disabled, false); // NEW
@@ -69,7 +69,7 @@ test('authorship reuses the existing action, updates both badge lines and never 
         const input = h.authorship(), action = ui.actions.get('trellisShowObjectAttribution'); // NEW
         assert.equal(input.disabled, false); assert.equal(input.checked, true); assert.equal(action.label, 'Show authorship'); // NEW
         assert.equal(input.parentElement.textContent, 'Show authorship'); assert.equal(input.parentElement.title, 'Show who created and last edited selected or hovered objects. This is your personal view preference.'); // NEW
-        assert.deepEqual(Array.from(input.closest('[role="dialog"]').querySelectorAll('label'), label => label.textContent), ['Show harvest size', 'Show links', 'Show structure side lengths', 'Show authorship', 'Night mode', 'Show help']); // CHANGE
+        assert.deepEqual(Array.from(input.closest('[role="dialog"]').querySelectorAll('label'), label => label.textContent), ['Show current growth', 'Show links', 'Show structure side lengths', 'Show authorship', 'Night mode', 'Show help']); // CHANGE
         graph.insertVertex(null, 'another-garden', h.value({ garden_module: '1', label: 'Another garden' }), 2500, 0, 100, 100, 'module=1;'); // NEW: clearing selection has no active garden when more than one is available.
         graph.setSelectionCell(h.left); await h.settle(); graph.setEnabled(false); h.undoManager.clear(); // NEW
         ui.editor.modified = false; graph.model.addListener(window.mxEvent.CHANGE, () => { ui.editor.modified = true; }); // NEW: detect changes reaching the editor's document lifecycle.
@@ -155,19 +155,19 @@ test('the production details toolbar restores the same controls and their curren
     } finally { h.close(); } // NEW
 }); // NEW
 
-test('both preferences survive restart and stay isolated by user; harvest also isolates diagram, page and garden', async () => { // NEW
+test('both preferences survive restart and stay isolated by user; current growth also isolates diagram, page and garden', async () => { // NEW
     let h = fixture(), saved; // NEW
     try { // NEW
         await h.settle(); h.harvest().click(); h.links().click(); // NEW
         const inactive = h.graph.insertVertex(null, 'inactive', h.value({ garden_module: '1', label: 'Inactive garden' }), 0, 0, 100, 100, 'module=1;'); // NEW
-        h.growth.setShowHarvestSize(inactive, true); saved = h.snapshot(); // NEW
+        h.growth.setShowCurrentGrowth(inactive, true); saved = h.snapshot(); // NEW
         h.switchUser('bob'); await h.settle(); assert.equal(h.harvest().checked, false); assert.equal(h.links().checked, true); // NEW
         h.switchUser(null); await h.settle(); assert.equal(h.harvest().checked, false); assert.equal(h.links().checked, true); // NEW
         h.harvest().click(); h.links().click(); h.switchUser('bob'); await h.settle(); assert.equal(h.harvest().checked, false); assert.equal(h.links().checked, true); // NEW
         h.switchUser('alice'); await h.settle(); assert.equal(h.harvest().checked, true); assert.equal(h.links().checked, false); // NEW
-        h.context('document-a', 'page-b'); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), false); // NEW
-        h.context('document-b', 'page-a'); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), false); // NEW
-        h.context('document-a', 'page-a'); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), true); // NEW
+        h.context('document-a', 'page-b'); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), false); // NEW
+        h.context('document-b', 'page-a'); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), false); // NEW
+        h.context('document-a', 'page-a'); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), true); // NEW
     } finally { h.close(); } // NEW
     h = fixture(saved, ['Garden_Dashboard.js', 'Vertex_Linking_Standalone.js']); // NEW
     try { // NEW
@@ -176,31 +176,42 @@ test('both preferences survive restart and stay isolated by user; harvest also i
     } finally { h.close(); } // NEW
 }); // NEW
 
-/** Render a saved outline in a garden that was never selected in the reopened editor. */ // NEW
-function graphOutlineCheck(h) { // NEW
+/** Render an available growth estimate in a garden never selected in the reopened editor. */ // CHANGE
+function graphOutlineCheck(h) { // CHANGE
+    h.window.eval(fs.readFileSync(path.join(plugins, 'Garden_Scheduler_Shared_Core.js'), 'utf8')); // CHANGE: missing growth data must no longer produce a blue fallback outline.
     const inactive = h.graph.insertVertex(null, 'inactive', h.value({ garden_module: '1', label: 'Inactive garden' }), 0, 0, 100, 100, 'module=1;'); // NEW
-    const group = h.graph.insertVertex(inactive, 'planting', h.value({ tiler_group: '1', season_start_year:String(new h.window.Date().getFullYear()), spacing_cm: '40', veg_diameter_cm: '40' }), 300, 300, 100, 100); // NEW
+    const group = h.graph.insertVertex(inactive, 'planting', h.value({ tiler_group: '1', perennial: '1', lifespan_start: '2000-01-01', days_maturity: '100', season_start_year:String(new h.window.Date().getFullYear()), spacing_cm: '40', veg_diameter_cm: '40' }), 300, 300, 100, 100); // NEW
     h.tiler.retileGroup(h.graph, group); h.growth.refresh(); // NEW
     const tile = h.graph.getChildVertices(group)[0]; // NEW
     assert.ok(h.graph.view.getState(tile).shape.node.querySelector('ellipse[stroke="#2563eb"]')); // NEW
     h.switchUser('bob'); h.growth.refresh(); assert.equal(h.graph.view.getState(tile).shape.node.querySelector('ellipse[stroke="#2563eb"]'), null); // NEW
 } // NEW
 
+test('legacy harvest-outline choices do not enable the new current-growth preference', async () => { // CHANGE
+    const key = 'trellis.harvestSize.v1:' + JSON.stringify(['user:alice', 'document-a', 'page-a', 'garden']); // CHANGE
+    const h = fixture({ [key]: 'true' }); // CHANGE
+    try { // CHANGE
+        await h.settle(); assert.equal(h.harvest().checked, false); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), false); // CHANGE
+        h.harvest().click(); const saved = h.snapshot(); // CHANGE
+        assert.equal(saved[key], 'true'); assert.equal(saved[key.replace('harvestSize', 'currentGrowth')], 'true'); // CHANGE
+    } finally { h.close(); } // CHANGE
+}); // CHANGE
+
 test('corrupt or blocked storage defaults safely and preserves session choices without diagram metadata', async () => { // NEW
     const h = fixture(); // NEW
     try { // NEW
         await h.settle(); // NEW
         h.window.localStorage.setItem('trellis.showLinks.v1:' + JSON.stringify('user:corrupt'), '{broken'); // NEW
-        h.window.localStorage.setItem('trellis.harvestSize.v1:' + JSON.stringify(['user:corrupt', 'document-a', 'page-a', 'garden']), '{broken'); h.switchUser('corrupt'); // NEW
+        h.window.localStorage.setItem('trellis.currentGrowth.v1:' + JSON.stringify(['user:corrupt', 'document-a', 'page-a', 'garden']), '{broken'); h.switchUser('corrupt'); // NEW
         assert.equal(h.graph.__trellisPlantingLinking.getShowLinks(), true); // NEW
-        assert.equal(h.growth.getShowHarvestSize(h.moduleCell), false); // NEW
+        assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), false); // NEW
         h.switchUser('blocked'); Object.defineProperty(h.window, 'localStorage', { configurable: true, get() { throw new Error('Storage blocked'); } }); // NEW
-        assert.equal(h.growth.getShowHarvestSize(h.moduleCell), false); assert.equal(h.graph.__trellisPlantingLinking.getShowLinks(), true); // NEW
-        const before = h.serialize(); h.undoManager.clear(); h.growth.setShowHarvestSize(h.moduleCell, true); h.graph.__trellisPlantingLinking.setShowLinks(false); // NEW
-        assert.equal(h.growth.getShowHarvestSize(h.moduleCell), true); assert.equal(h.graph.__trellisPlantingLinking.getShowLinks(), false); // NEW
+        assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), false); assert.equal(h.graph.__trellisPlantingLinking.getShowLinks(), true); // NEW
+        const before = h.serialize(); h.undoManager.clear(); h.growth.setShowCurrentGrowth(h.moduleCell, true); h.graph.__trellisPlantingLinking.setShowLinks(false); // NEW
+        assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), true); assert.equal(h.graph.__trellisPlantingLinking.getShowLinks(), false); // NEW
         assert.equal(h.serialize(), before); assert.equal(h.undoManager.history.length, 0); // NEW
-        h.context('', 'page-a'); h.growth.setShowHarvestSize(h.moduleCell, true); h.switchUser('other'); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), false); // NEW
-        h.switchUser('blocked'); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), true); // NEW
+        h.context('', 'page-a'); h.growth.setShowCurrentGrowth(h.moduleCell, true); h.switchUser('other'); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), false); // NEW
+        h.switchUser('blocked'); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), true); // NEW
     } finally { h.close(); } // NEW
 }); // NEW
 
@@ -208,7 +219,7 @@ test('storage updates from another editor refresh both preferences without diagr
     const h = fixture(); // NEW
     try { // NEW
         await h.settle(); h.graph.setSelectionCell(h.left); await h.settle(); h.harvest().click(); h.links().click(); // NEW
-        const keys = Object.keys(h.snapshot()), harvestKey = keys.find(key => key.startsWith('trellis.harvestSize.v1:')), linksKey = keys.find(key => key.startsWith('trellis.personal.v1:') && key.endsWith(':"links"')); // NEW
+        const keys = Object.keys(h.snapshot()), harvestKey = keys.find(key => key.startsWith('trellis.currentGrowth.v1:')), linksKey = keys.find(key => key.startsWith('trellis.personal.v1:') && key.endsWith(':"links"')); // NEW
         const before = h.serialize(); h.undoManager.clear(); // NEW
         for (const [key, value] of [[harvestKey, 'false'], [linksKey, 'true']]) { // NEW
             h.window.localStorage.setItem(key, value); h.window.dispatchEvent(new h.window.StorageEvent('storage', { key, newValue: value })); // NEW
@@ -218,13 +229,13 @@ test('storage updates from another editor refresh both preferences without diagr
     } finally { h.close(); } // NEW
 }); // NEW
 
-test('unidentified diagrams keep harvest choices per object and user without requesting metadata creation', () => { // NEW
+test('unidentified diagrams keep current-growth choices per object and user without requesting metadata creation', () => { // NEW
     const h = fixture({}, []); // NEW
     try { // NEW
         h.window.Trellis.users.getDiagramKey = options => { assert.equal(options.create, false); return ''; }; // NEW
         const before = h.serialize(), other = new h.window.mxCell(); other.id = h.moduleCell.id; // NEW
-        h.growth.setShowHarvestSize(h.moduleCell, true); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), true); assert.equal(h.growth.getShowHarvestSize(other), false); // NEW
-        h.switchUser('bob'); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), false); h.switchUser('alice'); assert.equal(h.growth.getShowHarvestSize(h.moduleCell), true); // NEW
+        h.growth.setShowCurrentGrowth(h.moduleCell, true); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), true); assert.equal(h.growth.getShowCurrentGrowth(other), false); // NEW
+        h.switchUser('bob'); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), false); h.switchUser('alice'); assert.equal(h.growth.getShowCurrentGrowth(h.moduleCell), true); // NEW
         assert.equal(Object.keys(h.snapshot()).length, 0); assert.equal(h.serialize(), before); // NEW
     } finally { h.close(); } // NEW
 }); // NEW

@@ -9,15 +9,19 @@ Persistent History remains a separate, explicit snapshot-restoration workflow.
 Each recorded native entry retains its initiating user, document generation, and
 detached before/after images of affected objects and dependencies. Checks include
 ordered child membership, descendants, incident edges, parents, and linked objects.
-Undo expects the recorded post-state; Redo expects the pre-state. Unsupported or
-unverifiable entries are skipped without executing their inverse.
+Undo expects the recorded post-state; Redo expects the pre-state. Unsupported or <!-- CHANGE -->
+unverifiable entries are retained without executing their inverse. Ancestors needed <!-- CHANGE -->
+only for containment use relationship evidence; spatial commands also check ancestor <!-- CHANGE -->
+geometry. Restored values and relevant linked dependencies remain strict. <!-- CHANGE -->
 <!-- NEW: snapshots describe authored XML, including historical attribution. -->
 
-A confirmed conflict, another author, or denied permission removes the whole entry
-from this session's stack. A status notice explains the skipped entries, and the
-same request continues to the next eligible entry. Removed entries cannot reappear
-through Redo. Only one check runs at a time; delayed replies cannot apply after
-local edits or a document/user change.
+A blocked Undo or Redo first warns and retains the entry. A second deliberate press <!-- CHANGE -->
+rechecks it, then either performs the reversal or retains that one entry in <!-- CHANGE -->
+History's current-session Skipped actions list and stops. The next press attempts <!-- CHANGE -->
+the next active entry. Explicit Retry runs all checks again and preserves unrelated <!-- CHANGE -->
+history. Temporary failures can also be skipped and retained; keyboard autorepeat <!-- CHANGE -->
+cannot confirm a skip. Only one check runs at a time; stale asynchronous replies <!-- CHANGE -->
+cannot replace newer edits or another document's history. <!-- CHANGE -->
 <!-- NEW: retain native significant-entry grouping while checking every entry. -->
 
 Managed projects acquire editing holds and use the read-only `history-preflight`
@@ -26,7 +30,9 @@ baseline, current local XML, proposed reversal, dependency keys, and expected
 accepted fingerprints. The coordinator derives dependencies independently, checks
 accepted object versions and current permissions, and reports required hold targets.
 The renderer repeats the check after acquisition and verifies the same claims just
-before native application. Unavailable checks preserve the stack for a later retry.
+before native application. Version-2 coordinators advertise purpose-specific <!-- CHANGE -->
+dependency evidence and independently reject missing or weakened requirements. <!-- CHANGE -->
+Older coordinators retain legacy strict checks. Unavailable checks retain history. <!-- CHANGE -->
 <!-- NEW: this preflight is not permission to bypass normal save validation. -->
 
 Preflight waits for in-flight saves to establish their accepted baseline. Canceled
@@ -54,3 +60,6 @@ All collaborating computers should update together. This change adds no project
 file migration or signed-protocol format change; older builds may reject restored
 badge metadata. No project data or persistent History is automatically repaired.
 <!-- NEW: retain existing files and make the mixed-version limitation explicit. -->
+
+See [guarded session history](guarded-session-history.md) for the role-card regression, <!-- CHANGE -->
+retained-skip APIs, private-value-free diagnostics and targeted validation commands. <!-- CHANGE -->

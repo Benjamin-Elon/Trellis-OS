@@ -11,7 +11,7 @@ function contextualDashboardSource() { // CHANGE
     const placeholder = 'function renderViewportToolbar() {} function renderBlankViewportToolbar() {}'; // CHANGE
     const original = exchangeDashboardSource(); if (!original.includes(placeholder)) throw new Error('Toolbar fixture boundary changed.'); // CHANGE
     return original.replace(placeholder, functions.join('\n') + ` // CHANGE
-        let workspace = 'garden'; const WORKSPACE_DISABLED_TITLE = 'Return to Garden workspace before using garden tools.', pendingPlanButtonFlashByModuleId = new Map(); // CHANGE
+        let workspace = 'garden'; const WORKSPACE_DISABLED_TITLE = 'Return to Garden workspace before using garden tools.'; // CHANGE: shared toolbar fixture owns the pending flash map.
         function gardenLabel(cell) { return cell.name || 'Fixture garden'; } function getToolbarYear() { return 2026; } function getModuleCurrentYear() { return 2026; } function getActiveWorkspaceForSelection() { return workspace; } // CHANGE
         function taskManagerApi() { return { setActiveDashboardContext() {}, listBoardsForGarden: () => window.contextualBoards || [], unseenCreatedSummaryForGarden: () => ({ hidden: true, total: 0, boards: [] }) }; } // CHANGE
         function selectedTaskBoardIdForGarden(_garden, boards) { return boards[0]?.id || ''; } function selectedTaskBoardIdForSelection() { return ''; } // CHANGE

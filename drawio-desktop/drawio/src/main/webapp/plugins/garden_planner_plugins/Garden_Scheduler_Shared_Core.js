@@ -934,21 +934,26 @@
         return fmtISO(new Date((entry - Math.round(age)) * 86400000)); // NEW
     } // NEW
 
-    /** Calculate stage progress without changing saved schedules, sizes, or graph geometry. */ // NEW
+    /** Calculate stage growth and calendar progress toward readiness without changing saved schedules or geometry. */ // CHANGE
     function calculatePlantGrowthState(attributes = {}, context = {}, todayISO) { // NEW
         const today = growthDay(todayISO), start = growthDay(attributes.sow_date); // NEW
+        let overallPercentage = null, daysUntilCompletion = null; // CHANGE: unavailable schedules cannot claim readiness or a completion countdown.
         const state = (stage, progress, basis, reason = '', areaProgress = progress) => ({ // NEW
             stage, percentage: progress == null ? null : Math.min(99, Math.round(progress * 100)), // NEW: active stages never claim completion before their boundary.
-            areaRatio: areaProgress == null ? 1 : 0.01 + 0.99 * areaProgress, basis, reason, todayISO // NEW
+            overallPercentage, daysUntilCompletion, areaRatio: areaProgress == null ? 1 : 0.01 + 0.99 * areaProgress, basis, reason, todayISO // CHANGE
         }); // NEW
         const unavailable = reason => state('unavailable', null, 'unavailable', reason); // NEW
         const fraction = (from, to) => Math.max(0, Math.min(1, (today - from) / (to - from))); // NEW
+        /** Calendar readiness never resets at stage boundaries or rounds up before its endpoint. */ // CHANGE
+        const readinessPercentage = (from, to) => today < from ? 0 : today >= to ? 100 : Math.min(99, Math.round(fraction(from, to) * 100)); // CHANGE
         if (today == null) return unavailable('Current date is invalid.'); // NEW
         const perennial = String(attributes.perennial) === '1' || !!attributes.lifespan_start; // NEW
         if (perennial) { // NEW
             const planted = growthDay(attributes.lifespan_start); // NEW
             const duration = finiteNumberOrNull(attributes.days_maturity) > 0 ? Number(attributes.days_maturity) : finiteNumberOrNull(context.daysMaturity); // NEW
             if (planted == null || !(duration > 0)) return unavailable('Planting date or days to maturity is unavailable.'); // NEW
+            overallPercentage = readinessPercentage(planted, planted + duration); // CHANGE
+            daysUntilCompletion = Math.max(0, Math.ceil(planted + duration - today)); // CHANGE: establishment ends at maturity; round partial calendar days up.
             if (today < planted) return state('planned', null, 'days to maturity', '', 0); // NEW
             if (today >= planted + duration) return state('established', null, 'days to maturity'); // NEW
             const p = fraction(planted, planted + duration); // NEW
@@ -960,10 +965,12 @@
         const harvest = growthDay(attributes.harvest_start), end = growthDay(attributes.harvest_end); // NEW
         const planted = purchased ? entry : start; // NEW
         if (planted == null || growing == null || harvest == null || end == null || end < harvest || harvest < planted || (!purchased && (growing < planted || growing > harvest))) return unavailable('Growth and harvest dates are missing or out of order.'); // NEW
+        overallPercentage = readinessPercentage(planted, harvest); // CHANGE: annual readiness includes the seed stage and excludes the harvest window.
+        daysUntilCompletion = Math.max(0, end - today); // CHANGE: UTC calendar-day differences count to harvest end without daylight-saving shifts.
         if (today < planted) return state('planned', null, 'schedule dates', '', 0); // NEW
         if (!purchased && germ != null && today < germ) return state('seed', fraction(planted, germ), 'elapsed seed-stage days', '', 0); // NEW
         if (today >= end) return state('complete', null, 'elapsed harvest-window days'); // NEW
-        if (today >= harvest) return state('harvest', fraction(harvest, end), 'elapsed harvest-window days', 'This is elapsed harvest time, not recorded yield.', 1); // NEW
+        if (today >= harvest) return state('harvest', fraction(harvest, end), 'elapsed harvest-window days', '', 1); // CHANGE: the tooltip presents stage progress without a yield explanation.
         let progress = fraction(growing, harvest), basis = 'elapsed growing-stage days'; // NEW
         let reason = purchased ? 'Nursery age and climate are approximate.' : (!attributes.germ_date ? 'Germination date unavailable; using sowing date.' : ''); // NEW
         const rates = context.dailyRates; // NEW

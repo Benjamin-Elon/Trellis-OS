@@ -839,3 +839,15 @@ test('reference-backed planning edits submit through the catalog draft and leave
     assert.equal(Object.hasOwn(submitted.baseHoursPerUnit, 'beds'), false); // CHANGE
     assert.equal(h.api.readTaskTypeRegistry(h.moduleCell).find(item => item.id === 'pruning').baseHoursPerUnit.plants, 0.015); // CHANGE
 }); // CHANGE
+
+test('equipment modal contains keyboard focus and restores its opener', () => { // NEW
+    const h = loadPlugin(), w = h.context.window, opener = h.document.createElement('button'); h.document.body.append(opener); opener.focus(); h.api.openDialog(h.moduleCell); // NEW
+    const overlay = h.document.querySelector('.trellis-eq-overlay'); // NEW
+    assert.equal(overlay.getAttribute('role'), 'dialog'); assert.equal(overlay.getAttribute('aria-modal'), 'true'); // NEW
+    assert.ok(overlay.contains(h.document.activeElement)); // NEW
+    const buttons = [...overlay.querySelectorAll('button')].filter(button => !button.disabled), first = buttons[0], last = buttons.at(-1); // NEW
+    last.focus(); const tab = new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }); last.dispatchEvent(tab); // NEW
+    assert.equal(tab.defaultPrevented, true); assert.equal(h.document.activeElement, first); // NEW
+    first.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); // NEW
+    assert.equal(overlay.isConnected, false); assert.equal(h.document.activeElement, opener); w.close(); // NEW
+}); // NEW

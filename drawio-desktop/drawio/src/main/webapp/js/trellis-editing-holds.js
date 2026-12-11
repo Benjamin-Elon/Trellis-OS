@@ -88,80 +88,118 @@
                 if (refreshTarget || !entry.targetState) { // CHANGE
                     const targets = typeof entry.targets === 'function' ? entry.targets() : entry.targets; // CHANGE
                     entry.targetState = new Map((targets || []).map(key => [key, options.targetState?.(key)])); // CHANGE
-                    if (entry.recovery && options.recoverySource) entry.recoverySource = options.recoverySource(false, entry.recovery.descriptor); // CHANGE: retain the source image, not controls from a previous dialog.
+                    if (entry.recovery && options.recoverySource) { const recovery = recoveryOf(entry); entry.recoverySource = readRecoverySource(recovery, false); entry.recoveryKey = recovery.key; } // CHANGE: snapshot the current year and the domain's actual persistence source.
                 } // CHANGE
                 entry.changed = false; // CHANGE
+                entry.recovery?.checkpoint?.(); // CHANGE: domain-only unfinished input follows the acknowledged checkpoint.
             } catch (_) { entry.baseline = null; } // CHANGE: lazy editors explicitly checkpoint after mounting their controls.
         } // CHANGE
         /** Recovery is private to this window generation; only detached values outlive a closed editor. */ // CHANGE
-        function removeRecovery(key) { drafts.delete(key); recoveryNotices.get(key)?.node.remove(); recoveryNotices.delete(key); } // CHANGE
+        function recoveryOf(entry) { const adapter = entry.recovery, descriptor = typeof adapter.descriptor === 'function' ? adapter.descriptor() : adapter.descriptor; return { ...adapter, descriptor, key: typeof adapter.key === 'function' ? adapter.key(descriptor) : adapter.key }; } // CHANGE
+        function readRecoverySource(candidate, verify) { return candidate.source ? candidate.source(verify, candidate.descriptor, options.recoverySource) : options.recoverySource(verify, candidate.descriptor); } // CHANGE
+        /** Keep older drafts private until the newest interrupted editor is resolved. */ // CHANGE
+        function publishRecovery() { // CHANGE
+            const views = [...recoveryNotices.values()], latest = views.at(-1); // CHANGE
+            for (const view of views) { view.node.hidden = view !== latest; view.node.style.display = view === latest ? 'inline-flex' : 'none'; } // CHANGE
+            options.renderRecovery?.(latest?.node || null); // CHANGE
+        } // CHANGE
+        function removeRecovery(key) { // CHANGE
+            const view = recoveryNotices.get(key), focused = view?.node.contains(document.activeElement); drafts.delete(key); view?.node.remove(); recoveryNotices.delete(key); publishRecovery(); // CHANGE
+            if (focused) [...recoveryNotices.values()].at(-1)?.node.querySelector('button:not(:disabled):not([hidden])')?.focus(); // CHANGE
+        } // CHANGE
         function recoveryNotice(candidate) { // CHANGE
             let view = recoveryNotices.get(candidate.key); if (view) return view; // CHANGE
             const node = document.createElement('section'), message = document.createElement('div'), actions = document.createElement('div'), restore = document.createElement('button'), discard = document.createElement('button'); // CHANGE
             node.dataset.trellisDraftRecovery = candidate.key; node.className = 'trellis-surfaces'; node.setAttribute('role', 'status'); // CHANGE
-            node.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483100;max-width:430px;padding:14px;border:1px solid #a65b00;border-radius:8px;background:var(--trellis-surface-base,#fff4d6);color:var(--trellis-surface-ink,#452700);box-shadow:0 4px 18px #0003;font:13px/1.4 Arial'; // CHANGE
-            actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px'; restore.type = discard.type = 'button'; restore.className = discard.className = 'geBtn'; restore.textContent = 'Restore draft'; discard.textContent = 'Discard draft'; restore.disabled = true; // CHANGE
+            node.style.cssText = 'display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;max-width:100%;white-space:normal;font:13px/1.4 Arial'; // CHANGE
+            if (!options.renderRecovery) node.style.cssText += ';position:fixed;top:8px;left:8px;right:8px;z-index:2147483100;background:var(--trellis-surface-base,#fff)'; // CHANGE: standalone hosts also use a top recovery region.
+            actions.style.cssText = 'display:inline-flex;gap:4px;align-items:center'; restore.type = discard.type = 'button'; restore.className = discard.className = 'geBtn'; restore.textContent = 'Checking…'; discard.textContent = '×'; restore.disabled = true; // CHANGE
+            const label = candidate.label || 'Scheduler'; restore.title = 'Checking whether the unfinished edit can be resumed: ' + label; restore.setAttribute('aria-label', 'Resume editing: ' + label); discard.title = 'Discard unfinished edit: ' + label; discard.setAttribute('aria-label', discard.title); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             root.Trellis?.ui?.applyButtonStyle?.(restore, 'open'); root.Trellis?.ui?.applyButtonStyle?.(discard, 'danger'); // CHANGE
-            discard.onclick = () => removeRecovery(candidate.key); restore.onclick = () => { void restoreRecovery(candidate); }; // CHANGE
+            discard.onclick = () => { if (candidate.generation === generation && recoveryNotices.get(candidate.key) === view) removeRecovery(candidate.key); }; restore.onclick = () => { void (candidate.conflict ? openCurrentRecovery(candidate) : restoreRecovery(candidate)); }; // CHANGE
             for (const type of ['pointerdown', 'mousedown', 'click', 'keydown']) node.addEventListener(type, event => event.stopPropagation()); // CHANGE
-            actions.append(restore, discard); node.append(message, actions); document.body.appendChild(node); view = { node, message, restore, discard }; recoveryNotices.set(candidate.key, view); return view; // CHANGE
+            actions.append(restore, discard); node.append(message, actions); if (!options.renderRecovery) document.body.appendChild(node); view = { node, message, restore, discard }; recoveryNotices.set(candidate.key, view); publishRecovery(); return view; // CHANGE
         } // CHANGE
-        function recoveryConflict(candidate, reason) { // CHANGE
+        function recoveryConflict(candidate, reason, canOpen = true) { // CHANGE
             if (drafts.get(candidate.key) !== candidate) return; // CHANGE
-            drafts.delete(candidate.key); const view = recoveryNotice(candidate); view.message.textContent = reason + ' The previous scheduler draft was discarded. Open the scheduler to use current data.'; view.restore.remove(); view.discard.disabled = false; view.discard.textContent = 'Close'; // CHANGE
+            drafts.delete(candidate.key); candidate.conflict = true; candidate.draft = null; const view = recoveryNotice(candidate); view.message.textContent = reason; view.restore.textContent = 'Open current version'; view.restore.title = 'Open current version: ' + (candidate.label || 'Scheduler'); view.restore.setAttribute('aria-label', view.restore.title); view.restore.hidden = !canOpen; view.restore.disabled = false; view.discard.disabled = false; view.discard.title = 'Dismiss recovery notice'; view.discard.setAttribute('aria-label', view.discard.title); publishRecovery(); // CHANGE
         } // CHANGE
         /** A live ownership check and accepted source read are both required; the displayed graph may be stale. */ // CHANGE
         async function checkRecovery(candidate) { // CHANGE
-            const source = await options.recoverySource(true, candidate.descriptor); // CHANGE
+            const source = await readRecoverySource(candidate, true); // CHANGE
             if (candidate.generation !== generation || drafts.get(candidate.key) !== candidate) return false; // CHANGE
-            if (source.allowed === false) { recoveryConflict(candidate, 'Editing access changed.'); return false; } // CHANGE
+            if (source.exists === false) { recoveryConflict(candidate, 'This object was deleted. Your previous edit can’t be resumed.', false); return false; } // CHANGE
+            if (source.allowed === false) { recoveryConflict(candidate, 'Editing access was removed. Your previous edit can’t be resumed.', false); return false; } // CHANGE
             const local = candidate.fingerprint(source.localXml, candidate.draft, candidate.descriptor), accepted = candidate.fingerprint(source.acceptedXml, candidate.draft, candidate.descriptor); // CHANGE
-            if (candidate.expected.local !== local || accepted !== candidate.expected.accepted && accepted !== candidate.expected.local) { recoveryConflict(candidate, 'The planting, bed, or a scheduling dependency changed.'); return false; } // CHANGE: persistence of this window's unchanged source is compatible with recovery.
+            if (local == null || accepted == null) { recoveryConflict(candidate, 'This object was deleted. Your previous edit can’t be resumed.', false); return false; } // CHANGE
+            if (candidate.expected.local !== local || accepted !== candidate.expected.accepted && accepted !== candidate.expected.local) { recoveryConflict(candidate, 'This object or its dependencies changed. Your previous edit can’t be resumed.'); return false; } // CHANGE: persistence of this window's unchanged source is compatible with recovery.
             if (source.blocked) throw new Error(source.blocked); // CHANGE: a competing hold is temporary and does not destroy unchanged entries.
             return true; // CHANGE
         } // CHANGE
         async function refreshRecovery(candidate) { // CHANGE
-            const view = recoveryNotice(candidate); view.message.textContent = 'The scheduler closed after its editing connection expired. Checking whether its draft can be restored…'; // CHANGE
-            try { if (await checkRecovery(candidate)) { view.message.textContent = 'The scheduler closed after its editing connection expired. Its data is unchanged; you can restore your unfinished entries.'; view.restore.disabled = false; } } // CHANGE
-            catch (error) { if (drafts.get(candidate.key) === candidate) { view.message.textContent = 'Draft restoration is waiting: ' + error.message; view.restore.disabled = false; view.restore.textContent = 'Retry restoration'; } } // CHANGE
+            if (candidate.pending || candidate.checking || !candidate.ready || drafts.get(candidate.key) !== candidate) return; // CHANGE
+            const focused = recoveryNotices.get(candidate.key)?.restore === document.activeElement; // CHANGE
+            const view = recoveryNotice(candidate); candidate.checking = true; view.restore.textContent = 'Checking…'; view.restore.disabled = true; view.restore.title = 'Checking whether the unfinished edit can be resumed: ' + (candidate.label || 'Scheduler'); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            try { if (await checkRecovery(candidate)) { view.message.textContent = ''; view.restore.textContent = 'Resume editing'; view.restore.disabled = false; view.restore.title = 'Resume editing: ' + (candidate.label || 'Scheduler'); } } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            catch (error) { if (drafts.get(candidate.key) === candidate) { view.message.textContent = error.message; view.restore.disabled = false; view.restore.textContent = 'Retry'; view.restore.title = 'Retry resuming the unfinished edit: ' + error.message; } } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            finally { candidate.checking = false; publishRecovery(); if (focused && view.node.isConnected && !view.restore.disabled && !view.restore.hidden && document.activeElement === document.body) view.restore.focus(); } // CHANGE
+        } // CHANGE
+        /** A conflict action starts fresh through the renderer's existing incoming-update flow. */ // CHANGE
+        async function openCurrentRecovery(candidate) { // CHANGE
+            if (candidate.generation !== generation) return; // CHANGE
+            const view = recoveryNotices.get(candidate.key); if (!view || candidate.pending) return; // CHANGE
+            const current = () => candidate.generation === generation && recoveryNotices.get(candidate.key) === view; // CHANGE
+            view.restore.disabled = view.discard.disabled = true; view.restore.title = view.discard.title = 'Wait for unfinished-edit recovery to finish.'; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            const task = (async () => { try { // CHANGE
+                const source = await readRecoverySource(candidate, true); if (!current()) return; // CHANGE
+                if (source.exists === false || source.allowed === false) { view.restore.hidden = true; view.message.textContent = source.exists === false ? 'This object was deleted.' : 'Editing access was removed.'; return; } // CHANGE
+                if (source.blocked) throw new Error(source.blocked); // CHANGE
+                const open = async (descriptor, valid) => { const opened = await candidate.open(descriptor, valid); if (current() && opened !== false) removeRecovery(candidate.key); return opened; }; // CHANGE: the incoming review continuation retires the notice only after opening succeeds.
+                const opened = options.openCurrentRecovery ? await options.openCurrentRecovery(candidate.descriptor, open, current) : await open(candidate.descriptor, current); // CHANGE
+                if (current() && opened !== false) removeRecovery(candidate.key); // CHANGE
+            } catch (error) { if (current()) view.message.textContent = error.message; } finally { if (current()) { view.restore.disabled = view.discard.disabled = false; view.restore.title = 'Open current version: ' + (candidate.label || 'Scheduler'); view.discard.title = 'Dismiss recovery notice'; } } })(); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            candidate.pending = task; await task; candidate.pending = null; // CHANGE
         } // CHANGE
         /** Rebuild through the domain's normal opening path, claim a new generation, then revalidate after every asynchronous stage. */ // CHANGE
         function restoreRecovery(candidate) { // CHANGE
             if (!candidate.ready || drafts.get(candidate.key) !== candidate) return Promise.resolve(false); // CHANGE
             if (candidate.pending) return candidate.pending; // CHANGE
-            const view = recoveryNotice(candidate); view.restore.disabled = view.discard.disabled = true; // CHANGE
+            const view = recoveryNotice(candidate); view.restore.disabled = view.discard.disabled = true; view.restore.title = view.discard.title = 'Wait for unfinished-edit recovery to finish.'; view.restore.textContent = 'Resuming…'; view.restore.title = view.discard.title = 'Wait for this unfinished edit to resume.'; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             const current = () => candidate.generation === generation && drafts.get(candidate.key) === candidate; // CHANGE
             const task = (async () => { // CHANGE
-                let entry; // CHANGE
+                let entry; const previousEditors = new Set(entries); // CHANGE
                 try { // CHANGE
                     if (!await checkRecovery(candidate)) return false; // CHANGE
-                    entry = [...entries].find(item => !item.frozen && item.recovery?.key === candidate.key); // CHANGE
-                    if (!entry) { await candidate.open(candidate.descriptor, current); if (!current()) return false; entry = [...entries].find(item => !item.frozen && item.recovery?.key === candidate.key); } // CHANGE
-                    if (!entry || drafts.get(candidate.key) !== candidate) throw new Error('The scheduler could not be opened. Retry restoration.'); // CHANGE
+                    entry = [...entries].find(item => !item.frozen && item.recovery && recoveryOf(item).key === candidate.key); // CHANGE
+                    if (entry && dirty(entry)) throw new Error('Finish the current edit before resuming this draft.'); // CHANGE
+                    if (!entry) { await candidate.open(candidate.descriptor, current); if (!current()) return false; entry = [...entries].find(item => !item.frozen && item.recovery && recoveryOf(item).key === candidate.key); } // CHANGE
+                    if (!entry || drafts.get(candidate.key) !== candidate) throw new Error('The editor could not be opened. Try again.'); // CHANGE
                     entry.restoringRecovery = true; await entry.handle.acquire(); // CHANGE
                     if (!entry.handle.active() || !await checkRecovery(candidate)) throw new Error('The editor or its scheduling data changed during restoration.'); // CHANGE
                     await entry.recovery.restore(JSON.parse(JSON.stringify(candidate.draft))); // CHANGE
                     if (!entry.handle.active() || !await checkRecovery(candidate)) throw new Error('The editor or its scheduling data changed during restoration.'); // CHANGE
-                    entry.changed = true; inputRevision++; removeRecovery(candidate.key); options.status('Scheduler draft restored. Review the entries and Save when ready.'); return true; // CHANGE: the newly opened baseline remains clean until the user commits these restored fields.
+                    entry.changed = true; inputRevision++; removeRecovery(candidate.key); return true; // CHANGE: the fresh saved baseline stays intact; resuming never submits work.
                 } catch (error) { // CHANGE
-                    if (entry && entry.generation === candidate.generation && candidate.generation === generation && entries.has(entry)) { entry.handle.dispose(true); entry.discard?.(); } // CHANGE: a stale completion cannot close a replacement author's editor.
-                    if (drafts.get(candidate.key) === candidate) { view.message.textContent = 'Draft restoration is waiting: ' + error.message; view.restore.textContent = 'Retry restoration'; } return false; // CHANGE
-                } finally { if (entry) entry.restoringRecovery = false; if (drafts.get(candidate.key) === candidate) { view.restore.disabled = false; view.discard.disabled = false; } } // CHANGE
+                    if (!entry) entry = [...entries].find(item => !previousEditors.has(item) && item.recovery && recoveryOf(item).key === candidate.key); // CHANGE
+                    if (entry && (entry.restoringRecovery || !previousEditors.has(entry)) && entry.generation === candidate.generation && candidate.generation === generation && entries.has(entry)) { entry.handle.dispose(true); entry.discard?.(); } // CHANGE: clean up partial openings without closing an existing dirty editor.
+                    if (drafts.get(candidate.key) === candidate) { view.message.textContent = error.message; view.restore.textContent = 'Retry'; view.restore.title = 'Retry resuming the unfinished edit: ' + error.message; } return false; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                } finally { if (entry) entry.restoringRecovery = false; if (drafts.get(candidate.key) === candidate) { view.restore.disabled = false; view.discard.disabled = false; view.restore.title = view.restore.textContent === 'Retry' ? 'Retry resuming the unfinished edit.' : 'Resume editing: ' + (candidate.label || 'Scheduler'); view.discard.title = 'Discard unfinished edit: ' + (candidate.label || 'Scheduler'); } publishRecovery(); } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             })().finally(() => { if (candidate.pending === task) candidate.pending = null; }); candidate.pending = task; return task; // CHANGE
         } // CHANGE
         function retainRecovery(entry, losses) { // CHANGE
-            if (!entry.recovery || !entry.recoverySource || entry.restoringRecovery || !dirty(entry) || !losses.some(loss => loss.code === 'SESSION_OFFLINE' && targetsOf(entry).includes(loss.key))) return; // CHANGE
+            if (!entry.recovery || !entry.recoverySource || entry.restoringRecovery || !dirty(entry) || !losses.some(loss => ['SESSION_OFFLINE', 'HANDOFF_EXPIRED'].includes(loss.code) && targetsOf(entry).includes(loss.key))) return; // CHANGE
             try { // CHANGE
-                const { key, descriptor, fingerprint, open } = entry.recovery, draft = JSON.parse(JSON.stringify(entry.recovery.capture())); // CHANGE
+                const recovery = recoveryOf(entry), { key, descriptor, fingerprint, open } = recovery, draft = JSON.parse(JSON.stringify(recovery.capture())); // CHANGE
                 const expected = { local: fingerprint(entry.recoverySource.localXml, draft, descriptor), accepted: fingerprint(entry.recoverySource.acceptedXml, draft, descriptor) }; // CHANGE
-                removeRecovery(key); const candidate = { key, descriptor: JSON.parse(JSON.stringify(descriptor)), draft, expected, fingerprint, open, targets: targetsOf(entry), generation, ready: false, pending: null }; drafts.set(key, candidate); // CHANGE
-                recoveryNotice(candidate).message.textContent = 'The scheduler closed after its editing connection expired. Finishing editing-session cleanup before restoring its draft…'; // CHANGE
-            } catch (error) { options.status('The scheduler draft could not be retained: ' + error.message); } // CHANGE
+                removeRecovery(key); const candidate = { key, descriptor: JSON.parse(JSON.stringify(descriptor)), draft, expected, fingerprint, open, source: recovery.source, label: typeof recovery.label === 'function' ? recovery.label(descriptor) : recovery.label || entry.title, targets: targetsOf(entry), generation, ready: false, pending: null }; drafts.set(key, candidate); // CHANGE
+                recoveryNotice(candidate); // CHANGE
+            } catch (error) { options.status('The unfinished edit could not be retained: ' + error.message); } // CHANGE
         } // CHANGE
         /** The prompt never submits or discards a draft merely because focus changed. */ // CHANGE
         function decide(entry) { // CHANGE
             if (options.decide) return options.decide({ kind: entry.kind, title: entry.title, targets: targetsOf(entry) }); // CHANGE
-            return new Promise(resolve => { // CHANGE
+            const loading = ui.__trellisSchedulerLoading; void loading?.pauseForInput('editor-transition'); // NEW
+            const decision = new Promise(resolve => { // CHANGE
                 const previous = entry.lastFocus?.isConnected ? entry.lastFocus : document.activeElement, selection = previous && 'selectionStart' in previous ? [previous.selectionStart, previous.selectionEnd] : null, panel = document.createElement('section'); panel.dataset.trellisEditDecision = ''; panel.classList.add('trellis-surfaces'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Uncommitted changes'); // CHANGE
                 panel.style.cssText = 'position:fixed;z-index:2147483200;left:50%;top:30%;transform:translateX(-50%);max-width:430px;padding:18px;background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#172033);border:1px solid var(--trellis-control-border,#888);border-radius:8px;box-shadow:0 0 0 100vmax #0005;font:13px Arial'; // CHANGE
                 const backdrop = document.createElement('div'); backdrop.dataset.trellisEditDecisionBackdrop = ''; backdrop.style.cssText = 'position:fixed;inset:0;z-index:2147483199;background:#0005'; // CHANGE
@@ -172,12 +210,14 @@
                 panel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); finish('stay'); } if (event.key === 'Tab') { const buttons = [...panel.querySelectorAll('button')], index = buttons.indexOf(document.activeElement); event.preventDefault(); buttons[(index + (event.shiftKey ? 2 : 1)) % 3].focus(); } event.stopPropagation(); }); // CHANGE
                 for (const type of ['pointerdown', 'mousedown', 'click', 'input', 'change']) panel.addEventListener(type, event => event.stopPropagation()); // CHANGE
                 document.body.append(backdrop, panel); panel.querySelector('button:last-child').focus(); // CHANGE
+                root.TrellisLoading?.requireInput(panel, 'editor-transition'); // NEW
             }); // CHANGE
+            return loading ? decision.finally(() => loading.resume()) : decision; // NEW
         } // CHANGE
         function activeTargets() { return [...new Set([...entries].filter(entry => !entry.frozen && entry.editing).flatMap(targetsOf))]; } // CHANGE
         /** Wait for an in-flight claim and release only when no newer editor owns its targets. */ // CHANGE
         function finish(entry, applied = true, refreshTarget = true) { // CHANGE
-            if (applied && entry.recovery) { removeRecovery(entry.recoveryKey); removeRecovery(entry.recovery.key); entry.recoveryKey = entry.recovery.key; } // CHANGE: a bed-first commit also clears the candidate keyed by its former bed target.
+            if (applied && entry.recovery) { removeRecovery(entry.recoveryKey); entry.recoveryKey = recoveryOf(entry).key; removeRecovery(entry.recoveryKey); } // CHANGE: a bed-first commit also clears its former recovery target.
             entry.editing = false; if (applied) checkpoint(entry, refreshTarget); // CHANGE
             const epoch = ++entry.epoch, pending = entry.pending, initialTargets = targetsOf(entry); // CHANGE
             const release = async () => { // CHANGE
@@ -215,6 +255,8 @@
         /** Registration describes an editor; actual edit activity, rather than an open panel, pins targets. */ // CHANGE
         // Optional recovery adapters provide a stable key/descriptor, detached capture/restore, pure source fingerprint, and a DOM-free opener. // CHANGE
         // recoverySource(false) is synchronous at checkpoint; recoverySource(true) verifies accepted data, access and ownership before restoration. // CHANGE
+        // Adapters may supply dynamic keys/descriptors/labels, a source reader for private storage, and a checkpoint callback for raw input. // CHANGE
+        // renderRecovery mounts the newest trusted notice; openCurrentRecovery may defer opening through incoming-change review. // CHANGE
         function register(config) { // CHANGE
             if (!['planting', 'year-planner', 'inventory', 'details', 'label', 'object-form'].includes(config.kind)) throw new Error('Unsupported collaborative editor.'); // CHANGE
             const parent = config.parentEditor ? entryFor(config.parentEditor) : null; // CHANGE
@@ -272,9 +314,9 @@
                 }, // CHANGE
                 outcome: () => entry.outcome, // CHANGE: a local commit outcome is never a durable-save acknowledgement.
                 freeze: reason => freeze(targetsOf(entry), reason), // CHANGE: failed compensation uses the existing recoverable frozen surface.
-                acquire, active, element: () => elementOf(entry), frozen: () => entry.frozen, dirty: () => dirty(entry), checkpoint: () => checkpoint(entry), complete: () => finish(entry), // CHANGE
+                acquire, active, element: () => elementOf(entry), frozen: () => entry.frozen, dirty: () => dirty(entry), checkpoint: () => checkpoint(entry, true), complete: () => finish(entry), // CHANGE
                 transition: operation => transition(entry, operation, true), // CHANGE
-                touch() { if (!active() || entry.restoringRecovery) return; if (entry.recovery) removeRecovery(entry.recovery.key); inputRevision++; entry.changed = true; acquire().catch(error => { if (entry.changed || entry.editing || dirty(entry)) options.status(error.message); }); }, // CHANGE: a completed clean generation retires background touch failures; dirty or active edits still report them.
+                touch() { if (!active() || entry.restoringRecovery) return; if (entry.recovery) removeRecovery(recoveryOf(entry).key); inputRevision++; entry.changed = true; acquire().catch(error => { if (entry.changed || entry.editing || dirty(entry)) options.status(error.message); }); }, // CHANGE: a fresh edit retires only the matching recovery draft.
                 dispose(release = false) { // CHANGE: close child surfaces before releasing their owner.
                     if (!registered()) return; // CHANGE
                     for (const child of childFirst([...entries].filter(candidate => ancestors(candidate).includes(entry)))) { if (!entries.has(child)) continue; child.handle.dispose(release); child.discard?.(); } // CHANGE
@@ -421,12 +463,12 @@
                     const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Save & release'; button.className = 'geBtn'; root.Trellis?.ui?.applyButtonStyle?.(button, 'add'); element.appendChild(button); // NEW
                     row = { element, names, timer, error, button, targets }; rows.set(id, row); // NEW
                     button.addEventListener('click', async () => { // NEW
-                        button.disabled = true; error.textContent = ''; // NEW
-                        try { await handoff(row.targets); } catch (failure) { error.textContent = failure.message; } finally { if (button.isConnected) button.disabled = false; } // NEW
+                        button.disabled = true; button.title = 'Wait for these edits to be saved and released.'; error.textContent = ''; // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                        try { await handoff(row.targets); } catch (failure) { error.textContent = failure.message; } finally { if (button.isConnected) { button.disabled = false; button.title = 'Save the current edits and release these objects to the requesting editor.'; } } // NEW // CHANGE: P2 tooltip scope and prerequisites.
                     }); // NEW
                 } row.targets = targets; // NEW
                 const requesters = [...new Set(group.flatMap(hold => hold.requesters || []).map(person => person.name || person.userId))]; // NEW
-                row.names.textContent = (requesters.join(', ') || 'Another editor') + ' requested ' + [...new Set(group.map(hold => hold.objectLabel || 'this object'))].join(', '); // NEW
+                row.button.title = expiring.has(id) ? 'Wait for these edits to be saved and released.' : 'Save the current edits for ' + [...new Set(group.map(hold => hold.objectLabel || 'this object'))].join(', ') + ', then release them to the requesting editor.'; row.names.textContent = (requesters.join(', ') || 'Another editor') + ' requested ' + [...new Set(group.map(hold => hold.objectLabel || 'this object'))].join(', '); // NEW // CHANGE: P2 tooltip scope and prerequisites.
                 const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); row.timer.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' remaining'; // NEW
                 if (!seconds && !expiring.has(id)) { // NEW
                     expiring.add(id); row.button.disabled = true; // NEW
@@ -447,7 +489,7 @@
                 if (navigation.parentEditor && !parent?.handle.active()) return Promise.resolve(false); // CHANGE
                 return transition(parent, operation); // CHANGE
             }, activeTargets, // CHANGE
-            update(next, session) { holds = next || []; sessionId = session; render(); }, reset }; // CHANGE
+            update(next, session) { holds = next || []; sessionId = session; render(); for (const candidate of drafts.values()) if (candidate.ready) void refreshRecovery(candidate); }, reset }; // CHANGE
     } // NEW
     root.TrellisEditingHolds = { create, freezeElement }; // CHANGE: no persisted recovery adapters.
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

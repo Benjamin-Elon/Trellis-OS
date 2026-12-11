@@ -195,6 +195,12 @@ function viewportToolbarSource() {
     return text.slice(start, end);
 }
 
+test('dashboard CSV neutralizes formula-capable text while preserving numeric values', () => { // NEW
+    const { context } = dashboardContextHarness(); // NEW
+    for (const value of ['=1+1', ' +SUM(A1)', '@SUM(A1)', '-1+2', '\t=1']) assert.ok(context.csvEscape(value).startsWith("'"), value); // NEW
+    assert.equal(context.csvEscape(-12), '-12'); assert.equal(context.csvEscape('ordinary name'), 'ordinary name'); // NEW
+}); // NEW
+
 function blankViewportToolbarSource() {
     const text = viewportToolbarSource();
     const start = text.indexOf("function renderBlankViewportToolbar(context)");
@@ -1080,6 +1086,12 @@ test('contextual dashboard hides irrelevant tools, keeps sharing and messages, a
     w.Trellis.users = { isEnabled: () => enabled, isLoggedIn: () => true, getEligibleShareScopes: cells => cells.length ? { ok: eligible, reason: 'Select only module(s), task board(s), or garden bed(s).' } : { ok: false, reason: 'Select at least one module, task board, or garden bed to share.' }, canInviteScopes: () => ({ ok: allowed, reason: 'Invitation access denied.' }) }; w.Trellis.sharing = { getInfo: () => ({ managed: true }) }; // CHANGE: distinguish empty and invalid selections in tooltip updates.
     w.TrellisInventories = { bindExchangeButton: () => ({ dismiss() {}, dispose() {} }), showMenu() { open = true; }, closeMenu() { if (open) { open = false; closed++; } } }; w.contextualBoards = [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }]; // CHANGE
     w.eval(contextualDashboardSource()); const toolbar = w.exchangeDashboard.mount(), tools = [toolbar.planBtn, toolbar.equipmentBtn, toolbar.irrigationBtn, toolbar.recipesBtn, toolbar.allocateBtn]; // CHANGE
+    for (const mode of ['garden', 'garden', 'tasks', 'team', 'tasks', 'roadmap', 'garden', 'blank', 'tasks', 'garden']) { // CHANGE: cover refreshes and restoration after every hidden workspace.
+        w.exchangeDashboard.render(mode); const yearVisible = ['garden', 'tasks'].includes(mode); // CHANGE
+        assert.equal(toolbar.yearLabel.style.display, yearVisible ? 'flex' : 'none', 'year layout in ' + mode); // CHANGE
+        assert.equal(toolbar.yearLabel.style.alignItems, 'center'); assert.equal(toolbar.yearLabel.style.justifyContent, 'center'); // CHANGE
+        assert.equal(toolbar.prev.style.display, yearVisible ? '' : 'none'); assert.equal(toolbar.next.style.display, yearVisible ? '' : 'none'); // CHANGE: navigation buttons retain the default display behaviour.
+    } // CHANGE
     for (const mode of ['garden', 'tasks', 'team', 'roadmap']) { // CHANGE
         w.exchangeDashboard.render(mode); for (const button of tools) assert.equal(button.style.display === 'none', mode !== 'garden', button.textContent + ':' + mode); // CHANGE
         assert.equal(toolbar.prev.style.display === 'none', !['garden', 'tasks'].includes(mode)); assert.equal(toolbar.yearLabel.style.display === 'none', !['garden', 'tasks'].includes(mode)); // CHANGE

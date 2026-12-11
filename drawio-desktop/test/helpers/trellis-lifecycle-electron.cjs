@@ -38,6 +38,7 @@ function watchWindowReadiness(win) { // CHANGE
         initializedWindows.add(contentsId); cleanup(); process.stdout.write('LIFECYCLE_READY: ' + contentsId + '\n'); // CHANGE: machine-readable IDs must not acquire FORCE_COLOR numeric formatting.
         if (mode === 'draft-recovery') { authenticateDocumentFixture(win).then(() => verifyDraftRecovery(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW: exercise recovery with real files and the production renderer.
         else if (mode === 'single-window') { authenticateDocumentFixture(win).then(() => verifySingleWindow(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
+        else if (mode === 'roster-reset') { authenticateDocumentFixture(win).then(() => verifyRosterReset(win)).then(() => quitFixture()).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack || error); quitFixture(1); }); } // NEW: the existing disposable-fixture quit handler answers coordinator handoff dialogs after real managed projects were created.
         else if (mode === 'invite-file') { authenticateDocumentFixture(win).then(() => verifyInvitationFile(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
         else if (mode !== 'hold' && !quitTimer) quitTimer = setTimeout(quit, mode === 'timeout' ? 30 : 0); // CHANGE: schedule Close/Quit only after the production close handshake is installed.
     }; // CHANGE
@@ -51,6 +52,103 @@ async function authenticateDocumentFixture(win) { // CHANGE
     await win.webContents.executeJavaScript(`(async()=>{Draw.loadPlugin(ui=>{window.lifecycleFixtureUi=ui;});if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Lifecycle Test',password:'isolated-lifecycle-test-password',keepLoggedIn:true,license:{version:'3',termsVersion:'2',oathCompletedAt:new Date().toISOString(),name:'Lifecycle Test',signature:'Lifecycle Test',email:'lifecycle@example.test'}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:'Lifecycle Test'}});}const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}})()`); // CHANGE: create a complete synthetic profile before testing document readiness.
     const deadline=Date.now()+30000;while(!await win.webContents.executeJavaScript('!!window.lifecycleFixtureUi && TrellisIdentityGate.isReady(lifecycleFixtureUi) && !lifecycleFixtureUi.openingFile')){if(Date.now()>deadline)throw Error('Lifecycle fixture authentication did not settle');await new Promise(resolve=>setTimeout(resolve,25));} // CHANGE
 } // CHANGE
+
+/** Library persistence establishes saved one-admin rosters before observing native disposal. */ // NEW
+async function verifyRosterReset(win) { // NEW
+    const assert = require('node:assert/strict'); // NEW
+    /** Bound fixture operations so an unanswered navigation prompt reports its actual state. */ // NEW
+    async function run(code) { // NEW
+        let timer; // NEW
+        try { return await Promise.race([win.webContents.executeJavaScript(code, true), new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Roster fixture operation did not settle: ' + code.slice(0, 180))), 12000); })]); } // NEW
+        finally { clearTimeout(timer); } // NEW
+    } // NEW
+    const { inspectDiagram } = await import('../../src/main/trellis-share-protocol.js'); // NEW
+    const { permissionSnapshot } = await import('../../src/main/trellis-permission-policy.js'); // NEW
+    const requests = [], rejected = []; let recording = false; // NEW
+    const observeRequest = (event, args) => { // NEW
+        if (recording && event.sender.id === win.webContents.id && args.action === 'trellisShare' && (['claim', 'save'].includes(args.payload?.kind) || args.payload?.kind === 'publish' && args.payload.pending?.length)) requests.push({ method: args.method, kind: args.payload.kind }); // NEW
+    }; // NEW
+    const observeConsole = event => { if (event.message.includes('[TrellisUsers] rejected edit')) rejected.push(event.message); }; // NEW
+    ipcMain.on('rendererReq', observeRequest); win.webContents.on('console-message', observeConsole); // NEW
+    try { // NEW
+        async function until(code, label) { // NEW
+            const deadline = Date.now() + 15000; // NEW
+            while (!await run(code)) { // NEW
+                if (Date.now() >= deadline) throw new Error('Roster reset timed out: ' + label + '\n' + await run('JSON.stringify({errors:resetErrors,current:!!resetUi.getCurrentFile(),opening:!!resetUi.openingFile,dialogOpen:!!resetUi.dialog})')); // CHANGE: readiness diagnostics exclude document and dialog contents.
+                await new Promise(resolve => setTimeout(resolve, 25)); // NEW
+            } // NEW
+        } // NEW
+        await run(`window.resetUi=lifecycleFixtureUi;window.resetErrors=[];window.__TRELLIS_USERS_DEBUG__=true;resetUi.handleError=error=>resetErrors.push(error.message);void 0;`); // NEW
+        await run(`(() => { // NEW: retain bounded structural evidence for unexpected post-opening dirty transitions.
+            window.resetDirtyDiagnostics=[];window.resetChangeDiagnostics=[];let generation=0; // NEW
+            const loaded=resetUi.fileLoaded;resetUi.fileLoaded=function(file){this.__resetDiagnosticGeneration=++generation;if(file)file.__resetDiagnosticGeneration=generation;return loaded.apply(this,arguments);}; // NEW
+            for(const method of ['setModified','fileChanged']){const original=DrawioFile.prototype[method];DrawioFile.prototype[method]=function(value){ // NEW
+                if(this.__resetDiagnosticGeneration&&!this.isModified()&&(method==='fileChanged'||value===true)){ // NEW
+                    resetDirtyDiagnostics.push({method,generation:this.__resetDiagnosticGeneration,currentGeneration:resetUi.__resetDiagnosticGeneration,current:this===resetUi.getCurrentFile(),opening:!!resetUi.openingFile,resetDepth:resetUi.__trellisDocumentResetDepth||0,stack:new Error().stack.split('\\n').slice(0,9).join('\\n')});if(resetDirtyDiagnostics.length>24)resetDirtyDiagnostics.shift(); // NEW
+                }return original.apply(this,arguments); // NEW
+            };} // NEW
+            resetUi.editor.graph.model.addListener(mxEvent.CHANGE,(_sender,event)=>{const edit=event.getProperty('edit');if(!edit?.changes?.length)return; // NEW
+                const changes=edit.changes.slice(0,8).map(change=>{const cell=change.cell||change.child,attributes=node=>Object.fromEntries(Array.from(node?.attributes||[]).map(a=>[a.name,a.value])),before=attributes(change.previous),after=attributes(cell?.value);return {type:change.constructor.name,id:cell?.id,fields:change instanceof mxValueChange?Array.from(new Set([...Object.keys(before),...Object.keys(after)])).filter(name=>before[name]!==after[name]):change.attribute?[change.attribute]:[],kind:resetUi.editor.graph.__trellisEditContext?.kindOf(change)};}); // NEW
+                resetChangeDiagnostics.push({generation:resetUi.__resetDiagnosticGeneration,opening:!!resetUi.openingFile,resetDepth:resetUi.__trellisDocumentResetDepth||0,internal:!!resetUi.editor.graph.__trellisUsersInternalChange,changes});if(resetChangeDiagnostics.length>24)resetChangeDiagnostics.shift(); // NEW
+            }); // NEW
+        })()`); // NEW
+        await until('!resetUi.__trellisCheckingDrafts && !!Trellis?.users && !!Trellis?.sharing', 'production tools'); // NEW
+        const created = [], projects = []; // CHANGE: persist both inputs before opening starts background migration and collaboration work.
+        for (const name of ['Reset garden A', 'Reset garden B']) { // NEW
+            console.log('LIFECYCLE_ROSTER_STAGE: creating ' + name); // NEW
+            const filename = await run(`(async()=>{resetUi.hideDialog();const created=await trellisGardenLibrary.create({name:${JSON.stringify(name)}});return created.path;})()`); // CHANGE
+            created.push({ name, filename }); // NEW
+        } // NEW
+        for (const { name, filename } of created) { // NEW
+            console.log('LIFECYCLE_ROSTER_STAGE: opening ' + name); // NEW
+            assert.equal(await run('TrellisGardenHome.openPath(resetUi,' + JSON.stringify(filename) + ')'), true); // CHANGE: isolate lifecycle verification from the separate initial-Settings wizard.
+            await run(`(async()=>{ // NEW: complete the observed one-time license metadata initialization before measuring existing-project lifecycle behavior.
+                const file=resetUi.getCurrentFile(),generation=resetUi.__resetDiagnosticGeneration; // NEW
+                await Trellis.users.whenLoginRestored();await Trellis.sharing.whenDocumentReady();await TrellisProjectLicense.migrate(resetUi);await Trellis.sharing.settleObjectEdits({release:true}); // NEW: await actual migration and accepted save hooks, never clear a dirty flag or sleep until it disappears.
+                if(resetUi.getCurrentFile()!==file||resetUi.__resetDiagnosticGeneration!==generation)throw Error('Fixture document changed during preparation'); // NEW
+                if(TrellisProjectLicense.read(resetUi)?.version!==2||resetUi.__trellisCommercialModeError)throw Error(resetUi.__trellisCommercialModeError||'Fixture license initialization was not persisted'); // NEW
+                return true; // NEW
+            })()`); // NEW
+            const xml = fs.readFileSync(filename, 'utf8'), persisted = permissionSnapshot(inspectDiagram(xml)), store = persisted.store; // CHANGE
+            const licenses = Object.values(persisted.cells).filter(cell => cell.attributes.trellis_project_license_json); // NEW
+            assert.equal(licenses.length, 1); assert.equal(JSON.parse(licenses[0].attributes.trellis_project_license_json).version, 2, 'the baseline must contain the accepted initialization on disk'); // NEW
+            assert.equal(await run('resetUi.getCurrentFile().isModified()'), false, 'library creation must persist the one-admin project before lifecycle checks'); // NEW
+            assert.equal(store.users.length, 1); assert.equal(store.users[0].admin, true); assert.equal(store.users[0].disabled, false); // NEW
+            projects.push({ filename, xml, store }); // NEW
+        } // NEW
+        assert.notEqual(projects[0].store.users[0].id, projects[1].store.users[0].id); // NEW
+        const preparation = await run('({dirty:resetDirtyDiagnostics.slice(),changes:resetChangeDiagnostics.slice()})'); // NEW
+        const initializationFields = new Set(['trellis_project_license_json', 'lastEditedByUserId', 'trellis_actor_name', 'trellis_actor_role']); // NEW
+        assert.ok(preparation.changes.filter(entry => !entry.opening && !entry.resetDepth).every(entry => entry.changes.every(change => change.id === '1' && ['mxValueChange', 'TrellisUsersValueChange'].includes(change.type) && change.fields.every(field => initializationFields.has(field)))), JSON.stringify(preparation)); // NEW: setup may save only the traced initialization and its attribution.
+        await run(`window.resetObservations=[];resetUi.editor.graph.model.addListener(mxEvent.CHANGE,(_sender,event)=>{if(resetUi.__trellisDocumentResetDepth>0){const edit=event.getProperty('edit');resetObservations.push({changes:edit.changes.length,root:edit.changes[0] instanceof mxRootChange,rejected:!!edit.__trellisUsersRejected,staged:!!edit.__trellisMembershipStaged,pending:Trellis.sharing.permissionChanges().length});}});void 0;`); // NEW
+        recording = true; // NEW
+        /** Home must dispose the actual old model, rather than merely dismiss its warning. */ // NEW
+        async function closeToHome() { // NEW
+            await run('window.resetOldRoot=resetUi.editor.graph.model.getRoot();resetUi.showSplash(true).then(()=>true)'); // NEW
+            const state = await run(`({closed:resetUi.getCurrentFile()===null,empty:!resetUi.editor.graph.getDefaultParent().getAttribute('trellis_users_json'),rootReplaced:resetUi.editor.graph.model.getRoot()!==resetOldRoot,undo:resetUi.editor.undoManager.history.length,depth:resetUi.__trellisDocumentResetDepth||0,pending:Trellis.sharing.permissionChanges().length})`); // NEW
+            assert.deepEqual(state, { closed: true, empty: true, rootReplaced: true, undo: 0, depth: 0, pending: 0 }); // NEW
+            assert.equal(await run(`!!document.querySelector('.trellis-splash-root')`), true); // NEW
+        } // NEW
+        for (let cycle = 0; cycle < 2; cycle++) { // NEW
+            console.log('LIFECYCLE_ROSTER_STAGE: close/reopen ' + (cycle + 1)); await closeToHome(); // NEW
+            assert.equal(await run('TrellisGardenHome.openPath(resetUi,' + JSON.stringify(projects[0].filename) + ')'), true); // NEW
+            assert.equal(await run('Trellis.users.getCurrentUser()?.id'), projects[0].store.users[0].id); // NEW
+            assert.equal(await run('resetUi.editor.undoManager.history.length'), 0); // NEW
+        } // NEW
+        assert.equal(await run('TrellisGardenHome.openPath(resetUi,' + JSON.stringify(projects[1].filename) + ')'), true); // NEW
+        assert.equal(await run('Trellis.users.getCurrentUser()?.id'), projects[1].store.users[0].id); await closeToHome(); // NEW
+        const observations = await run('resetObservations'); assert.equal(observations.length, 9); // NEW
+        assert.ok(observations.every(item => item.root && item.changes === 1 && !item.rejected && !item.staged && item.pending === 0), JSON.stringify(observations)); // NEW
+        assert.equal(await run(`!!document.querySelector('.trellis-users-rejected-edit-popover,[data-trellis-membership-preview]')`), false); // NEW
+        assert.deepEqual(await run('resetErrors'), []); assert.deepEqual(rejected, []); assert.deepEqual(requests, []); // NEW
+        for (const project of projects) assert.equal(fs.readFileSync(project.filename, 'utf8'), project.xml, 'lifecycle resets must not save or rewrite the roster'); // NEW
+        console.log('LIFECYCLE_ROSTER_RESET: ' + JSON.stringify({ cycles: 2, switchedProjects: true, guardedClears: observations.length, rejected: rejected.length, authoredRequests: requests.length })); // NEW
+        const diagnostic = { preparation, ...await run('({dirty:resetDirtyDiagnostics,changes:resetChangeDiagnostics})') }, filename = path.resolve(__dirname, '../../.test-artifacts/document-reset-native', path.basename(profile) + '.json'); // CHANGE
+        fs.mkdirSync(path.dirname(filename), { recursive: true }); fs.writeFileSync(filename, JSON.stringify(diagnostic, null, 2)); console.log('LIFECYCLE_ROSTER_DIAGNOSTIC: ' + filename); // NEW
+    } catch (error) { // NEW
+        console.error('LIFECYCLE_ROSTER_STATE:', await Promise.race([win.webContents.executeJavaScript(`JSON.stringify({errors:window.resetErrors,modified:window.resetUi?.getCurrentFile()?.isModified(),saving:window.resetUi?.getCurrentFile()?.savingFile,fileGeneration:window.resetUi?.getCurrentFile()?.__resetDiagnosticGeneration,dialogOpen:!!window.resetUi?.dialog,dirty:window.resetDirtyDiagnostics,changes:window.resetChangeDiagnostics})`).catch(() => 'renderer unavailable'), new Promise(resolve => setTimeout(() => resolve('renderer state timed out'), 1000))])); throw error; // CHANGE: structural dirty-state diagnostics cannot extend the existing native deadline or expose document values.
+    } finally { ipcMain.removeListener('rendererReq', observeRequest); win.webContents.removeListener('console-message', observeConsole); } // NEW
+} // NEW
 
 /** Opening a document with a retained draft must still offer the existing recovery dialog. */ // NEW
 async function verifyDraftRecovery(win) { // NEW

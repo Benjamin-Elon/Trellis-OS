@@ -33,7 +33,7 @@ Draw.loadPlugin(function (ui) {
         current = view;
         function enable() {
             for (const control of controls) control.disabled = busy || !snapshot;
-            for (const row of Object.values(rows)) row.save.disabled = busy || !snapshot || !row.input.value.trim();
+            for (const row of Object.values(rows)) { row.save.disabled = busy || !snapshot || !row.input.value.trim(); row.save.title = busy ? 'Wait for the current key operation to finish.' : !snapshot ? 'Wait for this profile’s API key settings to load.' : !row.input.value.trim() ? 'Enter the ' + row.label + ' API key before saving.' : 'Save or replace the ' + row.label + ' API key for this profile on this device.'; row.remove.title = busy ? 'Wait for the current key operation to finish.' : !snapshot ? 'Wait for this profile’s API key settings to load.' : 'Remove the ' + row.label + ' API key for this profile on this device.'; } // CHANGE: P2 tooltip scope and prerequisites.
         }
         function render(result) {
             if (current !== view) return;
@@ -72,7 +72,7 @@ Draw.loadPlugin(function (ui) {
             save.addEventListener('click', () => change('save', provider, input)); group.appendChild(save);
             const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; window.Trellis?.ui?.applyButtonStyle?.(remove, 'danger'); // CHANGE: shared button contract.
             remove.addEventListener('click', () => { if (!busy && snapshot) ui.confirm('Remove the ' + label + ' key for this profile on this device?', () => change('remove', provider, input)); }); group.appendChild(remove);
-            controls.push(input, save, remove); rows[provider] = { status, input, save };
+            controls.push(input, save, remove); rows[provider] = { status, input, save, remove, label }; // CHANGE: P2 tooltip scope and prerequisites.
             window.TrellisQuickstartCatalog?.bindControls({ 'keys-provider': legend, 'keys-value': input, 'keys-save': [save, remove], 'keys-status': status }); // NEW: semantic guide targets retain native behavior.
             input.addEventListener('input', enable); root.appendChild(group);
         }
@@ -131,7 +131,11 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     ui.__trellisApiKeysUI = { installNotice }; // NEW: scoped to this editor UI, with no new native or secret-reading API.
     // NEW: discard unsaved inputs on any authentication change, including re-login to the same profile.
-    if (window.trellisIdentity) { window.trellisIdentity.onStatus(close); window.trellisIdentity.onLocked(close); }
+    const keyDisposers = window.trellisIdentity ? [window.trellisIdentity.onStatus(close), window.trellisIdentity.onLocked(close)] : []; // CHANGE
+    function disposeKeys() { close(); keyDisposers.splice(0).forEach(unsubscribe => unsubscribe?.()); } // CHANGE
+    const graph = ui.editor?.graph, destroyKeysGraph = graph?.destroy; // CHANGE
+    if (graph) graph.destroy = function () { disposeKeys(); return destroyKeysGraph?.apply(this, arguments); }; // CHANGE
+    (ui.destroyFunctions ||= []).push(disposeKeys); // CHANGE: Settings-only hosts and the native editor share an idempotent disposer.
     const action = ui.actions.addAction('trellisApiKeys', show); action.label = 'API keys…';
     const extras = ui.menus.get('extras');
     if (extras) { const original = extras.funct; extras.funct = function (menu, parent) { original.apply(this, arguments); ui.menus.addMenuItems(menu, ['-', 'trellisApiKeys'], parent); }; }

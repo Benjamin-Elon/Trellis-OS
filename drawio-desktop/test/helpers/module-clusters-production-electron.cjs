@@ -1,4 +1,6 @@
 const { fullImage } = require('./project-images.cjs'); // NEW: supply a required cover in the isolated creation fixture.
+const foregroundPlanting = process.argv.includes('--planting-foreground-profile'); // NEW
+if (foregroundPlanting && process.env.TRELLIS_PHASE5_HIDDEN === '1') throw Error('Foreground profiling cannot use hidden-window emulation'); // NEW
 if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Load the real application and plugin set against a private local garden. */ // NEW
@@ -10,6 +12,7 @@ const childProcess = require('node:child_process'), { syncBuiltinESMExports } = 
 const ownedChildren = new Set(), originalSpawn = childProcess.spawn; // NEW
 childProcess.spawn = (...args) => { const child = originalSpawn(...args); ownedChildren.add(child); child.once('exit', () => ownedChildren.delete(child)); return child; }; syncBuiltinESMExports(); // NEW
 const { app, dialog, session } = require('electron'); // NEW
+const foregroundResources = foregroundPlanting ? require('./responsiveness-sources.cjs').resourceTracker() : null; // NEW
 let testStartup = { openAtLogin: false }; app.getLoginItemSettings = () => ({ ...testStartup }); app.setLoginItemSettings = value => { testStartup = { ...testStartup, ...value }; }; // NEW: isolated garden creation must never change the user's OS startup registration.
 const project = process.env.TRELLIS_RESPONSIVENESS_PROJECT || path.resolve(__dirname, '../..'); // CHANGE: frozen helpers retain the application resource root.
 const responsiveness = process.argv.includes('--responsiveness') ? require('./small-diagram-responsiveness.cjs')({ project, app, session }) : null; // CHANGE: opt-in production timing matrix, separate from CPU profiling.
@@ -18,22 +21,25 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-clusters-producti
 for (const name of ['app-data', 'documents', 'session', 'user-data']) fs.mkdirSync(path.join(profile, name), { recursive: true }); // NEW
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('documents', path.join(profile, 'documents')); // NEW
 app.setPath('userData', path.join(profile, 'user-data')); app.setPath('sessionData', path.join(profile, 'session')); // NEW
-if (!process.argv.includes('--saving-redesign')) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); } // CHANGE: interaction qualification uses the application's normal graphics settings.
-if (process.argv.includes('--creation-regression') || process.argv.includes('--saving-redesign')) app.commandLine.appendSwitch('no-sandbox'); // CHANGE: isolated native regression profiles must also run where Windows cannot initialize Chromium's renderer sandbox.
-app.commandLine.appendSwitch('disable-renderer-backgrounding'); // NEW
-app.commandLine.appendSwitch('disable-background-timer-throttling'); // NEW
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'); // NEW
-app.commandLine.appendSwitch('js-flags', '--expose-gc'); // NEW
+if (!foregroundPlanting && !process.argv.includes('--saving-redesign')) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); } // CHANGE: foreground profiling retains normal application graphics.
+if (process.argv.includes('--creation-regression') || process.argv.includes('--saving-redesign') || process.argv.includes('--fold-controls-regression')) app.commandLine.appendSwitch('no-sandbox'); // CHANGE: isolated native regression profiles must also run where Windows cannot initialize Chromium's renderer sandbox.
+if (process.argv.includes('--fold-controls-regression')) app.commandLine.appendSwitch('disable-frame-rate-limit'); // CHANGE: hidden pointer scenarios need native animation frames.
+if (!foregroundPlanting) { // NEW: preserve actual foreground frame pacing, occlusion, timers and GC defaults.
+    app.commandLine.appendSwitch('disable-renderer-backgrounding'); // NEW
+    app.commandLine.appendSwitch('disable-background-timer-throttling'); // NEW
+    app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'); // NEW
+    app.commandLine.appendSwitch('js-flags', '--expose-gc'); // NEW
+} // NEW
 let win, stage = 'startup', closing = false, diagnosing = false; const rendererErrors = []; // NEW
 app.on('browser-window-created', (_event, created) => { // NEW
-    win = created; if (process.argv.includes('--saving-redesign')) created.showInactive(); else created.hide(); created.webContents.setBackgroundThrottling(false); // CHANGE: qualify a visible window while preserving focus in the user's session.
+    win = created; if (!foregroundPlanting) { if (process.argv.includes('--saving-redesign')) created.showInactive(); else created.hide(); created.webContents.setBackgroundThrottling(false); } // CHANGE: foreground windows retain production visibility and throttling.
     created.webContents.on('console-message', event => { // NEW
         if (event.level === 'error') { console.error('Renderer:', event.message, event.sourceId || '', event.lineNumber || ''); if (event.message?.includes('Uncaught')) rendererErrors.push(event.message); } // CHANGE: retain source locations for failed production fixtures.
         else if (event.message?.startsWith('CLUSTER_STAGE:')) console.log(event.message); // NEW
     }); // NEW
     created.webContents.on('render-process-gone', (_event, details) => { if (!closing) { console.error('Renderer exited:', details); finish(1); } }); // NEW
 }); // NEW
-const timeout = setTimeout(() => { void reportFailure(new Error('Production cluster validation timed out at ' + stage)); }, 600000); // CHANGE: retain the existing work deadline and capture the pending readiness boundary.
+const timeout = setTimeout(() => { void reportFailure(new Error('Production cluster validation timed out at ' + stage)); }, foregroundPlanting ? 5400000 : 600000); // CHANGE: profiling retains checkpoints under a bounded campaign deadline.
 const stopWatcher = process.env.TRELLIS_FIXTURE_STOP_FILE ? setInterval(() => { if (fs.existsSync(process.env.TRELLIS_FIXTURE_STOP_FILE)) void reportFailure(new Error('Parent requested fixture shutdown at ' + stage)); }, 200) : null; // CHANGE: cooperative cleanup precedes an owned-tree fallback.
 let profileTimer = null, profileBusy = false, profileNumber = 0; // NEW
 async function until(check, label) { // NEW
@@ -58,9 +64,9 @@ app.whenReady().then(async () => { // NEW
         const originalFetch = globalThis.fetch; let samples = 0; // NEW
         globalThis.fetch = async function (url, options) { const started = performance.now(); try { return await originalFetch.apply(this, arguments); } catch (error) { if (samples++ < 32) console.log('CLUSTER_STAGE: local transport failure ' + JSON.stringify({ endpoint: new URL(url).pathname, elapsed: Math.round(performance.now() - started), reason: error.message })); throw error; } }; // NEW
     } // NEW
-    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true })); // NEW
+    session.defaultSession.webRequest.onBeforeRequest({ urls: foregroundPlanting ? ['http://*/*', 'https://*/*', 'file://*/*'] : ['http://*/*', 'https://*/*'] }, (details, callback) => { foregroundResources?.observe(details.url); callback({ cancel: /^https?:/.test(details.url) }); }); // CHANGE: hash actual foreground resources while retaining isolated external-network blocking.
     responsiveness?.install(); // CHANGE: install source comparisons and main-process observers before importing production services.
-    const applicationEntry = responsiveness?.entry || path.join(project, 'src/main/electron.js'); // CHANGE
+    const applicationEntry = responsiveness?.entry || path.join(project, foregroundPlanting ? 'src/main/trellis-main.js' : 'src/main/electron.js'); // CHANGE: foreground captures enter through the packaged application's normal entry.
     await import(pathToFileURL(applicationEntry)); // CHANGE
     await until(async () => !!win, 'application window'); // NEW
     const run = script => win.webContents.executeJavaScript(script); // NEW
@@ -84,6 +90,7 @@ app.whenReady().then(async () => { // NEW
     await until(() => run('!!smokeUi.editor.graph.__trellisModules?.clusters && !!smokeUi.getCurrentFile()'), 'opened test garden'); // NEW
     await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
     if (rendererErrors.length) throw Error('Production plugin startup failed: ' + rendererErrors.join('\n')); // NEW: a broken plugin set cannot provide an acceptance benchmark.
+    if (foregroundPlanting) { await require('./planting-foreground-profile.cjs')({ app, win, run, project, profile, until, rendererErrors, resources: foregroundResources }); finish(0); return; } // CHANGE
     await run(` // NEW
         window.graph=smokeUi.editor.graph;window.clusters=graph.__trellisModules.clusters;window.undo=smokeUi.editor.undoManager; // NEW
         window.frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); // NEW
@@ -94,6 +101,19 @@ app.whenReady().then(async () => { // NEW
     `); // NEW
     if (process.argv.includes('--saving-redesign')) { await require('./saving-redesign-production.cjs')({ run, win, project, profile, until }); if (process.env.TRELLIS_REDESIGN_SOURCE_ROOT) require('../../scripts/check-coordinator-qualification.cjs').verifyRuntime(project, process.env.TRELLIS_REDESIGN_SOURCE_ROOT); finish(0); return; } // CHANGE: incident copies are exercised only in the test-owned identity/profile.
     if (process.argv.includes('--creation-regression')) { await require('./module-creation-production.cjs')({ run, win, project, until }); finish(0); return; } // CHANGE
+    if (process.argv.includes('--fold-controls-regression')) { // CHANGE
+        await run('(async()=>{await Trellis.sharing.whenDocumentReady();await Trellis.sharing.settleObjectEdits();return true})()'); // CHANGE
+        const scenarios = require('./fold-controls-scenarios.cjs'); // CHANGE
+        await run('window.ui=smokeUi;void 0'); // CHANGE
+        if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3'); // CHANGE
+        await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // CHANGE
+        await scenarios.initialize(run); await run('(async()=>{await Trellis.sharing.settleObjectEdits();await frames()})()'); // CHANGE
+        await scenarios.verifyVisualPurity(run); // CHANGE
+        await scenarios.verifyFolding(win, run); await scenarios.verifyDragging(win, run); // CHANGE
+        if (rendererErrors.length || (await run('failures')).length) throw Error('Production fold scenarios emitted renderer errors'); // CHANGE
+        await run('new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject))'); // CHANGE
+        console.log('Full-production native folding and dragging passed'); finish(0); return; // CHANGE
+    } // CHANGE
     await run(fs.readFileSync(path.join(__dirname, 'module-cluster-fixture.js'), 'utf8')); // NEW
     const count = Number(process.env.TRELLIS_CLUSTER_COUNT || 5); // CHANGE: representative projects contain a handful of gardens; community scale is measured separately.
     stage = 'production benchmark'; // NEW

@@ -1219,7 +1219,7 @@ Draw.loadPlugin(function (ui) {
 
   function ensureOrigStyle(cell) {
     if (!shouldStyleCell(cell)) return;
-    const orig = getAttrStr(cell, ATTR_ORIG_STYLE);
+    const orig = cell.getAttribute(ATTR_ORIG_STYLE); // CHANGE: an empty saved style is distinct from a missing attribute.
     if (orig != null) return;
 
     const st = (typeof cell.getStyle === 'function') ? cell.getStyle() : (cell.style || null);
@@ -1227,7 +1227,7 @@ Draw.loadPlugin(function (ui) {
   }
 
   function baseStyleForApply(cell) {
-    const orig = getAttrStr(cell, ATTR_ORIG_STYLE);
+    const orig = cell.getAttribute(ATTR_ORIG_STYLE); // CHANGE: preserve explicit empty styles.
     if (orig === NULL_STYLE_SENTINEL) return null;
     return orig != null ? orig : ((cell.getStyle && cell.getStyle()) || null);
   }
@@ -1393,22 +1393,17 @@ Draw.loadPlugin(function (ui) {
     graph.__ccNavIndex = 0;
     updateNavUI();
 
-    graph.__ccMapInternalChange = true;
-    model.beginUpdate();
-
     let i = 0;
 
     function step() {
-      if (token !== graph.__ccApplyToken) {
-        try { model.endUpdate(); } finally { graph.__ccMapInternalChange = false; }
-        return;
-      }
+      if (token !== graph.__ccApplyToken || graph.__ccMode !== mode) return; // CHANGE: cancelled frames never own a transaction.
 
       const end = Math.min(scopeCells.length, i + APPLY_BATCH_SIZE);
 
-      for (; i < end; i++) {
+      const previousInternal = graph.__ccMapInternalChange; graph.__ccMapInternalChange = true; model.beginUpdate(); // CHANGE: presentation edits are scoped to this synchronous batch.
+      try { for (; i < end; i++) { // CHANGE
         const cell = scopeCells[i];
-        if (!shouldStyleCell(cell)) continue;
+        if (model.getCell(cell.id) !== cell || !shouldStyleCell(cell)) continue; // CHANGE: a queued batch cannot mutate removed/replaced cells.
 
         ensureOrigStyle(cell);
         const base = baseStyleForApply(cell);
@@ -1471,18 +1466,14 @@ Draw.loadPlugin(function (ui) {
         const strokeWidth = widthFromP(cell, p);
 
         model.setStyle(cell, mergeStyle(base, { strokeColor, strokeWidth, dashed: 0, strokeOpacity: 100 }));
-      }
+      } } finally { // CHANGE
+        try { model.endUpdate(); } finally { graph.__ccMapInternalChange = previousInternal; } // CHANGE: native notifications run while presentation attribution is active.
+      } // CHANGE
 
       if (i < scopeCells.length) {
         requestAnimationFrame(step);
       } else {
-        try {
-          model.endUpdate();
-        } finally {
-          graph.__ccMapInternalChange = false;
-          // Single refresh at end (avoid per-cell refresh)                
-          if (typeof graph.refresh === 'function') graph.refresh();
-        }
+        if (typeof graph.refresh === 'function') graph.refresh(); // CHANGE: no transaction or internal flag survives this frame.
       }
     }
 
@@ -1491,7 +1482,8 @@ Draw.loadPlugin(function (ui) {
 
 
   function clearMap() {
-    const scopeCells = collectScopeCells(graph.__ccScope);
+    ++graph.__ccApplyToken; clearTimeout(graph.__ccApplyTimer); graph.__ccApplyTimer = null; // CHANGE: invalidate both queued frames and debounce work before restoring styles.
+    const scopeCells = collectScopeCells(SCOPE_DIAGRAM); // CHANGE: original styles may belong to a previously broader scope.
 
     graph.__ccFiltered = [];
     graph.__ccNavIndex = 0;
@@ -1502,7 +1494,7 @@ Draw.loadPlugin(function (ui) {
     try {
       for (let i = 0; i < scopeCells.length; i++) {
         const cell = scopeCells[i];
-        const orig = getAttrStr(cell, ATTR_ORIG_STYLE);
+        const orig = cell.getAttribute(ATTR_ORIG_STYLE); // CHANGE: empty styles also need restoration and marker removal.
         if (orig == null) continue;
 
         model.setStyle(cell, orig === NULL_STYLE_SENTINEL ? null : orig);
@@ -1577,6 +1569,7 @@ Draw.loadPlugin(function (ui) {
   let storageButton = null, historyStorageSummary = null, historyStorageDetails = null; // NEW
   let storagePopover = null, storageDiagramValue = null, storageHistoryValue = null, storageNote = null, storageWarning = null; // NEW
   let storagePopoverPinned = false, storageHovering = false, storageCloseTimer = null; // NEW
+  let storagePopup = null, storageRestoringFocus = false; // CHANGE: share native popup presentation without reopening on focus return.
 
   function formatStorageBytes(value) { // NEW
     if (!Number.isFinite(value)) return 'unavailable';
@@ -1628,17 +1621,11 @@ Draw.loadPlugin(function (ui) {
     if (!storagePopover) return; // NEW
     clearTimeout(storageCloseTimer); storagePopoverPinned = false; storageHovering = false; // NEW
     const focusInside = storagePopover.contains(document.activeElement); // NEW
-    if (restoreFocus && focusInside) storageButton.focus(); // NEW
-    storagePopover.hidden = true; storageButton.setAttribute('aria-expanded', 'false'); // NEW
-  } // NEW
-
-  /** Keep the floating card inside the viewport, including after live statistics or window changes. */ // NEW
-  function positionStoragePopover() { // NEW
-    if (!storagePopover || storagePopover.hidden) return; // NEW
-    const anchor = storageButton.getBoundingClientRect(), card = storagePopover.getBoundingClientRect(); // NEW
-    const width = document.documentElement.clientWidth || window.innerWidth, height = document.documentElement.clientHeight || window.innerHeight; // NEW
-    storagePopover.style.left = Math.max(8, Math.min(anchor.right - card.width, width - card.width - 8)) + 'px'; // NEW
-    storagePopover.style.top = Math.max(8, Math.min(anchor.bottom + 4, height - card.height - 8)) + 'px'; // NEW
+    storagePopup?.hide(); storageButton.setAttribute('aria-expanded', 'false'); // CHANGE: release native top-layer presentation and its listeners.
+    if (restoreFocus && focusInside) { // CHANGE
+      storageRestoringFocus = true; // CHANGE
+      try { storageButton.focus(); } finally { storageRestoringFocus = false; clearTimeout(storageCloseTimer); } // CHANGE
+    } // CHANGE
   } // NEW
 
   /** Menus and status messages take priority: measure natural widths instead of squeezing or wrapping them. */ // NEW
@@ -1650,7 +1637,7 @@ Draw.loadPlugin(function (ui) {
     const minimum = storageButton.scrollWidth + 24; // NEW
     storageButton.hidden = host.clientWidth > 0 && host.clientWidth - padding - occupied < minimum; // NEW
     if (storageButton.hidden || !host.getClientRects().length) closeStoragePopover(); // NEW
-    else positionStoragePopover(); // NEW
+    else storagePopup?.reposition(); // CHANGE: the shared controller owns viewport clamping and live remeasurement.
   } // NEW
 
   /** Local styles keep this status control independent of the shared blue action-button treatment. */ // NEW
@@ -1661,7 +1648,7 @@ Draw.loadPlugin(function (ui) {
       '.trellis-history-storage-button:hover{color:light-dark(#30343b,#edf3f1);text-decoration:underline}', // NEW
       '.trellis-history-storage-button:focus-visible,.trellis-history-storage-link:focus-visible{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:2px}', // NEW
       '.trellis-history-storage-button[hidden],.trellis-history-storage-popover[hidden]{display:none!important}', // NEW
-      '.trellis-history-storage-popover{position:fixed;z-index:10010;box-sizing:border-box;width:272px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;white-space:normal;overflow-wrap:anywhere;padding:14px;border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:6px;background:var(--trellis-surface-base,light-dark(#fff,#2a3335));color:var(--trellis-surface-ink,light-dark(#30343b,#edf3f1));box-shadow:0 4px 14px rgba(0,0,0,.18);font:12px/1.5 Arial,sans-serif}', // NEW
+      '.trellis-history-storage-popover{position:fixed;box-sizing:border-box;width:272px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;white-space:normal;overflow-wrap:anywhere;padding:14px;border:1px solid var(--trellis-surface-border,#d1d5db);border-radius:6px;background:var(--trellis-surface-base,light-dark(#fff,#2a3335));color:var(--trellis-surface-ink,light-dark(#30343b,#edf3f1));box-shadow:0 4px 14px rgba(0,0,0,.18);font:12px/1.5 Arial,sans-serif}', // CHANGE: native popup promotion escapes dashboard and menubar stacking contexts.
       '.trellis-history-storage-popover h3{margin:0 0 8px;font-size:13px}', // NEW
       '.trellis-history-storage-row{display:flex;justify-content:space-between;gap:16px}', // NEW
       '.trellis-history-storage-note{margin:10px 0;color:var(--trellis-surface-muted,light-dark(#62676e,#b9c6c3))}', // NEW
@@ -1699,10 +1686,17 @@ Draw.loadPlugin(function (ui) {
     storageButton.className = 'trellis-history-storage-button'; storageButton.dataset.trellisButtonException = 'status'; // CHANGE
     storageButton.setAttribute('aria-haspopup', 'dialog'); storageButton.setAttribute('aria-expanded', 'false'); // NEW
     createStoragePopover(); // NEW
-    host.append(storageButton, storagePopover); // NEW: fixed positioning escapes the row while DOM order puts the History link next in keyboard navigation.
+    host.append(storageButton, storagePopover); // CHANGE: preserve Tab order while the popup controller promotes paint above dashboard controls.
+    storagePopup = window.TrellisPopup.create({ // CHANGE: the desktop loads this shared dependency before garden plugins.
+      element: storagePopover, owner: storageButton, anchor: storageButton, boundary: document.documentElement, // CHANGE
+      requestClose(reason, event) { // CHANGE
+        if (reason === 'outside' && event?.type === 'focusin') leave(); // CHANGE: retain delayed focus departure and click pinning.
+        else closeStoragePopover(reason === 'escape'); // CHANGE: modals and lost/hidden owners dismiss without stealing focus.
+      } // CHANGE
+    }); // CHANGE
     function open() { // NEW
-      clearTimeout(storageCloseTimer); if (storageButton.hidden) return; // NEW
-      storagePopover.hidden = false; storageButton.setAttribute('aria-expanded', 'true'); positionStoragePopover(); // NEW
+      clearTimeout(storageCloseTimer); if (storageButton.hidden || storageRestoringFocus) return; // CHANGE
+      if (storagePopup.open() !== false) storageButton.setAttribute('aria-expanded', 'true'); // CHANGE
     } // NEW
     function leave() { // NEW
       clearTimeout(storageCloseTimer); storageCloseTimer = setTimeout(() => { // NEW
@@ -1717,13 +1711,7 @@ Draw.loadPlugin(function (ui) {
     storageButton.addEventListener('click', event => { // NEW
       event.stopPropagation(); if (storagePopoverPinned) closeStoragePopover(); else { storagePopoverPinned = true; open(); } // NEW
     }); // NEW
-    document.addEventListener('pointerdown', event => { // NEW
-      if (!storageButton.contains(event.target) && !storagePopover.contains(event.target)) closeStoragePopover(); // NEW
-    }, true); // NEW
-    document.addEventListener('keydown', event => { // NEW
-      if (event.key === 'Escape' && !storagePopover.hidden) { event.preventDefault(); event.stopPropagation(); closeStoragePopover(true); } // NEW
-    }, true); // NEW
-    window.addEventListener('resize', layoutStorageButton); document.addEventListener('scroll', positionStoragePopover, true); // NEW
+    window.addEventListener('resize', layoutStorageButton); // CHANGE: the popup owns scrolling, Escape, and outside dismissal while open.
     if (window.ResizeObserver) { // NEW
       const observer = new window.ResizeObserver(layoutStorageButton); observer.observe(host); // NEW
       Array.from(host.children).filter(child => child !== storageButton && child !== storagePopover).forEach(child => observer.observe(child)); // NEW
@@ -1744,6 +1732,7 @@ Draw.loadPlugin(function (ui) {
   let historyRailWrap = null;
   let historyPreview = null;
   let historyStatus = null;
+  let skippedActionsWrap = null; // CHANGE
   let historyOlderBtn = null, historyNewerBtn = null, historyPageLabel = null; // NEW
   let returnLatestBtn = null;
   let compareBtn = null;
@@ -2076,6 +2065,7 @@ Draw.loadPlugin(function (ui) {
     });
     panel.appendChild(listWrap);
 
+    skippedActionsWrap = makeEl('section', { borderTop: '1px solid #ddd', paddingTop: '8px' }); skippedActionsWrap.dataset.trellisSkippedActions = ''; panel.appendChild(skippedActionsWrap); renderSkippedActions(); // CHANGE
     const historyTitle = makeEl('div', { fontWeight: '600', marginTop: '10px', borderTop: '1px solid #ddd', paddingTop: '8px' });
     historyTitle.textContent = 'Persistent History';
     panel.appendChild(historyTitle);
@@ -2213,8 +2203,9 @@ Draw.loadPlugin(function (ui) {
     });
 
     scopeSelect.addEventListener('change', function () {
-      graph.__ccScope = scopeSelect.value;
-      refreshIfEnabled();
+      const mode = graph.__ccMode; if (mode !== MODE_NONE) clearMap(); // CHANGE: retire the previous scope before replacing it.
+      graph.__ccScope = scopeSelect.value; // CHANGE
+      if (mode !== MODE_NONE) enableMode(mode); // CHANGE
     });
 
     windowValueInput.addEventListener('change', function () {
@@ -2318,15 +2309,17 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
+  let historyRefreshGeneration = 0; // NEW: document identity alone cannot order pages requested in the same document.
   async function refreshHistoryRevisions() {
     const token = historyStore.contextToken; // NEW
+    const generation = ++historyRefreshGeneration, offset = graph.__ccHistoryOffset; // NEW
     try {
       if (!historyStore.ready) return;
       const revisions = await historyStore.listRevisions(getDiagramHistoryId()); // CHANGE
-      if (token !== historyStore.contextToken) return; graph.__ccHistoryRevisions = revisions; // NEW
+      if (token !== historyStore.contextToken || generation !== historyRefreshGeneration || offset !== graph.__ccHistoryOffset) return; graph.__ccHistoryRevisions = revisions; // CHANGE
       updateHistoryUI();
     } catch (e) {
-      if (token !== historyStore.contextToken) return; // NEW
+      if (token !== historyStore.contextToken || generation !== historyRefreshGeneration || offset !== graph.__ccHistoryOffset) return; // CHANGE
       graph.__ccHistoryWarning = 'History refresh failed: ' + (e && e.message ? e.message : String(e));
       updateHistoryUI();
     }
@@ -2345,12 +2338,29 @@ Draw.loadPlugin(function (ui) {
     return !!(rev && rev.actorUserId === userId);
   }
 
+  /** Session-only skipped reversals remain separate from persistent document revisions. */ // CHANGE
+  function renderSkippedActions() { // CHANGE
+    if (!skippedActionsWrap) return; // CHANGE
+    skippedActionsWrap.replaceChildren(); // CHANGE
+    const title = makeEl('div', { fontWeight: '600' }); title.textContent = 'Skipped actions - current session'; skippedActionsWrap.appendChild(title); // CHANGE
+    const history = graph.__trellisSessionHistory, items = history?.listSkipped() || []; // CHANGE
+    if (!items.length) { const empty = makeEl('div', { color: '#666' }); empty.textContent = 'No skipped actions.'; skippedActionsWrap.appendChild(empty); } // CHANGE
+    for (const item of items) { // CHANGE
+      const row = makeEl('div', { marginTop: '8px' }); row.dataset.skippedActionId = item.id; // CHANGE
+      const text = makeEl('div'); text.textContent = item.direction + ': ' + item.action + ' (' + item.objects.join(', ') + ') - ' + item.reason; row.appendChild(text); // CHANGE
+      const retry = makeEl('button'); retry.textContent = 'Retry ' + item.direction; retry.disabled = history.busy(); applyChangeMapButtonStyle(retry, 'open', { compact: true }); // CHANGE
+      retry.addEventListener('click', async () => { retry.disabled = true; try { await history.retrySkipped(item.id); } finally { renderSkippedActions(); } }); // CHANGE
+      row.appendChild(retry); skippedActionsWrap.appendChild(row); // CHANGE
+    } // CHANGE
+  } // CHANGE
+  graph.addListener('trellisSessionHistoryChanged', renderSkippedActions); // CHANGE
+
   function updateHistoryUI() {
     if (!panel || !historyRailWrap || !historyPreview || !historyStatus) return;
     refreshSelectOptions(userFilterSelect, userFilterOptions(), graph.__ccUserFilter || 'all');
     graph.__ccUserFilter = userFilterSelect ? userFilterSelect.value : (graph.__ccUserFilter || 'all');
     const warning = graph.__ccHistoryWarning || historyStore.warning || '';
-    refreshStorageDisplay(); // NEW
+    refreshStorageDisplay(); renderSkippedActions(); // CHANGE
     historyStatus.textContent = warning || graph.__ccHistoryRestoreStatus || (historyStore.ready ? 'History is recording stable revisions.' : 'History storage is starting.');
     historyRailWrap.innerHTML = '';
     const filter = graph.__ccHistoryFilter || 'all';
@@ -2710,14 +2720,14 @@ Draw.loadPlugin(function (ui) {
         // createdAt: reset only if it conflicts with another cell                             
         const created = getAttrMs(c, ATTR_CREATED);
         if (created != null && hasTimestampConflict(ATTR_CREATED, created, c.id)) {
-          setAttrMs(c, ATTR_CREATED, tBase + (bump++));
+          stampAttributeIntoEdit(c, ATTR_CREATED, tBase + (bump++), model.currentEdit); // CHANGE: paste bookkeeping belongs to the same reversible native edit.
           did = true;
         }
 
         // Optional: lastEditedAt can also be duplicated on paste; same rule                    
         const edited = getAttrMs(c, ATTR_EDITED);
         if (edited != null && hasTimestampConflict(ATTR_EDITED, edited, c.id)) {
-          setAttrMs(c, ATTR_EDITED, tBase + (bump++));
+          stampAttributeIntoEdit(c, ATTR_EDITED, tBase + (bump++), model.currentEdit); // CHANGE
           did = true;
         }
       }
@@ -2928,14 +2938,14 @@ Draw.loadPlugin(function (ui) {
         }
       }
 
-      return originalImportCells.apply(this, arguments);
+      const imported = originalImportCells.apply(this, arguments); dedupeTimestampsOnPaste(imported); return imported; // CHANGE: imports own paste deduplication while their transaction is still open.
     } finally {
       model.endUpdate();
     }
   };
 
 
-  graph.addListener(mxEvent.PASTE, function (sender, evt) {
+  graph.addListener(mxEvent.PASTE || 'paste', function (sender, evt) { // CHANGE: mxEvent.PASTE is absent in mxGraph; undefined registers a wildcard listener and misclassifies every move as a paste.
     const cells = (evt && evt.getProperty && evt.getProperty('cells')) || [];
     graph.__ccPasteIds = new Set((cells || []).map(c => c && c.id).filter(Boolean));
     graph.__ccPasteUntil = nowMs() + PASTE_WINDOW_MS;

@@ -53,7 +53,7 @@
         ["Use Occupancy to compare source and successor periods. Inspect Schedule and Spacing to check the saved sequence and shared footprint."] // CHANGE: explain decisions and consequences.
     ]); // NEW
     section('planting-overlay', 'Planting views', 'Planning', [ // NEW
-        ["Cards shows linked tasks when available; Schedule shows their timing. These views inspect the same saved planting."], // CHANGE: explain decisions and consequences.
+        ["Tasks shows linked tasks when available; Schedule shows their timing. These views inspect the same saved planting."], // CHANGE: match the renamed Tasks tab.
         ["Spacing edits remain a draft until Apply. Leaving or cancelling discards the draft, so apply reviewed spacing and offsets before switching away."], // CHANGE: explain decisions and consequences.
         ["Add Turnover creates a successor for an annual planting with complete occupancy dates. Its scheduler checks crop availability and capacity before creation."] // CHANGE: explain decisions and consequences.
     ]); // NEW
@@ -227,6 +227,48 @@
     sections.plan = Object.freeze({ ...sections.plan, groups: Object.freeze(planGroups.map((id, index) => Object.freeze({ id, message: planMessages[index], targets: Object.freeze([]), dynamic: true, explanationOnly: false }))) }); // NEW
     for (const [key, parent, indices] of [['irrigation-source', 'irrigation', [0]], ['irrigation-bed', 'irrigation', [1, 2]], ['share-delivery', 'people', [2]]]) if (sections[parent].groups) sections[key] = Object.freeze({ ...sections[key], groups: Object.freeze(indices.map(index => sections[parent].groups[index])) }); // CHANGE: child topics share native groups without duplicated standalone topics.
     sections['sync-device'] = Object.freeze({ ...sections['sync-device'], groups: Object.freeze([['device', 'share-add-device', 'share-create', 'account-devices'], ['recovery', 'share-manage-sync', 'account-security']].map(([id, ...targets], index) => Object.freeze({ id, targets: Object.freeze(targets), text: sections['sync-device'].steps[index].text, explanationOnly: false }))) }); // CHANGE: Accounts wording preserves existing child group identifiers.
+    /** Completion policies describe teaching tasks, not a second set of business rules. */ // NEW
+    const taskPolicies = { // NEW
+        settings: { 'settings-source': 'fields', 'settings-identity': 'fields', 'settings-location': 'fields', 'settings-dimensions': 'fields', 'settings-save': 'action:settings-saved' }, // NEW
+        plan: { 'year-crops': 'action:crops-applied', growing: 'fields', harvest: 'fields', 'crop-packages': 'fields', 'demand-setup': 'action:demand-added', 'demand-values': 'fields', review: 'inspect', save: 'action:plan-committed' }, // NEW
+        allocation: { 'allocation-selection': 'fields', 'allocation-setup': 'fields', 'allocation-commit': 'action:planting-created' }, // NEW
+        irrigation: { 'irrigation-source': 'inspect', 'irrigation-bed': 'inspect', 'irrigation-connect': 'action:irrigation-connected' }, // NEW
+        scheduler: { 'schedule-identity': 'fields', 'schedule-timing': 'fields', 'schedule-tasks-review': 'fields', 'schedule-preview': 'action:schedule-previewed', 'schedule-commit': 'action:schedule-saved' }, // NEW
+        'irrigation-source': { 'irrigation-source': 'inspect' }, 'irrigation-bed': { 'irrigation-bed': 'inspect', 'irrigation-connect': 'action:irrigation-connected' }, // NEW
+        'crop-picker': { selection: 'fields', apply: 'action:crops-applied' }, 'package-picker': { selection: 'fields', apply: 'action:packages-applied' }, // NEW
+        'seed-listing': { source: 'fields', details: 'fields', terms: 'fields', publish: 'action:listing-published' }, // NEW
+        'csa-publication': { source: 'inspect', details: 'fields', prices: 'fields', publish: 'action:season-published' }, // NEW
+        inventory: { workspace: 'inspect', stock: 'fields', save: 'action:inventory-saved' }, // NEW
+        recipes: { choose: 'inspect', definition: 'fields', save: 'action:recipe-saved' }, equipment: { choose: 'inspect', rules: 'fields', save: 'action:equipment-saved' }, // NEW
+        succession: { bed: 'inspect', windows: 'explanation', edit: 'inspect' }, // NEW
+        'manual-succession': { source: 'inspect', schedule: 'action:schedule-saved', navigate: 'inspect' }, // NEW
+        'planting-overlay': { views: 'inspect', spacing: 'explanation', turnover: 'explanation' } // NEW
+    }; // NEW
+    /** Consequence/caution groups remain explanations; they never require a real trade or authority change. */ // NEW
+    for (const [key, definition] of Object.entries(sections)) sections[key] = Object.freeze({ ...definition, groups: Object.freeze((definition.groups || []).map(group => { // NEW
+        const [kind, action] = (taskPolicies[key]?.[group.id] || 'explanation').split(':'); // NEW
+        return Object.freeze({ ...group, completion: Object.freeze({ kind, ...(action ? { action } : {}) }) }); // NEW
+    })) }); // NEW
+    const formPolicies = { // NEW
+        'source-create': { 'source-create-details': 'fields', 'source-create-supply': 'action:source-saved' }, 'source-edit': { 'source-edit-details': 'fields', 'source-edit-supply': 'action:source-saved' }, // NEW
+        'bed-setup': { 'bed-layout': 'fields', 'bed-supply': 'fields', 'bed-repairs': 'fields' }, // NEW
+        'share-invite': { 'share-recipient': 'inspect', 'share-access': 'action:invitation-delivered' }, // NEW
+        'community-create': { 'community-identity': 'fields', 'community-project': 'action:community-submitted' }, 'community-admit': { 'community-admission': 'action:community-submitted' }, // NEW
+        'join-request': { 'join-person': 'fields', 'join-submit': 'action:join-submitted' }, 'join-waiting': { 'join-approval': 'explanation', 'join-email-reply': 'explanation' } // NEW
+    }; // NEW
+    function completionFor(section, group, form) { // NEW
+        const policy = formPolicies[form]?.[group] || taskPolicies[section]?.[group] || 'explanation'; // NEW
+        const [kind, action] = policy.split(':'); return { kind, ...(action ? { action } : {}) }; // NEW
+    } // NEW
+    const registrations = new WeakMap(); // NEW
+    /** Dynamic canvas surfaces keep their resolvers after question-mark launchers are removed. */ // NEW
+    function registerSurface(host, section, context = {}) { // NEW
+        if (!host) return; registrations.set(host, { section, context }); host.dataset.quickstartRegistered = '1'; // NEW
+    } // NEW
+    function resolveRegistration(host) { // NEW
+        const entry = registrations.get(host); if (!entry) return null; // NEW
+        return { section: typeof entry.section === 'function' ? entry.section() : entry.section, context: typeof entry.context === 'function' ? entry.context() : entry.context }; // NEW
+    } // NEW
     const resolveSurface = key => sections[key] ? key : Object.prototype.hasOwnProperty.call(surfaces, key) ? surfaces[key] : undefined; // CHANGE
     const journeys = Object.freeze({ // CHANGE: journey stage identifiers remain independent of standalone eligibility.
         creator: Object.freeze([['settings', 'Garden and settings'], ['layout', 'Create your layout'], ['irrigation', 'Connect one irrigated bed', true], ['plan', 'Plan your year'], ['allocation', 'Allocate a planting'], ['manual-succession', 'Create and explore a succession'], ['people', 'Share with a user or device', true], ['community', 'Share with a community', true]]), // CHANGE
@@ -246,7 +288,7 @@
         for (const [field, suffix] of Object.entries({ projectId: 'Project', pageId: 'Page', gardenId: 'Garden', year: 'Year', objectId: 'Object', communityId: 'Community', agreementId: 'Agreement' })) if (context[field] != null) host.dataset['quickstart' + suffix] = String(context[field]);
         if (heading) heading.dataset.quickstartHeader = '1';
     }
-    const recovery = Object.freeze({ revoked: 'Your current authority does not permit this management workflow. Return to Management to review available responsibilities.', closed: 'This workflow has closed. Reopen it and use its help button to continue.', changed: 'This workflow now refers to a different object. Use its help button to follow the current context.' }); // CHANGE
+    const recovery = Object.freeze({ revoked: 'Your current authority does not permit this management workflow. Return to Management to review available responsibilities.', closed: 'This workflow has closed. Reopen it and choose Help → Quickstart to continue.', changed: 'This workflow now refers to a different object. Choose Help → Quickstart to follow the current context.' }); // CHANGE
     /** A control may participate in several essential groups without changing its native behavior. */ // NEW
     function bindControls(bindings) { // NEW
         for (const [key, value] of Object.entries(bindings)) for (const node of Array.isArray(value) ? value : [value]) if (node?.setAttribute) node.setAttribute('data-quickstart-controls', [...new Set([...(node.getAttribute('data-quickstart-controls') || '').split(' ').filter(Boolean), key])].join(' ')); // NEW
@@ -262,5 +304,5 @@
         ['Tools', 'Tools and support'], // NEW
         ['Management', 'Management'] // NEW
     ].map(([key, title]) => Object.freeze({ key, title, sections: Object.freeze(Object.values(sections).filter(section => section.standalone && (businessTopics.has(section.key) ? 'Business' : section.group) === key).map(section => section.key)) }))); // NEW
-    root.TrellisQuickstartCatalog = Object.freeze({ sections: Object.freeze(sections), browserCategories, workflows, planGroups, journeys, reconcile, bindSurface, bindControls, resolveSurface, recovery, entries: () => [...new Set([...Object.values(sections).flatMap(value => value.steps.map(step => step.text)), ...Object.values(recovery)])] }); // CHANGE
+    root.TrellisQuickstartCatalog = Object.freeze({ sections: Object.freeze(sections), browserCategories, workflows, planGroups, journeys, reconcile, bindSurface, bindControls, registerSurface, resolveRegistration, resolveSurface, completionFor, recovery, entries: () => [...new Set([...Object.values(sections).flatMap(value => value.steps.map(step => step.text)), ...Object.values(recovery)])] }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis);

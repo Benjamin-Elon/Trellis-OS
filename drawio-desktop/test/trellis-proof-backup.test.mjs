@@ -67,3 +67,12 @@ test('a history object larger than the raster limit streams through bounded chun
     async function* stream() { for await (const chunk of exportProofBackup(f)) { maximumChunk = Math.max(maximumChunk, chunk.length); yield chunk; } } // NEW
     const restored = await restoreProofBackup({ ...f, input: stream() }), store = createProofStore({ directory: restored.directory, scope: f.scope }); assert.equal(restored.objects, 3); assert.ok(maximumChunk < 512 * 1024); assert.equal((await store.readRecord(history)).value.retained.length, 33 * 1024 * 1024); // NEW
 }); // NEW
+
+/** Unexpected on-disk entries remain diagnostic evidence and cannot produce a complete portable package. */ // NEW
+test('an unexpected retained entry blocks completion and identifies its namespace without rewriting evidence', async t => { // NEW
+    const f = await fixture(t), filename = path.join(path.dirname(f.store.location(f.latest)), 'unaddressed.json'), original = 'retained diagnostic bytes', emitted = []; // NEW
+    await fs.writeFile(filename, original); // NEW
+    await assert.rejects(async () => { for await (const chunk of exportProofBackup(f)) emitted.push(JSON.parse(chunk.toString())); }, { code: 'INVALID_PROOF', namespace: 'record', entry: 'unaddressed.json' }); // NEW
+    assert.equal(emitted.some(frame => frame.kind === 'complete'), false); // NEW
+    assert.equal(await fs.readFile(filename, 'utf8'), original); await f.verifyRoots(f.roots, f.store); // NEW
+}); // NEW

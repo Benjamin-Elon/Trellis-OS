@@ -14,11 +14,15 @@ function exchangeDashboardSource() { // NEW
     return `(function () { // NEW
         const ui = window.ui, graph = ui.editor.graph, BTN_SIZE = 22, BTN_GAP = 6, GRAPH_OVERLAY_Z = { CONTROL: 10020, CONTROL_TOP: 10030 }; // CHANGE
         let viewportToolbar = null, activeToolbarModule = null, dashboardDisposed = false, toolbarRefreshTimer = null, canvasToolbarObserver = null, canvasViewControls = null; // NEW
-        let pendingShareAttempt = null; // NEW: mirror toolbar state shared with the extracted navigation handlers.
+        let pendingShareAttempt = null, startupFocusTimer = null; // CHANGE: mirror toolbar state shared with the extracted navigation and disposal handlers.
         let gardenPickerOpen = false, gardenPickerSearchText = '', gardenPickerPage = 0, lastToolbarContext = { candidates: [] }; const GARDEN_PICKER_NO_CITY = 'No city'; // NEW
         const ensureViewportToolbarHost = () => document.getElementById('dashboard-host') || document.body; // NEW
         function refreshCanvasViewControls() {} function scheduleViewportToolbarRefresh() {} // CHANGE
         function handleCanvasPreferenceStorage() {} function closeCanvasViewOptions() {} // CHANGE
+        function scheduleOverlayReposition() {} function handlePlanButtonFlashRequested() {} function handleDashboardDiagramOpened() {} // CHANGE: omitted metrics/startup subsystems have no resources in this toolbar-only fixture.
+        const IRRIGATION_MODE_CHANGED_EVENT = 'trellisIrrigationModeChanged', PLAN_BUTTON_FLASH_EVENT = 'usl:yearPlanButtonFlashRequested'; // CHANGE
+        const planButtonFlashTimersByModuleId = new Map(), pendingPlanButtonFlashByModuleId = new Map(), viewportToolbarHost = null, model = { removeListener() {} }; // CHANGE
+        graph.getSelectionModel ||= () => null; // CHANGE: native selection disposal is covered by plugin-disposal-native.
         function dashboardDiagramIsOpen() { return true; } function resolveDashboardToolbarContext() { return lastToolbarContext; } // NEW
         function saveResolvedGardenSelection() {} function renderViewportToolbar() {} function renderBlankViewportToolbar() {} // NEW
         ${functions.join('\n')}

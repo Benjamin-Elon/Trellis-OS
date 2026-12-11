@@ -1,4 +1,4 @@
-# Trellis OS AppImage integration v1 # NEW: attach only to the installed, root-owned image, never a writable mount wildcard.
+# TrellisOS AppImage integration v1 # NEW: attach only to the installed, root-owned image, never a writable mount wildcard.
 abi <abi/4.0>, # NEW
 include <tunables/global> # NEW
 

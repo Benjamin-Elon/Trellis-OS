@@ -14,7 +14,7 @@ let window, server, failed = false; // CHANGE
 const timeout = setTimeout(() => { console.error('Field preview smoke timed out.'); app.exit(1); }, 90000); // NEW
 /** Serve only the bundled web files; the mock replaces Android transport, not drawing or authentication. */ // NEW
 function serveWeb() { // NEW
-    const files = new Map(['index.html', 'field.css', 'field-app.js', 'field-store.js', 'field-alerts.js'].map(name => ['/' + name, path.join(project, 'android-companion/www', name)])); // NEW
+    const files = new Map(['index.html', 'field.css', 'field-app.js', 'field-store.js', 'field-alerts.js', 'field-work-ui.js', 'field-work-model.js'].map(name => ['/' + name, path.join(project, 'android-companion/www', name)])); // CHANGE
     for (const name of ['trellis-content-policy.js', 'trellis-permission-core.js', 'trellis-observation-photos.js', 'trellis-field-protocol.js', 'trellis-identity-protocol.js']) files.set('/shared/' + name, path.join(project, 'drawio/src/main/webapp/js', name)); // NEW
     server = http.createServer((request, response) => { // NEW
         if (request.url === '/test-native.js') { // NEW
@@ -71,7 +71,9 @@ async function run() { // NEW
     await until('new Set(fieldTestConfigured.map(record=>record.identityId)).size===2', 'both locked identity transports restored'); // NEW
     assert.equal(await window.webContents.executeJavaScript("document.getElementById('identity').textContent.includes('Logged in as')"), false, 'Background restoration cannot log in an identity.'); // NEW
     await window.webContents.executeJavaScript("document.querySelector('input[type=password]').value='preview-test-password';[...document.querySelectorAll('button')].find(b=>b.textContent==='Log in').click();"); // NEW
-    await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Show planting groups')", 'linked task'); // NEW
+    await until("!!document.querySelector('.work-task-open')", 'linked task row'); // CHANGE
+    await window.webContents.executeJavaScript("document.querySelector('.work-task-open').click()"); // NEW
+    await until("[...document.querySelectorAll('button')].some(b=>b.textContent==='Show planting groups')", 'linked task details'); // CHANGE
     await window.webContents.executeJavaScript(`(async()=>{const {openStore}=await import('/field-store.js'),db=await openStore(),id=await db.get('selected-account'),keys=await db.get('work-index:'+id);window.fieldTestWork=(await db.get(keys[0])).work;[...document.querySelectorAll('button')].find(b=>b.textContent==='Show planting groups').click();})()`); // NEW
     await until("document.querySelector('.map-layer img')?.complete && !!document.querySelector('.map-region.selected')", 'whole-garden image'); // NEW
     const checks = [await measure()]; fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'whole-garden.png'), (await window.webContents.capturePage()).toPNG()); // CHANGE: retain the initial whole-garden view as well as the zoomed alignment evidence.
@@ -90,7 +92,7 @@ async function run() { // NEW
     await until('fieldTestNetwork.waitingForWifi', 'Wi-Fi-only setting'); // NEW
     await window.webContents.executeJavaScript("[...document.querySelectorAll('button')].find(b=>b.textContent==='Sync now').click();"); // NEW
     await until("document.getElementById('status').textContent.startsWith('Waiting for Wi-Fi.')", 'blocked transport status'); // NEW
-    await window.webContents.executeJavaScript(`document.getElementById('work-tab').click();const annotation=document.querySelector('article input');annotation.value='Wi-Fi queue test 🌱';annotation.dispatchEvent(new Event('change'));`); // NEW
+    await window.webContents.executeJavaScript(`document.getElementById('work-tab').click();const annotation=document.querySelector('.work-screen input');annotation.value='Wi-Fi queue test 🌱';annotation.dispatchEvent(new Event('change'));`); // CHANGE
     await until('fieldTestWrites.length===1', 'signed local outbox while waiting for Wi-Fi'); // NEW
     const queued = await window.webContents.executeJavaScript(`(async()=>{const {openStore}=await import('/field-store.js'),db=await openStore(),id=await db.get('selected-account'),key=(await db.get('work-index:'+id))[0],record=await db.get(key),signed=JSON.parse(fieldTestWrites[0].text);return{pending:record.pending.operations.length,queued:record.queued.length,note:record.display.tasks[0].annotation,signed:await TrellisIdentityProtocol.verify(signed,(await db.get('account:'+id)).events[0].payload.device.publicKey),path:fieldTestWrites[0].relative};})()`); // NEW
     assert.equal(queued.pending, 1); assert.equal(queued.queued, 1); assert.equal(queued.note, 'Wi-Fi queue test 🌱'); assert.equal(queued.signed, true); assert.match(queued.path, /\/updates\//); // NEW

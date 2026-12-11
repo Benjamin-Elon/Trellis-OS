@@ -154,8 +154,11 @@ test('automatic migration uses a metadata claim and accepted save, retaining leg
     f.window.Trellis = { sharing: { registerObjectForm(config) { assert.ok(config.element); assert.equal(config.targets().length, 1); return { async acquire() { calls.push('claim'); }, complete() { calls.push('complete'); }, dispose() { calls.push('dispose'); } }; } } }; // NEW
     const migration = f.A.migrate(f.ui); await new Promise(resolve => setTimeout(resolve, 0)); // NEW
     assert.equal(f.A.read(f.ui).version, 2); assert.equal(f.A.commercialEnabled(f.ui, year), true); assert.deepEqual(calls, ['claim', 'save']); // NEW
+    let joinedSettled = false; const joined = f.A.migrate(f.ui).then(value => { joinedSettled = true; return value; }); await Promise.resolve(); // NEW: a lifecycle fixture must await the existing migration even after its metadata write has become visible.
+    assert.equal(joinedSettled, false, 'observing initialized metadata cannot acknowledge its still-pending save'); // NEW
     await assert.rejects(f.A.changeMode(f.ui, true), /initialization is pending/); // NEW
     accept(); assert.equal(await migration, true); assert.equal(f.A.commercialEnabled(f.ui, year), false); assert.equal(f.A.read(f.ui).legacyCategory, 'education'); // NEW
+    assert.equal(await joined, true); // NEW: concurrent callers share the same accepted-save boundary without a second claim or write.
     assert.equal(await f.A.migrate(f.ui), false); assert.deepEqual(calls, ['claim', 'save', 'complete', 'dispose']); // NEW
 }); // NEW
 

@@ -28,6 +28,7 @@ app.whenReady().then(async () => { // NEW
         void 0; // NEW
     `); // NEW
     await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-project-location.js'), 'utf8') + ';void 0;'); // CHANGE
+    await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-popup.js'), 'utf8') + ';void 0;'); // NEW: standalone library controls use the production popup dependency.
     await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8') + ';void 0;'); // NEW
     const capture = async name => fs.writeFileSync(path.join(output, name), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
     /** Exercise creation fields against the real CSS cascade, layouts, and crop editor. */ // NEW

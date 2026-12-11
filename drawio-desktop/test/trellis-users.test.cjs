@@ -307,6 +307,7 @@ function loadUsersPlugin(options = {}) {
         mxEvent: { CHANGE: "change" },
         mxUtils: { createXmlDocument() { return document.implementation.createDocument("", "", null); } }
     };
+    vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js/trellis-popup.js'), 'utf8'), context); // NEW: Garden access exercises the production popup path.
     vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js/trellis-personal-profile.js'), 'utf8'), context); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(projectRoot, "drawio/src/main/webapp/js/trellis-permission-core.js"), "utf8"), context); // NEW
     if (options.identityBridge) context.window.trellisIdentity = options.identityBridge; // CHANGE: exercise real native status subscriptions.
@@ -320,76 +321,6 @@ function loadUsersPlugin(options = {}) {
 function buttonByText(document, text) {
     return Array.from(document.querySelectorAll("button")).find(button => button.textContent === text);
 }
-
-/** Keep ownership, grants, and cross-garden role cards distinct in the relationship projection. */ // NEW
-function scopeRelationshipFixture(t) { // NEW
-    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // NEW
-    t.after(() => h.document.defaultView.close()); // NEW
-    identityFixture.seedProject(users, 'Alice'); // NEW
-    const bob = identityFixture.addMember(users, 'Bob', false).user; // NEW
-    const teamModule = appendChild(h.layer, makeXmlCell(h.document, 'relationships-team-module', { team_module: '1' })); // NEW
-    const team = appendChild(teamModule, makeTeamSectionCell(h, users, 'relationships-team', 'Growers')); // NEW
-    const role = appendChild(team, new TestCell('relationships-role', makeXmlCell(h.document, 'role-value', { [users.attrs.roleUser]: bob.id }).value, 'role_card=1;')); // NEW
-    const field = appendChild(role, new TestCell('relationships-name', 'Bob', 'role_name=1;')); // NEW
-    const secondRole = appendChild(teamModule, new TestCell('relationships-second-role', role.value.cloneNode(true), 'role_card=1;')); // NEW
-    secondRole.setAttribute('trellis_role_garden_module_id', 'other-garden'); // NEW
-    h.module.style = 'module=1;'; h.outside.style = 'module=1;'; // NEW
-    h.module.setAttribute(users.attrs.owner, bob.id); h.outside.setAttribute(users.attrs.owner, bob.id); // NEW
-    h.module.setAttribute(users.attrs.accessGrants, JSON.stringify([{ subjectType: 'team', teamId: team.id, preset: 'gardener' }, { userId: bob.id, preset: 'coordinator' }, { userId: bob.id, preset: 'gardener', derived: true, sourceTeamIds: [team.id] }])); // NEW
-    const bed = appendChild(h.module, makeXmlCell(h.document, 'relationships-bed', { garden_bed: '1' })); // NEW
-    const board = appendChild(h.module, makeXmlCell(h.document, 'relationships-board', { board_key: 'KANBAN_BOARD', [users.attrs.owner]: bob.id })); // NEW
-    const roadmap = appendChild(h.module, makeXmlCell(h.document, 'relationships-roadmap', { roadmap_type: 'board', [users.attrs.owner]: bob.id })); // NEW
-    const pairs = selection => Array.from(users.getSelectedScopeRelationships(selection), item => [item.subjectCell.id, item.scopeCell.id, item.kind, item.preset || ''].join(':')).sort(); // NEW
-    return { ...h, users, bob, teamModule, team, role, field, secondRole, bed, board, roadmap, pairs }; // NEW
-} // NEW
-
-test('selected scope relationships distinguish direct ownership and team grants without expanding inheritance', t => { // NEW
-    const h = scopeRelationshipFixture(t); // NEW
-    const rolePairs = h.pairs([h.role]); // NEW
-    assert.equal(rolePairs.length, 4); // NEW
-    for (const scope of [h.module, h.outside, h.board, h.roadmap]) assert.ok(rolePairs.includes([h.role.id, scope.id, 'ownership', ''].join(':'))); // NEW
-    assert.equal(rolePairs.some(pair => pair.includes(h.bed.id)), false); // NEW
-    assert.deepEqual(h.pairs([h.field]), rolePairs); // NEW
-    assert.deepEqual(h.pairs([h.team]), [[h.team.id, h.module.id, 'team-access', 'gardener'].join(':')]); // NEW
-    const relationships = h.users.getSelectedScopeRelationships([h.module]); // NEW
-    assert.equal(relationships.length, 3); // NEW
-    assert.equal(relationships.filter(item => item.kind === 'ownership').length, 2); // NEW
-    assert.equal(relationships.find(item => item.kind === 'team-access').presetLabel, 'Gardener'); // NEW
-    assert.deepEqual(h.pairs([h.teamModule]), []); // NEW
-}); // NEW
-
-test('relationship selection unions endpoints and is read-only and confined to live page cells', t => { // NEW
-    const h = scopeRelationshipFixture(t); // NEW
-    const snapshot = () => Array.from(h.model.cells.values(), cell => [cell.id, cell.style, cell.value?.outerHTML || cell.value]); // NEW
-    const before = snapshot(), writes = h.model.setValueCalls || 0; // NEW
-    const expected = [...new Set([...h.pairs([h.team]), ...h.pairs([h.outside])])].sort(); // NEW
-    assert.deepEqual(h.pairs([h.team, h.outside, h.team]), expected); // NEW
-    const detached = makeXmlCell(h.document, 'off-page', { garden_bed: '1', [h.users.attrs.owner]: h.bob.id }); // NEW
-    assert.deepEqual(h.pairs([detached]), []); assert.deepEqual(h.pairs([]), []); // NEW
-    assert.equal(h.pairs([h.role]).some(pair => pair.includes(detached.id)), false); // NEW
-    assert.deepEqual(snapshot(), before); assert.equal(h.model.setValueCalls || 0, writes); // NEW
-    const store = h.users._test.readStore(); store.usersEnabled = false; h.users._test.writeStore(store); assert.deepEqual(h.pairs([h.role, h.team, h.module]), []); // NEW
-}); // NEW
-
-test('relationships drop inactive, unlinked, disabled, missing, archived, and unassigned subjects', t => { // NEW
-    const h = scopeRelationshipFixture(t); // NEW
-    h.role.setAttribute('trellis_role_inactive', '1'); assert.deepEqual(h.pairs([h.role]), []); // NEW
-    h.secondRole.removeAttribute(h.users.attrs.roleUser); assert.deepEqual(h.pairs([h.outside]), []); // NEW
-    h.role.removeAttribute('trellis_role_inactive'); h.role.setAttribute(h.users.attrs.roleUser, 'missing-user'); assert.deepEqual(h.pairs([h.role]), []); // NEW
-    h.role.setAttribute(h.users.attrs.roleUser, h.bob.id); assert.equal(h.users.setUserDisabled(h.bob.id, true).ok, true); assert.deepEqual(h.pairs([h.role]), []); // NEW
-    h.team.setAttribute(h.users.attrs.teamArchived, '1'); assert.deepEqual(h.pairs([h.team]), []); // NEW
-    h.team.removeAttribute(h.users.attrs.teamArchived); h.team.setAttribute(h.users.attrs.teamUnassigned, '1'); assert.deepEqual(h.pairs([h.team]), []); // NEW
-}); // NEW
-
-test('relationship projection uses accepted ownership and grants when a shared policy is present', t => { // NEW
-    const h = scopeRelationshipFixture(t), id = h.users.getDiagramKey(true); // NEW
-    const store = JSON.parse(h.layer.getAttribute('trellis_users_json')); // NEW
-    const key = JSON.stringify(['', h.module.id]); // NEW
-    h.graph.__trellisSharedPolicy = { diagramId: id, store, cells: new Map([[key, { attributes: { [h.users.attrs.owner]: 'unknown-owner', [h.users.attrs.accessGrants]: '[]' } }]]) }; // NEW
-    assert.deepEqual(h.pairs([h.module]), []); // NEW
-    assert.equal(h.pairs([h.role]).some(pair => pair.includes(':module:')), false); // NEW
-    assert.equal(h.pairs([h.role]).some(pair => pair.includes(':outside:')), true); // NEW
-}); // NEW
 
 function buttonByTextIn(root, text) {
     return Array.from(root.querySelectorAll("button")).find(button => button.textContent === text);
@@ -710,6 +641,67 @@ test("enabled diagram load changes are allowed while logged out but later edits 
     harness.model.fireChange({ changes: [{ constructor: { name: "mxValueChange" }, cell: harness.card }], undo() { editUndone = true; } });
     assert.equal(editUndone, true);
 });
+
+test('native closing clears both roots without treating lifecycle disposal as membership or roster edits', async t => { // NEW
+    const h = require('./helpers/document-reset-harness.cjs')(t), { ui, graph, users, w } = h; // NEW
+    const root = graph.model.getRoot(), metadata = graph.getDefaultParent(), before = metadata.value.outerHTML; // NEW
+    let reconciliations = 0; graph.__trellisEditContext.scope = () => { reconciliations++; throw new Error('Reset must not reconcile grants.'); }; // NEW
+    assert.equal(ui.fileLoaded(null, true), false); await Promise.resolve(); // NEW
+    assert.notEqual(graph.model.getRoot(), root); assert.equal(graph.model.getCell(metadata.id)?.getAttribute('trellis_users_json') ?? null, null); // NEW
+    assert.equal(metadata.value.outerHTML, before, 'disposing a model must not stamp the retired roster'); // NEW
+    assert.equal(h.edits.length, 2); assert.ok(h.edits.every(edit => edit.changes.length === 1 && edit.changes[0] instanceof w.mxRootChange && !edit.__trellisUsersRejected && !edit.__trellisMembershipStaged)); // NEW
+    assert.equal(reconciliations, 0); assert.equal(graph.model.currentEdit.changes.length, 0); assert.equal(ui.editor.undoManager.history.length, 0); // NEW
+    assert.equal(users.getCurrentUser(), null); assert.equal(ui.__trellisDocumentResetDepth, undefined); // NEW
+    assert.equal(w.document.querySelector('.trellis-users-rejected-edit-popover, [data-trellis-membership-preview]'), null); // NEW
+}); // NEW
+
+test('native reopening and project replacement preserve rosters while unguarded root and roster deletion still fail', async t => { // NEW
+    const h = require('./helpers/document-reset-harness.cjs')(t), { ui, graph, users, w } = h; // NEW
+    const original = users.getCurrentUser().id; // NEW
+    for (let cycle = 0; cycle < 2; cycle++) { // NEW
+        ui.fileLoaded(null, true); assert.equal(ui.fileLoaded(h.file(h.saved), true), true); await users.whenLoginRestored(); // NEW
+        assert.equal(users.getCurrentUser().id, original); assert.equal(users.listUsers().length, 1); // NEW
+        assert.equal(ui.editor.undoManager.history.length, 0); assert.equal(ui.__trellisDocumentResetDepth, undefined); // NEW
+    } // NEW
+    identityFixture.seedProject(users, 'Other'); const otherXml = ui.getFileData(), other = users.getCurrentUser().id; // NEW
+    for (const [xml, expected] of [[h.saved, original], [otherXml, other]]) { // NEW
+        assert.equal(ui.fileLoaded(h.file(xml), true), true); // NEW
+        identityFixture.signIn(users, expected === original ? 'Owner' : 'Other'); await users.whenLoginRestored(); // NEW
+        assert.equal(users.getCurrentUser().id, expected); // NEW
+    } // NEW
+    assert.ok(h.edits.every(edit => !edit.__trellisUsersRejected && !edit.__trellisMembershipStaged)); // NEW
+    const root = graph.model.getRoot(); graph.model.clear(); assert.equal(graph.model.getRoot(), root, 'an unguarded root replacement remains unauthorized'); // NEW
+    assert.ok(h.edits.some(edit => edit.__trellisUsersRejected)); users._test.closeRejectedEditPopover(); // NEW
+    const metadata = graph.getDefaultParent(), value = metadata.value.cloneNode(true); value.removeAttribute('trellis_users_json'); graph.model.setValue(metadata, value); // NEW
+    assert.ok(metadata.getAttribute('trellis_users_json'), 'an authored roster deletion must roll back'); users._test.closeRejectedEditPopover(); // NEW
+    const cell = graph.insertVertex(metadata, 'allowed-after-reset', 'Allowed edit', 10, 10, 80, 30); // NEW
+    assert.equal(graph.model.getCell(cell.id), cell); assert.equal(w.document.querySelector('.trellis-users-rejected-edit-popover'), null); // NEW
+}); // NEW
+
+test('native reset depth survives nesting and exceptions without exempting the next authored transaction', t => { // NEW
+    const h = require('./helpers/document-reset-harness.cjs')(t), { ui, graph } = h, clear = graph.model.clear; // NEW
+    const depths = []; let nested = false; // NEW
+    graph.model.clear = function () { // NEW
+        depths.push(ui.__trellisDocumentResetDepth); // NEW
+        if (!nested) { nested = true; ui.fileLoaded(null, true); assert.equal(ui.__trellisDocumentResetDepth, 1); } // NEW
+        return clear.apply(this, arguments); // NEW
+    }; // NEW
+    ui.fileLoaded(null, true); assert.deepEqual(depths, [1, 2, 2, 1]); assert.equal(ui.__trellisDocumentResetDepth, undefined); // NEW
+    graph.model.clear = clear; ui.fileLoaded(h.file(h.saved), true); identityFixture.signIn(h.users, 'Owner'); // NEW
+    graph.model.clear = () => { throw new Error('Native reset failed'); }; // NEW
+    assert.throws(() => ui.fileLoaded(null, true), /Native reset failed/); assert.equal(ui.__trellisDocumentResetDepth, undefined); // NEW
+    graph.model.clear = clear; const root = graph.model.getRoot(); graph.model.clear(); assert.equal(graph.model.getRoot(), root); // NEW
+}); // NEW
+
+test('failed opening guards deferred no-file cleanup without leaving the lifecycle exception active', t => { // NEW
+    const h = require('./helpers/document-reset-harness.cjs')(t), { ui, graph } = h; // NEW
+    ui.fileLoaded(null, true); const file = h.file(h.saved); file.open = () => { throw new Error('Invalid fixture document'); }; // NEW
+    let recover; ui.handleError = (_error, _title, retry) => { recover = retry; }; // NEW
+    assert.equal(ui.fileLoaded(file), false); assert.match(ui.fileLoadedError.message, /Invalid fixture/); // NEW
+    assert.equal(ui.__trellisDocumentResetDepth, undefined); assert.equal(typeof recover, 'function'); // NEW
+    recover(); assert.equal(ui.getCurrentFile(), null); assert.equal(graph.getDefaultParent().getAttribute('trellis_users_json') ?? null, null); // NEW
+    assert.equal(ui.__trellisDocumentResetDepth, undefined); assert.ok(h.edits.every(edit => !edit.__trellisUsersRejected && !edit.__trellisMembershipStaged)); // NEW
+}); // NEW
 
 test("direct setGraphXml load changes are allowed and then check project access", () => { // CHANGE
     const harness = loadUsersPlugin();

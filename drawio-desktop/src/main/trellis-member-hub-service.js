@@ -48,9 +48,10 @@ async function mirrorArchive(source, destination, root, immutable) { // NEW
     await copy('index', root);
 } // NEW
 
-export function createMemberHubService({ identities, library, communities, exchange, directory: storageDirectory, protect, unprotect, now = Date.now, notify = () => {}, onError = () => {} }) { // CHANGE: storage and the directory operation have separate names.
+export function createMemberHubService({ identities, library, communities, exchange, directory: storageDirectory, protect, unprotect, now = Date.now, notify = () => {}, onError = () => {}, onDiagnostic = () => {} }) { // CHANGE: source health diagnostics contain no private source details.
     const events = new EventEmitter(), contexts = new Map(), snapshots = new Map(), cursors = new Map(), discoveries = new Map(), adoptionTickets = new Map(), unavailable = new Set(); // CHANGE
     const directoryProjects = new Map(); // NEW: bounded accepted-revision projections, scoped to the viewing identity.
+    const discoveryTasks = new Map(), diagnostics = new Map(), discoveryRetryMs = 30000; let summaryRevision = 0; // CHANGE: failed discovery shares one bounded background retry per identity.
     let local, loading, queue = Promise.resolve(), polling, stopped = false, savedText, alertScope; const alerted = new Map(); // CHANGE
     const file = path.join(storageDirectory, 'outbox.json'); // CHANGE
     const work = createServiceWork('Member messages'); // CHANGE
@@ -75,7 +76,18 @@ export function createMemberHubService({ identities, library, communities, excha
             delete data.outbox[job.id];
         }
     } // NEW
-    function changed() { events.emit('status'); } // CHANGE
+    /** Invalidate before notifying renderers, including when an external source changes inside the cache window. */ // CHANGE
+    function changed() { if (stopped) return; summaryRevision++; snapshots.clear(); events.emit('status'); } // CHANGE
+    /** Deduplicate source transitions locally; private scope keys never enter the diagnostic payload. */ // CHANGE
+    function sourceHealth(identityId, source, phase, error, scope = '') { // CHANGE
+        if (stopped) return; // CHANGE
+        const key = canonical([identityId, source, phase, scope]), previous = diagnostics.get(key); // CHANGE
+        const code = error === undefined ? undefined : /^[A-Z][A-Z0-9_]{0,80}$/.test(error?.code || '') ? error.code : 'SOURCE_INCOMPLETE'; // CHANGE
+        if (previous === code) return; // CHANGE
+        if (code === undefined) diagnostics.delete(key); // CHANGE
+        else { if (diagnostics.size >= 64 && !diagnostics.has(key)) diagnostics.delete(diagnostics.keys().next().value); diagnostics.set(key, code); } // CHANGE
+        try { onDiagnostic({ source, phase, code: code || 'SOURCE_RECOVERED' }); } catch (_) { /* A logging callback must not affect source availability. */ } // CHANGE
+    } // CHANGE
     function cursor(value) { const id = crypto.randomUUID(); if (cursors.size >= 128) cursors.delete(cursors.keys().next().value); cursors.set(id, { ...value, expires: now() + 300000 }); return id; } // NEW
     async function session(input = {}) {
         await identities.requireSession(); const current = identities.session();
@@ -148,21 +160,41 @@ export function createMemberHubService({ identities, library, communities, excha
         await atomic(path.join(identities.metadataRoot(identityId), 'member-preferences', endpoint.payload.deviceId + '.json'), record);
     } // NEW
 
-    /** Discovery is explicit/cached; transport status does not repeatedly run the project-library listing. */ // NEW
-    async function discover(identityId, force = false) {
-        const previous = discoveries.get(identityId); if (!force && previous) return previous; // CHANGE: opening/paging an inbox never schedules a library rescan.
-        const result = { at: now(), complete: true, items: [] };
-        for (const entry of await library.catalog(identityId)) {
+    /** Collect verified contexts while recording source health without exposing private source details. */ // CHANGE
+    async function collectDiscovery(identityId) { // CHANGE
+        const result = { complete: true, items: [] }; // CHANGE
+        let entries = []; // CHANGE
+        try { entries = await library.catalog(identityId); sourceHealth(identityId, 'project-discovery', 'catalog'); } // CHANGE
+        catch (error) { result.complete = false; sourceHealth(identityId, 'project-discovery', 'catalog', error); } // CHANGE
+        for (const entry of entries) { // CHANGE
             if (!entry.shareId) continue;
             try {
-                const source = await library.communitySource(identityId, entry.diagramId); if (!source) continue;
+                const source = await library.communitySource(identityId, entry.diagramId); if (!source) { sourceHealth(identityId, 'project-discovery', 'context', undefined, entry.diagramId); continue; } // CHANGE
                 const ctx = await source.daemon.communities.memberContext({ shareId: entry.shareId });
                 result.items.push({ ...ctx, name: entry.name || entry.projectName || entry.diagramId, daemon: source.daemon, route: { kind: 'project', diagramId: entry.diagramId, shareId: entry.shareId }, commit: intent => source.daemon.communities.memberContext({ shareId: entry.shareId, intent }) });
-            } catch (error) { result.complete = false; onError(error); }
+                sourceHealth(identityId, 'project-discovery', 'context', undefined, entry.diagramId); // CHANGE
+            } catch (error) { result.complete = false; sourceHealth(identityId, 'project-discovery', 'context', error, entry.diagramId); } // CHANGE
         }
-        try { const found = await communities.memberContexts(identityId); if (found.complete === false) result.complete = false; for (const ctx of found) result.items.push({ ...ctx, route: { kind: 'community', communityId: ctx.group.id } }); } catch (error) { result.complete = false; onError(error); }
-        for (const ctx of result.items) await adopt(identityId, ctx);
-        discoveries.set(identityId, result); return result;
+        try { const found = await communities.memberContexts(identityId); if (found.complete === false) result.complete = false; sourceHealth(identityId, 'community-discovery', 'context', found.complete === false ? null : undefined); for (const ctx of found) result.items.push({ ...ctx, route: { kind: 'community', communityId: ctx.group.id } }); } catch (error) { result.complete = false; sourceHealth(identityId, 'community-discovery', 'context', error); } // CHANGE
+        for (const ctx of result.items) { // CHANGE
+            const key = memberGroupKey(ctx.group); // CHANGE
+            try { await adopt(identityId, ctx); sourceHealth(identityId, 'group-synchronization', 'adopt', undefined, key); } // CHANGE
+            catch (error) { result.complete = false; sourceHealth(identityId, 'group-synchronization', 'adopt', error, key); } // CHANGE
+        } // CHANGE
+        return result; // CHANGE
+    } // CHANGE
+    /** Share scans and cache incomplete results until the worker retry or an explicit refresh. */ // CHANGE
+    async function discover(identityId, force = false) { // CHANGE
+        const pending = discoveryTasks.get(identityId); if (pending) return pending.promise; // CHANGE
+        const previous = discoveries.get(identityId); if (!force && previous) return previous; // CHANGE
+        const attempt = {}; // CHANGE: invalidation fences a scan already awaiting a source.
+        attempt.promise = collectDiscovery(identityId).then(result => { // CHANGE
+            work.assertActive(); result.at = now(); // CHANGE: retry delay starts at completion.
+            if (!attempt.invalidated) { discoveries.set(identityId, result); if (previous && previous.complete !== result.complete) changed(); } // CHANGE
+            return result; // CHANGE
+        }); // CHANGE
+        discoveryTasks.set(identityId, attempt); // CHANGE
+        try { return await attempt.promise; } finally { if (discoveryTasks.get(identityId) === attempt) discoveryTasks.delete(identityId); } // CHANGE
     }
 
     /** Only source-verified current membership advances a personal archive; departure freezes its last root. */ // NEW
@@ -195,7 +227,7 @@ export function createMemberHubService({ identities, library, communities, excha
             ctx = { ...value, name: saved.name, daemon: source.daemon, route: saved.route, commit: intent => source.daemon.communities.memberContext({ shareId: saved.route.shareId, intent }) };
         } else {
             const old = contexts.get(cacheKey(identityId, saved.key));
-            if (!old?.entry) { await discover(identityId, true); return contexts.get(cacheKey(identityId, saved.key)); }
+            if (!old?.entry) { const previous = discoveries.get(identityId); await discover(identityId, !previous || previous.complete); return contexts.get(cacheKey(identityId, saved.key)); } // CHANGE: an unresolved community must respect the incomplete-discovery retry delay.
             const value = await old.daemon.communities.current({ entry: old.entry, operation: 'memberContext' });
             ctx = { ...old, ...value };
         }
@@ -289,17 +321,20 @@ export function createMemberHubService({ identities, library, communities, excha
     async function tick() {
         await load(); if (stopped) return; const before = jsonText(local), sourceBefore = [...contexts.values()].map(ctx => (ctx.state.headHash || ctx.state.hash || ctx.state.memberMessagesRoot || '') + ':' + (ctx.state.changeReviews?.revision || 0)).join(':'); // CHANGE
         const availabilityBefore = [...unavailable].sort().join(':'); // NEW
-        const active = identities.session(); if (active) { owner(active.identityId); await discover(active.identityId); } // CHANGE: a newly paired device may have personal history before it has any project folders.
+        const active = identities.session(); if (active) { owner(active.identityId); const previous = discoveries.get(active.identityId); await discover(active.identityId, !!previous && !previous.complete && now() - previous.at >= discoveryRetryMs); } // CHANGE: only the background worker automatically retries incomplete discovery.
         for (const [identityId, data] of Object.entries(local.owners)) {
-            try { await personalMetadata(identityId); unavailable.delete(identityId + ':personal'); } catch (error) { unavailable.add(identityId + ':personal'); onError(error); } // CHANGE
+            try { await personalMetadata(identityId); unavailable.delete(identityId + ':personal'); sourceHealth(identityId, 'personal-metadata', 'synchronize'); } catch (error) { unavailable.add(identityId + ':personal'); sourceHealth(identityId, 'personal-metadata', 'synchronize', error); } // CHANGE
             for (const saved of Object.values(data.groups)) {
                 try {
-                    const key = cacheKey(identityId, saved.key), ctx = await refreshContext(identityId, saved); if (!ctx) { if (!saved.archived) unavailable.add(key); continue; } if (ctx.available) unavailable.delete(key); else if (!saved.archived) unavailable.add(key); // CHANGE
+                    const key = cacheKey(identityId, saved.key), ctx = await refreshContext(identityId, saved); if (!ctx) { if (!saved.archived) unavailable.add(key); sourceHealth(identityId, 'group-synchronization', 'refresh', saved.archived ? undefined : null, saved.key); continue; } // CHANGE
+                    if (ctx.available || ctx.availabilityReason === 'sharing-paused') unavailable.delete(key); else if (!saved.archived) unavailable.add(key); // CHANGE: intentional project pauses are excluded checks, not aggregate failures.
+                    if (ctx.availabilityReason === 'sharing-paused') { sourceHealth(identityId, 'group-synchronization', 'refresh', { code: 'SOURCE_EXCLUDED' }, saved.key); continue; } // CHANGE: cached chat rows remain readable, but fresh intake and delivery wait for resume.
                     await acceptRequests(ctx); await historyKeys(ctx, identityId);
                     const job = Object.values(data.outbox).find(item => item.groupKey === saved.key && ['queued', 'sending'].includes(item.state));
                     if (job) await deliver(identityId, job, ctx);
+                    sourceHealth(identityId, 'group-synchronization', 'refresh', ctx.available || saved.archived ? undefined : null, saved.key); // CHANGE
                 } catch (error) { // CHANGE
-                    onError(error); if (error.code === 'MEMBER_ACCESS_REMOVED') unavailable.delete(cacheKey(identityId, saved.key)); else if (!saved.archived) unavailable.add(cacheKey(identityId, saved.key)); // CHANGE
+                    sourceHealth(identityId, 'group-synchronization', 'refresh', error.code === 'MEMBER_ACCESS_REMOVED' || saved.archived ? undefined : error, saved.key); if (error.code === 'MEMBER_ACCESS_REMOVED') unavailable.delete(cacheKey(identityId, saved.key)); else if (!saved.archived) unavailable.add(cacheKey(identityId, saved.key)); // CHANGE
                     if (error.code === 'MEMBER_ACCESS_REMOVED') {
                         if (!saved.archived) saved.at = now(); saved.archived = true; saved.canSend = false; // CHANGE
                         for (const job of Object.values(data.outbox).filter(job => job.groupKey === saved.key)) { if (job.state === 'queued') { job.state = 'rejected'; job.reason = 'Access was removed before delivery.'; } else if (job.state === 'sending') job.reason = 'Access changed before delivery could be confirmed.'; } // CHANGE
@@ -431,37 +466,41 @@ export function createMemberHubService({ identities, library, communities, excha
             } // NEW
         }
         try {
-            const page = await exchange.inbox({ expectedIdentityId: captured.identityId }); current(captured); complete &&= page.complete;
+            const page = await exchange.inbox({ expectedIdentityId: captured.identityId }); current(captured); let exchangeComplete = page.complete === true; // CHANGE
             let next = page; const known = new Set();
             for (let count = 0; count < 100 && next; count++) {
+                exchangeComplete &&= next.complete === true; // CHANGE: every page contributes to source completeness.
                 for (const item of next.rows || []) {
                     if (known.has(item.id)) continue; known.add(item.id);
                     const group = Object.values(data.groups).find(group => item.communityId && group.group.kind === 'community' && group.group.id === item.communityId) || Object.values(data.groups).find(group => item.diagramId && group.group.kind === 'project' && group.group.id === item.diagramId); // CHANGE: names never select a project or community.
                     rows.push({ id: 'exchange:' + item.id, kind: 'exchange', groupKey: group?.key || 'exchange', label: item.type === 'enrollment' ? 'CSA enrollment' : 'Seed agreement', detail: item.status || item.update || '', unread: item.unread > 0, needsAction: !!item.action, at: item.at, route: { agreementId: item.id } });
                 }
                 if (!next.next) break; next = await exchange.inbox({ after: next.next, expectedIdentityId: captured.identityId }); current(captured);
-                if (count === 99 && next?.next) complete = false; // NEW: a capped aggregate cannot claim a complete attention count.
+                if (count === 99 && next) exchangeComplete = false; // CHANGE: a capped aggregate cannot claim a complete attention count.
             }
-        } catch (_) { current(captured); complete = false; }
+            complete &&= exchangeComplete; sourceHealth(captured.identityId, 'exchange-activity', 'inbox', exchangeComplete ? undefined : null); // CHANGE
+        } catch (error) { current(captured); complete = false; sourceHealth(captured.identityId, 'exchange-activity', 'inbox', error); } // CHANGE
         try {
             const result = await communities.listRequests(); current(captured);
+            if (result.complete === false) complete = false; sourceHealth(captured.identityId, 'community-requests', 'list', result.complete === false ? null : undefined); // CHANGE
             for (const item of result.requests || []) {
                 const group = Object.values(data.groups).find(group => group.group.id === item.communityId);
                 rows.push({ id: 'community-request:' + item.id, kind: 'community', groupKey: group?.key || 'communities', label: 'Community access request', detail: item.gardenName + ' · ' + item.status, needsAction: !!item.canDecide, unread: false, at: item.createdAt, route: { requestId: item.id } });
             }
-        } catch (_) { current(captured); complete = false; }
+        } catch (error) { current(captured); complete = false; sourceHealth(captured.identityId, 'community-requests', 'list', error); } // CHANGE
         return { rows, complete };
     }
 
     async function snapshot(captured, refresh = false) {
         const key = cacheKey(captured.identityId, String(captured.generation)), cached = snapshots.get(key); if (cached && !refresh && now() - cached.at < 3000) return cached;
+        const revision = summaryRevision; // CHANGE: an invalidation during collection fences this cache write.
         const discovery = await discover(captured.identityId, refresh), data = owner(captured.identityId), items = [];
         for (const group of Object.values(data.groups)) items.push(...await chatRows(captured, group));
         const workflows = await workflowRows(captured); items.push(...workflows.rows); current(captured);
         const needs = row => !row.archived && (row.needsAction || row.unread && !row.muted), groups = Object.values(data.groups).map(group => ({ key: group.key, ...group.group, name: group.name, archived: group.archived, canSend: group.canSend, canManageAccess: !group.archived && !!group.canManageAccess, manageableScopes: group.manageableScopes || [], count: items.filter(item => item.groupKey === group.key && needs(item)).length })); // CHANGE
         for (const key of new Set(items.map(item => item.groupKey))) if (!groups.some(group => group.key === key)) groups.push({ key, name: key === 'exchange' ? 'Exchange & CSA' : 'Community requests', kind: 'community', count: items.filter(item => item.groupKey === key && needs(item)).length });
         const value = { at: now(), identityId: captured.identityId, groups, items: items.sort((a, b) => Number(!!b.needsAction) - Number(!!a.needsAction) || timestamp(b.at) - timestamp(a.at)), count: items.filter(needs).length, complete: discovery.complete && workflows.complete && ![...unavailable].some(key => key.startsWith(captured.identityId + ':')), canManageAccess: groups.some(group => group.canManageAccess) }; value.revision = digest(jsonText({ groups: value.groups, items: value.items, complete: value.complete })); // CHANGE
-        snapshots.set(key, value); return value;
+        if (revision === summaryRevision) snapshots.set(key, value); return value; // CHANGE
     }
 
     async function summary(input = {}) { const captured = await session(input), value = await snapshot(captured, !!input.refresh); current(captured); return { ...value, items: undefined }; } // NEW
@@ -580,7 +619,24 @@ export function createMemberHubService({ identities, library, communities, excha
     async function cancelQueued(input) { const captured = await session(input); return run(async () => { current(captured); const data = owner(captured.identityId), job = data.outbox[input.operationId]; if (!job || !(job.state === 'rejected' || job.state === 'queued' && !job.intent)) throw failure('Check the original send outcome before changing this message.'); job.state = 'cancelled'; job.text = undefined; await finishCompleted(captured.identityId, data); await persist(); changed(); return { state: 'cancelled' }; }); } // CHANGE
     async function operationStatus(input) { const captured = await session(input), job = owner(captured.identityId).outbox[input.operationId]; if (!job) return await terminal(captured.identityId, input.operationId) || { state: 'unknown' }; return { state: job.receiptAccepted ? 'accepted' : job.state, reason: job.reason, messageId: job.messageId, acceptedAt: job.acceptedAt }; } // CHANGE
     async function notificationPreferences(input = {}) { const captured = await session(input); if (input.desktop !== undefined && typeof input.desktop !== 'boolean') throw failure('Invalid notification preference.'); return run(async () => { current(captured); const data = owner(captured.identityId); if (input.desktop !== undefined) data.desktop = input.desktop; await persist(); return { desktop: data.desktop }; }); } // NEW
-    const api = { summary, inbox, members, directory, memberDetails, renameConversation: input => submit(input, 'rename'), startConversation, conversation, send: input => submit(input, 'send'), edit: (input, windowId) => confirmedEdit(input, 'edit', windowId), beginEdit: (input, windowId) => confirmedEdit(input, 'begin-edit', windowId), renewEdit: (input, windowId) => confirmedEdit(input, 'renew-edit', windowId), endEdit: (input, windowId) => confirmedEdit(input, 'end-edit', windowId), remove: input => submit(input, 'delete'), markRead, setMuted, cancelQueued, operationStatus, notificationPreferences, poll, invalidate: identityId => { discoveries.delete(identityId); snapshots.clear(); for (const key of directoryProjects.keys()) if (!identityId || key.startsWith(identityId + ':')) directoryProjects.delete(key); }, refresh: async input => { const captured = await session(input); await run(tick); current(captured); return summary({ expectedIdentityId: captured.identityId, refresh: true }); }, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, stop: options => { stopped = true; return work.stop(options); } }; // CHANGE
-    for (const name of Object.keys(api)) if (!['onStatus', 'invalidate', 'stop'].includes(name)) { const action = api[name]; api[name] = (...args) => work.track(() => action(...args)); } // CHANGE: exported reads can also publish keys, endpoints and archives.
+    /** Membership/identity changes invalidate discovery too; Exchange updates use sourceChanged instead. */ // CHANGE
+    function invalidate(identityId) { // CHANGE
+        summaryRevision++; snapshots.clear(); // CHANGE
+        if (identityId) discoveries.delete(identityId); else discoveries.clear(); // CHANGE
+        for (const [id, attempt] of discoveryTasks) if (!identityId || id === identityId) attempt.invalidated = true; // CHANGE
+        for (const key of directoryProjects.keys()) if (!identityId || key.startsWith(identityId + ':')) directoryProjects.delete(key); // CHANGE
+    } // CHANGE
+    /** Foreground Retry refreshes Exchange activity rather than only rereading its verified index. */ // CHANGE
+    async function refresh(input) { // CHANGE
+        const captured = await session(input); await run(tick); current(captured); // CHANGE
+        let exchangeError; // CHANGE: an unavailable Exchange must not prevent the requested discovery attempt.
+        if (exchange.refreshActivity) { // CHANGE
+            try { const result = await exchange.refreshActivity(); current(captured); sourceHealth(captured.identityId, 'exchange-activity', 'refresh', result?.complete === false ? null : undefined); } // CHANGE
+            catch (error) { current(captured); sourceHealth(captured.identityId, 'exchange-activity', 'refresh', error); exchangeError = error; } // CHANGE
+        } // CHANGE
+        const value = await summary({ expectedIdentityId: captured.identityId, refresh: true }); if (exchangeError) throw exchangeError; return value; // CHANGE
+    } // CHANGE
+    const api = { summary, inbox, members, directory, memberDetails, renameConversation: input => submit(input, 'rename'), startConversation, conversation, send: input => submit(input, 'send'), edit: (input, windowId) => confirmedEdit(input, 'edit', windowId), beginEdit: (input, windowId) => confirmedEdit(input, 'begin-edit', windowId), renewEdit: (input, windowId) => confirmedEdit(input, 'renew-edit', windowId), endEdit: (input, windowId) => confirmedEdit(input, 'end-edit', windowId), remove: input => submit(input, 'delete'), markRead, setMuted, cancelQueued, operationStatus, notificationPreferences, poll, invalidate, sourceChanged: changed, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, stop: options => { stopped = true; return work.stop(options); } }; // CHANGE
+    for (const name of Object.keys(api)) if (!['onStatus', 'invalidate', 'sourceChanged', 'stop'].includes(name)) { const action = api[name]; api[name] = (...args) => work.track(() => action(...args)); } // CHANGE: exported reads can also publish keys, endpoints and archives.
     return api; // CHANGE
 } // NEW

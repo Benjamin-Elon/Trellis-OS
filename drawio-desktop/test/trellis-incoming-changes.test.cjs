@@ -67,8 +67,8 @@ test('rejection preview retains optional reasons and retries the exact original 
     Object.assign(h.groups[0], { canKeep: true, canReject: true, reviewIds: ['original-edit'], authorUserIds: ['editor'] }); // NEW
     await h.incoming.reviewAll(); [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Reject and revert').click(); await settle(); // NEW
     const input = h.w.document.querySelector('textarea'); input.value = 'Preserve the original <b>name</b>.'; input.dispatchEvent(new h.w.Event('input', { bubbles: true })); // NEW
-    [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Reject and revert eligible changes').click(); await settle(); // NEW
-    const retry = [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Check original decision'); assert.ok(retry); retry.click(); await settle(); // NEW
+    const reject = [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Reject and revert eligible changes'); assert.match(reject.title, /Reject and revert only the eligible/); reject.click(); await settle(); // CHANGE: P2 tooltip describes the reviewed commit before it is submitted.
+    const retry = [...h.w.document.querySelectorAll('button')].find(button => button.textContent === 'Check original decision'); assert.ok(retry); assert.match(retry.title, /outcome of the original decision/); assert.doesNotMatch(retry.title, /Reject and revert/); retry.click(); await settle(); // CHANGE: P2 tooltip changes to outcome checking after a lost reply.
     assert.equal(commits.length, 2); assert.equal(commits[0].operationId, commits[1].operationId); assert.equal(commits[0].reason, input.value); assert.equal(commits[0].token, commits[1].token); // NEW
     assert.equal(h.w.document.querySelector('.trellis-incoming-review'), null); // NEW
 }); // NEW

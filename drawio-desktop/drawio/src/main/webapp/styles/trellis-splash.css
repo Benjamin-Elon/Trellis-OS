@@ -63,7 +63,12 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 [data-trellis-surface-theme="parchment"] ::placeholder {color:var(--trellis-surface-muted);opacity:1} /* NEW */
 [data-trellis-surface-theme="parchment"] :is(input,select,textarea,button,a,[tabindex]):focus-visible {outline:2px solid var(--trellis-focus);outline-offset:2px} /* NEW */
 
-/* Trellis OS startup presentation. */ /* CHANGE: Trellis OS branding. */
+/* The initial loading screen covers independently initializing UI until its minimum display time ends. */ /* NEW */
+#geInfo.trellis-startup-splash { position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#f1f3f4;color:#333; } /* NEW */
+#geInfo .trellis-startup-credit { font-size:14px;line-height:1.5;margin:20px auto 0;max-width:640px; } /* NEW */
+@media (max-width:600px) { #geInfo.trellis-startup-splash .geBlock { margin:24px 0;padding:20px;min-width:0; } } /* NEW */
+
+/* TrellisOS startup presentation. */ /* CHANGE: TrellisOS branding. */
 .trellis-splash-project-launcher { overflow-y:auto;overflow-x:hidden; } /* NEW: one scroll owner includes the launch actions. */
 .trellis-splash-project-launcher .trellis-splash-center { flex:0 0 auto;overflow:visible; } /* NEW */
 .trellis-splash-login-status { color:var(--trellis-surface-ink,#314437);font-weight:600;margin:12px 0; } /* NEW */ /* CHANGE: shared personal dialog colors. */

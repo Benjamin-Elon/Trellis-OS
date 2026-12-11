@@ -9,6 +9,8 @@ Draw.loadPlugin(function (ui) {
     if (!bridge || typeof bridge.setContext !== 'function') return;
     const graph = ui.editor.graph;
     const editContext = window.TrellisEditContext?.install(ui); // NEW: automation and manual changes can coexist in one native edit.
+    let sharingDisposed = false; const sharingDisposers = []; // CHANGE
+    function listenSharing(target, name, handler, capture) { target.addEventListener(name, handler, capture); sharingDisposers.push(() => target.removeEventListener(name, handler, capture)); } // CHANGE
     let info = null;
     let lastStatus = null;
     let refreshing = false;
@@ -24,7 +26,7 @@ Draw.loadPlugin(function (ui) {
     let remoteBaselinePending = false; // NEW: imported history may arrive after its diagram replacement.
     let modelRevision = 0, tracksModelChanges = false, remoteReadTask = null; // CHANGE: invalidate captures without serializing the live graph.
     let background = null, backgroundFile = null, dirtyObjects = new Set(), savedObjects = new Map(), conflictDialog = null; // NEW
-    let saveStatusOwner = null; // NEW: only owned progress text may be replaced by countdown ticks.
+    let saveStatusOwner = null, recoveryStatusNode = null; // CHANGE: recovery controls survive ordinary save-status rendering.
     let assetAvailability = null, assetSequence = null; // CHANGE: retain observations independently of mutable status objects.
     const explicitMode = !window.__trellisLiveUpdatesForBenchmark; // CHANGE: missing review code must never silently enable automatic content updates.
     let incoming = null, viewIdentity = null, pendingHash = null, pendingReviewRevision = null, refreshingTargets = new Set(), formTargets = []; // CHANGE
@@ -42,6 +44,7 @@ Draw.loadPlugin(function (ui) {
     if (ui.setStatusText && ui.statusContainer) { // NEW: trusted UI callbacks receive real controls after document HTML sanitization.
         const renderStatus = ui.setStatusText; // NEW
         ui.setStatusText = function () { // NEW
+            const recoveryFocus = recoveryStatusNode?.contains(document.activeElement) ? document.activeElement : null; // CHANGE
             const result = renderStatus.apply(this, arguments), current = file(), generation = contextGeneration, actor = context().userId; // CHANGE: old status controls belong to the original author as well as the document.
             const message = ui.statusContainer.textContent, syncMessage = window.mxResources?.get?.('fileChangedSync'); // NEW
             const callback = ui.editor.statusFunction || (current && syncMessage && message.includes(syncMessage) ? () => ui.synchronizeCurrentFile?.(false) : null); // NEW
@@ -52,6 +55,7 @@ Draw.loadPlugin(function (ui) {
                 control.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); control.click(); } }); // NEW
                 container.appendChild(control); ui.statusContainer.replaceChildren(container); // NEW: no document markup or sanitizer exemption is introduced.
             } // NEW
+            if (recoveryStatusNode) { ui.statusContainer.appendChild(recoveryStatusNode); if (recoveryFocus && document.activeElement === document.body) recoveryFocus.focus(); } // CHANGE
             return result; // NEW
         }; // NEW
     } // NEW
@@ -72,6 +76,19 @@ Draw.loadPlugin(function (ui) {
         return Array.from(new Uint8Array(bytes)).map(value => value.toString(16).padStart(2, '0')).join('');
     }
     function status(message, action) { if (ui.editor.setStatus) ui.editor.setStatus(String(message), action); } // CHANGE
+    /** The status sanitizer owns ordinary messages; only trusted recovery DOM is appended afterward. */ // CHANGE
+    function renderRecoveryStatus(node) { // CHANGE
+        if (recoveryStatusNode !== node) recoveryStatusNode?.remove(); recoveryStatusNode = node; // CHANGE
+        const host = ui.statusContainer || document.body; if (node && node.parentNode !== host) host.appendChild(node); // CHANGE: stripped-down embedding hosts retain an accessible recovery action too.
+    } // CHANGE
+    /** Review stale objects before the recovery action opens a new, clean editor. */ // CHANGE
+    async function openCurrentRecovery(descriptor, open, isCurrent) { // CHANGE
+        await readRemote('get'); if (!isCurrent()) return false; // CHANGE
+        const key = JSON.stringify([descriptor.pageId, descriptor.targetId]), cell = resolveEditorCell(key); // CHANGE
+        if (!cell) throw new Error('This object was deleted.'); // CHANGE
+        if (isPendingCell(cell)) { await incoming?.reviewTargets([key], { label: 'Open current version', isCurrent, run: () => isCurrent() ? open(descriptor, isCurrent) : false }); return false; } // CHANGE
+        return open(descriptor, isCurrent); // CHANGE
+    } // CHANGE
     /** Preserve unrelated notices, callbacks and alerts when refreshing local save progress. */ // NEW
     function setSaveStatus(current, message, submitting = false) { // NEW
         if (file() !== current || !isCollaborative()) return; // NEW
@@ -332,7 +349,7 @@ Draw.loadPlugin(function (ui) {
             finally { submitting = false; overlay.__submitting = false; for (const control of root.querySelectorAll('button,input')) control.disabled = false; updatePartial(); } // CHANGE
         }; // NEW
         for (const [label, mode, variant] of [['Keep accepted version', 'accepted', 'neutral'], ['Apply my version', 'mine', 'add']]) { const control = button(label, () => resolve(mode), actions, variant); control.disabled = !result.review.groups.length; control.dataset.keepDisabled = String(control.disabled); } // CHANGE // NEW
-        const partial = button('Apply non-conflicting edits', () => resolve('non-conflicting'), actions, 'add'); // CHANGE
+        const partial = button('Apply non-conflicting edits', () => resolve('non-conflicting'), actions, 'add', "Apply only local edits that do not conflict with the current shared document."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         function updatePartial() { partial.disabled = submitting || !result.review.groups.some(group => selected.get(group.id)?.checked && !group.conflict && !group.alreadyApplied); partial.dataset.keepDisabled = String(partial.disabled); } updatePartial(); // NEW
         button('Resolve later', async () => { closeDialog(); conflictDialog = null; }, actions, 'close'); // CHANGE
         conflictDialog = root; // CHANGE
@@ -411,6 +428,7 @@ Draw.loadPlugin(function (ui) {
         return entry.promise; // NEW
     } // NEW
     async function refresh() {
+        if (sharingDisposed) return; // CHANGE
         if (refreshing) { const generation = contextGeneration; await refreshFinished; if (generation === contextGeneration && file() && (classifiedFile !== file() || explicitMode && isCollaborative() && context().userId && viewIdentity !== context().userId)) return refresh(); return; } // CHANGE: a previous document or user's refresh cannot initialize the next view.
         const openedFile = file(), generation = contextGeneration; // NEW
         refreshing = true; let failure = null; // CHANGE
@@ -545,13 +563,13 @@ Draw.loadPlugin(function (ui) {
         await synchronizeContext(); // CHANGE
         if (file() !== current || contextGeneration !== generation || info?.shareId !== shareId) throw new Error('The project changed before preparing the invitation.'); // NEW
         try { options.onProgress?.('preparing invitation'); } catch (_) {} // NEW
-        const block = await bridge.createInviteBlock({ shareId, inviteId: result.invite.id, code: result.code }); // CHANGE
+        const block = await window.trellisInvitations.createProject({ shareId, inviteId: result.invite.id, code: result.code }); // CHANGE
         if (file() !== current || contextGeneration !== generation || info?.shareId !== shareId) throw new Error('The project changed before preparing the invitation.'); // NEW
-        if (!block?.ok || !block.block) throw new Error(block?.reason || 'The complete invitation could not be prepared.'); // NEW
+        if (!block?.link) throw new Error('The invitation link could not be prepared.'); // NEW
         await releaseUnpinnedHolds(); // NEW: handing off a saved invitation must not leave its account/grant objects held by the sender.
         if (file() !== current || contextGeneration !== generation || info?.shareId !== shareId) throw new Error('The project changed before preparing the invitation.'); // NEW
         timings({ phase: 'invitation', durationMs: window.performance.now() - started }); // NEW
-        return { ...result.emailDraft, body: result.emailDraft.body + '\n\n' + block.block }; // CHANGE
+        return { ...result.emailDraft, body: ['You are invited to a Trellis garden project.', '', 'Open this link in Trellis and review it using your own identity:', block.link, '', 'Requests and approval replies are delivered automatically.'].join('\n') }; // CHANGE
     } // CHANGE
     /** Validate retained email/copy text without saving again or changing the invitation code. */ // NEW
     async function validateInvite(result) { // NEW
@@ -705,12 +723,12 @@ Draw.loadPlugin(function (ui) {
             if (!result?.ok || typeof result.xml !== 'string') throw new Error('Current scheduling data could not be verified.'); // CHANGE
             if (bridge.activityAction) await refreshActivity(); if (!valid()) throw new Error('The project or author changed.'); // CHANGE
             const key = JSON.stringify([descriptor.pageId, descriptor.targetId]), cell = resolveEditorCell(key), policy = users(); // CHANGE
-            const allowed = !!cell && (descriptor.mode === 'bed' ? !policy?.canEditCell || policy.canEditCell(cell) : !policy?.canManagePlanting || policy.canManagePlanting(cell)); // CHANGE
+            const allowed = !!cell && (descriptor.mode === 'bed' || descriptor.kind === 'year-planner' ? !policy?.canEditCell || policy.canEditCell(cell) : !policy?.canManagePlanting || policy.canManagePlanting(cell)); // CHANGE
             const blocked = collaboration?.holds?.some(hold => hold.sessionId !== localSessionId && (hold.key === key || hold.key === '*')); // CHANGE
-            return { localXml: ui.getFileData(), acceptedXml: result.xml, allowed, blocked: blocked ? 'Another editor holds this object. Retry when editing is available.' : '' }; // CHANGE
+            return { localXml: ui.getFileData(), acceptedXml: result.xml, exists: !!cell, allowed, blocked: blocked ? 'Another person is editing this object. Try again shortly.' : '' }; // CHANGE
         })(); // CHANGE
     } // CHANGE
-    const holdEditors = window.TrellisEditingHolds?.create(ui, { isCollaborative, status, recoverySource: editorRecoverySource, logicalTarget: logicalObjectKey, claim: targets => coordinate({ kind: 'claim', targets }), release: (targets, options = { automatic: true }) => releaseHolds(targets, options), lose: loseEditorHolds, refresh: bridge.activityAction ? refreshActivity : undefined, targetState: objectFingerprint, validate: async targets => { await discardQueue; if (discardFailure) throw discardFailure; if (targets.some(key => { try { return isPendingCell(graph.getModel().getCell(JSON.parse(key)[1])); } catch (_) { return false; } })) throw new Error('Refresh this object before starting another edit.'); } }); // CHANGE: acquisition waits until terminal claims and affected actions have been retired.
+    const holdEditors = window.TrellisEditingHolds?.create(ui, { isCollaborative, status, renderRecovery: renderRecoveryStatus, openCurrentRecovery, recoverySource: editorRecoverySource, logicalTarget: logicalObjectKey, claim: targets => coordinate({ kind: 'claim', targets }), release: (targets, options = { automatic: true }) => releaseHolds(targets, options), lose: loseEditorHolds, refresh: bridge.activityAction ? refreshActivity : undefined, targetState: objectFingerprint, validate: async targets => { await discardQueue; if (discardFailure) throw discardFailure; if (targets.some(key => { try { return isPendingCell(graph.getModel().getCell(JSON.parse(key)[1])); } catch (_) { return false; } })) throw new Error('Refresh this object before starting another edit.'); } }); // CHANGE: acquisition waits until terminal claims and affected actions have been retired.
     function describeStatus(state = lastStatus) { // NEW
         if (info?.localOnly || state?.localOnly) return 'Local only · Sharing off'; // CHANGE
         if (!state) return info?.managed ? 'Checking connection' : 'Not shared'; // CHANGE: missing transport observations do not reclassify managed projects.
@@ -807,8 +825,8 @@ Draw.loadPlugin(function (ui) {
         node.textContent = text; // NEW
     } // NEW
     function note(panel, text) { const p = document.createElement('p'); p.textContent = text; p.style.cssText = 'line-height:1.5;color:var(--trellis-surface-muted,#4b5563);margin:10px 0;'; panel.appendChild(p); return p; } // NEW
-    function button(label, handler, parent, variant = 'open') { // CHANGE: every action uses the existing semantic style contract.
-        const element = document.createElement('button'); element.type = 'button'; element.textContent = label; // CHANGE
+    function button(label, handler, parent, variant = 'open', tooltip) { // CHANGE: every action uses the existing semantic style contract. // CHANGE: P2 tooltip scope and prerequisites.
+        const element = document.createElement('button'); element.type = 'button'; element.textContent = label; if (tooltip) element.title = tooltip; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         if (window.Trellis && window.Trellis.ui && window.Trellis.ui.applyButtonStyle) window.Trellis.ui.applyButtonStyle(element, variant); // NEW
         else { const color = { open: '#2563eb', add: '#188038', close: '#b91c1c', danger: '#b91c1c', neutral: '#6b7280' }[variant]; element.style.cssText = 'padding:6px 10px;border:1px solid ' + color + ';border-radius:6px;background:var(--trellis-surface-base,#fff);color:' + color + ';cursor:pointer;'; } // NEW
         element.style.margin = '4px 6px 4px 0'; // NEW
@@ -852,72 +870,13 @@ Draw.loadPlugin(function (ui) {
         const block = field(panel, label, true); block.value = value; block.readOnly = true; // NEW
         button('Copy', async () => { try { await window.navigator.clipboard.writeText(value); dialogFeedback(panel.querySelector('[data-status]'), 'Copied.'); } catch (_) { block.focus(); block.select(); throw new Error('Copy was unavailable. The complete text is selected; use your copy shortcut.'); } }, panel, 'add'); return block; // NEW
     } // NEW
-    function showJoinDialog(back) { // CHANGE
-        if (window.trellisGardenJoin && window.TrellisGardenHome) return window.TrellisGardenHome.showProjects(ui, { focus: 'join' }); // NEW: all desktop join entry points share the identity guide.
-        const panel = showDialog('Join a garden project', typeof back === 'function' ? back : null); // CHANGE: project terminology.
-        note(panel, '1. Paste the complete invitation you received. 2. Send the generated approval reply to the sender. 3. Open the garden project after approval and download. New collaborators accept the invitation with their Trellis identity; existing members use their linked identity.'); // CHANGE: project terminology.
-        const invite = field(panel, 'Invitation text', true), sender = field(panel, 'Sender email (optional)'); sender.type = 'email'; // CHANGE
-        const join = button('Join a garden project', async () => { // CHANGE: project terminology.
-            const result = await bridge.joinCanvas({ block: invite.value.trim(), senderEmail: sender.value.trim() }); // CHANGE
-            if (!panel.isConnected) return; invite.readOnly = true; join.dataset.keepDisabled = 'true'; // NEW
-            copyBlock(panel, 'Approval reply — send this back to the sender', result.reply); // NEW
-            dialogFeedback(panel.querySelector('[data-status]'), 'Waiting for approval. Send the reply below; joining alone does not approve this computer.' + (result.startup && !result.startup.ok ? ' ' + result.startup.reason : ''), result.startup && !result.startup.ok ? 'error' : undefined); // CHANGE
-            const email = button('Open reply email', async () => { const draft = await bridge.openEmailDraft({ ...result.emailDraft, to: sender.value.trim() }); if (!draft.ok) throw new Error(draft.reason); }, panel); // CHANGE
-            const updateEmail = () => { email.disabled = !sender.value.trim() || !sender.checkValidity(); }; sender.addEventListener('input', updateEmail); updateEmail(); // NEW
-            const open = button('Open garden project', async () => { try { await window.fsBridge.readText(result.diagramPath); } catch (_) { throw new Error('The garden project has not arrived yet. Wait for approval and download, then try again.'); } if (ui.loadArgs) ui.loadArgs({ args: [result.diagramPath] }); }, panel); open.disabled = true; // CHANGE: project terminology.
-            let checkingDownload = false; // NEW
-            const checkDownload = async () => { // NEW
-                if (checkingDownload || !panel.isConnected) return; checkingDownload = true; // NEW
-                try { // NEW
-                    const state = (await bridge.getStatus()).canvases.find(canvas => canvas.diagramPath === result.diagramPath); // NEW
-                    if (!panel.isConnected) return; open.disabled = true; // NEW
-                    const message = panel.querySelector('[data-status]'); // NEW
-                    if (!state || state.pending || state.state === 'awaitingApproval') { dialogFeedback(message, 'Waiting for approval. Copy the approval reply and return it to the sender.'); return; } // NEW
-                    if (state.state === 'revoked') { dialogFeedback(message, 'This computer was not approved or its access was removed. Ask the sender for a new invitation.', 'error'); return; } // NEW
-                    try { await window.fsBridge.readText(result.diagramPath); } catch (_) { dialogFeedback(message, 'Computer approved, but the garden project has not arrived yet. Wait for the download to finish.'); return; } // CHANGE: project terminology.
-                    if (panel.isConnected) { open.disabled = false; dialogFeedback(message, 'Computer approved and garden project downloaded. You can open it now.'); } // CHANGE: project terminology.
-                } finally { checkingDownload = false; } // NEW
-            }; // NEW
-            updateDialog = () => checkDownload().catch(err => { if (panel.isConnected) dialogFeedback(panel.querySelector('[data-status]'), err.message, 'error'); }); // NEW
-            button('Check download', checkDownload, panel, 'neutral'); await checkDownload(); // NEW
-        }, panel, 'add'); // CHANGE
-        join.disabled = true; invite.addEventListener('input', () => { join.disabled = !invite.value.trim(); }); invite.focus(); // NEW
+    function showJoinDialog() { window.TrellisGardenHome.showProjects(ui, { focus: 'join' }); } // CHANGE
+    function showAddComputer() { // CHANGE
+        const panel = showDialog('Connect another computer', showSharingDialog); // CHANGE
+        note(panel, 'Sign in with your existing Trellis identity on the new computer. Approved project access then follows your identity.'); // CHANGE
+        window.TrellisConnections.mount(panel, { role: 'author' }); // CHANGE
     } // CHANGE
-    async function showAddComputer() { // NEW
-        const quickstartToken = graph.__trellisQuickstart?.capture(); // NEW
-        const panel = showDialog('Add another computer', showSharingDialog); // NEW
-        panel.dataset.quickstartSurface = 'share'; panel.dataset.quickstartSession = 'device'; // NEW
-        panel.querySelector('[data-activity-close]').setAttribute('data-trellis-quickstart', 'mode-close'); // NEW
-        note(panel, 'For someone who already has garden project access. Create an invitation here, use Join a garden project on their other computer, then return its approval reply to an admin. To invite a new person, use Share on the garden toolbar.'); // CHANGE: project terminology.
-        const select = document.createElement('select'), wrapper = document.createElement('label'); wrapper.textContent = 'Person using the other computer'; select.style.cssText = 'display:block;width:100%;margin:8px 0;padding:8px;'; wrapper.appendChild(select); panel.appendChild(wrapper); // NEW
-        select.setAttribute('data-trellis-quickstart', 'share-create'); // NEW
-        const membership = await bridge.listRequests({ shareId: info.shareId }); if (!panel.isConnected) return; // NEW
-        const eligible = membership.eligibleUsers || (users() ? users().listUsers().filter(u => !u.disabled && u.email) : []); // NEW: use the main process's existing canvas access policy.
-        for (const user of eligible) { const option = document.createElement('option'); option.value = user.id; option.textContent = user.name + ' (' + user.email + ')'; select.appendChild(option); } // NEW
-        if (!eligible.length) note(panel, 'No active users have an email address. Add an email and garden project access in People & Access before creating a computer invitation.'); // CHANGE: project terminology.
-        const create = button('Create invitation', async () => { // NEW
-            await saveCurrent(); await synchronizeContext(); const result = await bridge.createDeviceInvite({ shareId: info.shareId, userId: select.value }); // NEW
-            if (!panel.isConnected) return;
-            graph.__trellisQuickstart?.record('people', quickstartToken); // NEW
-            create.dataset.keepDisabled = 'true'; select.disabled = true; copyBlock(panel, 'Invitation — send to the person above', result.block); // NEW
-            note(panel, 'This invitation is valid for 14 days. After they join, use Approve a computer to paste their returned reply.'); // NEW
-            button('Open invitation email', async () => { const draft = await bridge.openEmailDraft({ to: result.email, subject: 'Trellis additional computer', body: 'On your other computer, choose Join a garden project and paste the invitation below. Send the generated approval reply back to an admin.\n\n' + result.block }); if (!draft.ok) throw new Error(draft.reason); }, panel).setAttribute('data-trellis-quickstart', 'share-device-email'); // CHANGE
-        }, panel, 'add'); create.disabled = !eligible.length; // NEW
-    } // NEW
-    function showApproveComputer() { // NEW
-        const panel = showDialog('Approve a computer', showSharingDialog); note(panel, 'Paste the complete approval reply returned after someone joined. Submitting queues a request; the computer that manages approvals must confirm it.'); // NEW
-        const reply = field(panel, 'Returned approval reply', true); let requestId = null, checking = false; // NEW
-        const approve = button('Submit approval', async () => { // NEW
-            await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'approve', reply: reply.value.trim() }); // NEW
-            if (!panel.isConnected) return; requestId = result.requestId; approve.dataset.keepDisabled = 'true'; reply.readOnly = true; dialogFeedback(panel.querySelector('[data-status]'), 'Approval pending.'); await check(); // NEW
-        }, panel, 'add'); approve.disabled = true; reply.addEventListener('input', () => { approve.disabled = !reply.value.trim(); }); // NEW
-        async function check() { // NEW
-            if (!requestId || checking || !panel.isConnected) return; checking = true; // NEW
-            try { const result = await bridge.listRequests({ shareId: info.shareId, requestId }); if (!panel.isConnected) return; const item = (result.requests || []).find(r => r.id === requestId); const message = panel.querySelector('[data-status]'); if (item?.status === 'applied') dialogFeedback(message, 'Computer approved. It can now download and open this garden project.'); else if (item?.status === 'rejected' || item?.status === 'conflict') { dialogFeedback(message, (item.status === 'conflict' ? 'Approval needs review: ' : 'Approval rejected: ') + item.reason, 'error'); requestId = null; reply.readOnly = false; approve.dataset.keepDisabled = 'false'; approve.disabled = false; } else dialogFeedback(message, 'Approval pending.' + (lastStatus?.coordinatorConnected === false ? ' The approval-managing computer is offline.' : ''), lastStatus?.coordinatorConnected === false ? 'warning' : undefined); } finally { checking = false; } // CHANGE: check the exact preserved submission even after unrelated saves move it beyond the latest archive page. // CHANGE: project terminology.
-        } // NEW
-        updateDialog = () => check().catch(err => { if (panel.isConnected) dialogFeedback(panel.querySelector('[data-status]'), err.message, 'error'); }); // NEW
-        button('Check approval', check, panel, 'neutral'); // NEW
-    } // NEW
+    function showApproveComputer() { window.TrellisInvitations.inbox(ui); } // CHANGE
     /** Render inert computer rows separately from mounted inputs and actions. */ // NEW
     function renderCoordinationBackups(groups, snapshot, expanded) { // NEW
         for (const [source, group] of Object.entries(groups)) { // NEW
@@ -978,12 +937,12 @@ Draw.loadPlugin(function (ui) {
             if (!consent.checked) throw new Error('Approve the hosting data-processing consent first.'); // NEW
             const input = JSON.parse(offer.value), result = await coverageAction({ operation: 'hosting', hosting: input, revision: snapshot.revision, operationId }); // NEW
             if (!result.ok) throw new Error(result.reason || 'Hosting approval is waiting for acceptance.'); note(setup, 'Approval submitted. Return to collaboration to verify acceptance, then export enrollment.'); // NEW
-        }, setup, 'add'); // NEW
-        const enrollment = button('Export accepted enrollment', async () => { const result = await coverageAction({ operation: 'hosting-enrollment' }); if (!result.enrollment.hosting) throw new Error('Wait for accepted hosting approval first.'); copyBlock(setup, 'Send this accepted enrollment to the pilot administrator', JSON.stringify(result.enrollment, null, 2)); }, setup, 'open'); // NEW
+        }, setup, 'add', "Approve the displayed hosted-coordination coverage offer for this project."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+        const enrollment = button('Export accepted enrollment', async () => { const result = await coverageAction({ operation: 'hosting-enrollment' }); if (!result.enrollment.hosting) throw new Error('Wait for accepted hosting approval first.'); copyBlock(setup, 'Send this accepted enrollment to the pilot administrator', JSON.stringify(result.enrollment, null, 2)); }, setup, 'open', "Export this project’s accepted hosting enrollment."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
         const disable = button('Disable hosted coordination…', async () => { // NEW
             if (!window.confirm('End hosted coordination for this project? The hosted copy is retained for 30 days. Member copies remain.')) return; // NEW
             const result = await coverageAction({ operation: 'hosting', hosting: { enabled: false }, revision: snapshot.revision, operationId: window.crypto.randomUUID() }); if (!result.ok) throw new Error(result.reason || 'Disable request is awaiting acceptance.'); showSharingDialog(); // NEW
-        }, coverage, 'danger'); // CHANGE
+        }, coverage, 'danger', "Review disabling hosted coordination for this project."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         for (const control of [request, approve, enrollment]) control.disabled = !snapshot.canManage; disable.disabled = !snapshot.canManage || !hosting.enabled; // NEW
         note(panel, 'Only project administrators may approve or disable hosting. Hosting does not grant personal editing permissions.'); // NEW
         if (hosting.operatorFingerprint) note(panel, 'Approved service fingerprint: ' + hosting.operatorFingerprint); note(panel, 'Hosting improves continuity. Changes not yet replicated may be unavailable after a device failure.'); // NEW
@@ -1008,16 +967,16 @@ Draw.loadPlugin(function (ui) {
         const save = button('Save changes', async () => { // NEW
             pending ||= { policy: { community: community.checked, hosted: hosted.checked, preset: preset.value }, revision }; // NEW
             render(latest); try { const result = await submit('policy', pending); if (!result) return; pending = null; dirty = false; render(result); } catch (error) { if (!['PEER_PENDING', 'COORDINATOR_HANDOFF_PENDING'].includes(error.code)) pending = null; render(latest); throw error; } // NEW
-        }, section, 'add'); save.dataset.activityAction = ''; // NEW
-        const discard = button('Discard changes', () => { if (pending) return; dirty = false; render(latest); }, section, 'close'); // NEW
+        }, section, 'add', "Save these changes for the current project."); save.dataset.activityAction = ''; // NEW // CHANGE: P2 tooltip scope and prerequisites.
+        const discard = button('Discard changes', () => { if (pending) return; dirty = false; render(latest); }, section, 'close', "Discard this unsaved local editing or coordination draft."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
         const requestHeading = note(section, ''), requests = document.createElement('div'), mounted = new Map(); section.appendChild(requests); // NEW
         function render(snapshot) { // NEW
-            if (!snapshot) { community.disabled = preset.disabled = save.disabled = discard.disabled = true; return; } latest = snapshot; // NEW
+            if (!snapshot) { community.disabled = preset.disabled = save.disabled = discard.disabled = true; save.title = discard.title = 'Wait for the project’s coordination settings to load.'; return; } latest = snapshot; // NEW // CHANGE: P2 tooltip scope and prerequisites.
             coverageStatus.textContent = snapshot.hosting?.state === 'active' ? 'Project coverage active' : snapshot.hosting?.state === 'grace' ? 'Coverage in 14-day grace period' : snapshot.hosting?.state === 'retained' ? 'Hosted copy retained for recovery' : 'Project coverage not enrolled'; // NEW
             if (!dirty && !pending) { community.checked = snapshot.policy.community; hosted.checked = snapshot.policy.hosted; preset.value = snapshot.policy.preset; revision = snapshot.revision; } // NEW
             for (const option of preset.options) if (option.value === 'community-first') option.disabled = !community.checked; // NEW
             hosted.disabled = !snapshot.canManage || !!pending || !snapshot.hosting?.enabled; community.disabled = preset.disabled = !snapshot.canManage || !!pending; save.disabled = !snapshot.canManage || !dirty; discard.disabled = !dirty || !!pending; // NEW
-            save.dataset.keepDisabled = String(save.disabled); save.textContent = pending ? 'Confirm save' : 'Save changes'; // NEW
+            save.dataset.keepDisabled = String(save.disabled); save.textContent = pending ? 'Confirm save' : 'Save changes'; save.title = !snapshot.canManage ? 'Only project administrators can change coordination settings.' : pending ? 'Confirm the retained coordination-settings submission.' : !dirty ? 'There are no unsaved coordination-setting changes.' : 'Save preferences for future coordination handoffs.'; discard.title = pending ? 'Confirm the pending settings submission before discarding another draft.' : !dirty ? 'There are no unsaved coordination-setting changes.' : 'Discard this coordination-settings draft and reload the saved settings.'; // NEW // CHANGE: P2 tooltip scope and prerequisites.
             feedback.textContent = pending ? 'Submitted settings are awaiting confirmation. Retry Confirm save with the same request.' : dirty && revision !== snapshot.revision ? 'Coordination settings changed elsewhere. Discard this draft to load the current settings.' : dirty ? 'Unsaved changes' : snapshot.canManage ? 'Changes apply to future handoffs.' : 'Only project admins can change these settings.'; // NEW
             const list = snapshot.canManage ? snapshot.requests : []; requestHeading.textContent = list.length ? 'Backup requests · ' + list.length : ''; // NEW
             section.firstElementChild.textContent = 'Coordination settings' + (list.length ? ' · ' + list.length + ' pending' : ''); // NEW
@@ -1025,7 +984,7 @@ Draw.loadPlugin(function (ui) {
             for (const request of list) { // NEW
                 if (mounted.has(request.id)) continue; const row = document.createElement('div'); row.dataset.coordinationRequest = request.id; // NEW
                 note(row, request.name + ' · Computer ' + request.deviceId.slice(0, 8) + ' requests backup eligibility.'); // NEW
-                for (const [operation, label, variant] of [['approve', 'Approve', 'add'], ['deny', 'Deny', 'danger']]) { const control = button(label, () => submit(operation, { deviceId: request.deviceId, requestId: request.id }), row, variant); control.dataset.activityAction = ''; } // NEW
+                for (const [operation, label, variant] of [['approve', 'Approve', 'add'], ['deny', 'Deny', 'danger']]) { const control = button(label, () => submit(operation, { deviceId: request.deviceId, requestId: request.id }), row, variant, operation === 'approve' ? 'Approve this computer’s backup-coordinator eligibility request.' : 'Deny this computer’s backup-coordinator eligibility request.'); control.dataset.activityAction = ''; } // NEW // CHANGE: P2 tooltip scope and prerequisites.
                 requests.appendChild(row); mounted.set(request.id, row); // NEW
             } // NEW
         } // NEW
@@ -1036,7 +995,7 @@ Draw.loadPlugin(function (ui) {
         const coordinator = document.createElement('section'); coordinator.className = 'trellis-coordination-card'; coordinator.dataset.trellisSurface = 'section'; left.prepend(coordinator); // NEW
         const heading = document.createElement('h3'); heading.textContent = 'Current coordinator'; coordinator.appendChild(heading); // NEW
         const computer = note(coordinator, 'Loading coordinator…'), connection = note(coordinator, ''), uptime = note(coordinator, ''), history = note(coordinator, ''); const uptimeLabel = document.createElement('p'); uptimeLabel.textContent = 'Reported Trellis uptime · 30 days'; uptime.after(uptimeLabel); uptime.style.fontSize = '24px'; uptime.style.fontWeight = 'bold'; // NEW
-        const action = button('Request backup eligibility', async () => { if (!snapshot) return; await submit(action.dataset.operation); }, coordinator, 'add'); action.dataset.activityAction = ''; // NEW
+        const action = button('Request backup eligibility', async () => { if (!snapshot) return; await submit(action.dataset.operation); }, coordinator, 'add', "Request administrator approval for this computer’s backup-coordinator eligibility in this project."); action.dataset.activityAction = ''; // NEW // CHANGE: P2 tooltip scope and prerequisites.
         const explanation = note(coordinator, ''); explanation.dataset.coordinationActionReason = ''; // NEW
         const title = document.createElement('h3'); title.textContent = 'Backup coordinators'; right.appendChild(title); const preference = note(right, ''), groups = {}, expanded = new Set(); const columns = document.createElement('div'); columns.className = 'trellis-coordination-backup'; columns.style.fontWeight = 'bold'; for (const text of ['Computer', 'Readiness', '30-day uptime']) { const label = document.createElement('span'); label.textContent = text; columns.appendChild(label); } right.appendChild(columns); // NEW // NEW
         for (const source of ['project', 'community', 'hosted']) { // NEW
@@ -1061,7 +1020,7 @@ Draw.loadPlugin(function (ui) {
             const operation = value.self.current ? 'step-down' : value.self.withdrawn ? 'volunteer' : value.self.eligible ? 'withdraw' : 'request'; action.dataset.operation = operation; // NEW
             action.textContent = ({ 'step-down': 'Step down', volunteer: 'Volunteer again', withdraw: 'Withdraw from backups', request: value.self.request?.status === 'pending' ? 'Request pending' : 'Request backup eligibility' })[operation]; // NEW
             window.Trellis?.ui?.applyButtonStyle?.(action, ['step-down', 'withdraw'].includes(operation) ? 'danger' : 'add'); // NEW
-            action.disabled = !value.canAct || operation === 'step-down' && !value.canStepDown || operation === 'request' && value.self.request?.status === 'pending'; action.dataset.keepDisabled = String(action.disabled); // NEW
+            action.disabled = !value.canAct || operation === 'step-down' && !value.canStepDown || operation === 'request' && value.self.request?.status === 'pending'; action.dataset.keepDisabled = String(action.disabled); action.title = !value.canAct ? 'This computer cannot change its backup-coordinator participation with the current access.' : operation === 'step-down' && !value.canStepDown ? value.stepDownReason || 'Wait for a verified ready backup before stepping down.' : operation === 'step-down' ? 'Transfer coordination to a verified ready backup.' : operation === 'volunteer' ? 'Volunteer this computer for this project’s backups again.' : operation === 'withdraw' ? 'Withdraw this computer from this project’s backups.' : value.self.request?.status === 'pending' ? 'This computer’s backup eligibility request is awaiting administrator approval.' : 'Request administrator approval for this computer’s backup-coordinator eligibility in this project.'; // NEW // CHANGE: P2 tooltip scope and prerequisites.
             explanation.textContent = operation === 'step-down' && !value.canStepDown ? value.stepDownReason : operation === 'step-down' ? 'Transfers to a verified, ready backup.' : operation === 'request' ? 'A project admin approves eligibility. Your editing permissions stay the same.' : value.self.withdrawn ? 'This computer stays withdrawn until you volunteer again.' : 'Participation applies to this computer in this project.'; // NEW
             preference.textContent = 'Handoff order: ' + ({ availability: 'Highest availability', 'project-first': 'Project computers first', 'community-first': 'Community backups first' })[value.policy.preset]; // NEW
             renderCoordinationBackups(groups, value, expanded); settings.render(value); // NEW
@@ -1113,14 +1072,14 @@ Draw.loadPlugin(function (ui) {
                 peopleFingerprint = fingerprint; peopleCount.textContent = people.summary; peopleList.replaceChildren(); // CHANGE
                 for (const person of people.people) { const row = document.createElement('li'); row.textContent = person.name + (person.local ? ' (you)' : ''); row.dataset.userId = person.id; peopleList.appendChild(row); } // CHANGE
             } // CHANGE
-            if (pause) pause.textContent = lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing';
+            if (pause) { pause.textContent = lastStatus?.paused || lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing'; pause.title = lastStatus?.paused || lastStatus?.state === 'paused' ? 'Resume syncing for this project.' : 'Pause syncing for this project.'; } // CHANGE: transfer progress can remain upToDate while this project is paused. // CHANGE: P2 tooltip scope and prerequisites.
             if (coordinationView) void coordinationView.refresh(); // NEW // CHANGE
         }; updateDialog = update; update(); // CHANGE
         if (!info?.managed) return; // NEW
         coordinationView = mountCoordinationOverview(panel, left, right, options); // NEW
         const advanced = details(panel, 'Advanced'); advanced.dataset.syncAdvanced = ''; // NEW
         const management = details(advanced, 'Manage syncing'); management.dataset.syncManagement = ''; // CHANGE
-        pause = button(lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing', async () => { await bridge.setPaused({ shareId: info.shareId, paused: lastStatus?.state !== 'paused' }); await refresh(); if (panel.isConnected) update(); }, management, 'neutral'); // CHANGE
+        pause = button(lastStatus?.paused || lastStatus?.state === 'paused' ? 'Resume syncing' : 'Pause syncing', async () => { await bridge.setPaused({ shareId: info.shareId, paused: !(lastStatus?.paused || lastStatus?.state === 'paused') }); await refresh(); if (panel.isConnected) update(); }, management, 'neutral', lastStatus?.paused || lastStatus?.state === 'paused' ? 'Resume syncing for this project.' : 'Pause syncing for this project.'); // CHANGE: resuming remains bound to this project's existing share ID. // CHANGE: P2 tooltip scope and prerequisites.
         if (users()?.isAdmin()) { // NEW
             management.firstElementChild.setAttribute('data-trellis-quickstart', 'share-manage-sync'); // NEW
             button('Add another computer', showAddComputer, management).setAttribute('data-trellis-quickstart', 'share-add-device'); button('Approve a computer', showApproveComputer, management); // CHANGE
@@ -1128,14 +1087,14 @@ Draw.loadPlugin(function (ui) {
         button('Review local changes', showDraftConflicts, management, 'open'); // CHANGE
         if (users()?.isAdmin()) { // CHANGE
             const computers = details(management, 'Approved computers'); // CHANGE
-            bridge.listRequests({ shareId: info.shareId }).then(membership => { if (!computers.isConnected) return; for (const member of membership.members || []) { const row = document.createElement('div'); const person = users().listUsers().find(u => u.id === member.userId); note(row, (person?.name || 'Unknown user') + (member.deviceId === info.deviceId ? ' · this computer' : '') + (member.deviceId === info.coordinatorDeviceId ? ' · manages approvals' : '') + '\nDevice: ' + member.deviceId); if (member.deviceId !== info.coordinatorDeviceId) button('Remove computer', async () => { const approved = await new Promise(resolve => ui.confirm('Remove this computer? This stops future sharing but cannot erase its downloaded copy.', () => resolve(true), () => resolve(false), 'Remove', 'Cancel', false)); if (approved) { await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'remove', targetDeviceId: member.deviceId }); dialogFeedback(panel.querySelector('[data-status]'), 'Removal pending: ' + result.requestId); } }, row, 'danger'); computers.appendChild(row); } }).catch(err => note(computers, err.message)); // CHANGE: preserve membership actions under management, independently of presence.
+            bridge.listRequests({ shareId: info.shareId }).then(membership => { if (!computers.isConnected) return; for (const member of membership.members || []) { const row = document.createElement('div'); const person = users().listUsers().find(u => u.id === member.userId); note(row, (person?.name || 'Unknown user') + (member.deviceId === info.deviceId ? ' · this computer' : '') + (member.deviceId === info.coordinatorDeviceId ? ' · manages approvals' : '') + '\nDevice: ' + member.deviceId); if (member.deviceId !== info.coordinatorDeviceId) button('Remove computer', async () => { const approved = await new Promise(resolve => ui.confirm('Remove this computer? This stops future sharing but cannot erase its downloaded copy.', () => resolve(true), () => resolve(false), 'Remove', 'Cancel', false)); if (approved) { await saveCurrent(); await synchronizeContext(); const result = await bridge.requestMembership({ shareId: info.shareId, operation: 'remove', targetDeviceId: member.deviceId }); dialogFeedback(panel.querySelector('[data-status]'), 'Removal pending: ' + result.requestId); } }, row, 'danger', 'Remove computer ' + member.deviceId + ' from future project sharing; its downloaded copy cannot be erased.'); computers.appendChild(row); } }).catch(err => note(computers, err.message)); // CHANGE: preserve membership actions under management, independently of presence. // CHANGE: P2 tooltip scope and prerequisites.
         } // CHANGE
         // CHANGE: technical management remains inside the overview's single Advanced disclosure.
         note(advanced, 'Sharing ID: ' + info.shareId + '\nLocal file: ' + info.diagramPath); // CHANGE
         button('Browse collaboration archive', showCollaborationArchive, advanced, 'open'); // CHANGE
         if (users()?.isAdmin()) { // NEW
             note(advanced, 'Creating a replacement share requires everyone to join again. Use this only when verified handoff and takeover cannot recover coordination.'); // NEW
-            button('Create replacement share', async () => { const approved = await new Promise(resolve => ui.confirm('Create a replacement share? Everyone must join again.', () => resolve(true), () => resolve(false), 'Create replacement', 'Cancel', false)); if (!approved) return; await saveCurrent(); await synchronizeContext(); await adoptCanvas(await bridge.recovery({ shareId: info.shareId })); await showSharingDialog(); }, advanced, 'danger'); // CHANGE
+            button('Create replacement share', async () => { const approved = await new Promise(resolve => ui.confirm('Create a replacement share? Everyone must join again.', () => resolve(true), () => resolve(false), 'Create replacement', 'Cancel', false)); if (!approved) return; await saveCurrent(); await synchronizeContext(); await adoptCanvas(await bridge.recovery({ shareId: info.shareId })); await showSharingDialog(); }, advanced, 'danger', "Create a replacement share for this project; everyone must join again."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         const footer = document.createElement('div'); footer.style.cssText = 'border-top:1px solid var(--trellis-surface-border,#d1d5db);padding-top:10px;margin-top:12px;'; panel.appendChild(footer); // NEW
         if (users()?.openManageAccess) button('Manage access', () => { closeDialog(); users().openManageAccess(); }, footer, 'open'); // NEW
@@ -1314,7 +1273,7 @@ Draw.loadPlugin(function (ui) {
             } // CHANGE
             discardFailures.delete(lossKey); updateDiscardFailure(); // CHANGE
             const retainedDraft = holdEditors?.recoveryReady?.(targets); // CHANGE: restoration cannot race unfinished rollback or release.
-            status(reason + (retainedDraft ? ' Scheduler draft retained for restoration.' : ' Affected unsaved changes were discarded.')); // CHANGE
+            status(retainedDraft ? '' : reason + ' Affected unsaved changes were discarded.'); // CHANGE: recoverable editors use the compact action in the status area.
         }; // CHANGE
         const task = (insideSave ? operation() : discardQueue.catch(() => {}).then(operation)).catch(error => { // CHANGE
             if (valid()) { discardFailures.set(lossKey, { targets, reason, error, losses }); updateDiscardFailure(); status('Discard failed. Editing is blocked. ' + error.message, () => showDiscardFailure(targets, reason)); } // CHANGE
@@ -1333,7 +1292,7 @@ Draw.loadPlugin(function (ui) {
     function showDiscardFailure(targets, reason) { // CHANGE
         const panel = showDialog('Discarding changes is blocked'); note(panel, discardFailure?.message || reason); // CHANGE
         button('Retry discard', async () => { await discardLostHolds(targets, reason, false, discardFailures.get(JSON.stringify([...targets].sort()))?.losses); closeDialog(); }, panel); // CHANGE
-        button('Open latest saved version', openLatestSavedVersion, panel, 'danger'); // CHANGE
+        button('Open latest saved version', openLatestSavedVersion, panel, 'danger', "Open the latest saved project version; review any unsaved-work warning before continuing."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
     } // CHANGE
     function resetFrozenEditors() { // CHANGE
         resetGardenCreations(); activityRevision = -1; lossChecks.clear(); lossCleanupTasks.clear(); retiredClaims.clear(); discardFailures.clear(); composingFields.clear(); // CHANGE
@@ -1537,7 +1496,7 @@ Draw.loadPlugin(function (ui) {
             if (graph.__trellisUsersRejecting || graph.__trellisLocalViewChanging || edit?.__trellisUsersRejected) return; // CHANGE
             if (edit?.changes?.length && editContext && edit.changes.every(change => change.__trellisUsersActorStamp || ['derived-presentation', 'attribution'].includes(editContext.kindOf(change)))) return; // CHANGE: presentation-only transactions cannot become pending content.
             modelRevision++; // CHANGE: internal and remote edits also invalidate pending captures.
-            if (!isCollaborative() || identityJoinInProgress || graph.__trellisSharingApplying || graph.__trellisLocalViewChanging || graph.__trellisUsersRejecting || ui.openingFile) return; // CHANGE
+            if (!isCollaborative() || identityJoinInProgress || graph.__trellisSharingApplying || graph.__trellisLocalViewChanging || graph.__trellisUsersRejecting || ui.openingFile || ui.__trellisDocumentResetDepth > 0) return; // CHANGE: native reset invalidates captures above, but never claims, dirties or publishes retired objects.
             if (!edit?.changes?.some(change => !change.__trellisUsersActorStamp) || edit.__trellisUsersRejected) return; // CHANGE
             if (!coordinationAvailable()) { undoRejected(edit, lastStatus?.editingAvailability?.reason || info?.editingAvailability?.reason || 'This scope is read-only until a coordinator is available.'); return; } // NEW: internal remote updates have already passed the trusted-update guard.
             if (explicitMode && editObjectIds(edit).some(id => isPendingCell(model.getCell(id)))) { undoRejected(edit, 'Refresh this object and its related changes before editing.'); return; } // NEW
@@ -1583,13 +1542,13 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     let formActivityTimer = null; // NEW
     /** Observe typing before registered-editor handlers consume it; do not turn private text into a graph change. */ // CHANGE
-    for (const type of ['input', 'change', 'compositionstart', 'compositionupdate', 'compositionend']) document.addEventListener(type, event => { // CHANGE
+    for (const type of ['input', 'change', 'compositionstart', 'compositionupdate', 'compositionend']) listenSharing(document, type, event => { // CHANGE
         const field = event.target; if (!isCollaborative() || !event.isTrusted || !field.matches?.('input,textarea,select,[contenteditable="true"]') || field.closest('[data-trellis-frozen],.trellis-collaboration-dialog,.trellis-garden-share-dialog') || field.matches('input[type="search"],[data-trellis-search]') || /search|filter/i.test(field.name + ' ' + field.id)) return; // CHANGE
         if (!field.closest('[data-trellis-collaborative-editor],[data-collaboration-object-id],[data-spacing-row-cell],.trellis-object-details') && !graph.cellEditor?.textarea?.contains(field)) return; // CHANGE
         if (type === 'compositionstart') composingFields.add(field); if (type === 'compositionend') composingFields.delete(field); background?.activity(); // CHANGE
         if (type === 'input' || type === 'change' || type === 'compositionupdate') rememberCreationDraft(field); // NEW: only actual typing or a field change reveals the creator's editing label.
     }, true); // CHANGE
-    document.addEventListener('input', event => { // NEW: form drafts reserve their object on actual typing, before Apply mutates the model.
+    listenSharing(document, 'input', event => { // NEW: form drafts reserve their object on actual typing, before Apply mutates the model.
         if (event.target.closest('[data-trellis-frozen]')) return; // CHANGE
         if (event.target.closest('[data-trellis-collaborative-editor]')) return; // NEW: registered editors own their claim and recovery lifecycle.
         if (!isCollaborative() || !event.isTrusted || event.target.closest('.trellis-collaboration-dialog,.trellis-garden-share-dialog')) return; // NEW
@@ -1615,10 +1574,10 @@ Draw.loadPlugin(function (ui) {
         anchor?.setAttribute('aria-expanded', 'false'); // CHANGE
         if (restoreFocus && anchor?.isConnected && !anchor.hidden) anchor.focus(); // CHANGE
     } // CHANGE
-    document.addEventListener('pointerdown', event => { // CHANGE: dismiss without consuming the outside control's normal action or focus.
+    listenSharing(document, 'pointerdown', event => { // CHANGE: dismiss without consuming the outside control's normal action or focus.
         if (popover && !popover.contains(event.target) && !badgeLayer?.contains(event.target)) closeObjectPopover(); // CHANGE
     }, true); // CHANGE
-    document.addEventListener('keydown', event => { // CHANGE: Escape dismisses even after keyboard focus moves outside the panel.
+    listenSharing(document, 'keydown', event => { // CHANGE: Escape dismisses even after keyboard focus moves outside the panel.
         if (popover && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeObjectPopover(true); } // CHANGE
     }, true); // CHANGE
     /** A user can have several windows/devices; only this session may save this window's draft. */ // CHANGE
@@ -1748,14 +1707,16 @@ Draw.loadPlugin(function (ui) {
         updateObjectPopover(); // NEW
     } // NEW
     const collaborationTimer = window.setInterval(async () => { // NEW
-        if (!isCollaborative() || acquiring) return; try { // NEW
+        if (sharingDisposed || !isCollaborative() || acquiring) return; // CHANGE
+        try { // NEW
             if (editingForm && !editingForm.isConnected) { editingForm = null; const pinned = holdEditors?.pinnedTargets() || []; const targets = (collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId && !pinned.includes(hold.key)).map(hold => hold.key); if (targets.length) await releaseHolds(targets, { automatic: true }); } // CHANGE
             await readRemote('view'); // CHANGE: retain cadence while serializing content applications.
         } catch (err) { status(err.message); } // NEW
     }, 5000); // NEW
-    window.addEventListener('beforeunload', () => { window.clearInterval(collaborationTimer); closeObjectPopover(); closeSyncPopover(); }); // CHANGE
-    if (bridge.onActivity) bridge.onActivity(snapshot => { if (snapshot.diagramPath === context().diagramPath && snapshot.shareId === info?.shareId) adoptActivity(snapshot.collaboration); }); // NEW
-    window.addEventListener('beforeunload', () => { background?.dispose(); }); // NEW
+    listenSharing(window, 'beforeunload', () => { window.clearInterval(collaborationTimer); closeObjectPopover(); closeSyncPopover(); }); // CHANGE
+    const unsubscribeActivity = bridge.onActivity?.(snapshot => { if (sharingDisposed) return; // CHANGE
+        if (snapshot.diagramPath === context().diagramPath && snapshot.shareId === info?.shareId) adoptActivity(snapshot.collaboration); }); // NEW
+    listenSharing(window, 'beforeunload', () => { background?.dispose(); }); // NEW
     if (graph.view?.addListener) for (const event of ['scale', 'translate', 'scaleAndTranslate']) graph.view.addListener(event, renderBadges); // NEW
     ui.editor.addListener?.('pageSelected', renderBadges); // NEW
     installCollaborationHooks(); // NEW
@@ -1834,9 +1795,10 @@ Draw.loadPlugin(function (ui) {
             if (!current.isModified()) return true; // CHANGE
             const choice = await new Promise(resolve => { // CHANGE
                 const panel = showDialog('Unsaved garden changes'); note(panel, 'Save or discard changes before changing the active author.'); // CHANGE
+                window.TrellisLoading?.requireInput(panel, 'author-change'); // NEW
                 dialog.__onClose = () => resolve('cancel'); // CHANGE
                 const finish = value => { dialog.__onClose = null; closeDialog(); resolve(value); }; // CHANGE
-                button('Save changes', () => finish('save'), panel, 'add'); button('Discard changes', () => finish('discard'), panel, 'danger'); button('Cancel', () => finish('cancel'), panel, 'close'); // CHANGE
+                button('Save changes', () => finish('save'), panel, 'add', "Save these changes for the current project."); button('Discard changes', () => finish('discard'), panel, 'danger', "Discard this unsaved local editing or coordination draft."); button('Cancel', () => finish('cancel'), panel, 'close'); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             }); // CHANGE
             if (!valid() || choice === 'cancel') return false; // CHANGE
             if (choice === 'discard') { await openLatestSavedVersion(); return context().userId === actor; } // CHANGE
@@ -1896,7 +1858,7 @@ Draw.loadPlugin(function (ui) {
     function showSavingRecovery(reason) { // CHANGE
         const current = file(), generation = contextGeneration, actor = context().userId, panel = showDialog('Saving is blocked'); // CHANGE
         note(panel, reason); note(panel, 'Discards all unsaved work in this window.'); // CHANGE
-        button('Open latest saved version', async () => { if (file() !== current || contextGeneration !== generation || context().userId !== actor) throw new Error('The document or author changed.'); await openLatestSavedVersion(); }, panel, 'danger'); // CHANGE
+        button('Open latest saved version', async () => { if (file() !== current || contextGeneration !== generation || context().userId !== actor) throw new Error('The document or author changed.'); await openLatestSavedVersion(); }, panel, 'danger', "Open the latest saved project version; review any unsaved-work warning before continuing."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
     } // CHANGE
     /** Authenticate, initialize the remembered base, then claim and save the same account transition. */ // NEW
     window.Trellis.sharing.finishIdentityJoin = async function (options) { // NEW
@@ -2034,9 +1996,13 @@ Draw.loadPlugin(function (ui) {
         let fence; do { fence = saveFence; await fence; await acquisitionPromise; await discardQueue; } while (fence !== saveFence); // NEW: an in-flight save must publish this window's new baseline before checking its inverse.
         if (!currentContext() || proposal.currentXml !== ui.getFileData()) return { ok: false, unavailable: true, reason: 'The editing context changed. Try Undo/Redo again.' }; // NEW
         const baseXml = collaborationBaseline || current.data, baseline = window.TrellisSessionHistory.capture(baseXml); // NEW
-        const input = { kind: 'history-preflight', ...proposal, baseXml, expectedObjects: Object.fromEntries(proposal.keys.map(key => [key, window.TrellisSessionHistory.fingerprint(baseline.objects.get(key))])) }; // NEW
+        let input = { kind: 'history-preflight', ...proposal, baseXml, expectedObjects: Object.fromEntries(proposal.keys.map(key => [key, window.TrellisSessionHistory.fingerprint(baseline.objects.get(key))])) }; // CHANGE
         const changedBase = () => baseXml !== (collaborationBaseline || current.data); // NEW
-        const first = await coordinate(input); // NEW
+        let first = await coordinate(input); // CHANGE: legacy preflight advertises versioned evidence without weakening older coordinators.
+        if (first?.historyEvidenceVersion === 2 && proposal.requirements && currentContext() && !changedBase()) { // CHANGE
+            input = { ...input, evidenceVersion: 2, requirements: proposal.requirements, expectedObjects: Object.fromEntries(proposal.keys.map(key => [key, window.TrellisSessionHistory.evidence(baseline.objects.get(key), proposal.requirements[key])])) }; // CHANGE
+            first = await coordinate(input); // CHANGE
+        } // CHANGE
         if (changedBase()) return { ok: false, unavailable: true, reason: 'A save updated the baseline. Try Undo/Redo again.' }; // NEW
         if (!first?.ok || !currentContext()) return first || { ok: false, unavailable: true }; // NEW
         const existingClaims = new Set((collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId).map(hold => hold.claimId)); // NEW
@@ -2064,7 +2030,7 @@ Draw.loadPlugin(function (ui) {
     const extras = ui.menus.get('extras');
     if (extras) { const original = extras.funct; extras.funct = function (menu, parent) { original.apply(this, arguments); ui.menus.addMenuItems(menu, ['-', 'trellisJoinSharedCanvas', 'trellisCanvasSync', 'trellisIncomingChanges', 'trellisRecoverRememberedView'], parent); }; } // CHANGE
     let sessionIdentity = context().userId; // NEW: Users also emits this event during same-user permission revalidation.
-    window.addEventListener('trellisUsersSessionChanged', () => { // CHANGE
+    listenSharing(window, 'trellisUsersSessionChanged', () => { // CHANGE
         if (syncPopover && syncPopover.actor !== context().userId) closeSyncPopover(); // NEW: a previous author's status surface cannot survive an identity switch.
         if (!explicitMode) { refresh().catch(err => status(err.message)); return; }
         const nextIdentity = context().userId; if (nextIdentity === sessionIdentity) return;
@@ -2082,7 +2048,7 @@ Draw.loadPlugin(function (ui) {
         refresh().catch(error => status(error.message)); // CHANGE
 
     });
-    window.addEventListener('trellisProjectNamed', event => { // CHANGE
+    listenSharing(window, 'trellisProjectNamed', event => { // CHANGE
         if (info && info.diagramId === event.detail.diagramId) info.diagramPath = event.detail.path; // NEW
         const current = file(), metadata = graph.getModel?.().getCell?.('1'); // NEW
         if (explicitMode && isCollaborative()) { pendingHash = null; readRemote('view').catch(err => status(err.message)); return; } // NEW: path bookkeeping is immediate; remote canvas naming content still waits.
@@ -2094,8 +2060,9 @@ Draw.loadPlugin(function (ui) {
         }); // NEW
         current.__trellisNamingSync = task; task.catch(err => status(err.message)).finally(() => { if (current.__trellisNamingSync === task) current.__trellisNamingSync = null; }); // NEW
     }); // NEW
-    window.addEventListener('trellisHistoryRevisionRecorded', historyRecorded);
-    bridge.onStatus(canvases => {
+    listenSharing(window, 'trellisHistoryRevisionRecorded', historyRecorded); // CHANGE
+    const unsubscribeStatus = bridge.onStatus(canvases => { // CHANGE
+        if (sharingDisposed) return; // CHANGE
         const current = context();
         const previousState = assetAvailability, previousSequence = assetSequence; // CHANGE
         lastStatus = canvases.find(canvas => pathKey(canvas.diagramPath) === pathKey(current.diagramPath)) || null; // CHANGE: live observations use the same filesystem identity as initial classification.
@@ -2111,7 +2078,10 @@ Draw.loadPlugin(function (ui) {
         announce();
     });
     ui.editor.addListener('pageSelected', () => { closeSyncPopover(); renderBadges(); }); // CHANGE: navigation also retires the detached status surface.
-    const destroySharingGraph = graph.destroy; graph.destroy = function () { closeSyncPopover(); return destroySharingGraph?.apply(this, arguments); }; // NEW: release detached controls and document listeners even without a dashboard.
+    const destroySharingGraph = graph.destroy; graph.destroy = function () { // CHANGE
+        if (!sharingDisposed) { sharingDisposed = true; window.clearInterval(collaborationTimer); unsubscribeStatus?.(); unsubscribeActivity?.(); sharingDisposers.splice(0).reverse().forEach(dispose => dispose()); background?.dispose(); closeObjectPopover(); closeSyncPopover(); badgeLayer?.remove(); } // CHANGE
+        return destroySharingGraph?.apply(this, arguments); // CHANGE
+    }; // NEW: release detached controls and document listeners even without a dashboard.
     ui.editor.addListener('fileLoaded', () => { closeSyncPopover(); window.TrellisContentPolicy?.resetDocument(); contextGeneration++; modelRevision++; holdEditors?.reset(); resetFrozenEditors(); localSessionId = null; labelEditorRegistration = null; unsavedActions.length = 0; discardingTargets.clear(); discardQueue = Promise.resolve(); discardFailure = null; retryDiscard = null; saveFence = Promise.resolve(); // CHANGE
          clearSaveStatus(); background?.dispose(); background = null; backgroundFile = null; savedObjects.clear(); dirtyObjects.clear(); conflictDialog?.remove(); conflictDialog = null; // CHANGE
          invalidateDocumentReady(); classifiedFile = null; // CHANGE

@@ -4238,7 +4238,7 @@ EditorUi.prototype.createHoverIcons = function()
 /**
  * Returns the URL for a copy of this editor with no state.
  */
-EditorUi.prototype.redo = function()
+EditorUi.prototype.redo = function(evt) // CHANGE: carry optional keyboard repeat evidence through the existing action route.
 {
 	try
 	{
@@ -4250,7 +4250,7 @@ EditorUi.prototype.redo = function()
 		}
 		else
 		{
-			this.editor.undoManager.redo();
+			this.editor.undoManager.redo(evt); // CHANGE
 		}
 	}
 	catch (e)
@@ -4262,7 +4262,7 @@ EditorUi.prototype.redo = function()
 /**
  * Returns the URL for a copy of this editor with no state.
  */
-EditorUi.prototype.undo = function()
+EditorUi.prototype.undo = function(evt) // CHANGE: carry keyboard repeat evidence to the guarded native manager.
 {
 	try
 	{
@@ -4278,12 +4278,12 @@ EditorUi.prototype.undo = function()
 			if (value == graph.cellEditor.textarea.innerHTML)
 			{
 				graph.stopEditing(true);
-				this.editor.undoManager.undo();
+				this.editor.undoManager.undo(evt); // CHANGE
 			}
 		}
 		else
 		{
-			this.editor.undoManager.undo();
+			this.editor.undoManager.undo(evt); // CHANGE
 		}
 	}
 	catch (e)

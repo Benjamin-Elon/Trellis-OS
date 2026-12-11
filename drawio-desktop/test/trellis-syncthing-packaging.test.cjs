@@ -80,9 +80,9 @@ test('tray Open action never interprets Electron MenuItem as a diagram filename'
         destroy() { destroyed = true; }
     }
     const controller = await createSharingTray({ app: { quit() {} }, Tray: FakeTray, Menu: { buildFromTemplate: items => items }, nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize() { return this; } }) }, iconPath: 'fixture.png', service: { listStatus: () => [{ label: 'Canvas', diagramPath: '/canvas.drawio', state: 'upToDate', connectedCollaborators: 2 }], onStatus: () => () => { unsubscribed = true; }, setPaused: async options => pause.push(options) }, openWindow: filename => opened.push(filename), store: { get: () => false } });
-    assert.equal(tooltip, 'Trellis OS sharing'); // CHANGE
-    assert.ok(template.some(item => item.label === 'Quit Trellis OS')); // CHANGE
-    template.find(item => item.label === 'Open Trellis OS').click({ label: 'MenuItem' }); // CHANGE: Trellis OS branding.
+    assert.equal(tooltip, 'TrellisOS sharing'); // CHANGE
+    assert.ok(template.some(item => item.label === 'Quit TrellisOS')); // CHANGE
+    template.find(item => item.label === 'Open TrellisOS').click({ label: 'MenuItem' }); // CHANGE: TrellisOS branding.
     template.find(item => item.label && item.label.startsWith('Canvas:')).click();
     template.find(item => item.label === 'Pause All Syncing').click();
     assert.deepEqual(opened, [undefined, '/canvas.drawio']);

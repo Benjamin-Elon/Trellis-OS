@@ -214,9 +214,9 @@
         element.append(item); // NEW
         return item; // NEW
       }; // NEW
-      const button = (label, action) => { // NEW
+      const button = (label, action, tooltip) => { // NEW // CHANGE: P2 tooltip scope and prerequisites.
         const item = add('button', label); // NEW
-        item.type = 'button'; // NEW
+        item.type = 'button'; if (tooltip) item.title = tooltip; // NEW // CHANGE: P2 tooltip scope and prerequisites.
         item.style.cssText = 'padding:10px;margin:8px 8px 0 0;min-height:44px;'; // NEW
         item.onclick = async () => { // NEW
           item.disabled = true; // NEW
@@ -319,7 +319,7 @@
         const label = add('label'), // NEW
           remove = root.document.createElement('input'); // NEW
         remove.type = 'checkbox'; // NEW
-        remove.disabled = !policy()?.canDeleteCell(task); // NEW
+        remove.disabled = !policy()?.canDeleteCell(task); label.title = remove.disabled ? 'You do not have permission to delete this linked task.' : 'Also remove this alert’s linked task; keep it to retain its history.'; remove.title = label.title; // NEW // CHANGE: P2 tooltip scope and prerequisites.
         label.append(remove, root.document.createTextNode('Remove linked task')); // NEW
         button('Continue', async () => { // NEW
           const failures = []; // NEW
@@ -338,7 +338,7 @@
           } // NEW
           if (failures.length) { message.textContent = failures.join(' '); return; } // NEW
           close(); // NEW
-        }); // NEW
+        }, "Apply the alert change and remove the linked task only if selected."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
       }); // NEW
       return true; // NEW
     } // NEW
@@ -373,9 +373,9 @@
           const removal = add('label'); // NEW
           removal.style.display = 'block'; // NEW
           removal.append(remove, root.document.createTextNode('Also remove this task')); // NEW
-          remove.disabled = true; // NEW
+          remove.disabled = true; removal.title = remove.title = 'Select Resolve linked alert before removing its task.'; // NEW // CHANGE: P2 tooltip scope and prerequisites.
           resolve.onchange = () => { // NEW
-            remove.disabled = !resolve.checked || !policy()?.canDeleteCell(link.task); // NEW
+            remove.disabled = !resolve.checked || !policy()?.canDeleteCell(link.task); removal.title = remove.title = !resolve.checked ? 'Select Resolve linked alert before removing its task.' : !policy()?.canDeleteCell(link.task) ? 'You do not have permission to delete this linked task.' : 'Also remove the task linked to this resolved alert.'; // NEW // CHANGE: P2 tooltip scope and prerequisites.
             if (remove.disabled) remove.checked = false; // NEW
           }; // NEW
           return { // NEW
@@ -414,7 +414,7 @@
             return; // NEW
           } // NEW
           close(); // NEW
-        }); // NEW
+        }, "Complete the task and apply the selected linked-alert resolution and task-removal choices."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
       }); // NEW
       return true; // NEW
     } // NEW

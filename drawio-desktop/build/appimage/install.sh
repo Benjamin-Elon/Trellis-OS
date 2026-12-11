@@ -33,7 +33,7 @@ for target in "$installed_image" "$installed_profile"; do # NEW
   if [[ -e "$target" ]]; then [[ -z "$(find "$target" -maxdepth 0 -perm /022 -print)" ]] || fail "Existing integration file is writable by other users: $target"; fi # NEW
 done # NEW
 if [[ -e "$installed_profile" ]]; then # NEW
-  head -n 1 "$installed_profile" | grep -q '^# Trellis OS AppImage integration v1' || fail 'The existing AppArmor file is not owned by this integration.' # NEW
+  head -n 1 "$installed_profile" | grep -Eq '^# Trellis( OS|OS) AppImage integration v1( #|$)' || fail 'The existing AppArmor file is not owned by this integration.' # CHANGE: accept legacy and TrellisOS ownership headers.
 fi # NEW
 if [[ -e "$launcher" || -L "$launcher" ]]; then # NEW
   [[ -L "$launcher" && "$(readlink -- "$launcher")" == "$installed_image" ]] || fail 'The launcher path belongs to another installation.' # NEW
@@ -68,4 +68,4 @@ apparmor_parser --replace --skip-read-cache "$staged_profile" # NEW: grant usern
 mv -f -- "$staged_profile" "$installed_profile"; staged_profile= # NEW
 mv -f -- "$staged_image" "$installed_image"; staged_image= # NEW: same-filesystem rename preserves the previous image until replacement succeeds.
 ln -sfn -- "$installed_image" "$launcher" # NEW
-printf '%s\n' 'Installed Trellis OS AppImage. Start it as your normal user with: trellis-os-appimage' # NEW
+printf '%s\n' 'Installed TrellisOS AppImage. Start it as your normal user with: trellis-os-appimage' # NEW

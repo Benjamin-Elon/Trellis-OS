@@ -118,6 +118,19 @@ function makeHarness() {
     return { graph, model, root, layer, group, tile, summary, plain, nestedGroup };
 }
 
+test('native move repair uses current geometry rather than the unvalidated view cache', t => { // NEW
+    const dom = new JSDOM('<body><div id="graph"></div>', { runScripts: 'outside-only', pretendToBeVisual: true }), w = dom.window; // NEW
+    w.mxLoadResources = false; w.mxLoadStylesheets = false; w.HTMLCanvasElement.prototype.getContext = () => null; w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/mxgraph/mxClient.js'), 'utf8')); // NEW
+    const graph = new w.mxGraph(w.document.getElementById('graph')), model = graph.getModel(), layer = graph.getDefaultParent(), undo = new w.mxUndoManager(); t.after(() => { graph.destroy(); w.close(); }); // NEW
+    graph.isSpecialColor = () => false; // NEW: draw.io renderer extension, as in the existing native tiler harness.
+    model.addListener(w.mxEvent.UNDO, (_sender, event) => undo.undoableEditHappened(event.getProperty('edit'))); // NEW
+    const value = w.mxUtils.createXmlDocument().createElement('object'); value.setAttribute('tiler_group', '1'); // NEW
+    const group = graph.insertVertex(layer, 'group', value, 100, 50, 120, 80), child = graph.insertVertex(group, 'plain', '', 10, 12, 30, 20); graph.view.validate(); // NEW
+    assert.equal(graph.view.getState(child).x, 110); undo.clear(); w.Draw = { loadPlugin: fn => fn({ editor: { graph } }) }; w.eval(fs.readFileSync(PLUGIN_PATH, 'utf8')); // NEW
+    graph.moveCells([child], 20, 30); assert.equal(child.parent, layer); assert.equal(child.geometry.x, 130); assert.equal(child.geometry.y, 92); // NEW
+    undo.undo(); assert.equal(child.parent, group); assert.equal(child.geometry.x, 10); assert.equal(child.geometry.y, 12); undo.redo(); assert.equal(child.parent, layer); assert.equal(child.geometry.x, 130); // NEW
+}); // NEW
+
 test("planting groups reject plain child drops on the group or descendants", () => {
     const { graph, group, tile, plain, layer } = makeHarness();
 

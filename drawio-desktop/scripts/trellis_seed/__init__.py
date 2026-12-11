@@ -1,2 +1,2 @@
-"""Interactive database seeder for Trellis OS.""" # CHANGE: Trellis OS branding.
+"""Interactive database seeder for TrellisOS.""" # CHANGE: TrellisOS branding.
 

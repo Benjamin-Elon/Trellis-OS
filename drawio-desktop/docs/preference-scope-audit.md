@@ -137,7 +137,7 @@ Rows group values that share one owner, storage mechanism, and consumer boundary
 | Night mode | `trellis.dialogNightMode.v1:user:<membership-id>` or `shared`. [Controller][theme]. | U keyed by portable identity; F03. <!-- NEW --> |
 | Selection-link connector visibility | `trellis.showLinks.v1:<JSON user-id>` or anonymous. [Controller][links]. | U keyed by portable identity; F03. <!-- NEW --> |
 | Authorship badge visibility | `trellis.objectAttribution:<membership-id>` or anonymous. [Controller][authorship]. | U keyed by portable identity; F03. Actual authorship remains S. <!-- NEW --> |
-| Harvest-size outlines | `trellis.harvestSize.v1:<JSON actor,diagram,page,garden>`; session object fallback without diagram identity. [Controller][harvest]. | U + document/page/garden; current contextual isolation is appropriate. <!-- NEW --> |
+| Current-growth previews | `trellis.currentGrowth.v1:<JSON actor,diagram,page,garden>`; off by default, with session object fallback without diagram identity. Legacy harvest-outline keys are unused. [Controller][growth]. | U + document/page/garden; current contextual isolation is appropriate. <!-- CHANGE --> |
 | Structure side-length labels | `trellis.structureSideLengths.v1:<JSON actor,diagram,page>`; root-object session fallback. [Controller][structure-lengths]. | U + document/page; keep current granularity. <!-- NEW --> |
 | Native container folding | `trellis.local-folds.v1:<JSON document,user>`; entries keyed by page/cell. [Controller][local-key]. | U + document/page/cell; keep canonical/display separation. <!-- NEW --> |
 | Planting circle/summary folding | `trellis.local-planting-folds.v1:<JSON document,user>`; page/cell entries, canonical planting projection. [Controller][plant-fold]. | U + document/page/planting; keep. Authored manual circle positions remain S. <!-- NEW --> |
@@ -312,7 +312,8 @@ node --test --test-timeout=60000 --test-concurrency=1 --test-name-pattern="optio
 [theme]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js:117>
 [links]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/Vertex_Linking_Standalone.js:838>
 [authorship]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/js/trellis-object-attribution.js:18>
-[harvest]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/Planting_Group.js:11697>
+<!-- CHANGE: reference the current-growth preference controller. -->
+[growth]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/Planting_Group.js:12241>
 [structure-lengths]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Structures.js:22>
 [local-key]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/js/trellis-local-view.js:193>
 [plant-fold]: <C:/Users/user/Desktop/Trellis for Drawio/drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/Planting_Group.js:11997>

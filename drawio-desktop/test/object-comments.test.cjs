@@ -10,6 +10,13 @@ function compose(h, cell, html) { // CHANGE
     const element = panel(h, cell).querySelector('.trellis-comment-editor'); element.innerHTML = html; element.dispatchEvent(new h.w.InputEvent('input', { bubbles: true })); return element; // CHANGE
 } // CHANGE
 
+test('discarding a comment draft survives storage deletion failure and reports the retained saved copy', async t => { // NEW
+    const h = harness(t), cell = h.vertex('discard-storage'), errors = []; h.ui.handleError = error => errors.push(error.message); h.controller.open(cell); // NEW
+    panel(h, cell).querySelector('[data-details-tab="comments"]').click(); compose(h, cell, '<p>Private draft</p>'); // NEW
+    h.w.Storage.prototype.removeItem = () => { throw Error('Storage denied'); }; // NEW
+    assert.doesNotThrow(() => h.controller.discardHolds(['["page-a","discard-storage"]'])); assert.equal(panel(h, cell), undefined); assert.ok(errors.some(message => /draft.*remov/i.test(message))); // NEW
+}); // NEW
+
 test('badges independently indicate saved details and unresolved comments while preserving resolved history', async t => { // CHANGE
     const h = harness(t), now = Date.now(), resolved = record('resolved', now - 2000, { resolvedAt: now - 1000, resolvedByUserId: 'user-a', resolvedByName: 'user-a' }); // CHANGE
     const cases = [ // CHANGE

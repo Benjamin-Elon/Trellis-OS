@@ -96,7 +96,7 @@ function harness(t, options = {}) {
         async saveRecoveryCopy(input) { calls.push({ recovery: input }); return { filename: 'local-123.drawio', recoveryPath: 'C:/local/recovery.drawio' }; },
         async collaborationAction(input) { calls.push({ collaboration: input }); return { ok: true, xml: input.xml || xml, collaboration: { sessionId: 'local', holds: [], presence: [], reservations: [], recoveries: [], errors: [] } }; }, // NEW
         async listRequests() { return { members: [], requests: [] }; }, // NEW
-        onStatus(listener) { statusListener = listener; return () => {}; },
+        onStatus(listener) { statusListener = listener; options.subscriptions?.add(listener); return () => options.subscriptions?.delete(listener); }, // CHANGE: the preload contract returns an actual unsubscribe.
         async joinCanvas() { return { reply: 'approval reply', diagramPath: 'C:/shared/Pending.drawio', startup: { ok: true } }; }
     };
     const graph = { container: window.document.getElementById('graph'), getDefaultParent: () => ({ getAttribute: () => 'diagram' }), getImage: state => state.image, getLabel: cell => cell.label, refresh() {} };
@@ -114,7 +114,11 @@ function harness(t, options = {}) {
     ui.statusContainer = window.document.createElement('a'); window.document.body.appendChild(ui.statusContainer); ui.setStatusText = message => { ui.statusContainer.textContent = message; }; // NEW: simulate sanitized status text before the application installs trusted callback controls.
     window.Trellis = { users, history };
     window.trellisShare = bridge;
-    if (options.activity) { bridge.activityAction = async input => { calls.push({ activity: input }); return options.activity(input); }; bridge.onActivity = listener => { activityListener = listener; return () => {}; }; } // CHANGE
+    window.TrellisGardenHome = { showProjects: (editor, options) => calls.push({ projects: { editor, options } }) }; // NEW: actual guide behavior is covered by Home and onboarding tests.
+    window.TrellisInvitations = { inbox: editor => calls.push({ inbox: editor }) }; // NEW: assert the current delegation boundary rather than recreating the retired approval screen.
+    window.TrellisConnections = { mount(host, options) { calls.push({ connection: { host, options } }); return () => {}; } }; // NEW
+    window.trellisInvitations = { async createProject(input) { calls.push({ projectInvitation: input }); return { link: 'https://trellis.example/invite#fixture' }; } }; // NEW: native invitation preparation returns a link.
+    if (options.activity) { bridge.activityAction = async input => { calls.push({ activity: input }); return options.activity(input); }; bridge.onActivity = listener => { activityListener = listener; options.subscriptions?.add(listener); return () => options.subscriptions?.delete(listener); }; } // CHANGE
     if (options.recovery) bridge.recoveryAction = async input => { calls.push({ privateRecovery: input }); return options.recovery(input); }; // CHANGE
     window.__trellisLiveUpdatesForBenchmark = !options.explicitRefresh; // NEW: existing tests remain the controlled pre-change comparison fixture.
     if (options.explicitRefresh) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-incoming-changes.js'), 'utf8'), { window, globalThis: window }); // NEW
@@ -122,6 +126,7 @@ function harness(t, options = {}) {
     window.electron = { request(args, resolve) { resolve({ mtimeMs: 2 }); } };
     window.fsBridge = { readText: filename => read(filename) };
     if (options.timers) window.setInterval = (callback, interval) => { options.timers.push({ callback, interval }); return options.timers.length; }; // CHANGE: exercise real timer callbacks with controlled ticks.
+    if (options.timers) window.clearInterval = id => { if (options.timers[id - 1]) options.timers[id - 1].cancelled = true; }; // NEW
     if (options.editingHolds) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-editing-holds.js'), 'utf8'), { window }); // NEW
     if (options.model) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-edit-context.js'), 'utf8'), { window }); // NEW: claims observe real per-change operation classification.
     if (options.background) { // NEW
@@ -477,6 +482,15 @@ test('sync status keeps transport and access states distinct from the canvas peo
     assert.equal(panel.querySelector('[data-canvas-people-count]').textContent, '1 person with this project open'); // NEW
 }); // NEW
 
+test('an up-to-date project with an explicit pause flag offers scoped Resume syncing', async t => { // CHANGE
+    const h = await activityStatusHarness(t); h.state.state = 'upToDate'; h.state.paused = true; h.fireStatus(); // CHANGE
+    assert.equal(h.sharing.getSyncSummary().statusText, 'Sync paused'); await h.sharing.showSharingDialog(); // CHANGE
+    assert.ok(h.control('Resume syncing')); assert.equal(h.control('Pause syncing'), undefined); assert.match(h.control('Resume syncing').title, /Resume syncing for this project/); // CHANGE: P2 tooltip matches the paused state after initial dialog creation.
+    h.bridge.setPaused = async input => { h.calls.push({ pause: input }); h.state.paused = input.paused; }; // CHANGE
+    h.control('Resume syncing').click(); await settle(); // CHANGE
+    assert.deepEqual({ ...h.calls.find(call => call.pause).pause }, { shareId: 'share', paused: false }); assert.ok(h.control('Pause syncing')); assert.match(h.control('Pause syncing').title, /Pause syncing for this project/); // CHANGE: P2 tooltip refreshes with the retained control after resuming.
+}); // CHANGE
+
 test('management is collapsed, preserves pause and admin workflows, and keeps joining elsewhere', async t => { // NEW
     const h = await activityStatusHarness(t); await h.sharing.showSharingDialog(); // NEW
     let panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'), management = panel.querySelector('[data-sync-management]'); // NEW
@@ -494,7 +508,8 @@ test('management is collapsed, preserves pause and admin workflows, and keeps jo
     const advanced = panel.querySelector('[data-sync-advanced]'); assert.equal(advanced.open, false); assert.equal(h.control('Browse collaboration archive').closest('details'), advanced); assert.equal(h.control('Create replacement share').closest('details'), advanced); // NEW
     management.open = true; h.control('Remove computer').closest('details').open = true; // NEW
     h.control('Remove computer').click(); await settle(); assert.ok(h.calls.some(call => call.confirmation?.startsWith('Remove this computer?'))); assert.equal(h.calls.find(call => call.membership).membership.operation, 'remove'); // NEW
-    h.control('Approve a computer').click(); await settle(); assert.ok(h.window.document.querySelector('[aria-label="Approve a computer"]')); h.control('Back').click(); await settle(); // NEW
+    h.control('Approve a computer').click(); await settle(); assert.equal(h.calls.find(call => call.inbox).inbox, h.ui); // CHANGE: approval belongs to the shared invitation inbox.
+    await h.sharing.showSharingDialog(); // NEW: reopening management restores its collapsed default.
     assert.ok(h.window.document.querySelector('[aria-label="Garden project collaboration"]')); assert.equal(h.window.document.querySelector('[data-sync-management]').open, false); // NEW
 }); // NEW
 
@@ -940,27 +955,13 @@ test('cancelling first-share confirmation leaves the canvas untouched', async t 
     assert.equal(h.current.fileObject, null); // NEW
 }); // NEW
 
-test('Join is available outside the gate and never opens a missing canvas as a blank file', async t => {
-    const h = harness(t);
-    await settle();
-    h.sharing.showJoinDialog();
-    const findButton = label => [...h.window.document.querySelectorAll('button')].find(button => button.textContent === label);
-    const invitation = h.window.document.querySelector('textarea'); invitation.value = 'complete invitation'; invitation.dispatchEvent(new h.window.Event('input', { bubbles: true })); // CHANGE: empty invitations cannot be submitted.
-    findButton('Join a garden project').click(); // CHANGE
-    await settle();
-    assert.equal(findButton('Open garden project').disabled, true); // NEW: pending approval cannot open a downloaded or blank canvas.
-    h.bridge.getStatus = async () => ({ canvases: [{ diagramPath: 'C:/shared/Pending.drawio', pending: false, state: 'syncing' }] }); // NEW
-    h.setRead(async () => { throw new Error('ENOENT'); });
-    h.fireStatus(); await settle(); // NEW
-    findButton('Open garden project').click(); // CHANGE
-    await settle();
-    assert.match(h.window.document.body.textContent, /has not arrived/);
-    assert.equal(h.calls.some(call => call.open), false);
-    assert.equal(findButton('Open garden project').disabled, true); // NEW
-    h.setRead(async () => ({ data: 'downloaded XML' })); h.fireStatus(); await settle(); // NEW
-    assert.equal(findButton('Open garden project').disabled, false); findButton('Open garden project').click(); await settle(); // NEW
-    assert.ok(h.calls.some(call => call.open?.args[0] === 'C:/shared/Pending.drawio')); // NEW
-});
+test('Join outside the identity gate delegates to Garden Projects without replacing the current file', async t => { // CHANGE
+    const h = harness(t); await settle(); h.users.getCurrentUser = () => null; h.calls.length = 0; // CHANGE
+    h.sharing.showJoinDialog(); // CHANGE
+    const request = h.calls.find(call => call.projects).projects; // NEW
+    assert.equal(request.editor, h.ui); assert.deepEqual({ ...request.options }, { focus: 'join' }); // NEW
+    assert.equal(h.ui.getCurrentFile(), h.current); assert.equal(h.calls.some(call => call.open || call.nativeReload || call.apply), false); // NEW
+}); // CHANGE
 
 test('shared image rendering resolves assets without changing stored relative paths', async t => {
     const h = harness(t);
@@ -1107,18 +1108,18 @@ test('managed comment settlement promotes a waiting autosave and exposes discuss
     await commentSave; // NEW
     assert.equal(h.ui.getFileData(), nextXml); assert.equal(h.sharing.savedDiscussion('page-a', 'shape'), raw); // NEW: partial acceptance leaves the staged discussion outside the saved baseline.
 }); // NEW
-test('guided approval forms retain typing and focus during live status updates', async t => { // NEW
+test('sharing status updates retain the delegated connection host without remounting setup', async t => { // CHANGE
     const h = harness(t); await settle(); h.window.Trellis.users.isAdmin = () => true; await h.sharing.showSharingDialog(); // NEW
-    const buttons = () => [...h.window.document.querySelectorAll('button')]; buttons().find(b => b.textContent === 'Approve a computer').click(); await settle(); // NEW
-    const input = h.window.document.querySelector('textarea'); input.value = 'unfinished reply'; input.focus(); // NEW
+    const buttons = () => [...h.window.document.querySelectorAll('button')]; buttons().find(b => b.textContent === 'Add another computer').click(); await settle(); // CHANGE
+    const host = h.calls.find(call => call.connection).connection.host; // NEW
     h.state.state = 'paused'; h.fireStatus(); await settle(); // NEW
-    assert.equal(h.window.document.querySelector('textarea'), input); assert.equal(input.value, 'unfinished reply'); assert.equal(h.window.document.activeElement, input); // NEW
-    let leaked = 0; h.window.document.addEventListener('keydown', () => leaked++); input.dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true })); assert.equal(leaked, 0); // NEW
+    assert.equal(host.isConnected, true); assert.equal(h.calls.filter(call => call.connection).length, 1); // CHANGE: actual link focus, selection and identity lifetime are exercised in the onboarding suite.
 }); // NEW
-test('add-computer empty state explains missing users and disables invitation creation', async t => { // NEW
+test('adding a computer mounts author identity setup without requiring roster email addresses', async t => { // CHANGE
     const h = harness(t); await settle(); h.window.Trellis.users.isAdmin = () => true; await h.sharing.showSharingDialog(); // NEW
     [...h.window.document.querySelectorAll('button')].find(b => b.textContent === 'Add another computer').click(); await settle(); // NEW
-    assert.match(h.window.document.body.textContent, /No active users have an email/); assert.equal([...h.window.document.querySelectorAll('button')].find(b => b.textContent === 'Create invitation').disabled, true); // NEW
+    const connection = h.calls.find(call => call.connection).connection; assert.equal(connection.host.isConnected, true); assert.equal(connection.options.role, 'author'); // CHANGE
+    assert.match(h.window.document.body.textContent, /existing Trellis identity/); assert.equal(h.calls.some(call => call.projectInvitation), false); // NEW
 }); // NEW
 test('peer updates returned during a save preserve newer typing and do not become local reversions', async t => { // NEW
     const h = harness(t, { collaboration: true }); await settle(); // NEW
@@ -1137,15 +1138,7 @@ test('peer updates returned during a save preserve newer typing and do not becom
     h.bridge.collaborationAction = async input => { if (input.kind === 'save') { assert.equal(input.baseXml, 'A1|B1'); assert.equal(input.xml, 'A2|B1'); } return { ok: true, xml: input.xml || h.ui.getFileData(), collaboration: { sessionId: 'local', holds: [], presence: [], reservations: [] } }; }; // NEW
     h.current.save(false, () => {}); await settle(); assert.equal(h.current.modified, false); // NEW
 }); // NEW
-test('unavailable clipboard selects the handoff text and explains how to copy it', async t => { // NEW
-    const h = harness(t); await settle(); h.sharing.showJoinDialog(); // NEW
-    const invitation = h.window.document.querySelector('textarea'); invitation.value = 'complete invitation'; invitation.dispatchEvent(new h.window.Event('input', { bubbles: true })); // NEW
-    [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Join a garden project').click(); await settle(); // NEW
-    [...h.window.document.querySelectorAll('button')].find(button => button.textContent === 'Copy').click(); await settle(); // NEW
-    const reply = [...h.window.document.querySelectorAll('textarea')].find(input => input.readOnly && input.value === 'approval reply'); // NEW
-    assert.equal(h.window.document.activeElement, reply); assert.equal(reply.selectionStart, 0); assert.equal(reply.selectionEnd, reply.value.length); // NEW
-    assert.match(h.window.document.body.textContent, /complete text is selected/); // NEW
-}); // NEW
+// CHANGE: clipboard-failure coverage exercises the actual current link controls in trellis-onboarding-ui.test.cjs.
 test('zero peers cannot conceal pause or revocation, and unsaved drafts are not reported as saved', async t => { // NEW
     const h = harness(t, { collaboration: true }); await settle(); h.state.connectedPeers = 0; // NEW
     h.state.state = 'paused'; h.fireStatus(); assert.equal(h.sharing.describeStatus(), 'Paused'); // NEW
@@ -1214,6 +1207,35 @@ test('a synchronous batch captures XML once and save completion reuses the nativ
     await settle(); assert.equal(captures, 1); // CHANGE
     captures = 0; await new Promise((resolve, reject) => h.current.save(false, resolve, reject)); assert.equal(captures, 1); // CHANGE
 }); // CHANGE
+
+test('document reset notifications never queue pending edits, editing claims, publication or rollback', async t => { // NEW
+    const listeners = new Map(), model = { addListener: (name, callback) => listeners.set(name, callback), getParent: () => null }; // NEW
+    const h = harness(t, { model }); await settle(); h.calls.length = 0; let rollbacks = 0, captures = 0; // NEW
+    h.ui.getFileData = () => { captures++; return 'retired graph'; }; h.ui.__trellisDocumentResetDepth = 1; // NEW
+    const edit = { changes: [{ constructor: { name: 'mxRootChange' }, previous: { id: 'retired-root' } }], undo() { rollbacks++; } }; // NEW
+    listeners.get('change')(model, { getProperty: () => edit }); h.ui.__trellisDocumentResetDepth = undefined; await settle(); // NEW
+    assert.equal(h.sharing.permissionChanges().length, 0); assert.equal(h.current.isModified(), false); // NEW
+    assert.equal(captures, 0); assert.equal(rollbacks, 0); assert.equal(h.calls.some(call => call.collaboration || call.activity), false); // NEW
+    listeners.get('change')(model, { getProperty: () => ({ changes: [{ cell: { id: 'authored', style: '' } }] }) }); await settle(); // NEW
+    assert.ok(h.calls.some(call => call.collaboration?.kind === 'claim'), 'the next authored edit still acquires its hold'); // NEW
+    assert.equal(h.sharing.permissionChanges().length, 1); // NEW
+}); // NEW
+
+test('document resets invalidate in-flight save captures without publishing the reset as content', async t => { // NEW
+    const listeners = new Map(), model = { addListener: (name, callback) => listeners.set(name, callback), getParent: () => null }; // NEW
+    const h = harness(t, { model }); await settle(); const captures = [], releases = []; // NEW
+    h.bridge.collaborationAction = async input => { // NEW
+        if (input.kind === 'save') { captures.push(input.xml); await new Promise(resolve => releases.push(resolve)); } // NEW
+        return { ok: true, xml: input.xml, collaboration: { sessionId: 'local', holds: [] } }; // NEW
+    }; // NEW
+    h.setXml('captured before reset'); const saving = new Promise((resolve, reject) => h.current.save(false, resolve, reject)); await settle(); // NEW
+    h.ui.__trellisDocumentResetDepth = 1; h.setXml('replacement document'); // NEW
+    listeners.get('change')(model, { getProperty: () => ({ changes: [{ constructor: { name: 'mxRootChange' } }] }) }); // NEW
+    h.ui.__trellisDocumentResetDepth = undefined; releases.shift()(); await saving; // NEW
+    const next = new Promise((resolve, reject) => h.current.save(false, resolve, reject)); await settle(); // NEW
+    assert.deepEqual(captures, ['captured before reset', 'replacement document'], 'the reset must invalidate revision-based save reuse'); // NEW
+    assert.equal(h.sharing.permissionChanges().length, 0); releases.shift()(); await next; // NEW
+}); // NEW
 
 test('asset availability invalidates rendered images without a whole-graph refresh', async t => { // CHANGE
     const h = harness(t); await settle(); const image = { id: 'image' }, ordinary = { id: 'ordinary' }, invalidated = []; let validates = 0; // CHANGE
@@ -1295,11 +1317,11 @@ test('a failed coalesced write fails each subscriber once and permits a fresh re
 test('invitation preparation shares the covering save, reports stages, and rejects a document switch', async t => { // NEW
     const model = { addListener() {} }, h = harness(t, { model }); await settle(); let release, blocks = 0, writes = 0; // NEW
     h.bridge.collaborationAction = async input => { writes++; await new Promise(resolve => { release = resolve; }); return { ok: true, xml: input.xml, collaboration: { holds: [] } }; }; // NEW
-    h.bridge.createInviteBlock = async () => { blocks++; return { ok: true, block: 'COMPLETE' }; }; // NEW
+    h.window.trellisInvitations.createProject = async input => { blocks++; assert.equal(input.shareId, 'share'); assert.equal(input.inviteId, 'invite'); return { link: 'https://trellis.example/invite#COMPLETE' }; }; // CHANGE
     const invite = { invite: { id: 'invite' }, code: 'code', emailDraft: { body: 'Hello' } }, stages = []; // NEW
     h.current.save(false, () => {}, assert.fail); await settle(); // NEW
     const preparation = h.sharing.prepareInvite(invite, { onProgress: stage => stages.push(stage) }); await settle(); // NEW
-    assert.equal(blocks, 0); release(); assert.equal((await preparation).body, 'Hello\n\nCOMPLETE'); // NEW
+    assert.equal(blocks, 0); release(); assert.match((await preparation).body, /https:\/\/trellis\.example\/invite#COMPLETE/); // CHANGE: mail carries the native invitation link.
     assert.equal(writes, 1); assert.equal(blocks, 1); assert.ok(stages.includes('saving garden')); assert.ok(stages.includes('preparing invitation')); // NEW
     h.current.save = (_revision, success) => { h.ui.getCurrentFile = () => ({}); success(); }; // NEW
     await assert.rejects(h.sharing.prepareInvite(invite), /project changed/i); assert.equal(blocks, 1); // NEW
@@ -1308,16 +1330,16 @@ test('invitation preparation shares the covering save, reports stages, and rejec
 test('a prepared invitation releases completed sender holds without another save', async t => { // NEW
     const h = harness(t); await settle(); h.calls.length = 0; // NEW
     const holds = [{ key: '["","1"]', claimId: 'account', sessionId: 'local' }, { key: '["","other"]', claimId: 'foreign', sessionId: 'remote' }]; // NEW
-    h.bridge.createInviteBlock = async () => ({ ok: true, block: 'COMPLETE' }); // NEW
+    h.window.trellisInvitations.createProject = async () => ({ link: 'https://trellis.example/invite#COMPLETE' }); // CHANGE
     h.bridge.collaborationAction = async input => { h.calls.push({ collaboration: input }); return { ok: true, xml: input.xml, collaboration: { sessionId: 'local', holds: input.kind === 'release' ? [] : holds, presence: [], reservations: [] } }; }; // NEW
     await h.sharing.prepareInvite({ invite: { id: 'invitation' }, code: 'code', emailDraft: { body: 'Hello' } }); // NEW
     assert.equal(h.calls.filter(call => call.collaboration?.kind === 'save').length, 1); assert.deepEqual(Array.from(h.calls.find(call => call.collaboration?.kind === 'release').collaboration.targets), ['["","1"]']); // NEW
 }); // NEW
 
-test('native save cancellation rejects invitation preparation without generating its block', async t => { // NEW
+test('native save cancellation rejects invitation preparation without creating its link', async t => { // CHANGE
     const h = harness(t); await settle(); let blocks = 0; // NEW
     h.current.save = (_revision, _success, _error, _unloading, _overwrite, cancel) => cancel(); // NEW
-    h.bridge.createInviteBlock = async () => { blocks++; return { ok: true, block: 'unexpected' }; }; // NEW
+    h.window.trellisInvitations.createProject = async () => { blocks++; return { link: 'https://trellis.example/invite#unexpected' }; }; // CHANGE
     await assert.rejects(h.sharing.prepareInvite({ invite: { id: 'i' }, emailDraft: {} }), /Save cancelled/); assert.equal(blocks, 0); // NEW
 }); // NEW
 
@@ -1479,18 +1501,25 @@ test('local-only garden author change can discard to the saved native file', asy
 }); // CHANGE
 
 /** Confirmed loss must retire the absent generation, including when only private fields were edited. */ // CHANGE
-async function lostClaimHarness(t, release) { // CHANGE
+async function lostClaimHarness(t, release, recovery) { // CHANGE
     let revision = 100, holds = [activeHold()], losses = []; // CHANGE
     const snapshot = () => observation(++revision, holds, { losses }); // CHANGE
     const h = harness(t, { explicitRefresh: true, editingHolds: true, activity: async input => { // CHANGE
         if (input.kind === 'release') { await release?.(input); holds = holds.filter(hold => !input.claimIds.includes(hold.claimId)); losses = losses.filter(loss => !input.claimIds.includes(loss.claimId)); } // CHANGE
         return { ok: true, collaboration: snapshot() }; // CHANGE
     } }); await settle(); // CHANGE
+    if (recovery) h.graph.getModel = () => ({ getCell: () => null }); // CHANGE: status-only recovery adapters need a readable empty model, rather than an absent model API.
     const panel = h.window.document.createElement('section'); panel.innerHTML = '<input value="private field">'; h.window.document.body.append(panel); // CHANGE
-    const editor = h.sharing.registerEditor({ kind: 'planting', targets: [activeHold().key], element: panel, capture: () => ({ notes: panel.firstChild.value }), save: async () => true, discard: () => panel.remove() }); await editor.acquire(); // CHANGE
+    const editor = h.sharing.registerEditor({ kind: 'planting', recovery, targets: [activeHold().key], element: panel, capture: () => ({ notes: panel.firstChild.value }), save: async () => true, discard: () => panel.remove() }); await editor.acquire(); if (recovery) panel.firstChild.value = 'unfinished'; // CHANGE
     return { ...h, editor, snapshot, expire() { holds = []; losses = [{ key: activeHold().key, claimId: activeHold().claimId, code: 'SESSION_OFFLINE', reason: 'Editing hold released after 30 seconds offline.' }]; h.fireActivity(snapshot()); }, replace() { holds = [{ ...activeHold(), claimId: 'replacement' }]; h.fireActivity(snapshot()); }, holds: () => holds }; // CHANGE
 } // CHANGE
 async function lossUntil(predicate) { for (let i = 0; i < 200 && !predicate(); i++) await settle(); assert.ok(predicate(), 'claim cleanup should settle'); } // CHANGE
+test('compact recovery remains in the top status area across save messages and actionable errors', async t => { // CHANGE
+    const h = await lostClaimHarness(t, null, { key: 'scheduler', descriptor: { pageId: '', targetId: 'a' }, label: 'Scheduler · Radish', source: () => ({ localXml: 'source', acceptedXml: 'source', allowed: true }), fingerprint: source => source, capture: () => ({ notes: 'unfinished' }), open() {} }); h.expire(); // CHANGE
+    await lossUntil(() => h.ui.statusContainer.querySelector('[data-trellis-draft-recovery] button')?.textContent === 'Resume editing').catch(error => { throw new Error(error.message + ' ' + h.window.document.body.textContent + ' ' + JSON.stringify(h.calls.filter(call => call.status))); }); const node = h.ui.statusContainer.querySelector('[data-trellis-draft-recovery]'), control = node.querySelector('button'); assert.equal(node.textContent, 'Resume editing×'); // CHANGE
+    control.focus(); h.ui.editor.setStatus('All changes saved'); assert.equal(h.ui.statusContainer.contains(node), true); assert.equal(h.window.document.activeElement, control); // CHANGE
+    let retry = 0; h.ui.editor.setStatus('Disk full', () => retry++); assert.equal(h.ui.statusContainer.contains(node), true); h.ui.statusContainer.querySelector('[data-action="statusFunction"] button').click(); assert.equal(retry, 1); node.querySelectorAll('button')[1].click(); assert.equal(h.ui.statusContainer.textContent, 'Disk full'); // CHANGE
+}); // CHANGE
 test('duplicate field-only loss notifications release their exact claim once without a graph save', async t => { // CHANGE
     const h = await lostClaimHarness(t); h.expire(); h.expire(); await lossUntil(() => h.calls.some(call => call.activity?.kind === 'release')); await settle(); // CHANGE
     const releases = h.calls.filter(call => call.activity?.kind === 'release'); assert.equal(releases.length, 1); assert.deepEqual(Array.from(releases[0].activity.claimIds), ['claim-a']); assert.equal(h.editor.active(), false); assert.equal(h.current.modified, false); // CHANGE
@@ -1544,3 +1573,11 @@ test('guided completion claims the verified account before member editing become
     assert.equal((await h.sharing.finishIdentityJoin({ identityId: 'portable' })).ok, true); // CHANGE
     assert.equal(h.current.modified, false); assert.ok(h.calls.some(call => call.collaboration?.kind === 'claim' && call.collaboration.usersPolicyAction)); // CHANGE
 }); // CHANGE
+
+test('graph disposal releases native subscriptions and collaboration ticks', async t => { // NEW
+    const subscriptions = new Set(), timers = [], h = harness(t, { subscriptions, timers, activity: async () => ({ ok: true }) }); await settle(); // NEW
+    assert.equal(subscriptions.size, 2); assert.ok(timers.length); h.graph.destroy(); // NEW
+    assert.equal(subscriptions.size, 0); assert.ok(timers.every(timer => timer.cancelled)); // NEW
+    const before = h.calls.length; for (const timer of timers) await timer.callback(); await settle(); // NEW
+    assert.equal(h.calls.length, before, 'a queued tick cannot use a destroyed editor'); // NEW
+}); // NEW

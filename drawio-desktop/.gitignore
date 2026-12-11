@@ -36,3 +36,6 @@ __pycache__/
 /.seed-accounting-results.txt
 /.seed-effects-results.txt
 /.year-planner-results.txt
+
+# NEW: local dependency downloads are never source or release inputs.
+/.tool-cache/

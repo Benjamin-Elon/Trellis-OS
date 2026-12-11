@@ -85,16 +85,34 @@
         });
         return { schema: SCHEMA, kind: 'task-updates', diagramId: value.diagramId, workerId: value.workerId, operations };
     }
+    /** Agenda metadata is additive to schema 1; times may be absent on closed or unresolved days. */ // NEW
+    function agendaSchedule(value) { // NEW
+        if (!value) return null; // NEW
+        identifier(value.boardId, 'schedule board identity'); // NEW
+        if (!Number.isSafeInteger(value.order) || value.order < 0 || typeof value.closed !== 'boolean' || typeof value.boardLabel !== 'string') fail('Invalid schedule metadata.'); // NEW
+        if ((value.startMinute == null) !== (value.durationMinutes == null)) fail('Incomplete schedule time.'); // NEW
+        if (value.startMinute != null && (!Number.isSafeInteger(value.startMinute) || value.startMinute < 0 || !Number.isSafeInteger(value.durationMinutes) || value.durationMinutes <= 0 || !Number.isSafeInteger(value.startMinute + value.durationMinutes))) fail('Invalid schedule time.'); // NEW
+        if (value.closed && value.startMinute != null) fail('Closed days cannot have schedule times.'); // NEW
+        return { boardId: value.boardId, boardLabel: value.boardLabel, order: value.order, closed: value.closed, startMinute: value.startMinute ?? null, durationMinutes: value.durationMinutes ?? null }; // NEW
+    } // NEW
     function validateWork(input) {
         const value = parse(input, 'field-work');
         identifier(value.packageId, 'package identity');
         if (!Number.isSafeInteger(value.exportedAt) || value.exportedAt < 0 || !Array.isArray(value.tasks) || value.tasks.length > 10000) fail('Invalid field-work package.');
         const seen = new Set();
+        if (value.agendaVersion != null && value.agendaVersion !== 1) fail('Unsupported field agenda.'); // NEW
         const tasks = value.tasks.map(task => {
             identifier(task.id, 'task identity');
             if (seen.has(task.id)) fail('Duplicate task identity.');
             seen.add(task.id);
             const versions = task.versions || {};
+            if (value.agendaVersion === 1) { // NEW
+                if (typeof task.planningStartDay !== 'string' || typeof task.planningEndDay !== 'string') fail('Invalid planning dates.'); // NEW
+                if (task.assignedDay != null) calendarDay(task.assignedDay); // NEW
+                const schedule = agendaSchedule(task.schedule); // NEW
+                if (schedule && !task.assignedDay) fail('A scheduled time requires an assigned workday.'); // NEW
+                task = { ...task, schedule }; // NEW
+            } // NEW
             return { ...task, progress: progress(task.progress), annotation: normalizeAnnotation(task.annotation), versions: { progress: versions.progress ? version(versions.progress) : null, annotation: versions.annotation ? version(versions.annotation) : null }, locations: Array.isArray(task.locations) ? task.locations.map(id => identifier(id, 'location identity')) : [] };
         });
         const gardens = (value.gardens || []).map(garden => {
@@ -108,8 +126,19 @@
             }
             return garden;
         });
+        let breaks; // NEW
+        if (value.agendaVersion === 1) { // NEW
+            if (!Array.isArray(value.breaks) || value.breaks.length > 10000) fail('Invalid schedule breaks.'); // NEW
+            breaks = value.breaks.map(item => { // NEW
+                identifier(item.id, 'break identity'); calendarDay(item.assignedDay); // NEW
+                if (seen.has(item.id) || typeof item.title !== 'string') fail('Invalid schedule break.'); // NEW
+                seen.add(item.id); // NEW
+                const schedule = agendaSchedule(item); // NEW
+                return { id: item.id, title: item.title, assignedDay: item.assignedDay, ...schedule }; // NEW
+            }); // NEW
+        } // NEW
         if (!Array.isArray(value.acknowledgments || [])) fail('Invalid acknowledgments.');
-        return { ...value, tasks, gardens, acknowledgments: value.acknowledgments || [] };
+        return { ...value, tasks, gardens, ...(breaks ? { breaks } : {}), acknowledgments: value.acknowledgments || [] }; // CHANGE
     }
     /** Validate the complete input before calculating any updates or callbacks. */
     function mergeUpdates(workInput, updateInput, options = {}) {

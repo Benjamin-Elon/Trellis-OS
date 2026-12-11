@@ -12,10 +12,19 @@ import { projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.j
 import { readCommunityProof } from '../src/main/trellis-community-proof-reader.js'; // NEW
 import { hostingFixture } from './helpers/hosting-fixture.mjs'; // NEW
 import { writeImmutable as durableImmutable } from '../src/main/trellis-file-persistence.js'; // NEW
-import { signRecord, digest, canonical } from '../src/main/trellis-share-protocol.js'; // NEW
+import { signRecord, verifyRecord, digest, canonical } from '../src/main/trellis-share-protocol.js'; // CHANGE
 import { applyCommunityDecision, reduceCommunity, communityHash } from '../src/main/trellis-community-protocol.js'; // NEW
 import { createCommunityCurrentState, verifyCommunityEvidence } from '../src/main/trellis-community-current-state.js'; // CHANGE
 import { coordinatorReadiness } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
+import { exportPublicProof, createPublicProofVerifier } from '../src/main/trellis-public-proof.js'; // NEW
+import { createMobileGateway } from '../src/main/trellis-mobile-gateway.js'; // NEW
+import { createPublicCatalog } from '../src/main/trellis-public-catalog.js'; // NEW
+import { createExchangeHttpServer } from '../src/main/trellis-exchange-broker.js'; // NEW
+import { createCommunityClient } from '../android-companion/www/field-community.js'; // NEW
+import { createPhoneIdentity } from '../android-companion/www/field-identity.js'; // NEW
+import { memberPrincipals, createMemberMessageArchive } from '../src/main/trellis-member-messages.js'; // NEW
+import '../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW
+import '../drawio/src/main/webapp/js/trellis-personal-license.js'; // NEW
 
 /** Replace only coordinator-attested garden capabilities through a real incremental directory decision. */ // NEW
 async function exchangeAuthority(f, capabilities, gardenId = 'module') { // NEW
@@ -48,6 +57,65 @@ async function fixture(t, overrides = {}) { // NEW
     const create = extra => createCommunityCurrentState({ ...parameters, canvas: { shareId: 'community', diagramId: 'community', coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, genesis }, ...extra }), store = create(); await store.initialize(genesis); // NEW
     return { root, keys, proof, authority, projectSource, anchor, genesis, genesisHash, record, store, create, parameters }; // NEW
 } // NEW
+
+test('public preview consent verifies through selected accepted facts without exporting private metadata', async t => { // NEW
+    const f = await fixture(t), before = (await f.store.read()).state;
+    await f.store.accept(f.record('public-consent', 'member-publication', { listed: true, entry: { city: 'Test home' } }, before.clock + 1, before.heads));
+    const entry = { id: 'community', genesisHash: f.genesisHash, genesis: f.genesis, anchor: f.anchor }, ref = await f.store.exportEvidence({ publicationIds: ['community'] });
+    const bundle = await exportPublicProof(ref, entry, f.parameters.proofs);
+    const exchange = await globalThis.TrellisIdentityProtocol.keyPair('ECDH'), route = signRecord({ schema: 3, kind: 'community-endpoint', deviceId: 'device', publicKey: f.keys.publicKey, exchangeKey: exchange.publicKey }, f.keys.privateKey);
+    const verified = await createPublicProofVerifier({ directory: path.join(f.root, 'catalog-verification') })({ entry, publicationId: 'community', route, ...bundle });
+    assert.equal(verified.entry.title, 'Community'); assert.equal(verified.entry.listed, true);
+    assert.deepEqual(verified.bootstrap, { id: 'community', genesisHash: f.genesisHash }); assert.equal('members' in verified.entry, false);
+    await assert.rejects(createPublicProofVerifier({ directory: path.join(f.root, 'catalog-reject') })({ entry, publicationId: 'missing-consent', route, ...bundle }));
+}); // NEW
+
+test('a phone-created identity discovers, joins and exchanges private ciphertext through the actual coordinator adapter', async t => { // NEW
+    const f = await fixture(t), I = globalThis.TrellisIdentityProtocol, mobile = globalThis.TrellisMobileCommunity;
+    for (const [id, kind, data] of [['open-policy', 'member-policy', { policy: { admission: 'open', inviters: 'administrators' } }], ['public-preview', 'member-publication', { listed: true, entry: { city: 'Test home' } }]]) { const current = (await f.store.read()).state; await f.store.accept(f.record(id, kind, data, current.clock + 1, current.heads)); }
+    const entry = { id: 'community', genesisHash: f.genesisHash, genesis: f.genesis, anchor: f.anchor }, exchange = await I.keyPair('ECDH'), ownerEndpoint = signRecord({ schema: 3, kind: 'community-endpoint', deviceId: 'device', publicKey: f.keys.publicKey, exchangeKey: exchange.publicKey }, f.keys.privateKey);
+    const catalog = createPublicCatalog({ root: path.join(f.root, 'public'), authorizePublication: createPublicProofVerifier({ directory: path.join(f.root, 'public-proof') }) });
+    const server = createExchangeHttpServer({ broker: {}, catalog }); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    const baseUrl = 'http://127.0.0.1:' + server.address().port, directory = path.join(f.root, 'member-messages');
+    await fs.mkdir(path.join(directory, 'endpoints'), { recursive: true }); await fs.writeFile(path.join(directory, 'endpoints', 'device.json'), canonical(ownerEndpoint));
+    const nativeOwner = { communities: {
+        endpoint: async () => ownerEndpoint,
+        open: (record, channel) => mobile.open(record, channel, 'device', exchange.privateKey, async (value, key) => verifyRecord(value, key)),
+        seal: (value, recipients, channel) => mobile.seal(value, recipients, channel, ownerEndpoint, payload => signRecord({ ...payload, authorDeviceId: 'device' }, f.keys.privateKey), 3),
+        memberGrant: async () => null,
+        current: ({ selection }) => f.store.exportEvidence(selection), proofRepositoryFor: async () => f.parameters.proofs
+    } };
+    const contexts = async () => { const state = (await f.store.read()).state; const members = memberPrincipals(state, null, 'community'); return [{ entry, name: state.community.name, state, members, group: { kind: 'community', id: entry.id, anchor: entry.genesisHash }, directory, owner: true, available: true, coordinator: { deviceId: 'device', publicKey: f.keys.publicKey }, daemon: nativeOwner, async commit(intent) { const current = (await f.store.read()).state, archive = createMemberMessageArchive({ directory, writeImmutable: durableImmutable }), prepared = await archive.prepare(current, intent, this.group, memberPrincipals(current, null, 'community'), Date.now()); if (!prepared.duplicate) { const record = f.record('delivery-' + intent.payload.operationId, 'member-message-record', {}, current.clock + 1, current.heads); await f.store.accept(signRecord({ ...record.payload, actorIdentityId: null, memberMessage: prepared }, f.keys.privateKey)); } } }]; };
+    const communities = { memberContexts: contexts, async deliverMembershipRequest({ request, at }) { const current = (await f.store.read()).state, record = f.record('join-' + request.payload.id, 'member-request', { request, at }, current.clock + 1, current.heads); await f.store.accept(signRecord({ ...record.payload, actorIdentityId: null }, f.keys.privateKey)); return { state: 'admitted', entry }; } };
+    const gateway = createMobileGateway({ identities: { session: () => ({ identityId: 'identity' }) }, communities, directory: path.join(f.root, 'gateway'), baseUrl, allowLoopback: true, protect: async text => text, unprotect: async text => text, onError: error => { throw error; } }); t.after(() => gateway.stop());
+    const storage = new Map(), db = { get: async key => structuredClone(storage.get(key)), put: async (key, value) => storage.set(key, structuredClone(value)), update: async (key, transform) => storage.set(key, transform(structuredClone(storage.get(key)))) }, phoneKeys = crypto.generateKeyPairSync('ed25519'), phonePublic = phoneKeys.publicKey.export({ type: 'spki', format: 'pem' }), osKey = crypto.randomBytes(32);
+    async function nativeCall(method, input) {
+        if (method === 'createRequest') return { requestId: 'pending', syncthingId: 'phone-device' };
+        if (method === 'communityCrypto') return input.operation === 'sign' ? { signature: signRecord(input.payload, phoneKeys.privateKey).signature } : { publicKey: phonePublic };
+        if (method === 'protectPending') return I.seal({ text: input.text }, osKey, 'test-device-storage');
+        if (method === 'unprotectPending') return I.open(input, osKey, 'test-device-storage');
+        if (method === 'communityRequest') { const response = await fetch(baseUrl + input.path, { method: input.method, headers: { ...(input.text ? { 'Content-Type': 'application/json' } : {}), ...(input.capability ? { Authorization: 'Bearer ' + input.capability } : {}) }, body: input.text }); return { status: response.status, text: await response.text() }; }
+        throw Error('Unexpected native operation: ' + method);
+    }
+    const account = await createPhoneIdentity({ input: { username: 'Phone grower', displayName: 'Maya', password: 'phone-test-password', homeCityId: 'test-home', license: { version: '3', termsVersion: '2', name: 'Maya', email: 'maya@example.test', signature: 'Maya', oathCompletedAt: new Date().toISOString() } }, cities: [{ cityId: 'test-home', name: 'Test home', latitude: 0, longitude: 0 }], db, nativeCall });
+    const vaultKey = await I.unlockPassword(account.events[0].payload.credential, 'phone-test-password', account.identityId + ':' + account.events[0].payload.id), credentials = { vaultKey, privateKey: await I.open(account.vault, vaultKey, account.identityId + ':' + account.deviceId), fieldPrivateKey: await I.open(account.fieldVault, vaultKey, account.identityId + ':field:' + account.deviceId) }, session = { account, credentials };
+    const client = createCommunityClient({ db, nativeCall, session: () => session });
+    await gateway.poll(); assert.equal((await client.discovery('community')).rows[0].title, 'Community');
+    const listing = await client.detail('community'), joinId = await client.join(listing); await client.poll(); await gateway.poll(); await client.poll();
+    assert.equal((await client.view()).requests[joinId].error, ''); assert.equal((await client.view()).requests[joinId].result.state, 'admitted'); // CHANGE
+    const contextId = await client.request(listing, 'context'); await client.poll(); await gateway.poll(); await client.poll();
+    let community = (await client.view()).communities.community; assert.equal(community.context.member, true); assert.equal(community.context.members.some(person => person.id === account.identityId), true);
+    const sendId = await client.send(community, null, 'Hello from the phone'); await client.poll(); await gateway.poll(); await client.poll(); assert.equal((await client.view()).requests[sendId].result.state, 'accepted');
+    const conversationId = (await mobile.conversation(community.context.group)).conversationId, pageId = await client.request(listing, 'conversation', { conversationId }); await client.poll(); await gateway.poll(); await client.poll();
+    const message = (await client.view()).requests[pageId].result.messages[0]; assert.equal((await client.decrypt(message.envelope)).text, 'Hello from the phone');
+    await client.draft('draft', 'An unfinished message'); const cached = storage.get('community:' + account.identityId); assert.equal(canonical(cached).includes('unfinished'), false);
+    const restarted = createCommunityClient({ db, nativeCall, session: () => session }); assert.equal((await restarted.view()).drafts.draft, 'An unfinished message');
+    const put = db.put; db.put = async (key, value) => { if (key.startsWith('community:')) throw Error('Interrupted storage'); return put(key, value); }; // NEW
+    await assert.rejects(client.draft('draft', 'Not durably saved'), /Interrupted storage/); assert.equal((await client.view()).drafts.draft, 'An unfinished message'); db.put = put; // NEW
+    const otherAccount = { ...account, identityId: 'different-identity' }; await db.put('community:different-identity', cached); session.account = otherAccount; // NEW
+    await assert.rejects(restarted.view(), /another identity/); session.account = account; // NEW: copied keystore ciphertext cannot cross an identity boundary.
+    session.credentials = null; await assert.rejects(restarted.view(), /identity changed/); vaultKey.fill(0);
+}); // NEW
 
 test('garden evidence follows a verified successor at an unchanged revision and cannot roll back to a higher-revision incumbent', async t => { // CHANGE
     const f = await fixture(t), pair = crypto.generateKeyPairSync('ed25519'), successor = { deviceId: 'successor', userId: 'user', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }; // CHANGE
@@ -89,7 +157,10 @@ test('authorized public seed advertisements survive checkpoints and exact-operat
     assert.deepEqual(current.state.exchangeListings['seed-offer'], { ...data.listing, type: 'offer' }); // NEW
     const portable = await readCommunityProof(await restarted.exportEvidence({ listingIds: ['seed-offer'] }), { id: 'community', genesis: f.genesis, genesisHash: f.genesisHash }, { repository: restarted.proofRepository }); // NEW
     assert.deepEqual(portable.require('exchangeListings', 'seed-offer'), current.state.exchangeListings['seed-offer']); // NEW
-    await restarted.accept(f.record('withdraw-seeds', 'exchange-listing', { id: data.id, type: data.type, garden: data.garden, withdraw: true }, current.state.clock + 1, current.state.heads)); // NEW
+    const preview = f.record('consent-seeds', 'member-publication', { offerId: 'seed-offer', listed: true, entry: { title: 'Carrot seeds', description: 'Locally saved seeds', city: 'Test home', address: 'Never public' } }, current.state.clock + 1, current.state.heads); // NEW
+    await restarted.accept(preview); const publicationId = digest(canonical(['community', 'seed-offer'])), accepted = (await restarted.read()).state.publications[publicationId]; // NEW
+    assert.equal(accepted.type, 'seed'); assert.equal(accepted.offerId, 'seed-offer'); assert.equal('address' in accepted, false); // NEW
+    const afterPreview = (await restarted.read()).state; await restarted.accept(f.record('withdraw-seeds', 'exchange-listing', { id: data.id, type: data.type, garden: data.garden, withdraw: true }, afterPreview.clock + 1, afterPreview.heads)); // CHANGE
     assert.equal(Object.keys((await restarted.read()).state.exchangeListings).length, 0); // NEW
 }); // NEW
 

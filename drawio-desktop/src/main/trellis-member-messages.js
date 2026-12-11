@@ -49,7 +49,12 @@ export function memberPrincipals(state, canvas, kind) { // NEW
             for (const device of person.devices || []) if (devices.some(approved => approved.deviceId === device.deviceId && approved.publicKey === device.publicKey) && !entry.devices.some(approved => approved.deviceId === device.deviceId)) entry.devices.push({ ...device, membershipEpoch: directory.memberMessageDeviceMemberships?.[device.deviceId] || 0 }); // CHANGE
             people.set(entry.id, entry);
         } } // CHANGE
-        return [...people.values()];
+        for (const [id, member] of Object.entries(directory.explicitMembers || {})) if (directory.members.has(id)) { // NEW
+            const entry = people.get(id) || { id, name: member.name || member.username || id, membershipEpoch: directory.memberMessageMemberships?.[id] || 0, devices: [] }; // NEW
+            for (const device of member.devices) if (devices.some(approved => approved.deviceId === device.deviceId && approved.publicKey === device.publicKey) && !entry.devices.some(approved => approved.deviceId === device.deviceId)) entry.devices.push({ ...device, membershipEpoch: directory.memberMessageDeviceMemberships?.[device.deviceId] || 0 }); // NEW
+            people.set(id, entry); // NEW
+        } // NEW
+        return [...people.values()]; // CHANGE
     }
     const document = inspectDiagram(state.xml);
     return (document.store.users || []).filter(user => !user.disabled && user.portableIdentityId && hasCanvasAccess(document, user.id)).map(user => ({ id: user.portableIdentityId, name: user.name || user.portableIdentityId, admin: !!user.admin, devices: canvas.members.filter(device => device.userId === user.id).map(device => ({ deviceId: device.deviceId, publicKey: device.publicKey, membershipEpoch: (canvas.retiredMembers || []).filter(retired => retired.deviceId === device.deviceId).length })) })); // CHANGE

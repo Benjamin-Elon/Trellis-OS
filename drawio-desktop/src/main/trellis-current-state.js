@@ -8,6 +8,7 @@ import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, signRecord, verifyRecord, safeId, makeId, inspectDiagram, withDiagramInspectionCache } from './trellis-share-protocol.js'; // NEW
 import { applyChanges, diffObjects, objects, authorityFor, invitationPolicyAction, rosterChangeAllowed, HOLD_MS, HANDOFF_MS, REQUEST_GRACE_MS, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
 import { validatePermissionChanges, permissionSnapshot, permissions } from './trellis-permission-policy.js'; // NEW
+import { applyFieldTransaction, validateFieldState } from './trellis-field-transaction.js'; // NEW
 import { validateProjectNameChange } from './trellis-project-naming.js'; // NEW
 import { analyzeDocument, prioritizeAnalysis } from './trellis-analysis-worker.js'; // NEW: bounded verification keeps cold reconstruction off the main thread.
 import { readBounded, parseJson } from './trellis-input-policy.js'; // NEW: large signed envelopes are parsed by the verification worker.
@@ -167,6 +168,7 @@ function applyEvent(previous, proposal, context) { // CHANGE
 
 /** Scope parsed policy to exactly one accepted event; XML changes invalidate authorityFor's existing context. */ // NEW
 export function applyCurrentEvent(previous, proposal, canvas, legacyInventoryAuthority = false) { // CHANGE
+    if (proposal.kind === 'field-transaction') return applyFieldTransaction(previous, proposal, canvas); // NEW
     const next = applyEvent(previous, proposal, { at: proposal?.at, canvas, legacyInventoryAuthority }); // NEW
     return next.xml !== previous.xml && !['save', 'edit', 'change-review'].includes(proposal.kind) ? captureReview(previous, next, { ...proposal, changeReviewProtocol: 0 }) : next; // NEW: other accepted graph-changing domains also invalidate old finalization and pending provenance.
 } // NEW
@@ -196,7 +198,7 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
     validateCoordinationState(value, canvas); // NEW
     validateJournalState(value); validateEventsState(value); // CHANGE
     validateMemberMessageState(value); validateDirectoryMemberships(value); // CHANGE
-    validateReviewState(value); // NEW
+    validateReviewState(value); validateFieldState(value); // CHANGE: cold checkpoints retain and validate field-device revocations.
     if (value.exchangeArchiveRoot !== undefined && (value.exchangeProtocol !== 1 || !hash(value.exchangeArchiveRoot))) throw new Error('Invalid encrypted Exchange archive root.'); // NEW
     if (value.sequence === 0 && digest(value.xml) !== genesisHash) throw new Error('Invalid checkpoint initial content.'); // NEW
     const index = objects(value.xml), map = candidate => candidate && typeof candidate === 'object' && !Array.isArray(candidate); // NEW
@@ -418,7 +420,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     } // NEW
     /** Reuse the exact original author signature when an unaccepted save is retried. */ // NEW
     async function prepareProposal(request) { // NEW
-        if (!['save', 'change-review', 'membership', 'community-command', 'reconciliation', 'project-departure', 'community-access', 'backup-policy', 'inventory-command', 'inventory-maintenance', 'exchange-record', 'member-message-record', 'journal-record', 'exchange-submission', 'workspace-command', 'workspace-maintenance'].includes(request.kind)) return signRecord(request, keys.privateKey); // CHANGE: durable logical commands retain their original signatures across retries and crashes.
+        if (!['save', 'change-review', 'membership', 'community-command', 'reconciliation', 'project-departure', 'community-access', 'backup-policy', 'inventory-command', 'inventory-maintenance', 'exchange-record', 'member-message-record', 'journal-record', 'field-transaction', 'exchange-submission', 'workspace-command', 'workspace-maintenance'].includes(request.kind)) return signRecord(request, keys.privateKey); // CHANGE: durable logical commands retain their original signatures across retries and crashes.
         const pending = await readJson(pendingFile(request.id), LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
         if (pending) { // NEW
             const previous = verify(pending, keys.publicKey); // NEW
@@ -637,7 +639,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
             if (outcome && outcome.status !== 'accepted') throw Object.assign(new Error(outcome.reason || 'The coordinator rejected this proposal.'), { code: outcome.code || 'PEER_REJECTED' }); // NEW
             let accepted; // CHANGE
             try { await read(); accepted = await receipt(proposal.payload.id); } // CHANGE
-            catch (error) { if (!['ENOENT', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) throw error; } // CHANGE: signed heads can precede their checkpoint or decision files during transport delivery.
+            catch (error) { if (!['ENOENT', 'PEER_DEPENDENCY_PENDING', 'PROOF_PENDING'].includes(error.code)) throw error; } // CHANGE: referenced authority and receipts may arrive after their signed head; retry the original submission within its existing deadline.
             if (accepted) { if (canonical(accepted.proposal) !== canonical(proposal)) throw new Error('Peer receipt does not match the submitted proposal.'); onTiming({ phase: 'peer accepted', proposalId: proposal.payload.id, durationMs: performance.now() - started }); return accepted.proposal.payload; } // CHANGE
             await new Promise(resolve => setTimeout(resolve, 100)); // NEW: real transport polling never changes domain or performance clocks.
         } // NEW

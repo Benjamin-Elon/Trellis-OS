@@ -7,6 +7,7 @@
     function installEditor({ ui, container, form, context, adapter, saveButton, button, showError, clearError = () => {} }) { // CHANGE
         const bridge = root.trellisCropData;
         if (!bridge || !context?.definitionEditor || !C) return null;
+        let generationLoading = null; let hostSaveTitle = saveButton.title, generatedSaveTitle; // NEW: cancellation releases scheduling without waiting for a provider reply. // CHANGE: P2 tooltip scope and prerequisites.
         const doc = container.ownerDocument, node = (tag, text, parent) => { const el = doc.createElement(tag); if (text != null) el.textContent = text; parent?.appendChild(el); return el; };
         const panel = node('section'); panel.dataset.cropGeneration = 'true'; panel.className = 'trellis-crop-generation';
         const style = node('style', `.trellis-crop-generation{margin:10px 0;padding:10px;border:1px solid var(--trellis-surface-border,#D7CBBA);border-radius:6px}.trellis-crop-generation label{display:flex;gap:6px;align-items:center}.trellis-crop-generation textarea{min-height:52px}.trellis-crop-generation textarea,.trellis-crop-generation input:not([type=checkbox]){width:100%;box-sizing:border-box;min-width:0}.trellis-crop-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.trellis-crop-review{display:grid;grid-template-columns:minmax(210px,260px) minmax(0,1fr);gap:12px}.trellis-crop-review[data-single=true]{display:block}.trellis-crop-queue{border:1px solid var(--trellis-surface-border,#D7CBBA);padding:8px;min-width:0;max-height:65vh;overflow:auto}.trellis-crop-queue-row{padding:8px 4px;border-bottom:1px solid var(--trellis-surface-border,#D7CBBA);overflow-wrap:anywhere}.trellis-crop-queue-row[aria-current=true]{background:var(--trellis-blue-soft,#eaf3ff)}.trellis-crop-extra{border:1px solid var(--trellis-surface-border,#D7CBBA);border-radius:6px;margin:8px 0;padding:8px}.trellis-crop-extra label{display:grid;grid-template-columns:minmax(120px,1fr) minmax(120px,2fr);gap:8px;margin:5px 0}.trellis-crop-extra input:not([type=checkbox]),.trellis-crop-extra textarea,.trellis-crop-extra select{width:100%;box-sizing:border-box;min-width:0}.trellis-crop-extra fieldset{min-width:0;margin:8px 0;border:1px solid var(--trellis-surface-border,#D7CBBA)}.trellis-crop-before{color:var(--trellis-surface-muted,#6B6054);font-size:12px;overflow-wrap:anywhere}[data-crop-generated=true]{box-shadow:inset 3px 0 var(--trellis-blue,#2563eb)}@media(max-width:700px){.trellis-crop-review{grid-template-columns:minmax(0,1fr)}.trellis-crop-queue{max-height:240px}.trellis-crop-extra label{grid-template-columns:minmax(0,1fr)}}`, panel);
@@ -69,7 +70,7 @@
             }
         }
         function enable() {
-            const generationBlocked = busy || saving || stale || !!keyNotice && !keyNotice.canGenerate(); // NEW: manual editing, list review and saving do not depend on credentials.
+            const generationBlocked = busy || saving || stale || !!keyNotice && !keyNotice.canGenerate(); const generationReason = stale ? 'Reopen the crop editor because its profile or editing authority changed.' : saving ? 'Wait for the crop save to finish.' : busy ? 'Wait for the current crop generation to finish.' : keyNotice && !keyNotice.canGenerate() ? 'Set up the required API key before generating crop data.' : ''; generate.title = generationReason || 'Generate reviewable crop data; results are not saved until you save them.'; cancel.title = saving ? 'Wait for the crop save to finish.' : !busy ? 'There is no crop generation to cancel.' : 'Stop generation; completed results remain available and nothing is saved.'; retry.title = generationReason || (!entries.some(entry => entry.error && !entry.exists) ? 'There are no failed crops to retry.' : 'Retry only the failed crops.'); // NEW: manual editing, list review and saving do not depend on credentials. // CHANGE: P2 tooltip scope and prerequisites.
             generate.disabled = suggest.disabled = generationBlocked; retry.disabled = generationBlocked || !entries.some(entry => entry.error && !entry.exists); // CHANGE
             for (const control of review.querySelectorAll('[data-crop-generation-action]')) control.disabled = generationBlocked; // NEW
             reviewList.disabled = busy || saving || stale; // NEW
@@ -79,19 +80,24 @@
             adapter.lockSelectors(mode === 'batch' || busy || saving || stale);
             adapter.lockFields?.(mode === 'single' && busy || saving || stale); // NEW
             adapter.showForm?.(mode === 'single' || !!selected?.bundle); // NEW: waiting queue entries must not show another crop's form.
-            saveButton.disabled = busy || saving || stale;
+            saveButton.disabled = busy || saving || stale; if (saveButton.title !== generatedSaveTitle) hostSaveTitle = saveButton.title; generatedSaveTitle = stale ? 'Reopen the crop editor because its profile or editing authority changed.' : saving ? 'Wait for the crop save to finish.' : busy ? 'Wait for crop generation to finish before saving.' : mode === 'batch' ? 'Save the selected generated crops to the local database.' : hostSaveTitle || 'Save this plant or variety record to the local database.'; saveButton.title = generatedSaveTitle; // CHANGE: P2 tooltip scope and prerequisites.
             if (mode === 'batch') saveButton.textContent = `Save selected (${entries.filter(entry => entry.checked && entry.bundle && !entry.saved && !entry.exists).length})`;
             else if (single?.bundle) saveButton.textContent = 'Save plant';
             generate.textContent = mode === 'batch' ? 'Generate crops' : adapter.plantId() ? 'Update crop data' : 'Generate crop data';
         }
-        function stop() { epoch++; if (requestId) bridge.cancel({ requestId }).catch(() => {}); requestId = null; busy = false; enable(); }
+        function stop() { void generationLoading?.finish(); generationLoading = null; epoch++; if (requestId) bridge.cancel({ requestId }).catch(() => {}); requestId = null; busy = false; enable(); } // CHANGE: user cancellation ends the scheduling lease before any late provider reply.
         /** Versioned responses cannot overwrite a different crop, login, or cancelled request. */
         async function perform(method, payload, apply) {
+            const loadingScope = root.TrellisLoading?.begin('crop-generation', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
             if (keyNotice && !keyNotice.canGenerate()) return; // NEW
-            stop(); guard(); clearError(); const version = epoch; busy = true; requestId = root.crypto.randomUUID(); enable(); // CHANGE
+            stop(); generationLoading = loadingScope; guard(); clearError(); const version = epoch; busy = true; requestId = root.crypto.randomUUID(); enable(); // CHANGE
             try { const value = await bridge[method]({ ...payload, requestId }); if (version !== epoch) return; guard(); await apply(value); }
             catch (error) { if (version === epoch && !disposed) { status.textContent = error.message; showError(error.message); } }
             finally { if (version === epoch) { busy = false; requestId = null; enable(); } }
+            } finally { if (generationLoading === loadingScope) generationLoading = null; if (loadingScope) await loadingScope.finish().catch(() => {}); } // CHANGE
         }
         async function changeMode(next) {
             try {
@@ -189,7 +195,11 @@
             const retryInstructions = button('Generate / retry task instructions', () => retryExtra(entry, 'templates'), 'open'); retryInstructions.dataset.cropGenerationAction = 'true'; task.appendChild(retryInstructions); // CHANGE
         }
         function entry(name, plantId = null, baseline = null) { return { name, plantId, baseline, sources: [], notes: '', checked: true, bundle: null }; }
-        async function prepareList() { // NEW
+        async function prepareList() {
+            const loadingScope = root.TrellisLoading?.begin('crop-generation', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
             guard(); saveActive(); // NEW
             const existing = new Set((await adapter.listPlants()).map(row => C.nameKey(row.plant_name))), old = new Map(entries.map(item => [C.nameKey(item.name), item])); // NEW
             entries = [...new Map(names.value.split('\n').map(value => value.trim()).filter(Boolean).map(value => [C.nameKey(value), value])).entries()].map(([key, name]) => { // NEW
@@ -197,6 +207,7 @@
             }); // NEW
             if (selected && !entries.includes(selected)) selected = null; // NEW
             batchSummary.textContent = `Crop list — ${entries.length} crops (edit)`; // NEW
+            } finally { if (generationLoading === loadingScope) generationLoading = null; if (loadingScope) await loadingScope.finish().catch(() => {}); } // CHANGE
         } // NEW
         async function generateAll(retryOnly = false) {
             if (keyNotice && !keyNotice.canGenerate()) return; // NEW
@@ -215,9 +226,13 @@
             } catch (error) { showError(error.message); }
         }
         async function runEntries(targets) {
+            const loadingScope = root.TrellisLoading?.begin('crop-generation', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
             if (busy || saving || keyNotice && !keyNotice.canGenerate()) return; // CHANGE
             try {
-                guard(); saveActive(); clearError(); stop(); const version = epoch; busy = true; enable(); // CHANGE
+                guard(); saveActive(); clearError(); stop(); generationLoading = loadingScope; const version = epoch; busy = true; enable(); // CHANGE
                 for (const item of targets) {
                     if (version !== epoch || keyNotice && !keyNotice.canGenerate()) break; // CHANGE: a key removed during a batch cannot start another provider request.
                     guard(); item.running = true; item.error = ''; renderQueue(); requestId = root.crypto.randomUUID();
@@ -240,8 +255,13 @@
                 if (version === epoch) { busy = false; requestId = null; status.textContent = mode === 'single' ? single.error || 'Generated. Review highlighted values before saving.' : `${entries.filter(item => item.bundle && !item.saved).length} ready · ${entries.filter(item => item.error).length} failed · ${entries.filter(item => item.exists).length} already exist. Nothing saved yet.`; }
             } catch (error) { showError(error.message); busy = false; }
             finally { for (const item of targets) item.running = false; enable(); }
+            } finally { if (generationLoading === loadingScope) generationLoading = null; if (loadingScope) await loadingScope.finish().catch(() => {}); } // CHANGE
         }
         async function retryExtra(item, step) {
+            const loadingScope = root.TrellisLoading?.begin('crop-generation', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
             if (busy || saving || !item.bundle || keyNotice && !keyNotice.canGenerate()) return; // CHANGE
             try { // CHANGE
                 if (step === 'nutrition' && !['NutritionNutrients', 'PlantNutritionMappings', 'PlantNutritionValues'].every(table => context.store.schema[table])) throw new Error('Use a current garden catalog to add nutrition.'); // NEW
@@ -249,6 +269,7 @@
                 if (step === 'nutrition') { if (result.nutrition) item.bundle.nutrition = result.nutrition; } else if (result.templates.length) item.bundle.templates = result.templates; // CHANGE: failed retries retain previous extras.
                 item.bundle.warnings = [...new Set([...item.bundle.warnings.filter(message => !message.toLowerCase().includes(step === 'nutrition' ? 'nutrition' : 'instructions')), ...result.warnings])]; renderExtras(item); renderQueue(); // CHANGE
             }); } catch (error) { showError(error.message); }
+            } finally { if (generationLoading === loadingScope) generationLoading = null; if (loadingScope) await loadingScope.finish().catch(() => {}); } // CHANGE
         }
         const offProgress = bridge.onProgress(value => { if (!disposed && value.requestId === requestId) status.textContent = value.message; });
         function invalidate() { if (disposed || stale) return; stale = true; keyNotice?.dispose(); stop(); status.textContent = 'Profile or editing authority changed. Reopen the crop editor.'; enable(); } // CHANGE

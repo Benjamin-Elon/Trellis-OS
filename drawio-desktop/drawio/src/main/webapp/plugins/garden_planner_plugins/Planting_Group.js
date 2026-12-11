@@ -119,8 +119,16 @@ Draw.loadPlugin(function (ui) {
     const BED_FIT_RESIZE_SUPPRESS_MS = 250;
     const DEFAULT_ALLOWED_OVERHANG_PCT = 30; // CHANGE: percentage of circle diameter per bed edge.
     const activePlantingLayoutSnapshots = new Map(); // CHANGE: counts during retile use the same pending manual geometry as insertion.
+    let plantingDisposed = false; // CHANGE
+    const plantingDisposers = []; // CHANGE
+    function listenPlantingDom(target, name, handler) { target.addEventListener(name, handler); plantingDisposers.push(() => target.removeEventListener(name, handler)); } // CHANGE
+    const destroyPlantingGraph = graph.destroy; // CHANGE
+    graph.destroy = function () { // CHANGE
+        if (!plantingDisposed) { plantingDisposed = true; plantingDisposers.splice(0).reverse().forEach(dispose => dispose()); graph.__trellisPlantingGroup?.overlay?.dispose(); } // CHANGE
+        return destroyPlantingGraph.apply(this, arguments); // CHANGE
+    }; // CHANGE
     const savedCropOverhangDefaults = new Map(); // CHANGE: open editors must restore defaults saved after their rows were loaded.
-    window.addEventListener('usl:cropOverhangSaved', event => { // CHANGE
+    listenPlantingDom(window, 'usl:cropOverhangSaved', event => { // CHANGE
         const detail = event.detail; // CHANGE
         if (detail?.plantId != null) savedCropOverhangDefaults.set(String(detail.plantId), resolveAllowedOverhangPct(detail.allowedOverhangPct)); // CHANGE: success events only; failed writes never become defaults.
     }); // CHANGE
@@ -502,7 +510,7 @@ Draw.loadPlugin(function (ui) {
 
         function selectedCity() { return cityRows.find(city => String(city.city_id) === currentValue) || null; }
         function updateButton() { button.textContent = selectedCity() ? fullCityLabel(selectedCity()) : "Select a city..."; button.title = "Choose the city used for this garden\'s climate and scheduling."; } // CHANGE
-        function closePicker() { isOpen = false; panel.style.display = "none"; }
+        function closePicker() { isOpen = false; popupController?.hide(); panel.style.display = "none"; } // CHANGE
         function renderHeader(text, level) {
             const header = document.createElement("div");
             header.textContent = text;
@@ -552,7 +560,8 @@ Draw.loadPlugin(function (ui) {
                 list.appendChild(item);
             });
         }
-        function openPicker() { isOpen = true; panel.style.display = "block"; renderList(); search.focus(); }
+        const popupController = window.TrellisPopup?.create({ element: panel, owner: root, anchor: button, boundary: () => window.TrellisPopup.boundaryFor(button).getBoundingClientRect(), requestClose(reason) { closePicker(); if (reason === 'escape') button.focus(); } }); // NEW
+        function openPicker() { isOpen = true; panel.style.display = "block"; renderList(); popupController?.open(); search.focus({ preventScroll: true }); } // CHANGE
         Object.defineProperty(root, "value", {
             get() { return currentValue; },
             set(value) { currentValue = String(value || ""); updateButton(); }
@@ -573,7 +582,9 @@ Draw.loadPlugin(function (ui) {
                 if (first) { evt.preventDefault(); chooseCity(first); }
             }
         });
-        document.addEventListener("mousedown", evt => { if (isOpen && !root.contains(evt.target)) closePicker(); });
+        const outside = evt => { if (isOpen && !root.contains(evt.target)) closePicker(); }; // CHANGE
+        if (!popupController) document.addEventListener("mousedown", outside); // CHANGE
+        root.dispose = () => { popupController?.dispose(); document.removeEventListener("mousedown", outside); }; // NEW
         updateButton();
         renderList();
         return root;
@@ -2054,7 +2065,11 @@ Draw.loadPlugin(function (ui) {
 
     // Garden Settings configures defaults; only first setup assigns the garden size. // CHANGE
     async function showGardenSettingsDialog(ui, graph, moduleCell, onClose, transitionResolved = false, starter = null, options = {}) { // CHANGE: optional garden context supports project-only settings.
-        if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter, options)); // CHANGE
+        if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showGardenSettingsDialog(ui, graph, moduleCell, onClose, true, starter, options));
+        const loadingScope = window.TrellisLoading?.begin('garden-settings'); // NEW: explicit work owns temporary background scheduling.
+        try { // NEW
+            if (loadingScope) await loadingScope.ready; // NEW
+ // CHANGE
         const model = graph.getModel();
         const formOwner=window.TrellisPreferences.install(ui).bucket('garden-settings-form',[],{cell:moduleCell}); // NEW: capture before asynchronous reference preparation.
         const openedFile = ui.getCurrentFile?.(); // NEW: persistence belongs to the file whose settings were opened.
@@ -2072,10 +2087,15 @@ Draw.loadPlugin(function (ui) {
         const L = window.TrellisProjectLocation, C = window.TrellisReferenceCore, openedRoot = model.getRoot(); // NEW
         let catalogBaseline, projectCatalog, cityReferenceContext, projectReviewed = false, gardenReviewed = false; // CHANGE: opening personal preferences cannot implicitly save unreviewed project or garden defaults.
         /** Rebuild an isolated project city view without touching any garden's accepted definitions. */ // NEW
-        async function refreshCityContext(store) { // NEW
+        async function refreshCityContext(store) {
+            const loadingScope = window.TrellisLoading?.begin('garden-settings'); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+ // NEW
             const previous = cityReferenceContext; projectCatalog = store; // NEW
             cityReferenceContext = references.sqlContext(L.catalogMetadata(ui).cell, { project: true, store }); // NEW
             await previous?.release(); // NEW
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         } // NEW
         try { // NEW: preparation errors and invalidated attempts release their captured SQL context.
         catalogBaseline = JSON.stringify(L.readCatalog(ui) || null); // NEW
@@ -2463,6 +2483,7 @@ Draw.loadPlugin(function (ui) {
                     if (personalFailure) throw personalFailure; // CHANGE: Retry now owns only the personal defaults after a successful shared save.
                     if (!settingsCurrent()) return false; // NEW
                     progress.dispose(); // NEW: release focus/inertness before completing or hiding Settings.
+                    graph.__trellisQuickstart?.completeTask?.(settingsLearning); // NEW
                     settingsHold?.complete?.(); // NEW
                     if (saveOptions.closeAfter !== false) ui.hideDialog(false, false, div); // NEW
                     return true; // NEW
@@ -2487,6 +2508,7 @@ Draw.loadPlugin(function (ui) {
             try { // CHANGE
                 await starter.finish(); // CHANGE
                 starterComplete = true; // CHANGE
+                graph.__trellisQuickstart?.completeTask?.(settingsLearning); // NEW // CHANGE
                 settingsHold?.complete?.(); // CHANGE
                 ui.hideDialog(false, false, div); // CHANGE
                 return true; // CHANGE
@@ -2496,14 +2518,16 @@ Draw.loadPlugin(function (ui) {
                 return false; // CHANGE
             } finally { okBtn.disabled = false; if (!starterComplete && div.isConnected && starter.isCurrent()) okBtn.focus({ preventScroll: true }); } // CHANGE: the save cover restores the existing form; focus Retry only after enabling it and checking ownership.
         } // CHANGE
-        async function commitGardenSettings(saveOptions = {}) { // CHANGE
+        let settingsLearning = null; // NEW
+        async function commitGardenSettings(saveOptions = {}) {
+            settingsLearning = graph.__trellisQuickstart?.captureTask?.('settings-saved'); // NEW // CHANGE
             { try { formOwner.assertOwner(); } catch(error) { showError(error.message); return false; } } // NEW
             if (settingsSaving) return settingsSaving; // NEW
             if (!starter && sharedApplied && !sharedSaved) return persistGardenSettings(saveOptions); // NEW
             if (sharedApplied || !starter && !hasSharedChanges()) { // NEW: personal-only edits need no project claims or shared validation.
-                try { savePersonalDefaults(); if (starter) { starterApplied=true; return finishStarterSettings(); } settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } catch (error) { showError((sharedApplied ? 'Shared garden changes saved. ' : '') + error.message); return false; } // NEW
+                try { savePersonalDefaults(); if (starter) { starterApplied=true; return finishStarterSettings(); } graph.__trellisQuickstart?.completeTask?.(settingsLearning); settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } catch (error) { showError((sharedApplied ? 'Shared garden changes saved. ' : '') + error.message); return false; } // NEW
             } // NEW
-            if (!starter && !projectReviewed && !gardenReviewed) { settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } // CHANGE: personal controls save themselves; an untouched document form has nothing to commit.
+            if (!starter && !projectReviewed && !gardenReviewed) { graph.__trellisQuickstart?.completeTask?.(settingsLearning); settingsHold?.complete?.(); if (saveOptions.closeAfter !== false) ui.hideDialog(); return true; } // CHANGE: personal controls save themselves; an untouched document form has nothing to commit.
             if (starter && saveOptions.confirmStarter !== starter) return false; // CHANGE: editor transitions cannot authorize the first save.
             starter?.assertCurrent(); // CHANGE
             if (starterApplied) return finishStarterSettings(); // CHANGE
@@ -2596,6 +2620,7 @@ Draw.loadPlugin(function (ui) {
         shell.activate(options.tab || (!projectLocation || !moduleCell ? 'project' : 'garden')); // NEW
         if (shell.tab === 'garden') gardenNameInput.focus(); else shell.panels[shell.tab].querySelector('input,button,select')?.focus(); // CHANGE
         } catch (error) { settingsHold?.dispose(true); cityPickerCleanup?.(); await settingsReferenceContext?.release().catch(() => {}); await cityReferenceContext?.release().catch(() => {}); shell?.dispose(); throw error; } // CHANGE: preparation failures release picker listeners too.
+        } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
     }
 
 
@@ -2654,6 +2679,7 @@ Draw.loadPlugin(function (ui) {
         const SIMPLE_CLICK_MAX_MOVE_PX = 4;
         const MOUSE_ANCHOR_MAX_AGE_MS = 1000;
         let toolbar = null;
+        plantingDisposers.push(() => { hideToolbar(); toolbar?.remove(); }); // CHANGE
         let labelInputWrap = null;
         let settingsBtn = null;
         let addBedBtn = null;
@@ -2854,7 +2880,9 @@ Draw.loadPlugin(function (ui) {
                 const pt = anchorModelPoint;
                 if (!moduleCell || !pt || !hasGardenSettingsSet(moduleCell)) return;
                 try {
+                    const learning = graph.__trellisQuickstart?.capture(); // NEW
                     createDefaultGardenBed(graph, moduleCell, pt.x, pt.y);
+                    graph.__trellisQuickstart?.record('layout', learning); // NEW
                     hideToolbar();
                 } catch (e) {
                     mxUtils.alert("Error creating garden bed: " + (e && e.message ? e.message : e));
@@ -3239,6 +3267,7 @@ Draw.loadPlugin(function (ui) {
         }
 
         function scheduleRefresh() {
+            if (plantingDisposed) return; // CHANGE
             if (refreshTimer != null) clearTimeout(refreshTimer);
             refreshTimer = setTimeout(refreshForSelection, 0);
         }
@@ -3297,11 +3326,11 @@ Draw.loadPlugin(function (ui) {
         graph.getView().addListener(mxEvent.REPAINT, function () { if (!gardenSettingsOverlaySuppressed && toolbar && toolbar.style.display !== "none") positionToolbar(); });
         graph.getModel().addListener(mxEvent.UNDO, scheduleRefresh);
         graph.getModel().addListener(mxEvent.REDO, scheduleRefresh);
-        mxEvent.addListener(window, "resize", scheduleRefresh);
-        ["mouseup", "pointerup", "pointercancel", "blur"].forEach(function (name) { mxEvent.addListener(window, name, cancelOverlayGesture); }); // CHANGE: outside release/cancellation restores the prior manual state without toggling.
-        mxEvent.addListener(window, "trellisIrrigationModeChanged", scheduleRefresh);
-        mxEvent.addListener(window, "trellisInteractionModeChanged", scheduleRefresh); // CHANGE: mode exit restores controls without reselection.
-        mxEvent.addListener(window, "trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideToolbar(); else scheduleRefresh(); }); // NEW
+        listenPlantingDom(window, "resize", scheduleRefresh); // CHANGE
+        ["mouseup", "pointerup", "pointercancel", "blur"].forEach(function (name) { listenPlantingDom(window, name, cancelOverlayGesture); }); // CHANGE: outside release/cancellation restores the prior manual state without toggling.
+        listenPlantingDom(window, "trellisIrrigationModeChanged", scheduleRefresh); // CHANGE
+        listenPlantingDom(window, "trellisInteractionModeChanged", scheduleRefresh); // CHANGE: mode exit restores controls without reselection.
+        listenPlantingDom(window, "trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideToolbar(); else scheduleRefresh(); }); // NEW
         setTimeout(scheduleRefresh, 0);
     }
 
@@ -3331,7 +3360,10 @@ Draw.loadPlugin(function (ui) {
             const moduleCell = evt.getProperty("cell");
             if (!moduleCell || !isGardenModule(moduleCell)) return;
             const focusAfterSettingsClose = !!(evt && evt.getProperty && evt.getProperty("focusAfterSettingsClose")); // NEW
+            const documentRoot = model.getRoot(), page = ui.currentPage, actor = graph.__trellisUsers?.getCurrentUser?.()?.id; // NEW
+            const current = () => model.getRoot() === documentRoot && ui.currentPage === page && graph.__trellisUsers?.getCurrentUser?.()?.id === actor && model.getCell(moduleCell.id) === moduleCell; // NEW: callbacks belong to the originating module and editor context.
             function handleSettingsClose() { // NEW
+                if (!current()) return; // NEW
                 if (graph.__plantTilerRefreshGardenModuleOverlay) graph.__plantTilerRefreshGardenModuleOverlay(); // NEW
                 if (focusAfterSettingsClose) selectAndZoomToGarden(moduleCell); // NEW
             } // NEW
@@ -3339,15 +3371,18 @@ Draw.loadPlugin(function (ui) {
             if (hasGardenSettingsSet(moduleCell)) { if (focusAfterSettingsClose) selectAndZoomToGarden(moduleCell); return; } // CHANGE
 
             // Defer dialog until after current paint/update completes                        
-            setTimeout(() => {
+            setTimeout(async () => { // CHANGE: this event owns both synchronous and asynchronous opening failures.
+                if (!current()) return; // NEW
+                try { // NEW
                 if (ui.getCurrentFile?.()?.__trellisStarterSetup) return; // CHANGE: the initializer opens the required dialog exactly once.
                 // Re-check in case settings were set during the delay                         
                 if (hasGardenSettingsSet(moduleCell)) { if (focusAfterSettingsClose) selectAndZoomToGarden(moduleCell); return; } // CHANGE
                 if (openGardenSettingsDialogWithOverlaySuppressed) {
-                    openGardenSettingsDialogWithOverlaySuppressed(moduleCell, handleSettingsClose); // CHANGE
+                    await openGardenSettingsDialogWithOverlaySuppressed(moduleCell, handleSettingsClose); // CHANGE
                 } else {
-                    showGardenSettingsDialog(ui, graph, moduleCell, handleSettingsClose); // CHANGE
+                    await showGardenSettingsDialog(ui, graph, moduleCell, handleSettingsClose); // CHANGE
                 }
+                } catch (error) { if (current()) { if (ui.handleError) ui.handleError(error); else if (ui.alert) ui.alert(error.message); else window.alert?.(error.message); } } // NEW
             }, 0);
         });
     }
@@ -3734,7 +3769,8 @@ Draw.loadPlugin(function (ui) {
         if (graph.__plantTilerBedPathSnapOverlayInstalled) return; // NEW
         graph.__plantTilerBedPathSnapOverlayInstalled = true; // NEW
 
-        let overlay = null; // NEW
+        let overlay = null; // CHANGE
+        plantingDisposers.push(() => { hideOverlay(); overlay?.remove(); }); // CHANGE // NEW
         let refreshTimer = null; // NEW
 
         function overlayHost() {
@@ -3878,6 +3914,7 @@ Draw.loadPlugin(function (ui) {
         } // NEW
 
         function scheduleOverlayRefresh() {
+            if (plantingDisposed) return; // CHANGE
             if (refreshTimer != null) clearTimeout(refreshTimer); // NEW
             refreshTimer = setTimeout(refreshOverlay, 0); // NEW
         } // NEW
@@ -3894,11 +3931,11 @@ Draw.loadPlugin(function (ui) {
         graph.getView().addListener(mxEvent.TRANSLATE, scheduleOverlayRefresh); // NEW
         graph.getView().addListener(mxEvent.SCALE_AND_TRANSLATE, scheduleOverlayRefresh); // NEW
         graph.getView().addListener(mxEvent.REPAINT, scheduleOverlayRefresh); // NEW
-        mxEvent.addListener(window, "resize", scheduleOverlayRefresh); // NEW
-        for (const name of ['keydown', 'keyup']) mxEvent.addListener(window, name, event => { // CHANGE
+        listenPlantingDom(window, "resize", scheduleOverlayRefresh); // NEW
+        for (const name of ['keydown', 'keyup']) listenPlantingDom(window, name, event => { // CHANGE
             if (event.key === 'Alt' || event.key === 'AltGraph') { lastBedPathSnapPointerEvent = event; scheduleOverlayRefresh(); } // CHANGE: releasing Alt without moving the pointer must also release the bypass.
         }); // CHANGE
-        mxEvent.addListener(window, 'blur', () => { lastBedPathSnapPointerEvent = null; hideOverlay(); }); // CHANGE: a lost key-up cannot leave future creation or resizing bypassed.
+        listenPlantingDom(window, 'blur', () => { lastBedPathSnapPointerEvent = null; hideOverlay(); }); // CHANGE: a lost key-up cannot leave future creation or resizing bypassed.
     } // NEW
 
     installBedPathSnapOverlay(); // NEW
@@ -7548,6 +7585,7 @@ Draw.loadPlugin(function (ui) {
             const wrappers = [], hidden = [], seen = new Set(); // CHANGE
             const members = new Set(units.flatMap(snapshot => [snapshot.unit.bed, ...snapshot.records.keys()])); // CHANGE
             activePreviews.add(members); // CHANGE: register before any original nodes are hidden.
+            const imagePreview = graph.__trellisPlantingGroup?.imageCache?.beginPreview(Array.from(members).filter(isTilerGroup)); // NEW: the existing bed preview owns cached artwork and native label visibility together.
             let frame = null, pending = null; // CHANGE
             for (const snapshot of units) { // CHANGE
                 // Calibrate the pivot from the view so drilling into a module uses its local origin.
@@ -7558,7 +7596,7 @@ Draw.loadPlugin(function (ui) {
                 for (const cell of cells) { // CHANGE
                     const state = graph.view.getState(cell); // CHANGE
                     if (!state || !graph.isCellVisible(cell)) continue; // CHANGE
-                    for (const rendered of [state.shape, state.text]) { // CHANGE
+                    for (const rendered of [state.shape, graph.__trellisPlantingGroup?.imageCache?.shapeFor(cell), state.text]) { // CHANGE: include ready circle images without changing the native drag membership.
                         const node = rendered && rendered.node; // CHANGE
                         if (!node || !node.parentNode || seen.has(node)) continue; // CHANGE
                         seen.add(node); // CHANGE
@@ -7579,7 +7617,7 @@ Draw.loadPlugin(function (ui) {
                         copy.removeAttribute('id'); copy.style.visibility = 'visible'; copy.style.pointerEvents = 'none'; // CHANGE
                         for (const child of copy.querySelectorAll('*')) child.style.pointerEvents = 'none'; // CHANGE
                         copy.setAttribute('data-trellis-bed-preview-cell', cell.id); // CHANGE
-                        copy.setAttribute('data-trellis-bed-preview-kind', rendered === state.shape ? 'shape' : 'text'); // CHANGE
+                        copy.setAttribute('data-trellis-bed-preview-kind', rendered === state.text ? 'text' : 'shape'); // CHANGE
                         wrapper.appendChild(copy); // CHANGE
                     } // CHANGE
                 } // CHANGE
@@ -7606,6 +7644,7 @@ Draw.loadPlugin(function (ui) {
                     if (frame != null) window.cancelAnimationFrame(frame); // CHANGE
                     for (const { wrapper } of wrappers) wrapper.remove(); // CHANGE
                     for (const { node, visibility } of hidden) node.style.visibility = visibility; // CHANGE
+                    imagePreview?.clear(); // NEW: selection and pending content changes determine the post-gesture representation.
                     pending = null; frame = null; // CHANGE
                     graph.__trellisPlantingGroup?.growth?.scheduleRefresh(); // CHANGE: restore sources immediately, then render the latest growth on the next frame.
                 } // CHANGE
@@ -9573,12 +9612,20 @@ Draw.loadPlugin(function (ui) {
             return start != null && String(start).trim() !== ''; // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
-        function canScheduleTilerGroup(cell) { // CHANGE: migrated planting overlay.
-            if (!isTilerGroup(cell)) return false; // CHANGE: migrated planting overlay.
+        /** Resolve button eligibility and its explanation together; click handlers re-read the same live state. */ // CHANGE
+        function getSchedulingActionStatus(cell, mode) { // CHANGE
+            const opener = mode ? getDerivedScheduleDialogOpener() : getScheduleDialogOpener(); // CHANGE
+            if (!opener) return { allowed: false, reason: 'Scheduler plugin is unavailable.' }; // CHANGE
+            if (!isTilerGroup(cell)) return { allowed: false, reason: 'This planting group is no longer available.' }; // CHANGE
             const users = window.Trellis && window.Trellis.users; // CHANGE: migrated planting overlay.
-            if (users && typeof users.isEnabled === 'function' && users.isEnabled() && typeof users.canManagePlanting === 'function') return users.canManagePlanting(cell); // CHANGE: migrated planting overlay.
-            return true; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
+            if (users && typeof users.isEnabled === 'function' && users.isEnabled()) { // CHANGE
+                const permission = typeof users.getPermissionDecision === 'function' ? users.getPermissionDecision('managePlanting', cell) : { allowed: typeof users.canManagePlanting !== 'function' || users.canManagePlanting(cell) }; // CHANGE: preserve compatibility with existing boolean-only consumers.
+                if (!permission.allowed) return { allowed: false, reason: permission.reason && permission.reason !== 'This action is not permitted.' ? permission.reason : 'You do not have permission to schedule this planting group.' }; // CHANGE: explain specific failures while keeping generic denials relevant to this action.
+            } // CHANGE
+            if (mode && !sourceOccupancyCompleteForDerived(cell)) return { allowed: false, reason: 'Source occupancy dates are required.' }; // CHANGE
+            if (mode === 'turnover' && !sourceIsAnnual(cell)) return { allowed: false, reason: 'Turnover is available only for annual source groups.' }; // CHANGE
+            return { allowed: true, reason: '', opener }; // CHANGE
+        } // CHANGE
 
         function getOccupancyNavigatorApi() { // CHANGE: migrated planting overlay.
             return graph && graph.__trellisBedSuccessionNavigator && typeof graph.__trellisBedSuccessionNavigator.getSelectedClusterOccupancy === 'function' // CHANGE: migrated planting overlay.
@@ -9647,27 +9694,23 @@ Draw.loadPlugin(function (ui) {
         function createDerivedScheduleActionButton(entry, mode) { // CHANGE: migrated planting overlay.
             const source = entry && entry.sourceId ? model.getCell(entry.sourceId) : null; // CHANGE: migrated planting overlay.
             if (!isTilerGroup(source) || !hasTilerSchedule(source)) return null; // CHANGE: migrated planting overlay.
-            const opener = getDerivedScheduleDialogOpener(); // CHANGE: migrated planting overlay.
-            const allowed = canScheduleTilerGroup(source); // CHANGE: migrated planting overlay.
-            const hasDates = sourceOccupancyCompleteForDerived(source); // CHANGE: migrated planting overlay.
-            const annualOk = mode !== 'turnover' || sourceIsAnnual(source); // CHANGE: migrated planting overlay.
-            const enabled = !!(opener && allowed && hasDates && annualOk); // CHANGE: migrated planting overlay.
+            const status = getSchedulingActionStatus(source, mode); // CHANGE: all scheduling actions share permission explanations.
             const button = document.createElement('button'); // CHANGE: migrated planting overlay.
             button.type = 'button'; // CHANGE: migrated planting overlay.
             button.textContent = mode === 'turnover' ? 'Add Turnover' : 'Add Companion'; // CHANGE: migrated planting overlay.
             if (mode === 'turnover') button.setAttribute('data-trellis-quickstart', 'planting-add-turnover'); // NEW
-            button.disabled = !enabled; // CHANGE: migrated planting overlay.
-            button.title = !opener ? 'Scheduler plugin is unavailable.' : (!allowed ? 'You do not have permission to schedule this planting group.' : (!hasDates ? 'Source occupancy dates are required.' : (!annualOk ? 'Turnover is available only for annual source groups.' : button.textContent))); // CHANGE: migrated planting overlay.
+            button.disabled = !status.allowed; // CHANGE
+            button.title = status.allowed ? button.textContent : status.reason; // CHANGE
             applyPlantingOverlayButtonStyle(button, 'add', { compact: true }); button.style.whiteSpace = 'nowrap'; // CHANGE: reuse the shared creation style without local paint overrides.
             mxEvent.addListener(button, 'mousedown', consumeOverlayControlEvent); // CHANGE: migrated planting overlay.
             mxEvent.addListener(button, 'dblclick', consumeOverlayControlEvent); // CHANGE: migrated planting overlay.
             mxEvent.addListener(button, 'click', async function (evt) { // CHANGE: migrated planting overlay.
                 consumeOverlayControlEvent(evt); // CHANGE: migrated planting overlay.
-                if (!enabled) return; // CHANGE: migrated planting overlay.
                 const liveSource = model.getCell(entry.sourceId); // CHANGE: migrated planting overlay.
-                if (!isTilerGroup(liveSource)) return; // CHANGE: migrated planting overlay.
+                const liveStatus = getSchedulingActionStatus(liveSource, mode); // CHANGE: dates, authority and plugin availability may have changed since rendering.
+                if (!liveStatus.allowed) { refresh(); return; } // CHANGE
                 try { // CHANGE: migrated planting overlay.
-                    await opener(ui, liveSource, { mode }); // CHANGE: migrated planting overlay.
+                    await liveStatus.opener(ui, liveSource, { mode }); // CHANGE
                     setTimeout(refresh, 0); // CHANGE: migrated planting overlay.
                 } catch (e) { // CHANGE: migrated planting overlay.
                     mxUtils.alert('Derived scheduling error: ' + (e && e.message ? e.message : String(e))); // CHANGE: migrated planting overlay.
@@ -9780,34 +9823,26 @@ Draw.loadPlugin(function (ui) {
             return hasTilerSchedule(source) ? 'Edit schedule' : 'Set schedule'; // CHANGE: legacy companion identity no longer changes schedule editing copy.
         } // CHANGE: migrated planting overlay.
 
-        function scheduleActionButtonTitleFor(source, opener, allowed) { // CHANGE: migrated planting overlay.
-            if (!allowed) return 'You do not have permission to schedule this planting group.'; // CHANGE: migrated planting overlay.
-            if (!opener) return 'Scheduler plugin is unavailable.'; // CHANGE: migrated planting overlay.
-            return scheduleActionButtonLabelFor(source); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
         function createScheduleActionButton(entry) { // CHANGE: migrated planting overlay.
             const source = entry && entry.sourceId ? model.getCell(entry.sourceId) : null; // CHANGE: migrated planting overlay.
             if (!isTilerGroup(source)) return null; // CHANGE: migrated planting overlay.
-            const opener = getScheduleDialogOpener(); // CHANGE: migrated planting overlay.
-            const allowed = canScheduleTilerGroup(source); // CHANGE: migrated planting overlay.
+            const status = getSchedulingActionStatus(source); // CHANGE
             const button = document.createElement('button'); // CHANGE: migrated planting overlay.
             button.type = 'button'; // CHANGE: migrated planting overlay.
             button.textContent = scheduleActionButtonLabelFor(source); // CHANGE: migrated planting overlay.
-            button.title = scheduleActionButtonTitleFor(source, opener, allowed); // CHANGE: migrated planting overlay.
-            button.disabled = !opener || !allowed; // CHANGE: migrated planting overlay.
+            button.title = status.allowed ? button.textContent : status.reason; // CHANGE
+            button.disabled = !status.allowed; // CHANGE
             applyPlantingOverlayButtonStyle(button, 'open', { compact: true }); // CHANGE: migrated planting overlay.
             button.style.whiteSpace = 'nowrap'; // CHANGE: migrated planting overlay.
             mxEvent.addListener(button, 'mousedown', consumeOverlayControlEvent); // CHANGE: migrated planting overlay.
             mxEvent.addListener(button, 'dblclick', consumeOverlayControlEvent); // CHANGE: migrated planting overlay.
             mxEvent.addListener(button, 'click', async function (evt) { // CHANGE: migrated planting overlay.
                 consumeOverlayControlEvent(evt); // CHANGE: migrated planting overlay.
-                if (!opener) return; // CHANGE: migrated planting overlay.
                 const liveSource = model.getCell(entry.sourceId); // CHANGE: migrated planting overlay.
-                if (!isTilerGroup(liveSource)) return; // CHANGE: migrated planting overlay.
-                if (!canScheduleTilerGroup(liveSource)) return; // CHANGE: migrated planting overlay.
+                const liveStatus = getSchedulingActionStatus(liveSource); // CHANGE: never open using cached permission or a stale plugin reference.
+                if (!liveStatus.allowed) { refresh(); return; } // CHANGE
                 try { // CHANGE: migrated planting overlay.
-                    await opener(ui, liveSource); // CHANGE: migrated planting overlay.
+                    await liveStatus.opener(ui, liveSource); // CHANGE
                     setTimeout(refresh, 0); // CHANGE: migrated planting overlay.
                 } catch (e) { // CHANGE: migrated planting overlay.
                     mxUtils.alert('Scheduling error: ' + (e && e.message ? e.message : String(e))); // CHANGE: migrated planting overlay.
@@ -9974,7 +10009,6 @@ Draw.loadPlugin(function (ui) {
             subtitle.style.fontSize = '10px'; // CHANGE: migrated planting overlay.
             titleWrap.appendChild(title); // CHANGE: migrated planting overlay.
             titleWrap.appendChild(subtitle); // CHANGE: migrated planting overlay.
-            appendPlantGrowthDetails(titleWrap, model.getCell(entry.sourceId)); // NEW
             header.appendChild(titleWrap); // CHANGE: migrated planting overlay.
 
             const actions = document.createElement('div'); // CHANGE: migrated planting overlay.
@@ -9986,7 +10020,7 @@ Draw.loadPlugin(function (ui) {
 
             const toggle = document.createElement('div'); // CHANGE: migrated planting overlay.
             toggle.className = 'trellis-mode-toggle'; toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Planting view'); // CHANGE: shared joined selector. // CHANGE: match the irrigation Build/Analysis selector.
-            toggle.appendChild(createModeButton(entry, 'Cards', MODE_CARDS)); // CHANGE: migrated planting overlay.
+            toggle.appendChild(createModeButton(entry, 'Tasks', MODE_CARDS)); // CHANGE: name the linked work while preserving the existing mode.
             toggle.appendChild(createModeButton(entry, 'Schedule', MODE_SCHEDULE)); // CHANGE: migrated planting overlay.
             toggle.appendChild(createModeButton(entry, 'Spacing', MODE_SPACING)); // CHANGE: migrated planting overlay.
             actions.appendChild(toggle); // CHANGE: migrated planting overlay.
@@ -10019,7 +10053,6 @@ Draw.loadPlugin(function (ui) {
             title.style.textOverflow = 'ellipsis'; // CHANGE: migrated planting overlay.
             title.style.whiteSpace = 'nowrap'; // CHANGE: migrated planting overlay.
             header.appendChild(title); // CHANGE: migrated planting overlay.
-            appendPlantGrowthDetails(header, model.getCell(entry.sourceId)); // NEW
 
             const toggle = document.createElement('div'); // CHANGE: migrated planting overlay.
             toggle.className = 'trellis-mode-toggle'; toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Planting view'); // CHANGE: shared joined selector. // CHANGE: schedule-only groups use the same joined mode selector.
@@ -10052,7 +10085,7 @@ Draw.loadPlugin(function (ui) {
             button.textContent = label; // CHANGE: migrated planting overlay.
             button.dataset.plantingView = mode; // CHANGE: identify the replacement segment after a view rebuild.
             const guideTarget = { cards: 'planting-view-cards', schedule: 'planting-view-schedule', spacing: 'planting-view-spacing' }[mode]; window.TrellisQuickstartCatalog?.bindControls({ [guideTarget]: button }); // CHANGE
-            button.title = mode === MODE_CARDS ? 'Show linked planting cards.' : mode === MODE_SCHEDULE ? 'Show planting schedules and occupancy dates.' : 'Edit planting spacing and offsets.'; // CHANGE
+            button.title = mode === MODE_CARDS ? 'Show linked planting tasks.' : mode === MODE_SCHEDULE ? 'Show planting schedules and occupancy dates.' : 'Edit planting spacing and offsets.'; // CHANGE: match the Tasks tab label.
             const active = (activeOverride || activeMode) === mode; // CHANGE: migrated planting overlay.
             button.setAttribute('aria-pressed', String(active)); // CHANGE: expose the selected planting view.
             if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === 'function') { // CHANGE: share the irrigation mode styling.
@@ -10675,9 +10708,13 @@ Draw.loadPlugin(function (ui) {
             })); // CHANGE
             refreshPatterns(); // CHANGE
             apply.textContent = options.applyLabel || 'Apply'; // CHANGE
-            async function applySpacing() { // CHANGE: native Apply and handoff share validation and the graph command.
+            async function applySpacing() {
+                const loadingScope = window.TrellisLoading?.begin('garden-settings'); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+ // CHANGE: native Apply and handoff share validation and the graph command.
                 commitSpacing(); // CHANGE: editor handoffs can submit without a browser blur event.
-                if (apply.disabled || options.live) return !rowStates.some(spacingRowChanged); // CHANGE
+                if (apply.disabled || options.live) return await !rowStates.some(spacingRowChanged); // CHANGE
                 try { // CHANGE: migrated planting overlay.
                     if (entry.spacingHold) await entry.spacingHold.acquire(); // NEW
                     if (entry.spacingHold && (!wrap.isConnected || !entry.spacingHold.active())) return false; // CHANGE
@@ -10705,6 +10742,7 @@ Draw.loadPlugin(function (ui) {
                     setStatus(e && e.message ? e.message : String(e), 'error'); // CHANGE: migrated planting overlay.
                     return false; // NEW
                 } // CHANGE: migrated planting overlay.
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             } // CHANGE
             apply.addEventListener('click', event => { consumeOverlayControlEvent(event); applySpacing(); }); // NEW
             applySetDefault.addEventListener('click', async function (evt) { // CHANGE: migrated planting overlay.
@@ -11734,16 +11772,6 @@ Draw.loadPlugin(function (ui) {
         return { refresh, hide }; // NEW
     } // NEW
 
-    /** Add the same estimated stage description to both selected-group panel variants. */ // NEW
-    function appendPlantGrowthDetails(header, cell) { // NEW
-        if (!isTilerGroup(cell)) return; // NEW
-        const detail = document.createElement('div'); // NEW
-        detail.dataset.trellisGrowthDetails = cell.id; // NEW
-        detail.style.cssText = 'font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#374151);'; // NEW
-        header.appendChild(detail); // NEW
-        graph.__trellisPlantingGroup?.growth?.updateDetail(detail, cell); // NEW
-    } // NEW
-
     /** Keep native circle previews authoritative while ordinary redraws still read authored coordinates. // CHANGE
      * The renderer temporarily receives the native screen-space offset; model geometry never changes.
      * Native preview updates already translate their states, so their nested redraws must bypass this adapter.
@@ -11825,7 +11853,374 @@ Draw.loadPlugin(function (ui) {
         }; // CHANGE
     } // CHANGE
 
-    /** Own transient estimates, personal outline preferences, paint hooks and badges without changing model cells. */ // CHANGE
+
+    /** Experimental, graph-local SVG/PNG artwork cache. Labels and native hit geometry always remain live. */ // CHANGE
+    function createPlantingImageCacheController() { // NEW
+        const renderer = graph.cellRenderer, view = graph.view, entries = new Map(), members = new WeakMap(); // NEW
+        const queued = new Set(), deferred = new Set(), revisions = new WeakMap(), failed = new Map(), decoders = new Set(), cleanups = [], waiters = []; // CHANGE
+        const stats = { captures: 0, failures: 0, captureMs: 0, activationMs: 0, discarded: 0, evictions: 0, pinnedDeferrals: 0, rasterMs: 0, downsampledCaptures: 0, peakPixelBytes: 0 }; // CHANGE
+        const MAX_BYTES = 32 * 1024 * 1024; // NEW
+        const MAX_PIXEL_BYTES = 32 * 1024 * 1024; // NEW: logical resident/reserved RGBA pixels; not a bound on total renderer memory.
+        let enabled = false, disposed = false, bypass = 0, frame = null, building = false, epoch = 0, bytes = 0, gesture = null, ending = 0; // NEW
+        let format = 'svg', pixelBytes = 0, reservedPixelBytes = 0, density = displayDensity(); // NEW: preserve the existing internal default and disabled startup.
+
+        function displayDensity() { const value = Number(window.devicePixelRatio); return Number.isFinite(value) && value > 0 ? value : 1; } // NEW
+
+        function hook(owner, name, wrap) { // NEW
+            const original = owner?.[name]; // NEW
+            if (typeof original !== 'function') return; // NEW
+            const replacement = wrap(original); owner[name] = replacement; // NEW
+            cleanups.push(() => { if (owner[name] === replacement) owner[name] = original; }); // NEW
+        } // NEW
+        function listen(source, name, callback) { // NEW
+            if (!source?.addListener || !name) return; // NEW
+            source.addListener(name, callback); cleanups.push(() => source.removeListener(callback)); // NEW
+        } // NEW
+        function native(operation) { bypass++; try { return operation(); } finally { bypass--; } } // NEW
+        function groupFor(cell) { // NEW
+            if (!cell || typeof cell.getParent !== 'function') return null; // NEW: previous values/geometries in model changes are not cells.
+            for (let current = cell; current; current = model.getParent(current)) if (isTilerGroup(current)) return current; // NEW
+            return null; // NEW
+        } // NEW
+        function selected(group) { // NEW
+            return (graph.getSelectionCells?.() || []).some(cell => cell === group || model.isAncestor(group, cell)); // NEW
+        } // NEW
+        function eligible(group, preview = false) { // NEW
+            if (!enabled || disposed || !model.contains(group) || !view.getState(group)?.shape?.node || !plantingDetailEligible(group) || isCollapsedLOD(group)) return false; // NEW: a drill-down root has no native group drawing slot.
+            if (!preview && (selected(group) || graph.__trellisBedTransforms?.isPreviewing(group))) return false; // NEW
+            const editing = graph.cellEditor?.getEditingCell?.(); // NEW
+            return !editing || groupFor(editing) !== group; // NEW
+        } // NEW
+        function shapeStates(group) { // NEW
+            return (model.getChildren(group) || []).filter(isPlantCircle).map(cell => view.getState(cell)).filter(state => state?.shape?.node); // NEW
+        } // NEW
+        function finishWaiters() { // NEW
+            if (frame != null || building || queued.size) return; // NEW
+            waiters.splice(0).forEach(resolve => resolve()); // NEW
+        } // NEW
+        function schedule(group) { // NEW
+            if (!eligible(group) || failed.get(group) === (revisions.get(group) || 0)) return; // NEW
+            queued.add(group); // NEW
+            if (frame == null && !building) frame = window.requestAnimationFrame(processQueue); // NEW
+        } // NEW
+        /** Reattach in reverse order so saved next-sibling anchors preserve native circle/label stacking. */ // NEW
+        function makeLive(entry) { // NEW
+            if (!entry?.cached) return; // NEW
+            const started = performance.now(); entry.cached = false; entry.image.node?.remove(); // NEW
+            native(() => { // NEW
+                for (const record of entry.records.slice().reverse()) { // NEW
+                    const state = record.state; // NEW
+                    if (view.getState(state.cell) !== state || !model.contains(state.cell) || state.shape?.node !== record.node) continue; // NEW
+                    const next = record.next?.parentNode === record.parent ? record.next : state.text?.node?.parentNode === record.parent ? state.text.node : null; // NEW
+                    record.parent.insertBefore(record.node, next); // NEW
+                    renderer.redraw(state, true); // NEW
+                } // NEW
+            }); // NEW
+            stats.activationMs += performance.now() - started; // NEW
+        } // NEW
+        function forget(group) { // NEW
+            const entry = entries.get(group); if (!entry) return; // NEW
+            makeLive(entry); entries.delete(group); bytes -= entry.bytes; pixelBytes -= entry.pixelBytes || 0; // CHANGE
+            entry.records.forEach(record => members.delete(record.state.cell)); entry.image.destroy(); // NEW
+        } // NEW
+        /** Images use the group's native screen origin; artwork already includes the children's visual rotation. */ // NEW
+        function position(entry) { // NEW
+            const state = view.getState(entry.group); if (!state || !entry.image.node) return; // NEW
+            const scale = view.scale; // NEW
+            entry.image.bounds = new mxRectangle(state.x + entry.offset.x * scale, state.y + entry.offset.y * scale, entry.offset.width * scale, entry.offset.height * scale); // NEW
+            entry.image.scale = scale; entry.image.redraw(); // NEW
+            entry.image.node.style.pointerEvents = 'none'; // NEW
+            entry.image.node.querySelectorAll('*').forEach(node => node.setAttribute('pointer-events', 'none')); // NEW
+        } // NEW
+        function publish(entry, preview = false) { // NEW
+            if (entry.cached || entry.version !== (revisions.get(entry.group) || 0) || !eligible(entry.group, preview)) return; // NEW
+            if (entry.records.some(record => view.getState(record.state.cell) !== record.state || record.state.shape?.node !== record.node || !record.node.parentNode)) return; // NEW
+            entry.records.forEach(record => { record.parent = record.node.parentNode; record.next = record.node.nextSibling; }); // NEW
+            entry.records[0].parent.insertBefore(entry.image.node, entry.records[0].node); // NEW: occupy the original first-circle slot, after the native group title.
+            entry.records.forEach(record => record.node.remove()); entry.cached = true; // NEW
+            position(entry); // NEW
+        } // NEW
+        function invalidate(group) { // NEW
+            if (!enabled || !group) return; // NEW
+            revisions.set(group, (revisions.get(group) || 0) + 1); failed.delete(group); // NEW
+            const entry = entries.get(group); // NEW
+            if (entry && !entry.previews) forget(group); // NEW
+            schedule(group); // NEW
+        } // NEW
+        /** Snapshot the native SVG nodes rather than export painters, which intentionally use mature growth footprints. */ // NEW
+        function copyArtwork(source) { // NEW
+            const copy = source.cloneNode(true), originals = [source, ...source.querySelectorAll('*')], copies = [copy, ...copy.querySelectorAll('*')]; // NEW
+            copies.forEach((node, index) => { // NEW
+                const computed = window.getComputedStyle(originals[index]); // NEW
+                node.removeAttribute('id'); // NEW
+                for (const attr of Array.from(node.attributes)) { // NEW
+                    if (/^on/i.test(attr.name)) node.removeAttribute(attr.name); // NEW
+                    else if (attr.name !== 'style' && /\bvar\(|light-dark\(|currentColor/i.test(attr.value)) node.setAttribute(attr.name, computed.getPropertyValue(attr.name)); // NEW
+                } // NEW
+                for (const property of Array.from(node.style)) if (/\bvar\(|light-dark\(|currentColor/i.test(node.style.getPropertyValue(property))) node.style.setProperty(property, computed.getPropertyValue(property)); // NEW
+            }); // NEW
+            copy.style.visibility = 'visible'; return copy; // NEW
+        } // NEW
+        function capture(group) { // NEW
+            const state = view.getState(group), states = shapeStates(group), policy = window.TrellisContentPolicy; // NEW
+            if (!states.length || !policy || states.some(child => !(child.shape instanceof mxEllipse) || child.shape.node.namespaceURI !== mxConstants.NS_SVG)) throw new Error('Unsupported native artwork'); // NEW
+            if ((model.getChildren(group) || []).some(child => !isPlantCircle(child))) throw new Error('Mixed native child stacking'); // NEW
+            for (const child of states) for (const other of states) if (child !== other && child.text?.boundingBox && mxUtils.intersects(child.text.boundingBox, other.shape.boundingBox || other)) throw new Error('Overlapping native label stacking'); // NEW: a single body image cannot preserve interleaved labels when neighboring circles overlap them.
+            const bounds = states.reduce((box, child) => { const next = child.shape.boundingBox || new mxRectangle(child.x, child.y, child.width, child.height); if (!box) return mxRectangle.fromRectangle(next); box.add(next); return box; }, null); // NEW
+            if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null; // NEW
+            bounds.grow(2); // NEW
+            const requestedDensity = displayDensity(); // NEW: native bounds already contain view.scale; apply DPR only once.
+            if (format === 'png') { // NEW
+                const right = Math.ceil((bounds.x + bounds.width) * requestedDensity), bottom = Math.ceil((bounds.y + bounds.height) * requestedDensity); // NEW
+                bounds.x = Math.floor(bounds.x * requestedDensity) / requestedDensity; bounds.y = Math.floor(bounds.y * requestedDensity) / requestedDensity; // NEW
+                bounds.width = right / requestedDensity - bounds.x; bounds.height = bottom / requestedDensity - bounds.y; // NEW
+            } // NEW
+            const svg = document.createElementNS(mxConstants.NS_SVG, 'svg'), drawing = document.createElementNS(mxConstants.NS_SVG, 'g'); // NEW
+            svg.setAttribute('xmlns', mxConstants.NS_SVG); svg.setAttribute('width', bounds.width); svg.setAttribute('height', bounds.height); svg.setAttribute('viewBox', '0 0 ' + bounds.width + ' ' + bounds.height); // NEW
+            drawing.setAttribute('transform', 'translate(' + -bounds.x + ' ' + -bounds.y + ')'); svg.appendChild(drawing); // NEW
+            for (const child of states) { // NEW
+                drawing.appendChild(copyArtwork(child.shape.node)); // NEW
+            } // NEW
+            const data = mxUtils.getXml(svg); // NEW
+            if (/\bvar\(|light-dark\(|currentColor/.test(data)) throw new Error('Unresolved SVG appearance'); // NEW
+            policy.validateSvg(svg); policy.textLimit(data, policy.LIMITS.svg); // NEW
+            const uri = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(data))); // NEW
+            if (policy.imageSource(uri) !== uri) throw new Error('Native SVG was changed by image policy'); // NEW
+            const scale = view.scale; // NEW
+            return { group, format, requestedDensity, bounds, pixelBytes: 0, version: revisions.get(group) || 0, records: states.map(child => ({ state: child, node: child.shape.node })), bytes: policy.bytes(uri), uri, offset: { x: (bounds.x - state.x) / scale, y: (bounds.y - state.y) / scale, width: bounds.width / scale, height: bounds.height / scale } }; // CHANGE
+        } // NEW
+        /** Decode before replacing artwork. Timeout, context changes and invalid SVG retain the native drawing. */ // NEW
+        function decode(uri, consume = null) { // CHANGE: PNG rasterization consumes the temporary decoded SVG synchronously.
+            return new Promise(resolve => { // NEW
+                let finished = false; // NEW
+                const image = new Image(), timeout = window.setTimeout(() => done(false), 2000); // NEW
+                const cancel = () => { done(false); image.src = ''; }; decoders.add(cancel); // NEW
+                function done(result) { if (finished) return; finished = true; window.clearTimeout(timeout); decoders.delete(cancel); image.onload = image.onerror = null; if (consume) image.src = ''; resolve(result); } // CHANGE
+                image.onload = () => { try { done(consume ? consume(image) : true); } catch (error) { stats.lastFailure = error.code || error.message; done(false); } }; image.onerror = () => done(false); image.src = uri; // CHANGE
+            }); // NEW
+        } // NEW
+        /** Evict only unpinned caches. Reservations prevent allocating an unaccounted canvas. */ // CHANGE
+        function makeRoom(encodedCost, pixelCost) { // CHANGE
+            for (const [group, entry] of entries) { // CHANGE
+                if (bytes + encodedCost <= MAX_BYTES && pixelBytes + reservedPixelBytes + pixelCost <= MAX_PIXEL_BYTES) break; // CHANGE
+                if (!entry.previews) { forget(group); stats.evictions++; } // CHANGE
+            } // CHANGE
+            return bytes + encodedCost <= MAX_BYTES && pixelBytes + reservedPixelBytes + pixelCost <= MAX_PIXEL_BYTES; // CHANGE
+        } // CHANGE
+        function reserveRaster(entry) { // CHANGE
+            const desiredWidth = Math.max(1, Math.round(entry.bounds.width * entry.requestedDensity)), desiredHeight = Math.max(1, Math.round(entry.bounds.height * entry.requestedDensity)); // CHANGE
+            if (!Number.isSafeInteger(desiredWidth) || !Number.isSafeInteger(desiredHeight)) throw new Error('Invalid bitmap dimensions'); // CHANGE
+            const maximumPixels = Math.min(MAX_PIXEL_BYTES / 4, window.TrellisContentPolicy.LIMITS.pixels); // CHANGE
+            const reduction = Math.min(1, Math.sqrt(maximumPixels / (desiredWidth * desiredHeight)), maximumPixels / desiredWidth, maximumPixels / desiredHeight); // CHANGE
+            entry.pixelWidth = Math.max(1, Math.floor(desiredWidth * reduction)); entry.pixelHeight = Math.max(1, Math.floor(desiredHeight * reduction)); // CHANGE
+            entry.pixelBytes = entry.pixelWidth * entry.pixelHeight * 4; // CHANGE
+            entry.effectiveDensity = Math.min(entry.pixelWidth / entry.bounds.width, entry.pixelHeight / entry.bounds.height); // CHANGE
+            entry.downsampled = entry.pixelWidth < desiredWidth || entry.pixelHeight < desiredHeight; // CHANGE
+            if (entry.pixelBytes > MAX_PIXEL_BYTES) throw new Error('Bitmap exceeds decoded pixel budget'); // CHANGE
+            if (!makeRoom(0, entry.pixelBytes)) { deferred.add(entry.group); stats.pinnedDeferrals++; return false; } // CHANGE
+            reservedPixelBytes += entry.pixelBytes; stats.peakPixelBytes = Math.max(stats.peakPixelBytes, pixelBytes + reservedPixelBytes); // CHANGE
+            return true; // CHANGE
+        } // CHANGE
+        /** Rasterize the same validated native artwork; never retain the SVG image or canvas in an entry. */ // CHANGE
+        function rasterize(entry, source) { // CHANGE
+            const canvas = document.createElement('canvas'), started = performance.now(); // CHANGE
+            try { // CHANGE
+                canvas.width = entry.pixelWidth; canvas.height = entry.pixelHeight; // CHANGE
+                const context = canvas.getContext('2d', { alpha: true }); if (!context) throw new Error('Bitmap canvas is unavailable'); // CHANGE
+                context.drawImage(source, 0, 0, canvas.width, canvas.height); // CHANGE
+                const uri = canvas.toDataURL('image/png'), policy = window.TrellisContentPolicy; // CHANGE
+                if (!uri.startsWith('data:image/png;base64,') || policy.imageSource(uri) !== uri) throw new Error('Bitmap rejected by image policy'); // CHANGE
+                entry.bytes = policy.bytes(uri); return uri; // CHANGE
+            } finally { canvas.width = 0; canvas.height = 0; stats.rasterMs += performance.now() - started; } // CHANGE
+        } // CHANGE
+        function currentCapture(entry, generation, version) { // CHANGE
+            return generation === epoch && entry.format === format && eligible(entry.group) && version === (revisions.get(entry.group) || 0) && entry.records.every(record => view.getState(record.state.cell) === record.state && record.state.shape?.node === record.node) && (entry.format !== 'png' || entry.requestedDensity === displayDensity()); // CHANGE
+        } // CHANGE
+        async function processQueue() { // CHANGE
+            frame = null; building = true; // CHANGE
+            const group = queued.values().next().value; queued.delete(group); // CHANGE
+            const generation = epoch, version = revisions.get(group) || 0, started = performance.now(); // CHANGE
+            let reservation = 0; // CHANGE
+            try { // CHANGE
+                if (eligible(group) && !entries.get(group)?.cached) { // CHANGE
+                    forget(group); // CHANGE
+                    const entry = native(() => capture(group)); // CHANGE
+                    if (entry?.format === 'png') { // CHANGE
+                        if (!reserveRaster(entry)) return; // CHANGE
+                        reservation = entry.pixelBytes; // CHANGE
+                        const png = await decode(entry.uri, image => currentCapture(entry, generation, version) ? rasterize(entry, image) : false); // CHANGE
+                        entry.uri = png || ''; // Drop the intermediate SVG URI even when conversion fails. // CHANGE
+                    } // CHANGE
+                    if (entry?.uri && entry.bytes <= MAX_BYTES && currentCapture(entry, generation, version) && await decode(entry.uri)) { // CHANGE
+                        if (!currentCapture(entry, generation, version)) stats.discarded++; // CHANGE
+                        else if (makeRoom(entry.bytes, 0)) { // CHANGE
+                            entry.image = new mxImageShape(new mxRectangle(), entry.uri); entry.image.preserveImageAspect = false; entry.image.init(view.drawPane); // CHANGE
+                            reservedPixelBytes -= reservation; reservation = 0; // CHANGE
+                            entries.set(group, entry); bytes += entry.bytes; pixelBytes += entry.pixelBytes; // CHANGE
+                            entry.records.forEach(record => members.set(record.state.cell, entry)); // CHANGE
+                            publish(entry); stats.captures++; if (entry.downsampled) stats.downsampledCaptures++; // CHANGE
+                        } else { deferred.add(group); stats.pinnedDeferrals++; } // CHANGE
+                    } else if (entry && !currentCapture(entry, generation, version)) stats.discarded++; // CHANGE: selection and view replacement discard work without poisoning later capture attempts.
+                    else { stats.failures++; stats.lastFailure ||= 'Image preparation failed'; failed.set(group, version); } // CHANGE
+                } // CHANGE
+            } catch (error) { stats.failures++; stats.lastFailure = error.code || error.message; failed.set(group, version); } // CHANGE
+            finally { // CHANGE
+                reservedPixelBytes -= reservation; // CHANGE
+                stats.captureMs += performance.now() - started; building = false; // CHANGE
+                syncDensity(); // CHANGE
+                if (frame == null && queued.size && enabled && !disposed) frame = window.requestAnimationFrame(processQueue); // CHANGE
+                finishWaiters(); // CHANGE
+            } // CHANGE
+        } // CHANGE
+        function refreshVisible() { // NEW
+            if (!enabled) return; // NEW
+            for (const [group] of entries) if (!eligible(group, true)) forget(group); // NEW
+            for (const state of view.states.getValues()) if (isTilerGroup(state.cell) && !entries.get(state.cell)?.cached) schedule(state.cell); // NEW
+        } // NEW
+        function reset() { // NEW
+            epoch++; if (frame != null) window.cancelAnimationFrame(frame); frame = null; queued.clear(); failed.clear(); deferred.clear(); // CHANGE
+            for (const cancel of decoders) cancel(); // NEW: context changes and destruction also cancel in-flight image handlers and timeout work.
+            for (const [group] of entries) forget(group); // NEW
+            finishWaiters(); // NEW
+        } // NEW
+        function setEnabled(value) { // NEW
+            if (disposed || enabled === !!value) return; // NEW
+            enabled = !!value; reset(); if (enabled) refreshVisible(); // NEW
+        } // NEW
+        function setFormat(value) { // NEW
+            if (value !== 'svg' && value !== 'png') throw new Error('Unknown planting cache format'); // NEW
+            if (disposed || format === value) return; // NEW
+            format = value; reset(); if (enabled) refreshVisible(); // NEW
+        } // NEW
+        function syncDensity() { // NEW
+            const next = displayDensity(); if (next === density) return; density = next; // NEW
+            if (format === 'png' && enabled && !disposed) { reset(); refreshVisible(); } // NEW
+        } // NEW
+        /** Ready dormant caches allow selected groups to use the same native drag membership and transforms. */ // NEW
+        function beginPreview(groups) { // NEW
+            const active = []; // NEW
+            for (const group of new Set(groups)) { // NEW
+                const entry = entries.get(group); // NEW
+                if (!entry || entry.version !== (revisions.get(group) || 0) || !eligible(group, true)) continue; // NEW
+                entry.previews = (entry.previews || 0) + 1; publish(entry, true); if (entry.cached) active.push(entry); // NEW
+                else entry.previews--; // NEW: a stale native node cannot leave an unowned preview hold.
+            } // NEW
+            let cleared = false; // NEW
+            return { clear() { // NEW
+                if (cleared) return; cleared = true; // NEW
+                active.forEach(entry => { // NEW
+                    entry.previews--; // NEW
+                    if (entries.get(entry.group) !== entry) return; // NEW: disabling, state replacement or page changes may already have disposed this preview's image.
+                    if (!entry.previews) { // NEW
+                        if (entry.version !== (revisions.get(entry.group) || 0)) forget(entry.group); // NEW
+                        else if (!eligible(entry.group)) makeLive(entry); // NEW
+                        else { entry.image.node.style.visibility = ''; position(entry); } // NEW
+                        schedule(entry.group); // NEW
+                    } // NEW
+                }); // NEW
+                const retry = Array.from(deferred); deferred.clear(); retry.forEach(schedule); // NEW: retry budget-blocked captures after pinned previews release storage.
+            } }; // NEW
+        } // NEW
+        function withLiveRendering(operation) { // NEW
+            const cached = Array.from(entries.values()).filter(entry => entry.cached); // NEW
+            cached.forEach(makeLive); // NEW
+            try { return native(operation); } finally { cached.forEach(entry => { if (entries.get(entry.group) === entry) publish(entry); }); refreshVisible(); } // NEW
+        } // NEW
+
+        hook(renderer, 'redraw', original => function (state, force, rendering) { // NEW
+            if (!enabled || bypass) return original.apply(this, arguments); // NEW
+            let entry = members.get(state.cell); // NEW
+            if (entry && force && !entry.previews) { invalidate(entry.group); entry = null; } // NEW: growth can change a selected planting while its ready preview image is dormant.
+            if (entry?.cached && rendering !== false) { // NEW
+                original.call(this, state, force, false); // NEW
+                state.shape?.updateBoundingBox(); // NEW: off-pane geometry must still contribute current overhang/scroll bounds.
+                this.redrawLabel(state, force); this.redrawCellOverlays(state, force); this.redrawControl(state, force); // NEW
+                return; // NEW
+            } // NEW
+            const result = original.apply(this, arguments); // NEW
+            if (isTilerGroup(state.cell)) { // NEW
+                const current = entries.get(state.cell); // NEW
+                if (current?.cached) position(current); else schedule(state.cell); // NEW
+            } // NEW
+            return result; // NEW
+        }); // NEW
+        hook(renderer, 'getShapesForState', original => function (state) { // NEW
+            const shapes = original.apply(this, arguments); if (!enabled || bypass) return shapes; // NEW
+            const entry = members.get(state.cell); // NEW
+            if (entry?.cached) return shapes.filter(shape => shape !== state.shape); // NEW
+            const group = entries.get(state.cell); // NEW
+            return group?.cached ? [...shapes, group.image] : shapes; // NEW
+        }); // NEW
+        hook(renderer, 'destroy', original => function (state) { // NEW
+            if (enabled && !bypass) { // NEW
+                const group = members.get(state.cell)?.group || (isTilerGroup(state.cell) ? state.cell : null); // NEW
+                if (group) forget(group); // NEW
+            } // NEW
+            return original.apply(this, arguments); // NEW
+        }); // NEW
+        hook(graph.getSelectionModel?.(), 'cellAdded', original => function (cell) { // NEW
+            if (enabled) makeLive(entries.get(groupFor(cell))); // NEW
+            return original.apply(this, arguments); // NEW
+        }); // NEW
+        hook(graph, 'startEditingAtCell', original => function (cell) { // NEW
+            if (enabled) makeLive(entries.get(groupFor(cell || graph.getSelectionCell()))); // NEW
+            return original.apply(this, arguments); // NEW
+        }); // NEW
+        hook(graph, 'getSvg', original => function () { const args = arguments; return enabled ? withLiveRendering(() => original.apply(this, args)) : original.apply(this, args); }); // NEW
+        hook(graph.graphHandler, 'updateLivePreview', original => function () { // NEW
+            if (enabled && !gesture && !this.cloning && !this.suspended && this.livePreviewActive) { // NEW
+                const groups = (this.cells || []).filter(cell => isTilerGroup(cell) && !graph.__trellisBedTransforms?.isPreviewing(cell)); // NEW
+                gesture = beginPreview(groups); // NEW
+            } // NEW
+            return original.apply(this, arguments); // NEW
+        }); // NEW
+        for (const name of ['mouseUp', 'reset', 'resetLivePreview', 'suspend', 'destroy']) hook(graph.graphHandler, name, original => function () { // NEW
+            ending++; try { return original.apply(this, arguments); } finally { if (--ending === 0) { gesture?.clear(); gesture = null; } } // NEW
+        }); // NEW
+        listen(graph.getSelectionModel?.(), mxEvent.CHANGE, refreshVisible); // NEW
+        listen(model, mxEvent.CHANGE, (_sender, event) => { // NEW
+            if (!enabled) return; // NEW
+            const edit = event.getProperty('edit'), affected = new Set(); // NEW
+            for (const change of edit?.changes || []) { // NEW
+                if (change.constructor.name === 'mxRootChange') { reset(); refreshVisible(); return; } // NEW
+                const cell = change.cell || change.child; // NEW
+                if (isTilerGroup(cell) && change.constructor.name === 'mxGeometryChange') { // NEW
+                    const before = change.previous, after = model.getGeometry(cell); // NEW
+                    const translated = before?.clone(); if (translated && after) { translated.x = after.x; translated.y = after.y; if (translated.equals(after)) continue; } // NEW: pure translation reuses normalized artwork; other geometry changes invalidate it.
+                } // NEW
+                const group = groupFor(cell) || groupFor(change.previous); // NEW
+                if (group) affected.add(group); // NEW
+                if (cell && !group) for (const [candidate] of entries) if (model.isAncestor(cell, candidate)) affected.add(candidate); // NEW
+            } // NEW
+            affected.forEach(invalidate); refreshVisible(); // NEW
+        }); // NEW
+        function invalidateVisibleArtwork() { if (enabled) for (const state of view.states.getValues()) if (isTilerGroup(state.cell)) invalidate(state.cell); } // NEW: retry scale-dependent overlap and resolved appearance when their context changes.
+        listen(view, mxEvent.SCALE, invalidateVisibleArtwork); listen(view, mxEvent.SCALE_AND_TRANSLATE, invalidateVisibleArtwork); // NEW
+        listen(ui, 'darkModeChanged', invalidateVisibleArtwork); // NEW: native light-dark colors update through CSS without a graph refresh.
+        if (window.addEventListener) { window.addEventListener('resize', syncDensity); cleanups.push(() => window.removeEventListener('resize', syncDensity)); } // NEW
+        if (window.matchMedia) { // NEW: monitor transitions can change DPR without a diagram zoom.
+            let query; // NEW
+            const changed = () => { syncDensity(); query?.removeEventListener?.('change', changed); query = window.matchMedia('(resolution: ' + displayDensity() + 'dppx)'); query.addEventListener?.('change', changed); }; // NEW
+            changed(); cleanups.push(() => query?.removeEventListener?.('change', changed)); // NEW
+        } // NEW
+        listen(graph, mxEvent.REFRESH, refreshVisible); listen(graph, 'trellisClustersChanged', refreshVisible); // NEW
+        listen(graph, mxEvent.EDITING_STOPPED, refreshVisible); // NEW
+        for (const source of [ui, ui.editor]) for (const name of ['fileLoaded', 'pageSelected']) listen(source, name, () => { if (enabled) { reset(); refreshVisible(); } }); // NEW
+        function dispose() { // NEW
+            if (disposed) return; // NEW
+            enabled = false; reset(); disposed = true; gesture?.clear(); gesture = null; // NEW
+            cleanups.splice(0).reverse().forEach(cleanup => cleanup()); // NEW
+        } // NEW
+        hook(graph, 'destroy', original => function () { dispose(); return original.apply(this, arguments); }); // NEW
+        return { // NEW
+            setEnabled, setFormat, invalidate, beginPreview, withLiveRendering, dispose, // CHANGE
+            shapeFor: group => enabled && entries.get(group)?.cached ? entries.get(group).image : null, // NEW
+            whenIdle: () => frame == null && !building && !queued.size ? Promise.resolve() : new Promise(resolve => waiters.push(resolve)), // NEW
+            snapshot: () => ({ enabled, format, devicePixelRatio: displayDensity(), entries: entries.size, cached: Array.from(entries.values()).filter(entry => entry.cached).length, queued: queued.size, deferred: deferred.size, pendingDecodes: decoders.size, bytes, pixelBytes, reservedPixelBytes, pixelBudget: MAX_PIXEL_BYTES, building, rasters: Array.from(entries.values()).filter(entry => entry.format === 'png').map(entry => ({ groupId: entry.group.id, width: entry.pixelWidth, height: entry.pixelHeight, requestedDensity: entry.requestedDensity, effectiveDensity: entry.effectiveDensity, downsampled: entry.downsampled })), ...stats }) // CHANGE
+        }; // NEW
+    } // NEW
+
+    /** Own estimated growth overlays, stable harvest glyphs and personal preferences without changing model cells. */ // CHANGE
     function createPlantGrowthController() { // NEW
         const entries = new Map(), outlines = new Map(), listeners = [], painted = new WeakMap(); // CHANGE: unchanged rendered glyphs retain their native paint and text caches.
         const sessionOutlines = new WeakMap(); // NEW: unidentified diagrams cannot share preferences merely because their cell IDs match.
@@ -11843,17 +12238,17 @@ Draw.loadPlugin(function (ui) {
             return null; // NEW
         } // NEW
         /** Resolve a local preference without creating diagram metadata or changing the saved drawing. */ // NEW
-        function harvestPreferenceIdentity(garden) { // NEW
+        function growthPreferenceIdentity(garden) { // NEW
             const users = window.Trellis?.users, user = users?.getCurrentUser?.(), actor = user?.id ? 'user:' + user.id : 'anonymous'; // NEW
             const diagram = users?.getDiagramKey?.({ create: false }); // NEW
             let root = garden; while (root && model.getParent(root)) root = model.getParent(root); // NEW
             const page = (ui.pages || []).find(candidate => candidate.root === root) || (root === model.getRoot() ? ui.currentPage : null); // NEW
             const pageId = page?.getId?.() || page?.id || page?.node?.getAttribute('id') || 'default-page'; // NEW
-            return { actor, key: diagram && garden?.id ? 'trellis.harvestSize.v1:' + JSON.stringify([actor, String(diagram), String(pageId), String(garden.id)]) : '' }; // NEW
+            return { actor, key: diagram && garden?.id ? 'trellis.currentGrowth.v1:' + JSON.stringify([actor, String(diagram), String(pageId), String(garden.id)]) : '' }; // NEW
         } // NEW
-        function getShowHarvestSize(garden) { // NEW
+        function getShowCurrentGrowth(garden) { // NEW
             if (!garden) return false; // NEW
-            const { actor, key } = harvestPreferenceIdentity(garden); // NEW
+            const { actor, key } = growthPreferenceIdentity(garden); // NEW
             if (!key) return sessionOutlines.get(garden)?.get(actor) === true; // NEW
             if (!outlines.has(key)) { // NEW
                 let enabled = false; try { enabled = JSON.parse(window.localStorage.getItem(key) || 'false') === true; } catch (_) { /* Optional or corrupt local storage uses the default. */ } // NEW
@@ -11861,9 +12256,9 @@ Draw.loadPlugin(function (ui) {
             } // NEW
             return outlines.get(key) === true; // NEW
         } // NEW
-        function setShowHarvestSize(garden, enabled) { // NEW
+        function setShowCurrentGrowth(garden, enabled) { // NEW
             if (!garden) return; // NEW
-            const { actor, key } = harvestPreferenceIdentity(garden), value = !!enabled; // NEW
+            const { actor, key } = growthPreferenceIdentity(garden), value = !!enabled; // NEW
             if (key) { // NEW
                 outlines.set(key, value); try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* Keep this session usable if persistence fails. */ } // NEW
             } else { // NEW
@@ -11874,7 +12269,7 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         function estimate(cell) { // NEW
             const core = window.USL?.scheduler?.sharedCore, entry = entries.get(cell?.id); // NEW
-            return entry?.state || core?.calculatePlantGrowthState(attributes(cell), {}, todayISO()) || { stage: 'unavailable', percentage: null, areaRatio: 1, basis: 'unavailable', reason: 'Scheduler growth calculations unavailable.', todayISO: todayISO() }; // NEW
+            return entry?.state || core?.calculatePlantGrowthState(attributes(cell), {}, todayISO()) || { stage: 'unavailable', percentage: null, overallPercentage: null, daysUntilCompletion: null, areaRatio: 1, basis: 'unavailable', reason: 'Scheduler growth calculations unavailable.', todayISO: todayISO() }; // CHANGE
         } // NEW
         function description(cell) { // NEW
             const state = estimate(cell); // NEW
@@ -11882,41 +12277,44 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         function tooltip(cell) { // NEW
             const state = estimate(cell), diameter = getPlantCircleDiameterPx(cell) / toPx(1); // NEW
-            return description(cell) + '\nEstimated for ' + state.todayISO + '\nBasis: ' + state.basis + '\nTarget harvest diameter: ' + Math.round(diameter * 10) / 10 + ' cm' + (state.reason ? '\n' + state.reason : ''); // NEW
+            if (state.stage === 'complete') return 'Completed'; // CHANGE: completed plantings need only their final status in the tooltip and accessible label.
+            const overall = state.overallPercentage == null ? 'unavailable' : state.overallPercentage + '%'; // CHANGE
+            const remaining = state.daysUntilCompletion == null ? 'unavailable' : state.daysUntilCompletion; // CHANGE
+            return 'Overall harvest readiness: ' + overall + '\nCurrent stage: ' + description(cell) + '\nDays until completion: ' + remaining + '\nTarget harvest diameter: ' + Math.round(diameter * 10) / 10 + ' cm' + (state.reason ? '\n' + state.reason : ''); // CHANGE: readiness leads, followed by stage progress and the calendar countdown.
         } // NEW
         function updateDetail(node, cell) { node.textContent = description(cell) + ' (estimated)'; node.title = tooltip(cell); } // NEW
-        function showOutline(cell) { // NEW
+        function showGrowthPreview(cell) { // CHANGE
             const frozen = circlePreview?.appearance(cell); if (frozen) return frozen.outline; // CHANGE
             const group = groupFor(cell), garden = group && gardenFor(group); // NEW
-            return !!group && getShowHarvestSize(garden); // CHANGE: restore every garden's own preference even before it becomes active.
+            const growth = group && estimate(group); // CHANGE: unavailable estimates use a full-size fallback that must never imply measured growth.
+            return !!growth && growth.stage !== 'unavailable' && Number.isFinite(growth.areaRatio) && getShowCurrentGrowth(garden); // CHANGE: each garden owns its optional current-growth overlay.
         } // NEW
         function diameterRatio(state) { // NEW
             const frozen = circlePreview?.appearance(state.cell); if (frozen) return frozen.ratio; // CHANGE
             const group = groupFor(state.cell), full = Math.min(state.width, state.height); // NEW
             return group && full > 0 ? Math.min(1, Math.max(Math.sqrt(estimate(group).areaRatio), Math.min(4, full) / full)) : 1; // NEW
         } // NEW
-        function growthPaintSignature(state) { return [state.shape, diameterRatio(state), showOutline(state.cell), state.width, state.height, state.view?.scale, state.style?.fontSize]; } // NEW: native creation already paints growth; unchanged labels do not need a second pass.
+        function growthPaintSignature(state) { return [state.shape, diameterRatio(state), showGrowthPreview(state.cell), state.width, state.height, state.view?.scale, state.style?.fontSize]; } // NEW: native creation already paints growth; unchanged labels do not need a second pass.
         function attachPaint(shape, state) { // NEW
             if (!shape || !isPlantCircle(state.cell) || shape.__trellisGrowthPaint) return shape; // NEW
             shape.__trellisGrowthPaint = true; // NEW
             const paint = shape.paintVertexShape; // NEW
             shape.paintVertexShape = function (canvas, x, y, width, height) { // NEW
                 if (disposed || canvas.root !== this.node) return paint.apply(this, arguments); // NEW: export canvases keep the saved harvest footprint.
-                if (showOutline(state.cell)) { // NEW
+                canvas.save(); canvas.setStrokeColor('#111827'); canvas.setDashed(false); // CHANGE: the solid harvest footprint is stable at every growth stage.
+                paint.call(this, canvas, x, y, width, height); canvas.restore(); // CHANGE: preserve the native fill and full harvest geometry.
+                if (showGrowthPreview(state.cell)) { // CHANGE
+                    const ratio = diameterRatio(state); // CHANGE: only the blue estimate follows growth.
                     canvas.save(); canvas.setAlpha(1); canvas.setFillColor(null); canvas.setStrokeColor('#2563eb'); canvas.setStrokeWidth(2.5 / (this.scale || 1)); // NEW
                     canvas.setDashed(true); canvas.setDashPattern('3 3'); // CHANGE: standard dashes follow the outline's fixed screen-size stroke width.
-                    canvas.ellipse(x, y, width, height); canvas.stroke(); canvas.restore(); // NEW
+                    canvas.ellipse(x + width * (1 - ratio) / 2, y + height * (1 - ratio) / 2, width * ratio, height * ratio); canvas.stroke(); canvas.restore(); // CHANGE: paint blue last so mature estimates remain visible over the solid boundary.
                 } // NEW
-                const ratio = diameterRatio(state); // NEW
-                canvas.save(); canvas.setStrokeColor('#111827'); canvas.setDashed(false); // CHANGE: black growth circles remain solid independently of outline styling.
-                paint.call(this, canvas, x + width * (1 - ratio) / 2, y + height * (1 - ratio) / 2, width * ratio, height * ratio); // NEW
-                canvas.restore(); // NEW
                 painted.set(state, growthPaintSignature(state)); // NEW: remember successful live painting, excluding standalone export canvases.
             }; // NEW
             return shape; // NEW
         } // NEW
         const renderer = graph.cellRenderer; // NEW
-        /** Resize live glyphs before native SVG/HTML drawing; exports continue to read the saved font size. */ // CHANGE
+        /** Keep live harvest labels readable at low zoom; exports continue to read the saved font size. */ // CHANGE
         function attachLabel(text, state) { // CHANGE
             if (!text || !isPlantCircle(state.cell) || text.__trellisGrowthLabel) return text; // CHANGE
             text.__trellisGrowthLabel = true; // CHANGE
@@ -11924,8 +12322,8 @@ Draw.loadPlugin(function (ui) {
             let lastSize = null; // CHANGE
             text.redraw = function () { // CHANGE
                 const savedSize = this.size; // CHANGE
-                const size = disposed ? savedSize : Math.max(8 / (this.scale || 1), savedSize * diameterRatio(state)); // CHANGE: an 8 CSS-pixel floor remains readable at every zoom, including seed circles.
-                if (size !== lastSize) this.lastValue = null; // CHANGE: HTML caching must not retain glyphs drawn at the previous growth size.
+                const size = disposed ? savedSize : Math.max(8 / (this.scale || 1), savedSize); // CHANGE: harvest-sized labels stay stable with an 8 CSS-pixel floor at low zoom.
+                if (size !== lastSize) this.lastValue = null; // CHANGE: HTML caching must not retain glyphs drawn below the current readable size.
                 this.size = size; lastSize = size; // CHANGE
                 try { return redraw.apply(this, arguments); } // CHANGE: native alignment, visibility and preview rules remain authoritative.
                 finally { this.size = savedSize; } // CHANGE: export paint and model styles retain the mature-size font.
@@ -11958,15 +12356,16 @@ Draw.loadPlugin(function (ui) {
             if (!layer) return; // NEW
             if (!entry.badge) { // NEW
                 entry.badge = document.createElement('span'); entry.badge.dataset.trellisGrowthBadge = cell.id; // NEW
-                entry.badge.style.cssText = 'position:absolute;width:30px;height:30px;box-sizing:border-box;border:1px solid var(--trellis-control-border,#6b7280);border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);pointer-events:auto;'; // NEW
+                entry.badge.style.cssText = 'position:absolute;height:30px;box-sizing:border-box;border:1px solid var(--trellis-control-border,#6b7280);border-radius:999px;display:flex;align-items:center;justify-content:center;white-space:nowrap;font:700 11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);pointer-events:auto;'; // CHANGE
                 ['mousedown', 'pointerdown', 'click', 'dblclick'].forEach(name => entry.badge.addEventListener(name, event => event.stopPropagation())); // NEW
                 layer.appendChild(entry.badge); // NEW
                 graph.__trellisOverlayVisibility?.mark(entry.badge); // NEW: informational overlays must not obstruct manipulation.
             } // NEW
-            const growth = estimate(cell), anchor = plantingHeaderAnchor(cell, state, 'right', 30, 30); // CHANGE
-            entry.badge.textContent = growth.percentage == null ? (['complete', 'established'].includes(growth.stage) ? '✓' : '—') : growth.percentage + '%'; // NEW
-            entry.badge.title = tooltip(cell); entry.badge.setAttribute('aria-label', description(cell)); // NEW
-            Object.assign(entry.badge.style, { display: 'flex', background: colors[growth.stage] || 'var(--trellis-surface-header,#e5e7eb)', left: Math.round(anchor.x - 15) + 'px', top: Math.round(anchor.y - 15) + 'px' }); // CHANGE
+            const growth = estimate(cell), harvesting = growth.stage === 'harvest', width = harvesting ? 84 : 48; // CHANGE: fixed screen-size pills reserve room for both harvest measures.
+            const anchor = plantingHeaderAnchor(cell, state, 'right', width, 30); // CHANGE
+            entry.badge.textContent = growth.overallPercentage == null ? '—' : growth.overallPercentage + '%' + (harvesting ? ' · ' + growth.percentage + '%' : ''); // CHANGE
+            entry.badge.title = tooltip(cell); entry.badge.setAttribute('aria-label', entry.badge.title); // CHANGE: name both measures even when the pill omits their labels.
+            Object.assign(entry.badge.style, { display: 'flex', width: width + 'px', background: colors[growth.stage] || 'var(--trellis-surface-header,#e5e7eb)', left: Math.round(anchor.x - width / 2) + 'px', top: Math.round(anchor.y - 15) + 'px' }); // CHANGE
         } // NEW
         function refresh() { // NEW
             scheduled = false; if (disposed) return; // NEW
@@ -11993,7 +12392,6 @@ Draw.loadPlugin(function (ui) {
                 refreshGroup(cell, entry); // NEW
             } // NEW
             for (const [id, entry] of entries) if (!live.has(id)) { entry.badge?.remove(); entries.delete(id); } // NEW
-            graph.container?.querySelectorAll('[data-trellis-growth-details]').forEach(node => { const cell = model.getCell(node.dataset.trellisGrowthDetails); if (cell) updateDetail(node, cell); }); // NEW
         } // NEW
         function schedule() { // NEW
             if (disposed || scheduled) return; scheduled = true; // NEW
@@ -12010,11 +12408,11 @@ Draw.loadPlugin(function (ui) {
         listen(ui.editor, 'fileLoaded', schedule); // NEW: re-evaluate persisted identities when another diagram opens.
         const events = ['resize', 'trellisPlantGrowthReady', 'trellisUsersSessionChanged', 'trellisUsersStoreChanged', 'usl:varietyEditorSaved', 'usl:growthStagesSaved', 'trellis:database-restored', 'trellisHistoryAfterRestore']; // CHANGE: repaint all gardens when personal identity changes.
         if (window.addEventListener) events.forEach(name => { window.addEventListener(name, invalidate); listeners.push(() => window.removeEventListener(name, invalidate)); }); // NEW
-        function reloadHarvestPreferences(event) { // NEW
-            if (event.key != null && !event.key.startsWith('trellis.harvestSize.v1:')) return; // NEW
+        function reloadGrowthPreferences(event) { // NEW
+            if (event.key != null && !event.key.startsWith('trellis.currentGrowth.v1:')) return; // NEW
             if (event.key == null) outlines.clear(); else outlines.delete(event.key); schedule(); // NEW
         } // NEW
-        if (window.addEventListener) { window.addEventListener('storage', reloadHarvestPreferences); listeners.push(() => window.removeEventListener('storage', reloadHarvestPreferences)); } // NEW
+        if (window.addEventListener) { window.addEventListener('storage', reloadGrowthPreferences); listeners.push(() => window.removeEventListener('storage', reloadGrowthPreferences)); } // NEW
         if (graph.container) { graph.container.addEventListener('scroll', schedule); listeners.push(() => graph.container.removeEventListener('scroll', schedule)); } // NEW
         function armRollover() { // NEW
             if (!window.setTimeout) return; // NEW: lightweight non-browser graph hosts do not own browser timers.
@@ -12035,17 +12433,29 @@ Draw.loadPlugin(function (ui) {
             disposeCircleBudgetLifecycle?.(); disposeCircleBudgetLifecycle = null; // CHANGE: stock mxGraph destruction does not emit DESTROY.
             dispose(); return originalDestroy?.apply(this, arguments); // CHANGE
         }; // CHANGE
-        circlePreview = createPlantCirclePreviewController(state => { const signature = painted.get(state); return { ratio: signature ? signature[1] : diameterRatio(state), outline: signature ? signature[2] : showOutline(state.cell) }; }, schedule); // CHANGE
+        circlePreview = createPlantCirclePreviewController(state => { const signature = painted.get(state); return { ratio: signature ? signature[1] : diameterRatio(state), outline: signature ? signature[2] : showGrowthPreview(state.cell) }; }, schedule); // CHANGE
         armRollover(); schedule(); // NEW
-        return { refresh, scheduleRefresh: schedule, invalidate, dispose, estimate, updateDetail, getShowHarvestSize, setShowHarvestSize }; // CHANGE: preserve the growth API while persisting outlines outside diagram data.
+        return { refresh, scheduleRefresh: schedule, invalidate, dispose, estimate, updateDetail, getShowCurrentGrowth, setShowCurrentGrowth }; // CHANGE: persist optional current-growth outlines outside diagram data.
     } // NEW
 
     /** One controller owns selection, draft invalidation and presentation refreshes. */ // CHANGE
     function createPlantingOverlayLifecycle() { // CHANGE
+        let disposed = false, viewRefreshToken = null; // CHANGE
+        const removers = []; // CHANGE
+        function listen(target, name, handler, dom = false) { // CHANGE
+            if (!target) return; if (dom) { target.addEventListener(name, handler); removers.push(() => target.removeEventListener(name, handler)); } // CHANGE
+            else { target.addListener(name, handler); removers.push(() => target.removeListener?.(handler)); } // CHANGE
+        } // CHANGE
+        function listenDom(name, handler) { listen(window, name, handler, true); } // CHANGE
+        function dispose() { // CHANGE
+            if (disposed) return; disposed = true; removers.splice(0).reverse().forEach(remove => remove()); // CHANGE
+            if (window.requestAnimationFrame) window.cancelAnimationFrame(viewRefreshToken); else clearTimeout(viewRefreshToken); // CHANGE
+            detailControl.hide(); taskScheduleOverlay.clear(); graph.__trellisPlantingPreviewDrafts.delete('spacing'); // CHANGE
+        } // CHANGE
         let restoringHistory = false; // CHANGE
         const detailControl = createPlantingDetailControl(); // NEW
         function syncSelection() { // CHANGE
-            if (restoringHistory) return; // CHANGE
+            if (disposed || restoringHistory) return; // CHANGE // CHANGE
             detailControl.refresh(); // NEW
             const selected = graph.getSelectionCells ? graph.getSelectionCells() : []; // CHANGE
             const adapter = graph.__trellisPlantingLinking; // CHANGE
@@ -12082,16 +12492,17 @@ Draw.loadPlugin(function (ui) {
         previewHistory?.refreshActions(); // CHANGE
         const undoManager = ui && ui.editor && ui.editor.undoManager; // CHANGE
         if (undoManager && undoManager.addListener) { // CHANGE
-            undoManager.addListener(mxEvent.UNDO, onHistoryChange); // CHANGE
-            undoManager.addListener(mxEvent.REDO, onHistoryChange); // CHANGE
+            listen(undoManager, mxEvent.UNDO, onHistoryChange); // CHANGE
+            listen(undoManager, mxEvent.REDO, onHistoryChange); // CHANGE
         } // CHANGE
 
         let viewRefreshPending = false; // CHANGE
         function onViewChange() { // CHANGE
-            if (viewRefreshPending) return; // CHANGE: coalesce graph refresh, zoom and scroll notifications after view validation.
+            if (disposed || viewRefreshPending) return; // CHANGE // CHANGE: coalesce graph refresh, zoom and scroll notifications after view validation.
             viewRefreshPending = true; // CHANGE
             const schedule = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : (callback => setTimeout(callback, 0)); // CHANGE
-            schedule(() => { // CHANGE
+            viewRefreshToken = schedule(() => { // CHANGE
+                if (disposed) return; // CHANGE // CHANGE
                 viewRefreshPending = false; // CHANGE
                 plantingPreview.refresh(); taskScheduleOverlay.refreshView(); // CHANGE: redraw ghosts without rebuilding the spacing form.
                 detailControl.refresh(); // NEW
@@ -12099,38 +12510,38 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         const selection = graph.getSelectionModel && graph.getSelectionModel(); // CHANGE
-        if (selection && selection.addListener) selection.addListener(mxEvent.CHANGE, syncSelection); // CHANGE
-        if (model.addListener) model.addListener(mxEvent.CHANGE, onModelChange); // CHANGE
+        if (selection && selection.addListener) listen(selection, mxEvent.CHANGE, syncSelection); // CHANGE
+        if (model.addListener) listen(model, mxEvent.CHANGE, onModelChange); // CHANGE
         const view = graph.getView && graph.getView(); // CHANGE
-        if (view && view.addListener) [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE, mxEvent.UP, mxEvent.DOWN].filter(Boolean).forEach(name => view.addListener(name, onViewChange)); // CHANGE
+        if (view && view.addListener) [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE, mxEvent.UP, mxEvent.DOWN].filter(Boolean).forEach(name => listen(view, name, onViewChange)); // CHANGE
         if (graph.addListener) { // CHANGE
-            graph.addListener(mxEvent.REFRESH, onViewChange); // CHANGE: personal Roadmap projection changes refresh the graph without editing its model.
-            graph.addListener(mxEvent.PAN, onViewChange); // NEW: native panning translates the SVG canvas without changing view states.
-            graph.addListener('linksChanged', syncSelection); // CHANGE
-            graph.addListener('trellisPlantingLinkingReady', syncSelection); // CHANGE
-            graph.addListener('trellisSelectionVisualsRefresh', syncSelection); // CHANGE
-            graph.addListener(TILER_GROUP_CREATED_EVENT, (_sender, event) => { // CHANGE
+            listen(graph, mxEvent.REFRESH, onViewChange); // CHANGE: personal Roadmap projection changes refresh the graph without editing its model.
+            listen(graph, mxEvent.PAN, onViewChange); // NEW: native panning translates the SVG canvas without changing view states.
+            listen(graph, 'linksChanged', syncSelection); // CHANGE
+            listen(graph, 'trellisPlantingLinkingReady', syncSelection); // CHANGE
+            listen(graph, 'trellisSelectionVisualsRefresh', syncSelection); // CHANGE
+            listen(graph, TILER_GROUP_CREATED_EVENT, (_sender, event) => { // CHANGE
                 if (event?.getProperty('select') === false) return; // CHANGE: Allocate and transactional saves select explicitly after success.
                 const id = event && event.getProperty && event.getProperty('cellId'); // CHANGE
                 const cell = id && model.getCell(id) || event && event.getProperty && event.getProperty('cell'); // CHANGE
                 if (!cell || !isTilerGroup(cell)) return; // CHANGE
                 graph.setSelectionCell(cell); // CHANGE
-                setTimeout(() => { if ((!model.contains || model.contains(cell)) && graph.getSelectionCell() === cell) syncSelection(); }, 0); // CHANGE
+                setTimeout(() => { if (!disposed && (!model.contains || model.contains(cell)) && graph.getSelectionCell() === cell) syncSelection(); }, 0); // CHANGE
             }); // CHANGE
         } // CHANGE
-        if (graph.container && graph.container.addEventListener) graph.container.addEventListener('scroll', onViewChange); // CHANGE
+        if (graph.container && graph.container.addEventListener) listen(graph.container, 'scroll', onViewChange, true); // CHANGE
         if (graph.addMouseListener) graph.addMouseListener({ mouseDown: () => { if (!graph.__trellisOverlayVisibility) detailControl.hide(); }, mouseMove() {}, mouseUp: onViewChange }); // CHANGE: a press retains controls until manipulation starts.
-        graph.addListener('trellisOverlayVisibilityChanged', (_sender, event) => { // NEW
+        listen(graph, 'trellisOverlayVisibilityChanged', (_sender, event) => { // NEW
             if (!event.getProperty('suppressed')) { taskScheduleOverlay.refreshView(); detailControl.refresh(); } // NEW: reposition in place to preserve drafts.
         }); // NEW
         if (window.addEventListener) { // CHANGE
-            window.addEventListener('resize', onViewChange); // CHANGE
-            window.addEventListener('trellisTeamPermissionModeChanged', syncSelection); // CHANGE
-            window.addEventListener('trellisUsersSessionChanged', syncSelection); // NEW
-            window.addEventListener('trellisHistoryBeforeRestore', () => { restoringHistory = true; detailControl.hide(); taskScheduleOverlay.clear(); }); // CHANGE
-            window.addEventListener('trellisHistoryAfterRestore', () => { restoringHistory = false; syncSelection(); }); // CHANGE
+            listenDom('resize', onViewChange); // CHANGE
+            listenDom('trellisTeamPermissionModeChanged', syncSelection); // CHANGE
+            listenDom('trellisUsersSessionChanged', syncSelection); // NEW
+            listenDom('trellisHistoryBeforeRestore', () => { restoringHistory = true; detailControl.hide(); taskScheduleOverlay.clear(); }); // CHANGE
+            listenDom('trellisHistoryAfterRestore', () => { restoringHistory = false; syncSelection(); }); // CHANGE
         } // CHANGE
-        return Object.assign({}, taskScheduleOverlay, { syncSelection, detailControl, getAvailableViews(cell) { const context = graph.__trellisPlantingLinking?.getContext?.(cell); return context?.cards?.length ? ['cards', 'schedule', 'spacing'] : ['schedule', 'spacing']; } }); // CHANGE: expose native view availability without rendering or selecting a planting.
+        return Object.assign({}, taskScheduleOverlay, { syncSelection, detailControl, dispose, getAvailableViews(cell) { const context = graph.__trellisPlantingLinking?.getContext?.(cell); return context?.cards?.length ? ['cards', 'schedule', 'spacing'] : ['schedule', 'spacing']; } }); // CHANGE: expose native view availability without rendering or selecting a planting.
     } // CHANGE
 
     graph.__trellisPlantingGroup = { preview: plantingPreview, overlay: createPlantingOverlayLifecycle(), spacingEditor: graph.__trellisPlantingSpacingEditor }; // CHANGE
@@ -12147,6 +12558,7 @@ Draw.loadPlugin(function (ui) {
     graph.__trellisPlantingGroup.circleLimits = { read: readPlantCircleLimits, admission: plantCircleAdmission, getDerivedChange: change => derivedCircleChanges.get(change) }; // CHANGE: legacy permission probes find no authored budget-derived changes.
     disposeCircleBudgetLifecycle = installLocalCircleBudgetLifecycle(); // CHANGE
     plantingPresentation = window.TrellisLocalView?.install(ui)?.registerPresentation('planting-folds', { always: true, restore: restorePlantingPresentation, prepareChange: preparePlantingPresentationChange }); // NEW
+    graph.__trellisPlantingGroup.imageCache = createPlantingImageCacheController(); // NEW: internal experiment starts disabled and never changes authored cells.
     const plantingExportVariables = graph.getExportVariables; // NEW
     graph.getExportVariables = function () { return { ...(plantingExportVariables?.apply(this, arguments) || {}), __trellisPlantingProjection: plantingExportProjection() }; }; // NEW
 

@@ -833,7 +833,7 @@ test('allocation spacing default starts unchecked for new active sets and explic
     const spacing = dialog.querySelector('[data-allocation-save-spacing]'); // CHANGE
     assert.equal(spacing.checked, false); assert.equal(spacing.disabled, false); // CHANGE: new sets also require explicit permission to save reusable spacing defaults.
     assert.equal(dialog.querySelectorAll('[data-allocation-timing-row]').length, 1); // CHANGE
-    assert.equal(dialog.querySelectorAll('[data-allocation-overlap-start]').length, 1); // CHANGE
+    assert.equal(dialog.querySelectorAll('[data-allocation-overlap-start]').length, 0); assert.ok(dialog.querySelector('[data-scheduler-context-date="carrot"]')); // CHANGE: compact nearby rows replace contextual marker lanes while retaining allocation comparisons.
     assert.match(dialog.querySelector('[data-allocation-timing-comparisons]').textContent, /No recommended offset/); // CHANGE
     spacing.checked = true; // CHANGE: persistence is authorized by the user's explicit checkbox choice, read when Preview is requested.
     Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'Preview Planting').click(); // CHANGE
@@ -1881,7 +1881,7 @@ test('crop changes preserve only genuine selected dates before recomputing windo
     assert.match(schedulerSource, /const preservePrimaryDate = .*hasPersistedSchedule \|\| userEditedStartThisSession \|\| preserveDerivedGeneratedDate/);
     assert.match(schedulerSource, /else if \(generatedStartThisSession\) \{[\s\S]*startInput\.value = '';[\s\S]*sowingSeasonSel\.value = '';[\s\S]*formState\.activeSowingSeasonId = '';/);
     assert.match(schedulerSource, /async function handlePrimaryDateChanged\([\s\S]*userEditedStartThisSession = true;[\s\S]*generatedStartThisSession = false;/);
-    assert.match(schedulerSource, /sowingSeasonSel\.addEventListener\('change'[\s\S]*userEditedStartThisSession = false;[\s\S]*generatedStartThisSession = !hasPersistedSchedule && !mode\.perennial && !!formState\.startISO;/);
+    assert.match(schedulerSource, /async function handleSowingSeasonChange\([\s\S]*userEditedStartThisSession = false;[\s\S]*generatedStartThisSession = !hasPersistedSchedule && !mode\.perennial && !!formState\.startISO;/); // CHANGE: season selection now delegates to the shared awaitable workflow.
     assert.match(schedulerSource, /case 'plantChanged': \{[\s\S]*await recomputeAnchors\(false, true\);/);
 });
 

@@ -11,6 +11,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.journeyapps.barcodescanner.ScanOptions; // NEW
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
@@ -27,6 +28,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Native file/daemon boundary. Web content never receives the daemon API key. // NEW */
 @CapacitorPlugin(name = "TrellisSync")
 public class TrellisSyncPlugin extends Plugin {
+    @PluginMethod public void communityCrypto(PluginCall call) { execute(call, () -> new CommunityCrypto(getContext()).execute(call.getData())); } // NEW: the bridge owns credential-protected native signing, not domain permissions.
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Map<String, Daemon> daemons = new java.util.concurrent.ConcurrentHashMap<>(); // CHANGE: activity recreation reuses the foreground transport.
     private static final Object engineLock = new Object(); // NEW: service network events and activity calls share process ownership.
@@ -170,18 +172,55 @@ public class TrellisSyncPlugin extends Plugin {
             }
             File metadata = new File(daemon.home, "metadata"); metadata.mkdirs();
             folders.put(new JSONObject().put("id", "trellis-identity-" + id).put("label", "Trellis field library").put("path", metadata.getPath()).put("type", "sendreceive").put("paused", false).put("devices", peers).put("fsWatcherEnabled", true).put("fsWatcherDelayS", 1).put("rescanIntervalS", 300).put("maxConflicts", -1));
-            config.put("devices", configuredDevices).put("folders", folders); rest(daemon, "config", "PUT", config);
+            config.put("devices", configuredDevices).put("folders", folders); applyFieldChannels(id, daemon, config); rest(daemon, "config", "PUT", config); // CHANGE: identity refresh cannot discard already verified restricted field channels.
             getContext().getSharedPreferences("trellis-sync", 0).edit().putString("identityId", id).apply();
             return new JSObject().put("ok", true).put("syncthingId", daemon.deviceId);
         });
     }
     private File metadataFile(String identityId, String relative) throws Exception {
         File root = new File(home(identityId), "metadata").getCanonicalFile();
-        if (relative == null || !relative.matches("(?:events|catalog|field)/[A-Za-z0-9_./:-]+\\.json") || relative.contains("..")) throw new IOException("Invalid package path.");
+        if (relative == null || !relative.matches("(?:events|authority-events|reference-city|licenses|personal-profile|catalog|field|field-routes)/[A-Za-z0-9_./:-]+\\.json") || relative.contains("..")) throw new IOException("Invalid package path.");
         File file = new File(root, relative).getCanonicalFile();
         if (!file.getPath().startsWith(root.getPath() + File.separator)) throw new IOException("Package is outside managed storage.");
         return file;
     }
+    /** Field paths are fixed under an identity-specific root; this interface cannot enroll project replicas. */ // NEW
+    private String fieldChannelId(String value) throws IOException { if (value == null || !value.matches("[a-f0-9]{64}")) throw new IOException("Invalid field channel."); return value; } // NEW
+    private JSONArray fieldChannels(String identityId) throws Exception { File file = new File(home(identityId), "field-channels.json"); return file.exists() ? new JSONArray(readText(file)) : new JSONArray(); } // NEW
+    private void applyFieldChannels(String identityId, Daemon daemon, JSONObject config) throws Exception { // NEW
+        JSONArray channels = fieldChannels(identityId), devices = config.getJSONArray("devices"), folders = config.getJSONArray("folders"); // NEW
+        if (channels.length() > 128) throw new IOException("Field channel capacity exceeded."); // NEW
+        for (int index = 0; index < channels.length(); index++) { // NEW
+            JSONObject channel = channels.getJSONObject(index); String id = fieldChannelId(channel.getString("id")); JSONArray peers = channel.getJSONArray("devices"), bindings = new JSONArray(); // NEW
+            if (peers.length() > 512) throw new IOException("Field device capacity exceeded."); // NEW
+            for (int peerIndex = 0; peerIndex < peers.length(); peerIndex++) { // NEW
+                String peer = peers.getString(peerIndex); if (!peer.matches("[A-Z2-7-]{63}")) throw new IOException("Invalid field device."); boolean found = false; // NEW
+                for (int old = 0; old < devices.length(); old++) if (devices.getJSONObject(old).getString("deviceID").equals(peer)) found = true; // NEW
+                if (!found) devices.put(new JSONObject().put("deviceID", peer).put("addresses", new JSONArray().put("dynamic")).put("introducer", false).put("autoAcceptFolders", false)); bindings.put(new JSONObject().put("deviceID", peer)); // NEW
+            } // NEW
+            File directory = new File(new File(daemon.home, "field-channels"), id); directory.mkdirs(); // NEW
+            String folderId = "trellis-field-" + id; JSONObject folder = new JSONObject().put("id", folderId).put("label", "Trellis field work").put("path", directory.getPath()).put("type", "sendreceive").put("paused", false).put("devices", bindings).put("fsWatcherEnabled", true).put("fsWatcherDelayS", 1).put("rescanIntervalS", 300).put("maxConflicts", -1); // NEW
+            boolean replaced = false; for (int old = 0; old < folders.length(); old++) if (folders.getJSONObject(old).getString("id").equals(folderId)) { folders.put(old, folder); replaced = true; } if (!replaced) folders.put(folder); // NEW
+        } // NEW
+    } // NEW
+    @PluginMethod public void configureFieldChannel(PluginCall call) { // NEW
+        execute(call, () -> { // NEW
+            String identityId = safe(call.getString("identityId")), id = fieldChannelId(call.getString("channelId")); JSONArray peers = call.getArray("devices"), channels = fieldChannels(identityId); // NEW
+            if (peers == null || peers.length() > 512) throw new IOException("Invalid field device list."); // NEW
+            for (int index = 0; index < peers.length(); index++) if (!peers.getString(index).matches("[A-Z2-7-]{63}")) throw new IOException("Invalid field device."); // NEW
+            JSONObject value = new JSONObject().put("id", id).put("devices", peers); boolean found = false; // NEW
+            for (int index = 0; index < channels.length(); index++) if (channels.getJSONObject(index).getString("id").equals(id)) { if (channels.getJSONObject(index).toString().equals(value.toString())) return new JSObject().put("ok", true); channels.put(index, value); found = true; break; } // NEW
+            if (!found) { if (channels.length() >= 128) throw new IOException("Field channel capacity exceeded."); channels.put(value); } atomic(new File(home(identityId), "field-channels.json"), channels.toString()); // NEW
+            if (waitingForWifi()) return new JSObject().put("ok", true).put("waitingForWifi", true); Daemon daemon = start(identityId); JSONObject config = rest(daemon, "config", "GET", null); applyFieldChannels(identityId, daemon, config); rest(daemon, "config", "PUT", config); return new JSObject().put("ok", true); // NEW
+        }); // NEW
+    } // NEW
+    @PluginMethod public void writeFieldRecord(PluginCall call) { // NEW
+        execute(call, () -> { // NEW
+            String identityId = safe(call.getString("identityId")), channelId = fieldChannelId(call.getString("channelId")), id = fieldChannelId(call.getString("id")), text = call.getString("text"); // NEW
+            if (text == null || text.length() > MAX_BYTES) throw new IOException("Field update is too large."); boolean allowed = false; JSONArray channels = fieldChannels(identityId); for (int index = 0; index < channels.length(); index++) if (channels.getJSONObject(index).getString("id").equals(channelId)) allowed = true; if (!allowed) throw new IOException("Field channel is not configured."); // NEW
+            File file = new File(new File(new File(new File(home(identityId), "field-channels"), channelId), "updates"), id + ".json"); if (file.exists() && !readText(file).equals(text)) throw new IOException("Field update identifier conflicts."); if (!file.exists()) atomic(file, text); return new JSObject().put("ok", true); // NEW
+        }); // NEW
+    } // NEW
     @PluginMethod public void writeRecord(PluginCall call) {
         execute(call, () -> {
             File file = metadataFile(safe(call.getString("identityId")), call.getString("relative")); String text = call.getString("text");
@@ -190,18 +229,22 @@ public class TrellisSyncPlugin extends Plugin {
             if (!file.exists()) atomic(file, text); return new JSObject().put("ok", true);
         });
     }
-    private void collect(File directory, File root, JSONArray result) throws Exception {
+    private void collect(File directory, File root, JSONArray result, long[] budget) throws Exception { // CHANGE
         File[] entries = directory.listFiles(); if (entries == null) return;
         for (File entry : entries) {
+            if (++budget[1] > 16384) throw new IOException("Field synchronization entry capacity exceeded."); // NEW
             if (Files.isSymbolicLink(entry.toPath())) continue;
-            if (entry.isDirectory()) collect(entry, root, result);
-            else if (entry.getName().matches("[A-Za-z0-9_-]+\\.json") && entry.length() <= MAX_BYTES) result.put(new JSONObject().put("relative", root.toPath().relativize(entry.toPath()).toString().replace('\\', '/')).put("text", readText(entry))); // CHANGE
+            if (entry.isDirectory()) collect(entry, root, result, budget);
+            else if (entry.getName().matches("[A-Za-z0-9_-]+\\.json") && entry.length() <= MAX_BYTES) { budget[0] += entry.length(); if (budget[0] > 256L * 1024 * 1024 || result.length() >= 4096) throw new IOException("Field synchronization byte capacity exceeded."); result.put(new JSONObject().put("relative", root.toPath().relativize(entry.toPath()).toString().replace('\\', '/')).put("text", readText(entry))); } // CHANGE
         }
     }
     @PluginMethod public void readRecords(PluginCall call) {
         execute(call, () -> { // CHANGE
-            String id = safe(call.getString("identityId")); boolean waiting = waitingForWifi(); if (waiting) suspendAll(); else start(id); File root = new File(home(id), "metadata"); JSONArray result = new JSONArray(); // CHANGE: cached signed records stay readable while Wi-Fi-only blocks transport.
-            for (String name : Arrays.asList("events", "catalog", "field")) collect(new File(root, name), root, result); // CHANGE
+            String id = safe(call.getString("identityId")); boolean waiting = waitingForWifi(); if (waiting) suspendAll(); else start(id); File root = new File(home(id), "metadata"); JSONArray result = new JSONArray(); long[] budget = new long[2]; // CHANGE: cached signed records stay readable while Wi-Fi-only blocks transport.
+            for (String name : Arrays.asList("events", "authority-events", "catalog", "field", "field-routes")) collect(new File(root, name), root, result, budget); // CHANGE
+            File fieldRoot = new File(home(id), "field-channels"); JSONArray fieldRecords = new JSONArray(), channels = fieldChannels(id); // NEW
+            for (int index = 0; index < channels.length(); index++) collect(new File(fieldRoot, fieldChannelId(channels.getJSONObject(index).getString("id"))), fieldRoot, fieldRecords, budget); // NEW
+            for (int index = 0; index < fieldRecords.length(); index++) { JSONObject record = fieldRecords.getJSONObject(index); record.put("relative", "channels/" + record.getString("relative")); result.put(record); } // NEW
             android.net.ConnectivityManager manager = (android.net.ConnectivityManager)getContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE); // NEW
             return new JSObject().put("records", result).put("networkAvailable", manager.getActiveNetwork() != null).put("waitingForWifi", waiting); // CHANGE
         }); // CHANGE
@@ -228,6 +271,54 @@ public class TrellisSyncPlugin extends Plugin {
     @PluginMethod public void unprotectPending(PluginCall call) {
         execute(call, () -> { Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.DECRYPT_MODE, storageKey(), new GCMParameterSpec(128, Base64.decode(call.getString("iv"), Base64.NO_WRAP))); return new JSObject().put("text", new String(cipher.doFinal(Base64.decode(call.getString("data"), Base64.NO_WRAP)), StandardCharsets.UTF_8)); });
     }
+    /** Native HTTPS keeps the configured service boundary outside the WebView's network policy. */ // NEW
+    @PluginMethod public void connectionService(PluginCall call) { // NEW
+        execute(call, () -> { URI uri = new URI(BuildConfig.TRELLIS_BROKER_URL); if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null || !(uri.getPath().isEmpty() || "/".equals(uri.getPath()))) throw new IOException("The connection service is unavailable. Try again later."); return new JSObject().put("origin", uri.toString().replaceAll("/$", "")); }); // NEW
+    } // NEW
+    @PluginMethod public void scanConnection(PluginCall call) { // NEW
+        ScanOptions options = new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the connection code in Trellis desktop").setBeepEnabled(false).setOrientationLocked(false); // NEW
+        startActivityForResult(call, options.createScanIntent(getContext()), "connectionScanned"); // NEW: the bundled capture activity requests camera permission when needed.
+    } // NEW
+    @ActivityCallback private void connectionScanned(PluginCall call, ActivityResult result) { // NEW
+        if (call == null) return; // NEW
+        if (result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null) { call.resolve(new JSObject().put("canceled", true)); return; } // NEW
+        String text = result.getData().getStringExtra("SCAN_RESULT"); // NEW
+        if (text == null || text.length() > 8192) { call.reject("Invalid connection code."); return; } call.resolve(new JSObject().put("text", text)); // NEW
+    } // NEW
+    @PluginMethod public void exchangeRequest(PluginCall call) { // NEW
+        execute(call, () -> { // NEW
+            if (waitingForWifi()) throw new IOException("Waiting for Wi-Fi."); // NEW
+            URI base = new URI(BuildConfig.TRELLIS_BROKER_URL); // NEW
+            if (!"https".equals(base.getScheme()) || base.getHost() == null || base.getUserInfo() != null || base.getQuery() != null || base.getFragment() != null || !(base.getPath().isEmpty() || "/".equals(base.getPath()))) throw new IOException("The connection service is unavailable."); // NEW
+            String method = call.getString("method"), id = call.getString("exchangeId", ""), token = call.getString("capability", ""), text = call.getString("text"); // NEW
+            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || !id.matches("[A-Za-z0-9_-]{1,160}") || !token.matches("[A-Za-z0-9_-]{43}") || text != null && text.length() > MAX_BYTES) throw new IOException("Invalid connection operation."); // NEW
+            Integer after = call.getInt("after", 0); if (after == null || after < 0) throw new IOException("Invalid connection cursor."); // NEW
+            URL url = new URL(base.toString().replaceAll("/$", "") + "/v1/exchanges/" + id + ("GET".equals(method) ? "?after=" + after : "")); // NEW
+            HttpURLConnection connection = (HttpURLConnection)url.openConnection(); connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(10000); connection.setReadTimeout(15000); connection.setRequestMethod(method); connection.setRequestProperty("Authorization", "Bearer " + token); // NEW
+            try { // NEW
+                if (text != null) { connection.setDoOutput(true); connection.setRequestProperty("Content-Type", "application/json"); try (OutputStream output = connection.getOutputStream()) { output.write(text.getBytes(StandardCharsets.UTF_8)); } } // NEW
+                int code = connection.getResponseCode(); try (InputStream input = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream()) { return new JSObject().put("status", code).put("text", new String(readBounded(input), StandardCharsets.UTF_8)); } // NEW
+            } finally { connection.disconnect(); } // NEW
+        }); // NEW
+    } // NEW
+    /** Fixed-origin catalog transport. Callers cannot select another host or follow redirects. */ // NEW
+    @PluginMethod public void communityRequest(PluginCall call) {
+        execute(call, () -> {
+            if (waitingForWifi()) throw new IOException("Waiting for Wi-Fi.");
+            URI base = new URI(BuildConfig.TRELLIS_BROKER_URL);
+            if (!"https".equals(base.getScheme()) || base.getHost() == null || base.getUserInfo() != null || base.getQuery() != null || base.getFragment() != null || !(base.getPath().isEmpty() || "/".equals(base.getPath()))) throw new IOException("The community service is unavailable.");
+            String method = call.getString("method", "GET"), relative = call.getString("path", ""), token = call.getString("capability", ""), text = call.getString("text");
+            URI target = new URI(relative);
+            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || target.isAbsolute() || target.getRawAuthority() != null || target.getFragment() != null || !target.getPath().matches("/v1/catalog(?:/[A-Za-z0-9_-]{1,160}(?:/(?:requests|blobs)(?:/[A-Za-z0-9_-]{1,160})?)?)?") || relative.length() > 2048 || !token.isEmpty() && !token.matches("[A-Za-z0-9_-]{43}") || text != null && text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw new IOException("Invalid community operation.");
+            HttpURLConnection connection = (HttpURLConnection)new URL(base.toString().replaceAll("/$", "") + relative).openConnection();
+            connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(10000); connection.setReadTimeout(15000); connection.setRequestMethod(method);
+            if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
+            try {
+                if (text != null) { connection.setDoOutput(true); connection.setRequestProperty("Content-Type", "application/json"); try (OutputStream output = connection.getOutputStream()) { output.write(text.getBytes(StandardCharsets.UTF_8)); } }
+                int code = connection.getResponseCode(); try (InputStream input = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream()) { return new JSObject().put("status", code).put("text", new String(readBounded(input), StandardCharsets.UTF_8)); }
+            } finally { connection.disconnect(); }
+        });
+    } // NEW
     @PluginMethod public void importFile(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"); startActivityForResult(call, intent, "fileSelected");
     }

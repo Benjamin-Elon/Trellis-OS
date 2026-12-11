@@ -13,27 +13,33 @@ module.exports = async function libraryLayout({ window, until, output, app }) { 
     await run(`if(!TrellisIdentityGate.isReady(smokeUi)){[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity').click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}void 0;`); // NEW: normal login navigation refreshes the account created by this fixture's IPC call.
     await wait(`TrellisIdentityGate.isReady(smokeUi)`, 'identity login and licensing readiness'); // NEW
     window.setSize(1360, 980); await run(`smokeUi.hideDialog();TrellisGardenHome.showProjects(smokeUi,{focus:'open'});void 0;`); // NEW
-    await wait(`!!smokeUi.__trellisGardenHome.allRows.querySelector('.trellis-library-empty-chooser')`, 'successfully loaded empty library'); // NEW
-    const inline = await run(`(()=>{const action=smokeUi.__trellisGardenHome.allRows.querySelector('summary'),style=getComputedStyle(action),text=document.createRange();text.selectNodeContents(action.closest('.trellis-library-empty').firstChild);return {underline:style.textDecorationLine.includes('underline'),border:style.borderTopWidth,background:style.backgroundColor,sameLine:Math.abs(text.getBoundingClientRect().top-action.getBoundingClientRect().top)<2};})()`); // NEW
-    assert.deepEqual(inline, { underline:true, border:'0px', background:'rgba(0, 0, 0, 0)', sameLine:true }); await capture('library-empty-inline.png'); // NEW
-    const protocol = window.webContents.debugger, attached = protocol.isAttached(); if (!attached) protocol.attach('1.3'); await protocol.sendCommand('Emulation.setFocusEmulationEnabled', { enabled:true }); window.webContents.focus(); // NEW: hidden Chromium needs an active page for native key defaults; the OS window remains hidden.
-    /** Native key events verify disclosure and button defaults in shipped Chromium. */ // NEW
-    async function press(keyCode) { // NEW
-        window.webContents.sendInputEvent({ type:'keyDown', keyCode }); // NEW
-        if (keyCode === 'Enter' || keyCode === 'Space') window.webContents.sendInputEvent({ type:'char', keyCode:keyCode === 'Enter' ? '\r' : ' ' }); // NEW: include the Windows character event that activates native controls.
-        window.webContents.sendInputEvent({ type:'keyUp', keyCode }); // NEW
-    } // NEW
-    await run(`smokeUi.__trellisGardenHome.allRows.querySelector('summary').focus();void 0;`); await press('Enter'); // NEW
-    await wait(`smokeUi.__trellisGardenHome.allRows.querySelector('details').open`, 'empty garden choices opened by Enter'); // NEW
-    await run(`smokeUi.__trellisGardenHome.allRows.querySelector('details button').focus();void 0;`); await press('Enter'); // NEW
-    await wait(`!!smokeUi.__trellisGardenHome.creationForm`, 'private choice activated by Enter'); // NEW
-    await run(`[...smokeUi.__trellisGardenHome.creationForm.querySelectorAll('button')].find(button=>button.textContent==='Cancel').click();smokeUi.__trellisGardenHome.setProjectView('all');smokeUi.__trellisGardenHome.allRows.querySelector('summary').focus();void 0;`); await press('Space'); // NEW
-    await wait(`smokeUi.__trellisGardenHome.allRows.querySelector('details').open`, 'empty garden choices opened by Space'); await press('Escape'); // NEW
-    await wait(`!smokeUi.__trellisGardenHome.allRows.querySelector('details').open&&document.activeElement===smokeUi.__trellisGardenHome.allRows.querySelector('summary')`, 'chooser Escape restores inline trigger focus'); // NEW
-    for (const [kind, key] of [['private','Space'],['shared','Enter']]) { // NEW
-        await run(`smokeUi.__trellisGardenHome.setProjectView('${kind}');smokeUi.__trellisGardenHome.${kind}Rows.querySelector('.trellis-library-empty-action').focus();void 0;`); await press(key); // NEW
-        await wait(`smokeUi.__trellisGardenHome.activeLibraryDetail?.getAttribute('aria-label')==='Create ${kind} garden'`, kind + ' inline action activated by ' + key); // NEW
-        await run(`[...smokeUi.__trellisGardenHome.creationForm.querySelectorAll('button')].find(button=>button.textContent==='Cancel').click();void 0;`); // NEW
+    const paginated = await run('TrellisSyncContract.community>=3&&!!trellisGardenCommunities.browse'); // NEW: current native directories render their own empty state and exclude standalone files from gardens.
+    if (paginated) { // NEW
+        await wait(`smokeUi.__trellisGardenHome.projectSnapshot.pagedDirectory?.status==='ready'&&smokeUi.__trellisGardenHome.allRows.textContent.includes('No gardens in this view.')`, 'successfully loaded empty paginated library'); // NEW
+        assert.equal(await run('smokeUi.__trellisGardenHome.folderControls.hidden'), true); await capture('library-empty-paginated.png'); // NEW
+    } else { // NEW: retain native disclosure checks for the legacy renderer's inline creation chooser.
+        await wait(`!!smokeUi.__trellisGardenHome.allRows.querySelector('.trellis-library-empty-chooser')`, 'successfully loaded empty library'); // NEW
+        const inline = await run(`(()=>{const action=smokeUi.__trellisGardenHome.allRows.querySelector('summary'),style=getComputedStyle(action),text=document.createRange();text.selectNodeContents(action.closest('.trellis-library-empty').firstChild);return {underline:style.textDecorationLine.includes('underline'),border:style.borderTopWidth,background:style.backgroundColor,sameLine:Math.abs(text.getBoundingClientRect().top-action.getBoundingClientRect().top)<2};})()`); // NEW
+        assert.deepEqual(inline, { underline:true, border:'0px', background:'rgba(0, 0, 0, 0)', sameLine:true }); await capture('library-empty-inline.png'); // NEW
+        const protocol = window.webContents.debugger, attached = protocol.isAttached(); if (!attached) protocol.attach('1.3'); await protocol.sendCommand('Emulation.setFocusEmulationEnabled', { enabled:true }); window.webContents.focus(); // NEW: hidden Chromium needs an active page for native key defaults; the OS window remains hidden.
+        /** Native key events verify disclosure and button defaults in shipped Chromium. */ // NEW
+        async function press(keyCode) { // NEW
+            window.webContents.sendInputEvent({ type:'keyDown', keyCode }); // NEW
+            if (keyCode === 'Enter' || keyCode === 'Space') window.webContents.sendInputEvent({ type:'char', keyCode:keyCode === 'Enter' ? '\r' : ' ' }); // NEW: include the Windows character event that activates native controls.
+            window.webContents.sendInputEvent({ type:'keyUp', keyCode }); // NEW
+        } // NEW
+        await run(`smokeUi.__trellisGardenHome.allRows.querySelector('summary').focus();void 0;`); await press('Enter'); // NEW
+        await wait(`smokeUi.__trellisGardenHome.allRows.querySelector('details').open`, 'empty garden choices opened by Enter'); // NEW
+        await run(`smokeUi.__trellisGardenHome.allRows.querySelector('details button').focus();void 0;`); await press('Enter'); // NEW
+        await wait(`!!smokeUi.__trellisGardenHome.creationForm`, 'private choice activated by Enter'); // NEW
+        await run(`[...smokeUi.__trellisGardenHome.creationForm.querySelectorAll('button')].find(button=>button.textContent==='Cancel').click();smokeUi.__trellisGardenHome.setProjectView('all');smokeUi.__trellisGardenHome.allRows.querySelector('summary').focus();void 0;`); await press('Space'); // NEW
+        await wait(`smokeUi.__trellisGardenHome.allRows.querySelector('details').open`, 'empty garden choices opened by Space'); await press('Escape'); // NEW
+        await wait(`!smokeUi.__trellisGardenHome.allRows.querySelector('details').open&&document.activeElement===smokeUi.__trellisGardenHome.allRows.querySelector('summary')`, 'chooser Escape restores inline trigger focus'); // NEW
+        for (const [kind, key] of [['private','Space'],['shared','Enter']]) { // NEW
+            await run(`smokeUi.__trellisGardenHome.setProjectView('${kind}');smokeUi.__trellisGardenHome.${kind}Rows.querySelector('.trellis-library-empty-action').focus();void 0;`); await press(key); // NEW
+            await wait(`smokeUi.__trellisGardenHome.activeLibraryDetail?.getAttribute('aria-label')==='Create ${kind} garden'`, kind + ' inline action activated by ' + key); // NEW
+            await run(`[...smokeUi.__trellisGardenHome.creationForm.querySelectorAll('button')].find(button=>button.textContent==='Cancel').click();void 0;`); // NEW
+        } // NEW
     } // NEW
     window.setSize(500, 680); // NEW
     for (const layout of ['cards','list']) { // NEW
@@ -47,10 +53,24 @@ module.exports = async function libraryLayout({ window, until, output, app }) { 
         fs.writeFileSync(path.join(folder, name + '.drawio'), '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><object id="garden" label="' + name + '" garden_module="1"><mxCell parent="1" vertex="1" style="swimlane;startSize=25;fillColor=#f4eddb;strokeColor=#8c7a65"><mxGeometry width="550" height="300" as="geometry"/></mxCell></object>' + beds + '</root></mxGraphModel>'); // NEW
     } // NEW
     await run(`(()=>{const photo=${JSON.stringify(fullImage)},source=document.createElement('canvas');source.width=1024;source.height=640;const c=source.getContext('2d');c.fillStyle='#508040';c.fillRect(0,0,1024,640);c.fillStyle='#c94b40';c.fillRect(0,0,512,640);c.fillStyle='#f5d96b';c.fillRect(440,240,144,160);photo.editing.sourceDataUrl=source.toDataURL('image/png');return trellisGardenLibrary.create({name:'Managed photo garden',fullImage:photo}).then(garden=>{window.photoGarden=garden;return true;});})()`); // NEW
-    window.setSize(1360, 980); await run(`smokeUi.hideDialog();TrellisGardenHome.showProjects(smokeUi,{focus:'open'});void 0;`); // NEW
+    /** Check remembered presentation before a scope change or toggle can repair a missing initial layout. */ // NEW
+    for (const width of [1360, 500]) { // NEW
+        window.setSize(width, width === 500 ? 680 : 980); // NEW
+        for (const layout of ['cards', 'list']) { // NEW
+            const initial = await run(`(async()=>{smokeUi.hideDialog();const state=smokeUi.__trellisGardenHome;state.session=await trellisIdentity.getSession();const scope=state.session.identityId;state.projectLayouts?.delete(scope);localStorage.setItem('trellis.gardenProjects.layout.v1.'+scope,${JSON.stringify(layout)});TrellisGardenHome.showProjects(smokeUi,{focus:'open'});return {layout:state.projectsRoot.dataset.projectLayout,pressed:state.layoutControls[${layout === 'cards' ? 0 : 1}].getAttribute('aria-pressed'),toolbar:state.libraryToolbar.parentElement===state.projectSections[state.projectTab].querySelector('.trellis-library-browse-header'),folderHidden:state.folderControls.hidden};})()`); // NEW
+            assert.deepEqual(initial, { layout, pressed: 'true', toolbar: true, folderHidden: true }); // NEW
+            await wait(`!!smokeUi.__trellisGardenHome[smokeUi.__trellisGardenHome.projectTab+'Rows'].querySelector('.trellis-library-project')`, 'initial '+layout+' rows at '+width); // NEW
+            await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
+            const geometry = await run(`(()=>{const state=smokeUi.__trellisGardenHome,row=state[state.projectTab+'Rows'].querySelector('.trellis-library-project'),preview=row.querySelector('.trellis-project-image-full .trellis-project-image-frame,.trellis-project-image-full .trellis-avatar-wrap').getBoundingClientRect(),toolbar=state.libraryToolbar.getBoundingClientRect(),body=state.projectsBody.getBoundingClientRect();return {cardWidth:row.getBoundingClientRect().width,previewRatio:preview.width/preview.height,toolbarVisible:toolbar.width>0&&toolbar.height>0&&toolbar.top>=body.top-1&&toolbar.bottom<=body.bottom+1,overflow:state.projectsRoot.scrollWidth>state.projectsRoot.clientWidth+1||state.projectsBody.scrollWidth>state.projectsBody.clientWidth+1};})()`); // NEW
+            if (layout === 'cards') { assert.ok(geometry.cardWidth>0&&geometry.cardWidth<=341, 'initial card width: '+geometry.cardWidth); assert.ok(Math.abs(geometry.previewRatio-16/9)<.06); } // NEW
+            assert.equal(geometry.toolbarVisible, true); assert.equal(geometry.overflow, false); await capture('library-initial-'+layout+'-'+width+'.png'); // NEW
+        } // NEW
+    } // NEW
+    window.setSize(1360, 980); await run(`smokeUi.hideDialog();TrellisGardenHome.showProjects(smokeUi,{focus:'open'});void 0;`); // CHANGE: existing crop checks continue after initial-open geometry has been verified.
     await run(`smokeUi.__trellisGardenHome.setProjectView('private');void 0;`); // CHANGE: cards belong to the selected category; All gardens now owns the initial rows.
-    await wait(`smokeUi.__trellisGardenHome.privateRows?.querySelectorAll('.trellis-library-project').length===7`, 'local projects and a managed photo garden'); // NEW
+    await wait(`smokeUi.__trellisGardenHome.privateRows?.querySelectorAll('.trellis-library-project').length===${paginated ? 1 : 7}`, 'managed photo garden and legacy local entries where supported'); // CHANGE: standalone diagrams are outside garden categories in the paginated directory.
     await wait(`!!smokeUi.__trellisGardenHome.privateRows.querySelector('.trellis-project-image-full img')`, 'saved project cover'); // NEW
+    await require('./library-actions-native.cjs')({ window, run, capture: () => capture('library-actions-first-frame.png') }); // NEW: verify first visibility and movement against the running production library.
     if (await run('typeof trellisJournal!=="undefined"')) { await require('./journal-library-production.cjs')({ window, run, wait, capture }); return; } // NEW: journal-enabled desktop clients edit images inside the viewer.
     await run(`window.selectPhotoRow=()=>{const state=smokeUi.__trellisGardenHome;state.setProjectView('private');window.photoRow=[...state.privateRows.querySelectorAll('.trellis-library-project')].find(row=>row.textContent.includes('Managed photo garden'));};smokeUi.__trellisGardenHome.layoutControls[0].click();selectPhotoRow();photoRow.scrollIntoView({block:'nearest'});window.coverBefore=photoRow.querySelector('.trellis-avatar-control').getBoundingClientRect().toJSON();photoRow.querySelector('.trellis-project-image-full .trellis-avatar-edit').click();void 0;`); // CHANGE: edit the existing library cover without entering Manage.
  // NEW

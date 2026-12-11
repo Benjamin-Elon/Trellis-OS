@@ -100,6 +100,7 @@ export function memberDirectorySnapshot(ctx, projects, viewerId) { // NEW
             } // NEW
             if (joined && project) coverage.unattributedPlantings += project.unattributedPlantings; // NEW
         } // NEW
+        for (const [id, person] of Object.entries(state.explicitMembers || {})) if (state.members.has(id) && !rows.has(id)) rows.set(id, { id, name: person.name || person.username || id, identityLinked: true, since: state.memberDirectoryMemberships?.[id]?.since ?? null, projects: [], plantings: null, ownership: [], profile: null, profileRevision: null }); // NEW
     } else { // NEW
         const project = projects.get(ctx.group.id); if (!project) throw new Error('Project details are unavailable.'); // NEW
         for (const person of project.members) rows.set(person.id, { ...person, projects: [{ id: project.id, name: project.name, joined: true }] }); // NEW

@@ -1,4 +1,5 @@
 import { validateProofRef } from './trellis-proof-store.js'; // NEW
+import { COMMUNITY_MEMBERSHIP_KINDS, applyCommunityMembership, effectiveCommunityMembers, explicitCommunityDevice, communityAdmissionPolicy } from './trellis-community-membership.js'; // NEW
 /** Signed community directories. Garden coordinators attest access; community roles never grant it. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-location.js'; // NEW
@@ -101,6 +102,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
     const accepted = [], rejected = [...sorted.rejected], evidence = new Map(seed?.evidence || []), gardens = new Map((seed?.gardens || []).map(garden => [garden.anchor.diagramId, structuredClone(garden)])), admissions = new Map((seed?.admissions || []).filter(admission => admission.status === 'pending').map(admission => [admission.record.payload.id, copyAdmission(admission)])), proofIndex = new Map(evidenceRecords.map(r => [communityHash(r), r])); // CHANGE
     if (seed?.community) communityHomeLocation(seed.community.homeLocation); // NEW
     let community = seed?.community ? structuredClone(seed.community) : null, administrators = [...(seed?.administrators || [])], automaticSuccessor = null; // CHANGE
+    let membership = { ...Object.fromEntries(['explicitMembers', 'communityBlocks', 'communityDepartures', 'communityInvitations', 'communityMemberRequests'].map(key => [key, structuredClone(seed?.[key] || {})])), ...(seed?.publications ? { publications: structuredClone(seed.publications) } : {}) }; // CHANGE: publication consent is an accepted indexed collection. // NEW
     const predecessorHeads = new Set(seed?.heads || []); // NEW
     let exchangeListings = structuredClone(seed?.exchangeListings || {}); // NEW
     let exchangeReferences = structuredClone(seed?.exchangeReferences || {}); // NEW
@@ -122,20 +124,25 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
     }; // NEW
     const refreshEvidence = () => { for (const garden of gardens.values()) for (const record of evidenceRecords.filter(r => r?.payload?.descriptor?.shareId === garden.anchor.shareId)) { try { installEvidence(record, garden.anchor); } catch (_) { /* Invalid evidence cannot change eligibility. */ } } }; // NEW
     const associated = (garden, proof) => proof?.binding?.communityId === community?.id && proof.binding.generation === garden.bindingGeneration; // NEW
-    const memberIdentities = () => new Set([...gardens.values()].filter(g => associated(g, evidence.get(g.anchor.shareId)?.payload)).flatMap(g => evidence.get(g.anchor.shareId)?.payload.members.map(m => m.identityId) || [])); // CHANGE
+    const memberIdentities = () => effectiveCommunityMembers(membership, [...gardens.values()].filter(g => associated(g, evidence.get(g.anchor.shareId)?.payload)).flatMap(g => evidence.get(g.anchor.shareId)?.payload.members.map(m => m.identityId) || [])); // CHANGE
+    const hasIdentityDevice = identityId => Object.hasOwn(membership.explicitMembers, identityId) ? membership.explicitMembers[identityId].devices.length > 0 : [...gardens.values()].some(garden => { const proof = evidence.get(garden.anchor.shareId)?.payload; return associated(garden, proof) && proof.members.some(member => member.identityId === identityId && member.devices.length > 0); }); // NEW
     function eligibleAdministrators() { // NEW
-        const members = memberIdentities(), eligible = administrators.filter(id => members.has(id)); // NEW
+        const members = memberIdentities(), eligible = administrators.filter(id => members.has(id) && hasIdentityDevice(id)); // CHANGE
         if (eligible.length) return eligible; // NEW
         const candidates = [...gardens.values()].sort((a, b) => a.order - b.order || compareIds(a.anchor.diagramId, b.anchor.diagramId)); // NEW
         for (const garden of candidates) { // NEW
             const proof = evidence.get(garden.anchor.shareId)?.payload; // NEW
             if (!associated(garden, proof)) continue; // CHANGE
-            const ids = proof.members.filter(m => m.admin).map(m => m.identityId).sort(compareIds); // NEW
+            const ids = proof.members.filter(m => m.admin && members.has(m.identityId) && hasIdentityDevice(m.identityId)).map(m => m.identityId).sort(compareIds); // CHANGE
             if (ids.length) { automaticSuccessor = ids[0]; return [ids[0]]; } // NEW
         } // NEW
         return []; // NEW
     } // NEW
     function signedMember(record, admin = false) { // NEW
+        const identityId = record.payload.actorIdentityId, currentMembers = memberIdentities(); // NEW
+        if (!currentMembers.has(identityId)) return false; // NEW
+        const explicit = explicitCommunityDevice({ ...membership, members: currentMembers }, identityId, record.payload.authorDeviceId); // NEW
+        if (Object.hasOwn(membership.explicitMembers, identityId)) return !!explicit && (!admin || eligibleAdministrators().includes(identityId)) && verifyRecord(record, explicit.publicKey); // NEW: a refreshed identity revocation also fences stale garden device evidence.
         return [...gardens.values()].some(g => { // NEW
             const proof = evidence.get(g.anchor.shareId); // NEW
             if (!associated(g, proof?.payload) || !evidenceSigner(proof, record, admin)) return false; // CHANGE
@@ -155,7 +162,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                 if (p.kind !== 'create' || p.parents.length || communityHash(record) !== genesisHash) throw new Error('Community genesis does not match its garden invitation.'); // NEW
                 const proof = verifyGardenEvidence(d.evidence, d.anchor); // NEW
                 if (proof.privateAuthority === true || proof.binding?.communityId !== p.communityId || !evidenceSigner(d.evidence, record, true)) throw new Error('Create a community with a full public proof for a garden you administer.'); // CHANGE
-                community = { id: p.communityId, hostingRequested: d.hostingEnabled !== false, name: communityText(d.name, 120, true), description: communityText(d.description || '', 1000), homeLocation: communityHomeLocation(d.homeLocation) }; // CHANGE // NEW
+                community = { id: p.communityId, hostingRequested: d.hostingEnabled !== false, name: communityText(d.name, 120, true), description: communityText(d.description || '', 1000), homeLocation: communityHomeLocation(d.homeLocation), admissionPolicy: communityAdmissionPolicy() }; // CHANGE
                 administrators = [p.actorIdentityId]; installEvidence(d.evidence, d.anchor); // NEW
                 gardens.set(d.anchor.diagramId, { anchor: d.anchor, bindingGeneration: proof.binding.generation, name: typeof proof.name === 'string' ? proof.name : 'Garden project', description: d.gardenDescription || '', order: p.clock }); // CHANGE: minimal valid proofs must not sign undefined fields that disappear when a checkpoint is persisted.
             } else { // NEW
@@ -164,7 +171,12 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                 const cleanupRelay = (p.evidenceHashes || []).length > 0 && (p.evidenceHashes || []).every(hash => { const proof = proofIndex.get(hash), detached = [...detachments.values()].find(item => item.anchor.shareId === proof?.payload?.descriptor?.shareId); return detached && evidenceSigner(evidence.get(detached.anchor.shareId), record); }); // NEW: after the last garden detaches, its previously approved device may finish only that already-authorized cleanup.
                 for (const hash of p.evidenceHashes || []) { const proof = proofIndex.get(hash), garden = [...gardens.values(), ...detachments.values()].find(g => g.anchor.shareId === proof?.payload?.descriptor?.shareId); if (!proof || !garden) throw new Error('Missing community eligibility predecessor.'); installEvidence(proof, garden.anchor); } // CHANGE
                 const admins = eligibleAdministrators(), isAdmin = admins.includes(p.actorIdentityId) && signedMember(record); // NEW
-                if (p.kind === 'evidence-refresh') { // NEW
+                if (COMMUNITY_MEMBERSHIP_KINDS.includes(p.kind)) { // NEW
+                    if (![...gardens.values()].some(garden => associated(garden, evidence.get(garden.anchor.shareId)?.payload))) throw Error('This community is archived.'); // NEW
+                    const memberDevices = [...gardens.values()].flatMap(garden => (evidence.get(garden.anchor.shareId)?.payload.members || []).flatMap(member => member.devices.map(device => ({ ...device, identityId: member.identityId })))); // NEW
+                    const next = applyCommunityMembership({ ...membership, community, exchangeListings, memberDevices, members: memberIdentities(), administrators: admins }, record, { isAdmin, signedMember: signedMember(record), coordinator: deviceAuthority, genesisHash }); // CHANGE
+                    if (next.community) { community = next.community; delete next.community; } membership = next; // NEW
+                } else if (p.kind === 'evidence-refresh') { // CHANGE
                     const directoryRelay = p.actorIdentityId === null && p.authorDeviceId === deviceAuthority?.deviceId && verifyRecord(record, deviceAuthority?.publicKey); // CHANGE: authority is supplied by the checkpoint verifier, never the incoming record.
                     if (!memberBeforeEvidence && !cleanupRelay && !directoryRelay || !Array.isArray(p.evidenceHashes) || !p.evidenceHashes.length || Object.keys(d).length) throw new Error('Only verified member devices may relay current garden evidence.'); // CHANGE
                 } else if (p.kind === 'admission') { // CHANGE
@@ -192,7 +204,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                 } else if (p.kind === 'administrators') { // NEW
                     const members = memberIdentities(); // NEW
                     if (d.changes !== undefined) { if (!Array.isArray(d.changes) || d.changes.length > 30 || new Set(d.changes.map(row => row?.identityId)).size !== d.changes.length || d.changes.some(row => !row || Object.keys(row).some(key => !['identityId', 'enabled'].includes(key)) || typeof row.enabled !== 'boolean' || !members.has(row.identityId))) throw new Error('Choose distinct current member administrator changes.'); const next = new Set(administrators); for (const row of d.changes) { if (row.enabled) next.add(row.identityId); else next.delete(row.identityId); } d = { ...d, identityIds: [...next] }; } // NEW
-                    if (!isAdmin || !Array.isArray(d.identityIds) || !d.identityIds.length || d.identityIds.some(id => !members.has(id))) throw new Error('Choose current community members as administrators.'); // NEW
+                    if (!isAdmin || !Array.isArray(d.identityIds) || !d.identityIds.length || d.identityIds.some(id => !members.has(id) || !hasIdentityDevice(id))) throw new Error('Choose current community members with an approved administrator computer.'); // CHANGE
                     administrators = [...new Set(d.identityIds)].sort(compareIds); // NEW
                 } else if (p.kind === 'exchange-agreement') { // NEW
                     exchangeReferences = applyExchangeReference(exchangeReferences, d, record, [...gardens.values()], evidence); // NEW
@@ -220,7 +232,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
     })); // NEW
     const referenced = new Set(accepted.flatMap(r => r.payload.parents)); // NEW
     exchangeReferences = Object.fromEntries(Object.entries(exchangeReferences).filter(([, reference]) => activeGardens.some(garden => canonical(garden.anchor) === canonical(reference.originAnchor)))); // NEW: departure removes public discovery routing; private registrations retain agreement access.
-    return { community, ...(seed?.exchangeDirectoryProtocol || accepted.some(record => record.payload.kind === 'exchange-agreement') ? { exchangeDirectoryProtocol: 1, exchangeReferences } : {}), exchangeListings, ...(seed?.exchangeDiscoveryProtocol || accepted.some(record => record.payload.kind === 'exchange-listing') ? { exchangeDiscoveryProtocol: 1 } : {}), gardens: activeGardens, admissions: [...admissions.values()], detachments: [...detachments.values()], evidence, members, administrators: effectiveAdmins, automaticSuccessor, archived: !!community && !activeGardens.length, accepted, heads: [...predecessorHeads].filter(id => !referenced.has(id)).concat(accepted.filter(r => !referenced.has(r.payload.id)).map(r => r.payload.id)), clock: accepted.reduce((n, r) => Math.max(n, r.payload.clock), seed?.clock || 0), rejected, pending: sorted.pending }; // CHANGE
+    return { community, ...membership, ...(seed?.exchangeDirectoryProtocol || accepted.some(record => record.payload.kind === 'exchange-agreement') ? { exchangeDirectoryProtocol: 1, exchangeReferences } : {}), exchangeListings, ...(seed?.exchangeDiscoveryProtocol || accepted.some(record => record.payload.kind === 'exchange-listing') ? { exchangeDiscoveryProtocol: 1 } : {}), gardens: activeGardens, admissions: [...admissions.values()], detachments: [...detachments.values()], evidence, members, administrators: effectiveAdmins, automaticSuccessor, archived: !!community && !activeGardens.length, accepted, heads: [...predecessorHeads].filter(id => !referenced.has(id)).concat(accepted.filter(r => !referenced.has(r.payload.id)).map(r => r.payload.id)), clock: accepted.reduce((n, r) => Math.max(n, r.payload.clock), seed?.clock || 0), rejected, pending: sorted.pending }; // CHANGE
 } // NEW
 /** Preserve only a native verification handle while copying a pending original signed admission. */ // NEW
 function copyAdmission(admission) { // NEW

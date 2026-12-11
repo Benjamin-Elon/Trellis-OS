@@ -56,6 +56,17 @@ test('an interrupted course save checks the original operation before allowing f
     assert.equal(h.calls.filter(row => row.name === 'command').length, 1); assert.equal((await h.native.service.list({ scope: 'manage', projectId: 'project' })).rows.length, 1);
 });
 
+test('reviewing a later rejected save restores the retained draft controls', async t => { // NEW
+    const h = await harness(t); await h.native.cmd('course.save', { record: teachingCourse(), expectedRevision: 0 }); // NEW
+    await h.w.TrellisInventories.openExchange({ events: { view: 'manage', projectId: 'project', id: 'course-1' } }); await h.wait(() => h.field('Course title')); // NEW
+    h.fill('Course title', 'Retained draft'); const command = h.w.trellisEvents.command; let queued = true; // NEW
+    h.w.trellisEvents.command = input => queued ? (queued = false, Promise.resolve({ state: 'pending' })) : command(input); // NEW: valid native transport outcome, with ordering controlled at the bridge.
+    h.w.trellisEvents.operationStatus = async () => ({ state: 'rejected', reason: 'The accepted revision changed.' }); // NEW
+    await h.click('Save draft'); await h.wait(() => h.button('Check outcome')); assert.equal(h.field('Course title').disabled, true); // NEW
+    await h.click('Check outcome'); await h.wait(() => h.button('Review latest version')); await h.click('Review latest version'); await h.click('Keep my draft after review'); // NEW
+    assert.equal(h.field('Course title').value, 'Retained draft'); assert.equal(h.field('Course title').disabled, false); assert.equal(h.button('Save draft').disabled, false); // NEW
+}); // NEW
+
 test('team conflicts require explicit review and offering revisions stay unpublished until Publish', async t => { // NEW
     const h = await harness(t); await h.native.cmd('course.save', { record: teachingCourse(), expectedRevision: 0 }); await h.native.cmd('offering.save', { record: teachingOffering(), expectedRevision: 0 }); await h.native.cmd('publish', { id: 'offering-1', expectedRevision: 1 });
     await h.w.TrellisInventories.openExchange({ events: { view: 'manage', projectId: 'project', id: 'course-1' } }); await h.wait(() => h.field('Course title')); h.fill('Course title', 'My reviewed title');

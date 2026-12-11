@@ -49,7 +49,7 @@ test('field acknowledgments survive Undo and Redo without retiring an independen
     const receipts = JSON.stringify([{ id: 'phone:1', status: 'applied' }]); h.remote(() => h.patch(metadata, { trellis_field_acknowledgments_json: receipts })); // CHANGE
     assert.equal(h.undo.undo(), true); assert.equal(task.getAttribute('label'), 'task'); assert.equal(metadata.getAttribute('trellis_field_acknowledgments_json'), receipts); // CHANGE
     assert.equal(h.undo.redo(), true); assert.equal(task.getAttribute('label'), 'Phone update'); assert.equal(metadata.getAttribute('trellis_field_acknowledgments_json'), receipts); // CHANGE
-    h.remote(() => h.patch(metadata, { label: 'Changed ancestor', trellis_field_acknowledgments_json: '[]' })); assert.equal(h.undo.undo(), false); assert.equal(task.getAttribute('label'), 'Phone update'); // CHANGE: other ancestor changes still invalidate the entry.
+    h.remote(() => h.patch(metadata, { label: 'Changed ancestor', trellis_field_acknowledgments_json: '[]' })); assert.equal(h.undo.undo(), true); assert.equal(task.getAttribute('label'), 'task'); assert.equal(metadata.getAttribute('label'), 'Changed ancestor'); // CHANGE: ancestry-only labels do not invalidate an independent value reversal.
 }); // CHANGE
 
 test('an acknowledgment change still conflicts when history owns the metadata object itself', t => { // CHANGE
@@ -58,19 +58,23 @@ test('an acknowledgment change still conflicts when history owns the metadata ob
     assert.equal(h.undo.undo(), false); assert.equal(metadata.getAttribute('label'), 'Local metadata edit'); assert.equal(metadata.getAttribute('trellis_field_acknowledgments_json'), receipts); // CHANGE: the dependency exception cannot reverse a receipt ledger.
 }); // CHANGE
 
-test('conflicted entries are retired and the next independent entry is undone with notice', t => {
-    const h = fixture(t), first = h.create('first'), second = h.create('second'); h.undo.clear(); // NEW
-    h.patch(first, { label: 'First edit' }); h.patch(second, { label: 'Second edit' }); // NEW
-    h.remote(() => h.patch(second, { label: 'New peer content' })); // NEW
-    assert.equal(h.undo.undo(), true); assert.equal(first.getAttribute('label'), 'first'); assert.equal(second.getAttribute('label'), 'New peer content'); // NEW
-    assert.equal(h.undo.history.length, 1); assert.match(h.notices.at(-1), /Skipped 1.*changed/); // NEW
-    assert.equal(h.undo.redo(), true); assert.equal(first.getAttribute('label'), 'First edit'); assert.equal(h.undo.canRedo(), false); // NEW
-});
+test('conflicted entries warn, then skip one entry and stop before the next action', t => { // CHANGE
+    const h = fixture(t), first = h.create('first'), second = h.create('second'); h.undo.clear(); // CHANGE
+    h.patch(first, { label: 'First edit' }); h.patch(second, { label: 'Second edit' }); h.remote(() => h.patch(second, { label: 'Peer' })); // CHANGE
+    const xml = h.ui.getFileData(); // CHANGE
+    assert.equal(h.undo.undo(), false); assert.equal(h.undo.history.length, 2); assert.equal(h.ui.getFileData(), xml); // CHANGE
+    assert.equal(h.undo.undo(), false); assert.equal(h.undo.history.length, 1); assert.equal(h.ui.getFileData(), xml); // CHANGE
+    assert.equal(h.graph.__trellisSessionHistory.listSkipped().length, 1); // CHANGE
+    assert.equal(h.undo.undo(), true); assert.equal(first.getAttribute('label'), 'first'); assert.equal(second.getAttribute('label'), 'Peer'); // CHANGE
+    assert.equal(h.undo.redo(), true); assert.equal(first.getAttribute('label'), 'First edit'); // CHANGE
+}); // CHANGE
 
-test('all-conflicted entries are removed without mutation or an accidental Redo', t => {
-    const h = fixture(t), cell = h.create('object'); h.undo.clear(); h.patch(cell, { label: 'Local' }); h.remote(() => h.patch(cell, { label: 'Peer' })); const before = h.ui.getFileData(); // NEW
-    assert.equal(h.undo.undo(), false); assert.equal(h.ui.getFileData(), before); assert.equal(h.undo.canUndo(), false); assert.equal(h.undo.canRedo(), false); // NEW
-});
+test('an all-conflicted history remains retained without mutation or accidental Redo', t => { // CHANGE
+    const h = fixture(t), cell = h.create('object'); h.undo.clear(); h.patch(cell, { label: 'Local' }); h.remote(() => h.patch(cell, { label: 'Peer' })); const xml = h.ui.getFileData(); // CHANGE
+    assert.equal(h.undo.undo(), false); assert.equal(h.undo.canUndo(), true); // CHANGE
+    assert.equal(h.undo.undo(), false); assert.equal(h.undo.canUndo(), false); assert.equal(h.undo.canRedo(), false); // CHANGE
+    assert.equal(h.ui.getFileData(), xml); assert.equal(h.graph.__trellisSessionHistory.listSkipped().length, 1); // CHANGE
+}); // CHANGE
 
 test('remote patches do not enter or trim the local Redo stack', t => {
     const h = fixture(t), a = h.create('a'), b = h.create('b'); h.undo.clear(); h.patch(a, { label: 'Local' }); h.undo.undo(); // NEW
@@ -123,21 +127,21 @@ test('late preflight replies cannot mutate after edits, user switches or documen
     }
 });
 
-test('confirmed permission denial retires an entry without applying its preview', async t => {
+test('confirmed permission denial retains an entry without applying its preview', async t => {
     const h = fixture(t), cell = h.create('object'); h.undo.clear(); h.patch(cell, { label: 'Edited' }); const before = h.ui.getFileData(); // NEW
     h.managed(async () => ({ ok: false, code: 'PERMISSION_DENIED', reason: 'Access was removed' })); // NEW
-    assert.equal(await h.undo.undo(), false); assert.equal(h.ui.getFileData(), before); assert.equal(h.undo.history.length, 0); assert.match(h.notices.at(-1), /Access was removed/); // NEW
+    assert.equal(await h.undo.undo(), false); assert.equal(h.ui.getFileData(), before); assert.equal(h.undo.history.length, 1); assert.match(h.notices.at(-1), /Access was removed/); // CHANGE // NEW
 });
 
 test('insignificant entries cannot bypass checks on the following significant action', t => {
     const h = fixture(t), first = h.create('first'), second = h.create('second'); h.undo.clear(); // NEW
     h.patch(first, { label: 'First edit' }); h.patch(second, { label: 'Second edit' }); h.undo.history.at(-1).significant = false; // NEW
     h.remote(() => h.patch(first, { label: 'Peer content' })); // NEW
-    h.undo.undo(); assert.equal(second.getAttribute('label'), 'second'); assert.equal(first.getAttribute('label'), 'Peer content'); assert.equal(h.undo.history.length, 1); // NEW
+    h.undo.undo(); assert.equal(second.getAttribute('label'), 'second'); assert.equal(first.getAttribute('label'), 'Peer content'); assert.equal(h.undo.history.length, 2); // CHANGE // NEW
     assert.equal(h.undo.redo(), false); assert.equal(second.getAttribute('label'), 'Second edit'); assert.equal(first.getAttribute('label'), 'Peer content'); // NEW: a purely insignificant group has no significant result, matching the native traversal.
 });
 
-test('unsupported native commands are retired without executing their inverse', t => {
+test('unsupported native commands are retained without executing their inverse', t => {
     const h = fixture(t), cell = h.create('object'); h.undo.clear(); let calls = 0; // NEW
     const command = { cell, execute() { calls++; const node = cell.value.cloneNode(true); node.setAttribute('label', calls === 1 ? 'Custom' : 'Unsafe inverse'); cell.value = node; } }; // NEW
     h.model.execute(command); const before = h.ui.getFileData(); assert.equal(h.undo.undo(), false); assert.equal(calls, 1); assert.equal(h.ui.getFileData(), before); // NEW

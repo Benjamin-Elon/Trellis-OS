@@ -2022,17 +2022,18 @@ Draw.loadPlugin(function (ui) {
             popover.appendChild(section);
         } // CHANGE
 
-        anchor.appendChild(popover);
+        anchor.appendChild(popover); // CHANGE: retain timeline delegation and theme inheritance.
+        const popupController = window.TrellisPopup?.create({ element: popover, owner: hostEl, anchor, boundary: hostEl.closest('.yp-scroll-body'), placement: 'top-center', requestClose(reason) { closeCropTimelinePopover(hostEl); if (reason === 'escape') anchor.focus(); } }); // NEW
         const outside = event => {
             if (popover.contains(event.target) || anchor.contains(event.target)) return;
             closeCropTimelinePopover(hostEl);
         };
         hostEl.__ypCloseTimelinePopover = () => {
-            document.removeEventListener("mousedown", outside, true);
+            popupController?.dispose(); document.removeEventListener("mousedown", outside, true); // CHANGE
             if (popover.parentNode) popover.parentNode.removeChild(popover);
             hostEl.__ypCloseTimelinePopover = null;
         };
-        setTimeout(() => document.addEventListener("mousedown", outside, true), 0);
+        if (popupController) popupController.open(); else setTimeout(() => document.addEventListener("mousedown", outside, true), 0); // CHANGE
     } // CHANGE
 
     function cropTimelineTooltip(row) {
@@ -2173,6 +2174,80 @@ Draw.loadPlugin(function (ui) {
         return restoredOpen; // CHANGE
     }
 
+    const YEAR_PLAN_FIELD_KEYS = ['yearPlanField', 'cropId', 'packageIndex', 'csaComponentIndex', 'yearPlanDemandChannelId', 'yearPlanDemandLineId', 'yearPlanSelfLineId', 'yearPlanSelfLineIndex']; // CHANGE: existing semantic field identities also address detached recovery values.
+    /** Decode detached page XML without creating graph cells or touching the displayed document. */ // CHANGE
+    function recoveryPages(xml) { // CHANGE
+        const parsed = new window.DOMParser().parseFromString(xml, 'text/xml'); if (parsed.getElementsByTagName('parsererror').length) throw new Error('Year plan data could not be verified.'); // CHANGE
+        if (parsed.documentElement.nodeName === 'mxGraphModel') return [{ id: null, node: parsed.documentElement }]; // CHANGE
+        return Array.from(parsed.getElementsByTagName('diagram')).map(page => ({ id: page.getAttribute('id'), node: Array.from(page.childNodes).find(item => item.nodeName === 'mxGraphModel') || new window.DOMParser().parseFromString(window.Graph.decompress(page.textContent), 'text/xml').documentElement })); // CHANGE
+    } // CHANGE
+    /** Follow native parent IDs to the selected garden, or to another garden of the same private owner. */ // CHANGE
+    function recoveryOwnsSowing(node, byId, pageId, descriptor) { // CHANGE
+        const seen = new Set(); // CHANGE
+        for (let cursor = node; cursor && !seen.has(cursor);) { // CHANGE
+            seen.add(cursor); // CHANGE
+            const ownerGarden = (cursor.getAttribute('garden_module') === '1' || cursor.getAttribute('trellis_garden_module') === '1') && (!descriptor.ownerUserId || cursor.getAttribute('trellis_owner_user_id') === descriptor.ownerUserId); // CHANGE
+            const selectedGarden = (pageId == null || pageId === descriptor.pageId) && cursor.getAttribute('id') === descriptor.targetId; // CHANGE
+            if (descriptor.ownerWorkspace ? ownerGarden : selectedGarden) return true; // CHANGE
+            const native = cursor.nodeName === 'mxCell' ? cursor : cursor.querySelector('mxCell'); cursor = byId.get(native?.getAttribute('parent')); // CHANGE
+        } // CHANGE
+        return false; // CHANGE
+    } // CHANGE
+    /** Reuse the planner's year filter for sowings whose actual totals influence this draft. */ // CHANGE
+    function recoverySowings(pages, descriptor) { // CHANGE
+        const ignored = new Set(['id', 'createdAt', 'lastEditedAt', 'createdByUserId', 'lastEditedByUserId', 'trellis_actor_name', 'trellis_actor_role', 'trellis_status']); // CHANGE
+        return pages.flatMap(page => { // CHANGE
+            const objects = Array.from(page.node.getElementsByTagName('*')).filter(node => node.hasAttribute('id')), byId = new Map(objects.map(node => [node.getAttribute('id'), node])); // CHANGE
+            return objects.filter(node => DiagramPlanReader.shouldIncludeTilerGroupInYear(node, descriptor.year) && recoveryOwnsSowing(node, byId, page.id, descriptor)).map(node => [page.id, node.getAttribute('id'), Object.fromEntries(Array.from(node.attributes).filter(attr => !ignored.has(attr.name)).map(attr => [attr.name, attr.value]).sort(([a], [b]) => a.localeCompare(b)))]); // CHANGE
+        }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))); // CHANGE
+    } // CHANGE
+    /** Keep owner-backed plans out of the diagram fingerprint and compare only the affected year. */ // CHANGE
+    function yearPlanRecoveryImage(xml, descriptor, workspace) { // CHANGE
+        const pages = recoveryPages(xml), page = pages.find(item => item.id == null || item.id === descriptor.pageId), garden = page && Array.from(page.node.getElementsByTagName('*')).find(item => item.getAttribute('id') === descriptor.targetId); if (!garden) return null; // CHANGE
+        const plans = workspace?.plans || JSON.parse(garden.getAttribute(PLAN_YEARS_ATTR) || '{}'), drafts = workspace?.drafts || JSON.parse(garden.getAttribute(PLAN_DRAFTS_ATTR) || '{}'); // CHANGE
+        const references = workspace?.references || JSON.parse(garden.getAttribute('trellis_references_json') || 'null'); // CHANGE
+        return { plan: plans[String(descriptor.year)] || null, draft: drafts[String(descriptor.year)]?.plan || null, references, city: garden.getAttribute('city_id'), owner: workspace?.owner || null, sowings: recoverySowings(pages, descriptor) }; // CHANGE
+    } // CHANGE
+    /** A synchronous checkpoint is local; a resume verifies the accepted diagram and private owner store. */ // CHANGE
+    function yearPlanRecoverySource(verify, descriptor, readSource) { // CHANGE
+        const workspace = graph.__trellisOwnerWorkspace, source = readSource(verify, descriptor); // CHANGE
+        const convert = (base, acceptedWorkspace) => { // CHANGE
+            const localWorkspace = descriptor.ownerWorkspace ? workspace?.snapshot : null; // CHANGE
+            return { ...base, allowed: base.allowed !== false && (!descriptor.ownerWorkspace || localWorkspace?.canEdit === true && acceptedWorkspace?.canEdit !== false), localXml: JSON.stringify(yearPlanRecoveryImage(base.localXml, descriptor, localWorkspace)), acceptedXml: JSON.stringify(yearPlanRecoveryImage(base.acceptedXml, descriptor, acceptedWorkspace || localWorkspace)) }; // CHANGE
+        }; // CHANGE
+        if (!verify) return convert(source, workspace?.snapshot); // CHANGE
+        return (async () => { // CHANGE
+            const base = await source; if (!descriptor.ownerWorkspace || base.exists === false) return convert(base, workspace?.snapshot); // CHANGE
+            try { PlanRepository.assertWritable(model.getCell(descriptor.targetId)); } catch (_) { return convert({ ...base, allowed: false }, workspace?.snapshot); } // CHANGE
+            workspace?.assertCurrent?.(); if (!workspace || !window.trellisInventories?.read) throw new Error('Reopen the owner workspace and try again.'); // CHANGE
+            const accepted = workspace.managed ? await window.trellisInventories.read({ garden: { ...workspace.gardenRef, pageId: descriptor.pageId, gardenId: descriptor.targetId } }) : workspace.snapshot; // CHANGE
+            if (!accepted || typeof accepted.canEdit !== 'boolean' || !accepted.plans || !accepted.drafts) throw new Error('Current owner plan data could not be verified. Try again.'); // CHANGE
+            workspace.assertCurrent?.(); return convert({ ...base, allowed: accepted.canEdit }, accepted); // CHANGE: private plan authority follows the owner store, independently of canvas editing policy.
+        })(); // CHANGE
+    } // CHANGE
+    /** Select used definitions from the pinned reference manifests, ignoring unrelated crops and years. */ // CHANGE
+    function yearPlanRecoveryFingerprint(source, draft) { // CHANGE
+        const image = JSON.parse(source); if (!image) return null; // CHANGE
+        const C = window.TrellisReferenceCore, store = image.references; // CHANGE
+        if (C && store) { // CHANGE
+            const plans = [draft.plan, image.plan, image.draft].filter(Boolean), crops = plans.flatMap(plan => plan.crops || []), plants = new Set(crops.map(crop => String(crop.plantId))), varieties = new Set(crops.map(crop => String(crop.varietyId || ''))), methods = new Set(crops.map(crop => String(crop.method || ''))); // CHANGE
+            const resolved = C.resolveReference(store), manifests = new Set([resolved.current, ...plans.map(plan => plan.referenceManifestId), ...crops.map(crop => crop.referenceManifestId)].filter(Boolean)); // CHANGE
+            const relevant = row => (row.plant_id == null || plants.has(String(row.plant_id))) && (row.variety_id == null || varieties.has(String(row.variety_id))) && (row.method_id == null || methods.has(String(row.method_id))) && (row.city_id == null || String(row.city_id) === String(image.city)); // CHANGE
+            image.references = [...manifests].sort().map(manifest => { // CHANGE
+                const projection = C.project(resolved, manifest), tables = Object.fromEntries(Object.entries(projection.tables).map(([name, rows]) => [name, rows.filter(relevant).map(row => C.canonical(row)).sort()]).filter(([, rows]) => rows.length)); // CHANGE
+                const retirement = projection.entities.filter(entity => (projection.tables[entity.table] || []).some(row => relevant(row) && Object.entries(entity.key).every(([key, value]) => String(row[key]) === String(value)))).map(entity => C.canonical([entity.table, entity.key, entity.retired])).sort(); // CHANGE
+                return C.canonical({ tables, retirement, schema: Object.fromEntries(Object.keys(tables).map(name => [name, resolved.schema[name]])) }); // CHANGE
+            }).filter((value, index, values) => values.indexOf(value) === index).sort(); // CHANGE: unrelated manifest edits leave the effective dependency image unchanged.
+        } // CHANGE
+        return C?.canonical ? C.canonical(image) : JSON.stringify(image); // CHANGE
+    } // CHANGE
+    /** Re-resolve the garden and hydrate its current owner data before constructing new controls. */ // CHANGE
+    async function openYearPlanRecovery(descriptor, isCurrent = () => true) { // CHANGE
+        if (!isCurrent()) return false; const page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // CHANGE
+        if (page !== descriptor.pageId) throw new Error('Open the original diagram page and try again.'); // CHANGE
+        const garden = model.getCell(descriptor.targetId); if (!garden) throw new Error('This object was deleted.'); // CHANGE
+        return openPlanModal(garden, descriptor.year, { recoveryIsCurrent: isCurrent }); // CHANGE
+    } // CHANGE
     // ------------ openPlanModal --------------
     // -------------------- Dashboard modal controller --------------------
     /** Owns dashboard DOM construction, event orchestration, persistence, and session-scoped UI state. */
@@ -2260,9 +2335,22 @@ Draw.loadPlugin(function (ui) {
             } // CHANGE
             session.holdLost = false; // NEW
             const plannerPage = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
+            let plannerRawInput = false; // CHANGE: invalid or incomplete field input can exist outside the normalized plan.
+            const capturePlannerFields = () => [...card.querySelectorAll('[data-year-plan-field]')].map(field => ({ dataset: Object.fromEntries(YEAR_PLAN_FIELD_KEYS.filter(key => field.dataset[key] !== undefined).map(key => [key, field.dataset[key]])), value: field.value, checked: field.checked })); // CHANGE
             const plannerHold = window.Trellis?.sharing?.registerEditor?.({ // NEW
                  // NEW
-                kind: 'year-planner', title: 'Year plan', isDirty: () => !!state.baselineSnapshot && YearPlanDashboard.isDirty(state, plan), targets: [JSON.stringify([plannerPage, cellStableId(moduleCell)])], // NEW
+                kind: 'year-planner', title: 'Year plan', isDirty: () => !!state.baselineSnapshot && (YearPlanDashboard.isDirty(state, plan) || plannerRawInput), targets: [JSON.stringify([plannerPage, cellStableId(moduleCell)])], // CHANGE
+                recovery: { // CHANGE
+                    key: descriptor => JSON.stringify(['year-planner', descriptor.pageId, descriptor.targetId, descriptor.year]), descriptor: () => ({ kind: 'year-planner', pageId: plannerPage, targetId: cellStableId(moduleCell), year: currentYear, ownerWorkspace: !!plannerWorkspace, ownerUserId: plannerActor }), // CHANGE
+                    label: descriptor => 'Year plan · ' + (model.getCell(descriptor.targetId)?.getAttribute('label') || descriptor.targetId) + ' · ' + descriptor.year, source: yearPlanRecoverySource, fingerprint: yearPlanRecoveryFingerprint, open: openYearPlanRecovery, checkpoint() { plannerRawInput = false; }, // CHANGE
+                    capture: () => ({ plan: PlanSchema.clonePlain(plan), fields: capturePlannerFields(), selectedCropId: state.selectedCropId, activeTab: state.activeTab, activeSectionTab: state.activeSectionTab }), // CHANGE
+                    async restore(draft) { // CHANGE
+                        const restored = PlanSchema.normalizeForRuntime(PlanSchema.clonePlain(draft.plan), currentYear); Object.keys(plan).forEach(key => delete plan[key]); Object.assign(plan, restored); // CHANGE
+                        state.selectedCropId = draft.selectedCropId; state.activeTab = draft.activeTab; state.activeSectionTab = draft.activeSectionTab; renderAll(); // CHANGE
+                        for (const saved of draft.fields || []) { const field = [...card.querySelectorAll('[data-year-plan-field]')].find(control => Object.entries(saved.dataset).every(([key, value]) => control.dataset[key] === value)); if (field) { field.value = saved.value; if (saved.checked !== undefined) field.checked = saved.checked; } } // CHANGE
+                        plannerRawInput = true; renderFooter(); // CHANGE: preserve the fresh saved baseline and leave review/Save to the user.
+                    } // CHANGE
+                }, // CHANGE
                 element: () => card, freeze() { session.holdLost = true; if (refreshTimer) clearTimeout(refreshTimer); pendingRefreshOptions = null; addCropOptionsLoadVersion++; nutritionLoadVersion++; session.expiredHarvestRequestVersion = harvestRequestVersion++; }, // CHANGE: expire outstanding suggestions before another editing generation can resume.
                 capture: () => ({ pageId: plannerPage, objectId: cellStableId(moduleCell), year: currentYear, plan: PlanSchema.serializeForPersistence(plan), fields: [...card.querySelectorAll('[data-year-plan-field]')].map(field => ({ field: field.dataset.yearPlanField, value: field.value, checked: field.checked })) }), // CHANGE
                 save: navigation => withPlannerHold(() => commitCurrent(navigation?.explicit === true && navigation.closeAfter === true, navigation?.explicit === true ? navigation.requireCommit === true : navigation?.closeAfter === false, navigation?.quickstartCapture)), // CHANGE: explicit saves retain their original guidance context across hold acquisition.
@@ -2310,11 +2398,28 @@ Draw.loadPlugin(function (ui) {
             wrap.style.cssText = "position:fixed;inset:0;z-index:" + TRELLIS_DIALOG_Z + ";background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;";
             const card = document.createElement("div");
             card.dataset.trellisCollaborativeEditor = 'year-planner'; // CHANGE
+            card.addEventListener('input', event => { if (!session.holdLost && event.target.matches('[data-year-plan-field]')) { plannerRawInput = true; plannerHold?.touch(); } }); // CHANGE
             card.className = "yp-modal-card trellis-surfaces"; // CHANGE: this light dialog owns its surface palette.
             card.dataset.quickstartSurface = 'plan'; card.dataset.quickstartGarden = String(moduleCell.id); card.dataset.quickstartYear = String(currentYear); // NEW
             card.dataset.quickstartSession = Env.uid('quickstart-plan'); // NEW: distinguish replacement planners for the same garden/year.
             /** View-only Quickstart access: reveal existing controls without changing the selected crop or any plan values. */ // NEW
             card.__trellisQuickstartView = { // NEW
+                isStepApplicable: group => group !== 'crop-packages' || (plan.crops || []).some(crop => (crop.packages || []).length), // NEW: weight-only routes need no package-definition exercise.
+                /** Reuse native diagnostics for the focused record; unrelated rows cannot block its field credit. */ // NEW
+                validateGroup(group, context) { // NEW
+                    if (group === 'demand-values' || group === 'demand-setup') { // NEW
+                        const sales = context.demandRoute === 'sales', focused = document.activeElement; // NEW
+                        const lineId = focused?.dataset.yearPlanDemandLineId || focused?.dataset.yearPlanSelfLineId; // NEW
+                        const errors = sales ? PlanSchema.validateDemand(plan) : PlanSchema.validateSelfSufficiency(plan); // NEW
+                        return !errors.some(issue => { // NEW
+                            const diagnosticLine = issue.target?.lineId || issue.target?.selfLineId; // NEW
+                            return !lineId || !diagnosticLine || String(diagnosticLine) === String(lineId); // NEW
+                        }); // NEW
+                    } // NEW
+                    const cropId = String(card.dataset.quickstartCrop || ''); // NEW
+                    const fields = { growing: ['varietyId','method','kgPerPlant','methodId'], harvest: ['harvestWindowSource','harvestStart','harvestEnd'], 'crop-packages': ['unit','baseQty','baseType','price'] }[group] || []; // NEW
+                    return !PlanSchema.validate(plan).some(issue => String(issue.cropId || issue.target?.cropId || '') === cropId && fields.includes(issue.field || issue.target?.field)); // NEW
+                }, // NEW
                 getDemandLines: route => route === 'sales' ? plan.demands || [] : plan.selfSufficiency?.lines || [], // NEW
                 showFields(group, route, lineId) { // NEW
                     if (!SessionController.isActive(session)) return; // NEW
@@ -2761,6 +2866,7 @@ Draw.loadPlugin(function (ui) {
             /** Switch mounted workspaces without touching the plan, retaining scroll per year and moving focus out of hidden panels. */ // CHANGE
             function activateSectionTab(tabId, options = {}) { // CHANGE
                 if (!SessionController.isActive(session)) return false; // CHANGE
+                const learning = tabId === 'plan-check' && options.persist !== false ? Env.graph.__trellisQuickstart?.captureTask?.('inspect:review') : null; // NEW
                 const selected = sectionTabs.get(tabId); // CHANGE
                 if (!selected) return false; // CHANGE
                 const key = `${currentYear}:${tabId}`, changed = visibleSectionKey !== key; // CHANGE
@@ -2775,6 +2881,7 @@ Draw.loadPlugin(function (ui) {
                     entry.panel.hidden = !active; entry.tab.setAttribute("aria-selected", String(active)); entry.tab.tabIndex = active ? 0 : -1; // CHANGE
                 }); // CHANGE
                 state.activeSectionTab = tabId; visibleSectionKey = key; // CHANGE
+                card.dataset.quickstartTab = tabId; Env.graph.__trellisQuickstart?.completeTask?.(learning); // NEW // CHANGE
                 if (changed && runtime && tabId === "plan-check") { // CHANGE: redraw the visible canvas without replacing mounted controls or navigation targets.
                     const chartModel = PlanMath.buildPlanChartModel(runtime.weekly, String(plan.cropFilterId || ""), { scope: state.planCheckScope }); // CHANGE
                     chartHitModel = drawPlanChart(canvas, chartModel, visibleChartSeriesIds); // CHANGE
@@ -3177,7 +3284,7 @@ Draw.loadPlugin(function (ui) {
                 const active = document.activeElement;
                 if (!active || !details || !details.contains(active) || !active.dataset || !active.dataset.yearPlanField) return null;
                 const dataset = {};
-                for (const key of ["yearPlanField", "cropId", "packageIndex", "csaComponentIndex", "yearPlanDemandChannelId", "yearPlanDemandLineId", "yearPlanSelfLineId", "yearPlanSelfLineIndex"]) {
+                for (const key of YEAR_PLAN_FIELD_KEYS) { // CHANGE
                     if (active.dataset[key] !== undefined) dataset[key] = String(active.dataset[key]);
                 }
                 return {
@@ -4854,7 +4961,8 @@ Draw.loadPlugin(function (ui) {
                     const added = Array.from(addedKeys).map(key => coverage.packageByKey.get(key)).filter(Boolean);
                     const removed = Array.from(removedRowIds).map(id => originalByRowId.get(id)).filter(Boolean).map(entry => entry.row);
                     closePicker(true);
-                    applyPackageTransferChanges(kind, destinationId, added, removed, settings);
+                    applyPackageTransferChanges(kind, destinationId, added, removed, settings); // CHANGE
+                    graph.__trellisQuickstart?.recordPlanAction?.('packages-applied', quickstartCapture); // NEW
                     if (added.length && ['self', 'demand'].includes(kind) && quickstartCapture?.demandRoute === (kind === 'self' ? 'self' : 'sales')) graph.__trellisQuickstart?.recordPlanAction?.('demand-added', quickstartCapture); // NEW
                 });
                 cancel.addEventListener("click", () => closePicker(false));
@@ -6067,13 +6175,17 @@ Draw.loadPlugin(function (ui) {
 
             function requestVarietyEditor(plantId, varietyId, cropId) { // CHANGE
                 const requestId = Env.uid("variety_request"); // CHANGE
-                const detail = { requestId, cropId: cropId ? String(cropId) : "", plantId: Number(plantId), varietyId: varietyId == null || varietyId === "" ? null : Number(varietyId), startVarietyMode: varietyId == null || varietyId === "" ? "add" : "edit" }; // CHANGE
-                graph.fireEvent(new mxEventObject("usl:openVarietyEditor", "cropId", detail.cropId, "plantId", detail.plantId, "varietyId", detail.varietyId, "startVarietyMode", detail.startVarietyMode, "requestId", requestId)); // CHANGE
+                const detail = { requestId, cropId: cropId ? String(cropId) : "", plantId: Number(plantId), varietyId: varietyId == null || varietyId === "" ? null : Number(varietyId), startVarietyMode: varietyId == null || varietyId === "" ? "add" : "edit", year: currentYear, moduleCell }; // CHANGE
+                graph.fireEvent(new mxEventObject("usl:openVarietyEditor", "cropId", detail.cropId, "plantId", detail.plantId, "varietyId", detail.varietyId, "startVarietyMode", detail.startVarietyMode, "requestId", requestId, "year", detail.year, "moduleCell", moduleCell)); // CHANGE
                 window.dispatchEvent(new CustomEvent("usl:openVarietyEditor", { detail })); // CHANGE
                 return requestId; // CHANGE
             } // CHANGE
 
             async function loadVarieties(crop, select) {
+                const loadingScope = window.TrellisLoading?.begin('year-plan-load'); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+
                 const key = String(crop.plantId || "");
                 select.disabled = true;
                 try {
@@ -6089,9 +6201,14 @@ Draw.loadPlugin(function (ui) {
                 } finally {
                     if (SessionController.isActive(session) && editorRefs.variety === select) select.disabled = false;
                 }
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             }
 
             async function loadMethods(crop, select, diagnostic) {
+                const loadingScope = window.TrellisLoading?.begin('year-plan-load'); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+
                 const key = String(crop.plantId || '') + (crop.referenceManifestId ? ':' + crop.referenceManifestId : ''); // CHANGE
                 select.disabled = true;
                 try {
@@ -6130,6 +6247,7 @@ Draw.loadPlugin(function (ui) {
                 } finally {
                     if (SessionController.isActive(session) && editorRefs.method === select) select.disabled = false;
                 }
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             }
 
             /** Loads current active defaults; only Mature is synthesized for legacy plans. */ // CHANGE
@@ -6154,7 +6272,11 @@ Draw.loadPlugin(function (ui) {
                 if (crop.kgPerPlantMode !== "manual") crop.kgPerPlant = resolveDefaultKgPerPlant(crop); // CHANGE
                 return previousAvailability !== crop.__growthStageUnavailable || before !== JSON.stringify([crop.growthStage, crop.kgPerPlant]); // CHANGE
             } // CHANGE
-            async function loadGrowthStageControl(crop, select, note) { // CHANGE
+            async function loadGrowthStageControl(crop, select, note) {
+                const loadingScope = window.TrellisLoading?.begin('year-plan-load'); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+ // CHANGE
                 select.disabled = true; // CHANGE
                 try { // CHANGE
                     const stages = await getGrowthStages(crop.plantId, crop.referenceManifestId); // CHANGE
@@ -6165,6 +6287,7 @@ Draw.loadPlugin(function (ui) {
                     select.value = crop.growthStageKey; note.textContent = crop.__growthStageUnavailable || ""; // CHANGE
                 } catch (error) { note.textContent = "Growth stages could not be loaded; allocation is unavailable until defaults can be checked."; } // CHANGE
                 finally { if (SessionController.isActive(session) && editorRefs.growthStage === select) select.disabled = false; } // CHANGE
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             } // CHANGE
 
             function renderBasics(crop, content) {
@@ -7280,28 +7403,33 @@ Draw.loadPlugin(function (ui) {
             function noteDraftSaved(record, validationErrors, submitted = plan) { // CHANGE
                 loadedDraftForCurrentYear = true;
                 state.lastDraftSavedAt = parseStoredDate(record && record.updatedAt) || new Date();
-                YearPlanDashboard.markBaseline(state, plan, null);
+                YearPlanDashboard.markBaseline(state, submitted, null); // CHANGE: acceptance acknowledges only the immutable draft sent to persistence.
                 state.validationState = (validationErrors || []).length ? "invalid" : "idle";
             } // CHANGE
 
             function saveDraft(validationErrors) { // CHANGE
                 if (!plannerCanEdit()) return null; // CHANGE: denied or stale sessions cannot persist recovered drafts.
                 const context = ui.editor.graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
-                const submitted = PlanSchema.clonePlain(plan), writeDraft = () => PlanRepository.saveDraftForYear(moduleCell, currentYear, submitted); // CHANGE // CHANGE
+                const submitted = PlanSchema.clonePlain(plan), submittedYear = currentYear, writeDraft = () => PlanRepository.saveDraftForYear(moduleCell, submittedYear, submitted); // CHANGE: capture the destination before asynchronous persistence.
+                const acknowledge = saved => { if (SessionController.isActive(session) && plannerContextIsCurrent() && currentYear === submittedYear) noteDraftSaved(saved, validationErrors || [], submitted); return saved; }; // NEW: an old save cannot establish a replacement session/year's baseline.
                 const record = graph.__trellisOwnerWorkspace ? writeDraft() : context?.apply ? context.apply({ cells: [moduleCell], manualSources: [moduleCell], includeAncestors: false, editor: plannerHold }, writeDraft) : writeDraft(); // CHANGE
-                if (record?.then) return record.then(saved => { noteDraftSaved(saved, validationErrors || commitValidationErrors(), submitted); return saved; }); // CHANGE
-                noteDraftSaved(record, validationErrors || commitValidationErrors());
-                return record;
+                return record?.then ? record.then(acknowledge) : acknowledge(record); // CHANGE: synchronous and asynchronous writes share the submitted baseline.
             } // CHANGE
 
             function saveDraftIfDirty() {
                 if (!plannerCanEdit()) return false; // CHANGE
                 if (!YearPlanDashboard.isDirty(state, plan)) return false;
                 const saved = saveDraft(commitValidationErrors()); saved?.catch?.(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } }); // CHANGE: background draft failures remain visible without an unhandled rejection.
-                return true;
+                return saved || true; // CHANGE: navigation may await acceptance; synchronous callers retain their truthy result.
             } // CHANGE
 
             session.disposers.push(() => { if (SessionController.isActive(session)) saveDraftIfDirty(); }); // CHANGE: replaced dialogs also preserve dirty work as drafts.
+
+            function closeSavedPlan(savedYear) { // CHANGE: acceptance may arrive after new typing, navigation or replacement.
+                if (!SessionController.isActive(session) || !plannerContextIsCurrent() || currentYear !== savedYear) return false; // CHANGE
+                if (YearPlanDashboard.isDirty(state, plan)) { state.extraDiagnostics = ['Newer changes remain unsaved. Save them before closing.']; renderFooter(); return false; } // CHANGE
+                SessionController.close(); return true; // CHANGE: each caller retains its existing database-release boundary.
+            } // CHANGE
 
             function focusSaveValidationFailure() {
                 activateSectionTab("plan-check"); // CHANGE: draft validation must not focus a control in a hidden workspace.
@@ -7313,16 +7441,18 @@ Draw.loadPlugin(function (ui) {
 
             function saveCurrent(closeAfter, requireCommit = false) { const quickstartCapture = graph.__trellisQuickstart?.capture(); return plannerHold?.commit ? plannerHold.commit({ explicit: true, closeAfter, requireCommit, quickstartCapture }) : withPlannerHold(() => commitCurrent(closeAfter, requireCommit, quickstartCapture)); } // CHANGE: capture before asynchronous hold acquisition.
             function commitCurrent(closeAfter, requireCommit = false, quickstartCapture = null) { // CHANGE
+                const savedYear = currentYear; // CHANGE: completion belongs to the submitted year and session.
                 if (!plannerCanEdit()) { syncPlannerAccess(); return false; } // CHANGE
                 state.saveValidationErrors = validateSaveReadiness(); // CHANGE: save-only rule runs for Save/commit readiness and draft diagnostics.
                 refreshDerived(null, { notifyEdit: false }); // CHANGE: do not start another access check just before completing this edit.
                 const validationErrors = commitValidationErrors(); // CHANGE
                 if (validationErrors.length) {
                     const finishInvalid = () => { // CHANGE
+                    if (!SessionController.isActive(session) || !plannerContextIsCurrent() || currentYear !== savedYear) return false; // CHANGE
                     state.planCheckExpanded = true;
                     if (state.saveValidationErrors.some(error => error && error.code === "plan.empty_crops")) state.cropPlanExpanded = true; // CHANGE: show where to add the required crop.
                     if (PlanSchema.validateCsa(plan).length) state.csaExpanded = true;
-                    if (closeAfter) { SessionController.close(); return true; } // CHANGE: Save draft & Close should not block leaving.
+                    if (closeAfter) return closeSavedPlan(savedYear); // CHANGE: later typing remains available for another save.
                     renderCsa(true); renderPlanCheck(); renderFooter();
                     focusSaveValidationFailure();
                     return !requireCommit; // CHANGE
@@ -7337,6 +7467,7 @@ Draw.loadPlugin(function (ui) {
                 if (context?.apply) context.apply({ cells: [moduleCell], manualSources: [moduleCell], includeAncestors: false, editor: plannerHold }, apply); else apply(); // CHANGE
                 return finishCommitted(); // CHANGE
                 function finishCommitted() { // CHANGE
+                if (!SessionController.isActive(session) || !plannerContextIsCurrent() || currentYear !== savedYear) return false; // CHANGE
                 loadedExistingForCurrentYear = true;
                 loadedDraftForCurrentYear = false; // CHANGE
                 YearPlanDashboard.markBaseline(state, submitted, new Date()); // CHANGE: acceptance acknowledges the submitted draft only.
@@ -7350,7 +7481,7 @@ Draw.loadPlugin(function (ui) {
                 if (context?.saveDefaults && defaults.length) void context.saveDefaults({ id: 'year-plan-defaults:' + moduleCell.id + ':' + currentYear, title: 'Year plan applied', notify: true, tasks: defaults.map(item => ({ name: 'crop ' + item.plantId + ' packages', save: async guard => { guard(); savePackageDefault(item.plantId, item.packages); } })) }); else if (!context?.saveDefaults) persistPackageDefaults(); // CHANGE
                 if (closeAfter) { // CHANGE: only a committed Save & Close can complete this round trip.
                     const returnTarget = session.returnToAllocate; // CHANGE
-                    SessionController.close(); // CHANGE: remove the modal and release its session resources before reopening Allocate.
+                    if (!closeSavedPlan(savedYear)) return false; // CHANGE: newer unsaved entries cannot be lost or return prematurely to Allocate.
                     if (returnTarget) window.dispatchEvent(new CustomEvent("usl:allocatePlanRequested", { detail: returnTarget })); // CHANGE: drafts, ordinary saves, and other close paths never return automatically.
                 } // CHANGE
                 return true;
@@ -7360,8 +7491,11 @@ Draw.loadPlugin(function (ui) {
             function requestClose() {
                 if (session.holdLost) { SessionController.close(); DbClient.release()?.catch(() => {}); return; } // CHANGE: closing a frozen editor must neither save nor reacquire its old hold.
                 if (!plannerCanEdit()) { if (plannerIdentityIsCurrent() && YearPlanDashboard.isDirty(state, plan)) { state.closePromptOpen = true; renderFooter(); } else SessionController.close(); return; } // CHANGE: read-only closure never autosaves or discards a dirty draft implicitly.
-                const finishClose = () => { SessionController.close(); DbClient.release()?.catch(() => {}); }; // CHANGE
-                const close = () => { refreshDerived(); if (graph.__trellisOwnerWorkspace && YearPlanDashboard.isDirty(state, plan)) return Promise.resolve(saveDraft(commitValidationErrors())).then(finishClose); saveDraftIfDirty(); finishClose(); }; // CHANGE: failed draft persistence never destroys the dialog.
+                const close = () => { // CHANGE: every draft-close path awaits acceptance and revalidates its owner and remaining edits.
+                    refreshDerived(); const savedYear = currentYear, saved = saveDraftIfDirty(); // CHANGE
+                    const finish = () => { if (!closeSavedPlan(savedYear)) return false; DbClient.release()?.catch(() => {}); return true; }; // CHANGE
+                    return saved?.then ? saved.then(finish) : finish(); // CHANGE
+                }; // CHANGE
                 return YearPlanDashboard.isDirty(state, plan) ? withPlannerHold(close) : close(); // NEW
             }
 
@@ -7549,6 +7683,10 @@ Draw.loadPlugin(function (ui) {
             }
 
             async function loadAddCropOptions(force) {
+                const loadingScope = window.TrellisLoading?.begin('year-plan-load'); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+
                 const loadVersion = ++addCropOptionsLoadVersion;
                 addCropsButton.disabled = true; // CHANGE
                 reloadPlants.disabled = true;
@@ -7654,6 +7792,7 @@ Draw.loadPlugin(function (ui) {
                         reloadPlants.title = "Reload the crop catalog from the local database."; // CHANGE
                     }
                 }
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             }
 
             function createCropFromAddOption(selectedOption) {
@@ -8196,20 +8335,29 @@ Draw.loadPlugin(function (ui) {
             addCropsButton.addEventListener("click", openAddCropPicker); // CHANGE
             reloadPlants.addEventListener("click", () => loadAddCropOptions(true));
 
+            let changingYear = false; // NEW: one pending draft owns the year transition.
             yearInput.addEventListener("change", async () => { // CHANGE
+                if (changingYear) { yearInput.value = String(currentYear); return; } // NEW
                 const nextYear = Number(yearInput.value);
                 if (!Number.isFinite(nextYear) || nextYear < 1900 || nextYear > 3000) { yearInput.value = String(currentYear); return; }
                 if (nextYear === currentYear) return;
                 if (!plannerContextIsCurrent()) { yearInput.value = String(currentYear); syncPlannerAccess(); return; } // CHANGE: a frozen draft cannot read a replacement workspace.
                 if (!plannerCanEdit() && YearPlanDashboard.isDirty(state, plan)) { yearInput.value = String(currentYear); state.closePromptOpen = true; renderFooter(); return; } // CHANGE
+                changingYear = true; yearInput.disabled = true; const previousYear = currentYear; // NEW
+                try { // NEW: failures retain both the current year and its editable draft.
                 if (YearPlanDashboard.isDirty(state, plan) && plannerHold && window.Trellis?.sharing?.getInfo?.()?.managed && await withPlannerHold(() => true) !== true) { yearInput.value = String(currentYear); return; } // CHANGE
                 if (session.holdLost || !SessionController.isActive(session)) return; // NEW
-                saveDraftIfDirty(); // CHANGE: year changes preserve unfinished work without blocking.
+                const saved = saveDraftIfDirty(); if (saved?.then) await saved; // CHANGE: never replace the old draft before persistence succeeds.
+                if (!SessionController.isActive(session) || !plannerContextIsCurrent() || currentYear !== previousYear) return; // NEW
+                if (YearPlanDashboard.isDirty(state, plan)) { state.extraDiagnostics = ['Earlier changes saved. Save the newer edits before changing year.']; refreshDerived(null, { notifyEdit: false }); renderFooter(); return; } // NEW
                 const nextWorkingYear = loadWorkingYear(nextYear); // CHANGE
                 replacePlan(nextWorkingYear.plan, nextYear, nextWorkingYear.loadedCommitted, nextWorkingYear.loadedDraft, nextWorkingYear.draftUpdatedAt); // CHANGE
                 renderAll();
                 YearPlanDashboard.markBaseline(state, plan, null);
                 refreshDerived();
+                plannerHold?.checkpoint?.(); // CHANGE: year transitions start a separate recovery baseline and descriptor.
+                } catch (error) { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); footerStatus.textContent = headerStatus.textContent = 'Draft save failed: ' + error.message; } } // NEW
+                finally { changingYear = false; yearInput.value = String(currentYear); yearInput.disabled = false; } // NEW
             });
             applyTemplate.addEventListener("click", () => {
                 const name = String(templateSel.value || "");
@@ -8452,6 +8600,7 @@ Draw.loadPlugin(function (ui) {
 
     /** Starts the single year-plan modal session. */
     async function openPlanModal(moduleCell, year, options = {}) { // CHANGE: load the private owner plan before opening its editor.
+        if (options.recoveryIsCurrent && !options.recoveryIsCurrent()) return false; // CHANGE
         const sharing = graph.__trellisSharing; // CHANGE
         if (!options.editTransitionResolved && sharing?.transitionEditor) return sharing.transitionEditor(() => openPlanModal(moduleCell, year, { ...options, editTransitionResolved: true })); // CHANGE // CHANGE: preserve optional return behavior across the existing event entry point.
         if (window.Trellis && window.Trellis.interactionModes && typeof window.Trellis.interactionModes.closeActive === "function") {
@@ -8459,9 +8608,12 @@ Draw.loadPlugin(function (ui) {
             if (activeMode && activeMode.mode === "allocate") window.Trellis.interactionModes.closeActive("year-planner-opened");
         }
         const openingRoot = model.getRoot(), openingFile = ui.getCurrentFile?.(), openingActor = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
-        if (window.TrellisOwnerWorkspace) await window.TrellisOwnerWorkspace.open(ui, moduleCell); // CHANGE: hydrate owner-only data before synchronous planner readers run.
+        if (window.TrellisOwnerWorkspace) { // CHANGE
+            const loadingScope = window.TrellisLoading?.begin('year-plan-open'); // NEW
+            try { if (loadingScope) await loadingScope.ready; await window.TrellisOwnerWorkspace.open(ui, moduleCell); } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
+        } // CHANGE: hydrate owner-only data before synchronous planner readers run.
         if (model.getRoot() !== openingRoot || ui.getCurrentFile?.() !== openingFile || (graph.__trellisUsers?.getCurrentUser?.()?.id || '') !== openingActor || model.getCell(moduleCell.id) !== moduleCell) throw new Error('The garden or account changed while opening the year plan.'); // CHANGE
-        return YearPlanModalController.open(moduleCell, year, options); // CHANGE
+        if (options.recoveryIsCurrent && !options.recoveryIsCurrent()) return false; return YearPlanModalController.open(moduleCell, year, options); // CHANGE
     }
 
     // -------------------- Event listener --------------------

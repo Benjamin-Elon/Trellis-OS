@@ -125,8 +125,8 @@ test('source and packaged file closure release every page, tab, graph, and undo 
         vm.runInNewContext(source.slice(start, end), { EditorUi, mxUtils: { bind: (scope, callback) => callback.bind(scope) } }); // NEW
         const ui = new EditorUi(); Object.assign(ui, { currentPage: {}, pages: [{}, {}], fileNode: {}, tabContainer: { textContent: 'Old page tabs' }, // NEW
             getCurrentFile: () => current, setCurrentFile: value => { current = value; }, hideDialog() {}, logIfModified() {}, setGraphEnabled() {}, updateDocumentTitle() {}, setBackgroundImage() {}, clearStatus() {}, updateUi() {}, // NEW
-            editor: { graph: { model: { clear() { events.push('graph'); } } }, undoManager: { clear() { events.push('undo'); } } } }); // NEW
-        ui.fileLoaded(null, true); assert.equal(current, null); assert.equal(ui.currentPage, null); assert.equal(ui.pages, null); assert.equal(ui.fileNode, null); assert.equal(ui.tabContainer.textContent, ''); assert.equal(events[0], 'close'); assert.ok(events.includes('graph')); assert.ok(events.includes('undo')); // NEW
+            editor: { graph: { model: { clear() { assert.equal(ui.__trellisDocumentResetDepth, 1, filename); events.push('graph'); } } }, undoManager: { clear() { assert.equal(ui.__trellisDocumentResetDepth, undefined, filename); events.push('undo'); } } } }); // CHANGE: both source and shipped bundles scope the guard to each native clear.
+        ui.fileLoaded(null, true); assert.equal(current, null); assert.equal(ui.currentPage, null); assert.equal(ui.pages, null); assert.equal(ui.fileNode, null); assert.equal(ui.tabContainer.textContent, ''); assert.equal(events[0], 'close'); assert.equal(events.filter(event => event === 'graph').length, 2); assert.equal(events.filter(event => event === 'undo').length, 2); assert.equal(ui.__trellisDocumentResetDepth, undefined); // CHANGE
     } // NEW
 }); // NEW
 test('approved snapshot stays local, seals input, and defers draft removal until discard', async () => { // NEW
@@ -249,7 +249,7 @@ test('delayed tray creation is disposed when committed shutdown overtakes it', a
 function shutdownFixture(overrides = {}) { // NEW
     const events = [], native = { destroyed: false, isDestroyed() { return this.destroyed; } }; // NEW
     const context = { waitUntil: require('../src/main/trellis-service-work.js').waitUntil, process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
-        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, memberHubService: null, journalService: null, eventsService: null, gardenCommunityService: null, // CHANGE: match the existing resource-stop adapter's optional journal dependency.
+        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, deviceConnectionsService: null, invitationExchangesService: null, fieldWorker: null, memberHubService: null, journalService: null, eventsService: null, gardenCommunityService: null, // CHANGE: explicitly represent every optional owner used by the production stop adapter.
         sharingService: { stop: async () => { events.push('transport'); } }, identityTransports: new Map(), windowsRegistry: [], fileWatchRegistry: { unwatchWindow() {} }, historyService: { close() {} }, dbRegistry: new Map(), dbRegistryPaths: new Map(), ...overrides }; // NEW
     context.disposeSharingTray = productionFunction('src/main/electron.js', 'disposeSharingTray', context); // NEW
     return { context, events, stop: productionFunction('src/main/electron.js', 'stopTrellisResources', context) }; // NEW
@@ -287,11 +287,13 @@ test('tray cleanup failure neither masks a transport error nor prevents final-ex
     const f = shutdownFixture({ sharingTray: { tray: native, dispose() { if (++attempts === 1) throw Error('Native failure'); } }, sharingService: { stop: async () => { throw Error('Transport failure'); } } }); // NEW
     await assert.rejects(f.stop({ deadline: Date.now() + 10000 }), /owned transport/i); assert.ok(f.context.sharingTray); // NEW
     const app = new (require('node:events').EventEmitter)(), source = fs.readFileSync(path.join(root, 'src/main/electron.js'), 'utf8'); // NEW
+    let loadingDisposed = 0; const loadingWindows = new Map([['loading', { dispose() { loadingDisposed++; } }]]); // NEW: final-exit hooks also retire native loading surfaces.
     const ast = parser.parse(source, { sourceType: 'module' }); // NEW
     for (const entry of ast.program.body) { // NEW
-        const call = entry.expression; if (call?.callee?.object?.name === 'app' && call.callee.property?.name === 'on' && ['will-quit', 'quit'].includes(call.arguments[0]?.value)) vm.runInNewContext(source.slice(entry.start, entry.end), { app, disposeSharingTray: f.context.disposeSharingTray }); // NEW
+        const call = entry.expression; if (call?.callee?.object?.name === 'app' && call.callee.property?.name === 'on' && ['will-quit', 'quit'].includes(call.arguments[0]?.value)) vm.runInNewContext(source.slice(entry.start, entry.end), { app, loadingWindows, disposeSharingTray: f.context.disposeSharingTray }); // CHANGE
     } // NEW
     app.emit('will-quit'); app.emit('quit'); assert.equal(attempts, 2); assert.equal(f.context.sharingTray, null); // NEW
+    assert.equal(loadingDisposed, 1); assert.equal(loadingWindows.size, 0); // NEW
 }); // NEW
 
 test('a stalled service cannot retain an icon after Quit commits', async () => { // NEW
@@ -299,6 +301,21 @@ test('a stalled service cannot retain an icon after Quit commits', async () => {
     const pending = f.stop({ deadline: Date.now() + 10000 }); assert.equal(f.context.sharingTray, null); await new Promise(resolve => setImmediate(resolve)); assert.equal(typeof finish, 'function'); // CHANGE: optional asynchronous resource owners may precede the transport; tray disposal must still be immediate.
     finish(); await pending; // NEW
 }); // NEW
+
+for (const owner of ['deviceConnectionsService', 'invitationExchangesService', 'fieldWorker']) { // NEW
+    for (const outcome of ['completed', 'rejected', 'timed out']) test(owner + ' shutdown ' + outcome + ' preserves independent transport and resource cleanup', async () => { // NEW
+        const starts = [], cleaned = [], failure = new Error(owner + ' rejected'); // NEW
+        const f = shutdownFixture({ // NEW
+            [owner]: { stop() { starts.push(owner); if (outcome === 'rejected') return Promise.reject(failure); if (outcome === 'timed out') return new Promise(() => {}); } }, // NEW
+            sharingService: { stop: async () => { starts.push('transport'); } }, historyService: { close: () => cleaned.push('history') } // NEW
+        }); // NEW
+        const stopping = f.stop({ deadline: Date.now() + (outcome === 'timed out' ? 40 : 1000) }); // NEW
+        if (outcome === 'completed') await stopping; // NEW
+        else await assert.rejects(stopping, error => error.name === 'AggregateError' && error.errors.length === 1 && (outcome === 'rejected' ? error.errors[0] === failure : error.errors[0].code === 'SERVICE_STOP_TIMEOUT')); // NEW
+        assert.deepEqual(starts.sort(), [owner, 'transport'].sort()); assert.deepEqual(cleaned, ['history']); // NEW
+        assert.equal(f.events[0], 'tray'); assert.equal(f.context.sharingTray, null); // NEW
+    }); // NEW
+} // NEW
 
 test('sender validation rejects absent and destroyed frames without reading invalid URLs', () => { // NEW
     const validate = productionFunction('src/main/electron.js', 'validateSender', { codeUrl: 'file:///C:/application' }); // NEW

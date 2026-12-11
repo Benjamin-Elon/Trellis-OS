@@ -33,8 +33,9 @@ dialog DOM, task editing, graph writes, and runtime event bridges remain in
 
 ## Crop selector sections <!-- CHANGE -->
 
-- Only the scheduler crop picker has collapsible lifecycle sections: Annual, Biennial, Perennial, and Uncategorized. Nonempty sections show independent heading buttons with chevrons, counts, and accessible expansion state; each defaults to collapsed. Plant editor and variety pickers retain their existing behavior. <!-- CHANGE -->
-- Expansion is a local personal preference, keyed by stable lifecycle and portable user identity across gardens, or by project and legacy user. It survives reopening and restarts without changing garden XML or undo history. Pending identities and signed-out choices stay in memory; invalid preferences default to collapsed and failed writes retain session choices. User changes reload the appropriate state. <!-- CHANGE -->
+- Scheduler and crop/variety editor pickers group choices into Year Plan (initially expanded), Not planned — already in garden, and Not planned — not in garden (initially collapsed). Saved drafts take precedence over published plans, including empty drafts. Crops combine their varieties; variety lists require exact portable crop/variety identities. Presence counts valid saved occupancy overlapping the selected calendar year across all owner gardens in this project. Empty groups are omitted. <!-- CHANGE -->
+- Expansion is an identity-scoped local preference, remembered independently for scheduler crops, scheduler varieties, editor crops, and editor varieties. It survives reopening without changing garden XML or undo history; old lifecycle expansion choices remain separate. Signed-out and unresolved identities stay in memory; failed writes retain session choices. <!-- CHANGE -->
+- Editors inherit the launching scheduler or Year Plan year, otherwise the current year, and display their planning context. Variety sources appear as row labels; base selection and creation actions remain visible above groups. Unavailable planning data produces flat choices with an explanation. Pickers refresh on opening, selected-year changes, and relevant live model or owner-plan changes. Set Plant and Year Plan pickers retain their own grouping. <!-- CHANGE -->
 - Searching temporarily opens matching sections, shows matching counts, and disables collapse. Clearing search restores saved expansion; search never writes expansion preferences. Lifecycle filters and suitability refreshes retain section choices, selection, and keyboard focus where the focused item remains available. The synthetic Current selection group remains visible when the lifecycle filter excludes its crop. <!-- CHANGE -->
 - Toggling a section never selects a crop. Selecting a crop retains the existing selection and popup-closing flow. Escape from anywhere in the popup closes it, stops propagation to the scheduler, and returns focus to the picker trigger. <!-- CHANGE -->
 
@@ -139,6 +140,8 @@ The dialog uses two tabs.
 1. Schedule summary: Plant / variety, City, Feasibility, Bed, Season start year, in that order. Bed and the existing editable year input are peer fields immediately beside Feasibility, which receives the most width. Fields wrap within narrow dialogs. Neither the dialog title bar nor the summary heading contains these controls. The summary remains within the Schedule tab. <!-- CHANGE -->
 2. Inline error bar and garden-city change notice <!-- CHANGE -->
    - The Bed button uses the bed plugin's displayed name, including its canonical Garden Bed fallback. An absent bed omits the field. Its popover shows known sun, drainage, soil texture, wind and season-extension values; unknown/missing values and calculation defaults are omitted, while explicit `none` is shown. An empty record shows “No bed conditions recorded.” Internal bed IDs are never displayed. <!-- CHANGE -->
+   - The compact Bed button uses neutral text and an outline, adapting to night mode. Hover or keyboard focus previews its nonmodal information without moving focus; pointer travel into the popup keeps it open, with a 150 ms transit allowance. Click/tap or native Enter/Space pins it; a second activation, Close, Escape, outside interaction or focus leaving dismisses it. Dismissal does not immediately reopen it from returned focus or a stationary pointer. Tab reaches Close and Edit in sequence and leaves without a focus trap. <!-- CHANGE -->
+   - The bed popup uses the shared `TrellisPopup` top layer, anchored below the Bed button with above placement when needed and clamped to the scheduler/viewport intersection. Transformed dialog wrappers, scrolling and zoom must not displace it or change the outer dialog's dimensions or scroll position. Closing the popup or scheduler retires presentation listeners, observers and pending preview timers. <!-- CHANGE -->
    - Edit bed conditions opens the existing editor above the retained scheduler. Save applies to the bed immediately and refreshes feasibility, harvest, timeline, crop suitability and task previews without saving the schedule or replacing its selected primary date, editable task rules, tab or scroll position. Cancel and window close return without applying unapplied bed edits. Saved bed changes remain if the scheduler is subsequently cancelled. Allocation and Plant defaults popovers are view only. <!-- CHANGE -->
    - Nested editor registration retains the parent draft and hold while acquiring the bed's own access. Global saves process children first and await the scheduler refresh. Closing or invalidating the parent invalidates its child. Failed refreshes retain the draft and must succeed on retry before Preview or Save proceeds. <!-- CHANGE -->
 3. Crop
@@ -1005,10 +1008,9 @@ runtime warnings when the selected date passes the non-thermal gates; those
 warnings are recomputed when inputs change and are not persisted as cell
 attributes.
 The Schedule summary renders those runtime warnings as de-duplicated bullet
-points in the Feasibility tile; the inline sow-date note remains compact text. <!-- ADDED -->
-Summary warnings use concise risk wording; low-yield copy compares expected yield remaining with the user's minimum. Warmth warnings identify the actual limiting deadline and note that schedule dates are approximate. Other scheduler surfaces retain the full original messages. <!-- CHANGE -->
-Each warning is plain text without an icon or underline, with a visible keyboard focus outline. Hover or focus reveals the full explanation in a read-only popover; click/tap pins or toggles it. GDD explanations define accumulated warmth and clarify that scaled estimates do not establish that enough warmth is available. Unknown warnings retain their original text. <!-- CHANGE -->
-One explanation is visible at a time. Pointer movement into it keeps it open; Escape and outside interaction dismiss it. Popovers stay within the dialog and viewport and are removed on summary refresh, tab changes, freeze, and dialog closure. De-duplication uses original messages so distinct warnings with identical concise text keep their separate explanations. <!-- CHANGE -->
+points in the Feasibility tile, once per distinct diagnostic. The inline sow-date note and timeline do not repeat these warnings or the selected-date classification. Distinct contextual notes, errors and empty states remain available. <!-- CHANGE -->
+Warnings use brief sentences: “Too little warmth before frost; dates approximate.” and “Yield: 34% of normal (minimum: 50%).” Warmth warnings identify the actual limiting deadline, including lethal cold, crop temperature limits and the planning horizon. Unknown warning types retain their existing wording. <!-- CHANGE -->
+Summary warnings are readable text without buttons, tooltips or a Details disclosure. Full diagnostic messages and metadata remain unchanged in memory; technical explanations and calculation multipliers are omitted from the panel and window popovers. De-duplication uses original messages so distinct diagnostics with identical concise text remain separate. <!-- CHANGE -->
 
 ### Harvest end
 
@@ -1061,16 +1063,16 @@ details text is the exact-date fallback.
 
 ### Nearby planting timing and crop compatibility <!-- CHANGE -->
 
-The date field and the **Nearby planting timing** lanes share the current computed <!-- CHANGE -->
+The date field and the **Nearby plantings** list share the current computed <!-- CHANGE -->
 occupancy window: transplant/bed entry when present, otherwise sowing, through harvest <!-- CHANGE -->
 end or perennial lifespan end. Edit schedule and derived scheduling use the navigator's <!-- CHANGE -->
 spatial overlap cluster; Allocate uses its selected bed's occupancy. Editing excludes <!-- CHANGE -->
 the target planting, while creating a companion or turnover retains its source. <!-- CHANGE -->
 
-The date field keeps its start differences or neighboring gaps and shows crop <!-- CHANGE -->
-compatibility separately. Its compact timing text shows at most two overlaps plus <!-- CHANGE -->
-an overflow count. Validation checks every overlapping planting and always surfaces <!-- CHANGE -->
-a blocking crop, including one omitted by that display limit. Touching occupancy <!-- CHANGE -->
+Annual dialogs combine each planting's start difference or neighboring gap, overlap <!-- CHANGE -->
+compatibility and relevant date into one wrapping row. For example: “Kale · starts <!-- CHANGE -->
+238d later · compatibility unknown · harvest ends Sep 17.” Every overlap stays visible <!-- CHANGE -->
+and validation checks every overlapping planting. Touching occupancy <!-- CHANGE -->
 dates count as overlap. Invalid calendar dates and reversed ranges are ignored. <!-- CHANGE -->
 
 Compatibility uses current database relationships for the selected crop IDs, refreshed <!-- CHANGE -->
@@ -1080,13 +1082,14 @@ finite zero/positive ratings are companions. Missing, unreadable, or unrated pai
 show **Compatibility unknown** and permit Save. Saved companion/turnover metadata is <!-- CHANGE -->
 context only and never supplies the compatibility rating. <!-- CHANGE -->
 
-The timeline lanes include all overlaps and the nearest preceding and following <!-- CHANGE -->
+The nearby rows include all overlaps and the nearest preceding and following <!-- CHANGE -->
 non-overlapping plantings, deduplicated by planting ID. A crop starting before the <!-- CHANGE -->
 current occupancy start shows **Harvest end**; a crop starting on or after it shows <!-- CHANGE -->
 **Occupancy start**. Earlier perennial neighbors show **Occupancy/lifespan end**. <!-- CHANGE -->
-Each entry names the crop, date type, and actual date. Dates outside the existing <!-- CHANGE -->
-timeline range retain their text without a marker; context does not extend the axis. <!-- CHANGE -->
-Lanes use stable chronological ordering, disambiguate crop varieties, and wrap within <!-- CHANGE -->
+Each entry names the crop, timing and actual date; compatibility appears only for <!-- CHANGE -->
+overlaps. Separate contextual date lanes and markers are omitted. Dates in a different <!-- CHANGE -->
+year from the selected season retain their year; context does not extend the axis. <!-- CHANGE -->
+Rows use stable chronological ordering, disambiguate crop varieties, and wrap within <!-- CHANGE -->
 the dialog's scrolling body. Allocation recommendation details remain separate. The <!-- CHANGE -->
 timeline remains hidden when the selected crop itself is perennial. <!-- CHANGE -->
 
@@ -1144,14 +1147,9 @@ excludes generated planting circles and summaries from generic auto-parenting.
 It cannot resurrect deleted children after retiling, rollback, or Undo. Existing
 saved stray circles are not automatically removed. <!-- CHANGE -->
 
-Live plant-circle labels are sized inside native SVG/HTML redraw, proportional to
-the current growth diameter with an 8 CSS-pixel on-screen minimum. Labels remain
-visible on tiny circles and may overlap. Selection and LOD expansion do not expose
-a separate mature-size label frame. Model font styles and export painting retain
-the native mature-size label; preview visibility remains owned by the preview.
-<!-- CHANGE -->
+Live plant-circle labels retain their native harvest size inside SVG/HTML redraw, with an 8 CSS-pixel on-screen minimum at low zoom. Growth estimates affect only the optional blue dashed outline; selection, LOD expansion and preview cleanup keep labels stable. Model font styles and exports retain the native harvest-sized label. Preview visibility remains owned by the preview. <!-- CHANGE -->
 
 ### Sowing-window explanations <!-- CHANGE -->
 
-- The color legend and native band tooltips are removed. Hover or keyboard focus on each green segment shows Valid sowing window with that exact segment’s start/end in sowing-date coordinates, including nursery time. Yellow segments show their own range and scheduling warnings. Grey continuation shows its preview range and the year-switch explanation. <!-- CHANGE -->
+- The timeline label is **Season**. The color legend and native band tooltips are removed. Hover or keyboard focus on each green segment shows Valid sowing window with that exact segment’s start/end in sowing-date coordinates, including nursery time. Yellow segments show Sowing window — warnings, their own range and concise warnings from that segment, independently of the selected-date estimate. Grey continuation shows its preview range and the year-switch explanation. <!-- CHANGE -->
 - Clicking a window pins its explanation without changing any dates. Enter/Space activates the focused segment; Escape, outside interaction or timeline/context replacement dismisses it. Pointer travel into the explanation keeps it open. The existing warning-popover lifecycle is shared; window popovers use above-left placement, dialog/viewport clamping, internal scrolling and size-observer cleanup. <!-- CHANGE -->

@@ -1,6 +1,6 @@
 # Hosted coordination pilot
 
-The unpublished pilot uses garden protocol 6, community protocol 3, contract revision 5 and the `hostedCoordination: 1` successor extension. Use matching builds and fresh pilot registrations. Previous projects, archives and recovery data are retained without automatic migration. <!-- NEW -->
+The unpublished pilot uses garden protocol 6, community protocol 3, contract revision 6 and the `hostedCoordination: 1`, `communityMembership: 1` and `fieldProcessing: 1` successor extensions. Use matching builds and fresh pilot registrations. Previous projects, archives and recovery data are retained without automatic migration. See [automatic setup and field synchronization](automatic-setup-and-field-sync.md) for the isolated exchange broker and production rendering boundary. <!-- CHANGE -->
 
 ## Product behavior
 
@@ -38,11 +38,45 @@ Each scope has an isolated profile, signing key, daemon and replica under a SHA-
 
 ## Linux service packaging and operation
 
-Run `node scripts/package-hosted-pilot.mjs OUTPUT_DIRECTORY` with an absent destination. The script copies an explicit source/binary allowlist and writes a SHA-256 source manifest. It excludes personal profiles, documents, operator secrets and test artifacts. Install the package's production dependencies using its lockfile and a compatible Node runtime (at least 22.12). On Linux, preserve executable permissions or run `chmod 755 vendor/syncthing/linux-*/syncthing` before starting the service. Use `scripts/hosted-pilot.mjs` directly; the package's desktop application entry point is not the service entry point. <!-- NEW -->
+Run `node scripts/package-hosted-pilot.mjs OUTPUT_DIRECTORY` with an absent destination. The script copies an explicit source/binary allowlist, complete production rendering assets and a SHA-256 source manifest. It excludes personal profiles, documents, operator secrets and test artifacts. Install dependencies including Electron using the lockfile and a compatible Node runtime (at least 22.12); `deploy/Dockerfile.hosted` supplies Electron's Linux libraries, sandbox helper and Xvfb. On Linux, preserve executable permissions or run `chmod 755 vendor/syncthing/linux-*/syncthing` before starting the service. Use `scripts/hosted-pilot.mjs` directly; the package's desktop application entry point is not the service entry point. <!-- CHANGE -->
 
 The supplied `deploy/trellis-hosted-pilot.service` assumes `/opt/trellis-hosted-pilot`, an unprivileged `trellis` account and an existing `/var/lib/trellis-hosted-pilot` directory owned by that account. Adjust paths before installation. Use encrypted persistent storage for readable replicas and credentials. The sharing filesystem must support the existing flushed atomic publication and hard-link mechanics. No provider, public deployment, checkout or website is created by the pilot. <!-- NEW -->
 
 The service emits state changes and scoped diagnostics to standard output/error for the service manager to collect. Monitor unavailable workers, pending dependencies, storage limits, grace/retention deadlines and unconfirmed shutdown. Private keys are never included in control files or logs. Protect the data directory and any infrastructure backups separately. A single host is not a highly available or disaster-recovery deployment. <!-- NEW -->
+
+## Local Docker qualification on Windows
+
+Install Docker Desktop with its WSL 2 Linux engine. Windows Virtual Machine Platform and WSL must be enabled; enabling these features can require a Windows restart. The runner never restarts Windows. Preflight requires an x64 Linux engine, Compose, at least two CPUs and 4 GiB of engine memory. Increase available memory if measured Electron workloads require it. This is a small local acceptance campaign, not a capacity claim. <!-- NEW -->
+
+Run from the application directory: <!-- NEW -->
+
+```powershell
+node scripts/qualify-hosted-local.mjs prepare
+node scripts/qualify-hosted-local.mjs config --run RUN_ID
+node scripts/qualify-hosted-local.mjs qualify --run RUN_ID
+```
+
+`prepare` prints a generated `run-…` ID and writes an isolated campaign under `.test-artifacts/hosted-local`. Substitute that exact ID for `RUN_ID`. Preparation and Compose configuration validation do not require a running Linux engine. `qualify` builds digest-pinned runtime/proxy images, creates a separate qualification image from allowlisted tests, establishes local HTTPS, runs Linux and Windows acceptance, then stops services and removes the temporary CA trust. `qualify` without `--run` prepares a new campaign first. Never build the hosted Dockerfile with the repository root as its context; the generated package is its complete build context. <!-- NEW -->
+
+The services use separate Docker volumes for hosted data, broker ciphertext, peer fixtures and runner temporary files. Three Linux scopes use distinct stable ports 23001–23003. Windows acceptance uses a separate isolated worker on 23004. Published ports bind only to Windows localhost. The HTTPS proxy publishes `https://localhost:8443`, shares the broker network namespace and forwards to its existing loopback listener. The broker cannot mount hosted data, and hosting cannot mount broker storage. No service mounts the Docker socket or the CA signing key. Docker commands explicitly target Docker Desktop's local Linux named pipe and ignore remote-context environment overrides. Local firewall or port conflicts must be resolved before accepting the run. <!-- NEW -->
+
+The temporary seven-day CA is imported only into the Windows current-user Root store. Only its public certificate is supplied to the Linux test clients. The proxy receives a separate leaf key/certificate; production clients retain normal TLS verification. Windows fixtures set `TRELLIS_BROKER_URL` only for their disposable processes and use the production main process, renderer, secure storage and IPC. They preserve normal profiles, app configuration and installed URI associations. This tests current-source clients, not an installed Windows release or physical Android device. <!-- NEW -->
+
+The runtime includes `util-linux` for kernel-backed `flock` ownership. This prevents live owners in different container PID namespaces from replacing one another and permits confirmed crash recovery even when PIDs are reused. Legacy PID-only locks remain conservative when their owner cannot be proved absent; do not delete an unverified lock just to start a second owner. The container supervisor lets the service finish its handoff before stopping the private authenticated Xvfb display, and removes any orphaned daemon group after service exit. Compose allows 45 seconds for graceful shutdown. Health checks establish liveness only; signed readiness, accepted remote saves and verified handback are separate required gates. <!-- NEW -->
+
+Linux tests cover hashes, native dependencies, atomic publication/hard links, actual sandboxed production rendering, policy/expiry/quota tests, native synchronization and independent cross-container takeover/save/handback. HTTPS cases cover encryption, capabilities, exact retries, expiry, revocation, request limits and untrusted certificates. Windows fixtures perform matching-code device setup, independent community invitation approval, signed project hosting enrollment, Linux takeover, and a remote save during a broker outage. Expiry and retention use fixture clocks only; the deployed service receives no clock override. <!-- NEW -->
+
+For diagnosis, use `up`, `test` and `windows` as separate commands against a fresh prepared run. Use `down` to stop it and revoke its CA trust while retaining volumes/profiles. Use `cleanup` to remove only that campaign's volumes and disposable Windows profiles as well. Cleanup first retains native logs and service logs, preserves reports/screenshots, removes certificate trust by its exact fingerprint, and deletes the campaign's CA/leaf private keys. Never use a global Docker prune or delete unrelated certificates. Failed campaigns should be retained for diagnosis; start a fresh campaign after repairs rather than treating partial results as a pass. <!-- NEW -->
+
+```powershell
+node scripts/qualify-hosted-local.mjs down --run RUN_ID
+node scripts/qualify-hosted-local.mjs cleanup --run RUN_ID
+node scripts/qualify-hosted-local.mjs verify --run RUN_ID
+```
+
+`report.json`, source manifests and `logs/` retain each gate's result, runtime/image identities, command output and cleanup status. Verification requires every gate, zero skipped/cancelled/failed required tests, confirmed Windows client shutdown and current source bytes. A missing gate, source change, unavailable engine, renderer sandbox failure or failed cleanup leaves `accepted: false`; an exited-zero shell or healthy container is insufficient. Keep sandbox protections enabled; do not use privileged containers, `--no-sandbox` or disabled certificate verification. <!-- NEW -->
+
+Docker Desktop stopping makes the local services unavailable. Container acceptance does not qualify systemd, public routing/TLS, physical phones, production capacity, disaster recovery or uptime. Those remain separate server/release gates. <!-- NEW -->
 
 ## Verification and release boundary
 

@@ -17,6 +17,84 @@ function savePlan(harness, year, configure) {
     harness.api.PlanRepository.savePlanForYear(harness.moduleCell, year, plan);
     return plan;
 }
+
+/** Delay the existing repository boundary without replacing planner orchestration or serialization. */ // NEW
+function deferPlannerDraft(h) { // NEW
+    const save = h.api.PlanRepository.saveDraftForYear, writes = []; // NEW
+    h.api.PlanRepository.saveDraftForYear = (...args) => new Promise((resolve, reject) => writes.push({ args, reject, accept: () => resolve(save(...args)) })); // NEW
+    return writes; // NEW
+} // NEW
+
+test('a rejected deferred draft keeps the old plan year and all unsaved work', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); savePlan(h, 2026); const session = await h.openModal(2026), writes = deferPlannerDraft(h); // NEW
+    session.plan.crops[0].plant = 'Retain my changes'; const year = h.document.querySelector('[data-trellis-quickstart="plan-year"]'); h.setControlValue(year, 2027, 'change'); await h.settle(); // NEW
+    assert.equal(writes.length, 1); assert.equal(session.plan.year, 2026); writes[0].reject(Error('Draft disk full')); await h.settle(); // NEW
+    assert.equal(session.plan.year, 2026); assert.equal(year.value, '2026'); assert.equal(session.plan.crops[0].plant, 'Retain my changes'); assert.match(h.document.body.textContent, /Draft disk full/); // NEW
+}); // NEW
+
+test('deferred draft acceptance leaves edits typed during the save dirty in the old year', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); savePlan(h, 2026); const session = await h.openModal(2026), writes = deferPlannerDraft(h); // NEW
+    session.plan.crops[0].plant = 'Submitted value'; const year = h.document.querySelector('[data-trellis-quickstart="plan-year"]'); h.setControlValue(year, 2027, 'change'); await h.settle(); // NEW
+    session.plan.crops[0].plant = 'Newer value'; writes[0].accept(); await h.settle(); // NEW
+    assert.equal(session.plan.year, 2026); assert.equal(session.plan.crops[0].plant, 'Newer value'); assert.equal(h.api.PlanRepository.loadDraftForYear(h.moduleCell, 2026).plan.crops[0].plant, 'Submitted value'); // NEW
+    h.setControlValue(year, 2027, 'change'); await h.settle(); assert.equal(writes.length, 2, 'newer changes still require persistence'); writes[1].accept(); await h.settle(); assert.equal(session.plan.year, 2027); // NEW
+}); // NEW
+
+test('a normal deferred draft save acknowledges only the submitted snapshot', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); const session = await h.openModal(2026), writes = deferPlannerDraft(h); // NEW
+    const mark = h.api.YearPlanDashboard.markBaseline; let state; h.api.YearPlanDashboard.markBaseline = (...args) => { state = args[0]; return mark(...args); }; // NEW: observe the real dirty-state owner.
+    session.plan.selfSufficiency.adults = 2; h.findButton('Save draft').click(); await h.settle(); // NEW
+    assert.equal(writes.length, 1); session.plan.selfSufficiency.adults = 3; writes[0].accept(); await h.settle(); // NEW
+    assert.equal(h.api.YearPlanDashboard.isDirty(state, session.plan), true); assert.equal(h.api.PlanRepository.loadDraftForYear(h.moduleCell, 2026).plan.selfSufficiency.adults, 2); // NEW
+}); // NEW
+test('deferred Save draft & Close retains newer entries until they are saved', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); const session = await h.openModal(2026), writes = deferPlannerDraft(h); // NEW
+    session.plan.selfSufficiency.adults = 2; h.findButton('Save draft & Close').click(); await h.settle(); assert.equal(writes.length, 1); // NEW
+    session.plan.selfSufficiency.adults = 3; writes[0].accept(); await h.settle(); // NEW
+    assert.equal(h.api.SessionController.isActive(session), true); assert.equal(session.plan.selfSufficiency.adults, 3); // NEW
+    assert.equal(h.api.PlanRepository.loadDraftForYear(h.moduleCell, 2026).plan.selfSufficiency.adults, 2); // NEW
+}); // NEW
+
+test('a retired deferred Save draft & Close cannot close the replacement session', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); const previous = await h.openModal(2026), writes = deferPlannerDraft(h); // NEW
+    previous.plan.selfSufficiency.adults = 2; h.findButton('Save draft & Close').click(); await h.settle(); assert.equal(writes.length, 1); // NEW
+    const current = await h.openModal(2027); writes[0].accept(); await h.settle(); // NEW
+    assert.equal(h.api.SessionController.isActive(current), true); assert.equal(current.plan.year, 2027); // NEW
+}); // NEW
+
+/** Keep the production owner-adapter contract and PlanRepository serialization; control only acceptance. */ // NEW
+function deferOwnerPlan(h) { // NEW
+    const snapshot = { canEdit: true, plans: JSON.parse(h.moduleCell.getAttribute('plan_year_json') || '{}'), drafts: {} }, writes = []; // NEW
+    h.graph.__trellisOwnerWorkspace = { managed: false, snapshot, assertCurrent() {}, gardens: () => [h.moduleCell], cellKey: cell => String(cell.id), readAttribute: (_cell, name) => JSON.stringify(name === 'plan_year_json' ? snapshot.plans : snapshot.drafts), save(command) { // NEW
+        const submitted = JSON.parse(JSON.stringify(command)); return new Promise((resolve, reject) => writes.push({ command: submitted, reject, accept() { // NEW
+            if (submitted.kind === 'plan.publish') { snapshot.plans[submitted.year] = submitted.plan; delete snapshot.drafts[submitted.year]; } // NEW
+            else if (submitted.kind === 'plan.draft') snapshot.drafts[submitted.year] = { plan: submitted.plan, updatedAt: new Date().toISOString() }; // NEW
+            resolve(snapshot); // NEW
+        } })); // NEW
+    } }; return { snapshot, writes }; // NEW
+} // NEW
+
+test('owner draft Close retains newer entries during acceptance', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); savePlan(h, 2026); const owner = deferOwnerPlan(h), session = await h.openModal(2026); // NEW
+    session.plan.crops[0].kgPerPlant = 2; h.findButton('Close').click(); await h.settle(); assert.equal(owner.writes[0].command.kind, 'plan.draft'); // NEW
+    session.plan.crops[0].kgPerPlant = 3; owner.writes[0].accept(); await h.settle(); // NEW
+    assert.equal(h.api.SessionController.isActive(session), true); assert.equal(owner.snapshot.drafts[2026].plan.crops[0].kgPerPlant, 2); assert.equal(session.plan.crops[0].kgPerPlant, 3); // NEW
+}); // NEW
+
+test('owner Save & Close retains newer entries during acceptance', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); savePlan(h, 2026); const owner = deferOwnerPlan(h), session = await h.openModal(2026); // NEW
+    session.plan.crops[0].kgPerPlant = 2; h.findButton('Save & Close').click(); await h.settle(); assert.equal(owner.writes[0].command.kind, 'plan.publish'); // NEW
+    session.plan.crops[0].kgPerPlant = 3; owner.writes[0].accept(); await h.settle(); // NEW
+    assert.equal(h.api.SessionController.isActive(session), true); assert.equal(owner.snapshot.plans[2026].crops[0].kgPerPlant, 2); assert.equal(session.plan.crops[0].kgPerPlant, 3); // NEW
+}); // NEW
+
+test('owner Save & Close cannot close a replacement session', async t => { // NEW
+    const h = createYearPlannerHarness(); t.after(() => h.window.close()); savePlan(h, 2026); const owner = deferOwnerPlan(h), previous = await h.openModal(2026); // NEW
+    previous.plan.crops[0].kgPerPlant = 2; h.findButton('Save & Close').click(); await h.settle(); assert.equal(owner.writes[0].command.kind, 'plan.publish'); // NEW
+    const current = await h.openModal(2027); owner.writes[0].accept(); await h.settle(); // NEW
+    assert.equal(h.api.SessionController.isActive(current), true); assert.equal(current.plan.year, 2027); // NEW
+}); // NEW
+
 test('the real Year Planner discards unapplied entries after losing its hold', async t => { // CHANGE
     const h = createYearPlannerHarness(); t.after(() => h.dom.window.close()); savePlan(h, 2026); // CHANGE
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-editing-holds.js'), 'utf8'), { window: h.window }); // CHANGE
@@ -103,7 +181,7 @@ test('Quickstart picker notifications follow Apply rather than staging or cancel
     h.findButton('Add/Remove crops').click(); clickTransferButton(h.document, 'Available', 'Add all visible'); h.findButton('Apply changes').click(); await h.settle(); assert.deepEqual(actions, ['crops-applied']); // NEW
     const demand = createYearPlannerHarness(); t.after(() => demand.dom.window.close()); demand.graph.__trellisQuickstart = h.graph.__trellisQuickstart; savePlan(demand, 2026); await demand.openModal(2026); // CHANGE
     const card = demand.document.querySelector('[data-quickstart-surface="plan"]'); card.__trellisQuickstartView.showFields('demand-setup', 'self'); await demand.settle(); // CHANGE
-    await addFirstTransferPackage(demand, demand.document.querySelector('[data-trellis-quickstart="plan-demand-add-self"]')); assert.deepEqual(actions, ['crops-applied', 'demand-added']); // CHANGE
+    await addFirstTransferPackage(demand, demand.document.querySelector('[data-trellis-quickstart="plan-demand-add-self"]')); assert.deepEqual(actions, ['crops-applied', 'packages-applied', 'demand-added']); // CHANGE
 }); // NEW
 
 /** Exercise both production plugins so navigation, cleanup, and committed-plan reload share one window. */ // CHANGE
@@ -3258,6 +3336,7 @@ test("Add crop picker Add variety row requests the variety editor and is not cou
     assert.equal(requestDetail.plantId, 1); // CHANGE
     assert.equal(requestDetail.varietyId, null); // CHANGE
     assert.equal(requestDetail.startVarietyMode, "add"); // CHANGE
+    assert.equal(requestDetail.year, 2026); assert.ok(requestDetail.moduleCell); // CHANGE: nested editors inherit the selected plan year and garden.
 }); // CHANGE
 
 test("Crop editor variety action opens add mode when no variety is selected", async t => { // CHANGE

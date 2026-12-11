@@ -3,30 +3,20 @@ import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import { randomUUID } from 'node:crypto'; // NEW
 import { readJson } from './trellis-input-policy.js'; // NEW
-import { parseGardenInvitation, maxInvitationBytes } from './trellis-garden-join-service.js'; // NEW
-import { encodeBlock } from './trellis-share-protocol.js'; // NEW
+import { parseGardenInvitation } from './trellis-garden-join-service.js'; // NEW
 import { isMailAddress } from './trellis-gmail.js'; // NEW
 
-const attachment = 'Garden invitation.trellis-invite'; // NEW
 const subject = 'Trellis garden project invite'; // NEW
 
 /** Compose from the accepted project invitation and the verified Gmail account. */ // NEW
-function compose(block, from, releasesUrl) { // NEW
+function compose(block, from, releasesUrl, link) { // CHANGE
     const invite = parseGardenInvitation(block); // NEW
     if (!isMailAddress(invite.email)) throw new Error('The saved invitation needs a valid recipient email address.'); // NEW
-    const attachedBlock = encodeBlock('INVITE', { ...invite, senderEmail: from }); // NEW
-    const body = [ // NEW
-        'You have been invited to collaborate on a Trellis garden project.', '', // NEW
-        'Open the attached Trellis invitation file. If your mail app downloads it, open the downloaded file or choose Open invitation file in the Trellis Join guide.', '', // NEW
-        'If you need Trellis, install the newest version and then reopen this attachment:', releasesUrl, '', // NEW
-        'In Trellis, review the invitation, sign in to your Trellis identity, and request to join. Send the prepared device-approval reply and wait for the project admin to approve this computer.', '', // NEW
-        'If you cannot open the attachment, choose Join a garden project in Trellis and paste the complete email below, including the invitation block.', '', attachedBlock // NEW
-    ].join('\n'); // NEW
-    if (Buffer.byteLength(body) > maxInvitationBytes) throw new Error('The invitation is too large to send with Gmail. Use Copy Invitation.'); // NEW
-    return { from, to: invite.email, subject, body, attachment, block: attachedBlock }; // NEW
+    if (typeof link !== 'string' || !link) throw Error('Automatic invitation delivery is unavailable. Configure the connection service.'); // CHANGE
+    return { from, to: invite.email, subject, body: ['You have been invited to collaborate on a Trellis garden project.', '', 'Open this invitation link in Trellis and review it using your own identity:', link, '', 'Your access request and approval are delivered automatically. Keep Trellis running while waiting for approval and download.', '', 'If you need Trellis, install it and then reopen the invitation link:', releasesUrl].join('\n'), block, link }; // NEW
 } // NEW
 
-export function createInviteMail({ identities, gmail, clientId, protect, unprotect, requireProtection, currentProject, readSavedInvite, releasesUrl }) { // NEW
+export function createInviteMail({ identities, gmail, clientId, protect, unprotect, requireProtection, currentProject, readSavedInvite, releasesUrl, createLink }) { // CHANGE
     const previews = new Map(), operations = new Map(), reconnect = new Set(); // NEW
     const enabled = !!gmail; // NEW
 
@@ -131,7 +121,8 @@ export function createInviteMail({ identities, gmail, clientId, protect, unprote
             const connection = await readConnection(session).catch(() => null); // CHANGE: a locked or damaged connection can still be reauthorized.
             checkSession(session); checkProject(owner, project); signal.throwIfAborted(); // NEW
             if (!connection || connection.clientId !== clientId || reconnect.has(connection.id)) return null; // NEW: authorize the invitation even before Gmail is connected.
-            const message = compose(block, connection.email, releasesUrl), id = randomUUID(); // NEW
+            const link = await createLink?.(owner, invite); checkSession(session); checkProject(owner, project); signal.throwIfAborted(); // NEW
+            const message = compose(block, connection.email, releasesUrl, link), id = randomUUID(); // CHANGE
             previews.set(owner, { id, project, invite, connectionId: connection.id, generation, message }); // NEW
             const { block: _attachmentContents, ...review } = message; // NEW
             return { id, ...review }; // NEW

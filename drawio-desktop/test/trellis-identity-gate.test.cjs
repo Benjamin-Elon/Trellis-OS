@@ -21,6 +21,21 @@ function fixture(t, initial = { session: null, licenseStatus: 'required', licens
     return { w, ui, calls, find, gate: w.TrellisIdentityGate, setState(value) { state = value; }, setFile(value) { current = value; }, notify: value => listener(value), wizard: () => wizard }; // NEW
 } // NEW
 
+test('minimized startup pauses scheduling for login and releases every scope after authentication', { timeout: 5000 }, async t => { // NEW
+    const f = fixture(t), phases = new Map(); let sequence = 0; // NEW
+    f.w.trellisLoading = { async request(method, payload) { if (method === 'begin') { const id = String(++sequence); phases.set(id, { kind: payload.kind, waiting: false }); return { id }; } if (method === 'finish') phases.delete(payload.id); else if (method === 'pause') phases.get(payload.id).waiting = true; else if (method === 'resume') phases.get(payload.id).waiting = false; }, onState(callback) { callback({ visible: true, minimized: true }); return () => {}; } }; // NEW
+    f.w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-loading.js'), 'utf8')); const ready = f.gate.ensure(f.ui); await tick(); // NEW
+    assert.ok(phases.size); assert.ok([...phases.values()].find(value => value.kind === 'startup')?.waiting, JSON.stringify([...phases.values()])); assert.equal(f.w.TrellisLoading.backgrounded(), true); // CHANGE
+    const password = f.w.document.querySelector('input[type=password]'), visibility = password.parentElement.querySelector('button'); assert.match(visibility.title, /^Show /); visibility.click(); assert.equal(password.type, 'text'); assert.match(visibility.title, /^Hide /); visibility.click(); assert.equal(password.type, 'password'); assert.match(visibility.title, /^Show /); password.value = 'secret'; f.find('Log in').click(); await ready; await tick(); // CHANGE: P2 tooltip follows both visibility transitions without submitting the login form.
+    assert.equal(f.gate.isReady(f.ui), true); assert.equal(phases.size, 0); // NEW
+}); // NEW
+
+test('a reloaded renderer reaches login when its older main process has no loading handler', async t => { // NEW
+    const f = fixture(t); f.w.trellisLoading = { request: async () => ({ id: null, supported: false }), onState: () => () => {} }; // NEW
+    f.w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-loading.js'), 'utf8')); void f.gate.ensure(f.ui); await tick(); // NEW
+    assert.ok(f.find('Log in')); assert.doesNotMatch(f.w.document.body.textContent, /Unable to open Trellis|No handler registered/); // NEW
+}); // NEW
+
 test('identity loss cancels the previous opening while the next login still resolves startup', async t => { // NEW
     const f = fixture(t, { session: alice, licenseStatus: 'accepted', license }); let release; f.w.TrellisPreferences = { prepareSession: () => new Promise(resolve => { release = resolve; }) }; // NEW
     let resumed = 0; const oldOpening = f.gate.openRequested(f.ui, { path: '/old.drawio' }, () => { resumed++; }); await tick(); // NEW

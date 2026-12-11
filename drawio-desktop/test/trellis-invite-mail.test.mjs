@@ -85,6 +85,7 @@ async function fixture(t) { // NEW
             cipher.setAuthTag(bytes.subarray(12, 28)); return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8'); // NEW
         }, // NEW
         currentProject: owner => owner === 1 ? project : null, // NEW
+        createLink: async () => 'https://connections.example/connect#reviewed-invitation', // NEW
         async readSavedInvite(owner, input, identity) { // NEW
             assert.equal(owner, 1); // CHANGE
             if (identity.identityId !== 'alice') throw new Error('Sign in with the identity for this project.'); // NEW
@@ -98,7 +99,7 @@ async function fixture(t) { // NEW
         setSubmitStatus(value) { submitStatus = value; }, pauseRefresh(fn) { beforeRefresh = fn; } }; // NEW
 } // NEW
 
-test('Gmail consent is remembered privately per identity, then sends the exact reviewed message and attachment', async t => { // NEW
+test('Gmail consent is remembered privately per identity, then sends the exact reviewed invitation link', async t => { // CHANGE
     const f = await fixture(t), initial = f.service(); // NEW
     assert.equal((await initial.status()).state, 'disconnected'); // NEW
     assert.deepEqual(await initial.connect(1, inviteInput), { enabled: true, generation: 1, state: 'connected', email: 'verified@example.com' }); // NEW
@@ -108,17 +109,12 @@ test('Gmail consent is remembered privately per identity, then sends the exact r
     assert.equal((await mail.status()).email, 'verified@example.com'); // NEW
     const review = await mail.prepare(1, inviteInput); // NEW
     assert.equal(review.from, 'verified@example.com'); assert.equal(review.to, payload.email); // NEW
-    assert.ok(review.body.includes(latest)); assert.equal(review.attachment, 'Garden invitation.trellis-invite'); // NEW
+    assert.ok(review.body.includes(latest)); assert.equal(review.attachment, undefined); assert.ok(review.body.includes(review.link)); // CHANGE
     assert.equal(f.submissions.length, 0); // NEW
     assert.deepEqual(await mail.send(1, { ...inviteInput, id: review.id }), { state: 'sent' }); // NEW
     assert.match(f.submissions[0], /^From: verified@example\.com\r\nReply-To: verified@example\.com\r\nTo: grower@example\.org\r\nSubject: Trellis garden project invite/); // NEW
-    const boundary = /boundary="([^"]+)"/.exec(f.submissions[0])[1]; // NEW
-    const [bodyPart, attachmentPart] = f.submissions[0].split('--' + boundary).slice(1, 3); // NEW
-    const decode = part => Buffer.from(part.split('\r\n\r\n')[1], 'base64').toString(); // NEW
-    assert.equal(decode(bodyPart), review.body); // NEW
-    assert.ok(attachmentPart.includes('filename="' + review.attachment + '"')); // NEW
-    const block = decode(attachmentPart); assert.ok(review.body.endsWith(block)); // NEW
-    assert.deepEqual(parseGardenInvitation(block), { ...parseGardenInvitation(encodeBlock('INVITE', payload)), senderEmail: review.from }); // NEW
+    assert.doesNotMatch(f.submissions[0], /Content-Disposition: attachment|multipart\/mixed/); // CHANGE
+    assert.equal(Buffer.from(f.submissions[0].split('\r\n\r\n')[1], 'base64').toString(), review.body); // CHANGE: the approved text is the complete message, without a hidden approval-reply attachment.
     await assert.rejects(mail.send(1, { ...inviteInput, id: review.id }), /Review/); // NEW
     f.setSession({ identityId: 'bob', generation: 2 }); // NEW
     assert.equal((await mail.status()).state, 'disconnected'); // NEW

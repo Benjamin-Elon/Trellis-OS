@@ -63,11 +63,14 @@ test('adoption preserves versions and stale mappings require explicit review', (
     assert.equal(state.history[0].revision, 1); assert.match(P.bom(state, [requirement('a', 100)]).rows[0].issue, /Choose/); // NEW
     assert.throws(() => P.edit(state, { action: 'catalogue.adopt', data: { catalogue: cat() } }, scope), /older/); // NEW
 }); // NEW
-test('CSV handles commas, escaped quotes and multiline names, rejecting malformed and duplicate rows', () => { // NEW
+test('CSV handles quoted delimiters and rejects malformed fields, multiline names and duplicate imports', () => { // CHANGE: supplier names deliberately exclude control characters.
     const rows = P.parseCsv('id,name,sku,ref,unit,packQuantity,price\r\nx,"Carrot, \"Nantes\"",CAR,carrot,seed,100,3.5'.replace('\"Nantes\"', '""Nantes""')); // NEW
     assert.equal(rows[0].name, 'Carrot, "Nantes"'); // NEW
     assert.throws(() => P.parseCsv('id,name,sku,unit,packQuantity\nx,"Carrot,CAR,seed,100'), /unclosed/); // NEW
     assert.throws(() => P.catalogue({ ...cat(), items: [cat().items[0], cat().items[0]] }), /Duplicate/); // NEW
+    assert.throws(() => P.parseCsv('id,name,sku,unit,packQuantity\r\nx,"Carrot\nNantes",CAR,seed,100'), /Invalid product name/); // NEW
+    assert.throws(() => P.parseCsv('id,name,sku,unit,packQuantity\nx,"Carrot"trailing,CAR,seed,100'), /quote/i); // NEW
+    const imported = P.parseCsv('id,name,sku,unit,packQuantity\nx,Carrot,CAR,seed,100\nx,Carrot,CAR,seed,100'); assert.throws(() => P.catalogue({ ...cat(), items: imported }), /Duplicate/); // NEW: duplicate import rows are rejected by the catalogue save boundary.
 }); // NEW
 test('starter usage survives retry, reopen, quantity corrections and historic baselining', () => { // NEW
     const task = { id: 'task', cropRef: 'tomato', quantity: 10, completed: false }; // NEW

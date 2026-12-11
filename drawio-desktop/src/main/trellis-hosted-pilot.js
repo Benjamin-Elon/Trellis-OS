@@ -2,31 +2,54 @@
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
+import { spawn } from 'node:child_process'; // NEW
 import { createSyncthingService, writeAtomic } from './trellis-syncthing-service.js'; // NEW
 import { canonical, digest, signRecord } from './trellis-share-protocol.js'; // NEW
 import { verifyHosting, hostingCoverage } from './trellis-hosting-policy.js'; // NEW
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 
+/** flock locks the inherited open-file description; the main process retains that descriptor until shutdown. */ // NEW
+async function linuxOwnership(root) { // NEW
+    if (process.platform !== 'linux') return null; // NEW
+    const descriptor = await fs.open(path.join(root, '.owner.flock'), 'a+', 0o600); // NEW
+    try { // NEW
+        await new Promise((resolve, reject) => { // NEW
+            const child = spawn('flock', ['--nonblock', '--conflict-exit-code', '73', '3'], { stdio: ['ignore', 'ignore', 'pipe', descriptor.fd] }); let errorText = ''; // NEW
+            const timer = setTimeout(() => { child.kill('SIGKILL'); reject(Error('Linux ownership guard timed out.')); }, 10000); // NEW
+            child.stderr.on('data', chunk => { errorText = (errorText + chunk).slice(-1000); }); child.once('error', error => { clearTimeout(timer); reject(error); }); // NEW
+            child.once('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(Error(code === 73 ? 'Another hosted pilot owner is running.' : 'Linux flock ownership is unavailable: ' + errorText)); }); // NEW
+        }); // NEW
+    } catch (error) { await descriptor.close(); throw error; } // NEW
+    return () => descriptor.close(); // NEW: closing the last descriptor releases the lock, including on abrupt process death.
+} // NEW
+
 /** A dead owner may be recovered; a live or unverifiable owner is never replaced. */ // NEW
 export async function acquireHostingLock(root) { // NEW
     await fs.mkdir(root, { recursive: true, mode: 0o700 }); const lock = path.join(root, 'owner.lock'), token = crypto.randomUUID(); // NEW
-    try { const handle = await fs.open(lock, 'wx', 0o600); await handle.writeFile(JSON.stringify({ pid: process.pid, token })); await handle.sync(); await handle.close(); } // NEW
+    const releaseGuard = await linuxOwnership(root); // NEW
+    async function claim() { // NEW
+    try { const handle = await fs.open(lock, 'wx', 0o600); try { await handle.writeFile(JSON.stringify({ pid: process.pid, token, ...(releaseGuard ? { locking: 'linux-flock-v1' } : {}) })); await handle.sync(); } finally { await handle.close(); } } // CHANGE
     catch (error) { // NEW
         if (error.code !== 'EEXIST') throw error; const owner = await readJson(lock); // NEW
         if (!Number.isSafeInteger(owner.pid) || owner.pid < 1) throw new Error('Hosting lock requires operator review.'); // NEW
-        try { process.kill(owner.pid, 0); } catch (probe) { // CHANGE
-            if (probe.code !== 'ESRCH') throw probe; // NEW
-            const recoveryFile = path.join(root, 'owner-recovery.lock'), recovery = await fs.open(recoveryFile, 'wx', 0o600); // NEW
-            try { const current = await readJson(lock); if (current.token !== owner.token || current.pid !== owner.pid) throw new Error('Hosting owner changed during recovery. Retry startup.'); await fs.unlink(lock); return await acquireHostingLock(root); } // NEW
+        let dead = !!releaseGuard && owner.locking === 'linux-flock-v1'; // NEW: owning flock proves every prior guarded owner has released, regardless of reused PIDs.
+        try { if (!dead) process.kill(owner.pid, 0); } catch (probe) { // CHANGE
+            if (probe.code !== 'ESRCH') throw probe; dead = true; // CHANGE
+        } // NEW
+        if (dead) { // NEW
+            const recoveryFile = path.join(root, 'owner-recovery.lock'); if (releaseGuard && owner.locking === 'linux-flock-v1') await fs.rm(recoveryFile, { force: true }); const recovery = await fs.open(recoveryFile, 'wx', 0o600); // CHANGE: the kernel guard also excludes concurrent crash recovery.
+            try { const current = await readJson(lock); if (current.token !== owner.token || current.pid !== owner.pid) throw new Error('Hosting owner changed during recovery. Retry startup.'); await fs.unlink(lock); return await claim(); } // CHANGE
             finally { await recovery.close(); await fs.unlink(recoveryFile); } // NEW
         } // NEW
         throw new Error('Another hosted pilot owner is running. Stop it before changing enrollment.'); // NEW
     } // NEW
-    return async () => { const owner = await readJson(lock).catch(() => null); if (owner?.token === token) await fs.unlink(lock); }; // NEW
+    } // NEW
+    try { await claim(); } catch (error) { await releaseGuard?.(); throw error; } // NEW
+    return async () => { const owner = await readJson(lock).catch(() => null); if (owner?.token === token) await fs.unlink(lock); await releaseGuard?.(); }; // CHANGE
 } // NEW
 
 /** Operator access is a local signed-file control interface; no public admin port or billing account is created. */ // NEW
-export function createHostedPilot({ root, binaryRoot, now = Date.now, runtimeFactory = createSyncthingService, maxScopes = 16, maxScopeBytes = 1024 ** 3, onDiagnostic = () => {} }) { // NEW
+export function createHostedPilot({ root, binaryRoot, fieldWorker, now = Date.now, runtimeFactory = createSyncthingService, maxScopes = 16, maxScopeBytes = 1024 ** 3, onDiagnostic = () => {} }) { // CHANGE
     if (!Number.isSafeInteger(maxScopes) || maxScopes < 1 || maxScopes > 512 || !Number.isSafeInteger(maxScopeBytes) || maxScopeBytes < 1) throw new Error('Invalid hosted scope or storage limit.'); // NEW
     root = path.resolve(root); const workers = new Map(); let operator, entries = [], release, initialized = false; // NEW
     const manifest = path.join(root, 'scopes.json'); // NEW
@@ -46,7 +69,7 @@ export function createHostedPilot({ root, binaryRoot, now = Date.now, runtimeFac
     async function worker(entry) { // NEW
         const key = digest(canonical(entry.scope)); if (workers.has(key)) return workers.get(key); // NEW
         const directory = scopeDirectory(entry.scope); // NEW
-        const runtime = runtimeFactory({ userDataPath: directory, documentsPath: path.join(directory, 'documents'), binaryRoot, listenPort: entry.listenPort, hostedScope: entry.scope, setStartup: async () => {}, now, onCoordinationDiagnostic: onDiagnostic, deviceAddresses: id => entry.hosting?.offer.payload.deviceId === id ? entry.hosting.offer.payload.addresses : entry.request?.addresses?.[id] || ['dynamic'] }); // NEW
+        const runtime = runtimeFactory({ userDataPath: directory, documentsPath: path.join(directory, 'documents'), binaryRoot, fieldWorker, listenPort: entry.listenPort, hostedScope: entry.scope, setStartup: async () => {}, now, onCoordinationDiagnostic: onDiagnostic, deviceAddresses: id => entry.hosting?.offer.payload.deviceId === id ? entry.hosting.offer.payload.addresses : entry.request?.addresses?.[id] || ['dynamic'] }); // CHANGE
         workers.set(key, runtime); return runtime; // NEW
     } // NEW
     /** Prepare a scope-specific offer; the administrator must still accept it in Trellis. */ // NEW

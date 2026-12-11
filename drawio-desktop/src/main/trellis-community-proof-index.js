@@ -6,7 +6,7 @@ import { createProofDirectory } from './trellis-proof-directory.js'; // NEW
 import { verifyExchangeArchiveProof } from './trellis-exchange-archive.js'; // NEW
 import { communityDevices, communityCoordinatorCandidates } from './trellis-coordinator-policy.js'; // NEW
 
-const specs = Object.freeze({ evidence: 'map', members: 'set', gardens: 'array', admissions: 'array', detachments: 'array', administrators: 'set-array', reviews: 'array', exchangeListings: 'object', exchangeReferences: 'object', memberMessageMemberships: 'object', memberMessageDeviceMemberships: 'object', memberDirectoryMemberships: 'object', memberConversations: 'set-array', coordinatorCandidates: 'object', gardenShares: 'object', gardenSummaries: 'object', backupOffers: 'object', transportDevices: 'object' }); // NEW
+const specs = Object.freeze({ publications: 'object', evidence: 'map', explicitMembers: 'object', communityBlocks: 'object', communityDepartures: 'object', communityInvitations: 'object', communityMemberRequests: 'object', members: 'set', gardens: 'array', admissions: 'array', detachments: 'array', administrators: 'set-array', reviews: 'array', exchangeListings: 'object', exchangeReferences: 'object', memberMessageMemberships: 'object', memberMessageDeviceMemberships: 'object', memberDirectoryMemberships: 'object', memberConversations: 'set-array', coordinatorCandidates: 'object', gardenShares: 'object', gardenSummaries: 'object', backupOffers: 'object', transportDevices: 'object' }); // NEW
 const derived = new Set(['coordinatorCandidates', 'gardenShares', 'gardenSummaries', 'backupOffers', 'transportDevices']); // NEW
 const same = (a, b) => canonical(a) === canonical(b); // NEW
 function itemKey(field, value, index) { // NEW
@@ -54,8 +54,13 @@ export function createCommunityProofIndex(repository, { owner = false } = {}) { 
                 transportDevices[device.deviceId] ||= { deviceId: device.deviceId, publicKey: device.publicKey, identityId: member.identityId, witness: { anchor: garden.anchor } }; // NEW
             } // NEW
         } // NEW
+        for (const [identityId, membership] of Object.entries(state.explicitMembers || {})) for (const device of membership.devices) { // NEW
+            const previous = transportDevices[device.deviceId]; if (previous && (previous.identityId !== identityId || previous.publicKey !== device.publicKey)) throw proofError('PROOF_CONTRADICTION', 'Community membership has conflicting device bindings.'); // NEW
+            transportDevices[device.deviceId] = { deviceId: device.deviceId, publicKey: device.publicKey, identityId, witness: { membershipIdentityId: identityId } }; // NEW
+        } // NEW
         const witnesses = new Map(); // NEW
         for (const garden of state.gardens) { const proof = state.evidence.get(garden.anchor.shareId), p = proof?.payload; if (p?.binding?.communityId !== state.community.id || p.binding.generation !== garden.bindingGeneration) continue; for (const member of p.members) for (const device of member.devices) { const key = canonical([device.deviceId, device.publicKey, member.identityId]); if (!witnesses.has(key)) witnesses.set(key, { evidenceKey: garden.anchor.shareId, anchor: garden.anchor }); } } // NEW: retained detached evidence cannot lend a current device its old source witness.
+        for (const [identityId, membership] of Object.entries(state.explicitMembers || {})) if (state.members.has(identityId)) for (const device of membership.devices) witnesses.set(canonical([device.deviceId, device.publicKey, identityId]), { membershipIdentityId: identityId }); // NEW
         for (const candidate of communityCoordinatorCandidates({ members: communityDevices(state) }, state)) { // CHANGE
             if (candidate.source === 'hosted') { coordinatorCandidates[candidate.deviceId] = candidate; continue; } // NEW
             const witness = witnesses.get(canonical([candidate.deviceId, candidate.publicKey, candidate.userId])); if (!witness) throw proofError('INVALID_PROOF', 'Coordinator eligibility lacks its active retained source anchor.'); // NEW

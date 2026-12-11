@@ -8,6 +8,17 @@ const { JSDOM } = require("jsdom");
 const projectRoot = path.resolve(__dirname, "..");
 const pluginPath = path.join(projectRoot, "drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Database_Tools.js");
 
+test('same-second database restores preserve separate recovery copies', t => { // NEW
+    const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-db-backup-')); t.after(() => fs.rmSync(directory, { recursive: true, force: true })); // NEW: only the explicitly created disposable fixture directory is removed.
+    const source = readProjectFile('src/main/electron.js'), ast = require('@babel/parser').parse(source, { sourceType: 'module' }), names = ['trellisDbBackupPath', 'restoreBuiltInTrellisDatabase']; // NEW
+    const code = names.map(name => { const node = ast.program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === name); return source.slice(node.start, node.end); }).join('\n'); // NEW
+    const live = path.join(directory, 'live.sqlite'), seed = path.join(directory, 'seed.sqlite'), Clock = class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-12-08T00:00:00Z'])); } }; // NEW
+    const context = { fs, path, Date: Clock, randomUUID: require('node:crypto').randomUUID, __dirname: directory, TRELLIS_BUILT_IN_DB_REL_PATH: 'seed.sqlite', getLiveDbPath: () => live, closeRegisteredDbsForPath() {} }; vm.runInNewContext(code, context); // NEW
+    fs.writeFileSync(seed, 'seed'); fs.writeFileSync(live, 'first original'); const first = context.restoreBuiltInTrellisDatabase(); // NEW
+    fs.writeFileSync(live, 'second original'); const second = context.restoreBuiltInTrellisDatabase(); // NEW
+    assert.notEqual(first.backupPath, second.backupPath); assert.equal(fs.readFileSync(first.backupPath, 'utf8'), 'first original'); assert.equal(fs.readFileSync(second.backupPath, 'utf8'), 'second original'); // NEW
+}); // NEW
+
 function readProjectFile(relPath) {
     return fs.readFileSync(path.join(projectRoot, relPath), "utf8");
 }

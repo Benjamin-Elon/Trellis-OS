@@ -10,33 +10,16 @@
 
     function createTrellisContextMenuRegistry() {
         const contributorsById = Object.create(null);
-        let popupMenuHandler = null;
-        let baseFactory = null;
-        let editorUi = null;
+        const handlers = new WeakMap(); let current = null; // CHANGE: factories and graph-capturing contributors belong to their handler.
 
-        function getOrderedContributors() {
-            return Object.keys(contributorsById)
-                .map(function (id) { return contributorsById[id]; })
+        function getOrderedContributors(entry = current) { // CHANGE
+            const contributors = Object.assign(Object.create(null), contributorsById, entry?.contributors); // CHANGE: pre-install registrations remain defaults.
+            return Object.keys(contributors) // CHANGE
+                .map(function (id) { return contributors[id]; }) // CHANGE
                 .sort(function (a, b) {
                     const priorityDelta = Number(a.priority || 0) - Number(b.priority || 0);
                     return priorityDelta || String(a.id).localeCompare(String(b.id));
                 });
-        }
-
-        function dispatchContextMenu(menu, cell, evt) {
-            if (typeof baseFactory === 'function') {
-                baseFactory.apply(this, arguments);
-            }
-
-            getOrderedContributors().forEach(function (contributor) {
-                try {
-                    contributor.addItems(menu, cell, evt, editorUi);
-                } catch (e) {
-                    if (window.console && console.error) {
-                        console.error('Trellis context menu contributor error:', contributor.id, e);
-                    }
-                }
-            });
         }
 
         return {
@@ -45,22 +28,25 @@
                 const nextPopupMenuHandler = graph && graph.popupMenuHandler;
                 if (!nextPopupMenuHandler) return this;
 
-                editorUi = ui;
-
-                if (popupMenuHandler === nextPopupMenuHandler && nextPopupMenuHandler.__trellisContextMenuDispatcherInstalled) {
-                    return this;
-                }
-
-                popupMenuHandler = nextPopupMenuHandler;
-                baseFactory = popupMenuHandler.factoryMethod;
-                popupMenuHandler.factoryMethod = dispatchContextMenu;
-                popupMenuHandler.__trellisContextMenuDispatcherInstalled = true;
+                let entry = handlers.get(nextPopupMenuHandler); // CHANGE
+                if (!entry) { // CHANGE: capture a host factory exactly once, even after installing another editor.
+                    entry = { editorUi: ui, baseFactory: nextPopupMenuHandler.factoryMethod, contributors: Object.create(null) }; handlers.set(nextPopupMenuHandler, entry); // CHANGE
+                    nextPopupMenuHandler.factoryMethod = function (menu, cell, evt) { // CHANGE
+                        if (typeof entry.baseFactory === 'function') entry.baseFactory.apply(this, arguments); // CHANGE
+                        getOrderedContributors(entry).forEach(function (contributor) { // CHANGE
+                            try { contributor.addItems(menu, cell, evt, entry.editorUi); } // CHANGE
+                            catch (error) { window.console?.error('Trellis context menu contributor error:', contributor.id, error); } // CHANGE
+                        }); // CHANGE
+                    }; // CHANGE
+                    nextPopupMenuHandler.__trellisContextMenuDispatcherInstalled = true; // CHANGE
+                } // CHANGE
+                entry.editorUi = ui; current = entry; // CHANGE: legacy install(ui); register(...) pairs remain scoped to that editor.
                 return this;
             },
 
             register: function (contributor) {
                 if (!contributor || !contributor.id || typeof contributor.addItems !== 'function') return;
-                contributorsById[String(contributor.id)] = {
+                (current ? current.contributors : contributorsById)[String(contributor.id)] = { // CHANGE
                     id: String(contributor.id),
                     priority: Number(contributor.priority || 0),
                     addItems: contributor.addItems

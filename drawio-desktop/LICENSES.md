@@ -1,4 +1,4 @@
-# Trellis OS Licensing <!-- CHANGE: Trellis OS branding. -->
+# TrellisOS Licensing <!-- CHANGE: TrellisOS branding. -->
 
 This repository is a mixed-license distribution.
 
@@ -6,10 +6,12 @@ This repository is a mixed-license distribution.
 
 The bundled draw.io code, templates, images, dependencies, and third-party assets remain under their existing notices and licenses. See the existing draw.io license files and third-party notices in this repository for those terms.
 
-Trellis OS does not relicense upstream draw.io code, draw.io trademarks, or third-party material. <!-- CHANGE: Trellis OS branding. -->
+TrellisOS does not relicense upstream draw.io code, draw.io trademarks, or third-party material. <!-- CHANGE: TrellisOS branding. -->
 
 <!-- NEW: bundled sharing service licensing stays separate from Trellis plugin licensing. -->
 Syncthing v2.1.6 is distributed under the Mozilla Public License 2.0. Its upstream LICENSE, AUTHORS, and README notices accompany each architecture-specific executable under packaged `resources/syncthing/`. Upstream source and release artifacts are available at [Syncthing v2.1.6](https://github.com/syncthing/syncthing/releases/tag/v2.1.6).
+
+QR Code Generator 2.0.4 by Kazuhiko Arase is bundled under the MIT license; its copyright and license notice remain in the distributed source. Android bundles JourneyApps ZXing Android Embedded 4.3.0 and its ZXing dependency under Apache License 2.0, retaining their packaged notices. These third-party components are separate from the Trellis plugin license. <!-- NEW -->
 
 Trellis-authored changes outside the Covered Trellis Plugin Files are distributed under the same license terms that apply to the upstream or third-party files they modify. Those non-plugin changes are not subject to the Trellis commercial approval terms below. Modified upstream or third-party files must retain applicable notices and carry change notices required by their existing licenses.
 
@@ -51,4 +53,4 @@ Ideas, issue reports, testing notes, and non-code feedback are welcome through t
 
 ## Contact
 
-Commercial licensing, collaboration, support, and contribution questions for Covered Trellis Plugin Files should use the public contact links shown in the Trellis OS startup dialog and Updates & Links dialog. Placeholder contact links may appear until the public channels are finalized. <!-- CHANGE: Trellis OS branding. -->
+Commercial licensing, collaboration, support, and contribution questions for Covered Trellis Plugin Files should use the public contact links shown in the TrellisOS startup dialog and Updates & Links dialog. Placeholder contact links may appear until the public channels are finalized. <!-- CHANGE: TrellisOS branding. -->

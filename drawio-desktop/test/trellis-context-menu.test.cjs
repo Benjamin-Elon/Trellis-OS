@@ -46,6 +46,14 @@ function createUi(labels) {
     };
 }
 
+test('context menu factories and editor arguments stay isolated across editors and reinstalls', () => { // NEW
+    const { registry } = loadRegistry(), aCalls = [], bCalls = [], a = createUi(aCalls), b = createUi(bCalls), owners = []; // NEW
+    registry.register({ id: 'owner', addItems(_menu, _cell, _event, ui) { owners.push(ui); } }); registry.install(a); registry.install(b); // NEW
+    a.editor.graph.popupMenuHandler.factoryMethod({ addItem() {} }); assert.deepEqual(aCalls, ['base']); assert.deepEqual(bCalls, []); assert.equal(owners[0], a); // NEW
+    registry.install(a); a.editor.graph.popupMenuHandler.factoryMethod({ addItem() {} }); b.editor.graph.popupMenuHandler.factoryMethod({ addItem() {} }); // NEW
+    assert.deepEqual(aCalls, ['base', 'base']); assert.deepEqual(bCalls, ['base']); assert.deepEqual(owners, [a, a, b]); // NEW
+}); // NEW
+
 test("Trellis context menu contributors run in deterministic priority order", () => {
     const labels = [];
     const { registry, pluginCallbacks } = loadRegistry();

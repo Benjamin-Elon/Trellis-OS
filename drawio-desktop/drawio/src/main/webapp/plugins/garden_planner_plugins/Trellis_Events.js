@@ -3,7 +3,7 @@
     'use strict';
     const C = root.TrellisEventsCore, id = () => root.crypto.randomUUID(), scriptUrl = document.currentScript?.src || new URL('plugins/garden_planner_plugins/Trellis_Events.js', document.baseURI).href; // CHANGE
     const n = (tag, text, className) => { const value = document.createElement(tag); if (text != null) value.textContent = text; if (className) value.className = className; return value; }; // NEW
-    function button(label, action, variant = 'neutral') { const value = n('button', label); value.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(value, variant); value.addEventListener('click', action); return value; } // NEW
+    function button(label, action, variant = 'neutral', tooltip) { const value = n('button', label); value.type = 'button'; if (tooltip) value.title = tooltip; root.Trellis?.ui?.applyButtonStyle?.(value, variant); value.addEventListener('click', action); return value; } // NEW // CHANGE: P2 tooltip scope and prerequisites.
     function field(label, control) { const value = n('label', null, 'events-field'); value.append(n('span', label), control); return value; } // NEW
     function input(value = '', type = 'text') { const node = n('input'); node.type = type; node.value = value ?? ''; return node; } // NEW
     function select(options, value) { const node = n('select'); for (const option of options) { const entry = n('option', typeof option === 'string' ? option : option.name); entry.value = typeof option === 'string' ? option : option.id; node.append(entry); } if (value !== undefined) node.value = value; return node; } // NEW
@@ -96,6 +96,10 @@
         }
 
         async function browse(route = {}) {
+            const loadingScope = root.TrellisLoading?.begin('events-load', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
             reset('browse'); const version = ticket, row = n('div', null, 'events-row events-filters');
             const communities = metadata.communities;
             const selectedCommunity = route.communityId || filters.communityId || communities[0]?.id;
@@ -108,6 +112,10 @@
             const split = n('div', null, 'events-split'), list = n('section', null, 'events-panel events-list'), detail = n('section', null, 'events-panel'); split.append(list, detail); body.append(split);
             let query = 0;
             async function load() {
+                const loadingScope = root.TrellisLoading?.begin('events-load', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+
                 const request = ++query; filters = { communityId: community.value, search: search.value, from: from.value, to: to.value, category: type.value, location: location.value, cost: cost.value, mode: format.value };
                 const result = await call('list', { scope: 'community', communityId: community.value, filters }); if (!valid(version) || request !== query) return;
                 list.replaceChildren(n('h4', 'Upcoming activities · ' + result.rows.length + ' results')); detail.replaceChildren(n('p', 'Select an activity to see its full details.'));
@@ -122,10 +130,12 @@
                 const chosen = result.rows.find(item => item.id === (route.id || selectedBrowseId) && (!route.projectId || item.projectId === route.projectId)) || result.rows[0];
                 if (chosen) await choose(chosen);
                 else if (route.id && route.projectId) await showPublished(detail, { id: route.id, projectId: route.projectId }, version, community.value);
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             }
             for (const control of [community, from, to, type, cost, format]) control.addEventListener('change', act(load));
             for (const control of [search, location]) control.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = root.setTimeout(() => void load().catch(report), 250); });
             row.append(button('Refresh', act(load))); await load();
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         }
         async function showPublished(target, item, version) {
             const request = (detailRequests.get(target) || 0) + 1; detailRequests.set(target, request); // NEW
@@ -156,6 +166,10 @@
             }
         }
         async function manage(route = {}) {
+            const loadingScope = root.TrellisLoading?.begin('events-load', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
             reset('manage'); const version = ticket; projectId = route.projectId || projectId || metadata.projects[0]?.id; // CHANGE
             if (!projectId || !metadata.projects.some(row => row.id === projectId)) { body.append(note('Project owners and administrators can manage courses and events. Open or create a project in the project library to begin.')); return; }
             const projects = select(metadata.projects, projectId), row = n('div', null, 'events-row'); row.append(field('Project', projects)); projects.addEventListener('change', () => { const next = projects.value; void navigate(() => { projectId = next; return manage(); }); }); contextBar.append(row);
@@ -164,7 +178,7 @@
             contextBar.append(tabs); const result = await call('list', { scope: 'manage', projectId }); if (!valid(version)) return; manageRows = result.rows; // CHANGE
             for (const queued of result.pending || []) { const banner = note('A saved change is waiting for delivery.'); banner.append(button('Check delivery', act(async () => { const outcome = await call('operationStatus', { projectId, operationId: queued.operationId }); if (outcome.state === 'accepted') await manage({ projectId, id: queued.recordId }); else if (outcome.state === 'rejected') { banner.textContent = outcome.reason || 'The change was rejected. Reopen the draft to review your saved work.'; } else notice.textContent = outcome.reason || 'Delivery is still pending. The original change remains queued.'; }))); body.append(banner); } // NEW
             if (!result.complete) notice.textContent = 'Some project information is still arriving. Refresh before making changes to unavailable records.';
-            if (route.id) { const value = await call('read', { projectId, id: route.id, manage: true }); if (value.record.kind === 'course') return courseEditor(value); return activityView(value); }
+            if (route.id) { const value = await call('read', { projectId, id: route.id, manage: true }); if (value.record.kind === 'course') return await courseEditor(value); return await activityView(value); }
             const matching = manageRows.filter(row => row.kind === ({ courses: 'course', offerings: 'offering', events: 'event' }[manageTab]));
             const actions = [button('Refresh', act(() => manage()))];
             if (manageTab === 'courses') actions.push(button('New course', act(() => courseEditor({ record: { kind: 'course', id: id(), title: '', description: '', sessions: [{ id: id(), title: '', notes: '', photos: [], links: [] }], archived: false }, revision: 0 })), 'add'));
@@ -177,6 +191,7 @@
                 actions.append(button('Open', act(async () => { const value = await call('read', { projectId, id: item.id, manage: true }); if (value.record.kind === 'course') await courseEditor(value); else await activityView(value); }), 'open')); table.append(row);
             }
             body.append(table); if (!matching.length) body.append(n('p', 'No ' + manageTab + ' yet.'));
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         }
 
         /** Modal forms use the same controls and keep their draft until the operation is resolved. */ // NEW
@@ -201,7 +216,7 @@
                 const modal = dialog('Review conflicting changes'), columns = n('div', null, 'events-form-grid');
                 for (const [title, record] of [['Latest saved version', latest.record], ['Your local draft', local.record]]) { const section = n('section', null, 'events-panel'); section.append(n('h4', title)); reviewRecord(section, record); columns.append(section); }
                 modal.content.append(note('Review both versions. Keeping your draft will replace the saved content on your next Save; participant lists remain separate.'), columns);
-                modal.footer.append(button('Keep my draft after review', modal.run(async () => { if (editor !== local) return; local.revision = latest.revision; local.saved = JSON.stringify(latest.record); banner.remove(); modal.close(); changed(); }), 'edit'));
+                modal.footer.append(button('Keep my draft after review', modal.run(async () => { if (editor !== local) return; local.revision = latest.revision; local.saved = JSON.stringify(latest.record); banner.remove(); modal.close(); local.redraw(); changed(); }), 'edit')); // CHANGE: rebuild controls from current permissions while retaining the dirty local draft.
             }))); body.prepend(banner);
         }
         function reviewRecord(host, record) { // NEW
@@ -210,7 +225,7 @@
             for (const outline of record.kind === 'course' ? record.sessions : record.kind === 'offering' ? record.outline.sessions : [record]) { host.append(n('h4', outline.title)); renderOutline(host, outline, { projectId, id: record.id, manage: true }); }
         }
         async function startEditor(value, draw) {
-            const version = ++ticket; editor = { record: C.clone(value.record), revision: value.revision, saved: JSON.stringify(value.record), metadata: value, generatedFor: JSON.stringify(value.record.recurrence || null), needsGenerate: false }; pendingOperation = null;
+            const version = ++ticket; editor = { record: C.clone(value.record), revision: value.revision, saved: JSON.stringify(value.record), metadata: value, generatedFor: JSON.stringify(value.record.recurrence || null), needsGenerate: false, redraw: () => draw(host) }; pendingOperation = null; // CHANGE: reuse each editor's rendering rules after a pending operation is resolved.
             body.replaceChildren(); const host = n('div'); body.append(host); draw(host);
             const recovery = await call('recovery', { projectId, id: value.record.id }); if (!valid(version) || !recovery.recovery) return;
             const saved = recovery.recovery, recovered = saved.draft.record || saved.draft.pendingCommand?.record || saved.draft; // CHANGE
@@ -229,12 +244,12 @@
                     }
                 }
                 if (!pendingOperation && saved.expectedRevision !== value.revision) offerConflictReview(); // NEW
-            })), button('Discard recovery', act(async () => { await clearRecovery(projectId, value.record.id); banner.remove(); })));
+            })), button('Discard recovery', act(async () => { await clearRecovery(projectId, value.record.id); banner.remove(); }), undefined, "Discard the recovered unsaved event or course draft.")); // CHANGE: P2 tooltip scope and prerequisites.
             body.prepend(banner);
         }
         function editorFooter(host, saveAction) {
             const footer = n('div', null, 'events-sticky-actions'), state = n('span', dirty() ? 'Unsaved changes' : 'Saved'); state.dataset.eventsSaveState = '';
-            const actions = n('div', null, 'events-actions'); actions.append(button('Cancel', () => void navigate(() => manage()), 'close'), button('Save draft', act(saveAction), 'add'));
+            const actions = n('div', null, 'events-actions'); actions.append(button('Cancel', () => void navigate(() => manage()), 'close'), button('Save draft', act(saveAction), 'add', "Save this course or activity draft without publishing it.")); // CHANGE: P2 tooltip scope and prerequisites.
             footer.append(state, actions); host.append(footer);
         }
         function outlineEditor(host, outline, source) {
@@ -273,7 +288,12 @@
             async function internal() {
                 destination.replaceChildren(); const projects = select(metadata.resourceProjects || metadata.projects), page = select([{ id: '', name: 'Whole project' }]), search = input(), objects = select([{ id: '', name: 'Project / selected page' }]); search.placeholder = 'Find an object by name';
                 destination.append(field('Project', projects), field('Page', page), field('Search objects', search), field('Object', objects)); let request = 0;
-                async function load() { if (!projects.value) return; const sequence = ++request, result = await call('resources', { projectId: projects.value, pageId: page.value, search: search.value }); if (activeDialog !== modal || sequence !== request) return; const selectedPage = page.value; page.replaceChildren(...select([{ id: '', name: 'Whole project' }, ...result.pages]).childNodes); page.value = selectedPage; objects.replaceChildren(...select([{ id: '', name: 'Project / selected page' }, ...result.objects.map(row => ({ id: JSON.stringify({ id: row.id, pageId: row.pageId }), name: row.name }))]).childNodes); update(); }
+                async function load() {
+                    const loadingScope = root.TrellisLoading?.begin('events-load', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+                    try { // NEW
+                        if (loadingScope) await loadingScope.ready; // NEW
+ if (!projects.value) return; const sequence = ++request, result = await call('resources', { projectId: projects.value, pageId: page.value, search: search.value }); if (activeDialog !== modal || sequence !== request) return; const selectedPage = page.value; page.replaceChildren(...select([{ id: '', name: 'Whole project' }, ...result.pages]).childNodes); page.value = selectedPage; objects.replaceChildren(...select([{ id: '', name: 'Project / selected page' }, ...result.objects.map(row => ({ id: JSON.stringify({ id: row.id, pageId: row.pageId }), name: row.name }))]).childNodes); update();                     } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
+                }
                 function update() { if (objects.value) { const selected = JSON.parse(objects.value); selectedReference = { kind: 'object', projectId: projects.value, pageId: selected.pageId, objectId: selected.id }; } else selectedReference = { kind: 'project', projectId: projects.value, ...(page.value ? { pageId: page.value } : {}) }; }
                 projects.addEventListener('change', () => { page.value = ''; void load().catch(error => { modal.feedback.textContent = error.message; }); }); page.addEventListener('change', () => void load().catch(error => { modal.feedback.textContent = error.message; })); objects.addEventListener('change', update); search.addEventListener('input', () => void load().catch(error => { modal.feedback.textContent = error.message; })); await load();
             }
@@ -297,12 +317,12 @@
                 course.sessions.forEach((session, index) => { const row = n('li'), choose = button((index + 1) + '. ' + (session.title || 'Untitled session'), () => { selected = index; draw(host); }); choose.setAttribute('aria-pressed', String(index === selected)); row.append(choose); list.append(row); });
                 sessions.append(button('+ Add session', () => { course.sessions.push({ id: id(), title: '', notes: '', photos: [], links: [] }); selected = course.sessions.length - 1; changed(); draw(host); }, 'add'));
                 const session = course.sessions[selected]; main.append(field('Session title', textControl(session.title, value => { session.title = value; }))); outlineEditor(main, session, { projectId, id: course.id, manage: true });
-                const tools = n('div', null, 'events-actions'); tools.append(button('Move earlier', () => { if (selected) { course.sessions.splice(selected - 1, 0, course.sessions.splice(selected, 1)[0]); selected--; changed(); draw(host); } }), button('Move later', () => { if (selected + 1 < course.sessions.length) { course.sessions.splice(selected + 1, 0, course.sessions.splice(selected, 1)[0]); selected++; changed(); draw(host); } }), button('Remove session', () => { if (course.sessions.length > 1 && root.confirm('Remove this session from the course draft?')) { course.sessions.splice(selected, 1); changed(); draw(host); } }, 'close')); main.append(tools);
+                const tools = n('div', null, 'events-actions'); tools.append(button('Move earlier', () => { if (selected) { course.sessions.splice(selected - 1, 0, course.sessions.splice(selected, 1)[0]); selected--; changed(); draw(host); } }), button('Move later', () => { if (selected + 1 < course.sessions.length) { course.sessions.splice(selected + 1, 0, course.sessions.splice(selected, 1)[0]); selected++; changed(); draw(host); } }), button('Remove session', () => { if (course.sessions.length > 1 && root.confirm('Remove this session from the course draft?')) { course.sessions.splice(selected, 1); changed(); draw(host); } }, 'close', "Remove this session from the course draft.")); main.append(tools); // CHANGE: P2 tooltip scope and prerequisites.
                 side.append(n('h4', 'Course details'), n('p', metadata.projects.find(row => row.id === projectId)?.name), n('p', 'Saved revision ' + editor.revision), n('p', 'Existing offerings keep their published outline until you explicitly apply an update.'));
                 const used = manageRows.filter(row => row.courseId === course.id); side.append(n('h4', 'Used by ' + used.length + ' offering(s)'));
                 used.forEach(row => side.append(button(row.title + ' · Revision ' + row.courseRevision, () => void navigate(async () => activityView(await call('read', { projectId, id: row.id, manage: true }))), 'open')));
                 if (course.archived) side.append(note('Archived course. Duplicate it to create a new teaching variant.'));
-                if (editor.revision) side.append(button('Archive course', act(async () => { if (dirty()) throw Error('Save or discard your edits before archiving.'); await mutate({ kind: 'archive', id: course.id, expectedRevision: editor.revision }, async () => manage()); }), 'close'));
+                if (editor.revision) side.append(button('Archive course', act(async () => { if (dirty()) throw Error('Save or discard your edits before archiving.'); await mutate({ kind: 'archive', id: course.id, expectedRevision: editor.revision }, async () => manage()); }), 'close', "Archive this course; save or discard its edits first.")); // CHANGE: P2 tooltip scope and prerequisites.
                 editorFooter(host, async () => {
                     C.course(course);
                     await mutate({ kind: 'course.save', record: course, expectedRevision: editor.revision }, async () => { const latest = await call('read', { projectId, id: course.id, manage: true }); await courseEditor(latest); });
@@ -381,10 +401,14 @@
             });
         }
         async function activityView(value, selectedTab = 'schedule', selectedOccurrence) {
+            const loadingScope = root.TrellisLoading?.begin('events-load', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
             ticket++; editor = null; pendingOperation = null; const version = ticket, record = value.record; body.replaceChildren();
             const actions = [button('Edit details', act(() => activityEditor(value)), 'edit')];
             if (value.published) actions.push(button('Preview listing', act(async () => { const modal = dialog('Published listing'); await showPublished(modal.content, { id: record.id, projectId }, version); }), 'open'), button('Announce in chat', act(() => announcement(record.id)), 'open'));
-            if ((!value.published || value.hasDraft) && record.state === 'scheduled') actions.push(button(value.published ? 'Publish changes' : 'Publish offering', act(async () => { await mutate({ kind: 'publish', id: record.id, expectedRevision: value.revision }, async outcome => { await activityView(await call('read', { projectId, id: record.id, manage: true })); if (outcome.announcementSuggested) await announcement(record.id); }); }), 'add'));
+            if ((!value.published || value.hasDraft) && record.state === 'scheduled') actions.push(button(value.published ? 'Publish changes' : 'Publish offering', act(async () => { await mutate({ kind: 'publish', id: record.id, expectedRevision: value.revision }, async outcome => { await activityView(await call('read', { projectId, id: record.id, manage: true })); if (outcome.announcementSuggested) await announcement(record.id); }); }), 'add', value.published ? 'Publish the current draft changes to this activity’s listing.' : 'Publish this offering.')); // CHANGE: P2 tooltip scope and prerequisites.
             if (record.kind === 'event') actions.push(button('Duplicate event', act(() => duplicateRecord(record, value.revision)), 'open'));
             body.append(heading(record.title, actions), n('span', value.published ? value.hasDraft ? 'Published · Draft changes' : 'Published' : 'Draft', 'events-badge ' + (value.published ? 'events-published' : '')));
             if (record.state !== 'scheduled') body.append(note(record.state === 'cancelled' ? 'This activity is cancelled.' : 'This activity is archived.'));
@@ -396,26 +420,31 @@
                 tabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-selected', String(button.dataset.tab === key))); content.replaceChildren();
                 if (key === 'settings') {
                     content.append(button('Edit details', act(() => activityEditor(value)), 'edit'));
-                    for (const [kind, label] of [['cancel', 'Cancel activity'], ['archive', 'Archive activity'], ...(value.published ? [['withdraw', 'Withdraw listing']] : []), ...(!value.hasPublished ? [['remove', 'Delete unpublished draft']] : [])]) content.append(button(label, act(async () => { if (!root.confirm(label + '? Participant records and previously published history are retained.')) return; await mutate({ kind, id: record.id, expectedRevision: value.revision }, async outcome => { if (kind === 'remove') await manage(); else { await activityView(await call('read', { projectId, id: record.id, manage: true })); if (outcome.announcementSuggested) await announcement(record.id); } }); }), 'close'));
+                    for (const [kind, label] of [['cancel', 'Cancel activity'], ['archive', 'Archive activity'], ...(value.published ? [['withdraw', 'Withdraw listing']] : []), ...(!value.hasPublished ? [['remove', 'Delete unpublished draft']] : [])]) content.append(button(label, act(async () => { if (!root.confirm(label + '? Participant records and previously published history are retained.')) return; await mutate({ kind, id: record.id, expectedRevision: value.revision }, async outcome => { if (kind === 'remove') await manage(); else { await activityView(await call('read', { projectId, id: record.id, manage: true })); if (outcome.announcementSuggested) await announcement(record.id); } }); }), 'close', ({ cancel: 'Cancel this activity; participant records and previously published history are retained.', archive: 'Archive this activity; participant records and previously published history are retained.', withdraw: 'Withdraw this activity’s published listing; its history is retained.', remove: 'Delete this unpublished activity draft.' })[kind])); // CHANGE: P2 tooltip scope and prerequisites.
                 } else if (key === 'participants') await participantView(content, value, selectedOccurrence);
                 else if (key === 'outline') { content.append(note('Reusable course revision ' + record.courseRevision + '. Update it explicitly through the course library.')); for (const session of record.outline.sessions) { const section = n('details'); section.append(n('summary', session.title)); let shown = false; section.addEventListener('toggle', () => { if (section.open && !shown) { shown = true; renderOutline(section, session, { projectId, id: record.id, manage: true }); } }); content.append(section); } }
                 else if (key === 'details') renderOutline(content, record, { projectId, id: record.id, manage: true });
                 else {
                     content.append(n('p', record.description), n('p', price(record) + ' · ' + record.location.venue), n('p', record.instructors || ''), n('p', 'Times shown in ' + record.timeZone, 'events-muted'));
                     const table = n('table', null, 'events-table'), head = n('tr'); for (const name of ['Session / occurrence', 'Date and time', 'Venue', 'Actions']) head.append(n('th', name)); table.append(head);
-                    record.occurrences.forEach((row, index) => { const tr = n('tr'), controls = n('td'), session = record.kind === 'offering' ? record.outline.sessions.find(session => session.id === row.sessionId) : null; tr.append(n('td', session?.title || 'Occurrence ' + (index + 1)), n('td', scheduleText(row) + (row.cancelled ? ' · Cancelled' : '')), n('td', row.venue || record.location.venue), controls); const edit = button('Edit occurrence', act(() => editOccurrence(value, row)), 'edit'); edit.disabled = root.TrellisAllocationCore.calendarWindow(row.date, row.endDate, record.timeZone, row.start, row.end).closesAt <= Date.now(); controls.append(edit); table.append(tr); }); content.append(table);
+                    record.occurrences.forEach((row, index) => { const tr = n('tr'), controls = n('td'), session = record.kind === 'offering' ? record.outline.sessions.find(session => session.id === row.sessionId) : null; tr.append(n('td', session?.title || 'Occurrence ' + (index + 1)), n('td', scheduleText(row) + (row.cancelled ? ' · Cancelled' : '')), n('td', row.venue || record.location.venue), controls); const edit = button('Edit occurrence', act(() => editOccurrence(value, row)), 'edit', "Edit this occurrence’s draft details."); edit.disabled = root.TrellisAllocationCore.calendarWindow(row.date, row.endDate, record.timeZone, row.start, row.end).closesAt <= Date.now(); edit.title = edit.disabled ? 'This occurrence’s editing window has closed.' : 'Edit this occurrence’s draft details.'; controls.append(edit); table.append(tr); }); content.append(table); // CHANGE: P2 tooltip scope and prerequisites.
                 }
             }
             for (const [key, label] of [['schedule', 'Schedule'], ...(record.registration === 'required' ? [['participants', 'Participants']] : []), [record.kind === 'offering' ? 'outline' : 'details', record.kind === 'offering' ? 'Course outline' : 'Details'], ['settings', 'Settings']]) { const control = button(label, act(() => tab(key))); control.dataset.tab = key; tabs.append(control); }
             await tab(selectedTab);
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         }
         async function editOccurrence(value, row) {
             const modal = dialog('Edit occurrence'), patch = { date: row.date, endDate: row.endDate, start: row.start, end: row.end, venue: row.venue || '', cancelled: row.cancelled }, scope = select([{ id: 'one', name: 'This occurrence' }, { id: 'future', name: 'This and remaining future occurrences' }], 'one');
             modal.content.append(field('Apply to', scope)); dateFields(modal.content, patch); const cancelled = input('', 'checkbox'); cancelled.checked = patch.cancelled; modal.content.append(field('Cancelled', cancelled));
             scope.addEventListener('change', () => modal.content.querySelectorAll('input[type=date]').forEach(node => { node.disabled = scope.value === 'future'; }));
-            modal.footer.append(button('Save draft change', modal.run(async () => { patch.cancelled = cancelled.checked; const data = { ...patch }; if (scope.value === 'future') { delete data.date; delete data.endDate; } await mutate({ kind: 'occurrence.update', id: value.record.id, occurrenceId: row.id, scope: scope.value, patch: data, expectedRevision: value.revision }, async () => { modal.close(); await activityView(await call('read', { projectId, id: value.record.id, manage: true })); }); }), 'add'));
+            modal.footer.append(button('Save draft change', modal.run(async () => { patch.cancelled = cancelled.checked; const data = { ...patch }; if (scope.value === 'future') { delete data.date; delete data.endDate; } await mutate({ kind: 'occurrence.update', id: value.record.id, occurrenceId: row.id, scope: scope.value, patch: data, expectedRevision: value.revision }, async () => { modal.close(); await activityView(await call('read', { projectId, id: value.record.id, manage: true })); }); }), 'add', 'Save this occurrence change using the selected occurrence or future-occurrence scope.')); // CHANGE: P2 tooltip scope and prerequisites.
         }
         async function participantView(host, value, occurrenceId) {
+            const loadingScope = root.TrellisLoading?.begin('events-load', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
+            try { // NEW
+                if (loadingScope) await loadingScope.ready; // NEW
+
             const record = value.record;
             if (record.kind === 'event') {
                 const occurrences = select(record.occurrences.map(row => ({ id: row.id, name: scheduleText(row) + (row.cancelled ? ' · Cancelled' : '') })), occurrenceId || record.occurrences[0].id); host.append(field('Occurrence', occurrences)); occurrenceId = occurrences.value;
@@ -425,19 +454,20 @@
             if (!valid() || !host.isConnected) return;
             const add = button('+ Add participant', () => editParticipant(), 'add'); add.disabled = record.state !== 'scheduled'; host.append(heading('Participants · ' + list.participants.length + ' / ' + result.capacity, [add]), note('This participant list is private to project owners and administrators. Registration is managed by the organiser.'));
             const table = n('table', null, 'events-table'), head = n('tr'); for (const name of ['Name', 'Contact', 'Actions']) head.append(n('th', name)); table.append(head);
-            for (const person of list.participants) { const tr = n('tr'), actions = n('td'); tr.append(n('td', person.name), n('td', person.contact), actions); actions.append(button('Edit', () => editParticipant(person), 'edit'), button('Remove', act(async () => { if (!root.confirm('Remove ' + person.name + ' from this participant list?')) return; await saveRoster(list.participants.filter(row => row.id !== person.id)); }), 'close')); table.append(tr); } host.append(table);
+            for (const person of list.participants) { const tr = n('tr'), actions = n('td'); tr.append(n('td', person.name), n('td', person.contact), actions); actions.append(button('Edit', () => editParticipant(person), 'edit'), button('Remove', act(async () => { if (!root.confirm('Remove ' + person.name + ' from this participant list?')) return; await saveRoster(list.participants.filter(row => row.id !== person.id)); }), 'close', 'Remove ' + person.name + ' from this activity’s participant list.')); table.append(tr); } host.append(table); // CHANGE: P2 tooltip scope and prerequisites.
             async function saveRoster(participants, close) { await mutate({ kind: 'roster.save', record: { ...list, participants }, expectedRevision: result.revision }, async () => { close?.(); await activityView(await call('read', { projectId, id: record.id, manage: true }), 'participants', occurrenceId); }); }
             function editParticipant(person) {
                 const modal = dialog(person ? 'Edit participant' : 'Add participant'), name = input(person?.name || ''), contact = input(person?.contact || ''); modal.content.append(field('Name', name), field('Contact (optional)', contact));
-                modal.footer.append(button('Save participant', modal.run(async () => { const changed = { id: person?.id || id(), name: name.value, contact: contact.value }, participants = person ? list.participants.map(row => row.id === person.id ? changed : row) : [...list.participants, changed]; await saveRoster(participants, modal.close); }), 'add')); name.focus();
+                modal.footer.append(button('Save participant', modal.run(async () => { const changed = { id: person?.id || id(), name: name.value, contact: contact.value }, participants = person ? list.participants.map(row => row.id === person.id ? changed : row) : [...list.participants, changed]; await saveRoster(participants, modal.close); }), 'add', "Save this participant in the activity’s roster.")); name.focus(); // CHANGE: P2 tooltip scope and prerequisites.
             }
+            } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         }
         async function reviewUpdate(value) {
             const source = await call('read', { projectId, id: value.record.courseId, manage: true }), modal = dialog('Review course revision ' + source.revision), old = value.record, schedule = source.record.sessions.map(session => C.clone(old.occurrences.find(row => row.sessionId === session.id) || { id: id(), sessionId: session.id, date: '', endDate: '', start: '10:00', end: '12:00', venue: '', cancelled: false }));
             modal.content.append(note('Review the revised outline and session dates. The participant list is retained. Applying creates a draft; publish it when ready.'));
             const removed = old.outline.sessions.filter(session => !source.record.sessions.some(row => row.id === session.id)); if (removed.length) modal.content.append(note('Removed sessions: ' + removed.map(row => row.title).join(', ')));
             source.record.sessions.forEach((session, index) => { const section = n('details'), previous = old.outline.sessions.find(row => row.id === session.id); section.open = !previous; section.append(n('summary', session.title + (previous ? '' : ' · Added session')), n('h4', 'Current outline')); if (previous) renderOutline(section, previous, { projectId, id: old.id, manage: true }); else section.append(n('p', 'New session')); section.append(n('h4', 'Revised outline')); renderOutline(section, session, { projectId, id: source.record.id, manage: true }); dateFields(section, schedule[index]); modal.content.append(section); }); // CHANGE
-            modal.footer.append(button('Apply revision to draft', modal.run(async () => { await mutate({ kind: 'offering.applyRevision', id: old.id, courseRevision: source.revision, occurrences: schedule, expectedRevision: value.revision }, async () => { modal.close(); await activityView(await call('read', { projectId, id: old.id, manage: true })); }); }), 'add'));
+            modal.footer.append(button('Apply revision to draft', modal.run(async () => { await mutate({ kind: 'offering.applyRevision', id: old.id, courseRevision: source.revision, occurrences: schedule, expectedRevision: value.revision }, async () => { modal.close(); await activityView(await call('read', { projectId, id: old.id, manage: true })); }); }), 'add', "Apply the reviewed course revision and schedule to this offering draft.")); // CHANGE: P2 tooltip scope and prerequisites.
         }
         async function announcement(recordId) {
             const available = await call('announcementTargets', { projectId, id: recordId }), record = available.record, modal = dialog('Announce in chat'), target = select(available.targets.map(row => ({ id: row.id, name: row.label }))), message = n('textarea');
@@ -450,7 +480,7 @@
                 message.readOnly = true; target.disabled = true;
                 try { const result = await call('announce', payload); modal.feedback.textContent = result.state === 'accepted' ? 'Announcement sent.' : 'Announcement queued. You can check delivery in Messages.'; send.disabled = true; }
                 catch (error) { send.textContent = 'Retry original announcement'; throw error; }
-            }), 'add'); modal.footer.append(send);
+            }), 'add', "Send this announcement to the selected conversation."); modal.footer.append(send); // CHANGE: P2 tooltip scope and prerequisites.
             message.addEventListener('input', () => { if (attempted) message.readOnly = true; });
         }
         async function open(route = {}) {

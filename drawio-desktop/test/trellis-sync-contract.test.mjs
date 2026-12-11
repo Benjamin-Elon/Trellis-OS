@@ -24,8 +24,8 @@ test('only protocol 6 invitations and namespaces are supported', () => { // CHAN
 }); // CHANGE
 
 test('coordinator inventory support is explicit and immutable without adding a production capability override', () => { // NEW
-    assert.deepEqual(SYNC_PROTOCOL.coordinatorExtensions, { hostedCoordination: 1, coordinationPolicy: 1, changeReviews: 1, journals: 1, eventsCourses: 1, memberMessaging: 1, memberEditing: 2, memberNames: 3, memberDirectory: 1, csaSeasons: 2, csaCalendar: 1, ownerWorkspaces: 2, procurement: 1, ownerSettlements: 1, ownerAccounting: 1, seedRequests: 1, seedRequestRecovery: 1, seedRequestWithdrawal: 1, boundedExchange: 1, privateCoordination: 1, ownerInventories: 1, inventory: 1, exchangeDiscovery: 1, exchangeDirectory: 1, exchangeInbox: 1, deviceRevocation: 1, personalProfiles: 1 }); assert.equal(Object.isFrozen(SYNC_PROTOCOL.coordinatorExtensions), true); // CHANGE: preserve independently added procurement support during the proof contract rollout.
-    assert.equal(Object.keys(SYNC_PROTOCOL.capabilities).length, 5); // NEW
+    assert.deepEqual(SYNC_PROTOCOL.coordinatorExtensions, { mobileParticipation: 1, publicDiscovery: 1, communityMembership: 1, fieldProcessing: 1, hostedCoordination: 1, coordinationPolicy: 1, changeReviews: 1, journals: 1, eventsCourses: 1, memberMessaging: 1, memberEditing: 2, memberNames: 3, memberDirectory: 1, csaSeasons: 2, csaCalendar: 1, ownerWorkspaces: 2, procurement: 1, ownerSettlements: 1, ownerAccounting: 1, seedRequests: 1, seedRequestRecovery: 1, seedRequestWithdrawal: 1, boundedExchange: 1, privateCoordination: 1, ownerInventories: 1, inventory: 1, exchangeDiscovery: 1, exchangeDirectory: 1, exchangeInbox: 1, deviceRevocation: 1, personalProfiles: 1 }); assert.equal(Object.isFrozen(SYNC_PROTOCOL.coordinatorExtensions), true); // CHANGE: preserve independently added procurement support during the proof contract rollout.
+    assert.equal(Object.keys(SYNC_PROTOCOL.capabilities).length, 9); // NEW
 }); // NEW
 
 test('an explicitly disabled community capability never starts transports or reads retained journals', async () => { // NEW
@@ -34,7 +34,7 @@ test('an explicitly disabled community capability never starts transports or rea
     await service.refresh('identity'); // NEW
     assert.equal((await service.list()).inactive, true); // NEW
     await assert.rejects(service.create({}), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); // NEW
-    assert.equal(Object.keys(SYNC_PROTOCOL.capabilities).length, 5); assert.equal(Object.values(SYNC_PROTOCOL.capabilities).every(value => value === true), true); // CHANGE
+    assert.equal(Object.keys(SYNC_PROTOCOL.capabilities).length, 9); assert.equal(Object.values(SYNC_PROTOCOL.capabilities).every(value => value === true), true); // CHANGE
 }); // NEW
 
 test('cached activity authority expires with an invitation even when accepted XML is unchanged', () => { // NEW

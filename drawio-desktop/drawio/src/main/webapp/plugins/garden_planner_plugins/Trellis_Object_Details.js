@@ -452,7 +452,8 @@
             for (const entry of [...entries.values(), ...retainedEntries]) removeEntry(entry); toolbar.destroy(); // NEW
             removers.splice(0).reverse().forEach(remove => remove()); layer.remove(); // NEW
         } // NEW
-        listen(graph, mxEvent.DESTROY, destroy); // NEW
+        const destroyDetailsGraph = graph.destroy; // CHANGE
+        graph.destroy = function () { destroy(); return destroyDetailsGraph.apply(this, arguments); }; // CHANGE: native mxGraph destruction does not emit the mxWindow DESTROY event.
         graph.__trellisObjectDetails = { open, refresh, flush: flushAll, exportProjection, createExportGraph, destroy,
             discardHolds(keys) { // CHANGE
                 const rejected = new Set(keys); // CHANGE: page-scoped IDs can repeat in different pages.

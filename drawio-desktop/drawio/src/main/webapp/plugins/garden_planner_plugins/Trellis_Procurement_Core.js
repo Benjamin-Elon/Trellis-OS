@@ -195,12 +195,12 @@
     /** RFC 4180 delimiter parsing is followed by the same validation used by the product editor. */ // CHANGE
     function parseCsv(source) { // NEW
         assert(typeof source === 'string' && source.length <= 2000000, 'CSV is too large.'); // NEW
-        const records = []; let row = [], field = '', quoted = false; // NEW
+        const records = []; let row = [], field = '', quoted = false, closedQuote = false; // CHANGE: a closed quoted field may only be followed by a delimiter or the record end.
         for (let index = 0; index < source.length; index++) { // NEW
             const char = source[index]; // NEW
-            if (char === '"') { if (quoted && source[index + 1] === '"') { field += '"'; index++; } else { assert(quoted || field === '', 'Unexpected CSV quote.'); quoted = !quoted; } } // NEW
-            else if (!quoted && (char === ',' || char === '\n' || char === '\r')) { row.push(field); field = ''; if (char !== ',') { if (char === '\r' && source[index + 1] === '\n') index++; if (row.some(value => value !== '')) records.push(row); row = []; } } // NEW
-            else field += char; // NEW
+            if (char === '"') { if (quoted && source[index + 1] === '"') { field += '"'; index++; } else { assert(!closedQuote && (quoted || field === ''), 'Unexpected CSV quote.'); closedQuote = quoted; quoted = !quoted; } } // CHANGE
+            else if (!quoted && (char === ',' || char === '\n' || char === '\r')) { row.push(field); field = ''; closedQuote = false; if (char !== ',') { if (char === '\r' && source[index + 1] === '\n') index++; if (row.some(value => value !== '')) records.push(row); row = []; } } // CHANGE
+            else { assert(!closedQuote, 'Unexpected text after CSV closing quote.'); field += char; } // CHANGE
         } // NEW
         assert(!quoted, 'CSV has an unclosed quote.'); // NEW
         if (field || row.length) records.push(row.concat(field)); // NEW

@@ -45,7 +45,8 @@ Draw.loadPlugin(function (ui) {
   }
 
   function cellBoundsInModel(cell) {
-    const state = graph.view && graph.view.getState ? graph.view.getState(cell) : null;
+    const geo = getGeometry(cell); // NEW
+    const state = geo && geo.relative && graph.view && graph.view.getState ? graph.view.getState(cell) : null; // CHANGE: ordinary vertices must use current model coordinates during CELLS_MOVED, before cached view validation.
     if (state && Number.isFinite(Number(state.x)) && Number.isFinite(Number(state.y))) {
       const scale = finiteNumber(graph.view && graph.view.scale, 1) || 1;
       const translate = graph.view && graph.view.translate ? graph.view.translate : { x: 0, y: 0 };
@@ -57,7 +58,6 @@ Draw.loadPlugin(function (ui) {
       };
     }
 
-    const geo = getGeometry(cell);
     if (!geo) return null;
     let x = finiteNumber(geo.x, 0);
     let y = finiteNumber(geo.y, 0);

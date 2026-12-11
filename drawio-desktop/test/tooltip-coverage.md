@@ -117,3 +117,48 @@ records for consequential actions.
   explanations. Do not rely on hover for essential instructions.
 
 <!-- CHANGE: explicit tooltip eligibility, reviewed inventory and honest verification status. -->
+
+## Desktop P2 follow-up — 10 December 2026 <!-- CHANGE: P2 tooltip coverage. -->
+
+The desktop audit recorded no P1 findings. Its 36 P2 families (159 action/state <!-- CHANGE: P2 tooltip coverage. -->
+groups) now have explicit local descriptions across 24 runtime source files. The <!-- CHANGE: P2 tooltip coverage. -->
+13 P3 families remain separate follow-up work. The earlier plugin-only review and <!-- CHANGE: P2 tooltip coverage. -->
+verification record above describe the previous pass. <!-- CHANGE: P2 tooltip coverage. -->
+
+| Audit families | Added coverage <!-- CHANGE: P2 tooltip coverage. --> |
+| --- | --- |
+| F01–F04 | Password visibility state; membership/publication scope; invitation acceptance/revocation; device connection busy/failure recovery. <!-- CHANGE: P2 tooltip coverage. --> |
+| F05–F09 | Project Trash/departure/restore/purge; community admission, backup consent and hosting; account/device changes; device preference reset. <!-- CHANGE: P2 tooltip coverage. --> |
+| F10–F13 | Message commits versus retained-outcome checks; profile publication scope; journal publication, deletion, drafts and photo edits. <!-- CHANGE: P2 tooltip coverage. --> |
+| F14–F17 | Incoming-change eligibility and stale previews; scheduler recovery and handoff; linked-alert task removal prerequisites; profile/device API-key changes. <!-- CHANGE: P2 tooltip coverage. --> |
+| F18–F22 | Recipe save compatibility/access/default scope; inherited instructions; reference proposals; footprint commits/removal; task tool overrides and occurrence/series scope. <!-- CHANGE: P2 tooltip coverage. --> |
+| F23–F28 | Inventory saves; CSA seasons, enrollment and collection; seed listing/request/agreement commits; offline, pending and unchanged-retry prerequisites. <!-- CHANGE: P2 tooltip coverage. --> |
+| F29–F32 | Catalogue adoption/sharing; stock, order and receipt scope; activity publication, occurrence boundaries, participant edits and announcements. <!-- CHANGE: P2 tooltip coverage. --> |
+| F33–F36 | Sync conflict/replacement actions; coordination settings and backup participation states; invalid-preference discard; generated-crop saves and return to host-editor scope. <!-- CHANGE: P2 tooltip coverage. --> |
+
+Existing factories gained optional, explicitly supplied tooltip text where needed; <!-- CHANGE: P2 tooltip coverage. -->
+there is no global label fallback. Existing click handlers, disabled predicates, <!-- CHANGE: P2 tooltip coverage. -->
+accessible names, confirmation flows and specialized explanatory content remain in <!-- CHANGE: P2 tooltip coverage. -->
+place. State-dependent descriptions refresh alongside the state that owns them. <!-- CHANGE: P2 tooltip coverage. -->
+
+Focused existing transition tests check password Show/Hide, lost decision replies, <!-- CHANGE: P2 tooltip coverage. -->
+recipe conflict recovery, explicit empty tool selections versus suggestions, and <!-- CHANGE: P2 tooltip coverage. -->
+batch-to-single crop-save help. Disposable DOM probes additionally exercise device <!-- CHANGE: P2 tooltip coverage. -->
+connection approval failure and all nine community membership actions. <!-- CHANGE: P2 tooltip coverage. -->
+
+Native tooltip appearance remains unverified. The isolated Electron follow-up did <!-- CHANGE: P2 tooltip coverage. -->
+not initialize and was stopped; a passing DOM check does not establish disabled <!-- CHANGE: P2 tooltip coverage. -->
+button hover behavior or keyboard-focus help. The existing application checklist <!-- CHANGE: P2 tooltip coverage. -->
+still applies. <!-- CHANGE: P2 tooltip coverage. -->
+
+The broad affected-suite run exercised 766 tests: 745 passed and 21 initially <!-- CHANGE: P2 tooltip validation. -->
+failed. Twenty sharing failures came from an initial pause-control guard error; <!-- CHANGE: P2 tooltip validation. -->
+that error was corrected. All 169 editing-hold/sharing tests then passed against <!-- CHANGE: P2 tooltip validation. -->
+the current sources, including concurrent unfinished-edit recovery changes. <!-- CHANGE: P2 tooltip validation. -->
+Additional focused runs passed 10 transition checks, 37 editor/review tests, <!-- CHANGE: P2 tooltip validation. -->
+48 Exchange/alert tests and 14 API-key tests. These runs overlap and are not <!-- CHANGE: P2 tooltip validation. -->
+added together as a unique-test total. <!-- CHANGE: P2 tooltip validation. -->
+
+One pre-existing startup test still expects the retired setup-file connection <!-- CHANGE: P2 tooltip validation. -->
+screen. Its identical failure was reproduced by loading the saved pre-edit <!-- CHANGE: P2 tooltip validation. -->
+runtime sources into that test; no unrelated startup behavior was changed. <!-- CHANGE: P2 tooltip validation. -->

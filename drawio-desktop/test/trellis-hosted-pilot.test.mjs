@@ -21,6 +21,13 @@ test('a live service owner cannot be replaced by another process or operator com
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-lock-')), release = await acquireHostingLock(root); // NEW
     try { await assert.rejects(acquireHostingLock(root), /Another hosted pilot owner/); } finally { await release(); assert.ok(path.basename(root).startsWith('trellis-hosted-lock-')); await fs.rm(root, { recursive: true, force: true }); } // NEW
 }); // NEW
+test('a guarded Linux crash can recover a reused PID without replacing a live owner', async t => { // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-recovery-')); t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); await fs.rm(root, { recursive: true, force: true }); }); // NEW
+    await fs.writeFile(path.join(root, 'owner.lock'), JSON.stringify({ pid: process.pid, token: 'previous-owner', ...(process.platform === 'linux' ? { locking: 'linux-flock-v1' } : {}) })); // NEW
+    if (process.platform === 'linux') { await fs.writeFile(path.join(root, 'owner-recovery.lock'), 'interrupted'); const release = await acquireHostingLock(root); try { await assert.rejects(acquireHostingLock(root), /Another hosted pilot owner/); } finally { await release(); } } // NEW
+    else await assert.rejects(acquireHostingLock(root), /Another hosted pilot owner/); // NEW
+}); // NEW
+
 test('allowlisting requires an administrator-exported enrollment matching the issued scope and worker', async t => { // NEW
     const f = await fixture(t), hosting = await f.pilot.offer(f.request, { paidThrough: f.now() + 86400000 }); // NEW
     await assert.rejects(f.pilot.activate({ ...f.request, scope: { ...f.request.scope, id: 'other' }, hosting }), /allowlist/); // NEW

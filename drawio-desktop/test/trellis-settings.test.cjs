@@ -3,19 +3,19 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { loadPlantTilerMxGraph } = require('./helpers/plant-tiler-mxgraph-harness.cjs'); // NEW
 const tick = () => new Promise(resolve => setTimeout(resolve, 10)); // NEW
 function fixture(t) { // NEW
-    const h = loadPlantTilerMxGraph(), w = h.window; t.after(() => h.close()); let night = false, help = true, narration = false, suppressed = false, current = { identityId: 'alice', generation: 1 }, reference = { cityId: '1', name: 'Town', country: 'Canada', region: 'BC' }; // NEW
+    const h = loadPlantTilerMxGraph(), w = h.window; t.after(() => h.close()); let night = false, help = true, narration = false, automatic = true, current = { identityId: 'alice', generation: 1 }, reference = { cityId: '1', name: 'Town', country: 'Canada', region: 'BC' }; // NEW
     const statuses = new Set(), saved = [], dialogs = [], canvasWrites = [], pickers = [], dialogCleanups = new WeakMap(); // CHANGE
     const dialogSource = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/grapheditor/Dialogs.js'), 'utf8'); w.eval(dialogSource.slice(0, dialogSource.indexOf('var ColorDialog ='))); // NEW: use the actual native picker, independent of the rest of the dialog library.
     const NativeColorPicker = w.ColorPicker; w.ColorPicker = function () { const picker = new NativeColorPicker(); pickers.push(picker); return picker; }; // NEW
     w.HTMLElement.prototype.showPopover = function () { this.dataset.testPopoverOpen = 'true'; }; w.HTMLElement.prototype.hidePopover = function () { this.dataset.testPopoverOpen = 'false'; }; // NEW: jsdom has no top layer; the Electron fixture verifies native geometry and visibility.
     const canvas = { light: '#ffffff', midnight: '#202729' }; // NEW
     w.Trellis = { ui: { dialogTheme: { getNightMode: () => night, setNightMode(value) { night = value; w.dispatchEvent(new w.Event('trellisDialogThemeChanged')); }, getCanvasColor: mode => canvas[mode], setCanvasColor(mode, value) { canvasWrites.push([mode, value]); canvas[mode] = value; w.dispatchEvent(new w.Event('trellisDialogThemeChanged')); }, resetCanvasColor(mode) { canvas[mode] = mode === 'light' ? '#ffffff' : '#202729'; w.dispatchEvent(new w.Event('trellisDialogThemeChanged')); } }, applyButtonStyle(button, variant) { button.dataset.trellisButtonVariant = variant; } } }; // CHANGE
-    h.graph.__trellisQuickstart = { getShowHelp: () => help, setShowHelp(value) { help = value; }, getPreferences: () => ({ readAloud: narration, suppressed }), setPreferences(value) { if ('readAloud' in value) narration = value.readAloud; if ('suppressed' in value) suppressed = value.suppressed; } }; // NEW
+    h.graph.__trellisQuickstart = { getShowHelp: () => help, setShowHelp(value) { help = value; }, getPreferences: () => ({ readAloud: narration, automatic }), setPreferences(value) { if ('readAloud' in value) narration = value.readAloud; if ('automatic' in value) automatic = value.automatic; } }; // NEW
     w.trellisIdentity = { getSession: async () => current, onStatus(listener) { statuses.add(listener); return () => statuses.delete(listener); } }; // NEW
     w.trellisGardenLibrary = { cities: async () => ({ cities: [reference] }), getReferenceCity: async () => ({ city: reference }), setReferenceCity: async value => { saved.push(value); return { city: reference }; } }; // NEW
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8')); // NEW
     h.ui.showDialog = (node, _width, _height, _modal, _closable, onClose) => { w.document.body.append(node); dialogs.push(node); dialogCleanups.set(node, onClose); }; h.ui.hideDialog = () => { const node = dialogs.pop(); if (node) { dialogCleanups.get(node)?.(); node.remove(); } }; h.ui.getCurrentFile = () => null; // CHANGE
-    return { ...h, w, saved, dialogs, canvasWrites, pickers, state: () => ({ night, help, narration, suppressed }), switchIdentity(value) { current = value; for (const listener of statuses) listener({ session: value }); } }; // CHANGE
+    return { ...h, w, saved, dialogs, canvasWrites, pickers, state: () => ({ night, help, narration, automatic }), switchIdentity(value) { current = value; for (const listener of statuses) listener({ session: value }); } }; // CHANGE
 } // NEW
 test('User Preferences works without a project and immediate choices survive Cancel without graph edits', async t => { // NEW
     const h = fixture(t), before = h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.graph.model)); h.undoManager.clear(); // NEW
@@ -23,10 +23,10 @@ test('User Preferences works without a project and immediate choices survive Can
     assert.equal(dialog.dataset.settingsTab, 'preferences'); assert.deepEqual([...dialog.querySelectorAll('[role=tab]')].map(tab => tab.disabled), [true, true, false]); // NEW
     assert.equal(dialog.querySelector('[aria-label="Display units"]'), null); // CHANGE: the unit selector is available from Garden settings.
     const check = label => [...dialog.querySelectorAll('label')].find(node => node.textContent === label).querySelector('input'); // NEW
-    for (const [label, value] of [['Night mode', true], ['Show contextual help', false], ['Hide Quickstart offers', true], ['Read guidance aloud', true]]) { const input = check(label); input.checked = value; input.dispatchEvent(new h.w.Event('change')); } // NEW
-    assert.deepEqual(h.state(), { night: true, help: false, narration: true, suppressed: true }); assert.match(dialog.textContent, /Cancel does not undo them/); // NEW
+    for (const [label, value] of [['Night mode', true], ['Show Quickstart automatically', false], ['Read guidance aloud', true]]) { const input = check(label); input.checked = value; input.dispatchEvent(new h.w.Event('change')); } // NEW
+    assert.deepEqual(h.state(), { night: true, help: true, narration: true, automatic: false }); assert.match(dialog.textContent, /Cancel does not undo them/); // NEW
     [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Save reference city').click(); await tick(); assert.deepEqual(JSON.parse(JSON.stringify(h.saved)), [{ cityId: '1' }]); // NEW
-    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); assert.deepEqual(h.state(), { night: true, help: false, narration: true, suppressed: true }); // NEW
+    [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click(); assert.deepEqual(h.state(), { night: true, help: true, narration: true, automatic: false }); // NEW
     assert.equal(h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.graph.model)), before); assert.equal(h.undoManager.canUndo(), false); // NEW
 }); // NEW
 test('one canvas popover applies picker, hex, presets and reset immediately without changing diagram data', async t => { // CHANGE

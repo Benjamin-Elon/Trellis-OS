@@ -26,8 +26,8 @@ async function eventually(check, timeout = 60000) {
 test('bundled Syncthing generates a private identity, starts its API, registers a folder, and stops', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 45000 }, async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-syncthing-runtime-'));
     const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-    const service = createSyncthingService({ userDataPath: path.join(root, 'profile'), documentsPath: path.join(root, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {} });
-    t.after(() => cleanupRuntimeServices([service], root)); // CHANGE
+    const service = createSyncthingService({ userDataPath: path.join(root, 'profile'), documentsPath: path.join(root, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: event => t.diagnostic('NATIVE_LIFECYCLE: ' + JSON.stringify(event)) }); // CHANGE
+    const priorStops = []; t.after(() => cleanupRuntimeServices([service], root, { priorStops })); // CHANGE
     const started = await service.start();
     assert.match(started.deviceId, /^[A-Z2-7-]{63}$/);
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="runtime-diagram" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;admin&quot;,&quot;name&quot;:&quot;Admin&quot;,&quot;admin&quot;:true}]}"><mxCell parent="0"/></object></root></mxGraphModel>';
@@ -38,7 +38,7 @@ test('bundled Syncthing generates a private identity, starts its API, registers 
     assert.equal(canvas.managed, true);
     await service.poll();
     assert.notEqual(service.listStatus()[0].state, 'unavailable');
-    await service.stop();
+    const stopped = service.stop(); priorStops.push({ label: 'stop registered native folder', promise: stopped }); assert.deepEqual(await stopped, { ok: true, forced: false }); // CHANGE
     assert.equal(service.listStatus()[0].state, 'unavailable');
 });
 
@@ -111,12 +111,12 @@ test('a gardener recipe save reaches the coordinator and is verified by both Syn
 
 test('mixed profiles disable preconfigured legacy folders and retain local files across native restart and resume', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 90000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-local-only-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); // CHANGE
-    const profile = path.join(root, 'profile'), directory = path.join(profile, 'trellis-sharing'), documents = path.join(root, 'documents'), launches = [], services = []; // CHANGE
-    const options = { userDataPath: profile, documentsPath: documents, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, spawn(binary, args, settings) { launches.push(args); return spawn(binary, args, settings); } }; // CHANGE
-    t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
+    const profile = path.join(root, 'profile'), directory = path.join(profile, 'trellis-sharing'), documents = path.join(root, 'documents'), launches = [], services = [], priorStops = []; // CHANGE
+    const options = { userDataPath: profile, documentsPath: documents, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: event => t.diagnostic('MIXED_LIFECYCLE: ' + JSON.stringify(event)), spawn(binary, args, settings) { launches.push(args); return spawn(binary, args, settings); } }; // CHANGE
+    t.after(() => cleanupRuntimeServices(services, root, { priorStops })); // CHANGE
     const first = createSyncthingService(options); services.push(first); // CHANGE
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="mixed-diagram" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;admin&quot;,&quot;admin&quot;:true}]}"><mxCell parent="0"/></object></root></mxGraphModel>'; // CHANGE
-    first.setContext(1, { diagramId: 'mixed-diagram', userId: 'admin' }); const current = await first.setupCanvas(1, { diagramId: 'mixed-diagram', xml }); await first.stop(); // CHANGE
+    first.setContext(1, { diagramId: 'mixed-diagram', userId: 'admin' }); const current = await first.setupCanvas(1, { diagramId: 'mixed-diagram', xml }), firstStop = first.stop(); priorStops.push({ label: 'stop original mixed profile', promise: firstStop }); assert.deepEqual(await firstStop, { ok: true, forced: false }); // CHANGE
     const folderPath = path.join(documents, 'Trellis', 'Shared Canvases', 'old-garden'), old = { shareId: 'old-garden', diagramId: 'mixed-diagram', protocolVersion: 1, folderId: 'trellis-old-garden', folderPath, filename: 'Old.drawio', diagramPath: path.join(folderPath, 'Old.drawio'), label: 'Retained old garden' }; // CHANGE
     await fs.mkdir(folderPath, { recursive: true }); await fs.writeFile(old.diagramPath, xml); // CHANGE
     const registryFile = path.join(directory, 'canvases.json'), saved = await readRegistrations(registryFile); saved.push(old); await fs.writeFile(registryFile, JSON.stringify(saved)); // CHANGE
@@ -129,7 +129,7 @@ test('mixed profiles disable preconfigured legacy folders and retain local files
     const noOldFolder = async () => { const document = parseXml(await fs.readFile(configFile, 'utf8')); const ids = Array.from(document.getElementsByTagName('folder')).map(node => node.getAttribute('id')); return !ids.includes(old.folderId) && ids.includes(current.folderId); }; // CHANGE
     await reopened.start(); await eventually(noOldFolder, 30000); // CHANGE
     await reopened.setPaused({ paused: true }); await reopened.setPaused({ paused: false }); await eventually(noOldFolder, 30000); // CHANGE
-    await reopened.stop(); await reopened.start(); await eventually(noOldFolder, 30000); // CHANGE
+    const reopenedStop = reopened.stop(); priorStops.push({ label: 'restart mixed profile', promise: reopenedStop }); assert.deepEqual(await reopenedStop, { ok: true, forced: false }); await reopened.start(); await eventually(noOldFolder, 30000); // CHANGE
     assert.ok(launches.filter(args => args[0] === 'serve').every(args => args.includes('--paused'))); // CHANGE
     assert.equal(await fs.readFile(old.diagramPath, 'utf8'), xml); assert.deepEqual((await readRegistrations(registryFile)).find(canvas => canvas.shareId === old.shareId), old); // CHANGE
 }); // CHANGE
@@ -138,7 +138,7 @@ test('native peers preserve independent signed saves while the coordinator is of
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-collaboration-mesh-')); // NEW
     const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(); // NEW
     const services = ['coordinator', 'alice', 'bob'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('MESH_LIFECYCLE: ' + JSON.stringify({ peer: name, ...entry })), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] })); // CHANGE: retain per-peer exit phases without altering lifecycle semantics.
-    t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
+    const priorStops = []; t.after(() => cleanupRuntimeServices(services, root, { priorStops })); // CHANGE
     const [a, b, c] = services; for (const service of services) await service.start(); // NEW
     const users = ['admin', 'alice', 'bob'].map(id => ({ id, name: id, email: id + '@example.org', admin: true })); // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="mesh-v2" trellis_users_json="' + JSON.stringify({ usersEnabled: true, users, invites: [] }).replace(/"/g, '&quot;') + '"><mxCell parent="0"/></object><object id="bed-a" label="Bed A" trellis_owner_user_id="alice"><mxCell vertex="1" parent="1"/></object><object id="bed-b" label="Bed B" trellis_owner_user_id="bob"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>'; // NEW
@@ -149,7 +149,7 @@ test('native peers preserve independent signed saves while the coordinator is of
     await a.requestMembership(1, { shareId: shared.shareId, operation: 'approve', reply: joinedB.reply }); await a.requestMembership(1, { shareId: shared.shareId, operation: 'approve', reply: joinedC.reply }); // NEW
     await eventually(async () => { for (const service of services) await service.poll(); return (await fs.readFile(joinedB.diagramPath, 'utf8')) === shared.xml && (await fs.readFile(joinedC.diagramPath, 'utf8')) === shared.xml; }); // NEW
     b.setContext(2, { diagramPath: joinedB.diagramPath, diagramId: 'mesh-v2', userId: 'alice' }); c.setContext(3, { diagramPath: joinedC.diagramPath, diagramId: 'mesh-v2', userId: 'bob' }); // NEW
-    await a.stop(); // NEW
+    const coordinatorStop = a.stop(); priorStops.push({ label: 'offline coordinator before peer saves', promise: coordinatorStop }); assert.deepEqual(await coordinatorStop, { ok: true, forced: false }); // CHANGE
     const activityTarget = JSON.stringify(['', 'bed-a']), deliveryStarted = performance.now(); // NEW
     await c.activityAction(3, { shareId: shared.shareId, kind: 'snapshot' }); // NEW
     assert.equal((await b.activityAction(2, { shareId: shared.shareId, kind: 'claim', targets: [activityTarget], pending: [activityTarget], revision: 1 })).ok, true); // NEW

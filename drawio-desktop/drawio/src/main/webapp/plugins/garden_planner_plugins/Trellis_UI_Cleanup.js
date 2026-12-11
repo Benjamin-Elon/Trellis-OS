@@ -543,7 +543,7 @@
                 if (pendingFrame != null) { cancelFrame(pendingFrame); pendingFrame = null; } // NEW
                 if (!suppressed) { // NEW
                     suppressed = true; // NEW
-                    style.textContent = selector + '{display:none!important;pointer-events:none!important}'; // NEW
+                    style.textContent = selector + ':not([data-trellis-popup]:popover-open):not([data-trellis-popup]:popover-open *):not(:has([data-trellis-popup]:popover-open)), ' + selector + ':has([data-trellis-popup]:popover-open)>:not([data-trellis-popup]:popover-open):not(:has([data-trellis-popup]:popover-open)){display:none!important;pointer-events:none!important}'; // CHANGE: active popup ancestors remain laid out while their ordinary overlay siblings stay suppressed. // NEW
                     notify(); // NEW
                 } // NEW
             }, // NEW
@@ -1199,7 +1199,6 @@ Draw.loadPlugin(function (ui) {
     /** Preserve native action state while keeping blocked commands discoverable and rechecking stale menus. */ // CHANGE
     function addActionItem(menu, parent, actionKey, labelOverride) { // CHANGE
         const action = getAction(actionKey); // CHANGE
-        if (actionKey === 'trellisQuickstart' && typeof ui.getCurrentFile === 'function' && !ui.getCurrentFile()) return false; // CHANGE: retain contextual Quickstart's existing no-project omission.
         if (!action || action.visible === false || !menu || typeof menu.addItem !== 'function') return false; // CHANGE
         const enabled = typeof action.isEnabled === 'function' ? !!action.isEnabled() : action.enabled !== false; // CHANGE
         const row = menu.addItem(labelOverride || getActionLabel(actionKey), null, function (event) { // CHANGE

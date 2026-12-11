@@ -223,7 +223,13 @@
             body.tabIndex = 0; body.addEventListener('focus', () => toolbar.deactivate()); body.addEventListener('pointerdown', () => toolbar.deactivate()); // CHANGE: selecting posted text must not format the private composer through a stale toolbar target.
             article.append(meta, body);
             for (const [index, photo] of (item.photos || []).entries()) { // NEW
-                const image = document.createElement('img'), open = options.button('View photo ' + (index + 1), 'Open observation photo', () => { const dialog = document.createElement('dialog'), full = document.createElement('img'), close = document.createElement('button'); full.src = photo.dataUrl; full.alt = 'Observation photo ' + (index + 1); full.style.cssText = 'max-width:85vw;max-height:75vh;display:block;'; close.textContent = 'Close'; close.onclick = () => { dialog.close(); dialog.remove(); }; dialog.append(full, close); dialog.addEventListener('close', () => dialog.remove()); document.body.append(dialog); dialog.showModal(); }); // NEW
+                const image = document.createElement('img'), open = options.button('View photo ' + (index + 1), 'Open observation photo', () => { // CHANGE
+                    const dialog = document.createElement('dialog'), full = document.createElement('img'), close = document.createElement('button'); // CHANGE
+                    dialog.classList.add('trellis-surfaces'); dialog.dataset.trellisSurface = 'canvas'; full.src = photo.dataUrl; full.alt = 'Observation photo ' + (index + 1); full.style.cssText = 'max-width:85vw;max-height:75vh;display:block;'; // CHANGE
+                    close.textContent = 'Close'; root.Trellis?.ui?.applyButtonStyle?.(close, 'close'); close.onclick = () => dialog.close(); dialog.append(full, close); document.body.append(dialog); // CHANGE
+                    const identityScope = root.TrellisConnections?.watchIdentity(dialog, () => dialog.close()); // CHANGE: an observation photo cannot remain visible after the identity changes.
+                    dialog.addEventListener('close', () => { identityScope?.dispose(); full.removeAttribute('src'); dialog.remove(); }, { once: true }); dialog.showModal(); // CHANGE
+                }); // CHANGE
                 image.src = photo.thumbnail; image.alt = 'Observation photo ' + (index + 1); image.style.cssText = 'width:80px;height:64px;object-fit:cover;'; open.prepend(image); article.append(open); // NEW
             } // NEW // CHANGE
             if (item.resolvedAt !== null) { // CHANGE
@@ -294,7 +300,14 @@
         } // NEW
         return { element: container, submit: submitDraft, restore, refresh, focus: () => editor.focus(), hasDraft, hasUnsubmittedDraft, hasPendingAction: () => !!pendingAction(), needsUnloadWarning: () => hasDraft() && (!!storageError || composing), // CHANGE
             snapshot() { capture(); return JSON.parse(JSON.stringify(saved)); }, freeze() { frozen = true; editor.contentEditable = 'false'; }, // CHANGE
-            discard() { discarded = true; frozen = true; saved = { active: 'new', drafts: {} }; editor.innerHTML = ''; if (options.allowDraftStorage()) { privateDrafts.delete(storageKey); if (options.identity.persistent) root.localStorage.removeItem(storageKey); } }, // CHANGE: obsolete garden entries in browser storage are ignored.
+            discard() { // CHANGE: storage failure cannot interrupt host disposal after the in-memory draft is discarded.
+                discarded = true; frozen = true; saved = { active: 'new', drafts: {} }; editor.innerHTML = ''; // CHANGE
+                if (options.allowDraftStorage()) { // CHANGE
+                    privateDrafts.delete(storageKey); // CHANGE
+                    if (options.identity.persistent) try { root.localStorage.removeItem(storageKey); } // CHANGE
+                    catch (_) { storageError = 'The saved private draft could not be removed from browser storage.'; updateMessage(); if (options.ui.handleError) options.ui.handleError(new Error(storageError)); else root.console?.warn(storageError); } // NEW
+                } // CHANGE
+            }, // CHANGE
             persist() { capture(); persist(); }, // CHANGE
             destroy() { if (!discarded) { capture(); persist(); } destroyed = true; if (retentionTimer !== null) root.clearTimeout(retentionTimer); if (options.ui.getActiveRichTextTarget() === target) toolbar.deactivate(); target.dispose(); } }; // CHANGE
     } // CHANGE

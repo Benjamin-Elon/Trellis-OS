@@ -10,7 +10,7 @@ test('summary owns five ordered peers, the live year input, and a keyboard-acces
     assert.equal(dialog.querySelector('.usl-scheduler-header').querySelector('input'), null); // CHANGE
     const growing = [...dialog.querySelectorAll('.usl-scheduler-section')].find(node => node.querySelector('.usl-scheduler-section-heading')?.textContent === 'Growing method'); // CHANGE
     assert.ok(growing); assert.equal(growing.querySelector('[data-scheduler-bed-context]'), null); // CHANGE
-    const trigger = fields[3].querySelector('button'); trigger.click(); // CHANGE
+    const trigger = fields[3].querySelector('button'); assert.equal(trigger.dataset.trellisButtonVariant, 'neutral'); trigger.click(); // CHANGE
     const popup = dialog.querySelector('[data-scheduler-bed-popover]'); assert.ok(popup); assert.match(popup.textContent, /No bed conditions recorded/); // CHANGE
     assert.equal(trigger.getAttribute('aria-expanded'), 'true'); // CHANGE
     popup.dispatchEvent(new f.api.__testWindow.document.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // CHANGE
@@ -18,6 +18,64 @@ test('summary owns five ordered peers, the live year input, and a keyboard-acces
     trigger.click(); dialog.dispatchEvent(new f.api.__testWindow.document.defaultView.Event('pointerdown', { bubbles: true })); // CHANGE
     assert.equal(dialog.querySelector('[data-scheduler-bed-popover]'), null); // CHANGE
     f.button('Cancel').click(); // CHANGE
+}); // CHANGE
+
+test('bed hover previews preserve focus and pointer transit; clicks pin and toggle without immediate reopening', async t => { // CHANGE
+    const f = createSchedulerSummaryFixture(t), dialog = await f.open(), doc = dialog.ownerDocument, view = doc.defaultView; // CHANGE
+    const trigger = dialog.querySelector('[data-scheduler-bed-context]'), popup = () => dialog.querySelector('[data-scheduler-bed-popover]'), focus = doc.activeElement; // CHANGE
+    trigger.dispatchEvent(new view.Event('pointerenter')); // CHANGE
+    const preview = popup(); assert.ok(preview); assert.equal(doc.activeElement, focus); assert.equal(preview.dataset.schedulerBedPinned, 'false'); // CHANGE
+    assert.equal(trigger.getAttribute('aria-controls'), preview.id); assert.equal(preview.getAttribute('role'), 'dialog'); // CHANGE
+    trigger.dispatchEvent(new view.Event('pointerleave')); preview.dispatchEvent(new view.Event('pointerenter')); // CHANGE
+    await new Promise(resolve => setTimeout(resolve, 180)); assert.equal(popup(), preview); // CHANGE
+    preview.dispatchEvent(new view.Event('pointerleave')); await waitFor(() => !popup()); // CHANGE
+    trigger.dispatchEvent(new view.Event('pointerenter')); trigger.click(); // CHANGE
+    const pinned = popup(); assert.equal(pinned.dataset.schedulerBedPinned, 'true'); // CHANGE
+    trigger.dispatchEvent(new view.Event('pointerleave')); await new Promise(resolve => setTimeout(resolve, 180)); assert.equal(popup(), pinned); // CHANGE
+    trigger.click(); assert.equal(popup(), null); assert.equal(pinned.hasAttribute('popover'), false); // CHANGE
+    trigger.dispatchEvent(new view.Event('pointerleave')); trigger.dispatchEvent(new view.Event('pointerenter')); assert.ok(popup()); // CHANGE
+    f.button('Cancel').click(); // CHANGE
+}); // CHANGE
+
+test('bed focus previews allow popup controls, Escape, focus return, and outside dismissal without trapping Tab', async t => { // CHANGE
+    const f = createSchedulerSummaryFixture(t), dialog = await f.open(), doc = dialog.ownerDocument, view = doc.defaultView; // CHANGE
+    const trigger = dialog.querySelector('[data-scheduler-bed-context]'), popup = () => dialog.querySelector('[data-scheduler-bed-popover]'); // CHANGE
+    trigger.focus(); assert.ok(popup()); assert.equal(doc.activeElement, trigger); // CHANGE
+    assert.equal(trigger.nextElementSibling, popup(), 'popup controls follow the trigger in native Tab order'); // CHANGE
+    const close = popup().querySelector('button'), edit = [...popup().querySelectorAll('button')].at(-1); // CHANGE
+    close.focus(); edit.focus(); assert.ok(popup()); // CHANGE
+    const tab = new view.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }); edit.dispatchEvent(tab); assert.equal(tab.defaultPrevented, false); // CHANGE
+    popup().dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); // CHANGE
+    assert.equal(popup(), null); assert.equal(doc.activeElement, trigger); assert.equal(trigger.hasAttribute('aria-controls'), false); // CHANGE
+    trigger.focus(); assert.equal(popup(), null, 'returned focus does not recreate dismissed details'); // CHANGE
+    trigger.blur(); trigger.focus(); assert.ok(popup()); trigger.click(); // CHANGE
+    dialog.querySelector('[aria-label="Season start year"]').focus(); assert.equal(popup(), null); // CHANGE
+    trigger.click(); doc.body.dispatchEvent(new view.Event('pointerdown', { bubbles: true })); assert.equal(popup(), null); // CHANGE
+    trigger.click(); popup().querySelector('button').click(); assert.equal(popup(), null); assert.equal(doc.activeElement, trigger); // CHANGE
+    f.button('Cancel').click(); // CHANGE
+}); // CHANGE
+
+test('touch opens pinned bed information on its first tap and scheduler cleanup cancels pending preview work', async t => { // CHANGE
+    const f = createSchedulerSummaryFixture(t), dialog = await f.open(), view = dialog.ownerDocument.defaultView; // CHANGE
+    const trigger = dialog.querySelector('[data-scheduler-bed-context]'), enter = new view.Event('pointerenter'); enter.pointerType = 'touch'; trigger.dispatchEvent(enter); // CHANGE
+    assert.equal(dialog.querySelector('[data-scheduler-bed-popover]'), null); trigger.click(); // CHANGE
+    const popup = dialog.querySelector('[data-scheduler-bed-popover]'); assert.equal(popup.dataset.schedulerBedPinned, 'true'); // CHANGE
+    trigger.click(); trigger.dispatchEvent(new view.Event('pointerenter')); trigger.dispatchEvent(new view.Event('pointerleave')); // CHANGE
+    const preview = dialog.querySelector('[data-scheduler-bed-popover]'); f.button('Cancel').click(); // CHANGE
+    await new Promise(resolve => setTimeout(resolve, 180)); assert.equal(dialog.querySelector('[data-scheduler-bed-popover]'), null); // CHANGE
+    assert.equal(preview.hasAttribute('popover'), false); assert.equal(f.stack.length, 0); // CHANGE
+}); // CHANGE
+
+test('native popover focus restoration during disposal cannot recreate dismissed bed information', async t => { // CHANGE
+    const f = createSchedulerSummaryFixture(t), root = f.api.__testWindow, factory = root.TrellisPopup; // CHANGE
+    root.TrellisPopup = { ...factory, create(options) { // CHANGE
+        const controller = factory.create(options), dispose = controller.dispose; // CHANGE
+        controller.dispose = () => { dispose(); options.anchor.focus(); }; return controller; // CHANGE: model Chromium's synchronous native popover focus restoration.
+    } }; // CHANGE
+    const dialog = await f.open(), trigger = dialog.querySelector('[data-scheduler-bed-context]'); trigger.focus(); // CHANGE
+    dialog.querySelector('[data-scheduler-bed-popover] button').focus(); dialog.querySelector('[aria-label="Season start year"]').focus(); // CHANGE
+    assert.equal(dialog.querySelector('[data-scheduler-bed-popover]'), null); assert.equal(trigger.getAttribute('aria-expanded'), 'false'); // CHANGE
+    trigger.blur(); trigger.focus(); assert.ok(dialog.querySelector('[data-scheduler-bed-popover]')); f.button('Cancel').click(); // CHANGE
 }); // CHANGE
 
 test('bed saves preserve dirty schedule and task drafts, update previews and remain after scheduler cancellation', async t => { // CHANGE

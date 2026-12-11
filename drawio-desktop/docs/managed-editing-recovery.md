@@ -108,27 +108,39 @@ snapshots cannot refresh it. Stored unconfirmed sessions receive at most thirty
 seconds of startup grace. Connected sessions retain ownership while typing is idle.
 <!-- CHANGE: heartbeat expiry releases abandoned ownership independently of requested handoff. -->
 
-## Scheduler drafts after offline expiry <!-- CHANGE -->
+## Scheduler and year plan recovery <!-- CHANGE -->
 
-Confirmed `SESSION_OFFLINE` closes the scheduler and retains its unfinished values
-only in the current window and project/author session. A notice offers **Restore
-draft** or **Discard draft** after rollback and terminal-claim release finish. Existing
-planting, bed-first, and derived planting workflows reopen through their normal
-entry points; restoring acquires a fresh hold and never submits a schedule. <!-- CHANGE -->
+Confirmed `SESSION_OFFLINE` or `HANDOFF_EXPIRED` closes the affected scheduler or year
+plan and retains unfinished values only in the current project/author session. The
+top status area offers **Resume editing** and a small, labeled discard control after
+rollback and terminal-claim release finish. The most recently interrupted edit comes
+first; resolving it reveals the next waiting edit. The action reopens through the
+normal editor entry point, acquires a fresh hold, and never saves automatically.
+Routine status rendering preserves recovery controls alongside actionable errors. <!-- CHANGE -->
 
 Recovery compares both the displayed source and verified accepted content with the
 draft's original dependencies: target content, bed conditions/geometry, project
 location, relevant definitions/defaults, linked tasks/layout members, and overlapping
 bed occupancy. Attribution and unrelated objects do not invalidate recovery. The
 check repeats after opening and restoring controls. Changed dependencies, deleted
-objects, or revoked access explain the conflict and discard the candidate. Another
-editor's hold or unavailable verification retains the candidate for retry. <!-- CHANGE -->
+objects, or revoked access explain why the previous edit cannot resume. Changed data
+offers **Open current version**, using the normal incoming review flow before opening
+a fresh editor. Deleted objects and removed access offer dismissal. Another editor's
+hold or unavailable verification retains the candidate for retry. <!-- CHANGE -->
+
+Year plan recovery captures the working plan, semantic raw field values, selected
+crop, tabs, and current year. It compares the affected persisted year, relevant
+definitions and sowings against verified accepted data. Private owner-backed plans
+also read the authenticated owner store; unchanged diagram XML is insufficient.
+Restoration keeps the fresh editor's saved baseline, so recovered entries stay dirty.
+Switching years checkpoints the new destination and cannot redirect an old draft. <!-- CHANGE -->
 
 Recovery captures semantic fields, including unfinished task instructions, recipe
 choices and companion layout; it never retains old control nodes. Restored fields
 remain dirty until explicit Save. Editing a fresh form, explicit draft discard, a
 successful superseding commit, project reload/close, or author change clears the
-retained candidate. Handoff expiry and other ownership losses do not retain drafts.
+retained candidate. Explicit handoff saves before release. Access loss and concurrent
+editor rejection do not retain drafts.
 There are no recovery files, restart restoration, automatic merges, or automatic
 submissions. <!-- CHANGE -->
 
@@ -201,7 +213,7 @@ represent unsaved editor entries. These baselines are session-local and never pe
 
 ## Access loss and failures <!-- CHANGE -->
 
-A fresh authoritative observation must confirm editing ownership or permission loss. A failed status read only reports unconfirmed status. Confirmed loss immediately invalidates affected editor handles, cancels native label submission, and resets or closes affected forms. No draft is retained and no resume/copy/recovery actions are offered. <!-- CHANGE -->
+A fresh authoritative observation must confirm editing ownership or permission loss. A failed status read only reports unconfirmed status. Confirmed loss immediately invalidates affected editor handles, cancels native label submission, and resets or closes affected forms. Except for scheduler and year plan offline/handoff expiry described above, no draft is retained and no resume/copy/recovery actions are offered. <!-- CHANGE -->
 
 Graph rollback uses `discard-holds` with the existing dependency/action closure. It waits for in-flight saves to settle, so already accepted work leaves the rollback set. Unrelated changes remain pending; discarded actions are removed from Undo/Redo. Late callbacks cannot publish as a discarded generation. <!-- CHANGE -->
 
@@ -209,7 +221,7 @@ A rollback failure blocks editing and saving, with Retry discard or Open latest 
 
 ## No persisted garden drafts <!-- CHANGE -->
 
-The private draft store, `recoveryAction`, recovery adapters, startup chooser, and recovery-copy controls are removed. Garden-native draft writes and discovery are suppressed before loading or timers run. Existing files under `drafts-v3` and native sidecars remain on disk, unused. Ordinary draw.io documents retain native recovery. Reference persistence, remembered saved views, save-proposal staging, and project/coordinator repair remain separate and operational. <!-- CHANGE -->
+The former disk-backed private draft store, `recoveryAction`, persisted recovery adapters, startup chooser, and recovery-copy controls are removed. The scheduler/year plan adapters described above retain only current-session values. Garden-native draft writes and discovery are suppressed before loading or timers run. Existing files under `drafts-v3` and native sidecars remain on disk, unused. Ordinary draw.io documents retain native recovery. Reference persistence, remembered saved views, save-proposal staging, and project/coordinator repair remain separate and operational. <!-- CHANGE -->
 
 Intentional author changes resolve active editor entries, then require Save changes, Discard changes, or Cancel while the outgoing author is still active. Save failure or cancellation prevents the switch. Forced revocation discards affected work. Deliberate close and logout retain the existing exit protections. <!-- CHANGE -->
 

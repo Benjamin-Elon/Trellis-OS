@@ -43,6 +43,47 @@ async function fixture(t, quietClock) { // CHANGE
     const save = () => new Promise((resolve, reject) => file.save(false, resolve, error => reject(new Error(error?.message || String(error))))); // CHANGE
     return { ...h, users, file, bridge, errors, replies, activityCalls, recoveryCalls, held, save, settle, key: cell => JSON.stringify([ui.currentPage?.getId?.() || '', String(cell.id)]), badges: () => [...w.document.querySelectorAll('[data-object-key]')].map(node => ({ key: node.dataset.objectKey, text: node.textContent })), observe(extra) { onActivity({ ...info, collaboration: activity(extra) }); }, create: (type, point = { x: 1000, y: 1000 }) => graph.__trellisModules.createModuleAtPoint(point, type), heartbeat() { onActivity({ ...info, collaboration: activity() }); }, status(state) { onStatus([{ ...info, state: 'upToDate', collaboration: state }]); }, blockSave() { let release; gate = { promise: new Promise(resolve => { release = resolve; }) }; return () => { release(); gate = null; }; }, getPendingSave: () => pendingSave, failSave(value) { failure = value; }, policy }; // CHANGE
 } // CHANGE
+/** Scheduling commands must retain real native creation proof through Undo, failed saves and delayed acceptance. */ // CHANGE
+for (const role of ['Admin', 'Coordinator']) test(role + ' can reschedule an unpublished planting through save retries', async t => { // CHANGE
+    const h = await fixture(t); let garden = h.create('garden'); await settle(); await h.save(); // CHANGE: the parent authority is accepted; only the planting under test remains unpublished.
+    if (role === 'Coordinator') { // CHANGE
+        const user = identityFixture.addMember(h.users, role, false).user; // CHANGE
+        await settle(); await h.save(); // CHANGE: scope grants resolve recipients from accepted project membership.
+        const grant = h.users.setScopeGrant(garden, { userId: user.id, preset: 'coordinator' }); assert.equal(grant.ok, true, grant.reason); await settle(); await h.save(); // CHANGE
+        await h.users.clearSession(); assert.equal(identityFixture.signIn(h.users, role).ok, true); await settle(); // CHANGE
+        garden = h.graph.model.getCell(garden.id); assert.ok(garden, 'account changes may reload the accepted model; use its canonical garden'); // CHANGE
+    } // CHANGE
+    const initialSaves = h.replies.length, value = h.w.mxUtils.createXmlDocument().createElement('object'); // CHANGE
+    assert.equal(h.users.canCreatePlanting(garden), true, h.users.getPermissionDecision('createPlanting', garden).reason); // CHANGE
+    for (const [key, text] of Object.entries({ tiler_group: '1', trellis_owner_user_id: h.users.getCurrentUser().id, plant_name: 'Radish', sow_date: '2026-08-27', harvest_end: '2026-10-18' })) value.setAttribute(key, text); // CHANGE: match the planting factory's owned initialization.
+    h.graph.setExtendParents(false); // CHANGE: keep incidental container sizing outside the scheduling transaction.
+    h.undo.clear(); const group = h.graph.insertVertex(garden, null, value, 100, 100, 120, 100, 'tiler_group=1;'); await settle(); // CHANGE
+    assert.equal(h.graph.model.getCell(group.id), group, 'the native creation must be accepted: ' + h.w.document.querySelector('.trellis-users-rejected-edit-popover')?.textContent); // CHANGE
+    assert.equal(h.users.canManagePlanting(group), true, h.users.getPermissionDecision('managePlanting', group).reason); assert.equal(h.users.getPermissionDecision('managePlanting', group).allowed, true); // CHANGE
+    assert.equal(h.graph.__trellisSharedPolicy.cells.has(h.key(group)), false, 'the planting must still be absent from accepted policy'); // CHANGE
+    h.undo.undo(); await settle(); assert.equal(h.graph.model.getCell(group.id), undefined); // CHANGE
+    assert.equal(h.users.canManagePlanting(group), false, 'an undone insertion cannot authorize scheduling'); // CHANGE
+    h.undo.redo(); await settle(); assert.equal(h.users.canManagePlanting(group), true); // CHANGE
+    const model = h.graph.model; model.beginUpdate(); // CHANGE
+    try { // CHANGE
+        model.execute(new h.w.mxCellAttributeChange(group, 'sow_date', '2026-08-30')); // CHANGE
+        if (role === 'Admin') h.w.USL.tasks.applySchedulerTaskReplacement({ mode: 'replace', targetGroupId: group.id, tasks: [{ title: 'Sow Radish', startISO: '2026-08-30', endISO: '2026-09-06', scheduler_task_key: 'sow::0' }] }, { insideUpdate: true }); // CHANGE: include the production task manager in the administrator lifecycle; gardener dialog submission is covered separately.
+    } finally { model.endUpdate(); } await settle(); // CHANGE
+    const taskIds = String(group.getAttribute('linkedTo') || '').split(',').filter(Boolean); assert.equal(taskIds.length, role === 'Admin' ? 1 : 0); // CHANGE
+    if (role === 'Admin') assert.equal(h.graph.model.getCell(taskIds[0]).getAttribute('start'), '2026-08-30'); // CHANGE
+    assert.equal(group.getAttribute('sow_date'), '2026-08-30', h.w.document.querySelector('.trellis-users-rejected-edit-popover')?.textContent); // CHANGE
+    assert.equal(h.replies.length, initialSaves, 'scheduling must not force an intervening project save'); // CHANGE
+    h.failSave(true); await assert.rejects(h.save(), /Temporary save failure/); assert.equal(h.users.canManagePlanting(group), true); // CHANGE
+    h.failSave(false); const release = h.blockSave(), pending = h.save(); await settle(); assert.ok(h.getPendingSave()); // CHANGE
+    model.execute(new h.w.mxCellAttributeChange(group, 'harvest_end', '2026-10-20')); await settle(); // CHANGE
+    assert.equal(h.users.canManagePlanting(group), true, 'later scheduling edits remain authorized while the captured save is outstanding'); // CHANGE
+    release(); await pending; await settle(); await h.save(); // CHANGE
+    const document = h.w.mxUtils.parseXml(h.file.data), decoded = new h.w.mxCodec(document).decode(document.documentElement); // CHANGE
+    assert.equal(decoded.getCell(group.id).getAttribute('sow_date'), '2026-08-30'); assert.equal(decoded.getCell(group.id).getAttribute('harvest_end'), '2026-10-20'); // CHANGE
+    if (role === 'Admin') assert.equal(decoded.getCell(taskIds[0]).getAttribute('start'), '2026-08-30'); // CHANGE
+    assert.equal(h.users.canManagePlanting(group), true); assert.deepEqual(h.errors, []); // CHANGE
+}); // CHANGE
+
 test('automatic project setup and role reconciliation preserve the admin card without membership review', async t => { // CHANGE
     const h = await fixture(t), { graph, users, w } = h, admin = users.getCurrentUser(); // CHANGE
     const garden = graph.__trellisEditContext.scope('generated-content', () => graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden', { starterAdminId: admin.id })); // CHANGE
@@ -71,8 +112,8 @@ test('task badge rendering keeps new caches out of XML and preserves legacy cell
 test('all module factories retain admin authorization across pending edits and an older save response', async t => { // CHANGE
     const h = await fixture(t), existing = []; // CHANGE
     for (const type of ['regular', 'team', 'task', 'roadmap', 'garden']) { // CHANGE
-        const bounds = h.graph.__trellisLocalView.canonical(() => new Map(existing.map(cell => [cell.id, JSON.stringify(cell.geometry)]))), cell = h.create(type); assert.ok(cell && h.graph.model.getCell(cell.id) === cell, type); await settle(); // CHANGE
-        h.graph.__trellisLocalView.canonical(() => { for (const peer of existing) assert.equal(JSON.stringify(peer.geometry), bounds.get(peer.id), 'creation cannot rearrange authored module geometry'); }); existing.push(...h.graph.getModel().getChildren(h.graph.getDefaultParent()).filter(item => !existing.includes(item))); // CHANGE
+        const bounds = h.graph.__trellisLocalView.canonical(() => new Map(existing.map(cell => [cell.id, h.w.mxUtils.getXml(new h.w.mxCodec().encode(cell.geometry))]))), cell = h.create(type); assert.ok(cell && h.graph.model.getCell(cell.id) === cell, type); await settle(); // CHANGE
+        h.graph.__trellisLocalView.canonical(() => { for (const peer of existing) assert.equal(h.w.mxUtils.getXml(new h.w.mxCodec().encode(peer.geometry)), bounds.get(peer.id), 'creation cannot rearrange authored module geometry'); }); existing.push(...h.graph.getModel().getChildren(h.graph.getDefaultParent()).filter(item => !existing.includes(item))); // CHANGE
         assert.equal(h.users.canEditCell(cell), true, 'an unsaved module remains editable'); // CHANGE
     } // CHANGE
     const release = h.blockSave(), saved = h.save(); await settle(); assert.ok(h.getPendingSave()); h.heartbeat(); // CHANGE

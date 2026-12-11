@@ -2129,7 +2129,7 @@ Draw.loadPlugin(function (ui) {
                 allowedOverhangPct: layout.allowedOverhangPct ?? geometry?.allowedOverhangPct ?? plant.allowed_overhang_pct ?? 30, overhangEdited: !!layout.overhangEdited, // CHANGE
                 layoutAlignment: geometry?.layoutAlignment || '', layoutBaseOffsetXCm: geometry?.layoutBaseOffsetXCm ?? 0, layoutBaseOffsetYCm: geometry?.layoutBaseOffsetYCm ?? 0, // CHANGE: automatic baseline travels with the proposal, separately from editable offsets.
                 vegDiameterCm: plant.veg_diameter_cm, bedId: cellId(base.bed), // CHANGE
-                attributes: { label: base.crop.label + ' group', plant_name: plant.plant_name, plant_abbr: plant.plant_abbr || '?', plant_yield: String(base.kgPerPlant), growth_stage_key: base.crop.growthStageKey === 'mature' ? '' : base.crop.growthStageKey || '' } }; // CHANGE
+                attributes: { label: base.crop.label, plant_name: plant.plant_name, plant_abbr: plant.plant_abbr || '?', plant_yield: String(base.kgPerPlant), growth_stage_key: base.crop.growthStageKey === 'mature' ? '' : base.crop.growthStageKey || '' } }; // CHANGE: use the crop label without an added group suffix.
         } // CHANGE
 
         /** Mount only when the edit context changes; view switches reuse this same node and its raw input values. */ // CHANGE
@@ -2506,6 +2506,7 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         async function createDraft(state, draft) {
+            const learning = graph.__trellisQuickstart?.captureTask?.('planting-created'); // NEW
             if (state.closed || state.spacingPending || state.spacingValid === false || state.draft !== draft || !draft.geometry || !draft.geometry.ok) return; // CHANGE: reject stale or invalid review results.
             if (refreshOutdatedAllocation(state, draft)) return; // CHANGE
             const tiler = window.USL && window.USL.tiler;
@@ -2569,7 +2570,7 @@ Draw.loadPlugin(function (ui) {
                         plant_locked: "1",
                         growth_stage_key: draft.crop.growthStageKey === "mature" ? "" : (draft.crop.growthStageKey || ""), // CHANGE
                         growth_stage_label: draft.crop.growthStageLabel || "Mature", plant_yield: String(draft.kgPerPlant), // CHANGE: persist the authoritative Year Plan yield in the scheduler's graph attribute, including manual overrides.
-                        label: draft.crop.label + " group",
+                        label: draft.crop.label, // CHANGE: use the crop label without an added group suffix.
                         allocation_source: "year_plan",
                         allocation_year: String(state.year),
                         allocation_plan_crop_id: String(draft.crop.cropId || draft.crop.id || ""),
@@ -2613,6 +2614,7 @@ Draw.loadPlugin(function (ui) {
             try { // CHANGE
                 const metadata = { category: "Garden scheduling", action: "allocateCreate", origin: "Allocate_Planner", title: "Create allocated planting", affectedCellIds: [cellId(state.moduleCell)], tags: ["Allocate", "Tasks"] }; // CHANGE
                 if (editContext?.apply) editContext.apply({ metadata, cells: [draft.bed, ...(tasks.automationCellsForSource?.(cellId(draft.bed)) || []), ...(draft.companionLayout?.rows || []).map(row => row.cell).filter(Boolean)], manualSources: [draft.bed], includeAncestors: false, finalize: () => graph.refresh(createdGroup) }, operation); else if (history?.run) history.run(metadata, operation); else operation(); // CHANGE
+                graph.__trellisQuickstart?.completeTask?.(learning); // NEW
                 const defaultTasks = [{ name: 'crop overhang defaults', save: async guard => { guard(); await window.USL.scheduler.layoutTools?.saveOverhangDefaultsForRows?.(draft.companionLayout?.rows || draft.spacingDefaultRows || [], graph); } }]; // CHANGE
                 if (draft.companionLayout?.saveDefaults || !draft.companionLayout && draft.spacingSaveDefaults) { // CHANGE
                     const rows = (draft.companionLayout?.rows || draft.spacingDefaultRows || []).map(row => ({ ...row })); // CHANGE
@@ -2783,7 +2785,8 @@ Draw.loadPlugin(function (ui) {
         const year = Number(d && d.year);
         if (!moduleCellId || !Number.isFinite(year)) return;
         const moduleCell = model.getCell(moduleCellId);
-        if (moduleCell) await AllocateController.open(moduleCell, year);
+        if (moduleCell) try { await AllocateController.open(moduleCell, year); } // CHANGE: DOM dispatch cannot observe a rejected async handler.
+        catch (error) { if (ui.handleError) ui.handleError(error); else window.alert?.(error.message || String(error)); } // NEW
     }
 
     if (window.__trellisAllocatePlanRequestedHandler) {

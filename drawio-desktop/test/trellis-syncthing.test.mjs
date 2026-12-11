@@ -95,6 +95,33 @@ async function setup(f, content = xml()) {
     return { source, result };
 }
 
+test('project pause classification is native, project-scoped and cannot bypass live Exchange authority', async t => { // CHANGE
+    const f = await fixture(t), parsed = inspectDiagram(xml()); parsed.store.users.find(user => user.id === 'admin').portableIdentityId = 'owner-identity'; // CHANGE
+    parsed.cells.find(cell => cell.id === 'board').node.setAttribute('garden_module', '1'); // CHANGE
+    parsed.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(parsed.store)); // CHANGE
+    const content = parsed.document.serialize(), { result: first } = await setup(f, content); // CHANGE
+    const otherPath = path.join(f.root, 'other.drawio'), otherXml = content.replaceAll('diagram-1', 'diagram-2'); await fs.writeFile(otherPath, otherXml); // CHANGE
+    f.service.setContext(2, { diagramPath: otherPath, diagramId: 'diagram-2', userId: 'admin' }); // CHANGE
+    const second = await f.service.setupCanvas(2, { diagramPath: otherPath, diagramId: 'diagram-2', xml: otherXml }); // CHANGE
+    const garden = { diagramId: f.service.listStatus(1).find(row => row.shareId === first.shareId).diagramId, pageId: '', gardenId: 'board' }, input = { shareId: first.shareId, garden }; // CHANGE
+    const accepted = inspectDiagram((await f.service.collaborationAction(1, { shareId: first.shareId, kind: 'history-state' })).xml); // CHANGE
+    assert.equal(accepted.store.users.find(user => user.id === 'admin').portableIdentityId, 'owner-identity'); // CHANGE
+    assert.equal(permissions.authorize(permissionSnapshot(accepted), 'admin', 'manage_seed_exchange', canonical(['', 'board']), Date.now()).allowed, true); // CHANGE
+    await f.service.setPausedForContext(1, { shareId: first.shareId, paused: true }); // CHANGE
+    const paused = await f.service.communities.memberContext({ shareId: first.shareId }); assert.equal(paused.available, false); assert.equal(paused.availabilityReason, 'sharing-paused'); // CHANGE
+    assert.equal(f.service.listStatus(2).find(row => row.shareId === second.shareId).paused, false); // CHANGE
+    assert.equal((await f.service.exchangeRoutes(1, { ...input, activityOnly: true })).availabilityReason, 'sharing-paused'); // CHANGE
+    await assert.rejects(f.service.exchangeRoutes(1, input), { code: 'EXCHANGE_OFFLINE' }); // CHANGE
+    await assert.rejects(f.service.exchangeRoutes(1, { ...input, activityOnly: true, garden: { ...garden, diagramId: 'another-project' } }), /authority/); // CHANGE
+    await assert.rejects(f.service.setPausedForContext(1, { shareId: second.shareId, paused: true })); // CHANGE
+    await f.service.setPausedForContext(1, { shareId: first.shareId, paused: false }); // CHANGE
+    assert.equal((await f.service.exchangeRoutes(1, { ...input, activityOnly: true })).availabilityReason, undefined); // CHANGE
+    assert.equal((await f.service.communities.memberContext({ shareId: first.shareId })).available, true); // CHANGE
+    await f.service.setPaused({ paused: true }); assert.ok(f.service.listStatus().every(row => row.paused)); // CHANGE
+    assert.equal((await f.service.communities.memberContext({ shareId: first.shareId })).availabilityReason, 'sharing-paused'); // CHANGE
+    await f.service.setPaused({ paused: false }); assert.ok(f.service.listStatus().every(row => !row.paused)); // CHANGE
+}); // CHANGE
+
 test('coordination status and policy use the authenticated boundary and keep accepted drawing content unchanged', async t => { // NEW
     const f = await fixture(t), { result } = await setup(f), shareId = result.shareId; // NEW
     const before = (await f.service.collaborationAction(1, { shareId, kind: 'history-state' })).xml; // NEW

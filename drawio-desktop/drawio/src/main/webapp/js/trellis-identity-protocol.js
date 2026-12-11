@@ -73,7 +73,7 @@
         return new Uint8Array(await subtle().deriveBits({ name: 'ECDH', public: peer }, own, 256));
     }
     /** Every event carries parents; branch heads never depend on wall clocks. */
-    async function reduceEvents(records, expectedIdentityId) {
+    function* identityEvents(records, expectedIdentityId) { // CHANGE: one causal reducer serves Web Crypto and native synchronous verification.
         const pending = new Map();
         for (const record of records) {
             const p = record && record.payload;
@@ -94,7 +94,7 @@
                 const ancestorDevices = new Map(), ancestorRevocations = new Set(); // NEW
                 for (const value of lineage.values()) { const event = value.payload; if (event.device) ancestorDevices.set(event.device.id, event.device); if (event.kind === 'remove-device') ancestorRevocations.add(event.deviceId); } // NEW
                 const signer = p.kind === 'genesis' ? p.device : ancestorDevices.get(p.author); // CHANGE
-                if (!signer || ancestorRevocations.has(p.author) || !await verify(record, signer.publicKey)) throw new Error('Identity event signature or membership is invalid.'); // CHANGE
+                if (!signer || ancestorRevocations.has(p.author) || !(yield { record, publicKey: signer.publicKey })) throw new Error('Identity event signature or membership is invalid.'); // CHANGE
                 if (p.kind === 'genesis') {
                     if (genesis || p.parents.length || p.author !== p.device.id || !p.username || !p.credential) throw new Error('Invalid identity genesis.');
                     genesis = record; devices.set(p.device.id, p.device);
@@ -121,5 +121,21 @@
         const heads = all.filter(a => !all.some(b => b.payload.parents.includes(a.payload.id))).map(r => r.payload.id);
         return { identityId: expectedIdentityId, username: genesis.payload.username, genesis, devices: [...devices.values()].filter(device => !revoked.has(device.id)), revoked: [...revoked], passwordHeads, heads, records: all, pending: [...pending.values()] }; // CHANGE: concurrent revocation wins for future authorization.
     }
-    root.TrellisIdentityProtocol = Object.freeze({ canonical, fingerprint, keyPair, sign, verify, seal, open, b64, un64, protectPassword, unlockPassword, sharedKey, reduceEvents });
+    async function reduceEvents(records, expectedIdentityId) { // CHANGE
+        const steps = identityEvents(records, expectedIdentityId); let next = steps.next(); // NEW
+        while (!next.done) next = steps.next(await verify(next.value.record, next.value.publicKey)); // NEW
+        return next.value; // NEW
+    } // NEW
+    /** Native owners supply their fixed synchronous verifier; renderers never choose a native verification policy. */ // NEW
+    function reduceEventsWithVerifier(records, expectedIdentityId, verifier) { // NEW
+        const steps = identityEvents(records, expectedIdentityId); let next = steps.next(); // NEW
+        while (!next.done) next = steps.next(verifier(next.value.record, next.value.publicKey) === true); // NEW
+        return next.value; // NEW
+    } // NEW
+    /** Explicit public projection excludes credentials, password envelopes, vaults, and unrelated private metadata. */ // NEW
+    function authorityPayload(record, privateEventHash) { // NEW
+        const event = record.payload, device = event.device && Object.fromEntries(['id', 'publicKey', 'syncthingId', 'sharingPublicKey', 'name', 'kind', 'fieldExchangeKey'].filter(key => event.device[key] !== undefined).map(key => [key, event.device[key]])); // CHANGE
+        return { schema: 1, id: event.id, identityId: event.identityId, kind: event.kind, author: event.author, parents: event.parents, publicAuthority: 1, privateEventHash, ...(device ? { device } : {}), ...(event.deviceId ? { deviceId: event.deviceId } : {}), ...(event.kind === 'genesis' ? { username: event.username, credential: { public: true } } : {}) }; // CHANGE
+    } // NEW
+    root.TrellisIdentityProtocol = Object.freeze({ authorityPayload, canonical, fingerprint, keyPair, sign, verify, seal, open, b64, un64, protectPassword, unlockPassword, sharedKey, reduceEvents, reduceEventsWithVerifier }); // CHANGE
 })(typeof globalThis !== 'undefined' ? globalThis : window);

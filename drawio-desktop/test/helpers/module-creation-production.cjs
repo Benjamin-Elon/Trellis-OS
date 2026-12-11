@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 module.exports = async function ({ run, win, project, until }) { // CHANGE
     const directory = path.join(project, '.test-artifacts/module-creation-fix'); fs.mkdirSync(directory, { recursive: true }); // CHANGE
     await run('(async()=>{await Trellis.sharing.whenDocumentReady();await Trellis.sharing.settleObjectEdits();return true})()'); // CHANGE
-    await run('window.creationErrors=[];addEventListener("error",event=>creationErrors.push(event.error?.stack||event.message));window.creationBounds=()=>Object.fromEntries(Object.values(graph.model.cells).filter(cell=>/(?:^|;)module=1(?:;|$)/.test(cell.style||"")&&cell.parent===graph.getDefaultParent()).map(cell=>[cell.id,JSON.stringify(cell.geometry)]));void 0'); // CHANGE
+    await run('window.creationErrors=[];addEventListener("error",event=>creationErrors.push(event.error?.stack||event.message));window.creationBounds=()=>graph.__trellisLocalView.canonical(()=>Object.fromEntries(Object.values(graph.model.cells).filter(cell=>/(?:^|;)module=1(?:;|$)/.test(cell.style||"")&&cell.parent===graph.getDefaultParent()).map(cell=>[cell.id,mxUtils.getXml(new mxCodec().encode(cell.geometry))])));void 0'); // CHANGE
     assert.equal(await run('Trellis.users.isAdmin()'), true); const results = []; // CHANGE
     for (const type of ['regular', 'team', 'task', 'roadmap', 'garden', 'garden']) { // CHANGE
         await until(() => run(`(async()=>{ // CHANGE: a transient refresh failure is still a read-only state, not permission to create or a reason to abandon the existing readiness wait.

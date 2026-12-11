@@ -28,11 +28,18 @@ export function createExchangeCoordinator({ identities, communities, inventories
     const workflows = () => { const ready = requestsSupported(); return { ...WORKFLOWS, csa: !!csa?.supported(), seedTrading: ready, seedRequests: ready, privateCoordination: privateSupported(), activity: activitySupported() }; }; // CHANGE
     const activitySupported = () => privateSupported() && typeof inventories.activityRow === 'function' && !!preferences; // NEW
     /** Inspect only currently authorized local source registrations; no community lookup is needed for existing agreements. */ // NEW
-    async function privateReferences(session, agreementId, onUnavailable = () => {}) { // NEW
+    async function privateReferences(session, agreementId, onUnavailable = () => {}, activityOnly = false) { // CHANGE
         if (!privateSupported()) return []; const available = await inventories.list(), references = new Map(); unchanged(session); // NEW
         if (available.errors?.length) onUnavailable(); // NEW
         for (const garden of available.gardens.filter(garden => garden.canTrade)) { // NEW
-            try { const source = await inventories.privateRoutes({ garden, agreementId }); unchanged(session); for (const route of source.routes) if (!references.has(route.agreementId)) references.set(route.agreementId, { id: route.agreementId, garden: { diagramId: garden.diagramId, pageId: garden.pageId || '', gardenId: garden.gardenId }, name: garden.name, route }); } // CHANGE: retain accepted technical routing for source-local owner approval.
+            try { // CHANGE
+                const source = await inventories.privateRoutes({ garden, agreementId, ...(activityOnly ? { activityOnly: true } : {}) }); unchanged(session); // CHANGE
+                for (const route of source.routes) { // CHANGE
+                    const previous = references.get(route.agreementId); // CHANGE
+                    if (previous && (previous.availabilityReason !== 'sharing-paused' || source.availabilityReason === 'sharing-paused')) continue; // CHANGE: prefer a healthy route when one agreement has multiple source projects.
+                    references.set(route.agreementId, { id: route.agreementId, garden: { diagramId: garden.diagramId, pageId: garden.pageId || '', gardenId: garden.gardenId }, name: garden.name, route, ...(activityOnly && source.availabilityReason ? { availabilityReason: source.availabilityReason } : {}) }); // CHANGE
+                } // CHANGE
+            } // CHANGE
             catch (_) { unchanged(session); onUnavailable(); /* One unavailable project does not close another currently authorized source. */ } // NEW
         } // NEW
         return [...references.values()]; // NEW
@@ -308,10 +315,11 @@ export function createExchangeCoordinator({ identities, communities, inventories
         if (refreshTask) return refreshTask; // NEW
         refreshTask = (async () => { // NEW
             await authenticate(session); let complete = true; // NEW
-            const prior = activity.previous(session), references = await privateReferences(session, undefined, () => { complete = false; }), next = new Map(); // NEW
+            const prior = activity.previous(session), references = await privateReferences(session, undefined, () => { complete = false; }, true), next = new Map(); // CHANGE
             for (let offset = 0; offset < references.length; offset += 8) { // NEW
                 await Promise.all(references.slice(offset, offset + 8).map(async reference => { // NEW
                     const previous = prior.get(reference.id); // NEW
+                    if (reference.availabilityReason === 'sharing-paused') { if (previous) next.set(reference.id, previous); return; } // CHANGE: only previously verified activity is retained; a paused source adds no new rows or failure.
                     try { // NEW
                         const result = await inventories.activityRow({ garden: reference.garden, route: reference.route, previous }); unchanged(session); // NEW
                         if (result) { next.set(reference.id, { ...result, row: { ...result.row, garden: reference.name, diagramId: reference.garden.diagramId } }); return; } // NEW

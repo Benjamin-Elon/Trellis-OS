@@ -922,7 +922,7 @@
         const member = owner && after.store.users?.find(user => user.id === owner.attributes.trellis_role_user_id); // NEW
         if (key && member?.projectProfileRevision !== undefined && effect.after && (field.attributes.label !== effect.after.attributes.label || field.model?.value !== effect.after.model?.value) && !profileLabelChange(before, after, actor, effect)) return decision(false, 'Linked personal details can change only through their owner profile.'); // NEW
         const result = profileLabelChange(before, after, actor, effect) ? decision(true) : validateObjectChange(context, effect); // CHANGE // NEW
-        if (!result.allowed) return result; // NEW
+        if (!result.allowed) return { ...result, key: effect.key, properties: [...new Set([...Object.keys(effect.before || {}), ...Object.keys(effect.after || {})])].filter(name => !equal(effect.before?.[name], effect.after?.[name])) }; // CHANGE: diagnostics expose property names, never private values.
       } // NEW
       return decision(true); // NEW
     } catch (_) { // NEW
@@ -935,7 +935,8 @@
     try { // NEW
       const policy = options.policy || before; // NEW
       const taskInitialization = ['moveTask', 'editTaskDetails'].includes(action) && type(after.cells[key], 'task'); // CHANGE: generated task reflow is initialization until its creation is accepted.
-      if ((!taskInitialization && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE
+      const plantingManagement = action === 'managePlanting' && !!nearest(after, key, 'planting'); // CHANGE: scheduling requires a real planting, including when querying generated descendants.
+      if ((!taskInitialization && !plantingManagement && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE
       if (action === 'manageTeamMembership' && policy.store.usersEnabled) { // CHANGE
         const account = user(policy, actor, at), garden = membershipGarden(after, after.cells[key]); // CHANGE
         if (!account || !account.admin && (!garden || !authorize(policy, actor, 'manageAccess', garden.key, at).allowed)) return decision(false, 'Only project admins and this garden’s owners or managers may change team membership.'); // CHANGE: creation authority cannot substitute for membership authority.
@@ -949,11 +950,20 @@
         } // NEW
         context = cached.context; // NEW: reuse structural provenance, never a renderer assertion of authority.
       } else context = transitionContext(before, after, actor, at, options); // NEW
+      const pendingAncestry = []; // CHANGE: collect only the new objects whose actual creation was validated below.
       for (const cell of chain(after, key)) { // NEW
         if (before.cells[cell.key] || policy.cells[cell.key]) break; // NEW
         const result = validateObjectChange(context, { key: cell.key, after: cell }); // NEW
         if (!result.allowed) return result; // NEW
+        if (plantingManagement) { // CHANGE: pending grants never supply management authority.
+          const attributes = { ...cell.attributes }; delete attributes[GRANTS]; // CHANGE
+          pendingAncestry.push({ ...cell, attributes }); // CHANGE
+        } // CHANGE
       } // NEW
+      if (plantingManagement) { // CHANGE: creation alone cannot grant temporary scheduling rights before the first save.
+        const projected = snapshot({ ...policy, cells: [...Object.values(policy.cells), ...pendingAncestry] }); // CHANGE: accepted accounts, memberships and existing ancestry remain authoritative.
+        return nearest(projected, key, 'planting') ? authorize(projected, actor, action, key, at) : decision(false); // CHANGE: use the same management rules as a saved planting.
+      } // CHANGE
       return decision(true); // NEW
     } catch (_) { return decision(false, 'Invalid pending creation.'); } // NEW
   } // NEW

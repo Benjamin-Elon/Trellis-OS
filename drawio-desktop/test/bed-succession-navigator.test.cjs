@@ -118,6 +118,7 @@ function makeHarness(options = {}) {
     if (bedAssemblies[2]) states.set(bedAssemblies[2], options.outsideBedAssemblyState || { x: 140, y: 20, width: 24, height: 20 });
     Array.from(states).sort((a, b) => layer.children.indexOf(a[0]) - layer.children.indexOf(b[0])).forEach(([cell, state]) => { cell.geometry = makeGeometry(state); const node = document.createElement('div'); node.dataset.renderCell = cell.id; document.getElementById('graph').appendChild(node); state.shape = { node }; }); // CHANGE: inspect rendered order separately from model order.
 
+    const graphEvents = new Map(); // NEW: behavior tests dispatch the same explicit refresh event as the host.
     const graph = {
         container: document.getElementById("graph"),
         view: {
@@ -145,7 +146,8 @@ function makeHarness(options = {}) {
         getChildVertices(parent) { return (parent.children || []).filter(child => model.isVertex(child)); },
         getCellStyle(cell) { return { ...cell.styles, rotation: options.rotations && options.rotations[cell.id] || 0 }; }, // CHANGE: exercise rotated virtual-cluster membership.
         getSelectionModel() { return selectionModel; },
-        addListener() {},
+        addListener(name, listener) { if (!graphEvents.has(name)) graphEvents.set(name, []); graphEvents.get(name).push(listener); }, // CHANGE
+        fireEvent(event) { for (const listener of graphEvents.get(event.name) || []) listener(this, event); }, // NEW
         refresh() {},
         orderCells() {},
         setCellStyles(key, value, cells) { if (options.rejectStyleWrites) throw Error('Navigator attempted a document style edit'); (cells || []).forEach(cell => { cell.styles[key] = String(value); }); } // CHANGE: deny model writes in the rejection-loop regression.
@@ -402,9 +404,8 @@ test("navigator source no longer contains day-count overlap badge machinery", ()
 });
 
 test("selection visual refresh event refreshes selected planting overlays", () => {
-    const source = fs.readFileSync(PLUGIN_PATH, "utf8");
-    assert.match(source, /const TRELLIS_SELECTION_VISUALS_REFRESH_EVENT = 'trellisSelectionVisualsRefresh';/);
-    assert.match(source, /graph\.addListener\(TRELLIS_SELECTION_VISUALS_REFRESH_EVENT,\s*function \(\) \{ rafDebounce\(refreshAllForSelectionOrAnchor\); \}\);/);
+    const h = makeHarness(), button = visibleImageByAlt(h.document, 'Select bed'); assert.ok(button); button.style.display = 'none'; // CHANGE
+    h.graph.fireEvent({ name: 'trellisSelectionVisualsRefresh' }); assert.ok(visibleImageByAlt(h.document, 'Select bed')); // CHANGE: assert the refresh result rather than its registration syntax.
 });
 
 test("selected singleton tiler on a garden bed shows only the bed-select control", () => {

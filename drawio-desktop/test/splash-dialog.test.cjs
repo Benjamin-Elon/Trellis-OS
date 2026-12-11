@@ -425,7 +425,7 @@ test("SplashDialog renders the personal project intro before license selection",
     assert.match(text, /Trellis is a name pun/);
     assert.match(text, /Mystery Lawn/);
     assert.match(text, /LifeCycler/);
-    assert.match(text, /Trellis OS/); // CHANGE: Trellis OS branding.
+    assert.match(text, /TrellisOS/); // CHANGE: TrellisOS branding.
     assert.match(text, /Commercial collaboration, issue reports, testing notes, gardening data, and feedback/);
     assert.ok(findButton(dialog.container, "Continue to License"));
     assert.equal(dialog.container.querySelector(".trellis-splash-actions").style.display, "none");
@@ -866,7 +866,7 @@ test("Trellis splash enhancement adds the branded shell, saved-state structure, 
     assert.equal(dialog.container.querySelector(".geAdaptiveAsset"), null);
     assert.ok(dialog.container.querySelector(".trellis-splash-identity"));
     assert.ok(dialog.container.querySelector(".trellis-splash-brand-mark"));
-    assert.equal(dialog.container.querySelector(".trellis-splash-title").textContent, "Trellis OS"); // CHANGE: Trellis OS branding.
+    assert.equal(dialog.container.querySelector(".trellis-splash-title").textContent, "TrellisOS"); // CHANGE: TrellisOS branding.
     assert.equal(dialog.container.querySelector(".trellis-splash-tagline").textContent, "Plan Gardens. Grow Communities."); // CHANGE: shared loading and splash tagline.
 	assert.ok(dialog.container.querySelector(".trellis-splash-tagline").compareDocumentPosition(dialog.container.querySelector(".trellis-saved-license-card")) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
 	assert.match(dialog.container.textContent, /License/);
@@ -1650,7 +1650,7 @@ test("Trellis splash rejects unsafe background filenames and keeps the gradient 
 
     assert.equal(backdrop.style.getPropertyValue("--trellis-splash-image"), "");
     assert.equal(backdrop.classList.contains("trellis-splash-has-image"), false);
-    assert.equal(closeButton.getAttribute("aria-label"), "Exit Trellis OS"); // CHANGE: Trellis OS branding.
+    assert.equal(closeButton.getAttribute("aria-label"), "Exit TrellisOS"); // CHANGE: TrellisOS branding.
 });
 
 test("Change license restores the original exit control until licensing completes again", () => { // NEW
@@ -1660,7 +1660,7 @@ test("Change license restores the original exit control until licensing complete
     dialog.isTrellisLicenseWizardComplete = () => complete; // NEW
     context.window.TrellisSplashEnhancements.decorateOuterDialog(editorUi, dialog, outer); assert.equal(container.contains(close), false); // NEW
     complete = false; dialog.container.dispatchEvent(new dom.window.Event('click')); // NEW
-    assert.equal(container.contains(close), true); assert.equal(close.getAttribute('aria-label'), 'Exit Trellis OS'); // NEW
+    assert.equal(container.contains(close), true); assert.equal(close.getAttribute('aria-label'), 'Exit TrellisOS'); // NEW
     complete = true; dialog.container.dispatchEvent(new dom.window.Event('click')); assert.equal(container.contains(close), false); dom.window.close(); // NEW
 }); // NEW
 test("Trellis splash tries the packaged default before Electron selection", () => {

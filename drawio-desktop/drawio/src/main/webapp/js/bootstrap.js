@@ -265,8 +265,8 @@ function installTrellisBranding()
 
         if (this.appIcon != null)
         {
-            this.appIcon.setAttribute('title', 'Trellis OS'); // Trellis change: identify the linked mark for pointer users.
-            this.appIcon.setAttribute('aria-label', 'Trellis OS'); // Trellis change: expose the brand link to assistive technology.
+            this.appIcon.setAttribute('title', 'TrellisOS'); // Trellis change: identify the linked mark for pointer users.
+            this.appIcon.setAttribute('aria-label', 'TrellisOS'); // Trellis change: expose the brand link to assistive technology.
         }
     };
 
@@ -281,7 +281,7 @@ function checkAllLoaded()
 {
     if (mxScriptsLoaded && mxWinLoaded)
     {
-        App.main();				
+        App.main(window.trellisFieldWorker ? window.TrellisFieldWorkerRuntime.start : null); // CHANGE: the isolated worker loads the same production classes and plugins.
     }
 };
 

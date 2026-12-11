@@ -274,6 +274,8 @@
     }; // NEW
     controllers.set(ui, api); // NEW
     ui.editor?.graph?.addListener?.(root.mxEvent?.DESTROY || 'destroy', dispose); // NEW
+    const graph = ui.editor?.graph, destroyPreferencesGraph = graph?.destroy; // CHANGE
+    if (typeof destroyPreferencesGraph === 'function') graph.destroy = function () { dispose(); return destroyPreferencesGraph.apply(this, arguments); }; // CHANGE: native graph destruction does not emit mxWindow's event.
     bootstrap(); // NEW
     return api; // NEW
   } // NEW
@@ -285,7 +287,7 @@
     const prefs = install(ui), // NEW
       overrides = new Map(); // NEW
     let filter = () => false, // NEW
-      scheduled = null; // NEW
+      scheduled = null, disposed = false; // CHANGE
     const isGarden = cell => cell?.getAttribute?.('garden_module') === '1' || cell?.getAttribute?.('trellis_garden_module') === '1'; // NEW
     function gardenFor(cell) { // NEW
       // NEW
@@ -308,10 +310,10 @@
       return Number.isInteger(value) && value > 1900 && value < 3000 ? value : new Date().getFullYear(); // NEW
     } // NEW
     function refresh() { // NEW
-      if (scheduled != null) return; // NEW
+      if (disposed || scheduled != null) return; // CHANGE // NEW
       scheduled = root.setTimeout(() => { // NEW
         scheduled = null; // NEW
-        graph.refresh(); // NEW
+        if (!disposed) graph.refresh(); // CHANGE
       }, 0); // NEW
     } // NEW
     function setYear(garden, year) { // NEW
@@ -360,14 +362,17 @@
       } // NEW
     }; // NEW
     graph.__trellisGardenView = api; // NEW
-    prefs.subscribe(reason => { // NEW
+    const unsubscribeGardenView = prefs.subscribe(reason => { // NEW
       if (reason.identity) overrides.clear(); // NEW
       if (reason.identity || reason.changed?.includes('"garden-view"')) refresh(); // NEW
     }); // CHANGE: unrelated personal controls do not trigger diagram reflow.
-    graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { // NEW
-      if (scheduled != null) root.clearTimeout(scheduled); // NEW
-      overrides.clear(); // NEW
-    }); // NEW
+    function disposeGardenView() { // CHANGE
+      if (disposed) return; disposed = true; unsubscribeGardenView(); // CHANGE
+      if (scheduled != null) root.clearTimeout(scheduled); overrides.clear(); // CHANGE
+    } // CHANGE
+    graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', disposeGardenView); // CHANGE: retain explicit legacy teardown callers.
+    const destroyGardenViewGraph = graph.destroy; // CHANGE
+    if (typeof destroyGardenViewGraph === 'function') graph.destroy = function () { disposeGardenView(); return destroyGardenViewGraph.apply(this, arguments); }; // CHANGE
     return api; // NEW
   } // NEW
   /** Display conversions share one preference; canonical dimensions always remain centimeters. */ // NEW
@@ -511,7 +516,7 @@
     discard.addEventListener('click', () => { // CHANGE
       try { const result = discardInvalidEditorPreferences(ui, expectedOwner); feedback.textContent = result.failed.length ? 'Some invalid preferences could not be discarded. Their saved choices are retained; try Discard again.' : 'Invalid preferences discarded. Defaults are active or waiting for the current interaction to finish.'; feedback.hidden = false; } catch (_) { feedback.textContent = ownerKey !== editorOwner() ? 'The active user changed. Reopen preferences.' : 'Invalid preferences could not be discarded. Reopen preferences and try again.'; feedback.hidden = false; } // CHANGE
     }); // CHANGE
-    actions.append(retry, discard); host.append(summary, list, explanation, actions, feedback); // CHANGE
+    discard.title = 'Discard only invalid saved preferences for the current owner and apply defaults; valid saved choices remain.'; actions.append(retry, discard); host.append(summary, list, explanation, actions, feedback); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
     return { render(status) { // CHANGE
       const nextOwner = editorOwner(); if (ownerKey !== nextOwner) feedback.textContent = ''; ownerKey = nextOwner; expectedOwner = install().context(); // CHANGE
       summary.textContent = status.failed.length ? 'Some personal preferences could not be applied.' : status.pending.length ? 'Some preferences are waiting for the current interaction or optional resources.' : ''; // CHANGE
@@ -549,7 +554,13 @@
     const idle = () => { if (state.pending.size) schedule(); }; // NEW
     const preserveInteraction = () => { state.layoutRevision = (state.layoutRevision || 0) + 1; }; for (const event of ['pointerdown', 'wheel', 'keydown']) ui.diagramContainer?.addEventListener?.(event, preserveInteraction); // NEW // NEW
     for (const event of ['pointerup', 'keyup', 'focusout']) root.addEventListener?.(event, idle); // NEW
-    ui.editor?.graph?.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { state.disposed = true; root.cancelAnimationFrame?.(state.layoutFrame); for (const event of ['pointerdown', 'wheel', 'keydown']) ui.diagramContainer?.removeEventListener?.(event, preserveInteraction); unsubscribe(); cancelEditorJobs(state); root.clearTimeout?.(state.idleTimer); for (const event of ['pointerup', 'keyup', 'focusout']) root.removeEventListener?.(event, idle); for (const font of state.fonts.values()) font?.remove(); ui.editor?.removeListener?.(afterFile); state.notice?.remove(); state.listeners.clear(); editorApplications.delete(ui); }); // NEW
+    function disposeEditorPreferences() { // CHANGE
+      if (state.disposed) return; // CHANGE
+ state.disposed = true; root.cancelAnimationFrame?.(state.layoutFrame); for (const event of ['pointerdown', 'wheel', 'keydown']) ui.diagramContainer?.removeEventListener?.(event, preserveInteraction); unsubscribe(); cancelEditorJobs(state); root.clearTimeout?.(state.idleTimer); for (const event of ['pointerup', 'keyup', 'focusout']) root.removeEventListener?.(event, idle); for (const font of state.fonts.values()) font?.remove(); ui.editor?.removeListener?.(afterFile); state.notice?.remove(); state.listeners.clear(); editorApplications.delete(ui);  // CHANGE
+    } // CHANGE
+    ui.editor?.graph?.addListener?.(root.mxEvent?.DESTROY || 'destroy', disposeEditorPreferences); // CHANGE
+    const graph = ui.editor?.graph, destroyEditorPreferencesGraph = graph?.destroy; // CHANGE
+    if (typeof destroyEditorPreferencesGraph === 'function') graph.destroy = function () { disposeEditorPreferences(); return destroyEditorPreferencesGraph.apply(this, arguments); }; // CHANGE
     return state; // NEW
   } // NEW
   function editorBusy(ui, field) { // NEW

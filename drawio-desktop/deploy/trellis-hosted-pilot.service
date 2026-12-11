@@ -9,7 +9,8 @@ Type=simple
 User=trellis
 Group=trellis
 WorkingDirectory=/opt/trellis-hosted-pilot
-ExecStart=/usr/bin/node scripts/hosted-pilot.mjs serve --data /var/lib/trellis-hosted-pilot
+# CHANGE: one private virtual display serves the bounded production renderer.
+ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/node scripts/hosted-pilot.mjs serve --data /var/lib/trellis-hosted-pilot
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=45
@@ -19,6 +20,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/trellis-hosted-pilot
+KillMode=control-group
 
 [Install]
 WantedBy=multi-user.target

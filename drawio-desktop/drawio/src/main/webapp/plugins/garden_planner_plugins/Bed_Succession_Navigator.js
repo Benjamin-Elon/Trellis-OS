@@ -1,7 +1,7 @@
 /**
  * Trellis plugin: Tiler Group Overlap Navigator (Multi-Cluster, DOM Buttons)
- * - Builds bed-aware and outside-overlap succession clusters per parent.
- * - Keeps bed-contained clusters separate from outside overhang clusters.
+ * - Builds spatial-overlap succession clusters per parent, including overhangs. // CHANGE
+ * - Resolves bed occupancy separately for scheduling and whole-bed operations. // CHANGE
  * - Each selected planting cluster gets an above-cluster Occupancy timeline.
  * - Non-active members of each cluster are rendered outline-only (fills/text/images hidden).
  * - Covered plant groups, clusters, and empty beds get DOM selector buttons.
@@ -14,6 +14,9 @@ Draw.loadPlugin(function (ui) {
 
     if (graph.__tilerOverlapNavClustersInstalled) return;
     graph.__tilerOverlapNavClustersInstalled = true;
+    const disposers = []; let disposed = false; // NEW: resources belong to this graph's actual lifetime.
+    function listenMx(target, event, listener) { target.addListener(event, listener); disposers.push(() => target.removeListener?.(listener)); } // NEW: pair native subscriptions with their owner cleanup.
+    function listenDom(target, event, listener, options) { target.addEventListener(event, listener, options); disposers.push(() => target.removeEventListener(event, listener, options)); } // NEW
 
     (function installUndoSuppressor() {
         if (graph.__undoSuppressorInstalled) return;
@@ -101,9 +104,6 @@ Draw.loadPlugin(function (ui) {
     const COVERED_TARGET_MIN_PCT = 0.80;
 
     // overlap thresholds (0..1)
-    const OVERLAP_FRAC_SMALL = 0.30; // % of the smaller
-    const OVERLAP_FRAC_LARGE = 0.30; // % of the larger
-    const OVERLAP_MIN_PX2 = 100;       // ignore microscopic overlaps
 
     // ---------------- Config ----------------
     const HEIGHT_ATTR = 'veg_height';          // cm (string)
@@ -166,6 +166,7 @@ Draw.loadPlugin(function (ui) {
         const children = Array.from({ length: model.getChildCount(parent) }, (_, index) => model.getChildAt(parent, index)); // CHANGE
         const plantings = children.filter(cell => model.isVertex(cell) && isPlantingCell(cell)).sort(canopyCompare); // CHANGE
         let index = 0; renderCellOrder(children.map(cell => model.isVertex(cell) && isPlantingCell(cell) ? plantings[index++] : cell)); // CHANGE
+        reapplySelectedRenderOrder(); // NEW: canopy sorting cannot erase a temporarily raised bed/assembly selection.
     } // CHANGE
 
     let canopySnapRaf = null;
@@ -187,6 +188,7 @@ Draw.loadPlugin(function (ui) {
     // debounce
     let rafToken = null;
     function rafDebounce(fn) {
+        if (disposed) return; // NEW
         if (rafToken != null) cancelAnimationFrame(rafToken);
         rafToken = requestAnimationFrame(() => { rafToken = null; fn(); });
     }
@@ -224,7 +226,7 @@ Draw.loadPlugin(function (ui) {
         cachedHost = (pane && getComputedStyle(pane).position === 'absolute') ? pane : graph.container;
         return cachedHost;
     }
-    graph.getView().addListener(mxEvent.REPAINT, () => { cachedHost = null; });
+    listenMx(graph.getView(), mxEvent.REPAINT, () => { cachedHost = null; }); // CHANGE
 
 
     // -------------------- Geometry & overlap --------------------
@@ -244,9 +246,9 @@ Draw.loadPlugin(function (ui) {
     }
 
     function invalidateBoundsCache() { boundsCache.clear(); }
-    graph.addListener(mxEvent.CELLS_MOVED, invalidateBoundsCache);
-    graph.addListener(mxEvent.CELLS_RESIZED, invalidateBoundsCache);
-    graph.getView().addListener(mxEvent.SCALE_AND_TRANSLATE, invalidateBoundsCache);
+    listenMx(graph, mxEvent.CELLS_MOVED, invalidateBoundsCache); // CHANGE
+    listenMx(graph, mxEvent.CELLS_RESIZED, invalidateBoundsCache); // CHANGE
+    listenMx(graph.getView(), mxEvent.SCALE_AND_TRANSLATE, invalidateBoundsCache); // CHANGE
 
 
     // -------------------- Rotation-aware geometry --------------------
@@ -595,9 +597,7 @@ Draw.loadPlugin(function (ui) {
         return px >= r.x && px <= (r.x + r.w) && py >= r.y && py <= (r.y + r.h);
     }
 
-    function rectCenter(r) {
-        return (!r) ? null : { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
     function findSmallestContainingBed(beds, bedBounds, point) {
         if (!point) return null;
@@ -619,23 +619,7 @@ Draw.loadPlugin(function (ui) {
         return chosen;
     }
 
-    function significantOverlap(a, b) {
-        if (!a || !b) return false;
-        const ia = rectIntersectionArea(a, b);
-        if (ia <= 0) return false;
-        const aa = rectArea(a), ab = rectArea(b);
-        if (aa <= 0 || ab <= 0) return false;
-
-        let denom;
-        if (OVERLAP_PCT_MODE === 'union') {
-            denom = (aa + ab - ia);
-        } else {
-            denom = Math.min(aa, ab); // 'smaller'                               
-        }
-        if (denom <= 0) return false;
-        const pct = ia / denom;
-        return pct >= OVERLAP_MIN_PCT;
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
     function getSiblingsInParent(parent) {
         const verts = graph.getChildVertices(parent) || [];
@@ -669,9 +653,10 @@ Draw.loadPlugin(function (ui) {
     function getModelRect(cell) {
         const g = cell ? model.getGeometry(cell) : null;
         if (!g) return null;
+        let x = Number(g.x) || 0, y = Number(g.y) || 0; // NEW: compare nested plantings and beds in the same model coordinate frame.
+        for (let parent = model.getParent(cell); parent; parent = model.getParent(parent)) { const geometry = model.getGeometry(parent); if (geometry) { x += Number(geometry.x) || 0; y += Number(geometry.y) || 0; } } // NEW
         return {
-            x: Number(g.x) || 0,
-            y: Number(g.y) || 0,
+            x, y, // CHANGE
             w: Number(g.width) || 0,
             h: Number(g.height) || 0
         };
@@ -741,13 +726,13 @@ Draw.loadPlugin(function (ui) {
     }
     
 
-    graph.addListener(mxEvent.CELLS_MOVED, function (sender, evt) {
+    listenMx(graph, mxEvent.CELLS_MOVED, function (sender, evt) { // CHANGE
         const cells = evt.getProperty('cells');
         enforceBedsNotInTilerGroups(cells);
         rafDebounce(refreshAllForSelectionOrAnchor);
     });
 
-    graph.addListener(mxEvent.CELLS_RESIZED, function () {
+    listenMx(graph, mxEvent.CELLS_RESIZED, function () { // CHANGE
         rafDebounce(refreshAllForSelectionOrAnchor);
     });
 
@@ -809,6 +794,7 @@ Draw.loadPlugin(function (ui) {
             const previous = visibilityStyles.get(cell) || {}; // NEW
             if (Object.keys(values).every(key => previous[key] === values[key])) continue; // NEW
             visibilityStyles.set(cell, Object.assign({}, previous, values)); // NEW
+            const state = graph.getView().getState(cell); if (state) state.invalidStyle = true; // NEW: native invalidate marks geometry only; view-only style changes must retire the cached style too.
             graph.getView().invalidate?.(cell, false, false); // NEW: invalidate only affected render states.
             changed = true; // NEW
         } // NEW
@@ -836,8 +822,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     // Invalidate when tree structure changes:                                   
-    graph.addListener(mxEvent.ADD_CELLS, () => { descendantsCache = new WeakMap(); });
-    graph.addListener(mxEvent.REMOVE_CELLS, () => { descendantsCache = new WeakMap(); });
+    listenMx(graph, mxEvent.ADD_CELLS, () => { descendantsCache = new WeakMap(); }); // CHANGE
+    listenMx(graph, mxEvent.REMOVE_CELLS, () => { descendantsCache = new WeakMap(); }); // CHANGE
 
     // -------------------- Multi-cluster state --------------------
     // key -> { order: mxCell[], currentIdx: number, anchorId: string, btnPrev, btnNext, miniRail, dimmed:Set<mxCell> }
@@ -962,16 +948,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     // Earliest start / latest end window for a group                                        
-    function plantingWindowOf(cell) {
-        // start = transplant_date if present, otherwise sow_date                                  
-        const start = parseISO(cell.getAttribute('transplant_date')) ||
-            parseISO(cell.getAttribute('sow_date'));
-
-        // end = harvest_end only                                                                  
-        const end = parseISO(cell.getAttribute('harvest_end'));
-
-        return (start && end && end >= start) ? { start, end } : null;
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
     function dateAttrISO(cell, attr) {
         const raw = cell && cell.getAttribute ? cell.getAttribute(attr) : null;
@@ -1051,9 +1028,7 @@ Draw.loadPlugin(function (ui) {
         return occupancyRangeFromISO(window.startISO, window.endISO); // CHANGE: full perennial lifespan remains the true occupancy range.
     }
 
-    function occupancyRangeForCell(cell) {
-        return trueOccupancyRangeForCell(cell); // CHANGE: preserve the existing API semantics for active overlap callers.
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
     function occupancyRangesOverlap(left, right) {
         return !!(left && right && left.startDay <= right.endDay && right.startDay <= left.endDay); // CHANGE: inclusive temporal overlap.
@@ -1258,7 +1233,12 @@ Draw.loadPlugin(function (ui) {
     }
 
     // -------------------- Per-cluster UI helpers --------------------
+    function installImageKeyboard(el) { // NEW: images retain their existing names/icons while exposing button keyboard semantics.
+        el.tabIndex = 0; el.setAttribute('role', 'button'); // NEW
+        el.addEventListener('keydown', event => { if (event.key !== 'Enter' && event.key !== ' ') return; consumeEvt(event); if (el.getAttribute('aria-disabled') !== 'true') el.click(); }); // NEW
+    } // NEW
     function styleBtn(el) {
+        installImageKeyboard(el); // NEW
         el.style.position = 'absolute';
         el.style.width = BTN_SIZE + 'px';
         el.style.height = BTN_SIZE + 'px';
@@ -1268,6 +1248,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function styleSelectBtn(el) {
+        installImageKeyboard(el); // NEW
         el.style.position = 'absolute';
         el.style.width = BTN_SIZE + 'px';
         el.style.height = BTN_SIZE + 'px';
@@ -1285,6 +1266,7 @@ Draw.loadPlugin(function (ui) {
     function setNavEnabled(btn, enabled) {
         if (!btn) return;
         btn.dataset.navEnabled = enabled ? '1' : '0';
+        btn.setAttribute('aria-disabled', String(!enabled)); // NEW: keyboard and assistive technology share the existing boundary state.
         btn.style.cursor = enabled ? 'pointer' : 'default';
         btn.style.opacity = enabled ? '1' : '0.35';
     }
@@ -1592,37 +1574,7 @@ Draw.loadPlugin(function (ui) {
         hideUIFor(key);
     }
 
-    function ensureContainedBedSelectorFor(key) {
-        const host = getHost();
-        const st = clusterStates.get(key); if (!st) return;
-        const bed = containedBedForCluster(key);
-        if (!bed) {
-            if (st.btnSelectBed) st.btnSelectBed.style.display = 'none';
-            return;
-        }
-
-        if (!st.btnSelectBed) {
-            const b = document.createElement('img');
-            b.src = ICON_SELECT_BEDS;
-            b.alt = 'Select bed';
-            styleSelectBtn(b);
-            b.title = 'Select containing garden bed';
-            b.draggable = false;
-            b.addEventListener('pointerdown', consumeEvt, { passive: false });
-            b.addEventListener('mousedown', consumeEvt, { passive: false });
-            b.addEventListener('click', function (evt) {
-                consumeEvt(evt);
-                selectContainedBedForCluster(key);
-            });
-            host.appendChild(b);
-            graph.__trellisOverlayVisibility?.mark(b); // NEW: informational overlays must not obstruct manipulation.
-            st.btnSelectBed = b;
-        } else if (st.btnSelectBed.parentNode !== host) {
-            host.appendChild(st.btnSelectBed);
-        }
-
-        st.btnSelectBed.style.display = '';
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
     function removeCoveredTargetSelectorsFor(key) {
         const st = clusterStates.get(key); if (!st) return;
@@ -1674,6 +1626,7 @@ Draw.loadPlugin(function (ui) {
         if (!group) return null;
         const parent = model.getParent(group);
         if (!parent) return null;
+        if (isGardenBed(parent) && classifyTilerGroupForBeds(group, [parent]).type === 'contained') return parent; // NEW: supported child-of-bed layouts use the same geometric containment rule.
         const beds = (graph.getChildVertices(parent) || []).filter(isGardenBed);
         const meta = classifyTilerGroupForBeds(group, beds);
         if (meta.type !== 'contained' || !meta.bedId) return null;
@@ -1696,7 +1649,7 @@ Draw.loadPlugin(function (ui) {
         const parent = bed && model.getParent(bed);
         if (!parent) return [];
         const beds = (graph.getChildVertices(parent) || []).filter(isGardenBed);
-        return (graph.getChildVertices(parent) || []).filter(cell => {
+        return (graph.getChildVertices(parent) || []).concat(graph.getChildVertices(bed) || []).filter(cell => { // CHANGE: a cell has one model parent, so sibling/child sets are disjoint.
             if (!isTilerGroup(cell)) return false;
             const meta = classifyTilerGroupForBeds(cell, beds);
             return meta.type === 'contained' && meta.bedId === bed.id;
@@ -2625,6 +2578,11 @@ Draw.loadPlugin(function (ui) {
         return true;
     }
 
+    function reapplySelectedRenderOrder() { // NEW: native validation restores authored DOM order, so reapply only the active personal override afterward.
+        if (temporaryFrontedParent) renderCellOrder(temporaryFrontedCellIds.map(id => model.getCell(id)).filter(cell => cell && model.getParent(cell) === temporaryFrontedParent)); // NEW
+        else { const selected = graph.getSelectionCell(); if (selected && isPlantingCell(selected)) renderCellOrder([selected]); } // NEW
+    } // NEW
+
     function restoreTemporaryFrontedOrder() {
         const parent = temporaryFrontedParent;
         temporaryFrontedParent = null;
@@ -2663,7 +2621,12 @@ Draw.loadPlugin(function (ui) {
     // -------------------- Orchestration --------------------
     function refreshClustersInParent(parent, preferredAnchorId, selectedId) {
         const comps = buildAllComponentsInParent(parent);
-        const liveKeys = new Set();
+        const liveKeys = new Set(comps.map(clusterKeyOf)); // CHANGE
+        for (const [key] of clusterStates) if (!liveKeys.has(key)) { // NEW: clear retired visibility before applying any replacement cluster containing the same cells.
+            clearVisibilityFor(key); removeMiniRailFor(key); removeCoveredTargetSelectorsFor(key); // NEW
+            const retired = clusterStates.get(key); for (const name of ['btnPrev', 'btnNext', 'btnSelectAll', 'btnSelectBed', 'btnSelectPlantings', 'btnSelectBedAssembly']) retired[name]?.remove(); // NEW
+            clusterStates.delete(key); // NEW
+        } // NEW
 
         for (const members of comps) {
             const { key } = ensureClusterState(members, preferredAnchorId);
@@ -2749,6 +2712,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function refreshAllForSelectionOrAnchor() {
+        if (disposed) return; // NEW
         const sel = graph.getSelectionCell();
         renderBedUnitSelectors(selectedBedSelectors, resolveOccupiedBedMoveUnit(sel)); // CHANGE
         refreshBedSelectorHover(); // NEW: reapply selection-dependent actions and deduplicate the two rows.
@@ -2827,7 +2791,7 @@ Draw.loadPlugin(function (ui) {
         repositionAllUI(); // NEW: the row width affects collision and adjacent cluster buttons.
     } // NEW
 
-    graph.addListener('trellisOverlayVisibilityChanged', (_sender, event) => { // NEW
+    listenMx(graph, 'trellisOverlayVisibilityChanged', (_sender, event) => { // NEW
         if (event.getProperty('suppressed')) clearBedSelectorHover(); // NEW: don't restore a hover from before the gesture.
         else repositionAllUI(); // CHANGE: measure restored occupancy without rebuilding drafts.
     }); // NEW
@@ -2835,7 +2799,7 @@ Draw.loadPlugin(function (ui) {
     let lastSelectedPlantingId = null;
     let lastSelectedPlantingParent = null;
 
-    graph.getSelectionModel().addListener(mxEvent.CHANGE, function () {
+    listenMx(graph.getSelectionModel(), mxEvent.CHANGE, function () { // CHANGE
         const sel = graph.getSelectionCell();
         const selectedCells = graph.getSelectionCells ? graph.getSelectionCells() : (sel ? [sel] : []);
 
@@ -2860,11 +2824,11 @@ Draw.loadPlugin(function (ui) {
 
         rafDebounce(refreshAllForSelectionOrAnchor);
     });
-    graph.addListener(TRELLIS_SELECTION_VISUALS_REFRESH_EVENT, function () { rafDebounce(refreshAllForSelectionOrAnchor); });
+    listenMx(graph, TRELLIS_SELECTION_VISUALS_REFRESH_EVENT, function () { rafDebounce(refreshAllForSelectionOrAnchor); }); // CHANGE
 
-    graph.addListener(mxEvent.ADD_CELLS, function () { rafDebounce(refreshAllForSelectionOrAnchor); });
-    graph.addListener(mxEvent.REMOVE_CELLS, function () { rafDebounce(refreshAllForSelectionOrAnchor); });
-    graph.getModel().addListener(mxEvent.CHANGE, function (sender, evt) {
+    listenMx(graph, mxEvent.ADD_CELLS, function () { rafDebounce(refreshAllForSelectionOrAnchor); }); // CHANGE
+    listenMx(graph, mxEvent.REMOVE_CELLS, function () { rafDebounce(refreshAllForSelectionOrAnchor); }); // CHANGE
+    listenMx(graph.getModel(), mxEvent.CHANGE, function (sender, evt) { // CHANGE
         const edit = evt.getProperty('edit');
         const changes = edit && edit.changes ? edit.changes : [];
         const rotationChanged = changes.some(styleChangeTouchesRotation);
@@ -2873,16 +2837,19 @@ Draw.loadPlugin(function (ui) {
             rafDebounce(refreshAllForSelectionOrAnchor);
         } else refreshBedSelectorHover(); // NEW: keep hovered targets current when membership changes.
     });
-    graph.getModel().addListener(mxEvent.UNDO, function () { rafDebounce(refreshAllForSelectionOrAnchor); });
-    graph.getModel().addListener(mxEvent.REDO, function () { rafDebounce(refreshAllForSelectionOrAnchor); });
+    listenMx(graph.getModel(), mxEvent.UNDO, function () { rafDebounce(refreshAllForSelectionOrAnchor); }); // CHANGE
+    listenMx(graph.getModel(), mxEvent.REDO, function () { rafDebounce(refreshAllForSelectionOrAnchor); }); // CHANGE
 
     const view = graph.getView(); // CHANGE
+    const validateView = view.validate; // NEW
+    const validateNavigatorView = function () { const result = validateView.apply(this, arguments); if (!disposed) reapplySelectedRenderOrder(); return result; }; // NEW
+    if (validateView) { view.validate = validateNavigatorView; disposers.push(() => { if (view.validate === validateNavigatorView) view.validate = validateView; }); } // CHANGE: preserve selection stacking through native validation without changing model order.
     for (const event of [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE, mxEvent.REPAINT].filter(Boolean)) { // CHANGE
-        view.addListener(event, repositionAllUI); // CHANGE
+        listenMx(view, event, repositionAllUI); // CHANGE
     } // CHANGE
-    for (const event of [mxEvent.UP, mxEvent.DOWN].filter(Boolean)) view.addListener(event, clearBedSelectorHover); // NEW
-    ui.editor.addListener?.('pageSelected', clearBedSelectorHover); // NEW
-    ui.editor.addListener?.('fileLoaded', clearBedSelectorHover); // NEW
+    for (const event of [mxEvent.UP, mxEvent.DOWN].filter(Boolean)) listenMx(view, event, clearBedSelectorHover); // NEW
+    if (ui.editor.addListener) listenMx(ui.editor, 'pageSelected', clearBedSelectorHover); // NEW
+    if (ui.editor.addListener) listenMx(ui.editor, 'fileLoaded', clearBedSelectorHover); // NEW
 
     graph.__trellisBedSuccessionNavigator = Object.assign({}, graph.__trellisBedSuccessionNavigator, {
         getProposalClusterOccupancy, // CHANGE
@@ -2895,23 +2862,30 @@ Draw.loadPlugin(function (ui) {
         resolveOccupiedBedMoveUnit: resolveOccupiedBedMoveUnit
     });
 
-    graph.container.addEventListener('pointermove', updateBedSelectorHover, { capture: true, passive: true }); // NEW: also receive movement onto canvas overlays.
-    graph.container.addEventListener('pointerleave', clearBedSelectorHover); // NEW
-    graph.container.addEventListener('pointercancel', clearBedSelectorHover); // NEW
-    graph.container.addEventListener('scroll', () => { // CHANGE
+    listenDom(graph.container, 'pointermove', updateBedSelectorHover, { capture: true, passive: true }); // NEW: also receive movement onto canvas overlays.
+    listenDom(graph.container, 'pointerleave', clearBedSelectorHover); // NEW
+    listenDom(graph.container, 'pointercancel', clearBedSelectorHover); // NEW
+    listenDom(graph.container, 'scroll', () => { // CHANGE
         positionAllocationPreview(); // CHANGE
         positionBedUnitSelectors(hoveredBedSelectors); // NEW
     }); // CHANGE
-    window.addEventListener('keydown', updateBedSelectorToggleModifier, true); // NEW
-    window.addEventListener('keyup', updateBedSelectorToggleModifier, true); // NEW
-    window.addEventListener('blur', updateBedSelectorToggleModifier); // NEW
-    ui.destroyFunctions?.push(() => { // NEW: release the window listeners with this editor.
-        window.removeEventListener('keydown', updateBedSelectorToggleModifier, true); // NEW
-        window.removeEventListener('keyup', updateBedSelectorToggleModifier, true); // NEW
-        window.removeEventListener('blur', updateBedSelectorToggleModifier); // NEW
-    }); // NEW
-    window.addEventListener('resize', () => { if (allocationPreview) showAllocationPreview(allocationPreview.input); }); // CHANGE: resize retains calculations while resizing shared plotting tracks.
+    listenDom(window, 'keydown', updateBedSelectorToggleModifier, true); // NEW
+    listenDom(window, 'keyup', updateBedSelectorToggleModifier, true); // NEW
+    listenDom(window, 'blur', updateBedSelectorToggleModifier); // NEW
+    listenDom(window, 'resize', () => { if (allocationPreview) showAllocationPreview(allocationPreview.input); }); // CHANGE
+
+    function disposeNavigator() { // NEW: run before graph destruction while model/view restoration is still possible.
+        if (disposed) return; disposed = true; // NEW
+        clearTimeout(initialRefresh); if (rafToken != null) cancelAnimationFrame(rafToken); if (canopySnapRaf != null) cancelAnimationFrame(canopySnapRaf); // NEW
+        clearAllocationPreview(); // NEW
+        for (const [key, state] of clusterStates) { clearVisibilityFor(key); removeMiniRailFor(key); removeCoveredTargetSelectorsFor(key); for (const name of ['btnPrev', 'btnNext', 'btnSelectAll', 'btnSelectBed', 'btnSelectPlantings', 'btnSelectBedAssembly']) state[name]?.remove(); } // NEW
+        clusterStates.clear(); // NEW
+        for (const row of [selectedBedSelectors, hoveredBedSelectors]) for (const name of [...BED_UNIT_SELECTOR_NAMES, 'btnToggleOnly']) row[name]?.remove(); // NEW
+        restoreTemporaryFrontedOrder(); disposers.splice(0).reverse().forEach(dispose => dispose()); // NEW
+    } // NEW
+    ui.destroyFunctions?.push(disposeNavigator); // NEW
+    const destroyGraph = graph.destroy; if (destroyGraph) graph.destroy = function () { disposeNavigator(); return destroyGraph.apply(this, arguments); }; // NEW: stock mxGraph emits no destroy event.
 
     // Init
-    setTimeout(refreshAllForSelectionOrAnchor, 0);
+    const initialRefresh = setTimeout(refreshAllForSelectionOrAnchor, 0); // CHANGE
 });

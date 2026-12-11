@@ -1,10 +1,110 @@
 /**
- * Trellis OS splash presentation.
+ * TrellisOS splash presentation. CHANGE: TrellisOS branding.
  *
  * The licensing state machine remains in Draw.io's SplashDialog. This module
  * adds Trellis-owned structure, styling hooks, background loading, and
  * accessibility behavior after the application classes have loaded.
  */
+/** Own only the initial loading screen; licensing and authentication continue independently underneath. */ // NEW
+(function(root) { // NEW
+	var state = null; // NEW
+	var inputEvents = ['keydown', 'keypress', 'keyup', 'pointerdown', 'mousedown', 'click', 'dblclick']; // NEW
+
+	/** Make covered body children inert without overwriting an existing owner's inert state. */ // NEW
+	function protectChildren() { // NEW
+		Array.prototype.forEach.call(document.body.children, function(element) { // NEW
+			if (element === state.info || /^(SCRIPT|STYLE|LINK)$/.test(element.tagName) || element.hasAttribute('inert')) return; // NEW
+			if (element.contains(document.activeElement)) state.focusTarget = document.activeElement; // NEW
+			state.protected.push(element); element.setAttribute('inert', ''); // NEW
+		}); // NEW
+	} // NEW
+
+	/** Native inert blocks controls; capture also blocks application-wide keyboard shortcuts. */ // NEW
+	function blockInput(event) { // NEW
+		var keyboard = event.type.indexOf('key') === 0; // NEW
+		if (keyboard || !state.info.contains(event.target)) { // NEW
+			if (!keyboard && !state.info.contains(event.target)) event.preventDefault(); // NEW: browser defaults such as Refresh remain available while application shortcuts are blocked.
+			event.stopImmediatePropagation(); // NEW
+		} // NEW
+	} // NEW
+
+	/** Reveal only the current dialog, rather than restoring focus to an obsolete startup screen. */ // NEW
+	function restoreFocus() { // NEW
+		var dialogs = document.querySelectorAll('.trellis-identity-gate-panel, .geDialog'); // NEW
+		var dialog = dialogs[dialogs.length - 1], target = state.focusTarget; // NEW
+		if (!target || !target.isConnected || target.closest('[inert]') || (dialog && !dialog.contains(target))) { // NEW
+			target = dialog ? (dialog.querySelector('[autofocus]') || dialog) : state.ui && state.ui.editor && state.ui.editor.graph && state.ui.editor.graph.container; // NEW
+		} // NEW
+		if (target && typeof target.focus === 'function') target.focus({ preventScroll: true }); // NEW
+	} // NEW
+
+	/** Release every presentation resource on reveal, external removal, or document navigation. */ // NEW
+	function cleanup(reveal) { // NEW
+		if (!state || state.closed) return; // NEW
+		state.closed = true; root.clearTimeout(state.clockFallback); root.clearTimeout(state.timer); // NEW
+		if (state.frame != null) root.cancelAnimationFrame(state.frame); // NEW
+		state.childrenObserver.disconnect(); state.statusObserver.disconnect(); // NEW
+		inputEvents.forEach(function(type) { document.removeEventListener(type, blockInput, true); }); // NEW
+		root.removeEventListener('pagehide', onPageHide); root.removeEventListener('unload', onPageHide); // NEW
+		document.removeEventListener('visibilitychange', onVisibilityChange); // NEW
+		state.protected.forEach(function(element) { element.removeAttribute('inert'); }); state.protected = []; // NEW
+		state.info.classList.remove('trellis-startup-splash'); // NEW: a back/forward-cached document must not retain an abandoned foreground layer.
+		if (reveal) { state.info.remove(); restoreFocus(); } // NEW
+	} // NEW
+
+	function onPageHide() { cleanup(false); } // NEW: navigation must not retain listeners, observers or inert UI.
+	function onVisibilityChange() { // NEW
+		if (document.hidden) state.backgrounded = true; // NEW
+		if (state.deadline == null) startClock(); else if (!document.hidden) releaseWhenReady(); // NEW: returning to a throttled tab never starts another wait.
+	} // NEW
+
+	/** The timer gates presentation only, never asset loading or application initialization. */ // NEW
+	function releaseWhenReady() { // NEW
+		if (!state || state.closed || !state.ready || state.failed || state.deadline == null) return; // NEW
+		var remaining = state.deadline - root.performance.now(); // NEW
+		if (remaining <= 0) cleanup(true); // NEW
+		else if (state.timer == null) state.timer = root.setTimeout(function() { state.timer = null; releaseWhenReady(); }, remaining); // NEW
+	} // NEW
+
+	/** Allow the initial paint; hidden tabs use a bounded fallback instead of depending on frames. */ // NEW
+	function startClock() { // NEW
+		if (state.closed || state.deadline != null) return; // NEW
+		root.clearTimeout(state.clockFallback); if (state.frame != null) root.cancelAnimationFrame(state.frame); // NEW
+		state.deadline = (state.backgrounded ? state.startedAt : root.performance.now()) + 3000; releaseWhenReady(); // NEW: visible display starts now; delayed hidden-tab callbacks count already elapsed time.
+	} // NEW
+
+	function init() { // NEW
+		var info = document.getElementById('geInfo'), params = root.urlParams || {}; // NEW
+		if (state || !info || params.embed === '1' || params.lightbox === '1') return; // NEW
+		state = { info: info, protected: [], ready: false, failed: false, closed: false, timer: null, deadline: null, startedAt: root.performance.now(), backgrounded: document.hidden }; // NEW
+		info.classList.add('trellis-startup-splash'); // NEW
+		protectChildren(); inputEvents.forEach(function(type) { document.addEventListener(type, blockInput, true); }); // NEW
+		state.childrenObserver = new MutationObserver(function() { // NEW
+			if (!info.isConnected) cleanup(false); else protectChildren(); // NEW
+		}); // NEW
+		state.childrenObserver.observe(document.body, { childList: true }); // NEW
+		state.statusObserver = new MutationObserver(function() { // NEW
+			var status = document.getElementById('geStatus'); // NEW
+			if (status && !status.querySelector('img')) { state.failed = true; root.clearTimeout(state.timer); state.timer = null; } // NEW: existing error writers replace the spinner; leave their error and retry controls visible.
+		}); // NEW
+		var status = document.getElementById('geStatus'); // NEW
+		if (status) state.statusObserver.observe(status, { childList: true, subtree: true, characterData: true }); // NEW
+		root.addEventListener('pagehide', onPageHide); root.addEventListener('unload', onPageHide); // NEW
+		document.addEventListener('visibilitychange', onVisibilityChange); // NEW
+		state.clockFallback = root.setTimeout(startClock, 50); // NEW
+		if (typeof root.requestAnimationFrame === 'function') state.frame = root.requestAnimationFrame(startClock); // NEW
+	} // NEW
+
+	/** Called at the existing geInfo handoff, including after a successful resource-load retry. */ // NEW
+	function ready(info, ui) { // NEW
+		if (!state || state.closed || state.info !== info) { info.remove(); return; } // NEW
+		state.statusObserver.takeRecords(); state.failed = false; state.ready = true; state.ui = ui; // NEW: a successful handoff supersedes earlier resource errors.
+		protectChildren(); releaseWhenReady(); // NEW
+	} // NEW
+
+	root.TrellisStartupSplash = { init: init, ready: ready }; // NEW
+})(window); // NEW
+
 (function() {
 	var installed = false;
 	var centeredDialogMaxWidth = 760;
@@ -98,8 +198,8 @@
 			outerDialog.trellisSplashExitButton = closeButton; // NEW
 			if (isComplete) { closeButton.remove(); return; } // CHANGE: wizard completion also removes an already-rendered exit control.
 			if (closeButton.parentNode == null) outerDialog.container.appendChild(closeButton); // NEW: incomplete licensing retains its existing exit action.
-			closeButton.setAttribute('title', 'Exit Trellis OS'); // CHANGE
-			closeButton.setAttribute('aria-label', 'Exit Trellis OS'); // CHANGE
+			closeButton.setAttribute('title', 'Exit TrellisOS'); // CHANGE
+			closeButton.setAttribute('aria-label', 'Exit TrellisOS'); // CHANGE
 		}
 	}
 

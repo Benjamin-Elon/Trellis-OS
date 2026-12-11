@@ -7,7 +7,7 @@ function createPreviewHistoryUi(window, graph, undoManager) { // CHANGE
     const source = fs.readFileSync(path.join(webapp, 'js/grapheditor/EditorUi.js'), 'utf8').replace(/\r\n/g, '\n'); // CHANGE
     window.EditorUi = function () {}; // CHANGE
     for (const name of ['undo', 'redo', 'canUndo', 'canRedo', 'createKeyHandler']) { // CHANGE
-        const method = source.match(new RegExp('EditorUi\\.prototype\\.' + name + ' = function\\([^)]*\\)\\s*\\{[\\s\\S]*?^\\};', 'm')); // CHANGE
+        const method = source.match(new RegExp('EditorUi\\.prototype\\.' + name + ' = function\\([^)]*\\)\\s*(?://[^\\n]*\\n\\s*)?\\{[\\s\\S]*?^\\};', 'm')); // CHANGE
         if (!method) throw new Error('Missing production EditorUi method ' + name); // CHANGE
         window.eval(method[0]); // CHANGE
     } // CHANGE

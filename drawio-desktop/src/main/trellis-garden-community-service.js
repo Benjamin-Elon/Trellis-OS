@@ -1,4 +1,7 @@
 import { hostingScope, hostingCoverage } from './trellis-hosting-policy.js'; // NEW
+import crypto from 'node:crypto'; // NEW
+import { communityAdmissionPolicy, verifyCommunityIdentity, assertCommunityDeviceRemoval, communityAdmissionResult } from './trellis-community-membership.js'; // CHANGE
+import { independentRequestSource, verifyRequestSource, requestSourceSigner } from './trellis-community-request-source.js'; // NEW
 import { proofBudget } from './trellis-proof-store.js'; // NEW
 import { createProofRepository } from './trellis-proof-repository.js'; // NEW
 import { prepareProofInput, proofInputReferences } from './trellis-proof-input.js'; // NEW
@@ -36,6 +39,8 @@ async function records(directory) { // NEW
 /** Select an existing current garden route for this approved device, excluding detached and stale bindings. */ // NEW
 export function eligibleCommunityRequestSource(current, identityId, device) { // NEW
     if (!device?.deviceId || !device.publicKey) return null; // NEW
+    const explicit = Object.hasOwn(current.explicitMembers || {}, identityId) ? current.explicitMembers[identityId] : null; // NEW
+    if (current.members.has(identityId) && explicit?.devices.some(approved => approved.deviceId === device.deviceId && approved.publicKey === device.publicKey)) return { payload: { kind: 'community-membership-source', communityId: current.community.id, identityProof: explicit, members: [{ identityId, devices: explicit.devices }] } }; // NEW
     for (const garden of current.gardens) { // NEW
         const proof = current.evidence.get(garden.anchor.shareId), value = proof?.payload; // NEW
         if (value?.binding?.communityId === current.community.id && value.binding.generation === garden.bindingGeneration && value.members.some(member => member.identityId === identityId && member.devices.some(approved => approved.deviceId === device.deviceId && approved.publicKey === device.publicKey))) return proof; // NEW
@@ -350,6 +355,51 @@ export function createGardenCommunityService({ identities, library, capabilities
     async function decideAdmission(input) { return run(() => mutate(input, input.approved ? 'admit' : 'deny-admission', { admissionId: safeId(input.admissionId) })); } // NEW
     async function update(input) { return run(() => mutate(input, 'details', { name: communityText(input.name, 120, true), description: communityText(input.description || '', 1000), homeLocation: communityHomeLocation(input.homeLocation) })); } // NEW
     async function setAdministrators(input) { return run(() => mutate(input, 'administrators', input.changes ? { changes: input.changes } : { identityIds: input.identityIds })); } // NEW
+    /** Admission administration uses ordinary accepted commands; no project grants are authored here. */ // NEW
+    /** Read-only preflight avoids entering the identity queue again while it owns a pending revocation. */ // NEW
+    async function assertDeviceRemoval({ identityId, remainingDevices }) { // NEW
+        const remaining = remainingDevices.filter(device => device.kind !== 'android').map(device => device.syncthingId); // NEW
+        for (const entry of await registrations(identityId)) { const current = await state(identityId, entry); assertCommunityDeviceRemoval(current, identityId, remaining, communityDevices(current)); } // NEW
+    } // NEW
+    async function membership(input) { return run(async () => { // NEW
+        const session = await own(), operation = input.operation || 'status', { entry, current } = await visible(session.identityId, input.communityId, ['policy', 'decide', 'remove', 'reinstate'].includes(operation)); // NEW
+        const policy = communityAdmissionPolicy(current.community.admissionPolicy), admin = current.administrators.includes(session.identityId); // NEW
+        if (operation === 'publication') { // NEW: the accepted command, rather than catalog transport, owns public consent.
+            if (!input.offerId && !admin) throw Error('Only an administrator may publish the community preview.');
+            await append(session.identityId, entry, 'member-publication', { ...(input.offerId ? { offerId: safeId(input.offerId) } : {}), listed: input.listed === true, entry: { ...input.entry, city: input.entry?.city || [current.community.homeLocation?.name, current.community.homeLocation?.country].filter(Boolean).join(', ') } });
+            assertLogin(session); return { ok: true, status: 'waiting', message: 'Public preview consent saved. Discovery updates after coordinator acceptance and delivery.' };
+        } // NEW
+        if (operation === 'status') return { ok: true, communityId: entry.id, policy, publicPreview: current.publications?.[entry.id] || null, publicDescription: current.community.description, publicTitle: current.community.name, publicOffers: Object.values(current.exchangeListings || {}).filter(row => (row.owner || row.operator) === session.identityId && ['offer', 'want', 'program'].includes(row.type)).map(row => ({ id: row.id, type: row.type, title: row.title || row.name || row.id, publication: current.publications?.[digest(canonical([entry.id, row.id]))] || null })), administrator: admin, canInvite: admin || policy.inviters === 'members', members: [...current.members].map(id => ({ identityId: id, name: current.explicitMembers?.[id]?.username || current.gardens.flatMap(garden => current.evidence.get(garden.anchor.shareId)?.payload.members || []).find(member => member.identityId === id)?.name || id, administrator: current.administrators.includes(id) })), requests: admin ? Object.entries(current.communityMemberRequests || {}).map(([id, item]) => { const identity = verifyCommunityIdentity(item.request.payload.identityProof); return { id, identityId: identity.identityId, genesisHash: identity.genesisHash, name: identity.username }; }) : [], removed: admin ? Object.keys(current.communityBlocks || {}) : [] }; // NEW
+        if (operation === 'policy') { await append(session.identityId, entry, 'member-policy', { policy: communityAdmissionPolicy(input.policy) }); } // NEW
+        else if (operation === 'invite') { // NEW
+            if (!admin && policy.inviters !== 'members') throw Error('Community invitations are restricted to administrators.'); // NEW
+            const secret = crypto.randomBytes(32).toString('base64url'), issuedAt = Date.now(), expiresAt = issuedAt + 7 * 86400000, id = makeId(); // NEW
+            await append(session.identityId, entry, 'member-invite', { issuedAt, expiresAt, secretHash: digest(secret) }, id); assertLogin(session); // NEW
+            return { ok: true, invitation: { version: 1, kind: 'community-invitation', entry, invitationId: id, invitationSecret: secret, expiresAt } }; // NEW
+        } else if (operation === 'public') { if (!admin || policy.admission !== 'open') throw Error('Enable open community admission before publishing a public joining link.'); return { ok: true, invitation: { version: 1, kind: 'community-public', entry, expiresAt: Number.MAX_SAFE_INTEGER } }; } // CHANGE
+        else if (operation === 'revoke') await append(session.identityId, entry, 'member-revoke-invite', { invitationId: safeId(input.invitationId) }); // NEW
+        else if (operation === 'decide') await append(session.identityId, entry, input.approved ? 'member-approve' : 'member-deny', { requestId: safeId(input.requestId), ...(input.approved ? { at: Date.now() } : {}) }); // NEW
+        else if (['remove', 'reinstate', 'leave'].includes(operation)) await append(session.identityId, entry, 'member-' + operation, { identityId: operation === 'leave' ? session.identityId : safeId(input.identityId) }); // NEW
+        else throw Error('Unsupported community membership operation.'); // NEW
+        assertLogin(session); await refreshInternal(session.identityId); events.emit('status'); return { ok: true }; // NEW
+    }); } // NEW
+    /** Broker delivery is only a carrier; the accepted directory decides membership and validates the identity proof. */ // NEW
+    async function deliverMembershipRequest(input) { return run(async () => { // NEW
+        const session = await own(), { entry } = await visible(session.identityId, input.communityId); // NEW
+        const id = 'membership-' + digest(canonical(input.request)); await append(session.identityId, entry, 'member-request', { at: input.at, request: input.request }, id); // CHANGE
+        assertLogin(session); const current = await state(session.identityId, entry), accepted = await receipt(session.identityId, entry, id), daemon = await identities.transport(session.identityId), submission = accepted ? null : await daemon.communities.current({ entry, operation: 'submission', id }); assertLogin(session); observeMembership(session.identityId, entry, current); // CHANGE
+        return { ok: true, state: communityAdmissionResult(current, input.request, accepted, submission), entry }; // CHANGE: original receipts distinguish offline delivery from a durable denial and bind the actual identity root.
+    }); } // NEW
+    async function createMembershipRequest(input) { return run(async () => { // NEW
+        const session = await own(), identityProof = await identities.publicAuthority(), daemon = await identities.transport(session.identityId); // CHANGE
+        verifyCommunityIdentity(identityProof); // NEW
+        const request = await daemon.communities.sign({ version: 1, id: input.id || makeId(), kind: 'community-member-request', communityId: input.invitation.entry.id, communityAnchor: input.invitation.entry.genesisHash, identityProof, ...(input.invitation.invitationId ? { invitationId: input.invitation.invitationId, invitationSecret: input.invitation.invitationSecret } : {}) }); assertLogin(session); return request; // NEW
+    }); } // NEW
+    async function installMembership(input) { return run(async () => { // NEW
+        const session = await own(); await register(session.identityId, input.entry); assertLogin(session); // NEW
+        const current = await state(session.identityId, input.entry), proof = await identities.publicAuthority(); assertLogin(session); observeMembership(session.identityId, input.entry, current); // CHANGE
+        return { ok: true, state: current.members.has(session.identityId) && current.explicitMembers?.[session.identityId]?.genesisHash === proof.genesisHash && !current.archived ? 'joined' : 'waiting' }; // CHANGE: a claimed matching ID cannot install another identity's independent membership.
+    }); } // NEW
     /** Hosting uses the same authenticated identity facade and durable community submission owner. */ // NEW
     async function coordination(input) { return run(async () => { // NEW
         const session = await own(), operation = input.operation || 'status', { entry, current } = await visible(session.identityId, input.communityId, operation !== 'status'); // NEW
@@ -372,6 +422,12 @@ export function createGardenCommunityService({ identities, library, capabilities
     async function detachGarden(input) { return run(() => mutate(input, 'detach', { diagramId: safeId(input.diagramId) }, false)); } // NEW
 
     /** Registrations may outlive membership, but directory transport and UI eligibility may not. */ // NEW
+    const membershipPositions = new Map(); // NEW
+    /** Reuse source invalidation only when membership, device authority or pending admission actually changes. */ // NEW
+    function observeMembership(identityId, entry, current) { // NEW
+        const key = identityId + ':' + entry.id, hash = digest(canonical([[...current.members].sort(), communityDevices(current), current.administrators, current.community.admissionPolicy, Object.keys(current.communityMemberRequests || {}).sort(), current.archived])); // NEW
+        if (membershipPositions.get(key) !== hash) { membershipPositions.set(key, hash); events.emit('status', { identityId, membershipChanged: true }); } // NEW
+    } // NEW
     async function refreshInternal(identityId) { // NEW
         if (!capabilities.communities) return; // CHANGE: disabled capabilities must not resolve identity paths or retained registrations.
         const pendingErrors = []; for (const record of await library.verifiedRecords(identityId, path.join(privateArea(identityId), 'pending-registrations'), pendingErrors)) { if (record.payload.kind !== 'community-pending-registration') continue; try { await register(identityId, record.payload.entry, record.payload.refreshBootstrap); } catch (error) { if (error.code !== 'COMMUNITY_PENDING') onDiagnostic(error); } } // NEW
@@ -391,6 +447,14 @@ export function createGardenCommunityService({ identities, library, capabilities
         for (const entry of await registrations(identityId)) { // NEW
             try { // NEW
                 let current = await state(identityId, entry); const base = directory(identityId, entry.id); // NEW
+                if (session?.identityId === identityId && current.members.has(identityId) && current.explicitMembers?.[identityId] && identities.publicAuthority) { // NEW
+                    const proof = await identities.publicAuthority(); // NEW
+                    if (canonical(proof.records) !== canonical(current.explicitMembers[identityId].records)) { // NEW
+                        const id = 'authority-' + digest(canonical(proof)), daemon = await identities.transport(identityId), request = await daemon.communities.sign({ version: 1, id, kind: 'community-member-request', communityId: entry.id, communityAnchor: entry.genesisHash, identityProof: proof }); // NEW
+                        await append(identityId, entry, 'member-refresh', { request }, 'membership-' + id); current = await state(identityId, entry); // NEW
+                    } // NEW
+                } // NEW
+                observeMembership(identityId, entry, current); // NEW
                 const pendingGardens = current.admissions.filter(a => a.status === 'pending').map(a => ({ anchor: a.record.payload.data.anchor })); // NEW
                 for (const g of [...current.gardens, ...pendingGardens, ...(current.detachments || [])]) { // CHANGE
                     const located = await library.communitySource(identityId, g.anchor.diagramId, verifiedCatalog); if (!located) continue; // CHANGE
@@ -441,7 +505,7 @@ export function createGardenCommunityService({ identities, library, capabilities
         const metadata = ref => ['record', 'index'].includes(ref.kind) && (ref.scope.kind === 'project' || ref.scope.kind === 'community' && ref.scope.id === entry.id); // NEW
         const repository = createProofRepository({ directory: path.join(requestDirectory(identityId, subscription.id), '.trellis', 'proofs'), scope: { kind: 'community', id: entry.id }, writeImmutable: writeProofImmutable, verification: community.verification, authorizeOrigin: async ({ ref, purpose }) => metadata(ref) && ['read', 'retain'].includes(purpose) }); // NEW
         const projects = new Map(); // NEW
-        if (publish) for (const anchor of [subscription.sourceAnchor, subscription.targetAnchor]) { // NEW
+        if (publish) for (const anchor of [subscription.sourceAnchor, subscription.targetAnchor].filter(Boolean)) { // CHANGE
             const located = await library.communitySource(identityId, anchor.diagramId); // NEW
             if (located?.entry?.shareId === anchor.shareId && located.daemon.projectProofRepository) projects.set(anchor.shareId, located.daemon.projectProofRepository(anchor.shareId)); // NEW
         } // NEW
@@ -520,8 +584,8 @@ export function createGardenCommunityService({ identities, library, capabilities
     async function discoverRequests(identityId, entry, current, verifiedCatalog) { // CHANGE
         for (const marker of await currentIndex(identityId, path.join(directory(identityId, entry.id), 'requests'), entry.id + ':requests', communityDevices(current))) { // NEW
             try { // NEW
-                const s = marker.payload.data; await requestEvidence(identityId, s); verifyGardenEvidence(s.sourceEvidence, s.sourceAnchor); // CHANGE
-                if (!evidenceSigner(s.sourceEvidence, marker) || marker.payload.kind !== 'request-channel' || marker.payload.communityId !== entry.id || s.requesterIdentityId !== marker.payload.actorIdentityId || s.sourceEvidence.payload.binding?.communityId !== entry.id || !current.gardens.some(g => g.anchor.shareId === s.sourceAnchor.shareId && g.anchor.genesisCoordinatorPublicKey === s.sourceAnchor.genesisCoordinatorPublicKey)) continue; // CHANGE
+                const s = marker.payload.data; await requestEvidence(identityId, s); verifyRequestSource(s.sourceEvidence, s.sourceAnchor, entry.id); // CHANGE
+                if (!requestSourceSigner(s.sourceEvidence, marker) || marker.payload.kind !== 'request-channel' || marker.payload.communityId !== entry.id || s.requesterIdentityId !== marker.payload.actorIdentityId || (independentRequestSource(s.sourceEvidence) ? !current.members.has(s.requesterIdentityId) : !current.gardens.some(g => g.anchor.shareId === s.sourceAnchor.shareId && g.anchor.genesisCoordinatorPublicKey === s.sourceAnchor.genesisCoordinatorPublicKey))) continue; // CHANGE
                 const garden = current.gardens.find(g => g.anchor.shareId === s.shareId && g.anchor.diagramId === s.diagramId); // NEW
                 if (!garden || canonical(garden.anchor) !== canonical(s.targetAnchor)) continue; verifyGardenEvidence(s.targetEvidence, garden.anchor); // NEW
                 const target = current.evidence.get(s.shareId)?.payload; // NEW
@@ -568,16 +632,16 @@ export function createGardenCommunityService({ identities, library, capabilities
         const targetEvidence = current.evidence.get(target.anchor.shareId); // NEW
         if (targetEvidence.payload.members.some(m => m.identityId === session.identityId)) throw new Error('You already have garden access.'); // NEW
         const daemon = await identities.transport(session.identityId), ownEndpoint = await daemon.communities.endpoint(); // NEW
-        const sourceEvidence = eligibleCommunityRequestSource(current, session.identityId, ownEndpoint.payload); if (!sourceEvidence) throw new Error('This device must be approved on a community garden before requesting access.'); // CHANGE
+        const sourceEvidence = eligibleCommunityRequestSource(current, session.identityId, ownEndpoint.payload); if (!sourceEvidence) throw new Error('This device must have approved community membership before requesting access.'); // CHANGE
         const managers = targetEvidence.payload.members.filter(m => m.manager).flatMap(m => m.devices); // NEW
         const available = await currentIndex(session.identityId, path.join(directory(session.identityId, entry.id), 'endpoints'), entry.id + ':endpoints', communityDevices(current)); // NEW
         const endpoints = [ownEndpoint, ...available.filter(e => managers.some(d => e.payload.deviceId === d.deviceId && verifyRecord(e, d.publicKey)))]; // NEW
         if (endpoints.length < 2) throw new Error('Garden managers have not published request endpoints yet. Refresh when a manager connects.'); // NEW
         const workerId = notice && !notice.restored ? (await library.getEntry(input.diagramId)).workerId : makeId(); // NEW
         const id = notice && !notice.restored ? 'access-' + notice.lossId : makeId(), request = await signed(session.identityId, current, 'access-request', { diagramId: target.anchor.diagramId, shareId: target.anchor.shareId, name: projectProfile?.displayName || session.username, ...(projectProfile === undefined ? {} : { projectProfile }), workerId, preset: input.preset || 'gardener', note: communityText(input.note || '', 4000), devices: sourceEvidence.payload.members.find(m => m.identityId === session.identityId).devices }, id); // CHANGE
-        if (!evidenceSigner(sourceEvidence, request)) throw new Error('This device must be approved on a community garden before requesting access.'); // NEW
-        const sourceAnchor = current.gardens.find(g => g.anchor.shareId === sourceEvidence.payload.descriptor.shareId).anchor; // NEW
-        const communityProof = await daemon.communities.current({ entry, operation: 'proof', selection: { shareId: target.anchor.shareId, diagramIds: [sourceAnchor.diagramId], identityIds: [session.identityId] } }); // CHANGE: preserve the exact source-bound current-state evidence with the private request.
+        if (!requestSourceSigner(sourceEvidence, request)) throw new Error('This device must have approved community membership before requesting access.'); // CHANGE
+        const sourceAnchor = independentRequestSource(sourceEvidence) ? null : current.gardens.find(g => g.anchor.shareId === sourceEvidence.payload.descriptor.shareId).anchor; // CHANGE
+        const communityProof = await daemon.communities.current({ entry, operation: 'proof', selection: { shareId: target.anchor.shareId, diagramIds: sourceAnchor ? [sourceAnchor.diagramId] : [], identityIds: [session.identityId], deviceIds: request.payload.data.devices.map(device => device.deviceId) } }); // CHANGE: preserve exact identity/device facts for independent members.
         const subscription = { id, requestHash: communityHash(request), diagramId: target.anchor.diagramId, shareId: target.anchor.shareId, gardenName: target.name, communityId: entry.id, endpoints, sourceEvidence, sourceAnchor, targetEvidence, targetAnchor: target.anchor, requesterIdentityId: session.identityId }; // CHANGE
         const marker = await signed(session.identityId, current, 'request-channel', { ...subscription }, id + '-channel'); // NEW
         const intent = { subscription, request, communityProof, marker }; assertLogin(session); // NEW
@@ -654,7 +718,7 @@ export function createGardenCommunityService({ identities, library, capabilities
         for (const subscription of await requestSubscriptions(identityId)) { // NEW
             try { // NEW
                 await subscribe(identityId, subscription); const all = await messages(identityId, subscription), request = all.find(m => m.kind === 'request')?.request; // NEW
-                if (!request || !evidenceSigner(subscription.sourceEvidence, request) || request.payload.id !== subscription.id) continue; // NEW
+                if (!request || !requestSourceSigner(subscription.sourceEvidence, request) || request.payload.id !== subscription.id) continue; // CHANGE
                 const daemon = await identities.transport(identityId), localEndpoint = await daemon.communities.endpoint(); // NEW
                 if (subscription.endpoints.some(e => e.payload.deviceId === localEndpoint.payload.deviceId)) for (const message of all.filter(m => m.archiveOnly)) { // NEW
                     const relayPath = path.join(privateArea(identityId), 'relayed', safeId(localEndpoint.payload.deviceId) + '-' + message.envelopeId + '.json'); // NEW
@@ -714,7 +778,7 @@ export function createGardenCommunityService({ identities, library, capabilities
         const requests = []; // NEW
         for (const subscription of await requestSubscriptions(identityId, true)) { // NEW
             const all = await messages(identityId, subscription, true), request = all.find(m => m.kind === 'request')?.request; // NEW
-            if (!request || !evidenceSigner(subscription.sourceEvidence, request)) continue; // NEW
+            if (!request || !requestSourceSigner(subscription.sourceEvidence, request)) continue; // CHANGE
             const decision = all.filter(m => validDecision(subscription, m)).sort((a, b) => a.decision.payload.id < b.decision.payload.id ? -1 : 1)[0]?.decision; // CHANGE
             const result = all.find(m => validResult(subscription, m)); // CHANGE
             let scopes = [], canDecide = false; // NEW
@@ -919,5 +983,5 @@ export function createGardenCommunityService({ identities, library, capabilities
         result.complete = true; for (const entry of await registrations(identityId)) { try { const value = await daemon.communities.current({ entry, operation: 'journalContext' }); result.push({ ...value, name: value.state.community.name, daemon, entry, commit: intent => daemon.communities.current({ entry, operation: 'journalCommit', intent }) }); } catch (error) { result.complete = false; onDiagnostic(error); } } // NEW
         return result; // NEW
     } // NEW
-    return { coordination, retainForProject, close() { for (const index of directoryIndexes.values()) index.close(); directoryIndexes.clear(); }, browse, image, journalContexts, memberContexts, exchangeDirectory, exchangeAvailability, exchangeOperation, publishExchange, listDirectoryReviews, resolveDirectoryReview, requestBackup, decideBackup, listBackups, list, create, update, addGarden, decideAdmission, detachGarden, describeGarden, setAdministrators, requestAccess, decideAccess, listRequests, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); } }; // CHANGE
+    return { assertDeviceRemoval, membership, deliverMembershipRequest, createMembershipRequest, installMembership, coordination, retainForProject, close() { for (const index of directoryIndexes.values()) index.close(); directoryIndexes.clear(); }, browse, image, journalContexts, memberContexts, exchangeDirectory, exchangeAvailability, exchangeOperation, publishExchange, listDirectoryReviews, resolveDirectoryReview, requestBackup, decideBackup, listBackups, list, create, update, addGarden, decideAdmission, detachGarden, describeGarden, setAdministrators, requestAccess, decideAccess, listRequests, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); } }; // CHANGE
 } // NEW

@@ -92,7 +92,7 @@ async function fixture(t, paired = false) { // CHANGE // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-member-hub-')), profiles = []; // CHANGE
     t.after(async () => { await Promise.all(profiles.map(profile => profile.service.stop())); assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-member-hub-')); return fs.rm(root, { recursive: true, force: true }); });
     const group = { kind: 'project', id: 'garden', anchor: 'trusted-genesis' }, groupKey = memberGroupKey(group), shared = path.join(root, 'shared');
-    let state = { xml: '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>' }, members = [], available = false, clock = Date.now(); // CHANGE
+    let state = { xml: '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>' }, members = [], available = false, paused = false, clock = Date.now(); // CHANGE
     const archive = createMemberMessageArchive({ directory: shared, writeImmutable }); // CHANGE
     for (const id of ['alice', 'bob', 'admin', ...(paired ? ['alice-phone'] : [])]) { // CHANGE
         const identityId = id === 'alice-phone' ? 'alice' : id;
@@ -103,18 +103,35 @@ async function fixture(t, paired = false) { // CHANGE // NEW
         const native = { communities: { ...transport, async memberContext(input) {
             if (id === 'alice-phone') throw Object.assign(Error('This paired device has no project folder'), { code: 'MEMBER_OFFLINE' }); // NEW
             if (input.intent) { assert.equal(id, 'alice'); const record = await archive.prepare(state, input.intent, group, members, clock); if (!record.duplicate) state = applyMemberMessageRecord(state, record, group, members); } // CHANGE
-            return { group, directory: shared, state, members, available, owner: id === 'alice', coordinator: { deviceId: 'alice', publicKey: profiles[0].keys.publicKey } };
+            return { group, directory: shared, state, members, available: available && !paused, ...(paused ? { availabilityReason: 'sharing-paused' } : {}), owner: id === 'alice', coordinator: { deviceId: 'alice', publicKey: profiles[0].keys.publicKey } }; // CHANGE
         } } };
         const identities = { session: () => current, async requireSession() { if (!current) throw Error('Locked'); }, transport: async () => native, metadataRoot: () => path.join(root, identityId + '-metadata'), ...(paired ? { state: async () => ({ devices: profiles.filter(item => item.identityId === identityId).map(item => ({ syncthingId: item.id, sharingPublicKey: item.keys.publicKey })) }) } : {}) };
         const library = { catalog: async () => id === 'alice-phone' ? [] : [{ diagramId: 'garden', shareId: 'source', name: 'Garden' }], communitySource: async () => ({ daemon: native }) };
         const protect = text => { const iv = crypto.randomBytes(12), cipher = crypto.createCipheriv('aes-256-gcm', aes, iv), body = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]); return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64'); };
         const unprotect = text => { const bytes = Buffer.from(text, 'base64'), cipher = crypto.createDecipheriv('aes-256-gcm', aes, bytes.subarray(0, 12)); cipher.setAuthTag(bytes.subarray(12, 28)); return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8'); };
-        const notices = [], options = { now: () => clock, notify: target => notices.push(target), identities, library, communities: { memberContexts: async () => [], listRequests: async () => ({ requests: [] }) }, exchange: { inbox: async () => ({ rows: [], complete: true }) }, directory: path.join(profile, 'local'), protect, unprotect }; // CHANGE
-        profiles.push({ id, identityId, keys, native, options, notices, service: createMemberHubService(options), lock() { current = null; }, unlock() { current = { identityId, username: identityId, generation: (current?.generation || 1) + 1 }; } });
+        const notices = [], diagnostics = [], options = { now: () => clock, notify: target => notices.push(target), onDiagnostic: entry => diagnostics.push(entry), identities, library, communities: { memberContexts: async () => [], listRequests: async () => ({ requests: [] }) }, exchange: { inbox: async () => ({ rows: [], complete: true }) }, directory: path.join(profile, 'local'), protect, unprotect }; // CHANGE
+        profiles.push({ id, identityId, keys, native, options, notices, diagnostics, service: createMemberHubService(options), lock() { current = null; }, unlock() { current = { identityId, username: identityId, generation: (current?.generation || 1) + 1 }; } }); // CHANGE
     }
     t.after(async () => { await Promise.all(profiles.map(profile => profile.service.stop())); }); // NEW
-    return { root, group, groupKey, profiles, time: () => clock, advance: ms => { clock += ms; }, roster: () => structuredClone(members), setXml: xml => { state = { ...state, xml }; }, setCoordination: coordination => { state = { ...state, coordination, headHash: crypto.createHash('sha256').update(JSON.stringify(coordination)).digest('hex') }; clock += 5000; }, setReviews: changeReviews => { state = { ...state, changeReviews }; }, online: () => { available = true; }, remove: id => { members = members.filter(person => person.id !== id); }, restore: person => { members.push(person); } }; // CHANGE: review notices share the verified context fixture.
+    return { root, group, groupKey, profiles, time: () => clock, advance: ms => { clock += ms; }, roster: () => structuredClone(members), setXml: xml => { state = { ...state, xml }; }, setCoordination: coordination => { state = { ...state, coordination, headHash: crypto.createHash('sha256').update(JSON.stringify(coordination)).digest('hex') }; clock += 5000; }, setReviews: changeReviews => { state = { ...state, changeReviews }; }, online: () => { available = true; }, pause: value => { paused = value; }, remove: id => { members = members.filter(person => person.id !== id); }, restore: person => { members.push(person); } }; // CHANGE: source pause is independent of coordinator connectivity.
 } // NEW
+
+test('intentional project pauses retain unread chat, exclude fresh delivery, and do not conceal proof failures', async t => { // CHANGE
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary(); // CHANGE
+    const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group) }; // CHANGE
+    await alice.service.send({ ...args, text: 'Known before the pause' }); await alice.service.poll(); await bob.service.poll(); // CHANGE
+    assert.equal((await bob.service.summary()).count, 1); f.pause(true); f.advance(60000); await bob.service.poll(); // CHANGE
+    const paused = await bob.service.summary(); assert.equal(paused.count, 1); assert.equal(paused.complete, true); // CHANGE
+    await bob.service.poll(); assert.equal(bob.diagnostics.filter(entry => entry.code === 'SOURCE_EXCLUDED').length, 1); // CHANGE: repeated paused checks are not repeated source failures.
+    const sent = await alice.service.send({ ...args, text: 'Queued while paused' }); await alice.service.poll(); // CHANGE
+    assert.equal((await alice.service.operationStatus({ operationId: sent.operationId })).state, 'queued'); // CHANGE
+    const original = bob.native.communities.memberContext; bob.native.communities.memberContext = async () => { throw Object.assign(Error('Invalid proof'), { code: 'INVALID_PROOF' }); }; // CHANGE
+    await bob.service.poll(); assert.equal((await bob.service.summary()).complete, false); // CHANGE
+    assert.ok(bob.diagnostics.some(entry => entry.code === 'INVALID_PROOF')); // CHANGE
+    bob.native.communities.memberContext = original; f.pause(false); for (let cycle = 0; cycle < 3; cycle++) { await alice.service.poll(); await bob.service.poll(); } // CHANGE: receipt acceptance and mirrored history settle through the existing worker passes.
+    assert.equal((await bob.service.summary()).complete, true); assert.equal((await bob.service.conversation(args)).messages.length, 2); // CHANGE
+    f.pause(true); f.remove('bob'); await bob.service.poll(); assert.equal((await bob.service.summary()).count, 0); // CHANGE
+}); // CHANGE
 
 test('offline queue is encrypted, survives restart, and sends while its UI identity is locked', async t => { // NEW
     const f = await fixture(t), [alice, bob] = f.profiles;

@@ -1,6 +1,10 @@
 Draw.loadPlugin(function (ui) {
     const graph = ui.editor.graph;
     const model = graph.getModel();
+    const moduleDisposers = []; // CHANGE: controls and clusters share this graph's lifetime.
+    function listenModuleDom(target, name, handler) { target.addEventListener(name, handler); moduleDisposers.push(() => target.removeEventListener(name, handler)); } // CHANGE
+    const destroyModulesGraph = graph.destroy; // CHANGE
+    graph.destroy = function () { moduleDisposers.splice(0).reverse().forEach(dispose => dispose()); graph.__trellisModules?.clusters?.dispose(); return destroyModulesGraph.apply(this, arguments); }; // CHANGE
     const GRAPH_OVERLAY_Z = Object.freeze({ ANNOTATION: 10000, CONNECTION: 10010, CONTROL: 10020, CONTROL_TOP: 10030 });
     const ATTR_GARDEN_TEAM_MODULE = "trellis_team_module_id";
     const ATTR_TEAM_GARDEN_MODULE = "trellis_garden_module_id";
@@ -1323,7 +1327,7 @@ Draw.loadPlugin(function (ui) {
     /** Update only roles affected by content changes; root replacement retains the one-time repair pass. */ // NEW
     function syncChangedRoleCardSummaries(event) { // NEW
         if (syncingRoleCardSummaries) return; // NEW
-        const changes = event && event.getProperty && event.getProperty("changes"); // NEW
+        const changes = event?.getProperty?.("changes") || event?.getProperty?.("edit")?.changes; // CHANGE: BEFORE_UNDO still owns the originating native edit.
         if (!changes || changes.some(change => typeof mxRootChange !== "undefined" && change instanceof mxRootChange)) return syncAllRoleCardSummaries(); // NEW
         const roles = new Set(); // NEW
         function addAncestor(cell) { // NEW
@@ -1540,8 +1544,8 @@ Draw.loadPlugin(function (ui) {
         } // NEW
     }
 
-    if (model.addListener && typeof mxEvent !== "undefined" && mxEvent.CHANGE) {
-        model.addListener(mxEvent.CHANGE, function (_sender, event) { syncChangedRoleCardSummaries(event); }); // CHANGE: unrelated edits never scan every role.
+    if (model.addListener && typeof mxEvent !== "undefined" && mxEvent.BEFORE_UNDO) { // CHANGE
+        model.addListener(mxEvent.BEFORE_UNDO, function (_sender, event) { syncChangedRoleCardSummaries(event); }); // CHANGE: required summaries and layout join the source edit before capture, membership review and native notification.
     }
 
     function getRoleImageRow(roleCard) {
@@ -1578,8 +1582,8 @@ Draw.loadPlugin(function (ui) {
         if (!cell) return;
         const v = cell.value;
         if (v && v.nodeType === 1) {
-            v.setAttribute("label", label || "");
-            model.setValue(cell, v);
+            const next = v.cloneNode(true); next.setAttribute("label", label || ""); // CHANGE: retain the exact pre-edit XML for native Undo and earlier history entries.
+            model.setValue(cell, next); // CHANGE
         } else {
             model.setValue(cell, label || "");
         }
@@ -1962,49 +1966,14 @@ Draw.loadPlugin(function (ui) {
             return selectRoleImageFromNativePicker(ui, roleCard); // CHANGE
         } // NEW
 
-        const origInsertVertex = graph.insertVertex;
-        let restored = false;
-
-        function restoreInsertVertex() {
-            if (restored) return;
-            restored = true;
-            graph.insertVertex = origInsertVertex;
-        }
-
-        graph.insertVertex = function (parent, id, value, x, y, w, h, style, relative) {
-            const cell = origInsertVertex.apply(this, arguments);
-            const insertedStyle = style || getStyle(cell);
-
-            if (insertedStyle && insertedStyle.includes("shape=image")) {
-                // Delay to let the editor finish committing the inserted image
-                setTimeout(() => {
-                    model.beginUpdate();
-                    try {
-                        placeRoleAvatar(roleCard, cell);
-                    } finally {
-                        model.endUpdate();
-                    }
-
-                    restoreInsertVertex();
-                }, 0);
-            } else {
-                restoreInsertVertex();
-            }
-
-            return cell;
-        };
-
-        // Trigger the standard Insert â†’ Image dialog
-        const action = ui.actions && ui.actions.get ? ui.actions.get("insertImage") : null;
-        if (!action || typeof action.funct !== "function") { restoreInsertVertex(); return; }
-        try {
-            action.funct();
-        } catch (e) {
-            restoreInsertVertex();
-            throw e;
-        }
-    }
-
+        if (typeof ui.showImageDialog !== 'function') return false; // CHANGE: use the host picker without intercepting unrelated graph insertions.
+        const documentRoot = model.getRoot(); // NEW
+        ui.showImageDialog('Role photo', '', function (imageSource, width, height) { // CHANGE: cancellation owns no graph state.
+            if (!imageSource || model.getRoot() !== documentRoot || model.getCell(roleCard.id) !== roleCard) return; // NEW
+            const cell = createRoleImageCell(imageSource, width, height); // CHANGE
+            model.beginUpdate(); try { placeRoleAvatar(roleCard, cell); } finally { model.endUpdate(); } // CHANGE: reuse avatar placement and one undo transaction.
+        }, true); // CHANGE
+    } // CHANGE
 
 
     // --- Layout Manager for Role Cards ---
@@ -3447,9 +3416,9 @@ Draw.loadPlugin(function (ui) {
                 view.addListener(mxEvent.SCALE_AND_TRANSLATE, onDismissEvent);
             }
         }
-        mxEvent.addListener(document, "keydown", function (evt) { if (evt && evt.key === "Escape") hideOverlay(); });
-        if (window && window.addEventListener) window.addEventListener("trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideOverlay(); }); // NEW
-        graph.addListener && graph.addListener(mxEvent.DESTROY, function () { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; });
+        listenModuleDom(document, "keydown", function (evt) { if (evt && evt.key === "Escape") hideOverlay(); }); // CHANGE
+        if (window && window.addEventListener) listenModuleDom(window, "trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideOverlay(); }); // NEW
+        moduleDisposers.push(function () { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; }); // CHANGE
     }
 
     //  Role cards, menus, layouts etc… remain as you have them.
@@ -3789,7 +3758,7 @@ Draw.loadPlugin(function (ui) {
             const ctx = context && context.moduleCell ? context : { kind: "module", cell: context, moduleCell: context }; // CHANGE
             currentTeamModule = ctx.moduleCell; // CHANGE
             currentTeamContext = ctx; // NEW
-            ensureTeamModuleSections(ctx.moduleCell); // CHANGE
+            // CHANGE: Showing selection controls is visual only; normalization belongs to explicit editing commands.
             ensureOverlay();
             renderTeamContextControls(ctx); // NEW
             window.TrellisQuickstartCatalog?.bindSurface(overlay, 'team', { objectId: ctx.cell.id }); // NEW: semantic guide targets retain native behavior.
@@ -3870,9 +3839,9 @@ Draw.loadPlugin(function (ui) {
                 view.addListener(mxEvent.SCALE_AND_TRANSLATE, onDismissEvent);
             }
         }
-        mxEvent.addListener(document, "keydown", function (evt) { if (evt && evt.key === "Escape") hideOverlay(); });
-        if (window && window.addEventListener) window.addEventListener("trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideOverlay(); else refreshSelectedOverlay(); }); // NEW
-        graph.addListener && graph.addListener(mxEvent.DESTROY, function () { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; currentTeamModule = null; currentTeamContext = null; }); // CHANGE
+        listenModuleDom(document, "keydown", function (evt) { if (evt && evt.key === "Escape") hideOverlay(); }); // CHANGE
+        if (window && window.addEventListener) listenModuleDom(window, "trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideOverlay(); else refreshSelectedOverlay(); }); // NEW
+        moduleDisposers.push(function () { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; currentTeamModule = null; currentTeamContext = null; }); // CHANGE
     }
 
     function installSelectedRoleImageOverlay() {

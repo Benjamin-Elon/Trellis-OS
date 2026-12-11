@@ -9,7 +9,7 @@ function toolbarFixture(t) { // NEW
     zoom.className = 'geZoomInput'; zoom.textContent = '100%'; toolbar.appendChild(zoom); doc.body.appendChild(toolbar); // NEW
     const changes = []; let links = true, harvest = false; // NEW
     f.graph.__trellisPlantingLinking = { getShowLinks: () => links, setShowLinks: value => { links = value; changes.push(['links', value]); } }; // NEW
-    f.graph.__trellisPlantingGroup = { growth: { getShowHarvestSize: () => harvest, setShowHarvestSize: (garden, value) => { assert.equal(garden, f.garden); harvest = value; changes.push(['harvest', value]); } } }; // NEW
+    f.graph.__trellisPlantingGroup = { growth: { getShowCurrentGrowth: () => harvest, setShowCurrentGrowth: (garden, value) => { assert.equal(garden, f.garden); harvest = value; changes.push(['harvest', value]); } } }; // NEW
     f.ui.editor = Object.assign(new f.w.mxEventSource(), { graph: f.graph }); f.ui.toolbar = { container: toolbar }; f.w.ui = f.ui; f.w.garden = f.garden; f.w.eval(canvasViewControlsSource()); // CHANGE: exercise production navigation and readiness subscriptions.
     const api = f.w.canvasControlsTest, trigger = toolbar.querySelector('.trellis-canvas-view-options'), popover = doc.querySelector('[aria-label="Canvas view options"]'); // NEW
     controls = api; // NEW
@@ -36,7 +36,7 @@ test('view dropdown replaces inline checkboxes, delegates unchanged scopes and r
     assert.equal(f.zoom.nextSibling.dataset.trellisCanvasViewControls, '1'); assert.equal(f.toolbar.querySelectorAll('input').length, 0); // NEW
     assert.equal(f.trigger.textContent, 'View options ▾'); assert.equal(f.trigger.getAttribute('aria-expanded'), 'false'); // NEW
     assert.equal(f.popover.hidden, true); f.trigger.click(); assert.equal(f.popover.hidden, false); // NEW
-    assert.equal(f.trigger.getAttribute('aria-expanded'), 'true'); assert.equal(f.doc.activeElement.dataset.trellisHarvestSize, '1'); // NEW
+    assert.equal(f.trigger.getAttribute('aria-expanded'), 'true'); assert.equal(f.doc.activeElement.dataset.trellisCurrentGrowth, '1'); // NEW
     const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false, false, true]); assert.equal(inputs[3].disabled, true); // CHANGE: Show help defaults on, independently of controller readiness.
     inputs.forEach(input => input.click()); assert.deepEqual(f.changes, [['harvest', true], ['links', false]]); assert.equal(f.api.getShowSideLengths(), true); // NEW
     assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW

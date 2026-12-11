@@ -1686,6 +1686,24 @@ Draw.loadPlugin(function (ui) {
 
         const overlay = document.createElement("div");
         overlay.className = "trellis-eq-overlay";
+        const opener = document.activeElement, priorDialog = ui.dialog; let closed = false; // CHANGE
+        overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-label', 'Equipment & Workload Planning'); overlay.tabIndex = -1; // CHANGE
+        function nativeDialogOwnsFocus() { return ui.dialog && ui.dialog !== priorDialog; } // CHANGE: nested host dialogs retain their own focus mechanics.
+        function focusableControls() { // CHANGE
+            return [...overlay.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter(node => { // CHANGE
+                const disclosure = node.closest('details:not([open])'); // CHANGE
+                return !node.disabled && node.tabIndex >= 0 && !node.closest('[hidden]') && (!disclosure || disclosure.querySelector('summary')?.contains(node)) && window.getComputedStyle(node).display !== 'none'; // CHANGE
+            }); // CHANGE
+        } // CHANGE
+        function containFocus(event) { if (!closed && !nativeDialogOwnsFocus() && !overlay.contains(event.target)) (focusableControls()[0] || overlay).focus(); } // CHANGE
+        function modalKeydown(event) { // CHANGE
+            if (nativeDialogOwnsFocus()) return; // CHANGE
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; } // CHANGE
+            if (event.key !== 'Tab') return; // CHANGE
+            const controls = focusableControls(), first = controls[0], last = controls.at(-1); // CHANGE
+            if (!first || event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); } // CHANGE
+        } // CHANGE
+        overlay.addEventListener('keydown', modalKeydown); document.addEventListener('focusin', containFocus); // CHANGE
         window.TrellisQuickstartCatalog?.bindSurface(overlay, 'equipment', { gardenId: moduleCell?.id }); // NEW
         overlay.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
         if (options.surfaceTheme === 'parchment') overlay.dataset.trellisSurfaceTheme = 'parchment'; // NEW: library openings carry their own fixed appearance.
@@ -1698,11 +1716,14 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         let equipmentHold = null; // CHANGE
         function close(closeOptions = {}) { // CHANGE
+            if (closed) return; // CHANGE
             if (!closeOptions.resolved && equipmentHold?.dirty?.()) return equipmentHold.transition(() => close({ resolved: true })); // CHANGE
+            closed = true; document.removeEventListener('focusin', containFocus); overlay.removeEventListener('keydown', modalKeydown); // CHANGE
             equipmentHold?.dispose(true); // CHANGE
             model.removeListener?.(refreshPreview); // NEW
             window.removeEventListener('trellisReferencesChanged', refreshPreview); // NEW
             if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+            if (opener?.isConnected) opener.focus(); // CHANGE
         }
         state.close = close; // NEW
         state.openEquipmentSection = (id, section) => state.navigate(() => { // CHANGE: report actions reuse guarded tool editing.
@@ -1712,9 +1733,11 @@ Draw.loadPlugin(function (ui) {
             if (target) { target.open = true; target.scrollIntoView?.({ block: 'nearest' }); } // CHANGE
         }); // CHANGE
         state.touchCatalog = () => equipmentHold?.touch(); // CHANGE: button-driven catalog edits also start an editing hold.
-        state.navigate = (operation, { editsCatalog = false } = {}) => { // CHANGE: the main tabs, item selection and editor sections share one draft decision.
+        state.navigate = (operation, { editsCatalog = false } = {}) => {
+            const learning = graph.__trellisQuickstart?.captureTask?.('inspect:choose'); // NEW // CHANGE: the main tabs, item selection and editor sections share one draft decision.
             const change = () => { // CHANGE
                 operation(); // CHANGE
+                graph.__trellisQuickstart?.completeTask?.(learning); // NEW: navigation counts only after the native draft transition accepts it.
                 if (editsCatalog) state.touchCatalog(); // CHANGE: keep the last committed baseline when navigation creates a draft.
                 else equipmentHold?.checkpoint?.(); // CHANGE
                 return true; // CHANGE
@@ -1732,13 +1755,14 @@ Draw.loadPlugin(function (ui) {
         window.addEventListener('trellisReferencesChanged', refreshPreview); // NEW
 
         function saveAll(options) { return equipmentHold?.commit ? equipmentHold.commit(options) : applyEquipment(); } // CHANGE: all submit paths share duplicate protection.
-        async function applyEquipment() { // CHANGE
+        async function applyEquipment() {
+            const learning = graph.__trellisQuickstart?.captureTask?.('equipment-saved'); // NEW // CHANGE
             if (!canEditInventory()) { alert('Only the current garden owner may edit inventory.'); return false; } // CHANGE
             if (equipmentHold) { try { await equipmentHold.acquire(); } catch (error) { alert(error.message); return false; } } // CHANGE
             if (options.save) { // NEW: keep drafts in the existing dialog when a detached save fails.
                 if (!canSaveState(state)) { overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); return false; } // NEW
                 const submitted = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); // CHANGE: a late detached save cannot bless newer edits as saved.
-                return options.save({ equipment_inventory_json: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, task_type_registry_json: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, equipment_capability_registry_json: { version: PLUGIN_VERSION, items: state.capabilities.map(normalizeCapability) } }).then(() => { state.savedSnapshot = submitted; state.validationReport = null; overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); const unchanged = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) === submitted; if (unchanged) equipmentHold?.complete?.(); return unchanged ? true : { draftRetained: true }; }).catch(error => { alert(error.message); return false; }); // NEW
+                return options.save({ equipment_inventory_json: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, task_type_registry_json: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, equipment_capability_registry_json: { version: PLUGIN_VERSION, items: state.capabilities.map(normalizeCapability) } }).then(() => { graph.__trellisQuickstart?.completeTask?.(learning); state.savedSnapshot = submitted; state.validationReport = null; overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); const unchanged = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) === submitted; if (unchanged) equipmentHold?.complete?.(); return unchanged ? true : { draftRetained: true }; }).catch(error => { alert(error.message); return false; }); // NEW
             } // NEW
             // Preserve unmatched legacy preference IDs; missing catalogs must not erase saved data. // CHANGE
             if (!canSaveState(state)) {
@@ -1757,6 +1781,7 @@ Draw.loadPlugin(function (ui) {
                 fireTrellisEvent(EVENTS.WORKLOAD_ASSUMPTIONS_CHANGED, { moduleCell: state.moduleCell }); // CHANGE
             } catch (error) { alert(error.message); return false; } // CHANGE
             state.validationReport = null; overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); // CHANGE: successful correction clears stale error feedback.
+            graph.__trellisQuickstart?.completeTask?.(learning); // NEW
             state.savedSnapshot = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); equipmentHold?.complete?.(); // CHANGE
             return true;
         }
@@ -1816,6 +1841,7 @@ Draw.loadPlugin(function (ui) {
         const touchCatalog = event => { if (!event.target.dataset.viewControl) equipmentHold?.touch(); }; // CHANGE: display preferences and filters do not acquire an editing hold.
         overlay.addEventListener('input', touchCatalog); overlay.addEventListener('change', touchCatalog); // CHANGE
         render();
+        (focusableControls()[0] || overlay).focus(); // CHANGE
     }
 
     function renderHeader(close) {

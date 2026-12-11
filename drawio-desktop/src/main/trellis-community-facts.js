@@ -1,4 +1,5 @@
 import { canonical } from './trellis-share-protocol.js'; // NEW
+import { verifyCommunityIdentity } from './trellis-community-membership.js'; // NEW
 import { verifiedCommunityView } from './trellis-community-proof-reader.js'; // NEW
 /** Domain decisions request explicit authenticated facts; an omitted fact is never an empty directory. */ // NEW
 import { verifyCommunityAuthority } from './trellis-community-current-state.js'; // NEW
@@ -16,6 +17,11 @@ function facts(verified) { // NEW
         device: id => { // NEW
             if (!selected) throw proofError('SYNC_CONTRACT_UNSUPPORTED', 'Indexed community device facts are required.'); // NEW
             const device = get('transportDevices', id); if (!device) return null; // NEW
+            if (device.witness?.membershipIdentityId) { // NEW
+                const membership = get('explicitMembers', device.witness.membershipIdentityId), binding = membership && verifyCommunityIdentity(membership); // NEW
+                if (!binding || binding.identityId !== device.identityId || !binding.devices.some(memberDevice => memberDevice.deviceId === id && memberDevice.publicKey === device.publicKey)) throw proofError('PROOF_CONTRADICTION', 'Device routing contradicts its explicit identity membership.'); // NEW
+                return device; // NEW
+            } // NEW
             const anchor = device.witness?.anchor, source = get('evidence', anchor?.shareId), admitted = get('gardens', anchor?.diagramId), detached = get('detachments', anchor?.diagramId); // NEW
             const garden = admitted || detached, member = source?.payload?.members.find(row => row.identityId === device.identityId); // NEW
             if (!garden || canonical(garden.anchor) !== canonical(anchor) || source.payload.deleted || !member?.devices.some(row => row.deviceId === id && row.publicKey === device.publicKey)) throw proofError('PROOF_CONTRADICTION', 'Device routing contradicts its retained source evidence.'); // NEW

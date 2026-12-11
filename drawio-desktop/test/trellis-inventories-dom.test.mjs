@@ -21,6 +21,23 @@ function deferred() { // CHANGE
     let resolve, reject; const promise = new Promise((accept, fail) => { resolve = accept; reject = fail; }); return { promise, resolve, reject }; // CHANGE
 } // CHANGE
 
+test('seed actions lock before loading activation and cannot be duplicated or closed mid-activation', async t => { // NEW
+    const h = await harness(t); await h.window.TrellisInventories.openSeeds(); const gate = deferred(); // NEW
+    h.window.TrellisLoading = { begin: () => ({ ready: gate.promise, finish: async () => {} }), clearInput() {} }; // NEW
+    const dialog = h.document.querySelector('[role=dialog]'); h.button('Save').click(); h.button('Save').click(); h.button('Close').click(); // NEW
+    assert.equal(dialog.isConnected, true, 'a pending activation owns the action lock'); gate.resolve(); await h.settle(); await h.settle(); // NEW
+    assert.equal(h.saves.length, 1); // NEW
+}); // NEW
+
+test('graph-backed seed saves refresh the editor snapshot before another save', async t => { // NEW
+    const h = await harness(t), snapshot = await h.window.trellisInventories.read(), writes = []; // NEW
+    h.window.TrellisOwnerWorkspace = { open: async () => ({ snapshot, gardenRef: snapshot.garden, managed: true, async save(command) { writes.push(structuredClone(command)); snapshot.seeds = h.window.TrellisSeedsCore.normalize({ ...snapshot.seeds, items: command.items }); return snapshot; } }) }; // NEW: match the production workspace's top-level snapshot replacement.
+    await h.window.TrellisInventories.openSeeds({ garden: { id: 'garden' }, ui: { editor: { graph: {} } } }); // NEW
+    const quantity = () => h.document.querySelectorAll('tbody input')[1]; quantity().value = '50'; quantity().dispatchEvent(new h.window.Event('change')); h.button('Save').click(); await h.settle(); await h.settle(); // NEW
+    assert.equal(snapshot.seeds.items[0].seeds, 50); assert.equal(quantity().value, '50'); h.button('Save').click(); await h.settle(); await h.settle(); // NEW
+    assert.equal(writes[1].items[0].seeds, 50); // NEW
+}); // NEW
+
 test('inventory creation, saving, and dismissal use semantic action variants', async t => { // CHANGE
     const h = await harness(t, { styles: true }); await h.window.TrellisInventories.openSeeds(); await h.settle(); // CHANGE
     const dialog = h.document.querySelector('[role="dialog"]'); assertButtonContract(dialog); // CHANGE

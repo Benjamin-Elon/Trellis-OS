@@ -74,6 +74,15 @@ test('native opening, New, cancellation, retry and busy rejection reuse the prod
     const directory = await profile(t), run = launch(directory, 'single-window'); t.after(run.terminate); // NEW
     const result = await run.result; successful(result); assert.match(result.output, /^LIFECYCLE_SINGLE_WINDOW: passed\r?$/m); // NEW
 }); // NEW
+
+test('native garden close and reopen dispose rosters without permission rejection or collaboration edits', { timeout: 65000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS }, async t => { // NEW
+    const directory = await profile(t), run = launch(directory, 'roster-reset'); t.after(run.terminate); // NEW
+    const result = await run.result; successful(result); // NEW
+    assert.doesNotMatch(result.stderr + result.output, /Owned transport shutdown failed|An owned transport did not finish shutdown|SERVICE_STOP_TIMEOUT/); // NEW: managed-project cleanup failures cannot be hidden by a zero exit code.
+    const evidence = result.output.match(/^LIFECYCLE_ROSTER_RESET: (.+)\r?$/m); assert.ok(evidence, result.output); // NEW
+    assert.deepEqual(JSON.parse(evidence[1]), { cycles: 2, switchedProjects: true, guardedClears: 9, rejected: 0, authoredRequests: 0 }); // NEW
+    t.diagnostic(evidence[0]); // NEW: retain the production lifecycle evidence in successful reports.
+}); // NEW
 test('cold and running production editors review invitation files without replacing documents', { timeout: 65000 + PARENT_SHUTDOWN_MS + 2 * OUTER_MARGIN_MS }, async t => { // NEW
     const directory = await profile(t), filename = path.join(directory, 'Cold garden.trellis-invite'); // NEW
     const { SYNC_PROTOCOL, encodeBlock } = await import('../src/main/trellis-share-protocol.js'); // NEW

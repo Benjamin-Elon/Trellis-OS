@@ -13,8 +13,8 @@ export function createExchangeActivityIndex({ now = Date.now } = {}) { // NEW
     function rebuild() { // NEW
         const verified = []; let complete = !partial; // NEW
         for (const entry of orderedEntries) { // NEW
-            let authorized = false; try { authorized = entry.authorized(); } catch (_) { /* Permission has expired. */ } // NEW
-            if (!authorized || entry.expires <= now()) { complete = false; continue; } // NEW
+            let authorized = false, paused = false; try { authorized = entry.authorized(); paused = entry.isPaused?.() === true; } catch (_) { authorized = false; /* Permission or source state could not be verified. */ } // CHANGE
+            if (!authorized || !paused && entry.expires <= now()) { complete = false; continue; } // CHANGE: intentional pauses suspend freshness checks, never access checks.
             verified.push(entry.row); // NEW
         } // NEW
         const next = canonical([complete, verified]); // NEW

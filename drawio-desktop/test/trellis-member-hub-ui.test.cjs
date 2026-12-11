@@ -21,7 +21,7 @@ function fixture(t, { profiles = false } = {}) { // NEW
         beginEdit: async args => { calls.push(['begin', args]); return { state: 'accepted', sessionId: args.operationId, remainingMs: 240000, expiresAt: Date.now() + 30000 }; }, // CHANGE
         renewEdit: async args => { calls.push(['renew', args]); return { state: 'accepted', expiresAt: Date.now() + 30000 }; }, // CHANGE
         endEdit: async args => { calls.push(['end', args]); return { state: 'accepted' }; }, edit: async args => { calls.push(['edit', args]); return { state: 'accepted' }; }, // CHANGE
-        notificationPreferences: async () => ({ desktop: false }), send: async args => { calls.push(['send', args]); return { state: 'queued' }; }, onStatus: fn => { listeners.status = fn; }, onOpen: fn => { listeners.open = fn; },
+        notificationPreferences: async () => ({ desktop: false }), refresh: async args => { calls.push(['refresh', args]); }, send: async args => { calls.push(['send', args]); return { state: 'queued' }; }, onStatus: fn => { listeners.status = fn; }, onOpen: fn => { listeners.open = fn; }, // CHANGE
         members: async () => [{ id: 'alex', name: 'Alex' }, { id: 'maya', name: 'Maya' }], startConversation: async () => ({ id: 'conversation', participants: item.participants })
     };
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
@@ -74,11 +74,137 @@ test('summary subscriptions publish cached attention, source failures and resets
     const f = fixture(t); await settle(); const updates = []; // CHANGE
     const stop = f.w.TrellisMemberHub.subscribeSummary(f.ui, value => updates.push(value)); assert.equal(updates.at(-1).count, 1); // CHANGE
     f.w.trellisMemberHub.summary = async () => { throw Error('Offline source'); }; await f.controller.refresh(); // CHANGE
-    assert.equal(updates.at(-1).complete, false); assert.equal(f.w.TrellisMemberHub.attentionLabel(updates.at(-1)), '1+'); // CHANGE
+    assert.equal(updates.at(-1).complete, false); assert.equal(f.w.TrellisMemberHub.attentionLabel(updates.at(-1)), 1); // CHANGE
     let finish; f.w.trellisMemberHub.summary = () => new Promise(resolve => { finish = resolve; }); const pending = f.controller.refresh(); // CHANGE
     f.identity(null); f.listeners.lock(); assert.equal(updates.at(-1), null); const afterReset = updates.length; // CHANGE
     finish({ identityId: 'alex', count: 99, complete: true, canManageAccess: true }); await pending; assert.equal(updates.length, afterReset); // CHANGE
     stop(); f.listeners.lock(); assert.equal(updates.length, afterReset); // CHANGE
+}); // CHANGE
+
+test('source recovery updates closed anchors and subscribers without a focus or navigation change', async t => { // CHANGE
+    const f = fixture(t); await settle(); const updates = []; f.controller.subscribeSummary(value => updates.push(value)); // CHANGE
+    let complete = false; f.w.trellisMemberHub.summary = async () => ({ identityId: 'alex', groups: [], count: 0, complete }); // CHANGE
+    await f.controller.refresh(); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
+    const editor = f.w.document.getElementById('editor'); editor.focus(); complete = true; f.listeners.status(); // CHANGE
+    await new Promise(resolve => setTimeout(resolve, 200)); // CHANGE
+    assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); assert.equal(updates.at(-1).complete, true); // CHANGE
+    assert.equal(f.controller.getState().visible, false); assert.equal(f.w.document.activeElement, editor); assert.equal(editor.value, 'Unsaved garden draft'); // CHANGE
+}); // CHANGE
+
+test('older summary responses and failures cannot replace a newer confirmed count', async t => { // CHANGE
+    const f = fixture(t); await settle(); const updates = []; f.controller.subscribeSummary(value => updates.push(value)); // CHANGE
+    for (const fails of [false, true]) { // CHANGE
+        let finish, reject; f.w.trellisMemberHub.summary = () => new Promise((resolve, fail) => { finish = resolve; reject = fail; }); // CHANGE
+        const old = f.controller.refresh(); // CHANGE
+        f.w.trellisMemberHub.summary = async () => ({ identityId: 'alex', count: 0, complete: true }); await f.controller.refresh(); // CHANGE
+        const before = updates.length; if (fails) reject(Error('Old source failed')); else finish({ identityId: 'alex', count: 9, complete: false }); await old; // CHANGE
+        assert.equal(updates.length, before); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
+    } // CHANGE
+}); // CHANGE
+
+test('a source hint fences an old response before the debounce and disposal fences pending results', async t => { // CHANGE
+    const f = fixture(t); await settle(); const updates = []; f.controller.subscribeSummary(value => updates.push(value)); // CHANGE
+    let finish; f.w.trellisMemberHub.summary = () => new Promise(resolve => { finish = resolve; }); // CHANGE
+    const old = f.controller.refresh(); f.listeners.status(); const before = updates.length; finish({ identityId: 'alex', count: 9, complete: false }); await old; // CHANGE
+    assert.equal(updates.length, before); // CHANGE
+    const pending = f.controller.refresh(); for (const cleanup of f.ui.destroyFunctions) cleanup(); const afterDispose = updates.length; // CHANGE
+    finish({ identityId: 'alex', count: 9, complete: true }); await pending; assert.equal(updates.length, afterDispose); assert.equal(updates.at(-1), null); // CHANGE
+}); // CHANGE
+
+test('a pending summary from the previous account cannot restore that account badge', async t => { // CHANGE
+    const f = fixture(t); await settle(); const updates = []; f.controller.subscribeSummary(value => updates.push(value)); // CHANGE
+    let finish; f.w.trellisMemberHub.summary = () => new Promise(resolve => { finish = resolve; }); const old = f.controller.refresh(); // CHANGE
+    f.identity({ identityId: 'maya', username: 'Maya', generation: 2 }); f.w.trellisMemberHub.summary = async () => ({ identityId: 'maya', count: 0, complete: true }); await f.listeners.identity(); await settle(); // CHANGE: native identity hints launch their refresh asynchronously.
+    const before = updates.length; finish({ identityId: 'alex', count: 9, complete: false }); await old; // CHANGE
+    assert.equal(updates.length, before); assert.equal(updates.at(-1).identityId, 'maya'); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
+}); // CHANGE
+
+test('inbox-derived counts reach combined-menu summary subscribers', async t => { // CHANGE
+    const f = fixture(t); await settle(); const updates = []; f.controller.subscribeSummary(value => updates.push(value)); // CHANGE
+    f.w.trellisMemberHub.inbox = async () => ({ identityId: 'alex', groups: [], rows: [], count: 0, complete: false }); // CHANGE
+    await f.controller.open({ view: 'inbox' }); assert.equal(updates.at(-1).complete, false); assert.equal(updates.at(-1).count, 0); // CHANGE
+}); // CHANGE
+
+test('badges show only positive known counts independently of completeness', t => { // CHANGE
+    const f = fixture(t), label = f.w.TrellisMemberHub.attentionLabel; // CHANGE
+    for (const complete of [true, false]) { assert.equal(label({ count: 0, complete }), ''); assert.equal(label({ count: 3, complete }), 3); } // CHANGE
+    for (const value of [null, undefined, {}, { count: -1 }, { count: NaN }, { count: '3' }]) assert.equal(label(value), ''); // CHANGE
+}); // CHANGE
+
+test('initial checking is separate from counts and routine background checks stay quiet', async t => { // CHANGE
+    const f = fixture(t); let finish; const states = []; f.w.trellisMemberHub.summary = () => new Promise(resolve => { finish = resolve; }); // CHANGE
+    f.controller.subscribeSourceStatus(state => states.push(state)); await settle(); assert.equal(states.at(-1), 'checking'); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
+    finish({ identityId: 'alex', count: 0, complete: true }); await settle(); assert.equal(states.at(-1), 'idle'); // CHANGE
+    const before = states.length, pending = f.controller.refresh(); await settle(); assert.equal(states.length, before); // CHANGE
+    finish({ identityId: 'alex', count: 0, complete: false }); await pending; assert.equal(states.at(-1), 'incomplete'); // CHANGE
+}); // CHANGE
+
+test('Retry shares one operation, preserves known counts, and restores focus when recovery hides its row', async t => { // CHANGE
+    const f = fixture(t); await settle(); let healthy = false, finish, calls = 0; // CHANGE
+    f.w.trellisMemberHub.summary = async () => ({ identityId: 'alex', groups: [], count: healthy ? 0 : 3, complete: healthy }); // CHANGE
+    f.w.trellisMemberHub.refresh = () => { calls++; return new Promise(resolve => { finish = () => { healthy = true; resolve(); }; }); }; // CHANGE
+    await f.controller.open(); const row = f.w.document.querySelector('.trellis-member-source-status'), retry = row.querySelector('button'), messages = row.previousElementSibling; // CHANGE
+    assert.equal(messages.querySelector('.trellis-member-action-label').textContent, 'Messages'); assert.equal(row.hidden, false); assert.equal(f.anchor.querySelector('.trellis-member-badge').textContent, '3'); // CHANGE
+    retry.focus(); const first = f.controller.retrySources(), second = f.controller.retrySources(); assert.equal(first, second); await settle(); // CHANGE
+    assert.equal(calls, 1); assert.equal(retry.disabled, true); assert.match(row.textContent, /Checking for new activity/); assert.equal(f.anchor.querySelector('.trellis-member-badge').textContent, '3'); // CHANGE
+    finish(); assert.equal(await first, true); assert.equal(row.hidden, true); assert.equal(f.w.document.activeElement, messages); // CHANGE
+    assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); assert.equal(messages.querySelector('.trellis-member-badge'), null); // CHANGE
+}); // CHANGE
+
+test('failed Retry retains known activity and does not replace operation feedback', async t => { // CHANGE
+    const f = fixture(t); await settle(); await f.controller.open(); const states = []; f.controller.subscribeSourceStatus(state => states.push(state)); // CHANGE
+    const operation = f.w.document.querySelector('.trellis-member-status'); operation.textContent = 'Existing operation result'; // CHANGE
+    f.w.trellisMemberHub.refresh = async () => { throw Error('Source path is private'); }; // CHANGE
+    assert.equal(await f.controller.retrySources(), false); assert.deepEqual(states, ['idle', 'checking', 'incomplete']); // CHANGE
+    assert.equal(f.anchor.querySelector('.trellis-member-badge').textContent, '1'); assert.equal(operation.textContent, 'Existing operation result'); // CHANGE
+    assert.match(f.w.document.querySelector('.trellis-member-source-status').textContent, /Some sources couldn’t be checked/); // CHANGE
+}); // CHANGE
+
+test('source status stays out of profile and conversation views and Retry preserves drafts', async t => { // CHANGE
+    const f = fixture(t, { profiles: true }); await settle(); await f.controller.open(); f.click('My profile'); await settle(); // CHANGE
+    const field = f.w.document.querySelector('[data-profile-field=aboutMe]'); type(f, field, 'Keep profile text'); field.focus(); // CHANGE
+    f.w.trellisMemberHub.refresh = async () => { throw Error('Offline'); }; await f.controller.retrySources(); // CHANGE
+    assert.equal(f.w.document.querySelector('.trellis-member-source-status')?.hidden ?? true, true); assert.equal(field.value, 'Keep profile text'); assert.equal(f.w.document.activeElement, field); // CHANGE
+    f.listeners.lock(); await f.controller.open({ view: 'conversation', groupKey: 'garden-key', conversationId: 'conversation' }); // CHANGE
+    const draft = composer(f); type(f, draft, 'Keep conversation text'); draft.focus(); await f.controller.retrySources(); // CHANGE
+    assert.equal(f.w.document.querySelector('.trellis-member-source-status')?.hidden ?? true, true); assert.equal(draft.value, 'Keep conversation text'); assert.equal(f.w.document.activeElement, draft); // CHANGE
+}); // CHANGE
+
+test('inbox Retry disables Refresh and an incomplete empty view does not claim a confirmed zero', async t => { // CHANGE
+    const f = fixture(t); await settle(); let finish; f.w.trellisMemberHub.summary = async () => ({ identityId: 'alex', groups: [], count: 0, complete: false }); // CHANGE
+    f.w.trellisMemberHub.inbox = async () => ({ identityId: 'alex', groups: [], rows: [], count: 0, complete: false }); // CHANGE
+    f.w.trellisMemberHub.refresh = () => new Promise(resolve => { finish = resolve; }); await f.controller.open({ view: 'inbox', groupKey: 'garden-key' }); // CHANGE
+    assert.match(f.w.document.querySelector('.trellis-member-list').textContent, /No known unread activity/); // CHANGE
+    const pending = f.controller.retrySources(); await settle(); const refresh = [...f.w.document.querySelectorAll('button')].find(control => control.textContent === 'Refresh'); assert.equal(refresh.disabled, true); // CHANGE
+    finish(); assert.equal(await pending, false); assert.equal([...f.w.document.querySelectorAll('button')].find(control => control.textContent === 'Refresh').disabled, false); // CHANGE
+}); // CHANGE
+
+test('Retry completion after an identity reset cannot restore source status or counts', async t => { // CHANGE
+    const f = fixture(t); await settle(); let finish; const states = []; f.controller.subscribeSourceStatus(state => states.push(state)); // CHANGE
+    f.w.trellisMemberHub.refresh = () => new Promise(resolve => { finish = resolve; }); const pending = f.controller.retrySources(); await settle(); // CHANGE
+    f.identity(null); f.listeners.lock(); assert.equal(states.at(-1), 'idle'); const before = states.length; finish(); assert.equal(await pending, false); // CHANGE
+    assert.equal(states.length, before); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
+}); // CHANGE
+
+test('a source update during Retry fences the older result and receives a follow-up read', async t => { // CHANGE
+    const f = fixture(t); await settle(); let finish, started; const waiting = new Promise(resolve => { started = resolve; }); // CHANGE
+    f.w.trellisMemberHub.summary = () => new Promise(resolve => { finish = resolve; started(); }); // CHANGE
+    const pending = f.controller.retrySources(); await waiting; f.listeners.status(); // CHANGE
+    f.w.trellisMemberHub.summary = async () => ({ identityId: 'alex', count: 0, complete: true }); finish({ identityId: 'alex', count: 9, complete: false }); await pending; // CHANGE
+    await new Promise(resolve => setTimeout(resolve, 200)); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
+    const states = []; f.controller.subscribeSourceStatus(state => states.push(state)); assert.equal(states.at(-1), 'idle'); // CHANGE
+}); // CHANGE
+
+test('account action icons preserve labels, semantics, permissions, and accessible names', async t => { // CHANGE
+    const f = fixture(t, { profiles: true }); await settle(); await f.controller.open(); // CHANGE
+    for (const label of ['Account & devices', 'My profile', 'Messages', 'Sign out']) { // CHANGE
+        const control = [...f.w.document.querySelectorAll('.trellis-member-body button')].find(item => item.querySelector('.trellis-member-action-label')?.textContent === label); assert.ok(control, label); // CHANGE
+        const icon = control.querySelector('svg'); assert.equal(icon.getAttribute('aria-hidden'), 'true'); assert.equal(icon.getAttribute('focusable'), 'false'); assert.equal(icon.getAttribute('width'), '16'); // CHANGE
+        assert.equal(control.textContent.startsWith(label), true); // CHANGE
+    } // CHANGE
+    assert.equal([...f.w.document.querySelectorAll('button')].some(control => control.textContent === 'Manage access'), false); // CHANGE
+    assert.equal(f.w.TrellisMemberHub.createActionIcon('__proto__'), null); assert.equal(f.anchor.querySelectorAll('svg').length, 1); // CHANGE
+    await f.controller.refresh(); assert.equal(f.anchor.querySelectorAll('svg').length, 1); // CHANGE
 }); // CHANGE
 
 test('an identity read started before locking cannot restore attention after reset', async t => { // CHANGE
@@ -185,7 +311,7 @@ test('expanded Messages includes its owned guide in keyboard containment without
 }); // NEW
 
 test('Member hub actions and dynamically rebuilt messaging controls follow the semantic contract', async t => { // CHANGE
-    const f = fixture(t), variant = label => [...f.w.document.querySelectorAll('.trellis-member-hub button')].find(button => button.firstChild?.nodeValue?.trim() === label)?.dataset.trellisButtonVariant; // CHANGE: badges are separate from the action label.
+    const f = fixture(t), variant = label => [...f.w.document.querySelectorAll('.trellis-member-hub button')].find(button => (button.querySelector('.trellis-member-action-label')?.textContent || button.firstChild?.nodeValue)?.trim() === label)?.dataset.trellisButtonVariant; // CHANGE: badges are separate from the action label.
     await settle(); await f.controller.open(); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE
     assert.equal(variant('Messages'), 'open'); assert.equal(variant('Sign out'), 'close'); assert.equal(variant('×'), 'close'); // CHANGE
     f.click('Messages'); await settle(); f.click('Willow Garden'); await settle(); assertButtonContract(f.w.document.querySelector('.trellis-member-hub')); // CHANGE

@@ -22,7 +22,7 @@ test('managed Undo acquires holds between two production preflights and retains 
 test('a failed post-acquisition check releases only newly acquired claims', async t => {
     const { h, cell, calls } = setup(t, (input, calls) => input.kind === 'history-preflight' && calls.filter(call => call.kind === 'history-preflight').length === 2 ? { ok: false, code: 'CONFLICT', reason: 'Newer accepted content' } : null); // NEW
     h.w.collaboration.holds.push({ key: '["","other"]', sessionId: 'session', claimId: 'existing-claim', expiresAt: null }); // NEW
-    assert.equal(await h.undo.undo(), false); assert.equal(cell.getAttribute('label'), 'Edited'); assert.equal(h.undo.history.length, 0); // NEW
+    assert.equal(await h.undo.undo(), false); assert.equal(cell.getAttribute('label'), 'Edited'); assert.equal(h.undo.history.length, 1); // CHANGE: failed checks retain the entry until an explicit skip.
     assert.equal(calls.at(-1).kind, 'release'); assert.deepEqual(Array.from(calls.at(-1).claimIds), ['new-claim']); assert.equal(h.w.collaboration.holds[0].claimId, 'existing-claim'); // NEW
 });
 test('unavailable coordinator checks preserve history without acquiring holds', async t => {
@@ -43,3 +43,12 @@ test('preflight waits for an in-flight save and checks against its resulting acc
     const operation = h.undo.undo(); await Promise.resolve(); assert.equal(calls.length, 0); // NEW
     h.w.collaborationBaseline = h.ui.getFileData(); finish(); assert.equal(await operation, true); assert.equal(calls[0].baseXml.includes('Edited'), true); assert.equal(cell.getAttribute('label'), 'object'); // NEW
 });
+
+test('production preflight negotiates purpose evidence only with an advertising coordinator', async t => { // CHANGE
+    const { h, calls } = setup(t, input => input.kind === 'history-preflight' ? { ok: true, historyEvidenceVersion: 2, targets: ['["","object"]'] } : null); // CHANGE
+    assert.equal(await h.undo.undo(), true); // CHANGE
+    const checks = calls.filter(call => call.kind === 'history-preflight'); assert.equal(checks.length, 3); // CHANGE
+    assert.equal(checks[0].evidenceVersion, undefined, 'the capability probe retains legacy strict evidence'); // CHANGE
+    assert.equal(checks[1].evidenceVersion, 2); assert.equal(checks[1].requirements['["","1"]'], 'ancestor'); // CHANGE
+    assert.equal(checks[1].expectedObjects['["","1"]'], h.w.TrellisSessionHistory.evidence(h.w.TrellisSessionHistory.capture(h.w.collaborationBaseline).objects.get('["","1"]'), 'ancestor')); // CHANGE
+}); // CHANGE

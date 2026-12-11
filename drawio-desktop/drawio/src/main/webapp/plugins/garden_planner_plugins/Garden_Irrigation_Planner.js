@@ -93,7 +93,6 @@ Draw.loadPlugin(function (ui) {
     ];
     const PIPE_EDGE_BASE_STYLE = "edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2f80ed;";
     const PIPE_EDGE_STYLE_MODES = Object.freeze({ straight: "straight", curved: "curved" });
-    const GENERATED_PIPE_EDGE_BASE_STYLE = "edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#4d8f6f;";
     const DIRECT_LINK_EDGE_STYLE = "edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;html=1;strokeColor=#7c3aed;";
     const CONNECTION_EDGE_ANCHOR_STYLE_KEYS = ["exitX", "exitY", "exitDx", "exitDy", "exitPerimeter", "entryX", "entryY", "entryDx", "entryDy", "entryPerimeter"]; // NEW
     const PART_STATE_PLANNED = "planned";
@@ -308,6 +307,7 @@ Draw.loadPlugin(function (ui) {
         starterPart("hose_standpipe_1_2", "Manual hose standpipe", "standpipe", 22, 1, 1, input("barb", "1/2", "standpipe"), output("barb", "1/2", "standpipe"), { flowGpm: 2.0, operatingPressurePsi: 20 }) // CHANGE
     ].concat(GENERATED_THREAD_CONNECTOR_CATALOG_ITEMS, GENERATED_CONNECTOR_CATALOG_ITEMS);
 
+    let irrigationDisposed = false; // CHANGE
     let activeIrrigationMode = null;
     let hudSyncTimer = null;
     let hudSyncModuleCell = null;
@@ -4007,10 +4007,7 @@ Draw.loadPlugin(function (ui) {
         return (path.hydraulic.warnings || []).slice();
     }
 
-    function findReusableCells(moduleCell, ids, expectedCount) {
-        const cells = (ids || []).map(function (id) { return findCellById(moduleCell, id); }).filter(Boolean);
-        return cells.length === expectedCount ? cells : [];
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
     function updateGeneratedComponentCell(cell, part, partId, pathId) {
         if (!cell) return;
@@ -4028,97 +4025,9 @@ Draw.loadPlugin(function (ui) {
         applyPartCellLifecycleStyle(cell);
     }
 
-    function updateGeneratedPipeEdge(edge, pipePartId, pathId) {
-        if (!edge) return;
-        const moduleCell = findGardenModuleAncestor(edge);
-        const state = partStateForCell(edge);
-        setCellAttrs(edge, {
-            label: pipeEdgeDisplayLabelForPart(moduleCell, pipePartId || "", ConnectorRules.portConnectorForCell(moduleCell, edge.source, "output"), ConnectorRules.portConnectorForCell(moduleCell, edge.target, "input")),
-            [ATTRS.PIPE_EDGE]: "1",
-            [ATTRS.PIPE_PART_ID]: pipePartId || "",
-            [ATTRS.PART_STATE]: state,
-            [ATTRS.PATH_ID]: pathId,
-            [ATTRS.GENERATED]: "1"
-        });
-        applyPipeEdgeLifecycleStyle(edge, moduleCell, GENERATED_PIPE_EDGE_BASE_STYLE);
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
-    function commitStagedPath(moduleCell, stagedPath) {
-        const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
-        if (context && context.current()?.kind !== 'generated-content') return context.run('generated-content', { // NEW
-          id: 'irrigation-path:' + stagedPath.id, // NEW
-          title: 'Generate irrigation path', // NEW
-          cells: () => [moduleCell], // NEW
-          retry: () => { // NEW
-            const current = model.getCell(moduleCell.id); // NEW
-            if (current) return commitStagedPath(current, stagedPath); // NEW
-          }, // NEW
-          deferredValue: { // NEW
-            ...stagedPath, // NEW
-            blockingErrors: ['Path generation deferred while an object is being edited.'] // NEW
-          } // NEW
-        }, () => commitStagedPath(moduleCell, stagedPath)); // NEW: hydraulic validation and geometry are recomputed inside the existing commit path.
-        const catalog = IrrigationCatalog.read(moduleCell);
-        const path = Object.assign({}, stagedPath);
-        const previous = readPaths(moduleCell).find(function (existing) { return existing.id === path.id; }) || {};
-        if (!path.componentCellIds || !path.componentCellIds.length) path.componentCellIds = (previous.componentCellIds || []).slice();
-        if (!path.pipeEdgeIds || !path.pipeEdgeIds.length) path.pipeEdgeIds = (previous.pipeEdgeIds || []).slice();
-        path.hydraulic = Hydraulics.calculatePath(moduleCell, path);
-        const blockers = Hydraulics.validatePathGraph(moduleCell, path)
-            .concat(Hydraulics.validatePathCompatibility(moduleCell, path))
-            .concat(Hydraulics.validateSharedCapacity(moduleCell, path))
-            .concat(hydraulicBlockingErrors(path));
-        if (blockers.length) {
-            path.blockingErrors = blockers;
-            return path;
-        }
-        const sourceEndpoint = findCellById(moduleCell, path.sourceEndpointId);
-        const targetEndpoint = findCellById(moduleCell, path.targetEndpointId);
-        const sourceGeo = getGeometry(sourceEndpoint) || { x: 24, y: 72, width: 80, height: 34 };
-        const parent = moduleCell;
-        const createdComponents = [];
-        const createdEdges = [];
-        const x0 = Number(sourceGeo.x || 0) + 110;
-        const y0 = Number(sourceGeo.y || 0);
-
-        model.beginUpdate && model.beginUpdate();
-        try {
-            const reusableComponents = findReusableCells(moduleCell, path.componentCellIds, path.partIds.length);
-            path.partIds.forEach(function (partId, index) {
-                const part = partById(catalog, partId);
-                const label = part ? part.name : partId;
-                const component = reusableComponents[index] || createVertex(parent, label, x0 + (index * 96), y0, 84, 34,
-                    ASSEMBLY_PART_PLANNED_STYLE,
-                    {});
-                updateGeneratedComponentCell(component, part, partId, path.id);
-                if (component) createdComponents.push(component);
-            });
-
-            const chain = [sourceEndpoint].concat(createdComponents).concat([targetEndpoint]).filter(Boolean);
-            const reusableEdges = findReusableCells(moduleCell, path.pipeEdgeIds, Math.max(0, chain.length - 1));
-            for (let i = 0; i < chain.length - 1; i++) {
-                const edgeLabel = pipeEdgeDisplayLabelForPart(moduleCell, path.pipePartId, ConnectorRules.portConnectorForCell(moduleCell, chain[i], "output"), ConnectorRules.portConnectorForCell(moduleCell, chain[i + 1], "input"));
-                const edge = reusableEdges[i] || createEdge(parent, chain[i], chain[i + 1], edgeLabel, pipeEdgeStyleForPart(moduleCell, path.pipePartId, GENERATED_PIPE_EDGE_BASE_STYLE), { label: edgeLabel });
-                if (edge) {
-                    edge.source = chain[i];
-                    edge.target = chain[i + 1];
-                    updateGeneratedPipeEdge(edge, path.pipePartId, path.id);
-                }
-                if (edge) createdEdges.push(edge);
-            }
-            path.componentCellIds = createdComponents.map(getCellId).filter(Boolean);
-            path.pipeEdgeIds = createdEdges.map(getCellId).filter(Boolean);
-            path.committedAt = new Date().toISOString();
-
-            const paths = readPaths(moduleCell).filter(function (existing) { return existing.id !== path.id; });
-            paths.push(path);
-            writePaths(moduleCell, paths);
-        } finally {
-            model.endUpdate && model.endUpdate();
-        }
-
-        return path;
-    }
+    // CHANGE: retired private helper removed after caller and active-path coverage verification.
 
     function commitBedTemplate(moduleCell, pathId, bedCell, template, options) { // CHANGE
         const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
@@ -8120,7 +8029,7 @@ Draw.loadPlugin(function (ui) {
             const hud = document.createElement("div");
             hud.className = "trellis-irrigation-mode-hud";
             hud.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
-            hud.style.cssText = "position:absolute;z-index:1005;width:max-content;max-width:min(460px,calc(100vw - 32px));min-width:0;box-sizing:border-box;overflow:hidden;background:var(--trellis-surface-canvas,#fff);border:1px solid var(--trellis-control-border,#777);border-radius:6px;box-shadow:0 3px 12px rgba(0,0,0,.22);padding:8px;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#222);display:flex;flex-direction:column;gap:6px;pointer-events:auto;"; // CHANGE: shared roles own surface colors and borders.
+            hud.style.cssText = "position:absolute;z-index:" + GRAPH_OVERLAY_Z.CONTROL + ";width:max-content;max-width:min(460px,calc(100vw - 32px));min-width:0;box-sizing:border-box;overflow:hidden;background:var(--trellis-surface-canvas,#fff);border:1px solid var(--trellis-control-border,#777);border-radius:6px;box-shadow:0 3px 12px rgba(0,0,0,.22);padding:8px;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#222);display:flex;flex-direction:column;gap:6px;pointer-events:auto;"; // CHANGE: controls use the shared layer contract above growth annotations.
             hud.dataset.trellisSurface = 'canvas'; // NEW: expose the neutral background between section surfaces.
             shieldHudEvents(hud);
             if (analysisView) renderAnalysisHud(session, hud, analysisView); // NEW
@@ -8130,7 +8039,7 @@ Draw.loadPlugin(function (ui) {
             else if (assemblySelection.length) renderLocalIrrigationHud(session, hud, assemblySelection);
             else if (isGardenBed(selected)) renderGardenBedHud(session, hud, selected);
             else renderModuleIrrigationHud(session, hud);
-            appendOverlayNode(hud);
+            appendIrrigationControlNode(hud); // CHANGE: share the graph-local control layer and its visibility lifecycle.
             session.hud = hud;
             positionHudForSelection(hud, selected, session);
             renderCreationPreview(session); // NEW
@@ -8715,6 +8624,7 @@ Draw.loadPlugin(function (ui) {
         bindSourceDraftField(session, flow, "usableFlowGpm"); // NEW
         bindSourceDraftField(session, pressure, "staticPressurePsi"); // NEW
         const commit = button("Commit Source", function () {
+            const learning = graph.__trellisQuickstart?.captureTask?.('source-saved'); // NEW
             syncSourceDraft(session, label, type, size, flow, pressure); // NEW
             const created = runIrrigationEdit("commitSource", function () { const result = createSourceAssembly(session.moduleCell, label.value.trim() || "Water Source", {
                 connectorType: type.value.trim(),
@@ -8722,6 +8632,7 @@ Draw.loadPlugin(function (ui) {
                 usableFlowGpm: finiteNumber(flow.value, 5),
                 staticPressurePsi: finiteNumber(pressure.value, 45)
             }, creationAnchorOrDefault(session)); scheduleHudGraphStateSync(session.moduleCell); return result; }); // CHANGE
+            graph.__trellisQuickstart?.completeTask?.(learning); // NEW
             clearCreationMode(session); // CHANGE
             selectCell(created.assembly, false);
             renderIrrigationMode(session);
@@ -9619,8 +9530,10 @@ Draw.loadPlugin(function (ui) {
     }
 
     function connectSelectedPorts(session, sourcePort, targetPort) {
+        const learning = graph.__trellisQuickstart?.captureTask?.('irrigation-connected'); // NEW
         const result = runIrrigationEdit("connectSelectedPorts", function () { const connected = createAssemblyConnection(session.moduleCell, sourcePort, targetPort); scheduleHudGraphStateSync(session.moduleCell); return connected; });
         session.message = result.ok ? (result.mode === "merge" ? "Assemblies merged." : result.mode === "direct" ? "Direct link connected." : "Pipe Edge connected.") : result.reason;
+        if (result.ok && hasConnectedBed(session.moduleCell)) graph.__trellisQuickstart?.completeTask?.(learning); // NEW
         if (result.ok) session.selectedPorts = [];
         if (result.ok) session.selectedBoundaries = [];
         renderIrrigationMode(session);
@@ -10435,12 +10348,14 @@ Draw.loadPlugin(function (ui) {
         const connectorOptions = catalogConnectorOptions(session.moduleCell);
         const connector = addSelectField(form, "Connector", ensureOptionValue(connectorOptions.types, profile.connectorType || "barb"), profile.connectorType || "barb");
         const size = addSelectField(form, "Size", ensureOptionValue(connectorOptions.sizes, profile.nominalSize || "3/4"), profile.nominalSize || "3/4");
-        const lockedConnectorFields = sourceConnectorFieldsLocked(session.moduleCell, cell);
+        const lockedConnectorFields = sourceConnectorFieldsLocked(session.moduleCell, cell); // CHANGE
+        form.__trellisQuickstartView = { isStepApplicable: group => group !== 'source-edit-details' || !lockedConnectorFields }; // NEW
         connector.disabled = lockedConnectorFields;
         size.disabled = lockedConnectorFields;
         const flow = addTextField(form, "Flow gpm", profile.usableFlowGpm == null ? "" : profile.usableFlowGpm);
         const pressure = addTextField(form, "Static psi", profile.staticPressurePsi == null ? "" : profile.staticPressurePsi);
         const save = button("Save Source", function () {
+            const learning = graph.__trellisQuickstart?.captureTask?.('source-saved'); // NEW
             runIrrigationEdit("saveSourceProfile", function () { const next = normalizeEndpointProfile(Object.assign({}, profile, {
                 connectorType: connector.value.trim(),
                 nominalSize: size.value.trim(),
@@ -10450,6 +10365,7 @@ Draw.loadPlugin(function (ui) {
             setCellAttrs(cell, { [ATTRS.ENDPOINT_PROFILE_JSON]: JSON.stringify(next) });
             scheduleHudGraphStateSync(session.moduleCell);
             });
+            graph.__trellisQuickstart?.completeTask?.(learning); // NEW
             renderIrrigationMode(session);
         }, "add", "Save the selected water source's label, connector, flow, and pressure."); // CHANGE: explicit action tooltip.
         styleHudOutlineButton(save, HUD_OUTLINE_GREEN);
@@ -12946,12 +12862,14 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function scheduleInactiveEntryOverlayRefresh() {
+        if (irrigationDisposed) return; // CHANGE
         if (inactiveEntryRefreshTimer != null && typeof clearTimeout === "function") clearTimeout(inactiveEntryRefreshTimer);
         inactiveEntryRefreshTimer = typeof setTimeout === "function" ? setTimeout(function () { inactiveEntryRefreshTimer = null; refreshInactiveEntryOverlay(); }, 0) : null;
         if (inactiveEntryRefreshTimer == null) refreshInactiveEntryOverlay();
     }
 
     function refreshInactiveEntryOverlay() {
+        if (irrigationDisposed) return; // CHANGE
         removeHudNode(inactiveEntryOverlay);
         inactiveEntryOverlay = null;
         if (activeIrrigationMode) return;
@@ -12964,9 +12882,9 @@ Draw.loadPlugin(function (ui) {
             openIrrigationMode(moduleCell, { selectCell: selected, preserveViewport: true });
         }, null, "Open irrigation design controls for the selected garden module."); // CHANGE: explicit action tooltip.
         btn.classList.add("trellis-irrigation-enter-mode"); // CHANGE: retain shared semantic classes.
-        btn.style.cssText = "position:absolute;z-index:1005;padding:5px 8px;border:1px solid var(--trellis-blue-border,#2563eb);border-radius:4px;background:var(--trellis-blue-soft,#eff6ff);color:var(--trellis-blue,#1e3a8a);box-shadow:0 2px 8px rgba(0,0,0,.18);font:bold 12px Arial,sans-serif;cursor:pointer;white-space:nowrap;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        btn.style.cssText = "position:absolute;z-index:" + GRAPH_OVERLAY_Z.CONTROL + ";padding:5px 8px;border:1px solid var(--trellis-blue-border,#2563eb);border-radius:4px;background:var(--trellis-blue-soft,#eff6ff);color:var(--trellis-blue,#1e3a8a);box-shadow:0 2px 8px rgba(0,0,0,.18);font:bold 12px Arial,sans-serif;cursor:pointer;white-space:nowrap;pointer-events:auto;"; // CHANGE: remain clickable inside the shared control layer above annotations.
         if (typeof mxEvent !== "undefined" && mxEvent.addListener) mxEvent.addListener(btn, "mousedown", function (evt) { mxEvent.consume(evt); });
-        appendOverlayNode(btn);
+        appendIrrigationControlNode(btn); // CHANGE: use the same graph-local layer as the active HUD.
         positionInactiveEntryOverlay(btn, selected);
         inactiveEntryOverlay = btn;
     }
@@ -13649,7 +13567,6 @@ Draw.loadPlugin(function (ui) {
             ensureBedEndpoint,
             buildPairQueue,
             stagePath,
-            commitStagedPath,
             commitBedTemplate,
             calculatePathHydraulics: Hydraulics.calculatePath,
             estimatePathHydraulics: Hydraulics.estimatePath,
@@ -13783,10 +13700,10 @@ Draw.loadPlugin(function (ui) {
 
     if (typeof window !== "undefined") {
         window.TrellisIrrigationPlanner = graph.__trellisIrrigationPlanner;
-        window.addEventListener('trellisHistoryBeforeRestore', function () {
+        function beforeIrrigationHistoryRestore() { // CHANGE
             cancelPendingHudGraphStateSync();
-        });
-        window.addEventListener('trellisHistoryAfterRestore', function () {
+        } // CHANGE
+        function afterIrrigationHistoryRestore() { // CHANGE
             try { refreshInactiveEntryOverlay(); } catch (e) { }
             try {
                 if (!activeIrrigationMode || !activeIrrigationMode.moduleCell) return;
@@ -13795,7 +13712,14 @@ Draw.loadPlugin(function (ui) {
                 if (restoredModule) activeIrrigationMode.moduleCell = restoredModule;
                 renderIrrigationMode(activeIrrigationMode);
             } catch (e) { }
-        });
+        } // CHANGE
+        window.addEventListener('trellisHistoryBeforeRestore', beforeIrrigationHistoryRestore); window.addEventListener('trellisHistoryAfterRestore', afterIrrigationHistoryRestore); // CHANGE
+        const destroyIrrigationGraph = graph.destroy; // CHANGE
+        graph.destroy = function () { // CHANGE
+            irrigationDisposed = true; finishClosingIrrigationMode(); cancelPendingHudGraphStateSync(); clearTimeout(inactiveEntryRefreshTimer); removeHudNode(inactiveEntryOverlay); inactiveEntryOverlay = null; // CHANGE
+            window.removeEventListener('trellisHistoryBeforeRestore', beforeIrrigationHistoryRestore); window.removeEventListener('trellisHistoryAfterRestore', afterIrrigationHistoryRestore); // CHANGE
+            return destroyIrrigationGraph.apply(this, arguments); // CHANGE
+        }; // CHANGE
     }
 
     addActionAndMenus();

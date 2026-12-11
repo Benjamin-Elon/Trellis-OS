@@ -135,13 +135,13 @@ jobs:
             exit 0
           fi
 
-          # Trellis releases start as drafts so installers and updater metadata can be verified before publishing.
+          # Trellis releases start as drafts so installers and updater metadata can be verified before publishing. # CHANGE: TrellisOS release branding.
           gh release create "${tag}" \
             --repo "${GITHUB_REPOSITORY}" \
             --draft \
             --verify-tag \
-            --title "Trellis OS ${version}" \
-            --notes "Draft release for Trellis OS ${version}. Verify installer assets, updater metadata, and unsigned build warnings before publishing."
+            --title "TrellisOS ${version}" \
+            --notes "Draft release for TrellisOS ${version}. Verify installer assets, updater metadata, and unsigned build warnings before publishing." # CHANGE: TrellisOS release branding.
 
   build:
     name: Build ${{ matrix.name }}

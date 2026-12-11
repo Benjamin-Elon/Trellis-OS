@@ -23,9 +23,16 @@ Draw.loadPlugin(function (ui) {
     let workspaceCursorOverrideActive = false;
     let workspaceCursorPreviousValue = '';
     const workspaceHandleEntries = new Map();
+    let workspaceDisposed = false, workspaceCalloutTimer = null; // CHANGE
+    const refreshSources = []; // CHANGE: release model/view listeners owned by this editor.
     const destroyGraph = graph.destroy; // NEW
     if (typeof destroyGraph === 'function') graph.destroy = function () { // NEW: native mxGraph destruction does not publish a graph event.
         if (cancelWorkspaceHandleDrag) cancelWorkspaceHandleDrag(); // NEW
+        workspaceDisposed = true; window.clearTimeout(workspaceHandleRefreshThread); window.clearTimeout(workspaceCalloutTimer); // CHANGE
+        refreshSources.splice(0).forEach(source => source.removeListener?.(scheduleWorkspaceHandleRefresh)); // CHANGE
+        mxEvent.removeListener(window, 'resize', scheduleWorkspaceHandleRefresh); // CHANGE
+        mxEvent.removeListener(graph.container, 'mouseleave', restoreWorkspaceCursor); // CHANGE
+        workspaceHandleEntries.forEach(entry => entry.handle.remove()); workspaceHandleEntries.clear(); workspaceCalloutDiv?.remove(); restoreWorkspaceCursor(); // CHANGE
         return destroyGraph.apply(this, arguments); // NEW
     }; // NEW
 
@@ -836,7 +843,7 @@ Draw.loadPlugin(function (ui) {
         if (!event.getProperty('suppressed')) refreshWorkspaceHandles(); // NEW: reveal handles at their committed positions.
     }); // NEW
     function scheduleWorkspaceHandleRefresh() {
-        if (workspaceHandleRefreshThread) return;
+        if (workspaceDisposed || workspaceHandleRefreshThread) return; // CHANGE
         workspaceHandleRefreshThread = window.setTimeout(refreshWorkspaceHandles, 0);
     }
 
@@ -1018,7 +1025,7 @@ Draw.loadPlugin(function (ui) {
         host.appendChild(div);
         workspaceCalloutDiv = div;
         graph.__trellisOverlayVisibility?.mark(div); // NEW: informational overlays must not obstruct manipulation.
-        window.setTimeout(function () {
+        window.clearTimeout(workspaceCalloutTimer); workspaceCalloutTimer = window.setTimeout(function () { // CHANGE
             if (div.parentNode) div.parentNode.removeChild(div);
             if (workspaceCalloutDiv === div) workspaceCalloutDiv = null;
         }, WORKSPACE_CALLOUT_MS);
@@ -1033,7 +1040,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function addRefreshListener(source, eventName) {
-        if (source && source.addListener && eventName) source.addListener(eventName, scheduleWorkspaceHandleRefresh);
+        if (source && source.addListener && eventName) { source.addListener(eventName, scheduleWorkspaceHandleRefresh); refreshSources.push(source); } // CHANGE
     }
 
     const selectionModel = graph.getSelectionModel && graph.getSelectionModel();

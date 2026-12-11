@@ -8,6 +8,8 @@ const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // CHANG
 function createSchedulerSummaryFixture(t, options = {}) { // CHANGE
     const f = createSchedulerOverlapFixture(t, options), root = f.api.__testWindow, document = root.document, dom = document.defaultView; // CHANGE
     const stack = [], decisions = [], showDialog = f.ui.showDialog; let schedulerConfig, schedulerEditor; // CHANGE
+    const buttonSource = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'); // CHANGE
+    vm.runInNewContext(buttonSource.slice(0, buttonSource.indexOf('    /** Hide connection affordances')) + '\n})();', { window: root, document }); // CHANGE: summary controls use production semantic classes and theme variables.
     f.ui.showDialog = (element, width, height, _modal, _closable, onClose) => { // CHANGE
         showDialog(element, width, height, _modal, _closable, onClose); // CHANGE: retain the base fixture's allocation-opening observation.
         const container = document.createElement('div'); container.className = 'geDialog'; container.appendChild(element); document.body.appendChild(container); // CHANGE
@@ -33,7 +35,7 @@ function createSchedulerSummaryFixture(t, options = {}) { // CHANGE
     const button = (label, container = active()) => [...container.querySelectorAll('button')].find(node => node.textContent === label); // CHANGE
     const bedControl = label => [...active().querySelectorAll('label')].find(node => node.firstChild?.textContent === label)?.querySelector('input,select,textarea'); // CHANGE
     async function editBed() { // CHANGE
-        const trigger = stack[0].element.querySelector('[data-scheduler-bed-context]'); trigger.click(); // CHANGE
+        const trigger = stack[0].element.querySelector('[data-scheduler-bed-context]'); await waitFor(() => !trigger.disabled); trigger.click(); // CHANGE: wait for the retained parent to finish returning from its previous child editor.
         button('Edit bed conditions').click(); await waitFor(() => active()?.classList.contains('trellis-bed-conditions-editor')); // CHANGE
         return active(); // CHANGE
     } // CHANGE

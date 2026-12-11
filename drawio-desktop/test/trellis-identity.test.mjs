@@ -8,8 +8,60 @@ import path from 'node:path';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'; // NEW: test encryption is injected; these tests never access real OS credentials.
 import vm from 'node:vm'; // NEW
 import { createIdentityService } from '../src/main/trellis-identity-service.js';
+import { createDeviceConnections } from '../src/main/trellis-device-connections.js'; // NEW
+import { createExchangeBroker, createExchangeHttpServer } from '../src/main/trellis-exchange-broker.js'; // NEW
 import { createJournalReadStore, journalPostUnread } from '../src/main/trellis-journal-read-state.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol;
+
+test('public device authority follows pairing and credential changes without exporting password envelopes', async t => { // NEW
+    const a = await fixture(t, 'public-authority'), b = await fixture(t, 'public-authority-peer'); // NEW
+    const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    const first = await a.service.publicAuthority(); assert.equal(first.version, 2); // NEW
+    assert.deepEqual(first.records[0].payload.credential, { public: true }); // NEW
+    const { request } = await b.service.createPairRequest({ automatic: true }), { setup } = await a.service.approvePairRequest({ request, automatic: true, ...a.service.session() }); // NEW
+    await b.service.importSetup({ setup, automatic: true }); const paired = await b.service.publicAuthority(); // NEW
+    assert.equal(paired.genesisHash, first.genesisHash); assert.equal(paired.records.length, 2); // NEW
+    await a.service.changePassword({ currentPassword: 'first-password', password: 'new-password' }); // NEW
+    const changed = await a.service.publicAuthority(); assert.equal(changed.genesisHash, first.genesisHash); // NEW
+    assert.equal(changed.records.some(record => record.payload.kind === 'password'), true); // NEW
+    const text = JSON.stringify(changed); for (const privateField of ['PBKDF2', 'vaultKey', 'iterations', 'envelope', 'PRIVATE KEY']) assert.equal(text.includes(privateField), false); // NEW
+    const reduced = await p.reduceEvents(changed.records, created.session.identityId); assert.equal(reduced.devices.length, 2); // NEW
+}); // NEW
+
+test('automatic enrollment is session-approved, remembered and fenced after revocation', async t => { // NEW
+    const a = await fixture(t, 'automatic-author'), b = await fixture(t, 'automatic-requester'); // NEW
+    await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+    const { request } = await b.service.createPairRequest({ automatic: true }); // NEW
+    await assert.rejects(a.service.approvePairRequest({ request }), /current connection session/); // NEW
+    const input = { request, automatic: true, ...a.service.session() }, { setup } = await a.service.approvePairRequest(input); // NEW
+    assert.equal(JSON.stringify(setup).includes('vaultKey'), false); // NEW
+    const installed = await b.service.importSetup({ setup, automatic: true }); assert.equal(installed.session.username, 'Alice'); // NEW
+    const restarted = b.restart(); await restarted.initialize(); assert.equal(restarted.session().identityId, installed.identityId); // NEW
+    await a.service.removeDevice({ deviceId: installed.session.deviceId }); // NEW
+    await assert.rejects(a.service.approvePairRequest(input), /revoked/); // NEW
+    await syncEvents(a, b, installed.identityId); await restarted.refresh(); assert.equal(restarted.session(), null); // NEW
+}); // NEW
+
+test('broker pairing supports either initiating device and keeps enrollment keys out of public progress', async t => { // NEW
+    for (const initialRole of ['author', 'requester']) { // NEW
+        const a = await fixture(t, 'broker-author-' + initialRole), b = await fixture(t, 'broker-requester-' + initialRole); // NEW
+        await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW
+        const brokerRoot = path.join(a.root, 'isolated-broker'), broker = await createExchangeBroker({ root: brokerRoot }), server = createExchangeHttpServer({ broker }); // NEW
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); // NEW
+        try { // NEW
+            const baseUrl = 'http://127.0.0.1:' + server.address().port, service = f => createDeviceConnections({ root: path.join(f.root, 'connections'), identities: f.service, baseUrl, allowLoopback: true, protect: f.protectSession, unprotect: f.unprotectSession }); // NEW
+            const author = service(a), requester = service(b), first = await (initialRole === 'author' ? author : requester).begin({ role: initialRole }); // NEW
+            await (initialRole === 'author' ? requester : author).connect({ link: first.link }); // NEW
+            if (initialRole === 'requester') await requester.poll(first); // NEW
+            const review = await author.poll(first), waiting = await requester.poll(first); // NEW
+            assert.equal(review.phase, 'review'); assert.equal(review.code, waiting.code); assert.equal(JSON.stringify(review).includes('privateKey'), false); // NEW
+            await assert.rejects(author.approve({ id: first.id, code: 'incorrect' }), /matching code/); // NEW
+            await author.approve({ id: first.id, code: review.code }); // NEW
+            assert.equal((await requester.poll(first)).phase, 'complete'); assert.equal(b.service.session().username, 'Alice'); // NEW
+            assert.equal((await author.poll(first)).phase, 'complete'); // NEW
+        } finally { await new Promise(resolve => server.close(resolve)); await broker.stop(); } // NEW
+    } // NEW
+}); // NEW
 
 test('journal progress merges paired-device reads and earliest baselines without trusting device clocks', async t => { // NEW
     const a = await fixture(t, 'journal-owner'), b = await fixture(t, 'journal-peer'); // NEW

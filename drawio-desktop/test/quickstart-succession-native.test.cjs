@@ -35,7 +35,8 @@ async function fixture(t, { cards = false, deferSuccessor = false } = {}) { // C
     w.USL.scheduler = api.__testWindow.USL.scheduler; // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Bed_Succession_Navigator.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
-    const quickstart = h.graph.__trellisQuickstart; h.graph.setSelectionCell(source); quickstart.show(); await tick(); // NEW
+    const quickstart = h.graph.__trellisQuickstart; quickstart.setPreferences({ automatic: false }); // CHANGE: isolate native succession evidence from automatic section takeover.
+    h.graph.setSelectionCell(source); quickstart.show(); await tick(); // NEW
     const details = w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]'); details.open = true; w.document.querySelector('[data-quickstart-focus="manual-succession"]').click(); await tick(); // NEW
     return { ...h, api, source, successor, saveSuccessor, quickstart, xml: () => w.mxUtils.getXml(new w.mxCodec().encode(h.graph.model)) }; // CHANGE
 } // NEW
@@ -66,10 +67,10 @@ test('Preferences and profile retain inline guidance and private drafts without 
     assert.equal(h.quickstart.getState().completion['manual-succession'], false); // NEW
 }); // NEW
 
-test('native Cards availability is required and default rendering does not count as activation', { timeout: 30000 }, async t => { // NEW
+test('native Tasks availability is required and default rendering does not count as activation', { timeout: 30000 }, async t => { // CHANGE: name the visible tab.
     const h = await fixture(t, { cards: true }), w = h.window; assert.equal(h.quickstart.getState().completion['manual-succession'], false); // NEW
     h.graph.setSelectionCell(h.source); h.graph.__trellisPlantingGroup.overlay.syncSelection(); await tick(); // NEW: creating a successor may leave its schedule-only overlay selected.
-    assert.match(w.document.querySelector('.trellis-quickstart-card [aria-live]').textContent, /Choose Cards/); // NEW
+    assert.match(w.document.querySelector('.trellis-quickstart-card [aria-live]').textContent, /Choose Tasks/); // CHANGE: guidance uses the visible tab label.
     for (const view of ['cards', 'schedule', 'spacing']) { const button = h.graph.__trellisPlantingGroup.overlay.registry.get(h.graph.getSelectionCell().id)?.panel.querySelector('[data-planting-view="' + view + '"]'); assert.ok(button, view); button.click(); await tick(); } // CHANGE
     for (const cell of [h.source, h.successor]) { const row = [...w.document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === cell.id); row.click(); await tick(); } // NEW
     assert.equal(h.quickstart.getState().completion['manual-succession'], true); // NEW

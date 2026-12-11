@@ -150,8 +150,8 @@ test("irrigation controls render above irrigation annotations and connection ove
     assert.match(source, /function ensureIrrigationControlLayer\(\)[\s\S]*trellis-irrigation-control-layer/);
     assert.match(source, /const baseHost = graph\.container \|\| \(pane && !paneIsSvg \? pane : null\)/);
     assert.match(source, /function inlineConnectionActionStyle[\s\S]*GRAPH_OVERLAY_Z\.CONTROL_TOP/);
-    assert.match(source, /trellis-irrigation-mode-hud[\s\S]*z-index:1005/);
-    assert.match(source, /trellis-irrigation-enter-mode[\s\S]*z-index:1005/);
+    assert.match(sourceSlice(source, 'function renderIrrigationMode(session)', 'function renderModuleIrrigationHud'), /z-index:" \+ GRAPH_OVERLAY_Z\.CONTROL[\s\S]*appendIrrigationControlNode\(hud\)/); // CHANGE: HUDs share the control layer above growth annotations.
+    assert.match(sourceSlice(source, 'function refreshInactiveEntryOverlay()', 'function isInactiveIrrigationEntryTarget'), /z-index:" \+ GRAPH_OVERLAY_Z\.CONTROL[\s\S]*pointer-events:auto[\s\S]*appendIrrigationControlNode\(btn\)/); // CHANGE: entry controls remain interactive inside the same layer.
     assert.match(source, /function portBadgeStyle[\s\S]*z-index:1002/);
     assert.match(source, /function internalConnectionBadgeStyle[\s\S]*z-index:1003/);
     assert.match(source, /selected-pipe-highlight[\s\S]*z-index:999/);

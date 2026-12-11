@@ -15,12 +15,17 @@
             subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } // CHANGE
         }; // CHANGE
         const unsubscribe=prefs.subscribe(reason => { if (reason.identity || reason.reset || reason.storage != null || reason.changed?.includes('\"performance\"')) for (const listener of listeners) listener(api.get()); }); // CHANGE
-        ui.editor.graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { unsubscribe(); listeners.clear(); performanceControllers.delete(ui); }); performanceControllers.set(ui,api); return api; // CHANGE
+        let disposed = false; // CHANGE
+        function disposePerformance() { if (disposed) return; disposed = true; unsubscribe(); listeners.clear(); performanceControllers.delete(ui); } // CHANGE
+        const graph = ui.editor.graph, destroyPerformanceGraph = graph.destroy; // CHANGE
+        graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', disposePerformance); // CHANGE
+        if (typeof destroyPerformanceGraph === 'function') graph.destroy = function () { disposePerformance(); return destroyPerformanceGraph.apply(this, arguments); }; // CHANGE
+        performanceControllers.set(ui,api); return api; // CHANGE
     } // CHANGE
     root.TrellisPerformance = Object.freeze({ install: installPerformance, defaults: performanceDefaults }); // NEW
     function element(tag, text, parent) { const node = document.createElement(tag); if (text) node.textContent = text; parent?.append(node); return node; } // NEW
-    function button(label, action, variant = 'open') { // NEW
-        const node = element('button', label); node.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(node, variant); node.addEventListener('click', action); return node; // NEW
+    function button(label, action, variant = 'open', tooltip) { // NEW // CHANGE: P2 tooltip scope and prerequisites.
+        const node = element('button', label); node.type = 'button'; if (tooltip) node.title = tooltip; root.Trellis?.ui?.applyButtonStyle?.(node, variant); node.addEventListener('click', action); return node; // NEW // CHANGE: P2 tooltip scope and prerequisites.
     } // NEW
     /** One native picker serves both personal canvas colors; only the active trigger owns its non-modal popover. */ // NEW
     function mountCanvasColors(parent, theme) { // NEW
@@ -140,11 +145,11 @@
         } // NEW
         // CHANGE: Display units is mounted with Garden controls, above Your layout defaults.
         const resetSection=section('preferences','Reset your device preferences'), resetStatus=element('p',null,resetSection); resetStatus.setAttribute('role','status'); // NEW
-        resetSection.append(button('Reset your preferences', async () => { try { const owner=root.TrellisPreferences.global().context(), session=await root.trellisIdentity?.getSession?.(); if (session) await root.trellisIdentity.devicePreferences({...session,reset:true}); root.TrellisPreferences.resetCurrent(owner); root.TrellisPreferences.applyEditorPreferences?.(ui); resetStatus.textContent='Your device preferences were reset and applied.'; } catch(error) { resetStatus.textContent=error.message; } },'danger')); // CHANGE
+        resetSection.append(button('Reset your preferences', async () => { try { const owner=root.TrellisPreferences.global().context(), session=await root.trellisIdentity?.getSession?.(); if (session) await root.trellisIdentity.devicePreferences({...session,reset:true}); root.TrellisPreferences.resetCurrent(owner); root.TrellisPreferences.applyEditorPreferences?.(ui); resetStatus.textContent='Your device preferences were reset and applied.'; } catch(error) { resetStatus.textContent=error.message; } },'danger', "Reset the current identity’s preferences on this device and apply the defaults.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         const help = section('preferences', 'Help'); // NEW
         root.TrellisQuickstartCatalog?.bindControls({ 'preferences-switches': help }); // NEW
-        checkbox(help, 'Show contextual help', () => quickstart?.getShowHelp(), value => quickstart.setShowHelp(value), !!quickstart); // NEW
-        checkbox(help, 'Hide Quickstart offers', () => quickstart?.getPreferences?.().suppressed, value => quickstart.setPreferences({ suppressed: value }), !!quickstart?.setPreferences); // NEW
+        const automatic = checkbox(help, 'Show Quickstart automatically', () => quickstart?.getPreferences?.().automatic !== false, value => quickstart.setPreferences({ automatic: value }), !!quickstart?.setPreferences); // CHANGE
+        root.TrellisQuickstartCatalog?.bindControls({ 'preferences-automatic': automatic }); // CHANGE
         checkbox(section('preferences', 'Narration'), 'Read guidance aloud', () => quickstart?.getPreferences?.().readAloud, value => quickstart.setPreferences({ readAloud: value }), !!quickstart?.setPreferences); // NEW
         const refresh = () => controls.forEach(update => update()); // NEW
         for (const event of ['trellisDialogThemeChanged', 'trellisQuickstartPreferencesChanged', 'trellisQuickstartHelpChanged', 'trellisUsersSessionChanged']) { root.addEventListener(event, refresh); cleanups.push(() => root.removeEventListener(event, refresh)); } // NEW

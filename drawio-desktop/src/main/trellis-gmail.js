@@ -19,6 +19,7 @@ export function isMailAddress(value) { // NEW
 
 /** Build the fixed Trellis message with UTF-8 text and the exact reviewed invitation block. */ // NEW
 function encodeMessage({ from, to, subject, body, attachment, block }) { // NEW
+    if (!attachment) return Buffer.from(['From: ' + from, 'Reply-To: ' + from, 'To: ' + to, 'Subject: ' + subject, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', Buffer.from(body, 'utf8').toString('base64')].join('\r\n')).toString('base64url'); // NEW: link invitations contain no setup attachment.
     const boundary = 'trellis-' + randomBytes(16).toString('hex'); // NEW
     const base64Lines = value => Buffer.from(value, 'utf8').toString('base64').match(/.{1,76}/g).join('\r\n'); // NEW
     const lines = [ // NEW

@@ -37,7 +37,7 @@ test('Windows installers offer to run Trellis after installation finishes', () =
 	for (const fileName of windowsConfigs) {
 		const config = readBuilderConfig(fileName);
 
-		// Trellis release: NSIS finish pages should offer the checked Run Trellis OS option.
+		// Trellis release: NSIS finish pages should offer the checked Run TrellisOS option. // CHANGE: TrellisOS branding.
 		assert.equal(config.nsis?.runAfterFinish, true, `${fileName} NSIS must run after finish`);
 	}
 
@@ -47,14 +47,14 @@ test('Windows installers offer to run Trellis after installation finishes', () =
 	assert.equal(winConfig.msi?.runAfterFinish, true, 'electron-builder-win.json MSI must run after finish');
 });
 
-test('Electron Builder configs expose Trellis OS labels while preserving compatibility IDs', () => { // CHANGE: Trellis OS branding.
+test('Electron Builder configs expose TrellisOS labels while preserving compatibility IDs', () => { // CHANGE: TrellisOS branding.
 	for (const fileName of getBuilderConfigNames()) {
 		const config = readBuilderConfig(fileName);
 		const diagramAssociation = config.fileAssociations?.find((association) => association.ext === 'drawio'); // CHANGE
 
 		assert.equal(config.appId, 'com.benjaminelon.trellisfordrawio', `${fileName} appId must remain compatible`);
-		assert.equal(diagramAssociation?.name, 'Trellis OS Diagram', `${fileName} diagram association name must be branded`); // CHANGE
-		assert.equal(diagramAssociation?.description, 'Trellis OS Diagram', `${fileName} diagram association description must be branded`); // CHANGE
+		assert.equal(diagramAssociation?.name, 'TrellisOS Diagram', `${fileName} diagram association name must be branded`); // CHANGE
+		assert.equal(diagramAssociation?.description, 'TrellisOS Diagram', `${fileName} diagram association description must be branded`); // CHANGE
 		assert.equal(diagramAssociation?.mimeType, 'application/vnd.jgraph.mxfile', `${fileName} diagram MIME type must remain compatible`); // CHANGE
 	}
 
@@ -107,7 +107,7 @@ test('Linux invitation metadata generates a MIME glob and desktop file-open hand
     const desktop = await helper.computeDesktopEntry(config.linux); // NEW
     const mimeTypes = desktop.match(/^MimeType=(.*)$/m)?.[1].split(';'); // NEW
     for (const type of ['application/vnd.trellis.invitation', 'application/vnd.jgraph.mxfile', 'application/vnd.visio']) assert.ok(mimeTypes?.includes(type), 'desktop handler missing ' + type); // NEW
-    assert.equal(desktop.match(/^Exec=(.*)$/m)?.[1], '"/opt/Trellis OS/trellis-studio" %U'); // NEW: preserve the quoted installation path and pass invitation file arguments to the existing executable.
+    assert.equal(desktop.match(/^Exec=(.*)$/m)?.[1], '/opt/TrellisOS/trellis-studio %U'); // CHANGE: the TrellisOS directory needs no shell quotes; keep invitation arguments and the executable stable.
     const AppImageTarget = require('app-builder-lib/out/targets/AppImageTarget').default; // NEW: the AppImage target has its own launcher defaults, independently of the deb desktop entry.
     const appImage = new AppImageTarget('AppImage', packager, helper, directory); // NEW
     const appImageEntry = await appImage.desktopEntry.value; // NEW
@@ -152,10 +152,10 @@ test('release workflow arguments merge the Gmail client into the packaged app me
     assert.deepEqual(parse(flags), { extends: 'electron-builder-win.json', extraMetadata: { trellisGmailOAuth: { clientId: values.TRELLIS_RELEASE_GOOGLE_CLIENT_ID, clientSecret: values.TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET } } }); // NEW
 }); // NEW
 
-test('Trellis OS display names preserve existing launch and installer paths', () => { // CHANGE
+test('TrellisOS display names preserve existing launch and installer paths', () => { // CHANGE
     const metadata = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')); // CHANGE
     assert.equal(metadata.name, 'trellis-studio'); // CHANGE: internal package identity stays stable.
-    assert.equal(metadata.productName, 'Trellis OS'); // CHANGE
+    assert.equal(metadata.productName, 'TrellisOS'); // CHANGE
     assert.equal(metadata.repository.url, 'git+https://github.com/Benjamin-Elon/trellis-studio.git'); // CHANGE
     for (const fileName of getBuilderConfigNames()) { // CHANGE
         const config = readBuilderConfig(fileName); // CHANGE
@@ -163,7 +163,7 @@ test('Trellis OS display names preserve existing launch and installer paths', ()
         for (const platform of ['win', 'mac', 'linux']) { // CHANGE
             if (platform === 'linux' && !config.linux) continue; // CHANGE
             const appInfo = new AppInfo({ metadata, config }, undefined, config[platform]); // CHANGE
-            assert.equal(appInfo.productName, 'Trellis OS', `${fileName} ${platform} public name`); // CHANGE
+            assert.equal(appInfo.productName, 'TrellisOS', `${fileName} ${platform} public name`); // CHANGE
             assert.equal(appInfo.productFilename, platform === 'linux' ? 'trellis-studio' : 'Trellis Studio', `${fileName} ${platform} launch basename`); // CHANGE
             if (platform === 'win') assert.equal(getWindowsInstallationDirName(appInfo, true), 'Trellis Studio', `${fileName} installer directory`); // CHANGE
         } // CHANGE

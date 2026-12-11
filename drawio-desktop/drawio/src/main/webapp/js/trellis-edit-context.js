@@ -26,7 +26,7 @@
     function install(ui) { // NEW
         const graph = ui.editor.graph, model = graph.getModel();
         if (graph.__trellisEditContext) return graph.__trellisEditContext;
-        let active = null, notice = null, sequence = 0;
+        let active = null, notice = null, sequence = 0, disposed = false; // CHANGE
         const deferred = new Map();
         let committing = null, captureFailure = null; // CHANGE: one owner protects native edits through rendering and compensation.
         const submissions = new Map(); // CHANGE: repeated submissions share preparation rather than applying twice.
@@ -78,7 +78,7 @@
             const version = cell => JSON.stringify([valueContent(cell.value), cell.geometry, cell.style, (cell.children || []).map(child => child.id)]); // CHANGE: attribute changes mutate XML in place; object identity alone is insufficient.
             const versions = cells.map(cell => [cell, version(cell), model.getParent(cell)]); // CHANGE
             return () => { // CHANGE
-                if (document !== documentIdentity() || rootCell !== model.getRoot() || actor !== (user()?.id || '') || targetPage !== page() || options.isCurrent && !options.isCurrent() || versions.some(([cell, value, parent]) => model.getCell(cell.id) !== cell || version(cell) !== value || model.getParent(cell) !== parent)) { // CHANGE
+                if (disposed || document !== documentIdentity() || rootCell !== model.getRoot() || actor !== (user()?.id || '') || targetPage !== page() || options.isCurrent && !options.isCurrent() || versions.some(([cell, value, parent]) => model.getCell(cell.id) !== cell || version(cell) !== value || model.getParent(cell) !== parent)) { // CHANGE: native disposal invalidates in-flight preparation even when the model root remains reachable.
                     const error = new Error('The editor, source object, document or user changed. Review the current draft and try again.'); error.code = 'TRELLIS_EDIT_STALE'; throw error; // CHANGE
                 } // CHANGE
             }; // CHANGE
@@ -315,7 +315,10 @@
         const api = { scope, run, apply, commit, saveDefaults, whenSettled, assertCapturable, replaceDocument, quarantine: error => { captureFailure = error; }, blocked, describeHolds, logicalCell, changeCells, kindOf, isContentChange, deferred, recreated, current: () => active, committing: () => !!committing }; // CHANGE: failed history compensation shares the existing save quarantine.
         graph.__trellisEditContext = api;
         ui.editor.addListener?.('fileLoaded', () => { captureFailure = null; defaultNoticeHost?.remove(); defaultNoticeHost = null; defaultWrites.clear(); deferred.clear(); manualSources.clear(); renderDeferred(); }); // CHANGE
-        ui.editor.addListener?.('pageSelected', () => { pruneDeferred(); pruneDefaultNotices(); }); root.addEventListener?.('trellisUsersSessionChanged', () => { pruneDeferred(); pruneDefaultNotices(); }); // CHANGE
+        const pruneContext = () => { pruneDeferred(); pruneDefaultNotices(); }; // CHANGE
+        ui.editor.addListener?.('pageSelected', pruneContext); root.addEventListener?.('trellisUsersSessionChanged', pruneContext); // CHANGE
+        const destroyEditContextGraph = graph.destroy; // CHANGE
+        if (typeof destroyEditContextGraph === 'function') graph.destroy = function () { disposed = true; root.removeEventListener?.('trellisUsersSessionChanged', pruneContext); ui.editor.removeListener?.(pruneContext); notice?.remove(); defaultNoticeHost?.remove(); return destroyEditContextGraph.apply(this, arguments); }; // CHANGE
         return api;
     }
     root.TrellisEditContext = { install, kindOf, isContentChange }; // NEW

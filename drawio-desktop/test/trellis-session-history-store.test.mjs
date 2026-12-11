@@ -106,3 +106,42 @@ test('history-style snapshot restore preserves former editor data through manage
     const saved = await f.store.action(1, 'alice', { kind: 'save', baseXml: edited, xml: restored }); assert.equal(saved.ok, true, saved.reason); // NEW
     const state = await f.create().snapshot(), cell = objects(state.xml).get(key('a')); assert.equal(cell.node.getAttribute('lastEditedByUserId'), 'former-user'); assert.equal(cell.node.getAttribute('lastEditedAt'), '1700000000000'); assert.equal(state.attribution[key('a')].userId, 'alice'); // NEW
 });
+
+/** Construct versioned evidence using the production browser implementation. */ // CHANGE
+async function versionedGuard(t) { // CHANGE
+    const dom = new JSDOM('', { runScripts: 'outside-only' }); t.after(() => dom.window.close()); // CHANGE
+    for (const file of ['trellis-reference-core.js', 'trellis-session-history.js']) dom.window.eval(await fs.readFile(new URL('../drawio/src/main/webapp/js/' + file, import.meta.url), 'utf8')); // CHANGE
+    return dom.window.TrellisSessionHistory; // CHANGE
+} // CHANGE
+function versionedPreflight(guard, baseXml, currentXml, xml) { // CHANGE
+    const before = guard.capture(currentXml).objects, after = guard.capture(xml).objects, baseline = guard.capture(baseXml).objects; // CHANGE
+    const changed = [...new Set([...before.keys(), ...after.keys()])].filter(key => guard.fingerprint(before.get(key)) !== guard.fingerprint(after.get(key))); // CHANGE
+    const requirements = guard.requirements(before, after, changed), keys = Object.keys(requirements); // CHANGE
+    return { kind: 'history-preflight', direction: 'undo', evidenceVersion: 2, requirements, baseXml, currentXml, xml, keys, expectedObjects: Object.fromEntries(keys.map(key => [key, guard.evidence(baseline.get(key), requirements[key])])) }; // CHANGE
+} // CHANGE
+
+test('versioned ancestry evidence permits unrelated accepted additions while legacy evidence stays strict', async t => { // CHANGE
+    const f = await fixture(t), guard = await versionedGuard(t), base = diagram(), current = diagram('Edited'), extra = '<object id="unrelated" label="Keep"><mxCell parent="1" vertex="1"/></object>'; // CHANGE
+    assert.equal((await f.store.action(1, 'alice', { kind: 'save', baseXml: base, xml: diagram('Original', {}, extra) })).ok, true); // CHANGE
+    const legacy = await f.store.action(1, 'alice', preflight(base, current, base)); assert.equal(legacy.code, 'CONFLICT'); assert.equal(legacy.historyEvidenceVersion, 2); // CHANGE
+    const result = await f.store.action(1, 'alice', versionedPreflight(guard, base, current, base)); assert.equal(result.ok, true, result.reason); // CHANGE
+    assert.match((await f.store.snapshot()).xml, /unrelated/); // CHANGE
+}); // CHANGE
+
+test('coordinator derives required evidence and rejects weakened or missing write and spatial purposes', async t => { // CHANGE
+    const f = await fixture(t), guard = await versionedGuard(t), base = diagram(), input = versionedPreflight(guard, base, diagram('Edited'), base); // CHANGE
+    assert.equal((await f.store.action(1, 'alice', input)).ok, true); // CHANGE
+    const weak = structuredClone(input); weak.requirements[key('a')] = 'ancestor'; weak.expectedObjects[key('a')] = guard.evidence(guard.capture(base).objects.get(key('a')), 'ancestor'); // CHANGE
+    assert.equal((await f.store.action(1, 'alice', weak)).code, 'HISTORY_EVIDENCE'); // CHANGE
+    const missing = structuredClone(input); missing.keys = missing.keys.filter(value => value !== key('1')); assert.equal((await f.store.action(1, 'alice', missing)).code, 'HISTORY_EVIDENCE'); // CHANGE
+    const unknown = { ...input, evidenceVersion: 99 }; assert.equal((await f.store.action(1, 'alice', unknown)).unavailable, true); // CHANGE
+    const spatial = versionedPreflight(guard, base, base.replace('vertex="1"/>', 'vertex="1"><mxGeometry x="10" y="10" width="40" height="30" as="geometry"/></mxCell>'), base); // CHANGE
+    assert.equal(spatial.requirements[key('1')], 'spatial'); spatial.requirements[key('1')] = 'ancestor'; spatial.expectedObjects[key('1')] = guard.evidence(guard.capture(base).objects.get(key('1')), 'ancestor'); // CHANGE
+    assert.equal((await f.store.action(1, 'alice', spatial)).code, 'HISTORY_EVIDENCE'); // CHANGE
+}); // CHANGE
+
+test('versioned full evidence still rejects changed target content and identifies the object', async t => { // CHANGE
+    const f = await fixture(t), guard = await versionedGuard(t), base = diagram(); // CHANGE
+    assert.equal((await f.store.action(1, 'alice', { kind: 'save', baseXml: base, xml: diagram('Peer') })).ok, true); // CHANGE
+    const result = await f.store.action(1, 'alice', versionedPreflight(guard, base, diagram('Edited'), base)); assert.equal(result.code, 'CONFLICT'); assert.equal(result.key, key('a')); // CHANGE
+}); // CHANGE

@@ -161,8 +161,8 @@ test('header and native window placements use the Negative Space T mark', () => 
 	assert.doesNotMatch(bootstrap, /Editor\.logoImage = IMAGE_PATH \+ '\/window-icon\.png'/);
 	assert.match(bootstrap, /this\.openLink\('https:\/\/example\.com'\)/);
 	assert.match(bootstrap, /mxEvent\.consume\(evt\)/);
-	assert.match(bootstrap, /setAttribute\('title', 'Trellis OS'\)/); // CHANGE: Trellis OS branding.
-	assert.match(bootstrap, /setAttribute\('aria-label', 'Trellis OS'\)/); // CHANGE: Trellis OS branding.
+	assert.match(bootstrap, /setAttribute\('title', 'TrellisOS'\)/); // CHANGE: TrellisOS branding.
+	assert.match(bootstrap, /setAttribute\('aria-label', 'TrellisOS'\)/); // CHANGE: TrellisOS branding.
 	const devLoad = bootstrap.indexOf("mxscript(drawDevUrl + 'js/diagramly/Devel.js');");
 	const devInstall = bootstrap.indexOf('installTrellisBranding();', devLoad);
 	const devHooks = bootstrap.indexOf('loadElectronDesktopHooks(function()', devInstall);
@@ -246,14 +246,14 @@ test('visible install metadata uses Trellis branding without changing compatibil
 	const snap = readJson('electron-builder-snap.json');
 	const electronMain = fs.readFileSync(path.join(projectRoot, 'src/main/electron.js'), 'utf8');
 
-	assert.equal(manifest.name, 'Trellis OS'); // CHANGE: Trellis OS branding.
+	assert.equal(manifest.name, 'TrellisOS'); // CHANGE: TrellisOS branding.
 	assert.equal(manifest.short_name, 'Trellis');
 	assert.equal(manifest.background_color, '#FBFEBD');
 	assert.equal(manifest.theme_color, '#5A2F0A');
-	assert.equal(appx.appx.displayName, 'Trellis OS'); // CHANGE: Trellis OS branding.
+	assert.equal(appx.appx.displayName, 'TrellisOS'); // CHANGE: TrellisOS branding.
 	assert.equal(appx.appx.identityName, 'draw.io.draw.ioDiagrams');
 	assert.equal(appx.appId, 'com.benjaminelon.trellisfordrawio');
-	assert.ok(windows.fileAssociations.some((association) => association.ext === 'drawio' && association.name === 'Trellis OS Diagram' && association.description === 'Trellis OS Diagram')); // CHANGE: Trellis OS branding.
+	assert.ok(windows.fileAssociations.some((association) => association.ext === 'drawio' && association.name === 'TrellisOS Diagram' && association.description === 'TrellisOS Diagram')); // CHANGE: TrellisOS branding.
 	assert.equal(linux.linux.executableName, 'trellis-studio');
 	assert.equal(snap.linux.executableName, 'trellis-studio');
 	assert.match(electronMain, /path\.join\(app\.getPath\('appData'\), 'draw\.io'\)/);

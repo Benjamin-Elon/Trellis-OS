@@ -121,8 +121,8 @@ Actions.prototype.init = function()
 	this.addAction('preview', function() { mxUtils.show(graph, null, 10, 10); });
 	
 	// Edit actions
-	this.addAction('undo', function() { ui.undo(); }, null, '', Editor.ctrlKey + '+Z');
-	this.addAction('redo', function() { ui.redo(); }, null, '', (!mxClient.IS_WIN) ? Editor.ctrlKey + '+' + Editor.shiftKey + '+Z' : Editor.ctrlKey + '+Y');
+	this.addAction('undo', function(evt) { ui.undo(evt); }, null, '', Editor.ctrlKey + '+Z'); // CHANGE: preserve optional keyboard event metadata.
+	this.addAction('redo', function(evt) { ui.redo(evt); }, null, '', (!mxClient.IS_WIN) ? Editor.ctrlKey + '+' + Editor.shiftKey + '+Z' : Editor.ctrlKey + '+Y'); // CHANGE: preserve optional keyboard event metadata.
 	this.addAction('cut', function()
 	{
 		var cells = null;

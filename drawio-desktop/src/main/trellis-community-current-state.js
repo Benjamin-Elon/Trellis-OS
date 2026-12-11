@@ -1,4 +1,5 @@
 import { signProofSummary } from './trellis-proof-authority.js'; // NEW
+import { explicitCommunityDevice } from './trellis-community-membership.js'; // NEW
 import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 import { validateCoordinationState } from './trellis-coordination-state.js'; // NEW
 import { applyCommunityCoordination } from './trellis-community-coordination.js'; // NEW
@@ -33,15 +34,15 @@ function verifyBundle(proof, entry, coordinator, epoch) { // CHANGE: an already 
     communityHomeLocation(cp.state.community.homeLocation); // NEW: checkpoints obey the same required geography contract as live decisions.
     validateJournalState(cp.state); validateMemberMessageState(cp.state); validateDirectoryMemberships(cp.state); // CHANGE
     let state = decode(cp.state), hash = cp.hash, sequence = cp.sequence; // NEW
-    for (const record of proof.decisions) { const p = verify(record, 'community-decision'); if (p.sequence !== sequence + 1 || p.previous !== hash || p.record?.payload?.communityId !== entry.id) throw new Error('Invalid community evidence predecessor.'); state = directoryMembershipTransition(state, applyDirectoryDecision(state, p.record, entry.genesisHash, p.evidence || [], coordinator), p.acceptedAt, 'community', p.memberDirectoryProtocol); if (digest(canonical(encode(state))) !== p.stateHash) throw new Error('Community evidence state hash mismatch.'); sequence = p.sequence; hash = communityHash(record); } // CHANGE: device-only relays retain their verified directory authority during portable verification.
+    for (const record of proof.decisions) { const p = verify(record, 'community-decision'); if (p.sequence !== sequence + 1 || p.previous !== hash || p.record?.payload?.communityId !== entry.id) throw new Error('Invalid community evidence predecessor.'); state = directoryMembershipTransition(state, applyDirectoryDecision(state, p.record, entry.genesisHash, p.evidence || [], { ...coordinator, acceptedAt: p.acceptedAt }), p.acceptedAt, 'community', p.memberDirectoryProtocol); if (digest(canonical(encode(state))) !== p.stateHash) throw new Error('Community evidence state hash mismatch.'); sequence = p.sequence; hash = communityHash(record); } // CHANGE: device-only relays retain their verified directory authority during portable verification.
     if (sequence !== head.sequence || hash !== head.hash) throw new Error('Community evidence head mismatch.'); return { state, head }; // CHANGE
 } // NEW
 /** Current personal authority is checked on every review read and resolution. */ // CHANGE
 export function canReviewDirectory(state, identityId, authorDeviceId) { // CHANGE
-    return state.administrators.includes(identityId) && state.gardens.some(garden => { // CHANGE
+    return state.administrators.includes(identityId) && state.members.has(identityId) && (!!explicitCommunityDevice(state, identityId, authorDeviceId) || state.gardens.some(garden => { // CHANGE
         const proof = state.evidence.get(garden.anchor.shareId)?.payload; // CHANGE
         return proof?.binding?.communityId === state.community.id && proof.binding.generation === garden.bindingGeneration && proof.members.some(member => member.identityId === identityId && member.devices.some(device => device.deviceId === authorDeviceId)); // CHANGE
-    }); // CHANGE
+    })); // CHANGE
 } // CHANGE
 /** Review state is verified by the same reducer for live decisions, restart and portable evidence. */ // CHANGE
 export function applyDirectoryDecision(previous, record, genesisHash, evidence = [], coordinator = null) { // CHANGE
@@ -217,7 +218,7 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         const p = verify(record, 'community-decision'); // NEW
         if (p.sequence !== previous.sequence + 1 || p.previous !== previous.hash || p.record?.payload?.communityId !== communityId) throw new Error('Invalid community decision predecessor.'); // NEW
         const prepared = await prepareCommand(p.record, previous.state, p.evidence || []); // CHANGE
-        const state = directoryMembershipTransition(prepared, applyDirectoryDecision(prepared, p.record, genesisHash, p.evidence || [], { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }), p.acceptedAt, 'community', p.memberDirectoryProtocol); // CHANGE // CHANGE
+        const state = directoryMembershipTransition(prepared, applyDirectoryDecision(prepared, p.record, genesisHash, p.evidence || [], { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey, acceptedAt: p.acceptedAt }), p.acceptedAt, 'community', p.memberDirectoryProtocol); // CHANGE // CHANGE
         const captured = SYNC_PROTOCOL.community >= 3 ? await proofIndex.capture(state, { commit: false, removed: { exchangeReferences: Object.keys(prepared.exchangeReferences || {}).filter(id => !Object.hasOwn(state.exchangeReferences || {}, id)) } }) : encode(state); // NEW
         if (digest(canonical(captured)) !== p.stateHash) throw new Error('Community accepted state hash mismatch.'); // CHANGE
         if (SYNC_PROTOCOL.community >= 3) proofIndex.adopt(captured); // NEW // NEW
@@ -277,7 +278,7 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         if (record.payload.kind !== 'evidence-refresh' && (capabilities.handoff || capabilities.takeover) && !candidates().some(candidate => candidate.deviceId === deviceId)) throw Object.assign(new Error('No eligible directory coordinator is available; the proposal remains preserved.'), { code: 'COORDINATOR_UNAVAILABLE' }); // CHANGE
         if (current.sequence - head.checkpointSequence >= 30) await checkpoint(); // NEW
         const prepared = await prepareCommand(record, current.state, evidence); // CHANGE
-        const acceptedAt = Date.now(), state = directoryMembershipTransition(prepared, applyDirectoryDecision(prepared, record, genesisHash, evidence, { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }), acceptedAt, 'community', 1); // CHANGE // CHANGE
+        const acceptedAt = Date.now(), state = directoryMembershipTransition(prepared, applyDirectoryDecision(prepared, record, genesisHash, evidence, { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey, acceptedAt }), acceptedAt, 'community', 1); // CHANGE // CHANGE
         const decision = signed({ kind: 'community-decision', deviceId, acceptedAt, memberDirectoryProtocol: 1, sequence: current.sequence + 1, previous: current.hash, record, evidence, stateHash: digest(canonical(SYNC_PROTOCOL.community >= 3 ? await proofIndex.capture(state, { commit: false, removed: { exchangeReferences: Object.keys(prepared.exchangeReferences || {}).filter(id => !Object.hasOwn(state.exchangeReferences || {}, id)) } }) : encode(state))) }); // CHANGE
         await immutable(decisionFile(decision.payload.sequence), decision); await recordReceipt(decision); // NEW
         const next = { state, sequence: decision.payload.sequence, hash: communityHash(decision) }; await publishHead({ ...head, sequence: next.sequence, hash: next.hash }, state); // CHANGE
@@ -318,7 +319,7 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         return proofs.putRecord(value, [...dependencies.values()]); // NEW: only selected paths/leaves are dependencies, never entire community caches.
     } // NEW
     /** Select only this operation's garden, identities and routing claims plus the coordinator witness. */ // NEW
-    async function projectEvidence({ shareId, diagramId, identityIds = [], referenceIds = [], listingIds = [], candidateIds = [], diagramIds = [], summaryIds = [], deviceIds = [] } = {}) { // CHANGE
+    async function projectEvidence({ shareId, diagramId, identityIds = [], referenceIds = [], listingIds = [], publicationIds = [], candidateIds = [], diagramIds = [], summaryIds = [], deviceIds = [] } = {}) { // CHANGE
         const selected = await proofHead(), selection = {}, add = (field, key) => { safeId(key); if (!selection[field]) selection[field] = []; if (!selection[field].includes(key)) selection[field].push(key); }; // NEW
         if (shareId) { // NEW
             add('gardenShares', shareId); const alias = await proofIndex.fact(selected.state, 'gardenShares', shareId); // NEW
@@ -332,15 +333,17 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         for (const id of new Set([coordinatorDeviceId, ...candidateIds])) { // NEW
             add('coordinatorCandidates', id); const candidate = await proofIndex.fact(selected.state, 'coordinatorCandidates', id); // CHANGE
             if (candidate.record?.value.value.source === 'hosted') continue; // NEW: scoped hosted authority is retained in signed metadata, without a human witness.
-            if (candidate.record) { const p = candidate.record.value.value; add('members', p.userId); add('administrators', p.userId); add('evidence', p.witness.evidenceKey); add('gardens', p.witness.anchor.diagramId); add('gardenShares', p.witness.evidenceKey); } // CHANGE
+            if (candidate.record) { const p = candidate.record.value.value; add('members', p.userId); add('administrators', p.userId); if (p.witness.membershipIdentityId) add('explicitMembers', p.witness.membershipIdentityId); else { add('evidence', p.witness.evidenceKey); add('gardens', p.witness.anchor.diagramId); add('gardenShares', p.witness.evidenceKey); } } // CHANGE
         } // NEW
         for (const id of deviceIds) { // NEW
             add('transportDevices', id); const selectedDevice = await proofIndex.fact(selected.state, 'transportDevices', id); // NEW
             if (!selectedDevice.record) continue; const device = selectedDevice.record.value.value, anchor = device.witness.anchor; // NEW
+            if (device.witness.membershipIdentityId) { add('members', device.identityId); add('explicitMembers', device.witness.membershipIdentityId); continue; } // NEW
             add('members', device.identityId); add('evidence', anchor.shareId); add('gardenShares', anchor.shareId); add('gardens', anchor.diagramId); add('detachments', anchor.diagramId); // NEW
         } // NEW
-        for (const id of identityIds) { add('members', id); add('administrators', id); } // NEW
+        for (const id of identityIds) { add('members', id); add('administrators', id); add('explicitMembers', id); } // CHANGE
         for (const id of referenceIds) add('exchangeReferences', id); // NEW
+        for (const id of publicationIds) add('publications', id); // NEW
         for (const id of listingIds) add('exchangeListings', id); for (const id of summaryIds) add('gardenSummaries', id); // NEW
         return proofFacts(selection, selected); // CHANGE: all requested facts belong to the same captured signed root.
     } // NEW
@@ -576,5 +579,5 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         const saved = signed({ kind: 'community-coordinator-position', deviceId, genesisHash, epoch: transition.epoch, parent, coordinator: { deviceId: transition.deviceId, publicKey: transition.publicKey }, history, peerCursors: cp.peerCursors || [], ancestry: [...prefix, { transition: record, parentEvidence, coordinator }], ...pending, ...reconciliation }); // CHANGE
         await atomic(adoptionFile, saved); restored = false; current = null; head = null; await restore(); return read(); // CHANGE
     } // CHANGE
-    return { validate: (record, evidence = []) => run(async () => { await read(); const previous = await prepareCommand(record, current.state, evidence); applyDirectoryDecision(previous, record, genesisHash, evidence, { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey }); }), proofSummary: (request, intent) => inspect(() => proofSummary(request, intent)), proofRepository: proofs, proofHead: () => inspect(proofHead), proofFacts: selection => inspect(() => proofFacts(selection)), proofPage: (field, options) => inspect(() => proofPage(field, options)), processReconciliation: (record, budget) => run(() => processReconciliation(structuredClone(record), budget)), initialize: (genesis, evidence) => run(() => initialize(genesis, evidence)), read: () => run(read), snapshot: () => run(async () => { await read(); return structuredClone(coordinationState()); }), coordinationPosition: selection => run(() => coordinationPosition(selection)), coordinatorReadiness: () => run(readiness), beginCoordinatorHandoff: record => run(() => beginHandoff(structuredClone(record))), adoptCoordinator: record => run(() => adopt(structuredClone(record))), reconcileCoordinator: record => run(() => reconcileCoordinator(structuredClone(record))), exportEvidence: selection => inspect(() => exportEvidence(selection)), accept: (record, evidence) => { const proposal = structuredClone(record), proofs = structuredClone(evidence); return run(() => accept(proposal, proofs)); }, checkpoint: () => run(async () => { await read(); await checkpoint(); }), receipt: id => run(() => receipt(id)) }; // CHANGE
+    return { validate: (record, evidence = []) => run(async () => { await read(); const previous = await prepareCommand(record, current.state, evidence); applyDirectoryDecision(previous, record, genesisHash, evidence, { deviceId: coordinatorDeviceId, publicKey: coordinatorPublicKey, acceptedAt: Date.now() }); }), proofSummary: (request, intent) => inspect(() => proofSummary(request, intent)), proofRepository: proofs, proofHead: () => inspect(proofHead), proofFacts: selection => inspect(() => proofFacts(selection)), proofPage: (field, options) => inspect(() => proofPage(field, options)), processReconciliation: (record, budget) => run(() => processReconciliation(structuredClone(record), budget)), initialize: (genesis, evidence) => run(() => initialize(genesis, evidence)), read: () => run(read), snapshot: () => run(async () => { await read(); return structuredClone(coordinationState()); }), coordinationPosition: selection => run(() => coordinationPosition(selection)), coordinatorReadiness: () => run(readiness), beginCoordinatorHandoff: record => run(() => beginHandoff(structuredClone(record))), adoptCoordinator: record => run(() => adopt(structuredClone(record))), reconcileCoordinator: record => run(() => reconcileCoordinator(structuredClone(record))), exportEvidence: selection => inspect(() => exportEvidence(selection)), accept: (record, evidence) => { const proposal = structuredClone(record), proofs = structuredClone(evidence); return run(() => accept(proposal, proofs)); }, checkpoint: () => run(async () => { await read(); await checkpoint(); }), receipt: id => run(() => receipt(id)) }; // CHANGE
 } // NEW

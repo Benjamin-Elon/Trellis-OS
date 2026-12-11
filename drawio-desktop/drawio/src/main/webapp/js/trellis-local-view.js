@@ -337,13 +337,22 @@
             editPresentationBase(() => {}); // NEW
         } // NEW
         let disposed = false; // NEW
-        graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', () => { disposed = true; if (refreshScheduled != null) root.clearTimeout(refreshScheduled); }); // NEW
+
         const api = { canonical, apply, restore, refresh, registerPresentation, isChanging: () => depth > 0 || presentationDepth > 0, isApplying: () => applying }; // CHANGE
         graph.__trellisLocalView = api;
-        ui.editor.addListener?.('fileLoaded', () => { authored.clear(); preferenceKey = ''; preferenceBucket=null; restore(); });
+        function localFileLoaded() { authored.clear(); preferenceKey = ''; preferenceBucket=null; restore(); } // CHANGE
+        ui.editor.addListener?.('fileLoaded', localFileLoaded); // CHANGE
         ui.editor.addListener?.('pageSelected', restore);
-        root.addEventListener?.('trellisUsersSessionChanged', () => apply(() => {})); // CHANGE
-        root.TrellisPreferences?.install(ui).subscribe(reason => { if (reason.identity) { preferenceKey = ''; preferenceBucket=null; apply(() => {}); } }); // NEW
+        const localIdentityChanged = () => { if (!disposed) apply(() => {}); }; // CHANGE
+        root.addEventListener?.('trellisUsersSessionChanged', localIdentityChanged); // CHANGE
+        const unsubscribePreferences = root.TrellisPreferences?.install(ui).subscribe(reason => { if (!disposed && reason.identity) { preferenceKey = ''; preferenceBucket=null; apply(() => {}); } }); // CHANGE
+        function disposeLocalView() { // CHANGE
+            if (disposed) return; disposed = true; if (refreshScheduled != null) root.clearTimeout(refreshScheduled); unsubscribePreferences?.(); // CHANGE
+            root.removeEventListener?.('trellisUsersSessionChanged', localIdentityChanged); ui.editor.removeListener?.(localFileLoaded); ui.editor.removeListener?.(restore); // CHANGE
+        } // CHANGE
+        graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', disposeLocalView); // CHANGE
+        const destroyLocalViewGraph = graph.destroy; // CHANGE
+        if (typeof destroyLocalViewGraph === 'function') graph.destroy = function () { disposeLocalView(); return destroyLocalViewGraph.apply(this, arguments); }; // CHANGE
         restore(); return api;
     }
     const retired = /^(?:__trellisScheduleOrderDirty|current_year|year_hidden|task_seen_created_json|task_view_mode|task_selected_day|task_selected_week_start|task_visible_lane_keys_json|task_page_anchor_card_id|repeat_expanded|task_full_card_height|task_day_lane_widths_json|task_non_day_lane_widths_json|task_full_lane_height|task_week_board_heights_json|task_module_width|task_module_height|unit_system|default_bed_(?:width|length)_cm|default_path_.+_(?:width_cm|enabled))$/; // NEW

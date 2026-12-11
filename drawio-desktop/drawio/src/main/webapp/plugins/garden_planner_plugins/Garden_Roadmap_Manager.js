@@ -1077,6 +1077,7 @@ Draw.loadPlugin(function (ui) {
         row.appendChild(input); row.appendChild(element('span', title)); host.appendChild(row); return input; // NEW
     } // NEW
     function dialog(title, build, height) {
+        if (resolveRoadmapPopup(() => dialog(title, build, height))) return; // NEW
         const body = element('div', null, 'trellis-roadmap-dialog');
         window.TrellisQuickstartCatalog?.bindSurface(body, 'roadmap'); // NEW
         body.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
@@ -1161,9 +1162,24 @@ Draw.loadPlugin(function (ui) {
         }, 300); // NEW
     } // NEW
 
-    function closeAssignmentPicker() { if (assignmentPicker) assignmentPicker.remove(); assignmentPicker = null; } // NEW
-    function closeCostPicker() { if (costPicker) costPicker.remove(); costPicker = null; } // NEW
+    function closeAssignmentPicker() { assignmentPicker?.__popup?.dispose(); assignmentPicker?.__draftEditor?.dispose(); if (assignmentPicker) assignmentPicker.remove(); assignmentPicker = null; } // CHANGE // NEW
+    function closeCostPicker() { costPicker?.__popup?.dispose(); costPicker?.__draftEditor?.dispose(); if (costPicker) costPicker.remove(); costPicker = null; } // CHANGE // NEW
+    /** Popup visibility is independent of its retained object-form draft. */ // NEW
+    function registerRoadmapPopup(picker, cells, config) { // NEW
+        if (!window.TrellisPopup) return; // NEW
+        picker.__popup = window.TrellisPopup.create({ element: picker, owner: graph.container, anchor: () => window.TrellisPopup.graphAnchor(graph, cells), boundary: graph.container, requestClose: (reason, event) => picker.__draftEditor.requestClose(reason, event) }); // NEW
+        picker.__draftEditor = window.TrellisPopup.editor({ ui, element: picker, popup: picker.__popup, cells, ...config, reveal: () => graph.scrollCellToVisible?.(cells[0]), returnFocus() { const label = config.title === 'roadmap cost' ? hasCost(cells[0]) ? 'Edit Cost' : 'Add Cost' : 'Assign'; [...graph.container.querySelectorAll('button')].find(button => button.textContent === label)?.focus({ preventScroll: true }); } }); // NEW
+        picker.__popup.open(); // NEW
+    } // NEW
+    /** A new editor cannot silently replace another dirty popup. */ // NEW
+    function resolveRoadmapPopup(next) { // NEW
+        const dirty = [assignmentPicker, costPicker].find(picker => picker?.__draftEditor?.dirty()); // NEW
+        if (!dirty) return false; // NEW
+        void dirty.__draftEditor.requestClose('navigation').then(ok => { if (ok !== false) next(); }); return true; // NEW
+    } // NEW
     function showCostEditor(cell) { // NEW
+        if (costPicker?.__context === cell && costPicker.__draftEditor?.active()) { costPicker.__popup.open(); costPicker.querySelector('input')?.focus(); return; } // NEW
+        if (resolveRoadmapPopup(() => showCostEditor(cell))) return; // NEW
         closeAssignmentPicker(); closeCostPicker(); const board = ancestor(cell, 'board'), shared = graph.__trellisTaskUi; // NEW
         const host = shared ? shared.ensureControlHost() : graph.container, picker = element('div', null, 'trellis-roadmap-cost-picker trellis-roadmap-control'); // NEW
         graph.__trellisOverlayVisibility?.mark(picker); // NEW: cover the graph-container fallback as well as the shared control layer.
@@ -1179,14 +1195,21 @@ Draw.loadPlugin(function (ui) {
         amount.addEventListener('input', updatePreview); updatePreview(); // NEW
         const actions = element('div'); actions.style.cssText = 'display:flex;justify-content:flex-end;gap:6px;margin-top:8px;flex-wrap:wrap;'; picker.appendChild(actions); // CHANGE
         if (hasCost(cell)) button('Remove Cost', () => { if (removeObjectCost(cell)) closeCostPicker(); }, actions, !allowed(cell), { variant: 'danger', title: !allowed(cell) ? 'You do not have permission to change this roadmap.' : "Remove the saved cost from this roadmap object." }); // NEW // CHANGE: explicit action tooltip.
-        button('Cancel', closeCostPicker, actions, null, { variant: 'close' }); button('Apply', () => { if (setObjectCost(cell, { mode: mode.value, amount: Number(amount.value) })) closeCostPicker(); }, actions, !allowed(cell), { title: !allowed(cell) ? 'You do not have permission to change this roadmap.' : "Save this roadmap object's cost settings." }); // NEW // CHANGE: explicit action tooltip.
+        const saveCost = () => !!setObjectCost(cell, { mode: mode.value, amount: Number(amount.value) }); // NEW
+        button('Cancel', closeCostPicker, actions, null, { variant: 'close' }); button('Apply', () => { if (picker.__draftEditor?.guarded) void picker.__draftEditor.commit().then(ok => { if (ok) closeCostPicker(); }); else if (saveCost()) closeCostPicker(); }, actions, !allowed(cell), { title: !allowed(cell) ? 'You do not have permission to change this roadmap.' : "Save this roadmap object's cost settings." }); // NEW // CHANGE: explicit action tooltip.
         const state = graph.view.getState(cell), bounds = shared ? shared.getCellVisualBounds(cell, host) : state; // NEW
         if (bounds) { picker.style.left = Math.max(0, bounds.x + 20) + 'px'; picker.style.top = Math.max(0, bounds.y + bounds.height + 9) + 'px'; } // NEW
+        picker.__context = cell; // NEW
+        const baseline = JSON.stringify(costRecord(cell)); // NEW
+        registerRoadmapPopup(picker, [cell], { title: 'roadmap cost', capture: () => ({ mode: mode.value, amount: amount.value }), restore(draft) { mode.value = draft.mode; amount.value = draft.amount; updatePreview(); }, save: saveCost, valid: () => allowed(cell) && model.getCell(cell.id) === cell && JSON.stringify(costRecord(cell)) === baseline, discard: closeCostPicker }); // NEW
         amount.focus(); if (amount.select) amount.select(); // CHANGE
     } // NEW
     function selectionSignature(cells) { return cells.map(cell => id(cell) + ':' + attr(cell, 'roadmap_assignee_role_ids_json') + ':' + id(parent(cell))).sort().join('|'); } // NEW
     /** Task-style anchored picker: mixed assignments remain unchanged until explicitly toggled. */ // NEW
     function showAssignmentDialog(cellOrCells) { // CHANGE
+        const contextKey = (Array.isArray(cellOrCells) ? cellOrCells : [cellOrCells]).map(id).sort().join(','); // NEW
+        if (assignmentPicker?.__context === contextKey && assignmentPicker.__draftEditor?.active()) { assignmentPicker.__popup.open(); assignmentPicker.querySelector('input')?.focus(); return; } // NEW
+        if (resolveRoadmapPopup(() => showAssignmentDialog(cellOrCells))) return; // NEW
         closeCostPicker(); closeAssignmentPicker(); const cells = Array.isArray(cellOrCells) ? cellOrCells : [cellOrCells], board = ancestor(cells[0], 'board'), shared = graph.__trellisTaskUi; // NEW
         const host = shared ? shared.ensureControlHost() : graph.container, picker = element('div', null, 'trellis-task-assignment-picker trellis-roadmap-control'); // NEW
         graph.__trellisOverlayVisibility?.mark(picker); // NEW: cover standalone Roadmap controls.
@@ -1208,13 +1231,16 @@ Draw.loadPlugin(function (ui) {
         search.addEventListener('input', () => checks.forEach(item => { item.row.style.display = item.row.textContent.toLowerCase().includes(search.value.toLowerCase()) ? 'grid' : 'none'; })); // NEW
         const error = element('div'); error.style.color = 'var(--trellis-red,#b91c1c)'; error.setAttribute('role', 'alert'); picker.appendChild(error); // NEW
         const actions = element('div'); actions.style.cssText = 'display:flex;justify-content:flex-end;gap:6px;margin-top:8px;'; picker.appendChild(actions); // NEW
-        button('Cancel', closeAssignmentPicker, actions, null, { variant: 'close' }); button('Apply', () => { // CHANGE: assignment cancellation uses the red outline.
-            if (signature !== selectionSignature(cells) || rosterSignature !== roleRoster(board).map(role => role.id).sort().join(',')) { error.textContent = 'Assignments or membership changed. Close and reopen the picker.'; return; } // NEW
+        function saveAssignments() { // NEW: share the existing assignment command with the editor guard. // CHANGE: assignment cancellation uses the red outline.
+            if (signature !== selectionSignature(cells) || rosterSignature !== roleRoster(board).map(role => role.id).sort().join(',')) { error.textContent = 'Assignments or membership changed. Close and reopen the picker.'; return false; } // NEW
             const result = command(() => { cells.forEach((cell, index) => { const next = new Set(initial[index]); checks.filter(item => item.changed).forEach(item => { if (item.check.checked) next.add(item.id); else next.delete(item.id); }); setAssignments(cell, Array.from(next)); }); return cells; }); // NEW
-            if (result) { closeAssignmentPicker(); refresh(); } // NEW
-        }, actions, cells.some(cell => !allowed(cell)), { title: cells.some(cell => !allowed(cell)) ? 'You do not have permission to change this roadmap.' : "Apply role assignments to the selected roadmap objects." }); // NEW // CHANGE: explicit action tooltip.
+            return !!result; // CHANGE
+        } // NEW
+        button('Cancel', closeAssignmentPicker, actions, null, { variant: 'close' }); button('Apply', () => { if (picker.__draftEditor?.guarded) void picker.__draftEditor.commit().then(ok => { if (ok) { closeAssignmentPicker(); refresh(); } }); else if (saveAssignments()) { closeAssignmentPicker(); refresh(); } }, actions, cells.some(cell => !allowed(cell)), { title: cells.some(cell => !allowed(cell)) ? 'You do not have permission to change this roadmap.' : "Apply role assignments to the selected roadmap objects." }); // NEW // CHANGE: explicit action tooltip.
         const state = graph.view.getState(cells[0]), bounds = shared ? shared.getCellVisualBounds(cells[0], host) : state; // NEW
         if (bounds) { picker.style.left = Math.max(0, bounds.x + 20) + 'px'; picker.style.top = Math.max(0, bounds.y + bounds.height + 9) + 'px'; } // NEW
+        picker.__context = contextKey; // NEW
+        registerRoadmapPopup(picker, cells, { title: 'roadmap assignments', capture: () => checks.map(item => ({ checked: item.check.checked, indeterminate: item.check.indeterminate, changed: item.changed })), restore(draft) { checks.forEach((item, i) => { item.changed = draft[i].changed; item.check.checked = draft[i].checked; item.check.indeterminate = draft[i].indeterminate; }); }, save: saveAssignments, valid: () => cells.every(cell => allowed(cell) && model.getCell(cell.id) === cell) && signature === selectionSignature(cells) && rosterSignature === roleRoster(board).map(role => role.id).sort().join(','), discard: closeAssignmentPicker }); // NEW
     } // NEW
     function showStatusDialog(cells) { dialog('Change Status', body => { renderStatusButtons(cells, body); button('Close', closeDialog, body, null, { variant: 'close' }); }, 220); } // CHANGE
 
@@ -1226,6 +1252,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function showTaskCreationDialog(cell) {
+        if (resolveRoadmapPopup(() => showTaskCreationDialog(cell))) return; // NEW
         dialog('Create Task', body => {
             const name = inputField(body, 'Task name', label(cell));
             body.appendChild(element('p', 'Allowed range: ' + attr(cell, 'roadmap_start') + ' through ' + attr(cell, 'roadmap_end') + ' (inclusive).'));
@@ -1556,6 +1583,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function renderControls() {
+        for (const picker of [assignmentPicker, costPicker]) { if (picker?.__draftEditor && !picker.__draftEditor.active()) { if (picker === costPicker) closeCostPicker(); else closeAssignmentPicker(); } else picker?.__popup?.reposition(); } // NEW
         renderObjectDateBadgeLayer(); // NEW
         renderDateHud(); // NEW
         renderDependencyLayer(); // NEW
@@ -1668,13 +1696,13 @@ Draw.loadPlugin(function (ui) {
         if (targets.some(item => ancestor(item, 'board') !== board)) return; // NEW
         const layout = getLayout(board); // NEW
         gesture = { cell, edge, board, layout, targets, settings: getViewState(board), startPoint: event && event.graphPoint || point(event), boardState: graph.view.getState(board), geometry: graph.getCellGeometry(cell).clone(), delta: 0 }; // CHANGE
-        closeAssignmentPicker(); // NEW
+        if (assignmentPicker?.__popup) assignmentPicker.__popup.hide(); else closeAssignmentPicker(); // CHANGE
         if (graph.tooltipHandler && graph.tooltipHandler.hide) graph.tooltipHandler.hide(); else if (graph.tooltipHandler && graph.tooltipHandler.hideTooltip) graph.tooltipHandler.hideTooltip(); // NEW
         if (kind(cell) === 'timeframe') { // NEW
             if (!dateHint) { dateHint = element('div', '', 'trellis-roadmap-date-hint'); dateHint.style.cssText = 'position:absolute;z-index:10030;pointer-events:none;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;font:12px Arial;white-space:pre-line;'; graph.container.appendChild(dateHint); } // CHANGE
             dateHint.style.display = ''; // NEW
         } else if (dateHint) dateHint.style.display = 'none'; // NEW
-        if (overlay) overlay.style.display = 'none'; closeCostPicker(); renderDateHud(); // CHANGE
+        if (overlay) overlay.style.display = 'none'; if (costPicker?.__popup) costPicker.__popup.hide(); else closeCostPicker(); renderDateHud(); // CHANGE
     } // NEW
 
     function gestureDays(cell, dx, layout) { const dates = range(cell); return Math.round(core.xToDay(layout.timeline, core.dayToX(layout.timeline, dates.start) + dx) - dates.start); } // NEW
@@ -1840,7 +1868,7 @@ Draw.loadPlugin(function (ui) {
     if (graph.container && document) { // CHANGE: only non-gesture lifecycle events belong to Roadmap.
         listenDom(graph.container, 'scroll', renderControls); // NEW
         listenDom(graph.container, 'click', setPricingCheckpointFromClick); // NEW
-        const unsubscribePreferences=window.TrellisPreferences.install(ui).subscribe(reason => { if (reason.identity) { if (gesture) { graph.escape?.(); clearGesture(); } invalidateLayouts(); refresh(); } }); graph.addListener(mxEvent.DESTROY || 'destroy',unsubscribePreferences); // NEW
+        const unsubscribePreferences=window.TrellisPreferences.install(ui).subscribe(reason => { if (reason.identity) { if (gesture) { graph.escape?.(); clearGesture(); } invalidateLayouts(); refresh(); } }); disposers.push(unsubscribePreferences); // CHANGE: native graph destruction runs the existing disposer list.
         listenDom(window, 'trellisUsersSessionChanged', () => { if (gesture) { if (graph.escape) graph.escape(); clearGesture(); } invalidateLayouts(); refresh(); }); // NEW
         listenDom(window, 'trellisUsersStoreChanged', () => { invalidateLayouts(); refresh(); }); // NEW
         listenDom(window, 'focus', checkToday); listenDom(document, 'visibilitychange', checkToday); // NEW

@@ -51,7 +51,7 @@ for (const protocol of [6]) test('peer automatic acceptance, receipts and restar
     } finally { clearInterval(timer); while (active) await new Promise(resolve => setTimeout(resolve, 5)); } // NEW
 }); // NEW
 /** A delivered peer stream must survive temporarily absent accepted-state evidence. */ // NEW
-for (const code of ['ENOENT', 'PEER_DEPENDENCY_PENDING']) test('missing accepted evidence during a queued peer save retries the same signed submission: ' + code, async t => { // NEW
+for (const code of ['ENOENT', 'PEER_DEPENDENCY_PENDING', 'PROOF_PENDING']) test('missing accepted evidence during a queued peer save retries the same signed submission: ' + code, async t => { // CHANGE
     const f = await fixture(t), head = path.join(f.root, '.trellis', 'collaboration-v6', 'heads', 'A.json'); let published = false, missingReads = 0, active = false; // NEW
     const open = fs.open; t.mock.method(fs, 'open', async (filename, ...args) => { // NEW
         if (published && path.resolve(filename) === head && missingReads < 2) { missingReads++; throw Object.assign(new Error('Accepted evidence is still being delivered.'), { code }); } // NEW
@@ -67,6 +67,38 @@ for (const code of ['ENOENT', 'PEER_DEPENDENCY_PENDING']) test('missing accepted
         const accepted = await follower.append(actor, 'save', fields); assert.equal(accepted.id, fields.id); assert.equal(missingReads, 2); // NEW
         await f.create('B', f.B).append({ ...actor, sessionId: 'reopened' }, 'save', fields); // NEW
         assert.equal((await f.coordinator.read()).sequence, 1); assert.equal((await follower.submissionPage()).entries.length, 1); // NEW
+    } finally { clearInterval(timer); while (active) await new Promise(resolve => setTimeout(resolve, 5)); } // NEW
+}); // NEW
+
+/** Availability retries must not swallow evidence corruption or canceled verification. */ // NEW
+for (const code of ['INVALID_PROOF', 'PROOF_HASH', 'PROOF_ROLLBACK', 'ABORT_ERR']) test('queued peer acceptance immediately propagates ' + code, async t => { // NEW
+    const f = await fixture(t), head = path.join(f.root, '.trellis', 'collaboration-v6', 'heads', 'A.json'); let published = false, failedReads = 0; // NEW
+    const open = fs.open; t.mock.method(fs, 'open', async (filename, ...args) => { // NEW
+        if (published && path.resolve(filename) === head) { failedReads++; throw Object.assign(new Error('Evidence cannot be retried.'), { code }); } // NEW
+        return open.call(fs, filename, ...args); // NEW
+    }); // NEW
+    const follower = f.create('B', f.B, { writeAtomic: async (filename, text, options) => { await f.writeAtomic(filename, text, options); if (filename.includes(path.join('submissions', 'heads'))) published = true; } }); // NEW
+    await assert.rejects(follower.append({ userId: 'peer', sessionId: 'session' }, 'save', { id: 'terminal-evidence', ...diffObjects(xml('Initial'), xml('Unaccepted')) }), { code }); // NEW
+    assert.equal(failedReads, 1); published = false; assert.equal((await f.coordinator.read()).sequence, 0); assert.equal((await follower.submissionPage()).entries.length, 1); // NEW
+}); // NEW
+
+/** Expiry preserves the exact signed slot; restoring evidence lets the same request finish once. */ // NEW
+test('permanently pending peer evidence reaches the existing deadline and preserves exact retry', async t => { // NEW
+    const f = await fixture(t), head = path.join(f.root, '.trellis', 'collaboration-v6', 'heads', 'A.json'); let published = false, missingReads = 0, offset = 0, active = false; // NEW
+    const clock = performance.now.bind(performance); t.mock.method(performance, 'now', () => clock() + offset); // NEW: advance only this test's monotonic clock after evidence is observed missing.
+    const open = fs.open; t.mock.method(fs, 'open', async (filename, ...args) => { // NEW
+        if (published && path.resolve(filename) === head && !missingReads) { missingReads++; offset = 31000; throw Object.assign(new Error('Proof bytes have not arrived.'), { code: 'PROOF_PENDING' }); } // NEW
+        return open.call(fs, filename, ...args); // NEW
+    }); // NEW
+    const follower = f.create('B', f.B, { writeAtomic: async (filename, text, options) => { await f.writeAtomic(filename, text, options); if (filename.includes(path.join('submissions', 'heads'))) published = true; } }); // NEW
+    const fields = { id: 'deadline-evidence', ...diffObjects(xml('Initial'), xml('Delivered after deadline')) }, actor = { userId: 'peer', sessionId: 'session' }; // NEW
+    await assert.rejects(follower.append(actor, 'save', fields), { code: 'PEER_PENDING' }); // NEW
+    offset = 0; published = false; assert.equal(missingReads, 1); assert.equal((await f.coordinator.read()).sequence, 0); assert.equal((await follower.submissionPage()).entries.length, 1); // NEW
+    const slot = path.join(f.root, '.trellis', 'collaboration-v6', 'submissions', 'streams', 'B', '000000000001.json'), original = await fs.readFile(slot, 'utf8'); // NEW
+    const timer = setInterval(() => { if (active) return; active = true; f.coordinator.processPeers().catch(() => {}).finally(() => { active = false; }); }, 20); // NEW
+    try { // NEW
+        assert.equal((await f.create('B', f.B).append(actor, 'save', fields)).id, fields.id); // NEW
+        assert.equal((await f.coordinator.read()).sequence, 1); assert.equal((await follower.submissionPage()).entries.length, 1); assert.equal(await fs.readFile(slot, 'utf8'), original); // NEW
     } finally { clearInterval(timer); while (active) await new Promise(resolve => setTimeout(resolve, 5)); } // NEW
 }); // NEW
 

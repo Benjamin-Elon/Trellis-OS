@@ -197,6 +197,14 @@ function comparisonFixture(t) { // NEW
     return { w, container, fields, api, errors, writes, read, click, settle, result, request: () => request, update, edit }; // NEW
 } // NEW
 
+test('canceling city generation releases scheduling before a provider replies', async t => { // NEW
+    const f = comparisonFixture(t), scopes = []; // NEW
+    f.w.TrellisLoading = { begin() { const scope = { ready: Promise.resolve(), ended: false, finish() { scope.ended = true; return Promise.resolve(); } }; scopes.push(scope); return scope; } }; // NEW
+    f.click('Update city data'); await f.settle(); assert.ok(f.request()); assert.equal(scopes.at(-1).ended, false); // NEW
+    f.click('Cancel generation'); assert.equal(scopes.at(-1).ended, true); // NEW
+    f.request().resolve(f.result({ gdd_annual: 9999 })); await f.settle(); assert.equal(f.fields.gdd_annual.value, '0'); // NEW
+}); // NEW
+
 test('city comparisons show changed values in display format and follow manual edits and repeated updates', async t => { // NEW
     const f = comparisonFixture(t), gdd = f.fields.gdd_annual; // NEW
     await f.update({ gdd_annual: 1843, gdd_base_c: 5, last_spring_frost_p50_doy: '04-27', first_fall_frost_p50_doy: '11-26', avg_monthly_low_c1: -9.5 }); // NEW

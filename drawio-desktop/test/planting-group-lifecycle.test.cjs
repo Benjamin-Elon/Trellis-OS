@@ -24,13 +24,23 @@ test('planting-group initialization and legacy API aliases install one controlle
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
-test('owner upgrades a selected planting to linked Cards when the linking adapter becomes available', () => { // CHANGE
+test('owner upgrades a selected planting to linked Tasks when the linking adapter becomes available', () => { // CHANGE: name the visible tab.
     const h = loadPlantTilerMxGraph(), { graph, window } = h; // CHANGE
     try { // CHANGE
         const source = graph.insertVertex(h.moduleCell, 'planting', cellValue(window, { tiler_group: '1', plant_name: 'Radish', label: 'Radish' }), 250, 250, 120, 90); // CHANGE
         graph.setSelectionCell(source); // CHANGE
         const overlay = graph.__trellisPlantingGroup.overlay; // CHANGE
         assert.equal(overlay.registry.get(source.id).scheduleOnly, true); // CHANGE
+        for (const mode of ['schedule', 'spacing', 'schedule']) { // CHANGE: schedule-only plantings retain both views without a growth row or empty placeholder.
+            const panel = overlay.registry.get(source.id).panel; // CHANGE
+            assert.equal(panel.querySelector('[data-planting-view="cards"]'), null); // CHANGE
+            panel.querySelector('[data-planting-view="' + mode + '"]').click(); // CHANGE
+            const header = overlay.registry.get(source.id).panel.firstElementChild; // CHANGE
+            assert.equal(header.querySelector('[data-trellis-growth-details]'), null); // CHANGE
+            assert.equal(header.firstElementChild.textContent, 'Radish'); // CHANGE
+            assert.equal(header.firstElementChild.nextElementSibling.className, 'trellis-mode-toggle'); // CHANGE: the selector follows the title directly.
+            assert.equal(header.querySelector('[data-planting-view="' + mode + '"]').getAttribute('aria-pressed'), 'true'); // CHANGE
+        } // CHANGE
         const board = graph.insertVertex(null, 'board', cellValue(window, { board_key: 'KANBAN_BOARD' }), 500, 500, 500, 500); // CHANGE
         const lane = graph.insertVertex(board, 'lane', cellValue(window, { lane_key: 'TODO', label: 'To do' }), 0, 0, 400, 400); // CHANGE
         const card = graph.insertVertex(lane, 'task', cellValue(window, { kanban_card: '1', title: 'Sow Radish', start: '2027-05-09', end: '2027-05-09' }), 0, 0, 160, 80); // CHANGE
@@ -38,6 +48,16 @@ test('owner upgrades a selected planting to linked Cards when the linking adapte
         graph.fireEvent(new window.mxEventObject('trellisPlantingLinkingReady')); // CHANGE
         assert.deepEqual(Array.from(overlay.registry.get(source.id).targetIds), ['task']); // CHANGE
         assert.match(window.document.body.textContent, /Sow Radish/); // CHANGE
+        for (const mode of ['cards', 'schedule', 'spacing', 'cards']) { // CHANGE: exercise existing mode identifiers through the renamed visible controls.
+            const panel = overlay.registry.get(source.id).panel; // CHANGE
+            assert.equal(panel.querySelector('[data-planting-view="cards"]').textContent, 'Tasks'); // CHANGE
+            assert.equal(panel.querySelector('[data-planting-view="cards"]').title, 'Show linked planting tasks.'); // CHANGE
+            panel.querySelector('[data-planting-view="' + mode + '"]').click(); // CHANGE
+            const header = overlay.registry.get(source.id).panel.firstElementChild; // CHANGE
+            assert.equal(header.querySelector('[data-trellis-growth-details]'), null); // CHANGE
+            assert.equal(header.firstElementChild.children.length, 2); // CHANGE: only the planting title and count remain in the title column.
+            assert.equal(header.querySelector('[data-planting-view="' + mode + '"]').getAttribute('aria-pressed'), 'true'); // CHANGE
+        } // CHANGE
         overlay.setMode('schedule'); assert.match(window.document.body.textContent, /Schedule/); // CHANGE
         let active = true; window.Trellis = { users: { isTeamPermissionModeActive: () => active } }; // CHANGE
         window.dispatchEvent(new window.CustomEvent('trellisTeamPermissionModeChanged')); // CHANGE

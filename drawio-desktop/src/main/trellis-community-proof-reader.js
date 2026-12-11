@@ -1,5 +1,6 @@
 /** Resolve only declared community facts, under caller-supplied pinned authority and owner access. */ // NEW
 import { canonical, digest, SYNC_PROTOCOL, verifyRecord } from './trellis-share-protocol.js'; // NEW
+import { verifyCommunityIdentity } from './trellis-community-membership.js'; // NEW
 import { verifyGardenEvidence, prepareGardenEvidence, cloneGardenEvidence } from './trellis-community-protocol.js'; // CHANGE
 import { verifyCommunityProofRole } from './trellis-community-proof-authority.js'; // NEW
 import { verifyCommunitySelection } from './trellis-community-proof-index.js'; // NEW
@@ -86,6 +87,11 @@ export async function readCommunityProof(ref, entry, { repository = currentProof
                 return candidate; // NEW
             } // NEW
             if (candidate.deviceId !== deviceId || candidate.rank !== 4 || selected.get('members', candidate.userId).status !== 'present' || selected.get('administrators', candidate.userId).status !== 'present') throw proofError('PROOF_CONTRADICTION', 'Coordinator eligibility contradicts accepted membership.'); // NEW
+            if (candidate.witness?.membershipIdentityId) { // NEW
+                const source = selected.get('explicitMembers', candidate.witness.membershipIdentityId), binding = source.status === 'present' && verifyCommunityIdentity(source.value); // NEW
+                if (!binding || binding.identityId !== candidate.userId || !binding.devices.some(device => device.deviceId === deviceId && device.publicKey === candidate.publicKey)) throw proofError('PROOF_CONTRADICTION', 'Coordinator identity does not match its explicit membership.'); // NEW
+                return candidate; // NEW
+            } // NEW
             const source = selected.get('evidence', candidate.witness?.evidenceKey); // NEW
             if (source.status !== 'present') throw proofError('PROOF_CONTRADICTION', 'Coordinator eligibility has no retained source proof.'); // NEW
             const original = facts.find(fact => fact.field === 'evidence' && fact.key === candidate.witness.evidenceKey)?.record?.value?.value, garden = verifyGardenEvidence(original, candidate.witness.anchor), admitted = selected.get('gardens', candidate.witness.anchor.diagramId); // CHANGE

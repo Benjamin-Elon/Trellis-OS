@@ -180,6 +180,12 @@ function collectText(node, out = []) {
     return out;
 }
 
+test('Allocate request reports rejected owner hydration instead of rejecting an event handler', async () => { // NEW
+    const api = loadAllocatePlugin(), w = api.__window, errors = []; w.alert = message => errors.push(message); // NEW
+    api.__graph.getModel().getCell = () => ({ id: 'garden' }); w.TrellisOwnerWorkspace = { open: async () => { throw Error('Owner storage unavailable'); } }; // NEW
+    await assert.doesNotReject(() => w.__trellisAllocatePlanRequestedHandler({ detail: { moduleCellId: 'garden', year: 2027 } })); assert.deepEqual(errors, ['Owner storage unavailable']); // NEW
+}); // NEW
+
 async function waitUntil(predicate, timeoutMs = 250) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {

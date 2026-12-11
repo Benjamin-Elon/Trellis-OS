@@ -107,6 +107,7 @@
                     const next = W.edit(current.value, saved, references), derived = W.derive(current.value, next, W.sowings(inputs.cells, inputs.gardenKeys, next), references); // CHANGE
                     writeLocal(ui, derived); Object.assign(snapshot, derived, { equipment: W.equipmentView(derived, references), revision: local(ui).revision }); // CHANGE
                 } // CHANGE
+                if (command.kind.startsWith('plan.')) root.dispatchEvent?.(new root.CustomEvent('trellisOwnerPlanningChanged')); // CHANGE
                 return snapshot; // CHANGE
             } // CHANGE
         }; // CHANGE
@@ -118,5 +119,22 @@
         }; // CHANGE
         graph.__trellisOwnerWorkspace = adapter; return adapter; // CHANGE
     } // CHANGE
-    root.TrellisOwnerWorkspace = { ATTR, fields, open, mode, deriveLocal, facts }; // CHANGE
+    /** Read picker facts without restoring reference drafts, creating metadata, or opening an editable workspace. */ // CHANGE
+    async function readPlanningContext(ui, garden) { // CHANGE
+        const graph = ui.editor.graph, sharing = graph.__trellisSharing; // CHANGE
+        await sharing?.whenDocumentReady?.(); // CHANGE
+        const managed = mode(ui), file = ui.getCurrentFile?.(), generation = sharing?.context?.().documentGeneration; // CHANGE
+        const userId = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
+        if (!garden || managed && (!userId || garden.getAttribute('trellis_owner_user_id') !== userId || !root.trellisInventories)) throw new Error('Owner planning data is unavailable.'); // CHANGE
+        const entries = pages(ui), gardens = []; // CHANGE
+        for (const entry of entries) walk(entry.root, cell => { // CHANGE
+            if ((cell.getAttribute?.('garden_module') === '1' || cell.getAttribute?.('trellis_garden_module') === '1') && (!managed || cell.getAttribute('trellis_owner_user_id') === userId)) gardens.push(cell); // CHANGE
+        }); // CHANGE
+        const gardenPage = entries.find(entry => { let ancestor = garden; while (ancestor?.parent) ancestor = ancestor.parent; return ancestor === entry.root; }); // CHANGE
+        if (!gardenPage || !gardens.includes(garden)) throw new Error('The planning garden is no longer in this project.'); // CHANGE
+        const snapshot = managed ? await root.trellisInventories.read({ garden: { diagramId: sharing.context().diagramId, pageId: gardenPage.page.getId?.() || gardenPage.page.node?.getAttribute('id') || '', gardenId: String(garden.id) } }) : local(ui).value; // CHANGE
+        if (file !== ui.getCurrentFile?.() || generation !== sharing?.context?.().documentGeneration || userId !== (graph.__trellisUsers?.getCurrentUser?.()?.id || '') || managed && garden.getAttribute('trellis_owner_user_id') !== userId) throw new Error('The document or owner changed. Reopen the picker.'); // CHANGE
+        return { plans: snapshot.plans || {}, drafts: snapshot.drafts || {}, gardens: gardens.filter(cell => !managed || cell.getAttribute('trellis_owner_user_id') === userId) }; // CHANGE
+    } // CHANGE
+    root.TrellisOwnerWorkspace = { ATTR, fields, open, mode, deriveLocal, facts, readPlanningContext }; // CHANGE
 })(typeof globalThis !== 'undefined' ? globalThis : window); // CHANGE

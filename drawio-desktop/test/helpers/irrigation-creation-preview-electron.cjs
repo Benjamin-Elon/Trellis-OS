@@ -114,6 +114,47 @@ app.whenReady().then(async () => { // NEW
                 await run("api.closeIrrigationMode();graph.removeCells(garden.children || []);void 0;"); // NEW
             } // NEW
         } // NEW
+        for (const file of ["Garden_Scheduler_Shared_Core.js", "Planting_Group.js"]) await run(fs.readFileSync(path.join(webapp, "plugins/garden_planner_plugins", file), "utf8") + "\n;void 0;"); // NEW: exercise actual growth badges alongside production irrigation controls.
+        await run(` // NEW
+            window.layeringAssembly=api.__test.createSourceAssembly(garden,'Well',{connectorType:'barb',nominalSize:'3/4',method:'drip',pipeConnection:true,usableFlowGpm:5,staticPressurePsi:45},{x:30,y:40}).assembly; // NEW
+            window.layeringPlanting=graph.insertVertex(garden,'layering-growth',xml({tiler_group:'1',label:'Growth',sow_date:'2026-01-01',germ_date:'2026-01-11',harvest_start:'2026-01-31',harvest_end:'2026-02-10'}),40,300,240,150,'fillColor=none;'); // NEW
+            /** Deliberately overlap a real badge with a control to test Chromium stacking and hit testing. */ // NEW
+            window.overlapGrowthBadge=control=>{ // NEW
+                const badge=graph.container.querySelector('[data-trellis-growth-badge="layering-growth"]'); // NEW
+                if(!badge)throw Error('Production growth badge did not render'); // NEW
+                control.scrollIntoView({block:'center',inline:'center'}); // NEW
+                const target=control.getBoundingClientRect(),origin=badge.parentNode.getBoundingClientRect(),size=badge.getBoundingClientRect(); // NEW
+                const point={x:target.left+target.width/2,y:target.top+target.height/2}; // NEW
+                badge.style.left=(point.x-origin.left-size.width/2)+'px';badge.style.top=(point.y-origin.top-size.height/2)+'px'; // NEW
+                const rect=badge.getBoundingClientRect(),hit=document.elementFromPoint(point.x,point.y); // NEW
+                return {control,hit,overlaps:rect.left<=point.x&&rect.right>=point.x&&rect.top<=point.y&&rect.bottom>=point.y, // NEW
+                    onTop:!!hit&&(hit===control||control.contains(hit)),annotationZ:getComputedStyle(badge.parentNode).zIndex, // NEW
+                    controlZ:getComputedStyle(control.closest('.trellis-irrigation-control-layer')).zIndex,pointerEvents:getComputedStyle(control).pointerEvents}; // NEW
+            };void 0; // NEW
+        `); // NEW
+        for (const scale of [0.5, 1, 1.95, 3]) { // NEW: include zoom, translation and the scrolling needed to reveal controls.
+            const layering = await run(`(async()=>{ // NEW
+                api.closeIrrigationMode();graph.view.scaleAndTranslate(${scale},17,23);graph.setSelectionCell(layeringAssembly);await frames(); // NEW
+                graph.__trellisPlantingGroup.growth.refresh(); // NEW
+                const entry=graph.container.querySelector('.trellis-irrigation-enter-mode'); // NEW
+                const entryCheck=overlapGrowthBadge(entry); // NEW
+                if(!entryCheck.onTop||!entryCheck.overlaps)throw Error('Entry button is behind growth: '+JSON.stringify({...entryCheck,control:undefined,hit:undefined})); // NEW
+                entryCheck.hit.click();await frames();graph.__trellisPlantingGroup.growth.refresh(); // NEW
+                const hud=graph.container.querySelector('.trellis-irrigation-mode-hud'); // NEW
+                const exit=[...hud.querySelectorAll('button')].find(node=>node.textContent.trim()==='Exit'); // NEW
+                const hudCheck=overlapGrowthBadge(exit); // NEW
+                const checks={entryOnTop:entryCheck.onTop,hudOnTop:hudCheck.onTop,overlaps:hudCheck.overlaps, // NEW
+                    annotationZ:hudCheck.annotationZ,controlZ:hudCheck.controlZ,entryPointerEvents:entryCheck.pointerEvents, // NEW
+                    hudCount:graph.container.querySelectorAll('.trellis-irrigation-mode-hud').length,layerCount:graph.container.querySelectorAll('.trellis-irrigation-control-layer').length}; // NEW
+                if(!hudCheck.onTop||!hudCheck.overlaps)throw Error('HUD is behind growth: '+JSON.stringify(checks)); // NEW
+                hudCheck.hit.click();await frames();checks.exited=!api.isIrrigationModeActive()&&!hud.isConnected; // NEW
+                graph.setSelectionCell(garden);await frames();checks.cleaned=graph.__trellisIrrigationControlLayer.children.length===0; // NEW
+                return checks; // NEW
+            })()`); // NEW
+            for (const key of ['entryOnTop','hudOnTop','overlaps','exited','cleaned']) assert.equal(layering[key], true, JSON.stringify({ scale, layering })); // NEW
+            assert.equal(layering.annotationZ, '10000');assert.equal(layering.controlZ, '10020');assert.equal(layering.entryPointerEvents, 'auto'); // NEW
+            assert.equal(layering.hudCount, 1);assert.equal(layering.layerCount, 1); // NEW
+        } // NEW
         assert.deepEqual(await run("nativeErrors"), []); // NEW
         console.log("Native irrigation creation preview checks passed"); // NEW
     } finally { win.destroy(); } // NEW

@@ -1,9 +1,9 @@
-Trellis OS AppImage on Ubuntu 24.04 and 26.04
+TrellisOS AppImage on Ubuntu 24.04 and 26.04 # CHANGE: TrellisOS branding.
 
 Extract trellis-os-appimage-integration.tar.gz into a directory. Keep install.sh
 and trellis-os-appimage.profile together, then install the trusted AppImage:
 
-  sudo bash install.sh "/path/to/Trellis OS-x86_64-VERSION.AppImage"
+  sudo bash install.sh "/path/to/TrellisOS-x86_64-VERSION.AppImage" # CHANGE: TrellisOS branding.
   trellis-os-appimage
 
 The installer copies the original AppImage into /opt/trellis-os-appimage and loads

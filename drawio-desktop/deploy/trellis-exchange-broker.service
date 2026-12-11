@@ -1,0 +1,24 @@
+# The broker account must not have access to the coordinator data directory. # NEW
+[Unit]
+Description=Trellis encrypted connection exchange
+After=network-online.target
+
+[Service]
+Type=simple
+User=trellis-broker
+Group=trellis-broker
+WorkingDirectory=/opt/trellis-hosted-pilot
+Environment=TRELLIS_BROKER_DATA=/var/lib/trellis-exchange-broker
+Environment=TRELLIS_BROKER_TRUST_LOOPBACK_PROXY=1
+ExecStart=/usr/bin/node scripts/exchange-broker.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/trellis-exchange-broker
+InaccessiblePaths=-/var/lib/trellis-hosted-pilot
+
+[Install]
+WantedBy=multi-user.target

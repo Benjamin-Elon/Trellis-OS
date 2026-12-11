@@ -22,6 +22,31 @@ function nextTick() {
     return new Promise(resolve => setTimeout(resolve, 5));
 }
 
+test('field agenda projection uses authored order, breaks and date-specific hours without changing the desktop view', () => { // NEW
+    const h = makeHarness(), day = '2026-07-22';
+    try {
+        const add = (id, order, duration, extra = {}) => {
+            const card = new TestCell(id, makeValue(h.document, { kanban_card: '1', workflow_state: 'TODO', assigned_day: day, schedule_order_day: day, schedule_order: order, schedule_duration_minutes: duration, ...extra }), new TestGeometry(0, 0, 120, 999));
+            h.addCell(h.stagedLane, card); return card;
+        };
+        const otherWorker = add('other-worker', 0, 45), pause = add('pause', 1, 15, { schedule_break: '1', title: 'Break' }), mine = add('mine', 2, 30), completed = add('completed', 3, 15, { workflow_state: 'DONE', completed: '2026-07-23' });
+        const days = JSON.parse(TEST_REALISTIC_WEEK_WORK_HOURS_JSON).days; days[3] = { startMinute: 600, endMinute: 720 };
+        setAttr(h.board, 'task_work_hours_week_overrides_json', JSON.stringify({ weeks: { '2026-07-19': { days } } }));
+        const before = [h.board, otherWorker, pause, mine, completed].map(cell => ({ xml: cell.value.outerHTML, geometry: JSON.stringify(cell.geometry), parent: cell.parent }));
+        const read = () => h.graph.__trellisTaskManager.fieldScheduleForTasks([mine, completed]);
+        const result = read();
+        assert.equal(result.tasks.get(mine).startMinute, 660); assert.equal(result.tasks.get(mine).durationMinutes, 30);
+        assert.equal(result.tasks.get(completed).startMinute, 690); assert.equal(result.tasks.has(otherWorker), false);
+        assert.equal(result.breaks.length, 1); assert.equal(result.breaks[0].startMinute, 645);
+        assert.equal(result.tasks.get(mine).assignedDay, day);
+        assert.deepEqual([h.board, otherWorker, pause, mine, completed].map(cell => ({ xml: cell.value.outerHTML, geometry: JSON.stringify(cell.geometry), parent: cell.parent })), before);
+        setAttr(h.board, 'task_selected_week_start', '2026-08-02'); setAttr(h.board, 'task_view_mode', 'FULL');
+        assert.equal(read().tasks.get(mine).startMinute, 660, 'An unrelated displayed week must not change agenda times.');
+        days[3].closed = true; setAttr(h.board, 'task_work_hours_week_overrides_json', JSON.stringify({ weeks: { '2026-07-19': { days } } }));
+        assert.equal(read().tasks.get(mine).startMinute, null); assert.equal(read().breaks[0].durationMinutes, null);
+    } finally { h.window.close(); }
+}); // NEW
+
 /** Phone progress must finish linked presentation before the native Undo entry is captured. */ // CHANGE
 test('phone progress records linked planting completion in the task transaction', () => { // CHANGE
     const h = makeHarness({ DateCtor: createFixedLocalDateConstructor('2026-07-15') }); // CHANGE
@@ -613,6 +638,7 @@ function makeHarness(options = {}) {
     if (options.beforeInstall) options.beforeInstall({ board, stagedLane, stagedCard, card1, addCell: add }); // NEW: simulate saved projection caches before a fresh plugin session starts.
     vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     context.window.TrellisLocalView={install:() => ({registerPresentation(_name,adapter) { const api={refresh:() => adapter.restore()}; api.refresh(); return api; }})}; // NEW: renderer contract; canonical/Undo assertions live in shipped-mxGraph fixtures.
+    vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-popup.js'), 'utf8'), context); // NEW: exercise the desktop dependency without changing unrelated legacy fixture assertions.
     vm.runInContext(fs.readFileSync(TASK_MANAGER_PATH, "utf8"), context, { filename: TASK_MANAGER_PATH });
     const taskHooks = context.globalThis.__TRELLIS_TASK_MANAGER_TEST_HOOKS__;
     const runtimeHooks = context.globalThis.__TRELLIS_TASK_MANAGER_RUNTIME_TEST_HOOKS__;
@@ -1783,6 +1809,16 @@ test("legacy tasksCreated event still performs standalone replacement", async ()
     assert.ok(h.modelBeginUpdateCount > 0);
     assert.ok(historyRunCount > 0);
 });
+
+test('queued legacy task replacement cannot cross page, actor, root or source replacement', async t => { // NEW
+    for (const change of ['page', 'actor', 'root', 'source']) await t.test(change, async t => { // NEW
+        const h = makeHarness(); t.after(() => h.window.close()); const group = new TestCell('stale-legacy', makeValue(h.document, { tiler_group: '1' }), new TestGeometry(0, 0, 120, 80), 'tiler_group=1;'); h.addCell(h.root, group); // NEW
+        let actor = 'a'; h.graph.__trellisUsers = { getCurrentUser: () => ({ id: actor }) }; // NEW
+        h.window.dispatchEvent(new h.window.CustomEvent('tasksCreated', { detail: { mode: 'replace', targetGroupId: group.id, tasks: [{ title: 'Must not appear', startISO: '2026-07-21', endISO: '2026-07-21', scheduler_task_key: 'harvest::0' }] } })); // NEW
+        if (change === 'page') h.ui.currentPage = {}; else if (change === 'actor') actor = 'b'; else if (change === 'root') h.model.getRoot = () => ({}); else h.addCell(h.root, new TestCell(group.id, makeValue(h.document, { tiler_group: '1' }), group.geometry, group.style)); // NEW
+        await nextTick(); assert.equal(attr(h.model.getCell(group.id), 'linkedTo') || '', ''); // NEW
+    }); // NEW
+}); // NEW
 
 test("task manager keeps week time scale visible for the last active board", async () => {
     const h = makeHarness();
@@ -3987,7 +4023,7 @@ test('task planning dropdowns save several tools, explicit no-tools and advisory
     control.open = true; // NEW
     changeCheckbox(h.document, control.querySelector('input[value="pruners"]'), true); // NEW
     changeCheckbox(h.document, control.querySelector('input[value="cart"]'), true); // NEW
-    buttonByText(control, 'Apply tools').click(); // NEW
+    assert.match(buttonByText(control, 'No tools').title, /Explicitly use no tools/); assert.match(buttonByText(control, 'Use suggestions').title, /Clear the explicit tool override/); buttonByText(control, 'Apply tools').click(); // CHANGE: P2 tooltips distinguish an explicit empty tool selection from automatic suggestions.
     assert.ok(h.document.querySelector('.trellis-task-planning-scope')); // NEW
     buttonByText(h.document.querySelector('.trellis-task-planning-scope'), 'This occurrence').click(); await nextTick(); // NEW
     assert.deepEqual(JSON.parse(attr(card, 'task_equipment_ids')), ['pruners', 'cart']); // NEW
@@ -4132,4 +4168,24 @@ test('alert follow-up completion prompts once and resumes the ordinary task comm
     h.setState(card, { x: 470, y: 60, width: 120, height: 60 }); h.graph.setSelectionCell(card); await nextTick(); // NEW
     buttonByText(h.document.querySelector('.trellis-task-selected-card-actions'), 'DONE').click(); assert.equal(prompts, 1); assert.equal(attr(card, 'workflow_state'), before); // NEW
     assert.ok(resume() > 0); assert.equal(prompts, 1); assert.equal(attr(card, 'workflow_state'), 'DONE'); h.window.close(); // NEW
+}); // NEW
+
+/** The real assignment picker keeps its DOM draft and uses the existing editor registry. */ // NEW
+test('assignment popup retains hidden drafts, reuses Stay and commits or cancels through original commands', async t => { // NEW
+    const h = makeHarness({ popup: true }); t.after(() => h.window.close()); // NEW
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-editing-holds.js'), 'utf8'), { window: h.window }); // NEW
+    let decisions = 0; const registry = h.window.TrellisEditingHolds.create(h.ui, { isCollaborative: () => false, status() {}, decide: async () => { decisions++; return 'stay'; } }); // NEW
+    h.graph.__trellisSharing = { registerObjectForm: registry.registerForm }; // NEW
+    const alice = addRoleFixture(h, { id: 'popup-alice', name: 'Alice', roleTitle: 'Garden lead' }); // NEW
+    h.setState(h.stagedCard, { x: 30, y: 60, width: 120, height: 60 }); h.graph.setSelectionCell(h.stagedCard); await nextTick(); // NEW
+    const assign = buttonStartingWith(h.document.querySelector('.trellis-task-selected-card-actions'), 'Assign to'); assign.click(); // NEW
+    const picker = h.document.querySelector('.trellis-task-assignee-picker'), check = picker.querySelector('input[type=checkbox]'), before = h.modelBeginUpdateCount; // NEW
+    check.checked = true; check.dispatchEvent(new h.window.Event('change', { bubbles: true })); // NEW
+    await picker.__draftEditor.requestClose('anchor-hidden'); await nextTick(); assert.equal(picker.hidden, true); assert.equal(decisions, 0); assert.equal(h.modelBeginUpdateCount, before); // NEW
+    assign.click(); assert.equal(h.document.querySelector('.trellis-task-assignee-picker'), picker); assert.equal(check.checked, true); // NEW
+    assert.equal(await picker.__draftEditor.requestClose('escape'), false); assert.equal(decisions, 1); assert.equal(picker.hidden, false); // NEW
+    buttonByText(picker, 'Apply').click(); await nextTick(); assert.deepEqual(JSON.parse(attr(h.stagedCard, 'task_assignee_role_ids_json')), [alice.role.id]); // NEW
+    assign.click(); const reopened = h.document.querySelector('.trellis-task-assignee-picker'), next = reopened.querySelector('input[type=checkbox]'); // NEW
+    next.checked = false; next.dispatchEvent(new h.window.Event('change', { bubbles: true })); buttonByText(reopened, 'Cancel').click(); // NEW
+    assert.deepEqual(JSON.parse(attr(h.stagedCard, 'task_assignee_role_ids_json')), [alice.role.id]); assert.equal(h.document.querySelector('.trellis-task-assignee-picker'), null); // NEW
 }); // NEW

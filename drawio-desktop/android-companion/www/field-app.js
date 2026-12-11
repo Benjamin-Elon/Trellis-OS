@@ -1,32 +1,52 @@
+import { createFieldDelivery } from './field-delivery.js'; // NEW
 /** Offline field views and signed package transport; no complete diagram is loaded. // NEW */
 import { openStore } from './field-store.js';
-import { createAlertsUI, materializeObservations } from './field-alerts.js'; // NEW
+import { createAlertsUI } from './field-alerts.js'; // NEW
+import { createWorkUI } from './field-work-ui.js'; // NEW
+import { createPhoneConnections } from './field-connections.js'; // NEW
+import { navigationState, ROOT_DESTINATIONS, WORK_DESTINATIONS } from './field-navigation.js'; // NEW
+import { createCommunityClient } from './field-community.js'; // NEW
+import { createCommunityUI } from './field-community-ui.js'; // NEW
+import { createPhoneIdentity, renderIdentityCreation } from './field-identity.js'; // NEW
 const p = globalThis.TrellisFieldProtocol, identity = globalThis.TrellisIdentityProtocol;
 const native = globalThis.Capacitor?.registerPlugin ? globalThis.Capacitor.registerPlugin('TrellisSync') : globalThis.Capacitor?.Plugins?.TrellisSync;
 const db = await openStore();
-let account = null, unlocked = null, works = [], current = null, tab = 'work', filter = 'today', search = '', selectedTaskId = null, busy = false, accounts = []; // CHANGE: selection follows the task's current planting-group links after package refresh.
+let account = null, unlocked = null, works = [], current = null, tab = 'work', selectedTaskId = null, busy = false, accounts = []; // CHANGE: work navigation is owned by the focused work UI.
+let destination = 'communities', profileOpen = false; // NEW: profile utilities are outside the application's primary destinations.
+let loginView = 'login'; // NEW
 const main = document.getElementById('main'), status = document.getElementById('status');
 const node = (tag, text) => { const value = document.createElement(tag); if (text != null) value.textContent = text; return value; };
 const day = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-function button(label, action) { const value = node('button', label); value.addEventListener('click', () => Promise.resolve(action()).catch(error => { status.textContent = error.message; })); return value; }
+function button(label, action) { const value = node('button', label); value.type = 'button'; value.addEventListener('click', () => Promise.resolve(action()).catch(error => { status.textContent = error.message; })); return value; } // CHANGE
 function field(label, type = 'text') { const wrap = node('label'), input = node('input'); input.type = type; wrap.append(node('span', label), input); return { wrap, input }; }
 const recordKey = (work, installed = account) => 'work:' + installed.identityId + ':' + work.diagramId + ':' + work.workerId; // CHANGE: asynchronous work retains its owning identity after a selection change.
+const automaticDelivery = createFieldDelivery({ db, nativeCall, acceptWork }); // NEW
+const communityClient = createCommunityClient({ db, nativeCall, session: () => ({ account, credentials: unlocked }), changed() { if (unlocked && destination !== 'work' && !profileOpen && !document.activeElement?.matches('input,textarea,select')) render(); } }); // NEW
+const communityUI = createCommunityUI({ main, node, button, field, client: communityClient, account: () => account, report(error) { status.textContent = error.message; }, navigate(value) { destination = value; profileOpen = false; render(); } }); // NEW
 const alerts = createAlertsUI({ main, db, node, button, context: () => ({ identityId: account?.identityId || '', record: current, works, day, editTask, reloadWorks: loadWorks, reportError(error) { status.textContent = error.message; }, selectWork(id) { current = works.find(item => item.work.diagramId === id); }, showAlerts() { tab = 'alerts'; } }), submit: queueEdits, render }); // NEW
+const workUI = createWorkUI({ main, node, button, field, alerts, render, context: () => ({ identityId: account?.identityId || '', record: current, works, day, editTask, visible: destination === 'work' && !profileOpen && tab === 'work' && !!unlocked, reportError(error) { status.textContent = error.message; }, selectWork(id) { current = works.find(item => item.work.diagramId === id); }, showGarden(id) { selectedTaskId = id; destination = 'work'; tab = 'garden'; render(); } }) }); // CHANGE
 async function nativeCall(method, payload = {}) { if (!native) throw new Error('Native synchronization is available in the Android app.'); return native[method](payload); }
-async function exportJson(value, filename) { await nativeCall('exportFile', { text: JSON.stringify(value, null, 2), filename }); }
-async function importJson() { const result = await nativeCall('importFile'); return result.canceled ? null : JSON.parse(result.text); }
-async function login(password) {
-    const reduced = await identity.reduceEvents(account.events, account.identityId);
-    if (!reduced.devices.some(device => device.id === account.deviceId)) throw new Error('This device was removed from the identity.');
-    let vaultKey;
-    for (const head of reduced.passwordHeads) {
-        try { vaultKey = await identity.unlockPassword(head.payload.credential, password, account.identityId + ':' + head.payload.id); break; } catch (_) { }
-    }
-    if (!vaultKey) throw new Error('Incorrect password.');
-    const privateKey = await identity.open(account.vault, vaultKey, account.identityId + ':' + account.deviceId); vaultKey.fill(0);
-    unlocked = { privateKey }; status.textContent = reduced.passwordHeads.length > 1 ? 'Password conflict: resolve it on a paired desktop. Field work remains available.' : '';
-    await loadWorks(); render();
-}
+let authenticationGeneration = 0, connectionProgress = null; // NEW
+async function login(password) { // CHANGE
+    const installed = account, generation = ++authenticationGeneration, reduced = await identity.reduceEvents(installed.events, installed.identityId), heads = reduced.passwordHeads.map(head => head.payload.id).sort(); // CHANGE
+    if (!reduced.devices.some(device => device.id === installed.deviceId)) throw Error('This device was removed from the identity.'); // CHANGE
+    let vaultKey; // CHANGE
+    if (password === undefined && installed.remembered) { // NEW
+        const remembered = JSON.parse((await nativeCall('unprotectPending', installed.remembered)).text); // NEW
+        if (remembered.identityId !== installed.identityId || remembered.deviceId !== installed.deviceId || identity.canonical(remembered.passwordHeads) !== identity.canonical(heads)) throw Error('Log in again because your identity credentials changed.'); // NEW
+        vaultKey = identity.un64(remembered.vaultKey); // NEW
+    } else for (const head of reduced.passwordHeads) { try { vaultKey = await identity.unlockPassword(head.payload.credential, password, installed.identityId + ':' + head.payload.id); break; } catch (_) { } } // CHANGE
+    if (!vaultKey || vaultKey.length !== 32) { vaultKey?.fill(0); throw Error('Incorrect password.'); } // CHANGE
+    try { // NEW
+        const privateKey = await identity.open(installed.vault, vaultKey, installed.identityId + ':' + installed.deviceId); // CHANGE
+        if (account !== installed || generation !== authenticationGeneration) throw Error('The selected identity changed.'); // NEW
+        installed.remembered = await nativeCall('protectPending', { text: JSON.stringify({ identityId: installed.identityId, deviceId: installed.deviceId, passwordHeads: heads, vaultKey: identity.b64(vaultKey) }) }); // NEW
+        await db.put('account:' + installed.identityId, installed); // NEW
+        if (account !== installed || generation !== authenticationGeneration) throw Error('The selected identity changed.'); // NEW
+        unlocked = { privateKey, vaultKey: vaultKey.slice(), passwordHeads: heads, ...(installed.fieldVault ? { fieldPrivateKey: await identity.open(installed.fieldVault, vaultKey, installed.identityId + ':field:' + installed.deviceId) } : {}) }; status.textContent = reduced.passwordHeads.length > 1 ? 'Password conflict: resolve it on a paired desktop.' : ''; // CHANGE
+    } finally { vaultKey.fill(0); } // NEW
+    await loadWorks(); destination = navigationState(await db.get('navigation:' + installed.identityId) || (works.length ? 'work' : 'communities'), 'work', works.length > 0).destination; profileOpen = false; render(); // CHANGE: returning field workers retain Work; new participants begin in Communities.
+} // CHANGE
 async function loadWorks() {
     const installed = account, loaded = []; // CHANGE: do not expose another identity's partial library while awaiting IndexedDB.
     for (const key of await db.get('work-index:' + installed.identityId) || []) { const record = await db.get(key); if (record) loaded.push(record); } // CHANGE
@@ -34,17 +54,14 @@ async function loadWorks() {
     if (!current || !works.some(record => record.work.diagramId === current.work.diagramId)) current = works[0] || null;
     else current = works.find(record => record.work.diagramId === current.work.diagramId);
 }
-async function setupRequest() {
-    const transport = await nativeCall('createRequest');
-    const exchange = await identity.keyPair('ECDH'), signer = await identity.keyPair(), deviceId = crypto.randomUUID();
-    const request = { schema: 1, kind: 'identity-request', requestId: transport.requestId, device: { id: deviceId, publicKey: signer.publicKey, syncthingId: transport.syncthingId, name: 'Android field companion', kind: 'android' }, exchangeKey: exchange.publicKey, expiresAt: Date.now() + 14 * 86400000 };
-    const protectedKeys = await nativeCall('protectPending', { text: JSON.stringify({ exchange: exchange.privateKey, signer: signer.privateKey }) });
-    await db.put('request:' + request.requestId, { request, protectedKeys });
-    await exportJson(await identity.sign(request, signer.privateKey), 'trellis-android-request.json');
-    status.textContent = 'Approve this request on an existing desktop, then import its setup package here.';
-}
-async function importSetup(password) {
-    const setup = await importJson(); if (!setup) return;
+async function setupRequest() { // CHANGE
+    const transport = await nativeCall('createRequest'), exchange = await identity.keyPair('ECDH'), signer = await identity.keyPair(), deviceId = crypto.randomUUID(); // CHANGE
+    const request = { schema: 1, kind: 'identity-request', requestId: transport.requestId, device: { id: deviceId, publicKey: signer.publicKey, syncthingId: transport.syncthingId, name: 'Android field companion', kind: 'android', fieldExchangeKey: exchange.publicKey }, exchangeKey: exchange.publicKey, automatic: true, expiresAt: Date.now() + 300000 }; // CHANGE
+    const protectedKeys = await nativeCall('protectPending', { text: JSON.stringify({ exchange: exchange.privateKey, signer: signer.privateKey }) }); // CHANGE
+    await db.put('request:' + request.requestId, { request, protectedKeys }); return identity.sign(request, signer.privateKey); // CHANGE
+} // CHANGE
+async function installSetup(setup) { // CHANGE
+    if (unlocked && (account.identityId !== setup?.payload?.identityId || account.deviceId !== setup?.payload?.targetDeviceId)) throw Error('Log out before connecting another identity.'); // NEW
     const data = setup.payload;
     if (data?.schema !== 1 || data.kind !== 'identity-setup' || data.expiresAt <= Date.now()) throw new Error('Setup package is invalid or expired.');
     const pending = await db.get('request:' + data.requestId);
@@ -54,24 +71,32 @@ async function importSetup(password) {
     const content = await identity.open(data.envelope, key, data.requestId + ':' + data.targetDeviceId); key.fill(0);
     const reduced = await identity.reduceEvents(content.records, data.identityId), author = reduced.devices.find(device => device.id === data.author), target = reduced.devices.find(device => device.id === data.targetDeviceId);
     if (!author || !target || identity.canonical(target.publicKey) !== identity.canonical(pending.request.device.publicKey) || !await identity.verify(setup, author.publicKey)) throw new Error('Setup approval is invalid.');
-    let vaultKey;
-    for (const head of reduced.passwordHeads) { try { vaultKey = await identity.unlockPassword(head.payload.credential, password, data.identityId + ':' + head.payload.id); break; } catch (_) { } }
-    if (!vaultKey) throw new Error('Incorrect identity password.');
-    const installed = await db.get('account:' + data.identityId);
-    if (installed && installed.deviceId !== data.targetDeviceId) throw new Error('This identity is already installed; setup will not overwrite it.');
-    account = { identityId: data.identityId, deviceId: data.targetDeviceId, username: reduced.username, genesisHash: await identity.fingerprint(reduced.genesis), events: content.records, vault: await identity.seal(secrets.signer, vaultKey, data.identityId + ':' + data.targetDeviceId) }; vaultKey.fill(0);
+    const originals = new Map(content.records.map(record => [record.payload.id, record])); // NEW
+    if (!Array.isArray(content.authorityRecords) || content.authorityRecords.length !== reduced.records.length) throw Error('Setup omitted its public device authority.'); // NEW
+    const authority = await identity.reduceEvents(content.authorityRecords, data.identityId); // NEW
+    if (authority.pending.length) throw Error('Public device authority is incomplete.'); // NEW
+    for (const record of authority.records) { const original = originals.get(record.payload.id); if (!original || identity.canonical(record.payload) !== identity.canonical(identity.authorityPayload(original, await identity.fingerprint(original)))) throw Error('Public device authority differs from the encrypted enrollment.'); } // NEW
+    const installed = await db.get('account:' + data.identityId); // CHANGE
+    if (installed && (installed.deviceId !== data.targetDeviceId || installed.genesisHash !== await identity.fingerprint(reduced.genesis))) throw Error('This identity is already installed; setup will not overwrite it.'); // CHANGE
+    const currentState = installed ? await identity.reduceEvents([...installed.events, ...content.records], data.identityId) : reduced; // NEW
+    if (!currentState.devices.some(device => device.id === data.targetDeviceId)) throw Error('This device was removed.'); // NEW
+    const bootstrap = content.sessionBootstrap, heads = currentState.passwordHeads.map(head => head.payload.id).sort(); // NEW
+    if (pending.request.automatic !== true || bootstrap?.version !== 1 || identity.canonical(bootstrap.passwordHeads) !== identity.canonical(heads)) throw Error('This setup cannot sign in automatically.'); // NEW
+    const vaultKey = identity.un64(bootstrap.vaultKey); if (vaultKey.length !== 32) { vaultKey.fill(0); throw Error('Invalid enrollment credential.'); } // NEW
+    try { account = { identityId: data.identityId, deviceId: data.targetDeviceId, username: reduced.username, genesisHash: await identity.fingerprint(reduced.genesis), events: currentState.records, authorityRecords: content.authorityRecords || [], authorityBindings: content.authorityBindings || [], homeCity: content.homeCity, profile: content.profile, license: content.license, fieldVault: await identity.seal(secrets.exchange, vaultKey, data.identityId + ":field:" + data.targetDeviceId), vault: await identity.seal(secrets.signer, vaultKey, data.identityId + ':' + data.targetDeviceId), remembered: await nativeCall('protectPending', { text: JSON.stringify({ identityId: data.identityId, deviceId: data.targetDeviceId, passwordHeads: heads, vaultKey: identity.b64(vaultKey) }) }) }; } finally { vaultKey.fill(0); } // CHANGE
     await db.put('account:' + account.identityId, account);
     await db.update('accounts', values => [...new Set([...(values || []), account.identityId])]);
     accounts = await Promise.all((await db.get('accounts')).map(id => db.get('account:' + id))); // NEW
     await db.put('selected-account', account.identityId);
     await nativeCall('configureIdentity', { identityId: account.identityId, requestId: data.requestId, devices: reduced.devices });
     for (const event of content.records) await nativeCall('writeRecord', { identityId: account.identityId, relative: 'events/' + event.payload.id + '.json', text: JSON.stringify(event) });
-    await login(password); await sync();
+    for (const event of content.authorityRecords || []) await nativeCall('writeRecord', { identityId: account.identityId, relative: 'authority-events/' + event.payload.id + '.json', text: JSON.stringify(event) }); // NEW
+    await login(); await sync(); // CHANGE
 }
-async function acceptWork(incoming, installed = account) { // CHANGE
+async function acceptWork(incoming, installed = account, automatic = false) { // CHANGE
     const work = p.validateWork(incoming), key = recordKey(work, installed); // CHANGE
     await db.update(key, old => { // CHANGE: package refresh and local editing must serialize in one IndexedDB transaction.
-        if (old && old.work.exportedAt > work.exportedAt) return old; // CHANGE
+        if (old && !automatic && (old.automatic || old.work.exportedAt > work.exportedAt)) return old; // CHANGE: verified accepted positions take precedence over different providers' wall clocks.
         const pending = old?.pending || { schema: 1, kind: 'task-updates', diagramId: work.diagramId, workerId: work.workerId, operations: [] }; // CHANGE
         const rejected = new Map(work.acknowledgments.filter(ack => ack.status !== 'applied').map(ack => [ack.id, ack])); // NEW
         const retained = new Map((old?.failed || []).map(operation => [operation.id, operation])); // NEW
@@ -79,7 +104,7 @@ async function acceptWork(incoming, installed = account) { // CHANGE
         const acceptedIds = new Set(work.acknowledgments.filter(ack => ack.status === 'applied').map(ack => ack.id)); // NEW
         for (const operation of pending.operations.filter(op => op.field === 'alert' && op.value.type !== 'post' && acceptedIds.has(op.id))) for (const failed of retained.values()) if (failed.taskId === operation.taskId && failed.value.alertId === operation.value.alertId && failed.value.type === operation.value.type && p.compareVersions(operation.version, failed.version) > 0) retained.delete(failed.id); // NEW: a successful explicit retry clears its earlier warning.
         const refreshed = p.refreshWork(work, pending); // CHANGE
-        return { ...old, work, failed: [...retained.values()], pending: refreshed.pending, display: refreshed.work, queued: old?.queued || [], lastSaved: old?.lastSaved || null }; // CHANGE: keep desktop acknowledgments separate from the optimistic local overlay.
+        return { ...old, automatic: automatic || old?.automatic || false, work, failed: [...retained.values()], pending: refreshed.pending, display: refreshed.work, queued: old?.queued || [], lastSaved: old?.lastSaved || null }; // CHANGE: keep desktop acknowledgments separate from the optimistic local overlay.
     }); // CHANGE
     await db.update('work-index:' + installed.identityId, keys => [...new Set([...(keys || []), key])]); // CHANGE
 }
@@ -104,26 +129,33 @@ async function resumeBackgroundTransfers(selectedIdentityId) { // NEW
 } // NEW
 async function sync() {
     if (!account || busy) return;
-    busy = true; let awaitingObservations = false; // CHANGE
+    busy = true; // CHANGE
     const installed = account, credentials = unlocked, stillCurrent = () => account === installed && unlocked === credentials; // NEW: public transport can finish, but library display and signing belong to the initiating session.
     const previousPackageId = current?.work.packageId; // NEW: unchanged polls must not reset the garden's pan and zoom.
     try {
+        if (installed.pendingTransport || installed.bootstrapRecords) { // NEW: complete interrupted phone-only setup before reading its transport.
+            const initial = await identity.reduceEvents(installed.events, installed.identityId);
+            await nativeCall('configureIdentity', { identityId: installed.identityId, ...(installed.pendingTransport ? { requestId: installed.pendingTransport } : {}), devices: initial.devices });
+            for (const record of installed.bootstrapRecords || []) await nativeCall('writeRecord', { identityId: installed.identityId, relative: record.relative, text: JSON.stringify(record.value) });
+            delete installed.pendingTransport; delete installed.bootstrapRecords; await db.put('account:' + installed.identityId, installed);
+        } // NEW
         const incoming = await nativeCall('readRecords', { identityId: installed.identityId }); // CHANGE
         if (!Array.isArray(incoming.records)) throw new Error('Synchronization returned an invalid record list.'); // NEW
         const records = incoming.records.map(record => ({ ...record, value: JSON.parse(record.text) })); // CHANGE
         const events = records.filter(record => record.relative.startsWith('events/')).map(record => record.value);
         const reduced = await identity.reduceEvents([...installed.events, ...events], installed.identityId); // CHANGE
         if (await identity.fingerprint(reduced.genesis) !== installed.genesisHash) throw new Error('Identity trust anchor changed.'); // CHANGE
+        const authorityRecords = [...(installed.authorityRecords || []), ...records.filter(record => record.relative.startsWith('authority-events/')).map(record => record.value)]; // NEW
+        if (authorityRecords.length) { // NEW: community proofs follow current device approvals rather than the original pairing snapshot.
+            const authority = await identity.reduceEvents(authorityRecords, installed.identityId), originals = new Map(reduced.records.map(record => [record.payload.id, record]));
+            for (const record of authority.records) { const original = originals.get(record.payload.id); if (original && identity.canonical(record.payload) !== identity.canonical(identity.authorityPayload(original, await identity.fingerprint(original)))) throw Error('Public device authority differs from this identity.'); }
+            if (!authority.pending.length && authority.records.every(record => originals.has(record.payload.id))) installed.authorityRecords = authority.records;
+        } // NEW
         installed.events = reduced.records; await db.put('account:' + installed.identityId, installed); // CHANGE
-        if (!reduced.devices.some(device => device.id === installed.deviceId)) { if (account === installed) { unlocked = null; render(); } throw new Error('This device was removed.'); } // CHANGE
+        if (!reduced.devices.some(device => device.id === installed.deviceId)) { if (account === installed) { clearSession(); render(); } throw new Error('This device was removed.'); } // CHANGE
         await nativeCall('configureIdentity', { identityId: installed.identityId, devices: reduced.devices }); // CHANGE
         if (!stillCurrent()) return; // NEW
-        const approved = new Map(reduced.devices.map(device => [device.id, device.publicKey])); // CHANGE: revoked devices cannot supply snapshots or media.
-        if (unlocked) for (const record of records.filter(record => record.relative.includes('/work/'))) {
-            const value = record.value, key = approved.get(value.payload?.author); if (!key) continue; // CHANGE: old revoked-device snapshots cannot block a new authorized publication.
-            if (!key || value.payload.identityId !== installed.identityId || value.payload.kind !== 'field-work' || !await identity.verify(value, key)) throw new Error('Field-work signature is invalid.'); // CHANGE
-            if (!stillCurrent()) return; const materialized = await materializeObservations(value.payload.work, records, installed, approved, identity); if (!stillCurrent()) return; if (materialized) await acceptWork(materialized, installed); else awaitingObservations = true; // CHANGE // CHANGE
-        }
+        await automaticDelivery.receive(installed, credentials, records, reduced, stillCurrent); if (!stillCurrent()) return; // NEW
         if (credentials && stillCurrent()) { // CHANGE
             await loadWorks();
             if (!stillCurrent()) return; // NEW
@@ -143,8 +175,8 @@ async function sync() {
             }
             await loadWorks();
             if (!stillCurrent()) return; // NEW
-            if (!alerts.active() && !document.activeElement?.matches('input,textarea,select') && (tab !== 'garden' || current?.work.packageId !== previousPackageId)) render(); // CHANGE: replace the map only when a new package changes its contents.
-            status.textContent = awaitingObservations ? 'Observations and photos are still arriving. Saved work remains available.' : incoming.waitingForWifi ? 'Waiting for Wi-Fi. Edits remain saved on this device.' : incoming.networkAvailable === false ? 'Offline. Edits remain saved on this device until synchronization resumes.' : 'Sync available. Changes remain pending until desktop acknowledges them.'; // CHANGE: a blocked transport still permits verified cached work and signed local outbox writes.
+            if (!alerts.active() && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,textarea,select') && (tab !== 'garden' || current?.work.packageId !== previousPackageId)) render(); // CHANGE: preserve focused drafts, confirmation dialogs, and unchanged maps.
+            status.textContent = incoming.waitingForWifi ? 'Waiting for Wi-Fi. Edits stay saved locally.' : incoming.networkAvailable === false ? 'Offline. Edits stay saved on this device.' : 'Sync available. Awaiting desktop acknowledgment.'; // CHANGE: keep routine transport status compact without claiming acceptance.
         }
     } catch (error) { if (account === installed) status.textContent = 'Sync pending: ' + error.message + ' Your edits remain saved on this device.'; } // CHANGE: a late error belongs to its original identity.
     finally { // CHANGE
@@ -162,8 +194,9 @@ async function queueEdits(edits, expected = current) { // NEW
     await loadWorks(); if (account !== installed || unlocked !== credentials) return; // NEW
     if (!alerts.active()) render(); void sync(); // NEW
 } // NEW
-async function editTask(taskId, name, value) {
+async function editTask(taskId, name, value, expected = current) { // CHANGE
     if (!unlocked || !current) throw new Error('Log in before editing field work.');
+    if (current.work.diagramId !== expected?.work.diagramId || current.work.workerId !== expected?.work.workerId) throw Error('The selected garden changed. Return to the task and retry.'); // NEW
     const installed = account, credentials = unlocked, key = recordKey(current.work, installed), counterKey = 'counter:' + installed.identityId + ':' + installed.deviceId; // CHANGE
     await db.recordOperation(counterKey, key, counter => ({ id: installed.deviceId + ':' + counter, taskId, field: name, value, version: { time: Date.now(), deviceId: installed.deviceId, counter } }), (work, pending) => p.refreshWork(work, pending).work); // CHANGE: the transaction allocates the initiating identity's counter even if selection changes before it commits.
     if (account !== installed || unlocked !== credentials) return; await loadWorks(); // NEW
@@ -174,50 +207,18 @@ function renderLogin() {
     main.replaceChildren();
     if (accounts.length > 1) { // NEW: mobile libraries stay isolated when a shared phone switches identity.
         const select = node('select'); for (const installed of accounts) { const option = node('option', installed.username); option.value = installed.identityId; select.append(option); } // NEW
-        select.value = account?.identityId || ''; select.addEventListener('change', async () => { account = accounts.find(value => value.identityId === select.value); await db.put('selected-account', account.identityId); current = null; works = []; render(); }); main.append(select); // NEW
+        select.value = account?.identityId || ''; select.addEventListener('change', async () => { authenticationGeneration++; account = accounts.find(value => value.identityId === select.value); // CHANGE
+ await db.put('selected-account', account.identityId); current = null; works = []; render(); }); main.append(select); // NEW
     } // NEW
     const title = node('h2', account ? 'Log in as ' + account.username : 'Connect your Trellis identity'); main.append(title);
-    const password = field('Identity password', 'password'); main.append(password.wrap);
+    const password = field('Identity password', 'password'); if (account) main.append(password.wrap); // CHANGE
     if (account) main.append(button('Log in', async () => { const value = password.input.value; password.input.value = ''; await login(value); await sync(); }));
-    main.append(button('Export new device request', setupRequest), button('Import approved setup', async () => { const value = password.input.value; password.input.value = ''; await importSetup(value); }));
-    main.append(node('p', 'Create and manage identities on desktop. Android receives only your permitted field work.'));
+    main.append(button('Scan desktop connection code', () => phoneConnections.scan())); // CHANGE
+    if (connectionProgress) main.append(node('p', 'Confirmation code: ' + connectionProgress.code), node('p', 'Check this code on your desktop, then approve the connection.')); // NEW
+    main.append(button('Create an identity on this phone', async () => { loginView = 'create'; await renderIdentityCreation({ main, node, button, field, active: () => loginView === 'create' && !unlocked, cancel() { loginView = 'login'; render(); }, async create(input, cities) { account = await createPhoneIdentity({ input, cities, db, nativeCall }); accounts = await Promise.all((await db.get('accounts')).map(id => db.get('account:' + id))); loginView = 'login'; await login(input.password); await sync(); } }); })); // CHANGE
+    main.append(node('p', 'Use your identity to join communities and exchange messages. Work appears when a garden shares field packages with you.')); // CHANGE
 }
-function renderWork() {
-    main.replaceChildren(); if (!current) { main.append(node('p', 'No field work downloaded yet. Export field work on desktop, or import a package here.')); return; }
-    const selection = node('select');
-    for (const record of works) { const option = node('option', record.work.name || record.work.diagramId); option.value = record.work.diagramId; selection.append(option); }
-    selection.value = current.work.diagramId; selection.addEventListener('change', () => { current = works.find(record => record.work.diagramId === selection.value); render(); });
-    main.append(selection, node('p', 'Package age: ' + Math.max(0, Math.floor((Date.now() - current.work.exportedAt) / 3600000)) + ' hours. ' + current.pending.operations.length + ' changes awaiting desktop acknowledgment.'));
-    const currentTasks = new Set(current.work.tasks.map(task => task.id)); // NEW: outcomes for deleted or reassigned tasks remain visible.
-    for (const operation of current.pending.operations.filter(op => !currentTasks.has(op.taskId))) main.append(node('p', 'An edit to an unavailable task is saved locally and awaiting desktop validation: ' + operation.field + '.')); // NEW
-    for (const outcome of current.work.acknowledgments.filter(ack => !currentTasks.has(ack.taskId) && ['missing-object', 'permission-rejected'].includes(ack.status))) main.append(node('p', 'Rejected edit to an unavailable task: ' + (outcome.status === 'missing-object' ? 'the original task was deleted.' : 'your current permissions do not allow it.'))); // NEW
-    const query = field('Search tasks'); query.input.value = search; query.input.className = 'search';
-    const filters = node('div'); filters.className = 'row';
-    for (const choice of ['today', 'upcoming', 'completed', 'all']) { const control = button(choice, () => { filter = choice; render(); }); if (choice === filter) control.className = 'active'; filters.append(control); }
-    const list = node('section'); main.append(query.wrap, filters, list);
-    function draw() {
-        list.replaceChildren();
-        for (const task of (current.display || current.work).tasks.filter(task => task.assignedToMe !== false).filter(task => (task.title + ' ' + task.instructions).toLowerCase().includes(search.toLowerCase())).filter(task => filter === 'all' || filter === 'completed' ? filter === 'all' || task.progress.state === 'DONE' : task.progress.state !== 'DONE' && (filter === 'today' ? !task.plannedDay || task.plannedDay <= day() : task.plannedDay > day()))) {
-            const article = node('article'); article.append(node('h2', task.title), node('p', (task.responsibilities || []).join(', ')), node('p', 'Planned: ' + (task.plannedDay || 'Not specified')), node('p', task.instructions));
-            const progress = node('div'); progress.className = 'row';
-            for (const state of ['TODO', 'DOING', 'DONE']) { const control = button(state, () => state === 'DONE' ? alerts.completeTask(task, () => editTask(task.id, 'progress', { state, completedDay: day() })) : editTask(task.id, 'progress', { state, completedDay: null })); if (state === task.progress.state) control.className = 'active'; control.disabled = task.canProgress === false; progress.append(control); }
-            const note = field('Annotation (40 characters)'); note.input.value = task.annotation; note.input.disabled = task.canAnnotate === false; note.input.addEventListener('change', () => { note.input.value = p.normalizeAnnotation(note.input.value); editTask(task.id, 'annotation', note.input.value).catch(error => { status.textContent = error.message; }); });
-            article.append(progress, note.wrap); alerts.objectControls(task.id, article); // CHANGE
-            const locations = task.locations.filter(id => current.work.gardens.some(garden => garden.regions.some(region => region.id === id && region.kind === 'planting-group'))); // CHANGE
-            if (locations.length) article.append(button('Show planting groups', () => { selectedTaskId = task.id; tab = 'garden'; render(); })); else article.append(node('small', 'Location unavailable')); // CHANGE
-            const operations = current.pending.operations.filter(op => op.taskId === task.id);
-            article.append(node('p', operations.length ? operations.every(op => (current.queued || []).includes(op.id)) ? 'Saved to sync outbox; awaiting desktop acknowledgment.' : 'Saved locally; awaiting transfer.' : 'No pending local edits.')); // CHANGE
-            const outcomes = current.work.acknowledgments.filter(ack => ack.taskId === task.id); // NEW
-            for (const fieldName of ['progress', 'annotation']) { // NEW
-                if (operations.some(operation => operation.field === fieldName)) continue; // NEW: a prior acknowledgment cannot describe a newer pending edit to the same field.
-                const result = outcomes.filter(ack => ack.field === fieldName).sort((a, b) => p.compareVersions(b.version, a.version))[0]; // NEW
-                if (result) article.append(node('p', fieldName + ': ' + ({ applied: 'Saved on desktop.', superseded: 'A newer change won this field conflict.', 'missing-object': 'Rejected: the original task no longer exists.', 'permission-rejected': 'Rejected: your current permissions do not allow this change.' }[result.status] || 'Awaiting a recognized result.'))); // NEW
-            } // NEW
-            list.append(article);
-        }
-    }
-    query.input.addEventListener('input', () => { search = query.input.value; draw(); }); draw();
-}
+function renderWork() { workUI.render(); } // CHANGE: the work view owns list and detail navigation.
 function renderGarden() {
     main.replaceChildren(); const gardens = current?.work.gardens || [];
     if (!gardens.length) { main.append(node('p', 'No garden preview is available in this package.')); return; }
@@ -244,21 +245,35 @@ function renderGarden() {
     }
 }
 function renderSettings() {
-    main.replaceChildren(node('h2', 'Devices & sync'));
-    main.append(button('Sync now', sync), button('Import field-work package', async () => { const incoming = await importJson(); if (incoming) { await acceptWork(incoming); await loadWorks(); render(); } }), button('Export pending task updates', async () => { if (current) await exportJson(current.pending, 'trellis-task-updates.json'); }));
+    main.replaceChildren(node('h2', 'Account'), node('p', account.username), button('Back', () => { profileOpen = false; render(); }), node('h3', 'Devices & sync')); // CHANGE
+    main.append(button('Sync now', sync)); // CHANGE: field work and edits transfer automatically.
     const wifi = field('Wi-Fi only', 'checkbox'); let wifiEdited = false; // CHANGE: a late settings read cannot undo a user's tap.
     db.get('wifiOnly').then(value => { if (!wifiEdited) wifi.input.checked = !!value; }); // CHANGE
     wifi.input.addEventListener('change', async () => { wifiEdited = true; const enabled = wifi.input.checked; await db.put('wifiOnly', enabled); await nativeCall('setWifiOnly', { enabled }); }); main.append(wifi.wrap); // CHANGE: use the captured value across asynchronous persistence.
     main.append(node('p', 'File delivery is separate from desktop acknowledgment. Edits remain saved if Android suspends synchronization.'));
+    main.append(button('Log out', async () => { const installed = account; clearSession(); current = null; works = []; delete installed.remembered; await db.put('account:' + installed.identityId, installed); render(); })); // NEW
 }
+/** Drop sensitive in-memory keys at every authentication boundary, including forced removal. */ // NEW
+function clearSession() { authenticationGeneration++; workUI.reset(); communityUI.reset(); communityClient.reset(); unlocked?.vaultKey?.fill(0); if (unlocked) { unlocked.privateKey = null; unlocked.fieldPrivateKey = null; } unlocked = null; alerts.reset(); profileOpen = false; } // NEW
 function render() {
+    main.classList.remove('work-screen'); // NEW: work-specific styling never leaks into Alerts or Sync.
+    const navigation = navigationState(destination, tab, works.length > 0); destination = navigation.destination; tab = navigation.workTab; // NEW
+    if (!unlocked || destination === 'work' || profileOpen) communityUI.deactivate(); // NEW
+    document.body.classList.toggle('viewing-work', !!unlocked && destination === 'work' && !profileOpen && tab === 'work'); // CHANGE
     const header = document.getElementById('identity'); header.replaceChildren();
-    if (unlocked) header.append(node('span', 'Logged in as ' + account.username), button('Log out', () => { unlocked.privateKey = null; unlocked = null; alerts.reset(); current = null; works = []; render(); }));
-    for (const [name, value] of [['work', 'work'], ['garden', 'garden'], ['alerts', 'alerts'], ['settings', 'settings']]) { const control = document.getElementById(name + '-tab'); control.classList.toggle('active', tab === value); control.setAttribute('aria-current', tab === value ? 'page' : 'false'); } // NEW
-    if (!unlocked) { alerts.reset(); renderLogin(); return; }
-    if (tab === 'alerts') { Promise.resolve(alerts.render()).catch(error => { status.textContent = error.message; }); } else if (tab === 'garden') renderGarden(); else if (tab === 'settings') renderSettings(); else renderWork(); // CHANGE
+    if (unlocked) header.append(button(account.username + ' · Profile', () => { workUI.remember(); profileOpen = !profileOpen; render(); })); // CHANGE
+    document.getElementById('app-navigation').hidden = !unlocked; document.getElementById('work-navigation').hidden = !unlocked || destination !== 'work' || profileOpen; // NEW
+    for (const value of ROOT_DESTINATIONS) { const control = document.getElementById(value === 'work' ? 'work-root-tab' : value + '-tab'); control.hidden = !navigation.destinations.includes(value); control.classList.toggle('active', !profileOpen && destination === value); control.setAttribute('aria-current', !profileOpen && destination === value ? 'page' : 'false'); } // NEW
+    for (const value of WORK_DESTINATIONS) { const control = document.getElementById(value + '-tab'); control.classList.toggle('active', tab === value); control.setAttribute('aria-current', tab === value ? 'page' : 'false'); } // CHANGE
+    if (!unlocked) { alerts.reset(); if (loginView !== 'create') renderLogin(); return; } // CHANGE
+    if (profileOpen) renderSettings(); else if (destination !== 'work') { Promise.resolve(communityUI.render(destination)).catch(error => { status.textContent = error.message; }); } else if (tab === 'alerts') { Promise.resolve(alerts.render()).catch(error => { status.textContent = error.message; }); } else if (tab === 'garden') renderGarden(); else renderWork(); // CHANGE
 }
-for (const [name, value] of [['work', 'work'], ['garden', 'garden'], ['alerts', 'alerts'], ['settings', 'settings']]) document.getElementById(name + '-tab').addEventListener('click', () => { tab = value; render(); });
+for (const value of WORK_DESTINATIONS) document.getElementById(value + '-tab').addEventListener('click', () => { workUI.remember(); destination = 'work'; tab = value; profileOpen = false; render(); }); // CHANGE
+for (const value of ROOT_DESTINATIONS) document.getElementById(value === 'work' ? 'work-root-tab' : value + '-tab').addEventListener('click', () => { workUI.remember(); destination = value; profileOpen = false; if (account) void db.put('navigation:' + account.identityId, value); render(); }); // NEW
+setInterval(() => { if (unlocked) void communityClient.poll().catch(error => { if (destination !== 'work') status.textContent = error.message; }); }, 5000); // NEW
+const phoneConnections = createPhoneConnections({ db, nativeCall, createRequest: setupRequest, installSetup, async receipt(requestId) { const reduced = await identity.reduceEvents(account.events, account.identityId); return identity.sign({ schema: 1, id: crypto.randomUUID(), identityId: account.identityId, author: account.deviceId, kind: 'device-connected', time: Date.now(), identityHeads: reduced.heads, requestId }, unlocked.privateKey); }, onProgress(value) { const changed = connectionProgress?.phase !== value?.phase || connectionProgress?.code !== value?.code; connectionProgress = value; if (changed && !unlocked && !document.activeElement?.matches('input')) render(); } }); // NEW
+setInterval(() => phoneConnections.poll().catch(error => { status.textContent = error.message; }), 3000); // NEW
 const selected = await db.get('selected-account'); if (selected) account = await db.get('account:' + selected);
 accounts = await Promise.all((await db.get('accounts') || []).map(id => db.get('account:' + id))); // NEW
-render(); setInterval(sync, 10000); if (account) sync();
+if (account?.remembered) await login().catch(error => { status.textContent = error.message; }); // NEW
+render(); setInterval(sync, 10000); if (account) sync(); void phoneConnections.poll().catch(error => { status.textContent = error.message; }); // CHANGE

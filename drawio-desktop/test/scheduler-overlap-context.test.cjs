@@ -3,6 +3,32 @@ const test = require('node:test'); // CHANGE
 const { createSchedulerOverlapFixture, waitFor } = require('./helpers/scheduler-overlap-fixture.cjs'); // CHANGE
 const { loadSchedulerHooks } = require('./helpers/garden-scheduler-harness.cjs'); // CHANGE
 
+for (const role of ['Admin', 'Gardener']) test(role + ' uses the real scheduler before publishing a planting', async t => { // CHANGE
+    const f = createSchedulerOverlapFixture(t), fs = require('node:fs'), path = require('node:path'), identity = require('./helpers/project-identity-fixture.cjs'); // CHANGE
+    const webapp = path.join(__dirname, '../drawio/src/main/webapp'); // CHANGE
+    for (const file of ['js/trellis-permission-core.js', 'plugins/garden_planner_plugins/Trellis_Users.js']) f.window.eval(fs.readFileSync(path.join(webapp, file), 'utf8')); // CHANGE
+    f.graph.__trellisReferences.changeAllowed = () => undefined; // CHANGE: the reference-data fixture defers ordinary edits to the real Users guard.
+    const users = f.window.Trellis.users; identity.register(users, f.window, f.graph); assert.equal(identity.seedProject(users, 'Admin').ok, true); await users.restorePortableLogin(); assert.equal(identity.signIn(users, 'Admin').ok, true); users.stampCreatedOwner(f.moduleCell); // CHANGE: establish the seeded document lifecycle before authenticating its actor.
+    if (role === 'Gardener') { const member = identity.addMember(users, role, false).user; const result = users.setScopeGrant(f.moduleCell, { userId: member.id, preset: 'gardener' }); assert.equal(result.ok, true, result.reason); } // CHANGE
+    f.graph.model.remove(f.crop); const diagramId = users.getDiagramKey({ create: true }); // CHANGE: capture the accepted project before the new planting exists.
+    const { inspectDiagram } = await import('../src/main/trellis-share-protocol.js'), { permissionSnapshot } = await import('../src/main/trellis-permission-policy.js'); // CHANGE
+    const baseline = permissionSnapshot(inspectDiagram(f.snapshot())), edits = []; // CHANGE
+    f.graph.__trellisSharedPolicy = { diagramId, store: baseline.store, cells: new Map(Object.entries(baseline.cells)), teams: {} }; // CHANGE
+    if (role === 'Gardener') { await users.clearSession(); assert.equal(identity.signIn(users, role).ok, true); } // CHANGE: exercise management without administrator or garden-owner authority.
+    f.graph.__trellisSharing = { permissionChanges: () => edits.filter(edit => !edit.undone && !edit.__trellisUsersRejected).flatMap(edit => edit.changes) }; // CHANGE: supply captured native edits, never a fabricated creation flag.
+    f.graph.model.addListener(f.window.mxEvent.CHANGE, (_sender, event) => { const edit = event.getProperty('edit'); if (!edit.__trellisUsersRejected) edits.push(edit); }); // CHANGE
+    const planting = f.planting('unpublished-radish', { plant_id: '1', plant_name: 'Radish', trellis_owner_user_id: users.getCurrentUser().id, method_id: 'direct_sow.field', method_category_id: 'direct_sow', sow_date: '2026-10-17', harvest_end: '2026-11-20' }); // CHANGE
+    assert.equal(f.graph.model.getCell(planting.id), planting, f.window.document.querySelector('.trellis-users-rejected-edit-popover')?.textContent || 'native planting creation was rejected'); assert.equal(users.canManagePlanting(planting), true, users.getPermissionDecision('managePlanting', planting).reason); // CHANGE
+    assert.equal(f.graph.__trellisSharedPolicy.cells.has(JSON.stringify(['', planting.id])), false); // CHANGE
+    f.api.__testWindow.Trellis = f.window.Trellis; // CHANGE: the scheduler and native graph use the same production Users decisions.
+    await f.scheduler.openScheduleDialog(f.ui, planting); // CHANGE
+    const date = [...f.getDialog().querySelectorAll('input[type="date"]')].find(input => input.value === '2026-10-17' && !input.disabled); // CHANGE
+    assert.ok(date); date.value = '2026-10-18'; f.dispatch(date, 'input'); f.button('Save').click(); // CHANGE
+    await waitFor(() => !f.getDialog().isConnected || (!f.button('Save').disabled && f.getDialog().textContent.includes('Scheduling error:'))); // CHANGE
+    assert.equal(f.getDialog().isConnected, false, f.getDialog().textContent.match(/Scheduling error:[^.]*\./)?.[0] || 'scheduler should close after applying the schedule'); assert.equal(planting.getAttribute('sow_date'), '2026-10-18'); assert.equal(f.state.taskCalls, 1); // CHANGE
+    assert.equal(f.graph.__trellisSharedPolicy.cells.has(JSON.stringify(['', planting.id])), false, 'opening and submitting the scheduler does not publish the project'); // CHANGE
+}); // CHANGE
+
 test('Basil identity survives the navigator and rendered Edit schedule; current ratings override snapshots', async t => { // CHANGE
     const f = createSchedulerOverlapFixture(t); // CHANGE
     const source = f.graph.__trellisBedSuccessionNavigator.getSelectedClusterOccupancy(f.crop).items.find(item => item.cellId === 'basil'); // CHANGE
@@ -10,12 +36,12 @@ test('Basil identity survives the navigator and rendered Edit schedule; current 
     const before = f.snapshot(); // CHANGE
     await f.open(); // CHANGE
     const dialog = f.getDialog(); // CHANGE
-    assert.equal(dialog.querySelector('[data-scheduler-timing]').textContent, 'Starts 16d after Basil'); // CHANGE
-    assert.equal(dialog.querySelector('[data-scheduler-compatibility]').textContent, 'Companion overlap with Basil'); // CHANGE
+    assert.equal(dialog.querySelector('[data-scheduler-timing]').textContent, 'starts 16d later'); // CHANGE
+    assert.equal(dialog.querySelector('[data-scheduler-compatibility]').textContent, 'companion overlap'); // CHANGE
     const lane = dialog.querySelector('[data-scheduler-context-date="basil"]'); // CHANGE
-    assert.match(lane.textContent, /Basil — Harvest end: 2027-03-01/); // CHANGE
+    assert.equal(lane.textContent, 'Basil · starts 16d later · companion overlap · harvest ends Mar 1, 2027'); // CHANGE
     assert.equal(lane.querySelector('[data-scheduler-context-marker]'), null); // CHANGE
-    assert.match(dialog.textContent, /Nearby planting timing/); assert.equal(f.snapshot(), before); // CHANGE
+    assert.match(dialog.textContent, /Nearby plantings/); assert.equal(f.snapshot(), before); // CHANGE
 }); // CHANGE
 
 test('Save refreshes ratings and blocks an incompatible third overlap before mutations', async t => { // CHANGE
@@ -29,7 +55,7 @@ test('Save refreshes ratings and blocks an incompatible third overlap before mut
     const before = f.snapshot(), writes = f.state.writes.length, lookups = f.state.lookups.length; // CHANGE
     f.undoManager.clear(); f.button('Save').click(); // CHANGE
     await waitFor(() => !f.button('Save').disabled && f.getDialog().textContent.includes('Scheduling error:')); // CHANGE
-    assert.match(f.getDialog().querySelector('[data-scheduler-compatibility]').textContent, /Incompatible overlap with Fennel/); // CHANGE
+    assert.match(f.getDialog().querySelector('[data-scheduler-context-date="fennel"]').textContent, /Fennel · .*incompatible overlap/); // CHANGE: every conflicting crop stays visible, including the third overlap.
     assert.match(f.getDialog().textContent, /Scheduling error: Incompatible overlap with Fennel/); // CHANGE
     assert.ok(f.state.lookups.length > lookups); assert.equal(f.snapshot(), before); // CHANGE
     assert.equal(f.state.writes.length, writes); assert.equal(f.state.taskCalls, 0); assert.equal(f.undoManager.history.length, 0); // CHANGE
@@ -41,11 +67,11 @@ test('Allocate shares timing lanes and preserves labels outside the axis and all
     f.planting('following', { plant_id: '5', plant_name: 'Carrot', sow_date: '2026-12-01', harvest_end: '2027-01-01' }); // CHANGE
     const { pending } = await f.openAllocation(); // CHANGE
     const dialog = f.getDialog(); // CHANGE
-    assert.equal(dialog.querySelector('[data-scheduler-timing]').textContent, 'Starts 16d after Basil'); // CHANGE
-    assert.match(dialog.querySelector('[data-scheduler-compatibility]').textContent, /Companion overlap with Basil/); // CHANGE
+    assert.equal(dialog.querySelector('[data-scheduler-context-date="basil"] [data-scheduler-timing]').textContent, 'starts 16d later'); // CHANGE
+    assert.match(dialog.querySelector('[data-scheduler-compatibility]').textContent, /companion overlap/); // CHANGE
     const lanes = Array.from(dialog.querySelectorAll('[data-scheduler-context-date]')); // CHANGE
     assert.deepEqual(lanes.map(lane => lane.getAttribute('data-scheduler-context-date')), ['previous', 'following', 'basil']); // CHANGE
-    assert.match(lanes[0].textContent, /Harvest end: 2026-10-10/); assert.match(lanes[1].textContent, /Occupancy start: 2026-12-01/); // CHANGE
+    assert.match(lanes[0].textContent, /7d gap after harvest · harvest ends Oct 10/); assert.match(lanes[1].textContent, /gap before planting · starts Dec 1/); // CHANGE
     assert.equal(lanes[2].querySelector('[data-scheduler-context-marker]'), null); // CHANGE
     assert.match(dialog.querySelector('[data-allocation-timing-comparisons]').textContent, /No recommended offset/); // CHANGE
     f.button('Cancel').click(); assert.equal((await pending).action, 'cancel'); // CHANGE
@@ -86,17 +112,17 @@ test('compatibility needs a current finite rating and never infers one from save
 }); // CHANGE
 
 for (const scenario of [ // CHANGE
-    { name: 'neutral', rating: 0, expected: 'Companion overlap with Basil' }, // CHANGE
-    { name: 'unrated', rating: null, expected: 'Compatibility unknown with Basil' }, // CHANGE
-    { name: 'missing', missing: true, expected: 'Compatibility unknown with Basil' }, // CHANGE
-    { name: 'failed query', fail: true, expected: 'Compatibility unknown with Basil' } // CHANGE
+    { name: 'neutral', rating: 0, expected: 'companion overlap' }, // CHANGE
+    { name: 'unrated', rating: null, expected: 'compatibility unknown' }, // CHANGE
+    { name: 'missing', missing: true, expected: 'compatibility unknown' }, // CHANGE
+    { name: 'failed query', fail: true, expected: 'compatibility unknown' } // CHANGE
 ]) test(`${scenario.name} crop relationships preserve timing and permit Save`, async t => { // CHANGE
     const f = createSchedulerOverlapFixture(t); // CHANGE
     if (scenario.missing) f.state.relationships = []; // CHANGE
     else f.state.relationships[0].rating = scenario.rating; // CHANGE
     if (scenario.fail) f.state.lookup = async () => { throw new Error('Injected relationship read failure'); }; // CHANGE
     await f.open(); // CHANGE
-    assert.equal(f.getDialog().querySelector('[data-scheduler-timing]').textContent, 'Starts 16d after Basil'); // CHANGE
+    assert.equal(f.getDialog().querySelector('[data-scheduler-timing]').textContent, 'starts 16d later'); // CHANGE
     assert.equal(f.getDialog().querySelector('[data-scheduler-compatibility]').textContent, scenario.expected); // CHANGE
     f.button('Save').click(); // CHANGE
     await waitFor(() => !f.getDialog().isConnected || (!f.button('Save').disabled && f.getDialog().textContent.includes('Scheduling error:'))); // CHANGE
@@ -108,12 +134,12 @@ test('date edits recompute earlier/later context and clear stale compatibility w
     await f.open(); // CHANGE
     const input = Array.from(f.getDialog().querySelectorAll('input[type="date"]')).find(element => element.value === '2026-10-17' && !element.disabled); // CHANGE
     input.value = '2026-08-31'; f.dispatch(input, 'input'); // CHANGE
-    await waitFor(() => f.getDialog().querySelector('[data-scheduler-timing]').textContent === 'Starts 31d before Basil'); // CHANGE: touching harvest/start boundaries still overlap.
+    await waitFor(() => f.getDialog().querySelector('[data-scheduler-timing]').textContent === 'starts 31d earlier'); // CHANGE: touching harvest/start boundaries still overlap.
     input.value = '2026-08-24'; f.dispatch(input, 'input'); // CHANGE
-    await waitFor(() => f.getDialog().querySelector('[data-scheduler-timing]').textContent === '7d gap before Basil'); // CHANGE
-    assert.equal(f.getDialog().querySelector('[data-scheduler-compatibility]').textContent, ''); // CHANGE
+    await waitFor(() => f.getDialog().querySelector('[data-scheduler-timing]').textContent === '7d gap before planting'); // CHANGE
+    assert.equal(f.getDialog().querySelector('[data-scheduler-compatibility]'), null); // CHANGE
     const lane = f.getDialog().querySelector('[data-scheduler-context-date="basil"]'); // CHANGE
-    assert.match(lane.textContent, /Occupancy start: 2026-10-01/); assert.ok(lane.querySelector('[data-scheduler-context-marker]')); // CHANGE
+    assert.match(lane.textContent, /starts Oct 1/); assert.equal(lane.querySelector('[data-scheduler-context-marker]'), null); // CHANGE
 }); // CHANGE
 
 test('late relationship responses cannot overwrite ratings for the current crop', async t => { // CHANGE
@@ -124,19 +150,19 @@ test('late relationship responses cannot overwrite ratings for the current crop'
     const select = f.getDialog().querySelector('.usl-scheduler-crop-combobox-wrap select'); // CHANGE
     select.value = '3'; f.dispatch(select, 'change'); await waitFor(() => !!release); // CHANGE
     select.value = '4'; f.dispatch(select, 'change'); // CHANGE
-    await waitFor(() => f.state.lookups.includes(4) && f.getDialog().querySelector('[data-scheduler-compatibility]').textContent === 'Companion overlap with Basil'); // CHANGE
+    await waitFor(() => f.state.lookups.includes(4) && f.getDialog().querySelector('[data-scheduler-compatibility]').textContent === 'companion overlap'); // CHANGE
     release(); await new Promise(resolve => setImmediate(resolve)); // CHANGE
     const input = Array.from(f.getDialog().querySelectorAll('input[type="date"]')).find(element => element.value === '2026-10-17' && !element.disabled); // CHANGE
     input.value = '2026-10-18'; f.dispatch(input, 'input'); // CHANGE
-    await waitFor(() => f.getDialog().querySelector('[data-scheduler-timing]').textContent === 'Starts 17d after Basil'); // CHANGE: force a fresh classification after the obsolete response has settled.
-    assert.equal(select.value, '4'); assert.equal(f.getDialog().querySelector('[data-scheduler-compatibility]').textContent, 'Companion overlap with Basil'); // CHANGE
+    await waitFor(() => f.getDialog().querySelector('[data-scheduler-timing]').textContent === 'starts 17d later'); // CHANGE: force a fresh classification after the obsolete response has settled.
+    assert.equal(select.value, '4'); assert.equal(f.getDialog().querySelector('[data-scheduler-compatibility]').textContent, 'companion overlap'); // CHANGE
 }); // CHANGE
 
 test('transplant comparisons use bed entry rather than sow date', async t => { // CHANGE
     const f = createSchedulerOverlapFixture(t, { cropAttrs: { method_id: 'transplant.indoor', method_category_id: 'transplant', sow_date: '2026-10-03', transplant_date: '2026-10-17', days_transplant: '14' } }); // CHANGE: saved sow and transplant dates must describe a consistent lifecycle.
     f.plants[0].days_transplant = 14; // CHANGE
     await f.open(); // CHANGE
-    assert.match(f.getDialog().querySelector('[data-scheduler-timing]').textContent, /Starts 16d after Basil/); // CHANGE
+    assert.match(f.getDialog().querySelector('[data-scheduler-timing]').textContent, /starts 16d later/); // CHANGE
     assert.match(f.getDialog().textContent, /Transplant date:/); // CHANGE
 }); // CHANGE
 
@@ -146,7 +172,7 @@ for (const mode of ['companion', 'turnover']) test(`${mode} creation retains sou
     await f.scheduler.openDerivedScheduleDialog(f.ui, f.crop, { mode }); // CHANGE
     const dialog = f.getDialog(); // CHANGE
     assert.ok(dialog.querySelector('[data-scheduler-context-date="radish"]'), dialog.textContent); // CHANGE
-    assert.match(dialog.querySelector('[data-scheduler-timing]').textContent, /Radish/); // CHANGE
+    assert.match(dialog.querySelector('[data-scheduler-context-date="radish"]').textContent, /Radish · /); // CHANGE
     f.ui.hideDialog(); // CHANGE
     if (mode === 'companion') { // CHANGE
         await f.scheduler.openScheduleDialog(f.ui, f.basil); // CHANGE
@@ -215,10 +241,10 @@ test('ordinary editing retains cluster scope while Allocate includes separate sa
     f.planting('separate', { plant_id: '5', plant_name: 'Carrot', sow_date: '2026-10-20', harvest_end: '2026-12-01' }, 400, 400); // CHANGE
     await f.open(); // CHANGE
     assert.equal(f.getDialog().querySelector('[data-scheduler-context-date="separate"]'), null); // CHANGE
-    assert.match(f.getDialog().querySelector('[data-scheduler-context-date="basil"]').textContent, /Occupancy\/lifespan end: 2030-12-31/); // CHANGE
+    assert.match(f.getDialog().querySelector('[data-scheduler-context-date="basil"]').textContent, /occupancy ends Dec 31, 2030/); // CHANGE
     f.ui.hideDialog(); const { pending } = await f.openAllocation(); // CHANGE
     assert.ok(f.getDialog().querySelector('[data-scheduler-context-date="separate"]')); // CHANGE
     const perennial = f.getDialog().querySelector('[data-scheduler-context-date="basil"]'); // CHANGE
-    assert.match(perennial.textContent, /Occupancy\/lifespan end: 2030-12-31/); assert.equal(perennial.querySelector('[data-scheduler-context-marker]'), null); // CHANGE
+    assert.match(perennial.textContent, /occupancy ends Dec 31, 2030/); assert.equal(perennial.querySelector('[data-scheduler-context-marker]'), null); // CHANGE
     f.button('Cancel').click(); await pending; // CHANGE
 }); // CHANGE

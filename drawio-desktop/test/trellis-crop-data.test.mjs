@@ -158,6 +158,15 @@ async function editorFixture(t, options = {}) { // CHANGE
 const tick = () => new Promise(resolve => setImmediate(resolve)); // NEW
 async function until(predicate) { for (let i = 0; i < 300 && !predicate(); i++) await tick(); assert.ok(predicate(), 'Expected editor state'); } // NEW
 
+test('canceling crop generation releases scheduling before a provider replies', async t => { // NEW
+    const f = await editorFixture(t), scopes = []; let reply; // NEW
+    f.w.TrellisLoading = { yieldForProgress: () => Promise.resolve(), begin(kind) { const scope = { kind, ready: Promise.resolve(), ended: false, finish() { scope.ended = true; return Promise.resolve(); } }; scopes.push(scope); return scope; } }; // NEW
+    f.w.trellisCropData.generate = () => new Promise(resolve => { reply = resolve; }); // NEW
+    const basics = [...f.doc.querySelectorAll('.usl-plant-editor-section')].find(section => section.textContent.includes('Basics')); basics.querySelector('input').value = 'Pending provider'; // NEW
+    f.button('Generate crop data').click(); await until(() => reply); const active = scopes.findLast(scope => scope.kind === 'crop-generation'); assert.equal(active.ended, false); // NEW
+    assert.equal(f.button('Cancel generation').disabled, false); f.button('Cancel generation').click(); await until(() => active.ended); reply(bundle('Pending provider')); await tick(); assert.deepEqual(f.errors, []); // CHANGE
+}); // NEW
+
 /** Opt-in visual evidence uses the real editor DOM and current shared surface CSS. */ // NEW
 function writeVisual(f, name) { // NEW
     if (!process.env.TRELLIS_CROP_VISUAL) return; // NEW
@@ -243,15 +252,15 @@ test('batch list review preserves per-crop notes and excludes existing crops bef
 }); // NEW
 
 test('batch retries preserve successes and switching review entries preserves edits', async t => { // NEW
-    const f = await editorFixture(t); let failed = false, calls = []; // NEW
+    const f = await editorFixture(t); let failed = false, calls = []; const singleSave = f.button('Save'), originalSaveTitle = singleSave.title; // CHANGE: P2 tooltip retains the host editor's single-record save scope.
     f.w.trellisCropData.generate = async input => { calls.push(input.name); if (input.name === 'Desktop second' && !failed) { failed = true; throw new Error('Unavailable'); } return bundle(input.name); }; // NEW
     f.button('Batch').click(); await tick(); f.doc.querySelector('[aria-label="Crop list — one name per line"]').value = 'Desktop first\nDesktop second'; f.button('Generate crops').click(); // NEW
     await until(() => f.doc.querySelector('.trellis-crop-queue').textContent.includes('Failed:')); // NEW
     f.button('Retry failed').click(); await until(() => f.button('Save selected (2)') && !f.button('Save selected (2)').disabled); // NEW
-    assert.deepEqual(calls, ['Desktop first', 'Desktop second', 'Desktop second']); // NEW
+    assert.deepEqual(calls, ['Desktop first', 'Desktop second', 'Desktop second']); assert.match(f.button('Save selected (2)').title, /selected generated crops/); // CHANGE: P2 tooltip follows batch scope after retrying a failed crop.
     f.button('Desktop first').click(); await tick(); const family = f.doc.querySelector('[data-crop-bundle-review] [aria-label=family]'); family.value = 'Preserved edit'; family.dispatchEvent(new f.w.document.defaultView.Event('input')); // NEW
     f.button('Desktop second').click(); await tick(); f.button('Desktop first').click(); await tick(); // NEW
-    assert.equal(f.doc.querySelector('[data-crop-bundle-review] [aria-label=family]').value, 'Preserved edit'); // NEW
+    assert.equal(f.doc.querySelector('[data-crop-bundle-review] [aria-label=family]').value, 'Preserved edit'); f.button('Single crop').click(); await tick(); assert.equal(singleSave.title, originalSaveTitle); // CHANGE: P2 tooltip restores the host save description after leaving batch review.
 }); // NEW
 
 test('actual crop editor stages batch results, saves selected bundles and closes cleanly', async t => {

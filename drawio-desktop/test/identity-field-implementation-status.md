@@ -1,5 +1,7 @@
 # Identity, Garden library, and field companion verification
 
+This file records the earlier manual-setup field builds and their historical verification. The automatic setup, invitations, independent membership and coordinator fallback candidate is documented in `docs/automatic-setup-and-field-sync.md`; the older physical-device and installer results below do not qualify that candidate. <!-- NEW -->
+
 Implementation lives in the existing desktop preload/main-process boundaries and Task Manager/Users mechanics, with shared pure identity and field protocols. Desktop Syncthing profiles, managed garden folders, credentials, and catalogs are isolated by identity. The application retains the existing splash licensing/onboarding design and local opening options.
 
 Verified on this Windows host:

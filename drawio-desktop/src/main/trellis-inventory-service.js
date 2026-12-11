@@ -122,7 +122,7 @@ export function createInventoryService({ identities, library, communities }) { /
     } // NEW
     /** Existing agreement routing and member requests require current accepted source authority, independently of community membership. */ // NEW
     async function privateRoutes(input) { // NEW
-        return access(input.garden, context => { if (!context.can('manage_seed_exchange')) throw new Error('Seed-trading authority is required.'); return context.daemon.exchangeRoutes(context.caller, { shareId: context.canvas.shareId, garden: input.garden, agreementId: input.agreementId }, () => assertSession(context.login)); }); // NEW
+        return access(input.garden, context => { if (!context.can('manage_seed_exchange')) throw new Error('Seed-trading authority is required.'); return context.daemon.exchangeRoutes(context.caller, { shareId: context.canvas.shareId, garden: input.garden, agreementId: input.agreementId, ...(input.activityOnly === true ? { activityOnly: true } : {}) }, () => assertSession(context.login)); }); // CHANGE: Activity-only route discovery remains behind the main-process inventory facade.
     } // NEW
     async function activityRow(input) { // NEW
         const login = await session(), located = await library.communitySource(login.identityId, input.garden.diagramId); // CHANGE

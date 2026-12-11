@@ -29,7 +29,7 @@ app.whenReady().then(async () => { // NEW
             window.trellisIdentity={getSession:async()=>({identityId:'settings-admin',generation:1}),onStatus:()=>()=>{}}; // NEW
             window.trellisGardenLibrary={cities:async()=>({cities:window.cityRows.map(row=>({cityId:String(row.city_id),name:row.city_name,country:row.country_name,region:row.region_name}))}),getReferenceCity:async()=>({city:{cityId:String(projectCity.city_id),name:projectCity.city_name,country:projectCity.country_name,region:projectCity.region_name}}),setReferenceCity:async()=>({})};void 0; // NEW
         `); // NEW
-        for (const name of ['trellis-reference-core', 'trellis-reference-drafts', 'trellis-project-location', 'trellis-project-license', 'trellis-settings', 'trellis-garden-home', 'trellis-quickstart-catalog', 'trellis-narration-catalog', 'trellis-narration']) await load('js/' + name + '.js'); // NEW
+        for (const name of ['trellis-reference-core', 'trellis-reference-drafts', 'trellis-project-location', 'trellis-project-license', 'trellis-popup', 'trellis-settings', 'trellis-garden-home', 'trellis-quickstart-catalog', 'trellis-narration-catalog', 'trellis-narration']) await load('js/' + name + '.js'); // NEW
         for (const name of ['Planting_Group', 'Garden_References', 'Garden_Quickstart']) await load('plugins/garden_planner_plugins/' + name + '.js'); // NEW
         await run(`(async()=>{ // NEW
             const node=mxUtils.createXmlDocument().createElement('object');for(const [key,value]of Object.entries({garden_module:'1',garden_name:'Garden',label:'Garden',trellis_owner_user_id:'admin',trellis_reference_pending:'1'}))node.setAttribute(key,value); // NEW

@@ -2661,6 +2661,36 @@ test("inactive irrigation selection shows entry button and opens irrigation mode
     assert.equal(graph.container.querySelector(".trellis-irrigation-mode-hud"), null); // NEW
 });
 
+for (const svgOverlayPane of [false, true]) { // NEW: both overlay hosts must keep irrigation controls above growth annotations.
+    test("irrigation HUD and entry reuse the control layer with " + (svgOverlayPane ? "SVG" : "HTML") + " overlays", () => { // NEW
+        const { api, graph, moduleCell, bed } = loadPlugin({ svgOverlayPane, immediateZeroTimers: true }); // NEW
+        api.writeCatalog(moduleCell, sampleCatalog()); // NEW
+        const assembly = api.__test.createPartAssembly(moduleCell, api.readCatalog(moduleCell).items.find(item => item.id === "filter"), { x: 30, y: 40 }).assembly; // NEW
+        graph.setSelectionCell(assembly); // NEW
+        const entry = graph.container.querySelector(".trellis-irrigation-enter-mode"); // NEW
+        const layer = graph.container.querySelector(".trellis-irrigation-control-layer"); // NEW
+        assert.ok(entry); assert.ok(layer); // NEW
+        assert.equal(layer.parentNode, graph.container); assert.equal(layer.style.zIndex, "10020"); // NEW
+        assert.equal(entry.parentNode, layer); assert.equal(entry.style.zIndex, "10020"); // NEW
+        assert.equal(entry.style.pointerEvents, "auto"); // NEW
+        entry.click(); // NEW
+        const hud = graph.container.querySelector(".trellis-irrigation-mode-hud"); // NEW
+        assert.ok(hud); assert.equal(hud.parentNode, layer); assert.equal(hud.style.zIndex, "10020"); // NEW
+        assert.equal(hud.style.pointerEvents, "auto"); assert.equal(entry.isConnected, false); // NEW
+        graph.setSelectionCell(bed); // NEW
+        assert.equal(hud.isConnected, false); // NEW
+        assert.equal(graph.container.querySelectorAll(".trellis-irrigation-mode-hud").length, 1); // NEW
+        assert.equal(graph.container.querySelector(".trellis-irrigation-mode-hud").parentNode, layer); // NEW
+        if (svgOverlayPane) assert.equal(graph.view.overlayPane.querySelector(".trellis-irrigation-mode-hud,.trellis-irrigation-enter-mode"), null); // NEW
+        graph.setSelectionCell(moduleCell); api.closeIrrigationMode(); // NEW
+        assert.equal(layer.children.length, 0); // NEW
+        graph.setSelectionCell(assembly); // NEW
+        assert.equal(graph.container.querySelector(".trellis-irrigation-enter-mode").parentNode, layer); // NEW
+        graph.setSelectionCell(null); // NEW
+        assert.equal(layer.children.length, 0); assert.equal(graph.container.querySelectorAll(".trellis-irrigation-control-layer").length, 1); // NEW
+    }); // NEW
+} // NEW
+
 test("selected part and assembly overlays render labeled connection rows with disabled empty choices", () => {
     const { api, graph, moduleCell, bed } = loadPlugin();
     api.writeCatalog(moduleCell, sampleCatalog());
@@ -3481,25 +3511,14 @@ test("direct link edges do not receive proportional pipe stroke widths", () => {
     assert.equal(styleToken(connection.edge.style, "strokeWidth"), "");
 });
 
-test("reused generated pipe edges are restyled from the current pipe part", () => {
-    const { api, graph, moduleCell, bed, document } = loadPlugin(); // CHANGE
-    api.writeCatalog(moduleCell, sampleCatalog());
-    const source = api.__test.createSourceEndpoint(moduleCell, "Source", { connectorType: "mght", nominalSize: "1/2", usableFlowGpm: 5, staticPressurePsi: 45 });
-    const target = api.__test.createBedEndpoint(bed, "Target", { connectorType: "fght", nominalSize: "1/2" });
-    const reusable = graph.insertEdge(moduleCell, "oldGenerated", "", source, target, "edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#4d8f6f;strokeWidth=9;");
-    const discussion = JSON.stringify({ version: 2, comments: [{ id: 'pipe-alert', authorUserId: 'author', authorName: 'Author', html: '<p>Inspect this segment</p>', createdAt: 1000, updatedAt: 1000, resolvedAt: null, resolvedByUserId: null, resolvedByName: null, isAlert: true }] }); // CHANGE
-    reusable.value = document.createElement('object'); reusable.value.setAttribute('trellis_details_html', '<p>Pipe installation notes</p>'); reusable.value.setAttribute('trellis_comments_json', discussion); // CHANGE
-    api.__test.writePaths(moduleCell, [{ id: "reuse_path", sourceEndpointId: source.getId(), targetEndpointId: target.getId(), pipePartId: "pipe_cheap", pipeEdgeIds: [reusable.getId()], componentCellIds: [] }]);
-    const staged = api.__test.stagePath({ id: "reuse_path", sourceEndpoint: source, targetEndpoint: target, pipePartId: "pipe_half", bedDemand: { flowGpm: 0, operatingPressurePsi: 0 } });
-    const committed = api.__test.commitStagedPath(moduleCell, staged);
-    assert.equal(committed.blockingErrors, undefined);
-    assert.equal(committed.pipeEdgeIds[0], reusable.getId());
-    assert.equal(api.hasConnectedBed(moduleCell), false, "Generated path projections do not count as live wiring"); // NEW
-    reusable.value.removeAttribute(api.attrs.GENERATED); // NEW: model a legacy endpoint served by a committed HUD pipe.
-    assert.equal(api.hasConnectedBed(moduleCell), true, "A live legacy inlet path counts"); // NEW
-    assert.equal(styleToken(reusable.style, "strokeWidth"), "2");
-    assert.equal(reusable.getAttribute('trellis_details_html'), '<p>Pipe installation notes</p>'); assert.equal(reusable.getAttribute('trellis_comments_json'), discussion); // CHANGE: updating a reused pipe preserves its own description and flagged discussion.
-});
+test("active pipe lifecycle restyles edges and preserves their details and discussion", () => { // CHANGE
+    const { api, pipeEdges } = createLifecycleBomFixture(), edge = pipeEdges[0]; // CHANGE
+    const value = edge.value.cloneNode(true), discussion = JSON.stringify({ version: 2, comments: [] }); // CHANGE
+    value.setAttribute('trellis_details_html', '<p>Pipe installation notes</p>'); value.setAttribute('trellis_comments_json', discussion); edge.value = value; // CHANGE
+    edge.style += ';strokeWidth=9;'; api.__test.setPipeEdgeState(edge, api.__test.partStates.completed); // CHANGE
+    assert.equal(styleToken(edge.style, 'strokeWidth'), '2'); // CHANGE
+    assert.equal(edge.getAttribute('trellis_details_html'), '<p>Pipe installation notes</p>'); assert.equal(edge.getAttribute('trellis_comments_json'), discussion); // CHANGE
+}); // CHANGE
 
 test("irrigation mode renders global port badges and highlights compatible free targets", () => {
     const { api, graph, moduleCell } = loadPlugin();

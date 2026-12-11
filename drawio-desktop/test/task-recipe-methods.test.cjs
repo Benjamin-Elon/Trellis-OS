@@ -54,6 +54,18 @@ test('shared compatibility reports start, end and repeat cutoff anchors with con
     await assert.rejects(f.hooks.schedulerApi.recipeLibrary.validate(f.garden, { name: 'Mixed', plantId: 1, methodIds: [field, plug], growthStageKeys: ['mature'], template: { version: 2, rules } }), /Prepare bed.*Sow.*Plug/); // CHANGE
 }); // CHANGE
 
+test('changing recipe selection retires the previous deletion confirmation', async t => { // NEW
+    const recipe = { id: 'a', name: 'Recipe A', plantId: 1, plantName: 'Bean', methodIds: [field], growthStageKeys: ['mature'], growthStageLabels: ['Mature'], template: template() }, f = fixture(t, { recipe }), recipes = [recipe, { ...copy(recipe), id: 'b', name: 'Recipe B' }], removed = []; // NEW
+    f.api.read = () => copy(recipes); f.api.remove = async (_garden, id, baseline) => { assert.equal(baseline, JSON.stringify(recipes.find(row => row.id === id))); removed.push(id); }; // NEW
+    await f.open(); f.button('Delete').click(); await until(() => !!f.button('Delete recipe')); // NEW
+    const confirmA = f.button('Delete recipe'), rowB = [...f.document.querySelectorAll('.tr-recipe')].find(node => node.textContent.includes('Recipe B')); rowB.click(); await until(() => f.ready() && f.document.querySelector('[aria-label="Recipe name"]').value === 'Recipe B'); // NEW
+    assert.equal(confirmA.isConnected, false, 'navigation retires the prompt for A'); confirmA.click(); await new Promise(resolve => setTimeout(resolve, 0)); // NEW
+    assert.deepEqual(removed, [], 'even a queued retired confirmation cannot delete B'); // NEW
+    f.button('Delete').click(); await until(() => !!f.button('Delete recipe')); const confirmB = f.button('Delete recipe'); f.button('import recipes').click(); // NEW
+    await until(() => !f.document.querySelector('[aria-label="Recipe name"]')); // NEW
+    assert.equal(confirmB.isConnected, false, 'leaving the editor also dismisses its deletion prompt'); confirmB.click(); assert.deepEqual(removed, []); f.forceClose(); // NEW
+}); // NEW
+
 test('manager disables conflicting additions and restores customized drafts across incompatible switches', async t => { // CHANGE
     const f = fixture(t); await f.open(); await f.choose(field); // CHANGE
     assert.equal(f.method(plug).disabled, true); assert.equal(f.method(pre).disabled, false); // CHANGE
@@ -106,8 +118,8 @@ test('failed and obsolete default loads preserve schedules and cannot replace a 
 
 test('legacy checked conflicts remain removable and harvest-only schedules permit both workflows', async t => { // CHANGE
     const recipe = { id: 'legacy', name: 'Mixed', plantId: 1, plantName: 'Bean', methodIds: [field, plug], growthStageKeys: ['mature'], growthStageLabels: ['Mature'], template: template() }; // CHANGE
-    const f = fixture(t, { recipe }); await f.open(); assert.equal(f.method(plug).disabled, false); assert.match(f.method(plug).parentElement.textContent, /Conflict:/); assert.equal(f.button('Save recipe').disabled, true); // CHANGE
-    await f.choose(plug, false); assert.equal(f.method(plug).disabled, true); assert.equal(f.button('Save recipe').disabled, false); // CHANGE
+    const f = fixture(t, { recipe }); await f.open(); assert.equal(f.method(plug).disabled, false); assert.match(f.method(plug).parentElement.textContent, /Conflict:/); assert.equal(f.button('Save recipe').disabled, true); assert.match(f.button('Save recipe').title, /incompatible recipe methods/); // CHANGE: P2 tooltip explains compatibility blocking a save.
+    await f.choose(plug, false); assert.equal(f.method(plug).disabled, true); assert.equal(f.button('Save recipe').disabled, false); assert.match(f.button('Save recipe').title, /Save this recipe/); assert.doesNotMatch(f.button('Save recipe').title, /incompatible/); // CHANGE: P2 tooltip clears the old prerequisite after the conflict is removed.
     const harvest = await f.api.compatibility(f.garden, template('HARVEST_START', 'Harvest'), [field, plug]); assert.ok(harvest.every(report => report.compatible)); // CHANGE
 }); // CHANGE
 

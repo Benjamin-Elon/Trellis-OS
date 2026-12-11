@@ -392,14 +392,15 @@ test('allocation hides bed controls across lifecycle and view changes while pres
     assert.equal(toolbar.style.display, 'flex'); // CHANGE
 }); // CHANGE
 
-test('Garden module overlay suppresses plan actions while irrigation mode is active', () => {
-    const source = readPlantTilerSource();
-    assert.match(source, /function isIrrigationModeActiveForOverlay\(\)/);
-    assert.match(source, /planner\.isIrrigationModeActive\(\)/);
-    assert.match(source, /function positionToolbar\(\) \{[\s\S]*if \(isIrrigationModeActiveForOverlay\(\)\) \{ hideToolbar\(\); return; \}/);
-    assert.match(source, /function refreshForSelection\(\) \{[\s\S]*if \(isIrrigationModeActiveForOverlay\(\)\) \{[\s\S]*hideToolbar\(\);[\s\S]*return;/);
-    assert.match(source, /mxEvent\.addListener\(window, "trellisIrrigationModeChanged", scheduleRefresh\);/);
-});
+test('Garden module overlay suppresses plan actions while irrigation mode is active', async t => { // CHANGE
+    const f = await loadBedCreationFixture(t); await f.click(f.moduleCell); // CHANGE
+    assert.equal(f.actions().style.display, 'flex'); let active = true; // CHANGE
+    f.graph.__trellisIrrigationPlanner = { isIrrigationModeActive: () => active }; // CHANGE
+    f.window.dispatchEvent(new f.window.Event('trellisIrrigationModeChanged')); await f.flush(); // CHANGE
+    assert.equal(f.actions().style.display, 'none'); active = false; // CHANGE
+    f.window.dispatchEvent(new f.window.Event('trellisIrrigationModeChanged')); await f.flush(); // CHANGE
+    assert.equal(f.actions().style.display, 'flex'); // CHANGE: exercise the installed listener and restored controls, independent of registration syntax.
+}); // CHANGE
 
 /** Load the production plugins with real mxGraph selection and mouse-event ordering. */ // CHANGE
 function loadBedPanelFixture(t, pluginOrder = ['Planting_Group.js', 'Garden_Beds.js'], clickThrough = true) { // CHANGE

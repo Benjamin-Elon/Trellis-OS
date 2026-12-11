@@ -118,8 +118,8 @@
             let provenance = {};
             try { const stored = JSON.parse(attr(card, 'task_instruction_provenance_json') || '{}'); provenance = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}; } catch (_) { } // CHANGE: malformed legacy metadata never prevents reading instructions.
             function read() { const local = attr(card, OVERRIDE); return local != null ? local : inherited; }
-            function button(text, fn, variant = 'neutral', parent = actions) {
-                const node = mxUtils.button(text, fn);
+            function button(text, fn, variant = 'neutral', parent = actions, tooltip) { // CHANGE: P2 tooltip scope and prerequisites.
+                const node = mxUtils.button(text, fn); if (tooltip) node.title = tooltip; // CHANGE: P2 tooltip scope and prerequisites.
                 const shared = graph.__trellisTaskUi;
                 if (shared && shared.applyButtonStyle) shared.applyButtonStyle(node, variant);
                 parent.appendChild(node); return node;
@@ -162,7 +162,7 @@
                     if (attr(card, OVERRIDE) != null) throw new Error('Instructions could not be reset.');
                     textarea.value = autosave.reload(); editingStarted = false; renderProvenance();
                 } catch (error) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; } finally { writing = false; } // CHANGE
-            }, 'neutral').disabled = !canEdit(card);
+            }, 'neutral', undefined, "Replace this task’s custom instructions with its inherited instructions.").disabled = !canEdit(card); // CHANGE: P2 tooltip scope and prerequisites.
 
             function recipeReason() {
                 if (!context) return 'Choose a linked planting with an available task template.';
@@ -175,11 +175,11 @@
                 if (!context.plantId || !context.methodId) return 'Recipe saving requires a crop and planting method.';
                 return '';
             }
-            const newRecipe = button('Save as new recipe', () => showRecipeForm(false), 'add');
-            const updateRecipe = button('Update existing recipe', () => showRecipeForm(true), 'open');
+            const newRecipe = button('Save as new recipe', () => showRecipeForm(false), 'add', undefined, "Save these task instructions as a new garden recipe."); // CHANGE: P2 tooltip scope and prerequisites.
+            const updateRecipe = button('Update existing recipe', () => showRecipeForm(true), 'open', undefined, "Choose an existing garden recipe whose instructions will be replaced."); // CHANGE: P2 tooltip scope and prerequisites.
             function refreshRecipeActions() {
                 const reason = recipeReason();
-                [newRecipe, updateRecipe].forEach(node => { node.disabled = !!reason || !canEdit(card); node.title = reason || ''; });
+                [newRecipe, updateRecipe].forEach((node, index) => { node.disabled = !!reason || !canEdit(card); node.title = reason || (!canEdit(card) ? 'You do not have permission to edit this task.' : index === 0 ? 'Save these task instructions as a new garden recipe.' : 'Choose an existing garden recipe whose instructions will be replaced.'); }); // CHANGE: P2 tooltip scope and prerequisites.
                 if (context && window.USL?.scheduler?.taskGuide?.defaultAccess?.(context.moduleCell)?.replace === false) updateRecipe.disabled = true; // CHANGE
                 recipeNotice.textContent = context ? reason : ''; // CHANGE: loading/manual-task notices already explain missing context.
             }
@@ -220,7 +220,7 @@
                         feedback.textContent = 'Recipe saved.';
                     } catch (error) { feedback.textContent = error.message; } // CHANGE
                     finally { save.disabled = false; } // CHANGE
-                }, 'add', recipePanel);
+                }, 'add', recipePanel, update ? 'Replace the selected recipe’s instructions with these task instructions.' : 'Create a new garden recipe with these task instructions.'); // CHANGE: P2 tooltip scope and prerequisites.
             }
 
             const links = plantingLinks(card);
@@ -232,6 +232,10 @@
             }
             function selectedPlanting() { return links.length === 1 ? links[0] : links.find(group => String(group.id) === plantingSelect.value); }
             async function loadContext() {
+                const loadingScope = window.TrellisLoading?.begin('guide-load'); // NEW: explicit work owns temporary background scheduling.
+                try { // NEW
+                    if (loadingScope) await loadingScope.ready; // NEW
+
                 const token = ++requestId, group = selectedPlanting(); context = null; refreshRecipeActions(); references.replaceChildren(); recipePanel.style.display = 'none';
                 inherited = attr(card, 'task_instructions'); // CHANGE: reread current inheritance after history or scheduler updates.
                 if (inherited == null) inherited = attr(card, 'notes') || ''; // CHANGE
@@ -257,6 +261,7 @@
                     });
                     renderProvenance(); refreshRecipeActions();
                 } catch (error) { if (!disposed && token === requestId) { contextNotice.style.color = 'var(--trellis-red,#b91c1c)'; contextNotice.textContent = 'References unavailable: ' + error.message; } } // CHANGE
+                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             }
             plantingSelect.addEventListener('change', loadContext);
             function historyChanged() { if (disposed) return; editingStarted = false; textarea.value = autosave.reload(); renderProvenance(); recipePanel.style.display = 'none'; void loadContext(); }

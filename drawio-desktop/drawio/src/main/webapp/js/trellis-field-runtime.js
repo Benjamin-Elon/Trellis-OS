@@ -6,14 +6,17 @@
     const parse = (text, fallback) => { try { return JSON.parse(text || 'null') || fallback; } catch (_) { return fallback; } };
     const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
     function install(ui) {
-        if (ui.__trellisFieldRuntime || !root.trellisField) return;
+        if (ui.__trellisFieldRuntime || !root.trellisField && !root.trellisFieldWorker) return; // CHANGE
         ui.__trellisFieldRuntime = true;
-        const graph = ui.editor.graph, model = graph.getModel(), p = root.TrellisFieldProtocol;
+        const graph = ui.editor.graph, model = graph.getModel(), p = root.TrellisFieldProtocol, worker = root.trellisFieldWorker; // CHANGE
+        const api = worker ? root.TrellisFieldWorkerRuntime.api : root.trellisField; // NEW
+        const identitySession = () => worker ? Promise.resolve(worker.context) : root.trellisIdentity.getSession(); // NEW
+        const readSaved = () => worker ? Promise.resolve(root.TrellisFieldWorkerRuntime.savedXml()) : new Promise((resolve, reject) => root.electron.request({ action: 'readFile', filename: file().fileObject.path, encoding: 'utf8' }, resolve, reject)); // NEW
         const observations = root.TrellisObservationsRuntime?.install(ui); // NEW
         let applying = false, polling = false, session = null, lastWork = null, lastPublishedHash = '', revision = 0; // CHANGE: saved content determines when a new package is needed.
         const versionSource = root.crypto.randomUUID(); // NEW: distinct windows cannot allocate the same field-version tuple.
-        root.trellisIdentity.getSession().then(value => { session = value; }); // NEW: desktop version tracking starts before the first field export.
-        root.trellisIdentity.onStatus(value => { if (session?.identityId !== value.session?.identityId || session?.deviceId !== value.session?.deviceId) lastPublishedHash = ''; session = value.session; }); // CHANGE: publication caching cannot cross an identity switch or lock.
+        identitySession().then(value => { session = value; }); // CHANGE
+        if (!worker) root.trellisIdentity.onStatus(value => { if (session?.identityId !== value.session?.identityId || session?.deviceId !== value.session?.deviceId) lastPublishedHash = ''; session = value.session; }); // CHANGE: publication caching cannot cross an identity switch or lock.
         const cells = () => Object.values(model.cells || {});
         const users = () => graph.__trellisUsers || root.Trellis?.users;
         const commands = () => root.Trellis?.taskCommands;
@@ -77,13 +80,13 @@
             });
         });
         function ensureObjectIds() {
-            const seen = new Set();
+            const seen = worker ? root.TrellisFieldWorkerRuntime.objectIds : new Map(); // CHANGE
             editMetadata(() => {
                 for (const cell of cells()) {
                     if (!cell.vertex || cell.value?.nodeType !== 1) continue;
-                    const current = attr(cell, ID_ATTR);
-                    if (!current || seen.has(current)) setAttribute(cell, ID_ATTR, root.crypto.randomUUID());
-                    seen.add(attr(cell, ID_ATTR));
+                    const current = attr(cell, ID_ATTR), owner = JSON.stringify([ui.currentPage?.getId?.() || '', cell.id]); // CHANGE
+                    if (!current || seen.has(current) && seen.get(current) !== owner) setAttribute(cell, ID_ATTR, root.crypto.randomUUID()); // CHANGE
+                    seen.set(attr(cell, ID_ATTR), owner); // CHANGE
                 }
             });
         }
@@ -109,19 +112,28 @@
             return 'garden-object'; // NEW
         } // NEW
         async function snapshot(previews = true) {
-            session = await root.trellisIdentity.getSession();
+            session = await identitySession(); // CHANGE
             const worker = users()?.getCurrentUser();
             if (!session || !worker || worker.portableIdentityId !== session.identityId) throw new Error('Log in to a linked diagram user before exporting field work.');
             if (previews) ensureObjectIds(); // CHANGE: polling a clean diagram must not create unsaved metadata without incoming work.
-            const tasks = cells().filter(cell => attr(cell, 'kanban_card') === '1' && attr(cell, 'schedule_break') !== '1' && (assignedToWorker(cell, worker.id) || attr(cell, 'trellis_alert_source_json')) && readable(cell)).map(cell => { // CHANGE
-                let state = attr(cell, 'workflow_state') || (attr(cell, 'completed') ? 'DONE' : 'TODO'); // CHANGE
-                if (state === 'STAGED') state = 'TODO';
-                const links = linkedPlantingGroups(cell); // CHANGE: highlight the actual linked planting groups, never substitute their beds.
-                const responsibilities = parse(attr(cell, 'task_assignee_role_ids_json'), []).map(id => model.getCell(id)).filter(role => attr(role, 'trellis_role_user_id') === worker.id).map(role => attr(role, 'role_title') || attr(role, 'label') || worker.name); // NEW
-                return { assignedToMe: assignedToWorker(cell, worker.id), canProgress: !!users()?.canMoveTask(cell), canAnnotate: !!users()?.canEditTaskDetails(cell), id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), responsibilities, progress: { state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
-            });
+            /** Read canonical task values; private Full/Week presentations cannot change exported dates or times. */ // NEW
+            const captureTasks = () => { // NEW
+                const taskCells = cells().filter(cell => attr(cell, 'kanban_card') === '1' && attr(cell, 'schedule_break') !== '1' && (assignedToWorker(cell, worker.id) || attr(cell, 'trellis_alert_source_json')) && readable(cell)); // CHANGE
+                const schedule = graph.__trellisTaskManager?.fieldScheduleForTasks(taskCells.filter(cell => assignedToWorker(cell, worker.id))); // NEW
+                const scheduleValue = value => value ? { boardId: attr(value.board, ID_ATTR), boardLabel: readable(value.board) ? attr(value.board, 'label') || 'Task board' : 'Task board', startMinute: value.startMinute, durationMinutes: value.durationMinutes, order: value.order, closed: value.closed } : null; // CHANGE: an accessible task must not reveal a denied ancestor's label.
+                const tasks = taskCells.map(cell => { // CHANGE
+                    let state = attr(cell, 'workflow_state') || (attr(cell, 'completed') ? 'DONE' : 'TODO'); // CHANGE
+                    if (state === 'STAGED') state = 'TODO';
+                    const links = linkedPlantingGroups(cell); // CHANGE: highlight the actual linked planting groups, never substitute their beds.
+                    const responsibilities = parse(attr(cell, 'task_assignee_role_ids_json'), []).map(id => model.getCell(id)).filter(role => attr(role, 'trellis_role_user_id') === worker.id).map(role => attr(role, 'role_title') || attr(role, 'label') || worker.name); // NEW
+                    return { assignedToMe: assignedToWorker(cell, worker.id), canProgress: !!users()?.canMoveTask(cell), canAnnotate: !!users()?.canEditTaskDetails(cell), id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), planningStartDay: attr(cell, 'start'), planningEndDay: attr(cell, 'end'), assignedDay: attr(cell, 'assigned_day') || null, schedule: scheduleValue(schedule?.tasks.get(cell)), responsibilities, progress: { state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
+                });
+                const breaks = (schedule?.breaks || []).filter(item => readable(item.cell) && readable(item.board)).map(item => ({ id: attr(item.cell, ID_ATTR), title: attr(item.cell, 'title') || 'Break', assignedDay: item.assignedDay, ...scheduleValue(item) })); // NEW
+                return { tasks, breaks }; // NEW
+            }; // NEW
+            const { tasks, breaks } = graph.__trellisLocalView ? graph.__trellisLocalView.canonical(captureTasks) : captureTasks(); // NEW
             const gardens = previews ? await gardenPreviews() : lastWork?.diagramId === users().getDiagramKey(false) && lastWork.workerId === worker.id ? lastWork.gardens : []; // CHANGE: a different garden's cached preview cannot enter this worker package.
-            return p.validateWork({ schema: 1, kind: 'field-work', packageId: root.crypto.randomUUID(), diagramId: users().getDiagramKey(false), workerId: worker.id, exportedAt: Date.now(), tasks, gardens, ...(observations ? { observations: observations.snapshot() } : {}), acknowledgments: parse(attr(metadata(), ACKS), []) });
+            return p.validateWork({ schema: 1, kind: 'field-work', agendaVersion: 1, packageId: root.crypto.randomUUID(), diagramId: users().getDiagramKey(false), workerId: worker.id, exportedAt: Date.now(), tasks, breaks, gardens, ...(observations ? { observations: observations.snapshot() } : {}), acknowledgments: parse(attr(metadata(), ACKS), []) }); // CHANGE
         }
         /** Copy only permitted canonical cells; codec copying retains field IDs without invoking the user-paste identity reset. */ // CHANGE
         function copyGarden(drawing) { // CHANGE
@@ -201,19 +213,13 @@
         }
         const save = () => new Promise((resolve, reject) => file().save(false, resolve, reject));
         async function digest(text) { const bytes = await root.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join(''); }
-        async function exportWork() {
-            lastWork = await snapshot(true); await save(); const portableWork = lastWork; // CHANGE
-            lastWork = (await root.trellisField.publishWork({ work: lastWork })).work; // CHANGE: both export paths include the catalog display name.
-            const savedXml = await new Promise((resolve, reject) => root.electron.request({ action: 'readFile', filename: file().fileObject.path, encoding: 'utf8' }, resolve, reject)); lastPublishedHash = await digest(savedXml); // NEW
-            await root.TrellisGardenHome.saveJson(portableWork, 'trellis-field-work.json');
-        }
         /** Never process an unreadable, conflicted, unsaved, or replacement document. */
         async function processIncoming() {
             if (root.__trellisClosing || polling || !file()?.fileObject?.path || file().isModified() || file().savingFile || file().inConflictState || file().isEditable?.() === false || !users()?.isLoggedIn() || !commands()) return; // CHANGE
             polling = true;
             const currentFile = file(), currentRoot = model.getRoot(); // CHANGE
             try {
-                const inbox = await root.trellisField.pendingUpdates({ diagramId: users().getDiagramKey(false) }); // NEW: check publication state before assigning IDs to an unrelated local garden.
+                const inbox = await api.pendingUpdates({ diagramId: users().getDiagramKey(false) }); // CHANGE
                 if (!inbox.enabled && !inbox.packages.length) return; // NEW
                 if (root.__trellisClosing || file() !== currentFile || currentFile.isModified() || currentFile.savingFile || currentFile.inConflictState || currentFile.isEditable?.() === false || !users()?.isLoggedIn()) return; // NEW: the inbox read may finish after the user starts editing.
                 const observedRevision = revision; ensureObjectIds(); // NEW: objects created since the last publication need persistent identities.
@@ -225,11 +231,11 @@
                 const completed = new Set(base.acknowledgments.map(ack => ack.id));
                 const fresh = packets.flatMap(packet => packet.operations).filter(op => !completed.has(op.id));
                 if (!fresh.length) { // CHANGE: saved desktop edits refresh an already published worker package automatically.
-                    const savedXml = await new Promise((resolve, reject) => root.electron.request({ action: 'readFile', filename: currentFile.fileObject.path, encoding: 'utf8' }, resolve, reject)), savedHash = await digest(savedXml); // CHANGE
+                    const savedXml = await readSaved(), savedHash = await digest(savedXml); // CHANGE
                     if (savedHash === lastPublishedHash) return; // NEW: unchanged polls preserve Android pan and zoom and create no extra signed files.
                     base.gardens = await gardenPreviews(); if (observations) base.observations = observations.snapshot(); // CHANGE // CHANGE: refresh the production PNG, locations, permissions, and current task fields together.
                     if (root.__trellisClosing || file() !== currentFile || revision !== observedRevision || currentFile.isModified() || currentFile.savingFile || currentFile.inConflictState || !users()?.isLoggedIn()) return; // NEW: preserve drafts changed during asynchronous rendering.
-                    lastWork = (await root.trellisField.acknowledge({ work: base, path: currentFile.fileObject.path, savedHash })).work; lastPublishedHash = savedHash; // CHANGE: the main process still verifies the durable file and receipts.
+                    lastWork = (await api.acknowledge({ work: base, path: currentFile.fileObject.path, savedHash })).work; lastPublishedHash = savedHash; // CHANGE: the main process still verifies the durable file and receipts.
                     return; // NEW
                 } // NEW
                 const byId = new Map(cells().map(cell => [attr(cell, ID_ATTR), cell]));
@@ -261,20 +267,16 @@
                 editMetadata(() => setAttribute(metadata(), ACKS, JSON.stringify(merged.acknowledgments))); // CHANGE: Undo must retain durable operation receipts so polling cannot replay an acknowledged phone edit.
                 ensureObjectIds(); await save(); // CHANGE
                 if (root.__trellisClosing || file() !== currentFile || currentFile.isModified() || currentFile.inConflictState) return;
-                const savedXml = await new Promise((resolve, reject) => root.electron.request({ action: 'readFile', filename: currentFile.fileObject.path, encoding: 'utf8' }, resolve, reject));
+                const savedXml = await readSaved(); // CHANGE
                 merged = { ...await snapshot(false), gardens: await gardenPreviews(), acknowledgments: merged.acknowledgments }; // CHANGE: export final objects after task creation/deletion and alert moderation. // CHANGE: recheck preview permissions for refreshed packages after an acknowledgment.
-                await root.trellisField.acknowledge({ work: merged, path: currentFile.fileObject.path, savedHash: await digest(savedXml) });
+                await api.acknowledge({ work: merged, path: currentFile.fileObject.path, savedHash: await digest(savedXml) }); // CHANGE
                 lastPublishedHash = await digest(savedXml); // CHANGE
                 lastWork = merged;
-            } catch (error) { if (!/not in this identity|Log in/.test(error.message)) ui.editor.setStatus('Field updates: ' + error.message); }
+            } catch (error) { if (worker) throw error; if (!/not in this identity|Log in/.test(error.message)) ui.editor.setStatus('Field updates: ' + error.message); } // CHANGE
             finally { polling = false; }
         }
-        const exportAction = ui.actions.addAction('trellisExportFieldWork', () => exportWork().catch(error => ui.handleError(error))); exportAction.label = 'Export field work';
-        const importAction = ui.actions.addAction('trellisImportFieldUpdates', async () => { try { const updates = await root.TrellisGardenHome.chooseJson(); if (updates) { await root.trellisField.importUpdates({ updates }); await processIncoming(); } } catch (error) { ui.handleError(error); } }); importAction.label = 'Import field updates';
-        const menu = ui.menus.get('file'), originalMenu = menu.funct;
-        menu.funct = function(menuRoot, parent) { originalMenu.apply(this, arguments); ui.menus.addMenuItems(menuRoot, ['trellisExportFieldWork', 'trellisImportFieldUpdates'], parent); };
-        setInterval(processIncoming, 5000);
-        root.Trellis = root.Trellis || {}; root.Trellis.field = { snapshot, processIncoming, exportWork };
+        // CHANGE: native providers own automatic delivery; interactive editors retain only field version tracking.
+        root.Trellis = root.Trellis || {}; root.Trellis.field = { snapshot, ...(worker ? { processIncoming, resetProjection() { lastPublishedHash = ''; lastWork = null; } } : {}) }; // CHANGE
     }
     root.TrellisFieldRuntime = { install };
 })(window);

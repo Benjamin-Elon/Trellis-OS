@@ -81,6 +81,44 @@ export function createIdentityService(options) {
         try { await fs.writeFile(filename, JSON.stringify(record), { flag: 'wx', mode: 0o600 }); }
         catch (err) { if (err.code !== 'EEXIST' || protocol.canonical(await json(filename)) !== protocol.canonical(record)) throw err; }
     }
+    /** A separately signed authority ledger never publishes password envelopes or identity vault material. */ // NEW
+    async function publicEvent(record, privateKey) { // NEW
+        const event = record.payload, payload = protocol.authorityPayload(record, await protocol.fingerprint(record)); // CHANGE
+        const filename = path.join(metadataRoot(event.identityId), 'authority-events', validId(event.id) + '.json'); // NEW
+        const existing = await json(filename).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+        if (existing) { if (protocol.canonical(existing.payload) !== protocol.canonical(payload)) throw Error('Public identity authority conflicts with its private event.'); return existing; } // NEW
+        return protocol.sign(payload, privateKey); // NEW
+    } // NEW
+    async function writeAuthority(record) { // NEW
+        const filename = path.join(metadataRoot(record.payload.identityId), 'authority-events', validId(record.payload.id) + '.json'); // NEW
+        const existing = await json(filename).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
+        if (existing) { if (protocol.canonical(existing.payload) !== protocol.canonical(record.payload)) throw Error('Public identity authority record conflicts.'); return; } // NEW
+        await atomic(filename, record); // NEW
+    } // NEW
+    async function publishIdentityEvent(identityId, record, privateKey) { // NEW
+        const authority = await publicEvent(record, privateKey); await writeEvent(identityId, record); await writeAuthority(authority); // NEW
+    } // NEW
+    async function authorityState(current) { // NEW
+        const directory = path.join(metadataRoot(current.identityId), 'authority-events'); // NEW
+        for (const record of current.records) if (active?.identityId === current.identityId && record.payload.author === active.deviceId) await writeAuthority(await publicEvent(record, active.privateKey)); // NEW: recover a crash between private and public publication using only this device's own key.
+        const names = await listBounded(directory), records = await Promise.all(names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name)).map(name => json(path.join(directory, name)))); // NEW
+        if (records.some(record => record.payload.publicAuthority !== 1)) throw Error('Invalid public identity authority.'); // NEW
+        const result = await protocol.reduceEvents(records, current.identityId); // NEW
+        const privateRecords = new Map(current.records.map(record => [record.payload.id, record])); // NEW
+        if (result.pending.length || result.records.length !== current.records.length) throw Error('Public device authority is still synchronizing.'); // NEW
+        for (const record of result.records) if (!privateRecords.has(record.payload.id) || protocol.canonical(record.payload) !== protocol.canonical(protocol.authorityPayload(privateRecords.get(record.payload.id), await protocol.fingerprint(privateRecords.get(record.payload.id))))) throw Error('Public identity authority differs from private identity state.'); // CHANGE
+        return result; // NEW
+    } // NEW
+    /** Cross-sign the identity root with the already enrolled transport key, preventing self-asserted replacement of a known person. */ // NEW
+    async function authorityBindings(current, authority) { // NEW
+        const genesisHash = await protocol.fingerprint(authority.genesis.payload), directory = path.join(metadataRoot(current.identityId), 'authority-bindings'), daemon = await transport(current.identityId); // NEW
+        if (active?.identityId === current.identityId && daemon.communities?.sign) { const record = await daemon.communities.sign({ version: 1, kind: 'identity-authority', identityId: current.identityId, genesisHash }); await atomic(path.join(directory, await protocol.fingerprint(record) + '.json'), record); } // NEW
+        const records = []; for (const name of await listBounded(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; })) if (/^[a-f0-9]{64}\.json$/.test(name)) { // NEW
+            const record = await json(path.join(directory, name)), p = record.payload, device = current.records.map(record => record.payload.device).find(device => device?.syncthingId === p?.authorDeviceId); // NEW
+            if (p?.version !== 1 || p.kind !== 'identity-authority' || p.identityId !== current.identityId || p.genesisHash !== genesisHash || !device?.sharingPublicKey || !crypto.verify(null, Buffer.from(protocol.canonical(p)), device.sharingPublicKey, Buffer.from(record.signature, 'base64'))) throw Error('Identity transport authority binding is invalid.'); records.push(record); // NEW
+        } return records; // NEW
+    } // NEW
+    async function publicAuthority() { return run(async () => { const current = await requireSessionState(true), authority = await authorityState(current); return { version: 2, identityId: current.identityId, genesisHash: await protocol.fingerprint(authority.genesis.payload), records: authority.records, attestations: await authorityBindings(current, authority) }; }); } // CHANGE
     function session() { return active ? { identityId: active.identityId, username: active.username, deviceId: active.deviceId, passwordConflict: !!active.passwordConflict, generation: loginGeneration } : null; } // CHANGE
     /** Validate inside the operation queue; internal callers must not enqueue recursively. */ // NEW
     async function requireSessionState(allowConflict = false) { // CHANGE
@@ -261,7 +299,7 @@ export function createIdentityService(options) {
             const info = await daemon.getTransportIdentity();
             const device = { id: deviceId, publicKey: signer.publicKey, syncthingId: info.deviceId, sharingPublicKey: info.publicKey, name: input.deviceName || 'Desktop', kind: 'desktop' }; // NEW
             const genesis = await protocol.sign({ schema: 1, id: eventId, identityId, kind: 'genesis', author: deviceId, parents: [], username, device, credential, profileSetupVersion: 1, time: now() }, signer.privateKey); // CHANGE: an immutable, signed setup requirement applies only to identities created by this version.
-            await writeEvent(identityId, genesis);
+            await publishIdentityEvent(identityId, genesis, signer.privateKey); // CHANGE
             await atomic(path.join(identityRoot(identityId), 'device.json'), { deviceId, vault: await protocol.seal(signer.privateKey, vaultKey, identityId + ':' + deviceId) });
             const home = await protocol.sign({ schema: 1, id: id(), identityId, author: deviceId, kind: 'reference-city', city: matches[0], time: now(), identityHeads: [eventId] }, signer.privateKey); // NEW: city persistence precedes completed account publication.
             await atomic(path.join(metadataRoot(identityId), 'reference-city', home.payload.id + '.json'), home); // NEW
@@ -308,7 +346,7 @@ export function createIdentityService(options) {
             finally { verified.fill(0); }
             const eventId = id();
             const credential = await protocol.protectPassword(active.vaultKey, input.password, active.identityId + ':' + eventId);
-            await writeEvent(active.identityId, await protocol.sign({ schema: 1, id: eventId, identityId: active.identityId, kind: 'password', author: active.deviceId, parents: current.heads, credential, time: now() }, active.privateKey));
+            await publishIdentityEvent(active.identityId, await protocol.sign({ schema: 1, id: eventId, identityId: active.identityId, kind: 'password', author: active.deviceId, parents: current.heads, credential, time: now() }, active.privateKey), active.privateKey); // CHANGE
             active.passwordConflict = false; active.passwordHeads = [eventId]; // CHANGE: locally changed password keeps this authenticated device active.
             const warning = await rememberSession(active.keepLoggedIn); // NEW: preserve the prior preference with the new credential version.
             notify(); return { ok: true, session: session(), ...(warning ? { persistenceWarning: warning } : {}) }; // CHANGE
@@ -333,7 +371,7 @@ export function createIdentityService(options) {
             const requestId = id(), provisionalId = 'pending-' + requestId;
             const exchange = await protocol.keyPair('ECDH'), signer = await protocol.keyPair(), deviceId = id();
             const daemon = await transport(provisionalId), info = await daemon.getTransportIdentity();
-            const payload = { schema: 1, kind: 'identity-request', requestId, device: { id: deviceId, publicKey: signer.publicKey, syncthingId: info.deviceId, sharingPublicKey: info.publicKey, name: String(input.deviceName || 'New desktop').slice(0, 80), kind: input.kind === 'android' ? 'android' : 'desktop' }, exchangeKey: exchange.publicKey, expiresAt: now() + 14 * 86400000 }; // NEW
+            const payload = { schema: 1, kind: 'identity-request', requestId, device: { id: deviceId, publicKey: signer.publicKey, syncthingId: info.deviceId, sharingPublicKey: info.publicKey, name: String(input.deviceName || 'New desktop').slice(0, 80), kind: input.kind === 'android' ? 'android' : 'desktop' }, exchangeKey: exchange.publicKey, ...(input.automatic === true ? { automatic: true } : {}), expiresAt: now() + (input.automatic === true ? 300000 : 14 * 86400000) }; // CHANGE: automatic setup is explicitly requested and short-lived.
             await atomic(path.join(root, 'requests', requestId + '.json'), { request: payload, secrets: options.protectPending(JSON.stringify({ exchange: exchange.privateKey, signer: signer.privateKey })) });
             return { ok: true, request: await protocol.sign(payload, signer.privateKey) };
         });
@@ -343,25 +381,28 @@ export function createIdentityService(options) {
             const current = await requireSessionState(); // CHANGE: already serialized by run.
             const request = input.request, p = request?.payload;
             if (!p || p.schema !== 1 || p.kind !== 'identity-request' || p.expiresAt <= now() || !await protocol.verify(request, p.device.publicKey)) throw new Error('Device request is invalid or expired.');
+            if (p.automatic === true && (input.automatic !== true || input.identityId !== active.identityId || input.generation !== loginGeneration)) throw new Error('Review this device in the current connection session before approving it.'); // NEW
+            if (current.revoked.includes(p.device.id)) throw new Error('This device request was revoked. Create a new request.'); // NEW: a saved receipt cannot restore a removed device's enrollment credentials.
             validId(p.requestId); validId(p.device.id);
             const receiptPath = path.join(identityRoot(active.identityId), 'setups', p.requestId + '.json'); // NEW: exporting a lost setup package is resumable.
             const receipt = await json(receiptPath).catch(err => { if (err.code === 'ENOENT') return null; throw err; }); // NEW
             if (receipt) { // NEW
                 if (receipt.requestHash !== await protocol.fingerprint(request)) throw new Error('Pairing request identifier was reused.'); // NEW
-                await writeEvent(active.identityId, receipt.addition); // NEW: resume a crash between receipt and membership publication.
+                await publishIdentityEvent(active.identityId, receipt.addition, active.privateKey); // CHANGE: resume private and public authority publication together.
                 await (await transport(active.identityId)).configureIdentityMetadata({ identityId: active.identityId, directory: metadataRoot(active.identityId), devices: (await state(active.identityId)).devices }); // NEW
                 return { ok: true, setup: receipt.setup, alreadyApproved: true }; // NEW
             } // NEW
             if (current.devices.some(device => device.id === p.device.id) || current.revoked.includes(p.device.id)) throw new Error('Device already enrolled or revoked.');
             const addition = await protocol.sign({ schema: 1, id: id(), identityId: active.identityId, kind: 'add-device', author: active.deviceId, parents: current.heads, device: p.device, requestId: p.requestId, time: now() }, active.privateKey);
             const records = [...current.records, addition];
+            const authorityRecords = [...(await authorityState(current)).records, await publicEvent(addition, active.privateKey)]; // NEW
             const ephemeral = await protocol.keyPair('ECDH'), shared = await protocol.sharedKey(ephemeral.privateKey, p.exchangeKey);
             let envelope;
-            try { envelope = await protocol.seal({ records, homeCity: await readHomeCity(current), license: await readLicense(current), profile: await readProfile(current) }, shared, p.requestId + ':' + p.device.id); } // CHANGE: pairing carries the signed personal profile before synchronization connects.
+            try { envelope = await protocol.seal({ records, authorityRecords, authorityBindings: await authorityBindings(current, await authorityState(current)), homeCity: await readHomeCity(current), license: await readLicense(current), profile: await readProfile(current), ...(p.automatic === true ? { sessionBootstrap: { version: 1, vaultKey: protocol.b64(active.vaultKey), passwordHeads: passwordHeads(current) } } : {}) }, shared, p.requestId + ':' + p.device.id); } // CHANGE
             finally { shared.fill(0); }
             const setup = await protocol.sign({ schema: 1, kind: 'identity-setup', requestId: p.requestId, targetDeviceId: p.device.id, identityId: active.identityId, author: active.deviceId, exchangeKey: ephemeral.publicKey, envelope, expiresAt: p.expiresAt }, active.privateKey);
             await atomic(receiptPath, { requestHash: await protocol.fingerprint(request), setup, addition }); // CHANGE: keep a public signed event for crash recovery.
-            await writeEvent(active.identityId, addition);
+            await publishIdentityEvent(active.identityId, addition, active.privateKey); // CHANGE
             const next = await state(active.identityId);
             await (await transport(active.identityId)).configureIdentityMetadata({ identityId: active.identityId, directory: metadataRoot(active.identityId), devices: next.devices });
             notify(); return { ok: true, setup };
@@ -370,13 +411,15 @@ export function createIdentityService(options) {
     async function importSetup(input) {
         return run(async () => {
             await initialize();
-            if (active) throw new Error('Log out before connecting another identity.');
+            if (active && !(input.automatic === true && active.identityId === input.setup?.payload?.identityId && active.deviceId === input.setup?.payload?.targetDeviceId)) throw new Error('Log out before connecting another identity.'); // CHANGE
             const setup = input.setup, p = setup?.payload;
             if (!p || p.schema !== 1 || p.kind !== 'identity-setup') throw new Error('Unsupported setup package.');
             validId(p.requestId); validId(p.identityId);
-            const existing = index.find(entry => entry.requestId === p.requestId);
-            if (existing) return { ok: true, alreadyImported: true, identityId: existing.id };
-            if (index.some(entry => entry.id === p.identityId)) throw new Error('This identity is already installed; setup will not overwrite it.');
+            const existing = index.find(entry => entry.requestId === p.requestId), setupHash = await protocol.fingerprint(setup); // CHANGE
+            if (existing && (p.identityId !== existing.id || p.targetDeviceId !== existing.deviceId || existing.setupHash !== setupHash)) throw Error('This enrollment request was already committed with different setup contents.'); // NEW
+            if (p.expiresAt <= now()) throw new Error('Setup package has expired.'); // CHANGE
+            if (existing && (input.automatic !== true || active?.identityId === existing.id)) { const installed = await state(existing.id); if (!installed.devices.some(device => device.id === existing.deviceId)) throw Error('This device was removed from the identity.'); if (input.automatic === true) await requireSessionState(); return { ok: true, alreadyImported: true, identityId: existing.id, ...(input.automatic === true ? { session: session() } : {}) }; } // CHANGE
+            if (index.some(entry => entry.id === p.identityId && entry !== existing)) throw new Error('This identity is already installed; setup will not overwrite it.'); // CHANGE
             if (p.expiresAt <= now()) throw new Error('Setup package has expired.');
             const pending = await json(path.join(root, 'requests', p.requestId + '.json'));
             if (pending.request.device.id !== p.targetDeviceId) throw new Error('Setup targets another device.');
@@ -385,36 +428,52 @@ export function createIdentityService(options) {
             let content;
             try { content = await protocol.open(p.envelope, shared, p.requestId + ':' + p.targetDeviceId); }
             finally { shared.fill(0); }
-            const current = await protocol.reduceEvents(content.records, p.identityId);
+            let current = await protocol.reduceEvents(content.records, p.identityId); // CHANGE
+            if (content.authorityRecords) { const authority = await protocol.reduceEvents(content.authorityRecords, p.identityId), originals = new Map(content.records.map(record => [record.payload.id, record])); if (authority.pending.length || authority.records.length !== current.records.length || authority.records.some(record => record.payload.publicAuthority !== 1)) throw Error('Incomplete public identity authority.'); for (const record of authority.records) if (!originals.has(record.payload.id) || protocol.canonical(record.payload) !== protocol.canonical(protocol.authorityPayload(originals.get(record.payload.id), await protocol.fingerprint(originals.get(record.payload.id))))) throw Error('Public identity authority does not match setup.'); } // CHANGE
+            if (existing) current = await protocol.reduceEvents([...(await state(existing.id)).records, ...content.records], p.identityId); // NEW: an old setup cannot restore superseded credentials or a revoked device after interruption.
             const author = current.devices.find(device => device.id === p.author);
             const target = current.devices.find(device => device.id === p.targetDeviceId);
             if (!author || !target || protocol.canonical(target.publicKey) !== protocol.canonical(pending.request.device.publicKey) || !await protocol.verify(setup, author.publicKey)) throw new Error('Setup approval is invalid.');
             await verifyHomeCity(content.homeCity, current); // NEW: the encrypted package still carries independently signed profile metadata.
             if (content.license) await verifyLicense(content.license, current); // NEW: old packages remain importable and require licensing after authentication.
             if (content.profile) await verifyProfile(content.profile, current); // NEW: older setup packages have no optional profile.
-            const vaultKey = await unlockRecord(current, input.password);
+            let vaultKey; // CHANGE
+            if (input.automatic === true) { // NEW
+                const bootstrap = content.sessionBootstrap; // NEW
+                if (pending.request.automatic !== true || bootstrap?.version !== 1 || protocol.canonical(bootstrap.passwordHeads) !== protocol.canonical(passwordHeads(current)) || typeof bootstrap.vaultKey !== 'string') throw new Error('This setup does not authorize automatic sign-in.'); // NEW
+                vaultKey = protocol.un64(bootstrap.vaultKey); if (vaultKey.length !== 32) { vaultKey.fill(0); throw new Error('Invalid enrollment credential.'); } // NEW
+                if (existing && !(await state(existing.id)).devices.some(device => device.id === p.targetDeviceId)) { vaultKey.fill(0); throw new Error('This device was removed from the identity.'); } // NEW
+            } else vaultKey = await unlockRecord(current, input.password); // CHANGE
             try {
                 for (const record of content.records) await writeEvent(p.identityId, record);
+                for (const record of content.authorityRecords || []) await writeAuthority(record); // NEW
+                for (const record of content.authorityBindings || []) await atomic(path.join(metadataRoot(p.identityId), 'authority-bindings', await protocol.fingerprint(record) + '.json'), record); // NEW: publicAuthority validates every transported cross-signature before using it.
                 await atomic(path.join(metadataRoot(p.identityId), 'reference-city', validId(content.homeCity.payload.id) + '.json'), content.homeCity); // NEW
                 if (content.license) await atomic(path.join(metadataRoot(p.identityId), 'licenses', validId(content.license.payload.id) + '.json'), content.license); // NEW
                 if (content.profile) await atomic(path.join(metadataRoot(p.identityId), 'profiles', validId(content.profile.payload.id) + '.json'), content.profile); // NEW
                 await atomic(path.join(identityRoot(p.identityId), 'device.json'), { deviceId: p.targetDeviceId, vault: await protocol.seal(secrets.signer, vaultKey, p.identityId + ':' + p.targetDeviceId) });
-                await options.adoptTransport('pending-' + p.requestId, p.identityId, identityRoot(p.identityId));
+                if (!existing) await options.adoptTransport('pending-' + p.requestId, p.identityId, identityRoot(p.identityId)); // CHANGE: retry a committed enrollment without moving its daemon twice.
                 transports.delete('pending-' + p.requestId);
-                const entry = { id: p.identityId, username: current.username, deviceId: p.targetDeviceId, requestId: p.requestId, genesisHash: await protocol.fingerprint(current.genesis) };
-                index.push(entry); await persistIndex();
+                const entry = { id: p.identityId, username: current.username, deviceId: p.targetDeviceId, requestId: p.requestId, setupHash, genesisHash: await protocol.fingerprint(current.genesis) }; // CHANGE
+                if (!existing) { index.push(entry); await persistIndex(); } // CHANGE
                 await (await transport(p.identityId)).configureIdentityMetadata({ identityId: p.identityId, directory: metadataRoot(p.identityId), devices: current.devices });
-                await fs.rm(path.join(root, 'requests', p.requestId + '.json'), { force: true });
-                notify(); return { ok: true, identityId: p.identityId };
-            } finally { vaultKey.fill(0); }
+                let warning; // NEW
+                if (input.automatic === true) { // NEW
+                    clearActiveSession(); active = { identityId: p.identityId, username: current.username, deviceId: p.targetDeviceId, vaultKey, privateKey: secrets.signer, passwordConflict: current.passwordHeads.length > 1, passwordHeads: passwordHeads(current), keepLoggedIn: false }; loginGeneration++; vaultKey = null; // NEW
+                    warning = await rememberSession(true); // NEW
+                } // NEW
+                if (input.automatic !== true) await fs.rm(path.join(root, 'requests', p.requestId + '.json'), { force: true }); // CHANGE: automatic enrollment retains its protected restart state until delivery of the signed receipt.
+                notify(); return { ok: true, identityId: p.identityId, ...(input.automatic === true ? { session: session(), ...(warning ? { persistenceWarning: warning } : {}) } : {}) }; // CHANGE
+            } finally { vaultKey?.fill(0); } // CHANGE
         });
     }
     async function removeDevice(input) {
         return run(async () => {
             const current = await requireSessionState(); // CHANGE: already serialized by run.
             if (!current.devices.some(device => device.id === input.deviceId) || current.devices.length < 2) throw new Error('Keep at least one approved device.');
+            await options.beforeRemoveDevice?.({ identityId: active.identityId, deviceId: input.deviceId, remainingDevices: current.devices.filter(device => device.id !== input.deviceId) }); // NEW: community succession checks run before signing a voluntary revocation.
             const identityId = active.identityId; // NEW: self-removal clears active credentials before any fallible transport work.
-            await writeEvent(identityId, await protocol.sign({ schema: 1, id: id(), identityId, kind: 'remove-device', author: active.deviceId, parents: current.heads, deviceId: input.deviceId, time: now() }, active.privateKey)); // CHANGE
+            await publishIdentityEvent(identityId, await protocol.sign({ schema: 1, id: id(), identityId, kind: 'remove-device', author: active.deviceId, parents: current.heads, deviceId: input.deviceId, time: now() }, active.privateKey), active.privateKey); // CHANGE
             if (input.deviceId === active.deviceId) { clearActiveSession(); notify({ reason: 'device-revoked' }); await fs.rm(rememberedPath, { force: true }); } // CHANGE: self-revocation forgets this device's remembered credential.
             await (await transport(identityId)).configureIdentityMetadata({ identityId, directory: metadataRoot(identityId), devices: (await state(identityId)).devices }); // CHANGE
             notify(); return { ok: true };
@@ -527,5 +586,6 @@ export function createIdentityService(options) {
             return apiKeyStore.read(active.identityId, provider); // NEW
         }); // NEW
     } // NEW
-    return { taskReadState, devicePreferences, getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, cropDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
+    async function finishEnrollment(input) { return run(async () => { const current = await requireSessionState(), entry = index.find(entry => entry.id === current.identityId && entry.requestId === input.requestId && entry.deviceId === active.deviceId); if (!entry) throw Error('Enrollment receipt belongs to another installed device.'); await fs.rm(path.join(root, 'requests', validId(input.requestId) + '.json'), { force: true }); return { ok: true }; }); } // NEW
+    return { finishEnrollment, publicAuthority, taskReadState, devicePreferences, getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, cropDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
 }

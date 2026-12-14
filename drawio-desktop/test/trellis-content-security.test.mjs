@@ -114,6 +114,33 @@ test('a timed-out worker stops before rejection and leaves reservations usable',
 }); // NEW
 
 
+test('workspace objects survive first-page wrapping but cannot appear in compressed or plain drawings', () => { // NEW
+    const wrap = (first, second) => '<mxfile><diagram id="w" name="Kitchen">' + first + '</diagram><diagram id="d" name="Notes">' + second + '</diagram></mxfile>'; // NEW
+    const page = attrs => '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><object id="a" ' + attrs + '><mxCell parent="1" vertex="1"/></object></root></mxGraphModel>'; // NEW
+    const drawing = page('trellis_owner_user_id="u" trellis_comments_json="[]" linkedTo="a" label="Garden"'); // NEW
+    for (const flag of ['garden_module', 'trellis_garden_module', 'module', 'team_module', 'task_module', 'roadmap_module', 'gardenBed', 'garden_bed', 'is_garden_bed', 'garden_structure', 'plant_tiler', 'tiler_group', 'lod_summary', 'role_card', 'trellis_team_section', 'kanban_card', 'irrigation_endpoint', 'irrigation_pipe_edge']) { // NEW
+        const object = page(flag + '="1"'); // NEW
+        assert.equal(inspectDiagram(wrap(object, drawing)).document.pages.length, 2); // NEW
+        assert.throws(() => inspectDiagram(wrap(drawing, object)), /Page 2.*Notes.*Kitchen/); // NEW
+    } // NEW
+    for (const object of [page('roadmap_type="goal_marker"'), page('lane_key="TODO"'), page('board_key="KANBAN_BOARD"'), drawing.replace('vertex="1"', 'vertex="1" style="swimlane;module=1;"')]) { // NEW
+        const compressed = zlib.deflateRawSync(Buffer.from(encodeURIComponent(object))).toString('base64'); // NEW
+        assert.throws(() => diagramDocument(wrap(drawing, compressed)), { code: 'WORKSPACE_PAGE' }); // NEW
+    } // NEW
+}); // NEW
+
+test('invalid drawings and workspace replacements fail before replacing the open project', async t => { // NEW
+    const w = await browser(t), ui = new w.EditorUi(); // NEW
+    ui.pages = [{ getId: () => 'workspace' }]; // NEW
+    const file = (first, content) => '<mxfile><diagram id="' + first + '">' + model + '</diagram><diagram id="d" name="Notes">' + content + '</diagram></mxfile>'; // NEW
+    const invalid = file('workspace', model.replace('id="a"', 'id="a" garden_bed="1"')); // NEW
+    for (const name of ['setFileData', 'replaceFileData']) assert.throws(() => ui[name](invalid), /Notes.*garden bed/); // NEW
+    assert.throws(() => ui.replaceFileData(file('other', model)), /first page/); // NEW
+    assert.ok(!w.replaced); // NEW
+    ui.replaceFileData(file('workspace', model)); // NEW
+    assert.equal(w.replaced, true); // NEW
+}); // NEW
+
 test('multi-page decompression shares one document budget and keeps canonical bytes unchanged', () => { // NEW
     const page = model.replace('vertex="1"/>', 'vertex="1" value="' + 'x'.repeat(1000) + '"/>'), compressed = zlib.deflateRawSync(Buffer.from(encodeURIComponent(page))).toString('base64'); // NEW
     const xml = '<mxfile><diagram id="first">' + compressed + '</diagram><diagram id="second">' + compressed + '</diagram></mxfile>'; // NEW

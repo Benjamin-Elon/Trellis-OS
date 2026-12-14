@@ -2,7 +2,7 @@
 (function (root) { // NEW
   'use strict'; // NEW
 
-  const REVISION = 1, // NEW
+  const REVISION = 2, // CHANGE: cached documents must pass workspace validation.
     MiB = 1024 * 1024; // NEW
   const LIMITS = Object.freeze({ // NEW
     diagram: 128 * MiB, // NEW
@@ -141,8 +141,54 @@
     } // NEW
     return node; // NEW
   } // NEW
+  /** Explicit object markers only. Ownership, links, details and other shared metadata are legal on drawings. */ // NEW
+  const workspaceFlags = new Map(); // NEW
+  for (const [kind, names] of Object.entries({ // NEW
+    'garden module': 'garden_module trellis_garden_module', // NEW
+    'workspace module': 'module team_module task_module roadmap_module', // NEW
+    'garden bed': 'garden_bed gardenBed is_garden_bed', // NEW
+    'garden structure': 'garden_structure', // NEW
+    'planting': 'tiler_group plant_tiler lod_summary', // NEW
+    'team or role': 'trellis_team_section role_card role_imagerow role_header_separator role_name role_notes role_notes_label role_avatar role_field_label role_contact_label role_contact role_status role_title role_email role_about_me role_phone', // NEW
+    'task card': 'kanban_card', // NEW
+    'irrigation object': 'irrigation_endpoint irrigation_component irrigation_generated irrigation_pipe_edge irrigation_direct_link_edge irrigation_assembly irrigation_bed_supply_line' // NEW
+  })) for (const name of names.split(' ')) workspaceFlags.set(name, kind); // NEW
+
+  /** Use the same classification for native mxCells, XML wrappers and raw mxCell styles. */ // NEW
+  function workspaceKind(value, style) { // NEW
+    if (value?.attributes) for (const attribute of Array.from(value.attributes)) { // NEW
+      const { name, value: marker } = attribute; // NEW
+      if (marker === '1' && workspaceFlags.has(name)) return workspaceFlags.get(name); // NEW
+      if (name === 'board_key' && ['KANBAN_BOARD', 'MAIN_KANBAN_BOARD'].includes(marker)) return 'task board'; // NEW
+      if (name === 'lane_key' && /^(UPCOMING_(FUTURE|YEAR|MONTH|WEEK)|TODO(_STAGED)?|WEEK_(SUN|MON|TUE|WED|THU|FRI|SAT)|DOING|DONE(_(WEEK|MONTH|YEAR))?|ARCHIVED)$/.test(marker)) return 'task lane'; // NEW
+      if (name === 'roadmap_type' && marker) return 'roadmap object'; // NEW
+    } // NEW
+    for (const token of (style || '').split(';')) { // NEW
+      if (token.endsWith('=1') && workspaceFlags.has(token.slice(0, -2))) return workspaceFlags.get(token.slice(0, -2)); // NEW
+    } // NEW
+    return null; // NEW
+  } // NEW
+
+  function isWorkspace(ui) { // NEW
+    const first = ui.pages?.[0]; // NEW
+    return !first || first === ui.currentPage || !!first.getId?.() && first.getId() === ui.currentPage?.getId?.(); // NEW
+  } // NEW
+
+  /** A bare graph has no page ID until its first native wrap. Names are always editable. */ // NEW
+  function validateWorkspaceIdentity(before, after) { // NEW
+    if (before && before !== after) fail('WORKSPACE_PAGE', 'The first page cannot be deleted, replaced or moved.'); // NEW
+  } // NEW
+
+  function validatePlacement(kind, index, name, workspace) { // NEW
+    if (!kind || index === 0) return; // NEW
+    const label = name ? ' “' + name.slice(0, 120) + '”' : ''; // NEW
+    const target = workspace ? ' “' + workspace.slice(0, 120) + '”' : ''; // NEW
+    const article = /^[aeiou]/.test(kind) ? 'an' : 'a'; // NEW
+    fail('WORKSPACE_PAGE', 'Page ' + (index + 1) + label + ' cannot contain ' + article + ' ' + kind + '. Trellis objects are only allowed on the first page' + target + '.'); // NEW
+  } // NEW
+
   /** Check a complete model's identities and parent forest in linear time. */
-  function validateModel(node) { // NEW
+  function validateModel(node, pageIndex = 0, pageName, workspaceName) { // CHANGE
     validateNode(node); // NEW
     const roots = Array.from(node.childNodes || []).filter(n => n.nodeType === 1 && n.nodeName === 'root'); // NEW
     if (node.nodeName !== 'mxGraphModel' || roots.length !== 1) fail('INVALID_MODEL', 'Canvas model needs one root.'); // NEW
@@ -155,6 +201,7 @@
       if (!id || unsafeIds.has(id) || cells.has(id)) fail('INVALID_MODEL', 'Canvas objects need unique safe identifiers.'); // NEW
       if (wrapper !== cell && cell.hasAttribute('id') && cell.getAttribute('id') !== id) fail('INVALID_MODEL', 'Wrapped cell identity does not match its object.'); // NEW
       cells.set(id, cell); // NEW
+      if (pageIndex > 0) validatePlacement(workspaceKind(wrapper, cell.getAttribute('style')) || (wrapper !== cell && workspaceKind(cell)), pageIndex, pageName, workspaceName); // NEW
       for (const geometry of Array.from(cell.getElementsByTagName('mxGeometry'))) for (const name of ['x', 'y', 'width', 'height']) if (geometry.hasAttribute(name) && !Number.isFinite(Number(geometry.getAttribute(name)))) fail('INVALID_NUMBER', 'Canvas geometry must be finite.'); // NEW
     } // NEW
     if (node.getElementsByTagName('mxCell').length !== cells.size) fail('INVALID_MODEL', 'Native cells must be direct model objects.'); // NEW
@@ -675,8 +722,8 @@
       const doc = root.mxUtils.parseXml(value), // NEW
         outer = doc.documentElement; // NEW
       let total = 0; // NEW
-      const accept = model => { // NEW
-        validateModel(model); // NEW
+      const accept = (model, index, page, first) => { // CHANGE
+        validateModel(model, index, page?.getAttribute('name'), first?.getAttribute('name')); // CHANGE
         total += bytes(new root.XMLSerializer().serializeToString(model)); // NEW
         if (total > LIMITS.diagram) fail('INPUT_LIMIT', 'Decoded document exceeds its total byte limit.'); // NEW
       }; // NEW
@@ -684,9 +731,9 @@
         const pages = Array.from(outer.getElementsByTagName('diagram')), // NEW
           ids = pages.map(page => page.getAttribute('id')); // NEW
         if (!pages.length) fail('INVALID_MODEL', 'Document needs at least one page.'); validatePageIds(ids); // NEW
-        for (const page of pages) { // NEW
+        for (const [index, page] of pages.entries()) { // CHANGE
           const model = Array.from(page.childNodes).find(node => node.nodeName === 'mxGraphModel'); // NEW
-          accept(model || root.mxUtils.parseXml(root.Graph.decompress(page.textContent.trim(), null, null, LIMITS.diagram - total)).documentElement); // NEW
+          accept(model || root.mxUtils.parseXml(root.Graph.decompress(page.textContent.trim(), null, null, LIMITS.diagram - total)).documentElement, index, page, pages[0]); // CHANGE
         } // NEW
       } // NEW
       if (outer.nodeName !== 'mxGraphModel' && outer.nodeName !== 'mxfile') { // NEW
@@ -694,13 +741,17 @@
         for (const element of [outer, ...Array.from(outer.getElementsByTagName('div'))]) if (element.hasAttribute('data-mxgraph')) json(element.getAttribute('data-mxgraph'), LIMITS.diagram); // NEW
         const extracted = root.Editor.extractGraphModel(outer, true); // NEW: pure host extraction precedes page clearing for SVG/HTML copies.
         if (!extracted || extracted === outer) fail('INVALID_MODEL', 'Document does not contain a supported garden.'); // NEW
-        documentInput(new root.XMLSerializer().serializeToString(extracted), level + 1); // NEW
+        return documentInput(new root.XMLSerializer().serializeToString(extracted), level + 1); // CHANGE
       } // NEW
+      return outer; // NEW
     } // NEW
     for (const name of ['setFileData', 'replaceFileData', 'getPagesForXml']) { // NEW
       const original = root.EditorUi?.prototype[name]; // NEW
       if (original) root.EditorUi.prototype[name] = function (xml) { // NEW
-        documentInput(this.validateFileData ? this.validateFileData(xml) : xml); // NEW
+        const outer = documentInput(this.validateFileData ? this.validateFileData(xml) : xml); // CHANGE
+        if (name === 'replaceFileData' && outer?.nodeName === 'mxfile') { // NEW
+          validateWorkspaceIdentity(this.pages?.[0]?.getId?.(), outer.getElementsByTagName('diagram')[0]?.getAttribute('id')); // NEW
+        } // NEW
         return original.apply(this, arguments); // NEW
       }; // NEW
     } // NEW
@@ -716,6 +767,7 @@
     jsonValue, // NEW
     validateNode, // NEW
     validateModel, // NEW
+    workspaceKind, isWorkspace, validatePlacement, validateWorkspaceIdentity, // NEW
     isSafeIdentifier, // NEW
     validatePageIds, // NEW
     validateSvg, // NEW

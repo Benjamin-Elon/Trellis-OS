@@ -376,9 +376,24 @@ Draw.loadPlugin(function (ui) {
             await new Promise((resolve, reject) => { if (options.automatic) current.__trellisAutomaticRequest = true; current.save(false, resolve, error => reject(new Error(error && error.message || String(error))), undefined, undefined, () => reject(new Error('Save cancelled. The invitation has not been prepared.'))); }); // CHANGE: automatic release uses the same quiet queue; explicit actions still flush it.
         } finally { if (observer) listeners.delete(observer); } // NEW
     } // CHANGE
+    let boundContext = null; // NEW
     async function synchronizeContext() {
-        if (ui.watchFile && file()) await ui.watchFile(file());
-        await bridge.setContext(context());
+        const current = file(), generation = contextGeneration;
+        if (ui.watchFile && current) await ui.watchFile(current);
+        if (file() !== current || generation !== contextGeneration) return; // CHANGE: an old observer cannot bind its replacement.
+        const binding = context();
+        await bridge.setContext(binding);
+        if (file() === current && generation === contextGeneration) boundContext = { current, generation, userId: binding.userId };
+    }
+    /** Wait for native acknowledgement as well as renderer membership before starting map I/O. */ // NEW
+    async function whenMapReady() {
+        const current = file(), generation = contextGeneration, member = context().userId;
+        const valid = () => current && file() === current && generation === contextGeneration && context().userId === member;
+        const bound = () => boundContext?.current === current && boundContext.generation === generation && boundContext.userId === member;
+        if (!current || users()?.isEnabled?.() && !member) return false;
+        if (users()?.membershipState?.().state === 'checking') await users().whenLoginRestored();
+        if (valid() && !bound()) await synchronizeContext();
+        return valid() && bound();
     }
     let documentReady = null, classifiedFile = null; // NEW: one readiness result belongs to one document, actor and generation.
     const openingWaiters = new Set(); // NEW
@@ -484,6 +499,7 @@ Draw.loadPlugin(function (ui) {
         try {
             const nativePatch = isCollaborative() && current.patch && ui.diffPages && ui.getPagesForXml && ui.pages?.length; // CHANGE
             const pages = ui.getPagesForXml && (current.setShadowPages || nativePatch) ? ui.getPagesForXml(xml) : null; // CHANGE: decode incoming XML once.
+            if (pages?.length) window.TrellisContentPolicy?.validateWorkspaceIdentity?.(ui.pages?.[0]?.getId?.(), pages[0].getId?.()); // NEW
             let changed = true; // CHANGE
             if (nativePatch) { // CHANGE
                 const patches = [ui.diffPages(savedDraft ? ui.getPagesForXml(savedDraft) : ui.pages, pages)]; // CHANGE: clean updates use native live pages rather than encoding the document.
@@ -542,7 +558,7 @@ Draw.loadPlugin(function (ui) {
         if (result.managed) { info = result; return result; }
         // Use the editor dialog rather than a blocking browser prompt that can strand Electron input focus. // CHANGE
         const approved = await new Promise(resolve => { // NEW
-            ui.confirm('Sharing moves this garden project into Documents/Trellis/Shared Canvases. Every approved device receives the entire garden project, Users metadata, referenced assets, and new saved history. Selected scopes limit editing, not visibility. Continue?', // CHANGE: project terminology.
+            ui.confirm('Share this entire project, including people, files, and new saved versions, with approved devices? Editing permissions do not hide content. The project will move to Documents/Trellis/Shared Canvases.', // CHANGE: project terminology. // CHANGE: plain-language UI. // CHANGE: plain-language UI.
                 () => resolve(true), () => resolve(false), 'Continue', 'Cancel', false); // NEW: explicit buttons always settle the setup decision.
         }); // NEW
         if (!approved) throw new Error('Sharing setup cancelled.'); // CHANGE
@@ -723,7 +739,10 @@ Draw.loadPlugin(function (ui) {
             if (!result?.ok || typeof result.xml !== 'string') throw new Error('Current scheduling data could not be verified.'); // CHANGE
             if (bridge.activityAction) await refreshActivity(); if (!valid()) throw new Error('The project or author changed.'); // CHANGE
             const key = JSON.stringify([descriptor.pageId, descriptor.targetId]), cell = resolveEditorCell(key), policy = users(); // CHANGE
-            const allowed = !!cell && (descriptor.mode === 'bed' || descriptor.kind === 'year-planner' ? !policy?.canEditCell || policy.canEditCell(cell) : !policy?.canManagePlanting || policy.canManagePlanting(cell)); // CHANGE
+            let allowed = !!cell; // CHANGE: recovery must use the same authority as opening the original editor.
+            if (cell && descriptor.mode === 'bed' && policy?.getBedSchedulingDecision) allowed = policy.getBedSchedulingDecision(cell).allowed; // NEW
+            else if (cell && (descriptor.mode === 'bed' || descriptor.kind === 'year-planner')) allowed = policy?.canEditCell?.(cell) !== false; // CHANGE
+            else if (cell) allowed = policy?.canManagePlanting?.(cell) !== false; // CHANGE
             const blocked = collaboration?.holds?.some(hold => hold.sessionId !== localSessionId && (hold.key === key || hold.key === '*')); // CHANGE
             return { localXml: ui.getFileData(), acceptedXml: result.xml, exists: !!cell, allowed, blocked: blocked ? 'Another person is editing this object. Try again shortly.' : '' }; // CHANGE
         })(); // CHANGE
@@ -890,7 +909,7 @@ Draw.loadPlugin(function (ui) {
                 const computer = document.createElement('span'); computer.textContent = '#' + item.rank + ' ' + item.name + ' · ' + item.computer; computer.title = (item.roles || []).join(', '); // NEW
                 const readiness = document.createElement('span'); readiness.textContent = item.ready ? 'Ready' : item.connected === true ? 'Checking readiness' : item.connected === false ? 'Offline' : 'Connection unknown'; // NEW
                 readiness.style.color = item.ready ? 'var(--trellis-green,#188038)' : ''; // NEW
-                const uptime = document.createElement('span'); uptime.textContent = item.percent == null ? 'No history' : item.percent.toFixed(1) + '%' + (item.provisional ? ' · provisional' : ''); // NEW
+                const uptime = document.createElement('span'); uptime.textContent = item.percent == null ? 'No history' : item.percent.toFixed(1) + '%' + (item.provisional ? ' · limited history' : ''); // NEW // CHANGE: plain-language UI.
                 uptime.title = Math.floor(item.covered / 86400000) + ' days accounted for · ' + (item.reportedAt ? 'Reported ' + new Date(item.reportedAt).toLocaleString() : 'No report received'); // NEW
                 row.append(computer, readiness, uptime); group.rows.appendChild(row); // NEW
             } // NEW
@@ -900,7 +919,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     /** Coverage reuses the existing authenticated collaboration action and inert copy/paste controls. */ // NEW
     function showHostedCoverage(snapshot) { // NEW
-        const panel = showDialog('Hosted project coordination', showSharingDialog), hosting = snapshot.hosting || { state: 'not-enrolled' }; // NEW
+        const panel = showDialog('Project hosting', showSharingDialog), hosting = snapshot.hosting || { state: 'not-enrolled' }; // NEW // CHANGE: plain-language UI.
         const openedFile = file(), openedGeneration = contextGeneration, openedUser = context().userId, openedShare = info.shareId; // NEW
         async function coverageAction(input) { // NEW
             const active = () => panel.isConnected && file() === openedFile && contextGeneration === openedGeneration && context().userId === openedUser && info?.shareId === openedShare; // NEW
@@ -909,23 +928,23 @@ Draw.loadPlugin(function (ui) {
             if (!active()) throw new Error('Project or author changed during hosting preparation.'); return result; // NEW
         } // NEW
         panel.style.width = '1040px'; // NEW
-        const summary = note(panel, hosting.state === 'grace' ? 'Coverage is in its 14-day grace period. ' + Math.max(0, Math.ceil((hosting.endsAt - Date.now()) / 86400000)) + ' days remaining.' : hosting.state === 'active' ? 'Coverage active for this shared project.' : hosting.state === 'retained' ? 'Hosted coordination has stopped. The hosted copy is in its 30-day recovery window.' : 'No active hosted project coverage.'); // NEW
+        const summary = note(panel, hosting.state === 'grace' ? 'Coverage is in its 14-day grace period. ' + Math.max(0, Math.ceil((hosting.endsAt - Date.now()) / 86400000)) + ' days remaining.' : hosting.state === 'active' ? 'Coverage active for this shared project.' : hosting.state === 'retained' ? 'Hosting stopped. The hosted copy is kept for recovery for 30 days.' : 'No active hosted project coverage.'); // NEW // CHANGE: plain-language UI.
         summary.style.cssText = 'font-weight:bold;padding:14px;border-radius:6px;background:' + (hosting.state === 'grace' ? 'var(--trellis-surface-warning,#fff3d6)' : 'var(--trellis-surface-section,#f6f4ed)') + ';'; // CHANGE
         const grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin:16px 0;'; panel.appendChild(grid); // NEW
         const coverage = document.createElement('section'), copy = document.createElement('section'); for (const card of [coverage, copy]) { card.className = 'trellis-coordination-card'; card.style.cssText = 'padding:14px;min-width:0;'; card.dataset.trellisSurface = 'section'; grid.appendChild(card); } // NEW
         const coverageTitle = document.createElement('h3'); coverageTitle.style.margin = '0 0 12px'; coverageTitle.textContent = 'Coverage'; coverage.appendChild(coverageTitle); // NEW
-        note(coverage, 'Applies to: This shared project'); note(coverage, 'Collaborators: All authorized project members'); note(coverage, 'Community membership: Not required'); note(coverage, 'Hosted coordination: ' + (hosting.enabled ? 'Enabled' : 'Not enabled')); // NEW
+        note(coverage, 'Applies to: This shared project'); note(coverage, 'Collaborators: All authorized project members'); note(coverage, 'Community membership: Not required'); note(coverage, 'Hosting: ' + (hosting.enabled ? 'Enabled' : 'Not enabled')); // NEW // CHANGE: plain-language UI.
         note(coverage, 'Community hosting is free. Hosting this project requires separate project coverage.'); // NEW
-        if (snapshot.current.source === 'hosted') note(coverage, 'To disable active hosting, prefer project or community computers in Coordination settings and wait for a ready handback.'); // NEW
+        if (snapshot.current.source === 'hosted') note(coverage, 'Choose a ready backup computer in Sharing settings before turning off hosting.'); // NEW // CHANGE: plain-language UI.
         const copyTitle = document.createElement('h3'); copyTitle.style.margin = '0 0 12px'; copyTitle.textContent = 'Hosted copy'; copy.appendChild(copyTitle); // NEW
         const copyStatus = note(copy, 'Hosted copy: ' + (({ synchronized: 'Synchronized', 'catching-up': 'Catching up', unavailable: 'Unavailable' })[hosting.synchronization] || 'Not enrolled')); copyStatus.style.fontWeight = 'bold'; // NEW
         if (hosting.synchronization === 'synchronized') copyStatus.style.color = 'var(--trellis-success,#08723a)'; // NEW
         if (hosting.lastVerifiedAt) note(copy, 'Last verified hosted acknowledgement: ' + new Date(hosting.lastVerifiedAt).toLocaleString()); // CHANGE
-        note(copy, 'Current coordinator: ' + (snapshot.current.source === 'hosted' ? 'Trellis hosted service' : snapshot.current.name)); note(copy, snapshot.current.source === 'hosted' ? 'Hosted coordinator: Active' : 'Hosted coordinator: Standby'); // NEW
-        note(copy, 'Saves continue through an available project coordinator when hosting is unreachable.'); // NEW
+        note(copy, 'Sharing supported by: ' + (snapshot.current.source === 'hosted' ? 'Trellis hosted service' : snapshot.current.name)); note(copy, snapshot.current.source === 'hosted' ? 'Hosting: Active' : 'Hosting: Standby'); // NEW // CHANGE: plain-language UI.
+        note(copy, 'Available project computers can keep saves working if hosting is offline.'); // NEW // CHANGE: plain-language UI.
         const lifecycle = document.createElement('section'); lifecycle.className = 'trellis-coordination-card'; lifecycle.style.padding = '14px'; lifecycle.dataset.trellisSurface = 'section'; panel.appendChild(lifecycle); const lifecycleTitle = document.createElement('h3'); lifecycleTitle.style.margin = '0 0 12px'; lifecycleTitle.textContent = 'When coverage ends'; lifecycle.appendChild(lifecycleTitle); // NEW
         const stages = document.createElement('div'); stages.style.cssText = grid.style.cssText; stages.style.gridTemplateColumns = 'repeat(auto-fit,minmax(min(100%,220px),1fr))'; lifecycle.appendChild(stages); // NEW
-        for (const [title, text] of [['1 · Grace period', 'Hosted coordination continues for 14 days after paid coverage ends.'], ['2 · Coordination stops', 'Trellis attempts a safe handoff, then hosting stops accepting new work. Without a ready successor, shared editing waits.'], ['3 · Recovery window', 'The hosted copy is retained for 30 more days, then deleted.']]) { const stage = document.createElement('div'), heading = document.createElement('strong'); heading.textContent = title; stage.appendChild(heading); note(stage, text); stages.appendChild(stage); } // NEW
+        for (const [title, text] of [['1 · Grace period', 'Hosting continues for 14 days after paid coverage ends.'], ['2 · Coordination stops', 'Trellis attempts a safe handoff, then hosting stops accepting new work. Without a ready successor, shared editing waits.'], ['3 · Recovery window', 'The hosted copy is retained for 30 more days, then deleted.']]) { const stage = document.createElement('div'), heading = document.createElement('strong'); heading.textContent = title; stage.appendChild(heading); note(stage, text); stages.appendChild(stage); } // NEW // CHANGE: plain-language UI.
         note(lifecycle, 'Copies on member computers are retained.'); // NEW
         const setup = details(panel, 'Pilot enrollment and renewal'); setup.open = hosting.state !== 'active'; // NEW
         note(setup, 'The pilot administrator issues coverage through signed files. No checkout is available in the pilot.'); // NEW
@@ -937,28 +956,28 @@ Draw.loadPlugin(function (ui) {
             if (!consent.checked) throw new Error('Approve the hosting data-processing consent first.'); // NEW
             const input = JSON.parse(offer.value), result = await coverageAction({ operation: 'hosting', hosting: input, revision: snapshot.revision, operationId }); // NEW
             if (!result.ok) throw new Error(result.reason || 'Hosting approval is waiting for acceptance.'); note(setup, 'Approval submitted. Return to collaboration to verify acceptance, then export enrollment.'); // NEW
-        }, setup, 'add', "Approve the displayed hosted-coordination coverage offer for this project."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+        }, setup, 'add', "Approve this project’s hosting offer."); // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
         const enrollment = button('Export accepted enrollment', async () => { const result = await coverageAction({ operation: 'hosting-enrollment' }); if (!result.enrollment.hosting) throw new Error('Wait for accepted hosting approval first.'); copyBlock(setup, 'Send this accepted enrollment to the pilot administrator', JSON.stringify(result.enrollment, null, 2)); }, setup, 'open', "Export this project’s accepted hosting enrollment."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
-        const disable = button('Disable hosted coordination…', async () => { // NEW
-            if (!window.confirm('End hosted coordination for this project? The hosted copy is retained for 30 days. Member copies remain.')) return; // NEW
+        const disable = button('Turn off hosting…', async () => { // NEW // CHANGE: plain-language UI.
+            if (!window.confirm('Turn off hosting for this project? The hosted copy is kept for 30 days. Members keep their copies.')) return; // NEW // CHANGE: plain-language UI.
             const result = await coverageAction({ operation: 'hosting', hosting: { enabled: false }, revision: snapshot.revision, operationId: window.crypto.randomUUID() }); if (!result.ok) throw new Error(result.reason || 'Disable request is awaiting acceptance.'); showSharingDialog(); // NEW
-        }, coverage, 'danger', "Review disabling hosted coordination for this project."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+        }, coverage, 'danger', "Review turning off hosting for this project."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
         for (const control of [request, approve, enrollment]) control.disabled = !snapshot.canManage; disable.disabled = !snapshot.canManage || !hosting.enabled; // NEW
         note(panel, 'Only project administrators may approve or disable hosting. Hosting does not grant personal editing permissions.'); // NEW
         if (hosting.operatorFingerprint) note(panel, 'Approved service fingerprint: ' + hosting.operatorFingerprint); note(panel, 'Hosting improves continuity. Changes not yet replicated may be unavailable after a device failure.'); // NEW
     } // NEW
     /** Policy forms keep their draft through heartbeat updates; status changes never recreate their controls. */ // NEW
     function mountCoordinationSettings(panel, submit, options) { // NEW
-        const section = details(panel, 'Coordination settings'); section.dataset.coordinationSettings = ''; section.open = !!options.coordination; // NEW
-        const feedback = note(section, 'Loading coordination settings…'), form = document.createElement('div'); form.className = 'trellis-coordination-policy'; section.appendChild(form); // NEW
+        const section = details(panel, 'Sharing settings'); section.dataset.coordinationSettings = ''; section.open = !!options.coordination; // NEW // CHANGE: plain-language UI.
+        const feedback = note(section, 'Loading sharing settings…'), form = document.createElement('div'); form.className = 'trellis-coordination-policy'; section.appendChild(form); // NEW // CHANGE: plain-language UI.
         const sources = document.createElement('div'), preferences = document.createElement('div'); form.append(sources, preferences); // NEW
         note(sources, 'Backup sources'); note(sources, 'Garden project computers · Included'); // NEW
         const communityLabel = document.createElement('label'), community = document.createElement('input'); community.type = 'checkbox'; communityLabel.append(community, document.createTextNode(' Community backups')); sources.appendChild(communityLabel); // NEW
         note(sources, 'Requires project approval and community consent.'); // NEW
-        const hostedLabel = document.createElement('label'), hosted = document.createElement('input'); hosted.type = 'checkbox'; hosted.disabled = true; hostedLabel.append(hosted, document.createTextNode(' Hosted coordination')); sources.appendChild(hostedLabel); // NEW
+        const hostedLabel = document.createElement('label'), hosted = document.createElement('input'); hosted.type = 'checkbox'; hosted.disabled = true; hostedLabel.append(hosted, document.createTextNode(' Hosting')); sources.appendChild(hostedLabel); // NEW // CHANGE: plain-language UI.
         const preferenceLabel = document.createElement('label'); preferenceLabel.textContent = 'Handoff preference'; const preset = document.createElement('select'); preset.style.cssText = 'display:block;max-width:100%;margin:8px 0;padding:6px;'; preferenceLabel.appendChild(preset); preferences.appendChild(preferenceLabel); // NEW
-        for (const [value, text] of [['availability', 'Highest availability'], ['project-first', 'Project computers first'], ['community-first', 'Community backups first']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; preset.appendChild(option); } // NEW
-        note(preferences, 'Uses reported uptime over 30 days. Computers with less than 7 days of history are provisional. A healthy member coordinator stays in place. Hosting transfers back when a preferred member computer is ready.'); // NEW
+        for (const [value, text] of [['availability', 'Most available computer'], ['project-first', 'Project computers first'], ['community-first', 'Community backups first']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; preset.appendChild(option); } // NEW // CHANGE: plain-language UI.
+        note(preferences, 'Availability is based on the past 30 days. New computers have limited history.'); // NEW // CHANGE: plain-language UI. // CHANGE: plain-language UI.
         const coverage = button('Manage coverage', () => { if (latest) showHostedCoverage(latest); }, sources, 'open'); // NEW
         const coverageStatus = note(sources, ''); // NEW
         let latest = null, revision = 0, dirty = false, pending = null; // NEW
@@ -968,23 +987,23 @@ Draw.loadPlugin(function (ui) {
             pending ||= { policy: { community: community.checked, hosted: hosted.checked, preset: preset.value }, revision }; // NEW
             render(latest); try { const result = await submit('policy', pending); if (!result) return; pending = null; dirty = false; render(result); } catch (error) { if (!['PEER_PENDING', 'COORDINATOR_HANDOFF_PENDING'].includes(error.code)) pending = null; render(latest); throw error; } // NEW
         }, section, 'add', "Save these changes for the current project."); save.dataset.activityAction = ''; // NEW // CHANGE: P2 tooltip scope and prerequisites.
-        const discard = button('Discard changes', () => { if (pending) return; dirty = false; render(latest); }, section, 'close', "Discard this unsaved local editing or coordination draft."); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+        const discard = button('Discard changes', () => { if (pending) return; dirty = false; render(latest); }, section, 'close', "Discard these unsaved changes."); // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
         const requestHeading = note(section, ''), requests = document.createElement('div'), mounted = new Map(); section.appendChild(requests); // NEW
         function render(snapshot) { // NEW
-            if (!snapshot) { community.disabled = preset.disabled = save.disabled = discard.disabled = true; save.title = discard.title = 'Wait for the project’s coordination settings to load.'; return; } latest = snapshot; // NEW // CHANGE: P2 tooltip scope and prerequisites.
+            if (!snapshot) { community.disabled = preset.disabled = save.disabled = discard.disabled = true; save.title = discard.title = 'Wait for sharing settings to load.'; return; } latest = snapshot; // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             coverageStatus.textContent = snapshot.hosting?.state === 'active' ? 'Project coverage active' : snapshot.hosting?.state === 'grace' ? 'Coverage in 14-day grace period' : snapshot.hosting?.state === 'retained' ? 'Hosted copy retained for recovery' : 'Project coverage not enrolled'; // NEW
             if (!dirty && !pending) { community.checked = snapshot.policy.community; hosted.checked = snapshot.policy.hosted; preset.value = snapshot.policy.preset; revision = snapshot.revision; } // NEW
             for (const option of preset.options) if (option.value === 'community-first') option.disabled = !community.checked; // NEW
             hosted.disabled = !snapshot.canManage || !!pending || !snapshot.hosting?.enabled; community.disabled = preset.disabled = !snapshot.canManage || !!pending; save.disabled = !snapshot.canManage || !dirty; discard.disabled = !dirty || !!pending; // NEW
-            save.dataset.keepDisabled = String(save.disabled); save.textContent = pending ? 'Confirm save' : 'Save changes'; save.title = !snapshot.canManage ? 'Only project administrators can change coordination settings.' : pending ? 'Confirm the retained coordination-settings submission.' : !dirty ? 'There are no unsaved coordination-setting changes.' : 'Save preferences for future coordination handoffs.'; discard.title = pending ? 'Confirm the pending settings submission before discarding another draft.' : !dirty ? 'There are no unsaved coordination-setting changes.' : 'Discard this coordination-settings draft and reload the saved settings.'; // NEW // CHANGE: P2 tooltip scope and prerequisites.
-            feedback.textContent = pending ? 'Submitted settings are awaiting confirmation. Retry Confirm save with the same request.' : dirty && revision !== snapshot.revision ? 'Coordination settings changed elsewhere. Discard this draft to load the current settings.' : dirty ? 'Unsaved changes' : snapshot.canManage ? 'Changes apply to future handoffs.' : 'Only project admins can change these settings.'; // NEW
+            save.dataset.keepDisabled = String(save.disabled); save.textContent = pending ? 'Confirm save' : 'Save changes'; save.title = !snapshot.canManage ? 'Only project administrators can change sharing settings.' : pending ? 'Check whether these settings were saved.' : !dirty ? 'No unsaved changes.' : 'Save preferences for switching sharing computers.'; discard.title = pending ? 'Confirm the pending settings submission before discarding another draft.' : !dirty ? 'No unsaved changes.' : 'Discard your edits and reload saved settings.'; // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
+            feedback.textContent = pending ? 'Confirmation pending. Choose Confirm save to check again.' : dirty && revision !== snapshot.revision ? 'Settings changed elsewhere. Discard your edits to load the latest settings.' : dirty ? 'Unsaved changes' : snapshot.canManage ? 'Changes apply the next time sharing switches computers.' : 'Only project admins can change these settings.'; // NEW // CHANGE: plain-language UI.
             const list = snapshot.canManage ? snapshot.requests : []; requestHeading.textContent = list.length ? 'Backup requests · ' + list.length : ''; // NEW
-            section.firstElementChild.textContent = 'Coordination settings' + (list.length ? ' · ' + list.length + ' pending' : ''); // NEW
+            section.firstElementChild.textContent = 'Sharing settings' + (list.length ? ' · ' + list.length + ' pending' : ''); // NEW // CHANGE: plain-language UI.
             const ids = new Set(list.map(item => item.id)); for (const [id, row] of mounted) if (!ids.has(id)) { if (row.contains(document.activeElement)) section.firstElementChild.focus(); row.remove(); mounted.delete(id); } // NEW
             for (const request of list) { // NEW
                 if (mounted.has(request.id)) continue; const row = document.createElement('div'); row.dataset.coordinationRequest = request.id; // NEW
-                note(row, request.name + ' · Computer ' + request.deviceId.slice(0, 8) + ' requests backup eligibility.'); // NEW
-                for (const [operation, label, variant] of [['approve', 'Approve', 'add'], ['deny', 'Deny', 'danger']]) { const control = button(label, () => submit(operation, { deviceId: request.deviceId, requestId: request.id }), row, variant, operation === 'approve' ? 'Approve this computer’s backup-coordinator eligibility request.' : 'Deny this computer’s backup-coordinator eligibility request.'); control.dataset.activityAction = ''; } // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                note(row, request.name + ' · Computer ' + request.deviceId.slice(0, 8) + ' wants to help keep sharing available.'); // NEW // CHANGE: plain-language UI.
+                for (const [operation, label, variant] of [['approve', 'Approve', 'add'], ['deny', 'Deny', 'danger']]) { const control = button(label, () => submit(operation, { deviceId: request.deviceId, requestId: request.id }), row, variant, operation === 'approve' ? 'Allow this computer to support sharing.' : 'Decline this computer’s request to support sharing.'); control.dataset.activityAction = ''; } // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
                 requests.appendChild(row); mounted.set(request.id, row); // NEW
             } // NEW
         } // NEW
@@ -993,17 +1012,17 @@ Draw.loadPlugin(function (ui) {
     /** Compose one stable two-column overview with settings beneath both columns. */ // NEW
     function mountCoordinationOverview(panel, left, right, options) { // NEW
         const coordinator = document.createElement('section'); coordinator.className = 'trellis-coordination-card'; coordinator.dataset.trellisSurface = 'section'; left.prepend(coordinator); // NEW
-        const heading = document.createElement('h3'); heading.textContent = 'Current coordinator'; coordinator.appendChild(heading); // NEW
-        const computer = note(coordinator, 'Loading coordinator…'), connection = note(coordinator, ''), uptime = note(coordinator, ''), history = note(coordinator, ''); const uptimeLabel = document.createElement('p'); uptimeLabel.textContent = 'Reported Trellis uptime · 30 days'; uptime.after(uptimeLabel); uptime.style.fontSize = '24px'; uptime.style.fontWeight = 'bold'; // NEW
-        const action = button('Request backup eligibility', async () => { if (!snapshot) return; await submit(action.dataset.operation); }, coordinator, 'add', "Request administrator approval for this computer’s backup-coordinator eligibility in this project."); action.dataset.activityAction = ''; // NEW // CHANGE: P2 tooltip scope and prerequisites.
+        const heading = document.createElement('h3'); heading.textContent = 'Computer supporting sharing'; coordinator.appendChild(heading); // NEW // CHANGE: plain-language UI.
+        const computer = note(coordinator, 'Loading computer…'), connection = note(coordinator, ''), uptime = note(coordinator, ''), history = note(coordinator, ''); const uptimeLabel = document.createElement('p'); uptimeLabel.textContent = 'Availability over 30 days'; uptime.after(uptimeLabel); uptime.style.fontSize = '24px'; uptime.style.fontWeight = 'bold'; // NEW // CHANGE: plain-language UI. // CHANGE: plain-language UI.
+        const action = button('Offer this computer', async () => { if (!snapshot) return; await submit(action.dataset.operation); }, coordinator, 'add', "Ask an administrator to let this computer support sharing."); action.dataset.activityAction = ''; // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
         const explanation = note(coordinator, ''); explanation.dataset.coordinationActionReason = ''; // NEW
-        const title = document.createElement('h3'); title.textContent = 'Backup coordinators'; right.appendChild(title); const preference = note(right, ''), groups = {}, expanded = new Set(); const columns = document.createElement('div'); columns.className = 'trellis-coordination-backup'; columns.style.fontWeight = 'bold'; for (const text of ['Computer', 'Readiness', '30-day uptime']) { const label = document.createElement('span'); label.textContent = text; columns.appendChild(label); } right.appendChild(columns); // NEW // NEW
+        const title = document.createElement('h3'); title.textContent = 'Backup computers'; right.appendChild(title); const preference = note(right, ''), groups = {}, expanded = new Set(); const columns = document.createElement('div'); columns.className = 'trellis-coordination-backup'; columns.style.fontWeight = 'bold'; for (const text of ['Computer', 'Readiness', '30-day availability']) { const label = document.createElement('span'); label.textContent = text; columns.appendChild(label); } right.appendChild(columns); // NEW // NEW // CHANGE: plain-language UI. // CHANGE: plain-language UI.
         for (const source of ['project', 'community', 'hosted']) { // NEW
             const group = document.createElement('section'); right.appendChild(group); const title = document.createElement('h4'); group.appendChild(title); // NEW
             const rows = document.createElement('div'); group.appendChild(rows); const more = button('Show all', () => { if (expanded.has(source)) expanded.delete(source); else expanded.add(source); if (snapshot) renderCoordinationBackups(groups, snapshot, expanded); }, group, 'open'); // NEW
             groups[source] = { section: group, title, rows, more }; // CHANGE
         } // NEW
-        const hostedNote = note(right, 'Hosting follows the selected strategy and transfers back when a preferred member computer is ready.'); // CHANGE
+        const hostedNote = note(right, 'Hosting switches to a preferred backup computer when ready.'); // CHANGE // CHANGE: plain-language UI.
         let snapshot = null, reading = false, lastRead = 0; const operationIds = new Map(); // NEW
         async function submit(operation, fields = {}) { // NEW
             const key = JSON.stringify([operation, fields]); if (!operationIds.has(key)) operationIds.set(key, window.crypto.randomUUID()); // NEW
@@ -1014,20 +1033,20 @@ Draw.loadPlugin(function (ui) {
         const settings = mountCoordinationSettings(panel, submit, options); // NEW
         function render(value) { // NEW
             if (!panel.isConnected) return; snapshot = value; // NEW
-            const current = value.current; computer.textContent = current.source === 'hosted' ? 'Trellis hosted service' : current.name + ' · ' + current.computer; connection.textContent = value.draining ? 'Transferring coordination…' : current.connected === true ? 'Available' : current.connected === false ? 'Offline' : 'Connection unknown'; // NEW
-            uptime.textContent = current.percent == null ? 'No uptime history' : current.percent.toFixed(1) + '%'; // NEW
-            const age = current.reportedAt ? Math.max(0, Math.floor((Date.now() - current.reportedAt) / 60000)) : null; history.textContent = Math.floor(current.covered / 86400000) + ' days accounted for' + (current.provisional ? ' · provisional' : '') + (age === null ? '' : '\nUpdated ' + (age < 1 ? 'just now' : age < 60 ? age + ' min ago' : Math.floor(age / 60) + ' hr ago')); history.style.whiteSpace = 'pre-line'; // NEW
+            const current = value.current; computer.textContent = current.source === 'hosted' ? 'Trellis hosted service' : current.name + ' · ' + current.computer; connection.textContent = value.draining ? 'Switching sharing computers…' : current.connected === true ? 'Available' : current.connected === false ? 'Offline' : 'Connection unknown'; // NEW // CHANGE: plain-language UI.
+            uptime.textContent = current.percent == null ? 'No availability history' : current.percent.toFixed(1) + '%'; // NEW // CHANGE: plain-language UI.
+            const age = current.reportedAt ? Math.max(0, Math.floor((Date.now() - current.reportedAt) / 60000)) : null; history.textContent = Math.floor(current.covered / 86400000) + ' days of history' + (current.provisional ? ' · limited history' : '') + (age === null ? '' : '\nUpdated ' + (age < 1 ? 'just now' : age < 60 ? age + ' min ago' : Math.floor(age / 60) + ' hr ago')); history.style.whiteSpace = 'pre-line'; // NEW // CHANGE: plain-language UI.
             const operation = value.self.current ? 'step-down' : value.self.withdrawn ? 'volunteer' : value.self.eligible ? 'withdraw' : 'request'; action.dataset.operation = operation; // NEW
-            action.textContent = ({ 'step-down': 'Step down', volunteer: 'Volunteer again', withdraw: 'Withdraw from backups', request: value.self.request?.status === 'pending' ? 'Request pending' : 'Request backup eligibility' })[operation]; // NEW
+            action.textContent = ({ 'step-down': 'Step down', volunteer: 'Volunteer again', withdraw: 'Withdraw from backups', request: value.self.request?.status === 'pending' ? 'Request pending' : 'Offer this computer' })[operation]; // NEW // CHANGE: plain-language UI.
             window.Trellis?.ui?.applyButtonStyle?.(action, ['step-down', 'withdraw'].includes(operation) ? 'danger' : 'add'); // NEW
-            action.disabled = !value.canAct || operation === 'step-down' && !value.canStepDown || operation === 'request' && value.self.request?.status === 'pending'; action.dataset.keepDisabled = String(action.disabled); action.title = !value.canAct ? 'This computer cannot change its backup-coordinator participation with the current access.' : operation === 'step-down' && !value.canStepDown ? value.stepDownReason || 'Wait for a verified ready backup before stepping down.' : operation === 'step-down' ? 'Transfer coordination to a verified ready backup.' : operation === 'volunteer' ? 'Volunteer this computer for this project’s backups again.' : operation === 'withdraw' ? 'Withdraw this computer from this project’s backups.' : value.self.request?.status === 'pending' ? 'This computer’s backup eligibility request is awaiting administrator approval.' : 'Request administrator approval for this computer’s backup-coordinator eligibility in this project.'; // NEW // CHANGE: P2 tooltip scope and prerequisites.
-            explanation.textContent = operation === 'step-down' && !value.canStepDown ? value.stepDownReason : operation === 'step-down' ? 'Transfers to a verified, ready backup.' : operation === 'request' ? 'A project admin approves eligibility. Your editing permissions stay the same.' : value.self.withdrawn ? 'This computer stays withdrawn until you volunteer again.' : 'Participation applies to this computer in this project.'; // NEW
-            preference.textContent = 'Handoff order: ' + ({ availability: 'Highest availability', 'project-first': 'Project computers first', 'community-first': 'Community backups first' })[value.policy.preset]; // NEW
+            action.disabled = !value.canAct || operation === 'step-down' && !value.canStepDown || operation === 'request' && value.self.request?.status === 'pending'; action.dataset.keepDisabled = String(action.disabled); action.title = !value.canAct ? 'You cannot change this computer’s sharing role with your current access.' : operation === 'step-down' && !value.canStepDown ? value.stepDownReason || 'Wait for a ready backup computer before stopping.' : operation === 'step-down' ? 'Switch sharing to a ready backup computer.' : operation === 'volunteer' ? 'Volunteer this computer for this project’s backups again.' : operation === 'withdraw' ? 'Withdraw this computer from this project’s backups.' : value.self.request?.status === 'pending' ? 'Waiting for administrator approval.' : 'Ask an administrator to let this computer support sharing.'; // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
+            explanation.textContent = operation === 'step-down' && !value.canStepDown ? value.stepDownReason : operation === 'step-down' ? 'Switches sharing to a ready backup computer.' : operation === 'request' ? 'An administrator must approve. Your editing permissions stay the same.' : value.self.withdrawn ? 'This computer stays withdrawn until you volunteer again.' : 'Participation applies to this computer in this project.'; // NEW // CHANGE: plain-language UI.
+            preference.textContent = 'Backup order: ' + ({ availability: 'Most available computer', 'project-first': 'Project computers first', 'community-first': 'Community backups first' })[value.policy.preset]; // NEW // CHANGE: plain-language UI. // CHANGE: plain-language UI.
             renderCoordinationBackups(groups, value, expanded); settings.render(value); // NEW
         } // NEW
         async function refreshStatus(force = false) { // NEW
             if (!panel.isConnected || reading || !force && Date.now() - lastRead < 5000) return; reading = true; lastRead = Date.now(); // NEW
-            try { const result = await coordinate({ kind: 'coordination', operation: 'status' }); if (panel.isConnected && result?.coordination) render(result.coordination); else if (!snapshot) computer.textContent = 'Coordinator status unavailable'; } catch (error) { if (panel.isConnected && !snapshot) computer.textContent = 'Coordinator status unavailable: ' + error.message; } finally { reading = false; } // NEW
+            try { const result = await coordinate({ kind: 'coordination', operation: 'status' }); if (panel.isConnected && result?.coordination) render(result.coordination); else if (!snapshot) computer.textContent = 'Sharing computer unavailable'; } catch (error) { if (panel.isConnected && !snapshot) computer.textContent = 'Could not check sharing: ' + error.message; } finally { reading = false; } // NEW // CHANGE: plain-language UI.
         } // NEW
         return { refresh: refreshStatus, settings: settings.section }; // NEW
     } // NEW
@@ -1093,20 +1112,20 @@ Draw.loadPlugin(function (ui) {
         note(advanced, 'Sharing ID: ' + info.shareId + '\nLocal file: ' + info.diagramPath); // CHANGE
         button('Browse collaboration archive', showCollaborationArchive, advanced, 'open'); // CHANGE
         if (users()?.isAdmin()) { // NEW
-            note(advanced, 'Creating a replacement share requires everyone to join again. Use this only when verified handoff and takeover cannot recover coordination.'); // NEW
+            note(advanced, 'Replacing sharing requires everyone to join again. Use this only if switching to a backup cannot restore sharing.'); // NEW // CHANGE: plain-language UI.
             button('Create replacement share', async () => { const approved = await new Promise(resolve => ui.confirm('Create a replacement share? Everyone must join again.', () => resolve(true), () => resolve(false), 'Create replacement', 'Cancel', false)); if (!approved) return; await saveCurrent(); await synchronizeContext(); await adoptCanvas(await bridge.recovery({ shareId: info.shareId })); await showSharingDialog(); }, advanced, 'danger', "Create a replacement share for this project; everyone must join again."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         const footer = document.createElement('div'); footer.style.cssText = 'border-top:1px solid var(--trellis-surface-border,#d1d5db);padding-top:10px;margin-top:12px;'; panel.appendChild(footer); // NEW
         if (users()?.openManageAccess) button('Manage access', () => { closeDialog(); users().openManageAccess(); }, footer, 'open'); // NEW
         if (window.TrellisGardenHome?.showAccount) button('Account & devices', () => { closeDialog(); window.TrellisGardenHome.showAccount(ui); }, footer, 'open'); // NEW
-        note(footer, 'Uptime is reported by each computer. Readiness is verified before handoff.'); // NEW
+        note(footer, 'Trellis checks that a backup computer is ready before switching.'); // NEW // CHANGE: plain-language UI.
         await coordinationView.refresh(true); // NEW
 
     } // CHANGE
     /** Archive reads occur only after an explicit browse/page action; entries remain inert metadata. */ // NEW
     async function showCollaborationArchive() { // NEW
         const panel = showDialog('Collaboration archive', showSharingDialog), rows = document.createElement('div'), period = document.createElement('select'), label = document.createElement('label'); // NEW
-        label.textContent = 'Coordination period '; period.setAttribute('aria-label', 'Coordination period'); label.appendChild(period); panel.appendChild(label); panel.appendChild(rows); // NEW
+        label.textContent = 'Sharing period '; period.setAttribute('aria-label', 'Sharing period'); label.appendChild(period); panel.appendChild(label); panel.appendChild(rows); // NEW // CHANGE: plain-language UI.
         const message = note(panel, 'Loading archived entries…'); message.setAttribute('aria-live', 'polite'); // NEW
         let epoch, next = null, generation = 0; // NEW
         const older = button('Older entries', () => load(next), panel, 'neutral'); older.hidden = true; // NEW
@@ -1374,12 +1393,31 @@ Draw.loadPlugin(function (ui) {
         const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join(''); // NEW
         current.__trellisPendingProposal = { id, userId, baseXml, xml, claims, usersPolicyAction }; return id; // NEW
     } // NEW
+    /** Preserve a single queued capture during a recheck. Never replay an uncertain submission. */ // NEW
+    async function awaitMembership(batch, current, saveUser) {
+        const state = users()?.membershipState?.();
+        if (!state || state.state === 'idle') return;
+        if (state.state === 'checking') {
+            const revision = modelRevision;
+            let timer;
+            try {
+                await Promise.race([users().whenLoginRestored(), new Promise((_, reject) => {
+                    timer = window.setTimeout(() => reject(new Error('Still checking project access. Your draft was preserved. Retry saving.')), 5000);
+                })]);
+            } finally { window.clearTimeout(timer); }
+            if (revision !== modelRevision) throw new Error('The draft changed during verification. Retry saving the latest changes.');
+        }
+        const verified = users().membershipState();
+        if (verified.state !== 'granted' || !saveUser || saveUser !== context().userId || current !== file() ||
+            batch.generation !== contextGeneration || batch.access?.login !== verified.login || batch.access?.document !== verified.document)
+            throw new Error('Project access changed. Verify access before retrying this draft.');
+    }
     async function saveCollaborative(current, success, error, automatic = false) { // CHANGE
         if (!coordinationAvailable()) { if (error) error(new Error(lastStatus?.editingAvailability?.reason || info?.editingAvailability?.reason || 'No usable coordinator is available.')); return; } // NEW: manual saves respect the same availability boundary as autosave.
         const priorRefresh = refreshSaveBarrier, generation = contextGeneration, saveUser = context().userId; // CHANGE: queued saves remain bound to their originating user.
         let batch = current.__trellisSaveBatch; // NEW
         if (!batch || batch.generation !== generation || batch.barrier !== priorRefresh || batch.capturedRevision !== null && (!tracksModelChanges || modelRevision > batch.capturedRevision)) { // CHANGE: a new recovery/refresh barrier cannot retarget a pending save that recovery is waiting to settle.
-            batch = { id: ++saveOperationSequence, generation, barrier: priorRefresh, capturedRevision: null, promise: null, automatic, stage: 'queued', blockedBy: batch }; // CHANGE: one predecessor identity explains queue waits without treating a timer as progress.
+            batch = { id: ++saveOperationSequence, access: users()?.membershipState?.(), generation, barrier: priorRefresh, capturedRevision: null, promise: null, automatic, stage: 'queued', blockedBy: batch }; // CHANGE: one predecessor identity explains queue waits without treating a timer as progress.
             current.__trellisSaveBatch = batch; saveProgress(current, 'queued', batch); // NEW
             const started = window.performance.now(); // NEW
             const operation = async () => { // CHANGE
@@ -1401,11 +1439,13 @@ Draw.loadPlugin(function (ui) {
                 const captureStarted = window.performance.now(); // NEW
                 await graph.__trellisEditContext?.whenSettled(); // CHANGE: final rendering and complete rollback precede every managed save capture.
                 if (file() !== current || batch.generation !== contextGeneration || saveUser !== context().userId) throw new Error('The project or user changed before capture.'); // CHANGE
+                await awaitMembership(batch,current,saveUser); // NEW
                 graph.__trellisEditContext?.assertCapturable(); // CHANGE
                 let captured = ui.getFileData(), capturedRevision = modelRevision; const generation = contextGeneration, baseline = collaborationBaseline || current.data; // CHANGE
                 const releaseCandidates = new Map((collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId && !(holdEditors?.pinnedTargets() || []).includes(hold.key)).map(hold => [hold.key, hold.claimId])); // CHANGE
                 const capturedObjects = new Map([...dirtyObjects].map(key => [key, objectFingerprint(key)])); background?.state('saving'); // NEW
                 let capturedCreations = captureGardenCreations(capturedRevision); // NEW
+                window.traceAccess?.('save',{operation:batch.id,generation,revision:capturedRevision}); // NEW
                 batch.capturedRevision = capturedRevision; // NEW: subscribers may only share a capture that covers their requested revision.
                 timings({ operationId: batch.id, phase: 'save capture', durationMs: window.performance.now() - captureStarted, characters: captured.length }); // NEW
                 saveProgress(current, 'saving garden', batch); // NEW
@@ -1798,7 +1838,7 @@ Draw.loadPlugin(function (ui) {
                 window.TrellisLoading?.requireInput(panel, 'author-change'); // NEW
                 dialog.__onClose = () => resolve('cancel'); // CHANGE
                 const finish = value => { dialog.__onClose = null; closeDialog(); resolve(value); }; // CHANGE
-                button('Save changes', () => finish('save'), panel, 'add', "Save these changes for the current project."); button('Discard changes', () => finish('discard'), panel, 'danger', "Discard this unsaved local editing or coordination draft."); button('Cancel', () => finish('cancel'), panel, 'close'); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                button('Save changes', () => finish('save'), panel, 'add', "Save these changes for the current project."); button('Discard changes', () => finish('discard'), panel, 'danger', "Discard these unsaved changes."); button('Cancel', () => finish('cancel'), panel, 'close'); // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             }); // CHANGE
             if (!valid() || choice === 'cancel') return false; // CHANGE
             if (choice === 'discard') { await openLatestSavedVersion(); return context().userId === actor; } // CHANGE
@@ -1814,7 +1854,7 @@ Draw.loadPlugin(function (ui) {
         holdEditors?.setBlockedActions(['*'], [{ id: 'saved-version', label: 'Open latest saved version', run: openLatestSavedVersion }], 'Discards all unsaved work in this window.'); // CHANGE
         status(reason, () => showSavingRecovery(reason)); // CHANGE
     } // CHANGE
-    window.Trellis.sharing = { prepareAuthorChange, commitOpenEditors: () => holdEditors?.commitOpenEditors(), hasUncommittedEditors: () => holdEditors?.hasUncommittedEditors(), editorRevision: () => holdEditors?.editorRevision(), retainFailedCommit, showBlockedEdit, openLatestSavedVersion, resolveEditorCell, ensureManaged, prepareInvite, validateInvite, showJoinDialog, showSharingDialog, showCoordinationSettings: () => showSharingDialog({ coordination: true }), refresh, whenDocumentReady, whenOpenReady, context, describeStatus, settleObjectEdits, registerEditor: registerSharingEditor, rejectOperation: (edit, reason) => undoRejected(edit, reason), releaseRemovedCreations, registerObjectForm: config => holdEditors?.registerForm(config), whenEditingReady: async () => { const current = file(), generation = contextGeneration, actor = context().userId; await acquisitionPromise; if (current !== file() || generation !== contextGeneration || actor !== context().userId) throw new Error('The editing context changed before the operation could begin.'); }, transitionEditor: (operation, navigation) => holdEditors ? holdEditors.transition(operation, navigation) : Promise.resolve(operation()), activeEditorTargets: () => holdEditors?.activeTargets() || [], getStatus: () => lastStatus, getInfo: () => info, isApplyingRemote: () => !!graph.__trellisSharingApplying, isExplicitRefresh: () => explicitMode && isCollaborative(), isPendingCell, permissionChanges: () => unsavedActions.filter(action => !action.edit.__trellisUsersRejected && !action.edit.undone).flatMap(action => action.edit.changes || []), whenHistoryPublished: () => savedQueue, historyXml: async () => (await coordinate({ kind: 'history-state' }))?.xml, reviewNotification: id => incoming?.showNotification(id), getReviewGroups: () => incoming?.getGroups() || [], getPendingChanges: () => (incoming?.getGroups() || []).filter(group => group.pendingView !== false) }; // CHANGE: registered editors retain their API and report draft disposal to creation-badge presentation.
+    window.Trellis.sharing = { prepareAuthorChange, commitOpenEditors: () => holdEditors?.commitOpenEditors(), hasUncommittedEditors: () => holdEditors?.hasUncommittedEditors(), editorRevision: () => holdEditors?.editorRevision(), retainFailedCommit, showBlockedEdit, openLatestSavedVersion, resolveEditorCell, ensureManaged, prepareInvite, validateInvite, showJoinDialog, showSharingDialog, showCoordinationSettings: () => showSharingDialog({ coordination: true }), refresh, whenDocumentReady, whenOpenReady, whenMapReady, context, describeStatus, settleObjectEdits, registerEditor: registerSharingEditor, rejectOperation: (edit, reason) => undoRejected(edit, reason), releaseRemovedCreations, registerObjectForm: config => holdEditors?.registerForm(config), whenEditingReady: async () => { const current = file(), generation = contextGeneration, actor = context().userId; await acquisitionPromise; if (current !== file() || generation !== contextGeneration || actor !== context().userId) throw new Error('The editing context changed before the operation could begin.'); }, transitionEditor: (operation, navigation) => holdEditors ? holdEditors.transition(operation, navigation) : Promise.resolve(operation()), activeEditorTargets: () => holdEditors?.activeTargets() || [], getStatus: () => lastStatus, getInfo: () => info, isApplyingRemote: () => !!graph.__trellisSharingApplying, isExplicitRefresh: () => explicitMode && isCollaborative(), isPendingCell, permissionChanges: () => unsavedActions.filter(action => !action.edit.__trellisUsersRejected && !action.edit.undone).flatMap(action => action.edit.changes || []), whenHistoryPublished: () => savedQueue, historyXml: async () => (await coordinate({ kind: 'history-state' }))?.xml, reviewNotification: id => incoming?.showNotification(id), getReviewGroups: () => incoming?.getGroups() || [], getPendingChanges: () => (incoming?.getGroups() || []).filter(group => group.pendingView !== false) }; // CHANGE: registered editors retain their API and report draft disposal to creation-badge presentation.
     /** Blocked operations retain their fields and expose existing activity/access commands in place. */ // CHANGE
     function showBlockedEdit(error, element) { // CHANGE
         const current = file(), generation = contextGeneration, actor = context().userId; // CHANGE
@@ -1989,6 +2029,10 @@ Draw.loadPlugin(function (ui) {
     }; // CHANGE
     Object.assign(window.Trellis.sharing, { commentSaveContext, savedDiscussion, getSyncSummary, toggleSyncPopover, closeSyncPopover }); // CHANGE: compact status reuses the same document and save authority as collaboration details.
     graph.__trellisSharing = window.Trellis.sharing;
+    // Wait only for work already in progress. History must never trigger a save. // NEW
+    window.Trellis.sharing.waitForHistorySave = async function () { // NEW
+        let fence; do { fence = saveFence; await fence; } while (fence !== saveFence); // NEW
+    }; // NEW
     window.Trellis.sharing.preflightHistory = async function (proposal) { // NEW: holds protect a checked reversal until ordinary saving revalidates it.
         const current = file(), generation = contextGeneration, actor = context().userId; // NEW
         const currentContext = () => current === file() && generation === contextGeneration && actor === context().userId; // NEW

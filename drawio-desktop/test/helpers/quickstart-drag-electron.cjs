@@ -12,6 +12,49 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-quickstart-drag-'
 app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 const narrationMode = process.argv.includes('--narration-policy'); // NEW
 
+/** Exercise the dismissal threshold and checkbox with real Chromium layout and input. */ // NEW
+async function verifyDismissalHint(win, run, settle, mouse) { // NEW
+    const click = async selector => { // NEW
+        const point = await run(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.scrollIntoView({block:'nearest'});const r=node.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return {x,y,hit:node.contains(document.elementFromPoint(x,y))}})()`); // NEW
+        assert.equal(point.hit, true, selector); mouse('mouseDown', point.x, point.y); mouse('mouseUp', point.x, point.y); await settle(); // NEW
+    }; // NEW
+    const before = await run('snapshot()'); // NEW
+    for (let index = 0; index < 3; index++) { // NEW
+        await click('[data-quickstart-focus="button:Close"]'); assert.equal(await run('!!document.querySelector(".trellis-quickstart-card")'), false); // NEW
+        if (index < 2) { await run("ui.editor.fireEvent(new mxEventObject('fileLoaded'))"); await settle(); assert.equal(await run('!!document.getElementById("trellis-quickstart-opt-out-hint")'), false); } // NEW
+    } // NEW
+    await run(` // NEW
+        window.hintOwner=document.createElement('section');hintOwner.setAttribute('role','dialog');
+        hintOwner.style.cssText='position:fixed;left:24px;top:70px;width:min(500px,calc(100vw - 48px));height:min(400px,calc(100vh - 94px));overflow:auto;background:white;z-index:2000000000';
+        const title=document.createElement('h2');title.textContent='Equipment';window.hintDraft=document.createElement('textarea');hintDraft.value='Keep this native draft';hintDraft.dataset.quickstartControls='equipment-rules';window.hintBlurs=0;hintDraft.addEventListener('blur',()=>hintBlurs++);hintOwner.append(title,hintDraft); // NEW
+        TrellisQuickstartCatalog.bindSurface(hintOwner,'equipment',{gardenId:garden.id},title);document.body.append(hintOwner);ui.dialog={container:hintOwner};hintDraft.focus();void 0;
+    `); await settle(); // NEW
+    assert.equal(await run('document.activeElement===hintDraft'), true); // NEW
+    assert.equal(await run('!!document.querySelector("#trellis-quickstart-opt-out-hint:popover-open")'), true); // NEW
+    const position = await run("document.querySelector('.trellis-quickstart-navigation').textContent"); // NEW
+    for (const [width, height] of [[1100, 850], [460, 560]]) { // NEW
+        win.setSize(width, height); await settle(); // NEW
+        assert.equal(await run('!!document.getElementById("trellis-quickstart-opt-out-hint")'), true, 'hint remains visible at ' + width + 'x' + height); // NEW
+        const box = await run("(()=>{const r=document.getElementById('trellis-quickstart-opt-out-hint').getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight}})()"); // NEW
+        assert.ok(box.left >= 8 && box.top >= 8 && box.right <= box.width - 8 && box.bottom <= box.height - 8, JSON.stringify(box)); // NEW
+        assert.equal(await run('document.activeElement===hintDraft'), true); // NEW
+        assert.equal(await run("document.querySelector('.trellis-quickstart-navigation').textContent"), position); // NEW
+    } // NEW
+    const output = path.resolve(__dirname, '../../.test-artifacts'); fs.mkdirSync(output, { recursive: true }); // NEW
+    fs.writeFileSync(path.join(output, 'quickstart-dismissal-hint-narrow.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await settle(); // NEW
+    assert.equal(await run('!!document.getElementById("trellis-quickstart-opt-out-hint")'), false); assert.equal(await run('hintOwner.isConnected'), true); // NEW
+    assert.equal(await run('graph.__trellisQuickstart.getPreferences().automatic'), true); // NEW
+    await click('input[data-quickstart-focus="disable-automatic"]'); // NEW
+    assert.equal(await run('document.activeElement===hintDraft && hintBlurs===0'), true, 'checkbox preserves the native draft focus and avoids blur-save'); // NEW
+    assert.equal(await run('graph.__trellisQuickstart.getPreferences().automatic'), false); assert.equal(await run('document.querySelector("input[data-quickstart-focus=disable-automatic]").checked'), true); // NEW
+    assert.equal(await run("document.querySelector('.trellis-quickstart-card').textContent.includes('Restore automatic guides')"), false); // NEW
+    assert.equal(await run('hintDraft.value'), 'Keep this native draft'); assert.equal(await run('snapshot().xml'), before.xml); // NEW
+    await run('hintOwner.remove();ui.dialog=null;'); await settle(); // NEW
+    assert.equal(await run("document.querySelector('.trellis-quickstart-card').textContent.includes('Restore automatic guides')"), true); // NEW
+    assert.deepEqual(await run('errors'), []); console.log('Native Quickstart dismissal hint checks passed'); // NEW
+} // NEW
+
 /** Use native pointer input to verify that contextual help preserves a focused draft and graph contents. */ // NEW
 async function verifyContextualHelp(win, run, settle, mouse) {
     console.log('Contextual guidance: focused native draft'); // NEW
@@ -492,12 +535,14 @@ app.whenReady().then(async () => { // NEW
             void 0;
         `); // NEW
         await run('window.TrellisNarrationAssetBase=' + JSON.stringify(pathToFileURL(path.join(webapp, 'audio/narration/')).href)); // NEW
-        for (const name of ['js/trellis-personal-preferences.js', 'js/trellis-quickstart-catalog.js', 'js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js']) await run(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE
+        for (const name of ['js/trellis-popup.js', 'js/trellis-personal-preferences.js', 'js/trellis-quickstart-catalog.js', 'js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js']) await run(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE: load the production popup dependency for hint checks.
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
-        if (!process.argv.includes('--refresh-input')) await run('graph.__trellisQuickstart.show()'); // CHANGE: the input regression starts on the actual offer.
+        if (!process.argv.includes('--refresh-input') && !process.argv.includes('--dismissal-hint')) await run('graph.__trellisQuickstart.show()'); // CHANGE: input and dismissal checks start on the actual automatic offer.
         await settle(); // CHANGE
-        if (process.argv.includes('--owner-lifecycle')) { // NEW
+        if (process.argv.includes('--dismissal-hint')) { // NEW
+            await verifyDismissalHint(win, run, settle, mouse); // NEW
+        } else if (process.argv.includes('--owner-lifecycle')) { // CHANGE
             await verifyOwnerLifecycle(win, run, settle, mouse); // NEW
         } else if (process.argv.includes('--contextual-help')) { // CHANGE
             await verifyContextualHelp(win, run, settle, mouse); console.log('Native contextual Quickstart checks passed');
@@ -612,7 +657,7 @@ app.whenReady().then(async () => { // NEW
         console.log('Native Quickstart drag checks passed'); // NEW
         } // NEW
     } finally { win.destroy(); } // NEW
-    if (process.argv.includes('--field-groups') || process.argv.includes('--owner-lifecycle')) app.exit(0); // CHANGE: these isolated fixtures own no background services after their window is destroyed.
+    if (process.argv.includes('--field-groups') || process.argv.includes('--owner-lifecycle') || process.argv.includes('--dismissal-hint')) app.exit(0); // CHANGE: these isolated fixtures own no background services after their window is destroyed.
     else app.quit(); // CHANGE
 }).catch(error => { console.error(error.stack || error); app.exit(1); }); // NEW
 

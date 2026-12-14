@@ -6,7 +6,7 @@ const { loadSchedulerHooks, makeCity, makePlant } = require('./garden-scheduler-
 
 /** Real navigator, graph, and scheduler dialogs sharing controllable reference-data queries. */ // CHANGE
 function createSchedulerOverlapFixture(t, options = {}) { // CHANGE
-    const h = loadPlantTilerMxGraph(); // CHANGE
+    const h = loadPlantTilerMxGraph({ window: options.window, phase: options.phase }); // CHANGE
     const state = { relationships: [{ relation_id: 12, source_plant_id: 1, companion_plant_id: 2, rating: 1 }], writes: [], lookups: [], lookup: null, taskCalls: 0 }; // CHANGE
     const methods = [ // CHANGE
         { method_id: 'direct_sow.field', method_category_id: 'direct_sow', method_name: 'Field direct sow', tasks_required_json: '{}' }, // CHANGE
@@ -29,16 +29,20 @@ function createSchedulerOverlapFixture(t, options = {}) { // CHANGE
             return { rows }; // CHANGE
         } // CHANGE
     }; // CHANGE
-    const api = loadSchedulerHooks({ graph: h.graph, dbBridge, globals: { mxCellAttributeChange: h.window.mxCellAttributeChange, mxGeometry: h.window.mxGeometry, ...options.globals } }); // CHANGE: task-deletion tests can control the existing confirmation boundary.
+    options.phase?.('loading native scheduler'); // CHANGE
+    const api = loadSchedulerHooks({ graph: h.graph, window: options.window, phase: options.phase, dbBridge, globals: { mxCellAttributeChange: h.window.mxCellAttributeChange, mxGeometry: h.window.mxGeometry, ...options.globals } }); // CHANGE: native and model checks exercise identical scheduler code.
+    options.phase?.('creating scheduler fixture cells'); // CHANGE
     const C = api.__testWindow.TrellisReferenceCore, scope = api.__referenceScope; // CHANGE
     h.moduleCell.setAttribute(C.ATTR, JSON.stringify(scope.store)); scope.garden = h.moduleCell; // CHANGE
     h.graph.__trellisReferences = { gardenFor: () => h.moduleCell, read: () => scope.store, catalog: (_cell, kind) => C.catalog(scope.store, kind), scopeForConsumer: () => h.moduleCell, // CHANGE: dialog fixtures expose explicit accepted native catalogs.
         pin(cell, manifestId) { const value = cell.value.cloneNode(true); value.setAttribute(C.PIN, manifestId || scope.store.current); h.graph.getModel().setValue(cell, value); } // CHANGE: mirror the required native reference pin in the fixture's graph transaction.
     }; // CHANGE
     plants = [[1, 'Radish'], [2, 'Basil'], [3, 'Lettuce'], [4, 'Fennel'], [5, 'Carrot']].map(([plant_id, plant_name]) => makePlant(api, { plant_id, plant_name, spacing_cm: 30, days_maturity: 24, gdd_to_maturity: 383.75, default_planting_method: methods[0].method_id, default_planting_method_category: methods[0].method_category_id })); // CHANGE: 25 inclusive days of 15.35 GDD preserve the fixture's intended occupancy dates.
+    options.phase?.('constructing climate fixture'); // CHANGE
     city = Object.assign(makeCity(api), { city_id: 1, city_name: 'Test City' }); // CHANGE
     h.moduleCell.setAttribute('city_id', '1'); h.moduleCell.setAttribute('city_name', city.city_name); // CHANGE
     const bed = h.bed(300, 300); // CHANGE
+    options.phase?.('constructing planting fixture'); // CHANGE
     function planting(id, attrs = {}, x = 210, y = 210) { // CHANGE
         const node = h.window.mxUtils.createXmlDocument().createElement('object'); // CHANGE
         Object.entries({ tiler_group: '1', plant_id: '2', plant_name: 'Basil', sow_date: '2026-10-01', harvest_end: '2027-03-01', season_start_year: '2026', ...attrs }).forEach(([key, value]) => node.setAttribute(key, value)); // CHANGE
@@ -46,12 +50,14 @@ function createSchedulerOverlapFixture(t, options = {}) { // CHANGE
     } // CHANGE
     const crop = planting('radish', { plant_id: '1', plant_name: 'Radish', method_id: methods[0].method_id, method_category_id: methods[0].method_category_id, sow_date: '2026-10-17', harvest_end: '2026-11-20', ...options.cropAttrs }); // CHANGE
     const basil = planting('basil', { derived_mode: 'companion', derived_source_group_id: 'radish', companion_rating: '-1' }); // CHANGE: a deliberately stale snapshot must not override current positive data.
+    options.phase?.('installing native navigator'); // CHANGE
     h.window.eval(fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Bed_Succession_Navigator.js'), 'utf8')); // CHANGE
     api.__testWindow.USL.tiler = h.tiler; // CHANGE
     api.__testWindow.USL.tasks = { applySchedulerTaskReplacement() { state.taskCalls++; } }; // CHANGE
     h.ui.showDialog = (node, _width, _height, _modal, _closable, close) => { dialog = node; onClose = close; api.__testWindow.document.body.appendChild(node); }; // CHANGE
     h.ui.hideDialog = () => { dialog?.remove(); onClose?.(); }; // CHANGE
     h.undoManager.clear(); // CHANGE
+    options.phase?.('binding native canvas fixture'); // CHANGE
     const scheduler = api.__testWindow.USL.scheduler; // CHANGE
     const close = () => { h.ui.hideDialog(); h.close(); api.__testWindow.document.defaultView.close(); }; // CHANGE
     if (t) t.after(close); // CHANGE

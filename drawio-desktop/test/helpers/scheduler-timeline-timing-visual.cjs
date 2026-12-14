@@ -147,7 +147,7 @@ app.whenReady().then(async () => { // CHANGE
             direct.getDialog().querySelector('[aria-label="Close timing editor"]').click(); // CHANGE
         } // CHANGE
         direct.getDialog().querySelector('[data-usl-lifecycle-stage=HARVEST_END]').click(); // CHANGE
-        const harvestInput = direct.getDialog().querySelector('[data-scheduler-timing-popover] input[type=number]'); harvestInput.value = '14'; direct.dispatch(harvestInput, 'input'); // CHANGE
+        const harvestInput = direct.getDialog().querySelector('[data-scheduler-timing-popover] [data-timing-days]'); harvestInput.value = '14'; direct.dispatch(harvestInput, 'input'); // CHANGE
         direct.getDialog().querySelector('[data-usl-lifecycle-stage=HARVEST_END]').click(); await render(direct, 'he-confirmation', 'HARVEST_END'); // CHANGE
         direct.getDialog().querySelector('[aria-label="Close timing editor"]').click(); // CHANGE
         direct.getDialog().querySelector('[data-scheduler-window-kind=compatible]').focus(); await render(direct, 'green-window'); direct.button('Tasks').click(); direct.button('Schedule').click(); // CHANGE

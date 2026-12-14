@@ -92,14 +92,14 @@ const regionCodes = Object.fromEntries('British Columbia:BC|Alberta:AB|Manitoba:
 function geography(row) { return location({ city_name: row.name, country_name: row.country, country_code: row.country_code, region_name: row.admin1 || 'Unspecified', region_code: ['CA', 'US'].includes(row.country_code) ? regionCodes[row.admin1] || '' : '', latitude: row.latitude, longitude: row.longitude, timezone: row.timezone }); }
 
 /** Fixed, bounded JSON requests. Errors intentionally omit response bodies, headers and secrets. */
-export async function jsonRequest(fetcher, target, params, signal, init = {}, timeoutMs = 60000) { // CHANGE: crop reasoning can take longer than weather requests.
+export async function jsonRequest(fetcher, target, params, signal, init = {}, timeoutMs = 60000, attempts = 3) { // CHANGE: a manual address search makes a single request.
     const url = new URL(target); if (params) url.search = new URLSearchParams(params).toString();
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) { // CHANGE
         signal.throwIfAborted();
         let response;
         try { response = await fetcher(url.href, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]), redirect: 'error' }); } // CHANGE
         catch { signal.throwIfAborted(); throw new Error('Provider request failed or timed out. Retry generation.'); }
-        if ([429, 502, 503, 504].includes(response.status) && attempt < 2) { await response.body?.cancel?.(); await delay(Math.min(5, Math.max(1, Number(response.headers?.get('retry-after')) || attempt + 1)) * 1000, undefined, { signal }); continue; }
+        if ([429, 502, 503, 504].includes(response.status) && attempt + 1 < attempts) { await response.body?.cancel?.(); await delay(Math.min(5, Math.max(1, Number(response.headers?.get('retry-after')) || attempt + 1)) * 1000, undefined, { signal }); continue; } // CHANGE
         if (!response.ok) { await response.body?.cancel?.(); throw new Error(`Provider request failed (HTTP ${response.status}).`); } // CHANGE: release failed responses without reading potentially sensitive provider bodies.
         let text = '';
         if (response.body?.getReader) {
@@ -150,9 +150,53 @@ async function labelCity(request, city, climate, config, key) { // NEW
     return { is_major_city: value.is_major_city, climate_band: value.climate_band }; // NEW
 } // NEW
 
+/** NEW: keep only display text, locality and an editable point from Photon. */
+function addressMatches(payload) {
+    if (!Array.isArray(payload?.features)) throw Error('Invalid address response.');
+    const matches = [], seen = new Set();
+    for (const feature of payload.features) {
+        const p = feature?.properties, point = feature?.geometry;
+        if (!p || point?.type !== 'Point' || !Array.isArray(point.coordinates)) continue;
+        const [lng, lat] = point.coordinates;
+        if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 85.05112878 || Math.abs(lng) > 180) continue;
+        const field = key => typeof p[key] === 'string' ? p[key].trim().slice(0, 120) : '';
+        const city = field('city') || (['city','town','village'].includes(p.type) && field('name')) || field('county');
+        const street = [field('housenumber'), field('street')].filter(Boolean).join(' ');
+        const label = [...new Set([street || field('name'), city, field('state'), field('postcode'), field('country')].filter(Boolean))].join(', ');
+        const key = JSON.stringify([label, lat, lng]);
+        if (!label || seen.has(key)) continue;
+        seen.add(key);
+        matches.push({label, lat, lng, city, region:field('state'), country:field('country'), code:field('countrycode').toUpperCase()});
+        if (matches.length === 5) break;
+    }
+    return matches;
+}
+
+/** NEW: use the same GDD and frost calculations as City Manager without sending street data,
+ * requesting forecasts or consulting credentials. POWER's dates use local solar time. */
+async function gardenClimate(request, input, today, stage) {
+    const latitude = +number(input.lat, -85.05112878, 85.05112878).toFixed(1);
+    const longitude = +number(input.lng, -180, 180).toFixed(1);
+    const history = cityHistoryWindow(10, today), fetchedAt = today.toISOString();
+    const params = {latitude, longitude, community:'AG', format:'JSON'};
+    stage('Loading ten years of monthly weather…');
+    const monthly = summarizeMonthly(await request(URLS.monthly, {...params, parameters:'T2M,T2M_MAX,T2M_MIN,PRECTOTCORR',
+        start:history.startYear, end:history.endYear}), history, fetchedAt, 'LST');
+    stage('Calculating frost dates…');
+    const daily = await request('https://power.larc.nasa.gov/api/temporal/daily/point', {...params,
+        parameters:'T2M_MIN', 'time-standard':'LST', start:history.startYear+'0101', end:history.endYear+'1231'});
+    const minima = daily?.properties?.parameter?.T2M_MIN;
+    if (!minima) throw Error('NASA daily history is unavailable.');
+    const time = days(history.startDate, (history.endYear + 1)+'-01-01');
+    const frost = summarizeFrost({daily:{time, temperature_2m_min:time.map(day=>minima[day.replaceAll('-','')])}}, history, latitude);
+    return { city:{latitude, longitude, ...monthly.fields, ...frost.fields}, monthly:monthly.rows,
+        provenance:{source:'nasa-power', history, fetchedAt, frostSeasons:frost.seasons, dailyChecksum:frost.checksum}, warnings:frost.warnings };
+}
+
 /** Jobs belong to one renderer and authenticated login generation. Network waits never hold the identity queue. */
 export function createCityDataService({ identities, fetcher = fetch, readConfig = async () => ({}), now = () => new Date() }) {
     const jobs = new Map();
+    let nextSearch = 0; // NEW: limit the public geocoder across desktop windows.
     const sameSession = (left, right) => !!left && !!right && left.identityId === right.identityId && left.generation === right.generation;
     function cancel(owner) { const job = jobs.get(owner); job?.controller.abort(new Error('City generation was cancelled.')); jobs.delete(owner); }
     identities.onChange(() => { for (const [owner, job] of jobs) if (!sameSession(job.session, identities.session())) cancel(owner); });
@@ -160,7 +204,7 @@ export function createCityDataService({ identities, fetcher = fetch, readConfig 
         cancel,
         async request(owner, method, input = {}, progress = () => {}) {
             if (method === 'cancel') { if (!input.requestId || jobs.get(owner)?.id === input.requestId) cancel(owner); return { ok: true }; }
-            if (!['lookup', 'generate'].includes(method)) throw new Error('Unsupported city data operation.');
+            if (!['lookup', 'generate', 'address', 'climate'].includes(method)) throw new Error('Unsupported city data operation.'); // CHANGE
             if (!/^[A-Za-z0-9_-]{1,80}$/.test(input.requestId || '')) throw new Error('Invalid city request identifier.');
             const session = await identities.requireReadySession(); cancel(owner);
             const job = { session, id: input.requestId, controller: new AbortController() }; jobs.set(owner, job);
@@ -169,6 +213,21 @@ export function createCityDataService({ identities, fetcher = fetch, readConfig 
             function stage(message) { guard(); progress({ requestId: job.id, message }); }
             const request = (target, params, init) => jsonRequest(fetcher, target, params, signal, init);
             try {
+                if (method === 'address') { // NEW
+                    const q = clean(input.query);
+                    if (q.length < 3 || q.length > 240) throw Error('Enter an address or place name (3–240 characters).');
+                    if (Date.now() < nextSearch) throw Error('Wait a second before searching again.');
+                    nextSearch = Date.now() + 1000;
+                    const result = await jsonRequest(fetcher, 'https://photon.komoot.io/api/', {q, limit:5}, signal,
+                        {headers:{'User-Agent':'TrellisOS Desktop (garden location search)'}}, 15000, 1);
+                    guard();
+                    return {matches:addressMatches(result)};
+                }
+                if (method === 'climate') { // NEW
+                    const result = await gardenClimate(request, input, now(), stage);
+                    guard();
+                    return result;
+                }
                 if (method === 'lookup') {
                     const city = clean(input.city), country = clean(input.country), region = clean(input.region);
                     if (!city || !country || [city, country, region].some(value => value.length > 200)) throw new Error('Enter city and country; region/state is optional.');

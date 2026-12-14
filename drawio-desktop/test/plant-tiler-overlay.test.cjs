@@ -127,7 +127,7 @@ test('Garden module and bed overlays expose exclusive mode launchers', () => { /
     assert.match(source, /const ALLOCATE_PLAN_EVENT = "usl:allocatePlanRequested";/); // NEW
     assert.match(source, /allocateModeBtn = makeButton\("Enter Allocation Mode", "open"\);/); // NEW
     assert.match(source, /irrigationModeBtn = makeButton\("Enter Irrigation Design Mode", "open"\);/); // CHANGE
-    assert.match(source, /toolbar\.appendChild\(schedulePlantingBtn\);[\s\S]*toolbar\.appendChild\(allocateModeBtn\);[\s\S]*toolbar\.appendChild\(irrigationModeBtn\);/); // CHANGE
+    assert.match(source, /toolbar\.appendChild\(allocateModeBtn\);[\s\S]*toolbar\.appendChild\(irrigationModeBtn\);/); // CHANGE
     assert.doesNotMatch(source, /function gardenModuleHasIrrigationSource\(moduleCell\)/); // CHANGE
     assert.doesNotMatch(source, /getXmlAttr\(cell, "irrigation_endpoint_type", ""\) === "source"/); // CHANGE
     assert.match(source, /window\.dispatchEvent\(new CustomEvent\(ALLOCATE_PLAN_EVENT, \{ detail: \{ moduleCellId: moduleCellId, year: getCurrentGardenYear\(moduleCell\) \} \}\)\)/); // NEW
@@ -162,7 +162,7 @@ test('Garden module settings expose external margin but no internal margin', () 
     assert.match(source, /External margin must be a non-negative number\./); // NEW
     assert.doesNotMatch(dialogSource, /setGardenModuleMargin\(moduleCell,/); // CHANGE
     assert.match(source, /setGardenModuleExternalMargin\(moduleCell, chosenModuleExternalMargin\);/); // NEW
-    assert.match(source, /if \(!toolbar \|\| !labelInputWrap \|\| !settingsBtn \|\| !addBedBtn \|\| !schedulePlantingBtn \|\| !allocateModeBtn \|\| !irrigationModeBtn \|\| !moduleCell\) return;/); // CHANGE
+    assert.match(source, /if \(!toolbar \|\| !labelInputWrap \|\| !settingsBtn \|\| !addBedBtn \|\| !allocateModeBtn \|\| !irrigationModeBtn \|\| !moduleCell\) return;/); // CHANGE
 });
 
 test('Garden Settings exposes fixed path width presets with explicit enablement', () => { // NEW
@@ -992,27 +992,10 @@ test('Layering orders bed assemblies between beds and planting groups', () => {
     assert.match(exportSource, /reorderModuleChildrenForLayering/);
 });
 
-test('Garden module overlay exposes schedule-first planting only in bed mode', () => { // CHANGE
-    const source = readPlantTilerSource();
-    const overlaySchedule = sourceSlice(source, 'mxEvent.addListener(schedulePlantingBtn, "click"', 'mxEvent.addListener(allocateModeBtn, "click"'); // CHANGE
-    const toolbarCreate = sourceSlice(source, 'function ensureToolbar()', 'mxEvent.addListener(settingsBtn, "click"'); // CHANGE
-    const toolbarState = sourceSlice(source, 'function syncToolbarState()', 'function refreshForSelection()'); // CHANGE
-
-    assert.match(source, /let schedulePlantingBtn = null;/); // CHANGE
-    assert.match(toolbarCreate, /schedulePlantingBtn = makeButton\("Schedule Planting", "add"\);/); // CHANGE
-    assert.doesNotMatch(source, /addGroupBtn/); // CHANGE
-    assert.doesNotMatch(toolbarCreate, /Add New Plant Group/); // CHANGE
-    assert.match(toolbarCreate, /toolbar\.appendChild\(schedulePlantingBtn\);[\s\S]*toolbar\.appendChild\(allocateModeBtn\);/); // CHANGE
-    assert.match(overlaySchedule, /const bedCell = activeBedCell;/); // CHANGE
-    assert.match(overlaySchedule, /if \(!moduleCell \|\| !bedCell \|\| activeOverlayMode !== "bed" \|\| !hasGardenSettingsSet\(moduleCell\)\) return;/); // CHANGE
-    assert.match(overlaySchedule, /openBedScheduleDialogFromOverlay\(bedCell\);/); // CHANGE
-    assert.doesNotMatch(source, /overlay-bed-add/); // CHANGE
-    assert.match(source, /function openBedScheduleDialogFromOverlay\(bedCell\)[\s\S]*scheduler\.openBedScheduleDialog\(ui, bedCell\)/); // CHANGE
-    assert.match(source, /Scheduler plugin is unavailable\./); // CHANGE
-    assert.match(toolbarState, /schedulePlantingBtn\.style\.display = bedMode \? "" : "none";/); // CHANGE
-    assert.match(toolbarState, /schedulePlantingBtn\.disabled = !canAddGroupInBed;/); // CHANGE
-    assert.match(toolbarState, /schedulePlantingBtn\.title = !bedMode \|\| !activeBedCell \? "Select a garden bed before scheduling plants" : \(hasSettings \? "Schedule a new planting fitted to this garden bed" : "Set garden settings before scheduling plants"\);/); // CHANGE
-});
+test('bed and module controls leave schedule creation to Occupancy', () => { // CHANGE
+    const source=readPlantTilerSource(), toolbarCreate=sourceSlice(source,'function ensureToolbar()','mxEvent.addListener(settingsBtn, "click"'); // CHANGE
+    assert.doesNotMatch(toolbarCreate,/Schedule Planting|schedulePlantingBtn|Add New Plant Group/); assert.doesNotMatch(source,/openBedScheduleDialogFromOverlay|overlay-bed-add/); assert.match(toolbarCreate,/toolbar\.appendChild\(allocateModeBtn\)/); // CHANGE
+}); // CHANGE
 
 test('Context menu omits direct empty plant group creation for garden beds', () => { // CHANGE
     const source = readPlantTilerSource();

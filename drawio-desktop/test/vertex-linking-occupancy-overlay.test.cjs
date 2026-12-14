@@ -51,11 +51,11 @@ test("lane overlay headers do not use browser title tooltips", () => {
     assert.match(headerSource, /setLaneGroupCollapsed\(group, !isLaneGroupCollapsed\(group\)\)/);
 });
 
-test("planting overlay has Cards, Schedule, and Spacing modes", () => {
+test("planting overlay has Tasks, Schedule, and Spacing modes", () => {
     const source = readSource();
 
     assert.match(source, /const MODE_SPACING = 'spacing';/); // CHANGE: physical layout controls moved into the diagram overlay.
-    assert.match(source, /createModeButton\(entry, 'Cards', MODE_CARDS\)/);
+    assert.match(source, /createModeButton\(entry, 'Tasks', MODE_CARDS\)/);
     assert.match(source, /createModeButton\(entry, 'Schedule', MODE_SCHEDULE\)/);
     assert.match(source, /createModeButton\(entry, 'Spacing', MODE_SPACING\)/);
     assert.match(source, /activeMode = mode === MODE_SPACING \? MODE_SPACING : \(mode === MODE_SCHEDULE \? MODE_SCHEDULE : MODE_CARDS\)/);
@@ -129,7 +129,7 @@ test("spacing preview renders DOM-only draft planting group copies", () => {
     const previewSource = sourceBetween(source, "const spacingPreviewState", "function spacingNumberInput");
 
     assert.match(previewSource, /const spacingPreviewState = \{ host: null, hidden: \[\], chromeCells: \[\] \}/); // CHANGE: no model preview cells.
-    assert.match(previewSource, /plantingPreview\.render\('spacing'/); // CHANGE: both workflows share the renderer.
+    assert.match(previewSource, /plantingPreview\.render\(ownerId/); // CHANGE: both workflows share the renderer.
     assert.match(previewSource, /if \(projectedBed\) hideSpacingPreviewCell\(model\.getCell\(projectedBed\.cellId\)\)/); // CHANGE: hide the real bed only once its display coordinates are resolved.
     assert.match(previewSource, /hideSpacingPreviewCell\(model\.getCell/); // CHANGE: spacing preview replaces the bed visually, not just its plantings.
     assert.match(source, /manual-link-spacing-preview-bed-frame/); // CHANGE: bed context remains visible while the real bed is hidden.
@@ -178,34 +178,15 @@ test("selected planting overlay clamps to cluster top instead of measuring occup
     assert.doesNotMatch(boundsSource, /getOccupancyNavigatorBoundsForPanel|rectsOverlap|occupancyNavigatorBounds/); // CHANGE: avoid render-order-sensitive Occupancy DOM measurement.
 });
 
-test('schedule actions show actual permission reasons and revalidate before opening', t => { // CHANGE
-    const h = schedulingOverlayFixture(t), labels = ['Edit schedule', 'Add Companion', 'Add Turnover']; // CHANGE
-    for (const label of labels) { // CHANGE
-        h.state.permission = { allowed: true }; h.render(); const button = h.button(label); assert.equal(button.disabled, false); // CHANGE
-        h.state.permission = { allowed: false, reason: 'Log in as an active project user.' }; button.click(); // CHANGE
-        assert.equal(h.state.opened.length, 0, label + ' must reject stale permission'); // CHANGE
-        assert.equal(h.button(label).disabled, true); assert.equal(h.button(label).title, h.state.permission.reason); // CHANGE
-    } // CHANGE
-    h.state.permission = { allowed: false, reason: 'This garden reference is unavailable.' }; h.render(); // CHANGE
-    for (const label of labels) assert.equal(h.button(label).title, h.state.permission.reason); // CHANGE
-    h.state.permission = { allowed: false, reason: 'This action is not permitted.' }; h.render(); // CHANGE
-    for (const label of labels) assert.equal(h.button(label).title, 'You do not have permission to schedule this planting group.'); // CHANGE
-    h.window.Trellis.users = { isEnabled: () => true, canManagePlanting: () => false }; h.render(); // CHANGE
-    assert.equal(h.button('Edit schedule').title, 'You do not have permission to schedule this planting group.'); // CHANGE
-    h.window.Trellis.users.canManagePlanting = () => true; h.render(); h.button('Edit schedule').click(); // CHANGE
-    assert.equal(h.state.opened[0].cell, h.group); assert.equal(h.state.opened[0].mode, 'edit'); // CHANGE
+test('planting controls omit scheduling actions for editable and read-only groups', t => { // CHANGE
+    const h = schedulingOverlayFixture(t); // CHANGE
+    for (const allowed of [true, false]) { h.state.permission = { allowed, reason: 'Read-only member' }; h.render(); const labels = [...h.window.document.querySelectorAll('button')].map(node => node.textContent); for (const label of ['Edit schedule','Set schedule','Schedule Planting','Add Companion','Add Turnover']) assert.equal(labels.includes(label), false); } // CHANGE
+    assert.equal(h.state.opened.length, 0); // CHANGE
 }); // CHANGE
 
-test("schedule action button label uses ordinary schedule wording for all plantings", () => {
-    const source = readSource();
-    const helperSource = sourceBetween(source, "function scheduleActionButtonLabelFor", "function createScheduleActionButton");
-    const buttonSource = sourceBetween(source, "function createScheduleActionButton", "function createSetPlantActionButton");
-    assert.match(helperSource, /return hasTilerSchedule\(source\) \? 'Edit schedule' : 'Set schedule';/);
-    assert.doesNotMatch(source, /function existingCompanionSourceCell/);
-    assert.doesNotMatch(source, /Edit companion/);
-    assert.doesNotMatch(source, /Opens companion scheduling for this derived companion\./);
-    assert.match(buttonSource, /button\.textContent = scheduleActionButtonLabelFor\(source\);/);
-});
+test('planting controls retain Schedule and Spacing view tabs without opening a scheduler', t => { // CHANGE
+    const h = schedulingOverlayFixture(t); assert.ok(h.button('Schedule')); assert.ok(h.button('Spacing')); h.button('Schedule').click(); assert.equal(h.state.opened.length, 0); // CHANGE
+}); // CHANGE
 
 test("occupancy uses navigator API with selected-group fallback", () => {
     const source = readSource();
@@ -226,24 +207,10 @@ test("occupancy interval prefers transplant date, then sow date, and requires ha
     assert.match(source, /renderOccupancyUnscheduledSection\(entry, body, unscheduledItems\);/);
 });
 
-test('derived schedule actions explain dates, annual turnover and unavailable plugins', t => { // CHANGE
+test('perennials and unavailable plugins do not reintroduce old scheduling controls', t => { // CHANGE
     const h = schedulingOverlayFixture(t); // CHANGE
-    h.group.setAttribute('harvest_end', ''); h.render(); // CHANGE
-    for (const label of ['Add Companion', 'Add Turnover']) { assert.equal(h.button(label).disabled, true); assert.equal(h.button(label).title, 'Source occupancy dates are required.'); } // CHANGE
-    h.group.setAttribute('perennial', '1'); h.group.setAttribute('lifespan_start', '2026-08-27'); h.group.setAttribute('lifespan_end', '2028-10-18'); h.render(); // CHANGE
-    assert.equal(h.button('Add Companion').disabled, false); assert.equal(h.button('Add Turnover').disabled, true); // CHANGE
-    assert.equal(h.button('Add Turnover').title, 'Turnover is available only for annual source groups.'); // CHANGE
-    h.button('Add Companion').click(); assert.equal(h.state.opened[0].mode, 'companion'); // CHANGE
-    h.group.setAttribute('perennial', '0'); h.group.setAttribute('lifespan_start', ''); h.group.setAttribute('harvest_end', '2026-10-18'); h.render(); // CHANGE
-    const turnover = h.button('Add Turnover'); h.group.setAttribute('harvest_end', ''); turnover.click(); // CHANGE
-    assert.equal(h.state.opened.length, 1, 'dates must be revalidated after rendering'); // CHANGE
-    h.group.setAttribute('harvest_end', '2026-10-18'); h.render(); h.button('Add Turnover').click(); assert.equal(h.state.opened[1].mode, 'turnover'); // CHANGE
-    const scheduler = h.window.USL.scheduler; h.window.USL.scheduler = {}; h.render(); // CHANGE
-    for (const label of ['Edit schedule', 'Add Companion', 'Add Turnover']) { assert.equal(h.button(label).disabled, true); assert.equal(h.button(label).title, 'Scheduler plugin is unavailable.'); } // CHANGE
-    h.group.setAttribute('sow_date', ''); h.render(); assert.equal(h.button('Set schedule').disabled, true); // CHANGE
-    h.window.USL.scheduler = scheduler; h.render(); assert.equal(h.button('Set schedule').disabled, false); // CHANGE
-    const setSchedule = h.button('Set schedule'); h.window.USL.scheduler = {}; setSchedule.click(); // CHANGE
-    assert.equal(h.state.opened.length, 2, 'plugin availability must also be rechecked after rendering'); assert.equal(h.button('Set schedule').title, 'Scheduler plugin is unavailable.'); // CHANGE
+    for (const attributes of [{ harvest_end: '' }, { perennial: '1', lifespan_start: '2026-08-27', lifespan_end: '2028-10-18' }]) { Object.entries(attributes).forEach(([key,value])=>h.group.setAttribute(key,value)); h.render(); assert.ok(h.button('Schedule')); assert.doesNotMatch(h.window.document.body.textContent,/Add Companion|Add Turnover|Edit schedule|Set schedule/); } // CHANGE
+    h.window.USL.scheduler={}; h.render(); assert.doesNotMatch(h.window.document.body.textContent,/Schedule Planting|Edit schedule|Set schedule/); assert.equal(h.state.opened.length,0); // CHANGE
 }); // CHANGE
 
 test("occupancy relationship badges expose only explicit turnover gaps by tooltip", () => {

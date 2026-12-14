@@ -6,6 +6,72 @@ import os from 'node:os'; // NEW
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { createMemberHubService } from '../src/main/trellis-member-hub-service.js'; // NEW
+import { messageJpeg } from './helpers/message-photo.mjs'; // NEW
+import { phoneParticipant } from './helpers/phone-participant.mjs'; // NEW
+import { decideInquiry, inquiryScope } from '../src/main/trellis-offer-inquiries.js'; // NEW
+import { canonical, digest } from '../src/main/trellis-share-protocol.js'; // NEW
+
+test('desktop publisher reads a signed phone introduction and accepts only a two-person conversation', async t => { // NEW
+    const f = await fixture(t), [alice] = f.profiles; f.online();
+    const phone = await phoneParticipant('http://127.0.0.1', null, () => { throw Error('Offline'); });
+    const entry = { id: 'community', genesisHash: 'anchor' }, group = { kind: 'community', id: entry.id, anchor: entry.genesisHash };
+    const offerId = 'offer', publication = digest(canonical([entry.id, offerId])), preview = { listed: true, id: publication,
+        communityId: entry.id, offerId, revision: 1, publisherIdentityId: 'alice' };
+    const endpoint = await alice.native.communities.endpoint(), members = f.roster().slice(0, 1);
+    const listing = { entry: preview, anchor: group.anchor }, target = { endpoint, revision: 1 };
+    await assert.rejects(phone.client.inquire(listing, 'introduce', target, '   '), /Introduce/);
+    const requestId = await phone.client.inquire(listing, 'introduce', target, 'I grow tomatoes.');
+    const intent = (await phone.client.view()).requests[requestId].body.input.intent;
+    const source = { community: entry, gardens: [], members: new Set(['alice']), explicitMembers: { alice: members[0] },
+        publications: { [publication]: preview }, exchangeListings: { offer: { owner: 'alice' } } };
+    let state = decideInquiry(source, group.anchor, intent).state;
+    const directory = path.join(f.root, 'inquiry-community');
+    const context = () => ({ directory, entry, group, members, state, owner: true, available: true, name: 'Community',
+        coordinator: endpoint.payload, daemon: alice.native, inquire: async record => {
+            const result = decideInquiry(state, group.anchor, record); state = result.state; return result.receipt;
+        }, commit: async (intent, id) => {
+            const scope = inquiryScope(state, group.anchor, id, directory);
+            const archive = createMemberMessageArchive({ directory: scope.directory, writeImmutable });
+            const prepared = await archive.prepare(scope.state, intent, scope.group, scope.members, Date.now());
+            if (!prepared.duplicate) state.offerInquiries[id].archive = applyMemberMessageRecord(scope.state, prepared, scope.group, scope.members);
+            return { state: state.offerInquiries[id].archive };
+        } });
+    alice.native.communities.current = async () => context();
+    alice.options.communities.memberContexts = async () => [context()];
+    const pending = (await alice.service.inbox({ refresh: true })).rows.filter(row => row.kind === 'offer-inquiry');
+    assert.equal(pending.length, 1); assert.equal(pending[0].detail, 'I grow tomatoes.');
+    await alice.service.answerInquiry({ ...pending[0], action: 'accept' });
+    const rows = (await alice.service.inbox({ refresh: true })).rows;
+    assert.equal(rows.some(row => row.kind === 'offer-inquiry'), false);
+    const thread = rows.find(row => row.label === 'Offer inquiry');
+    assert.deepEqual(thread.participants, ['alice', phone.account.identityId].sort());
+    await alice.service.send({ groupKey: thread.groupKey, conversationId: thread.id, participants: thread.participants, text: 'Hello from desktop.' });
+    await alice.service.poll(); await alice.service.poll();
+    const scope = inquiryScope(state, group.anchor, pending[0].id, directory);
+    const page = await createMemberMessageArchive({ directory: scope.directory, writeImmutable }).page(scope.state.memberMessagesRoot, thread.id);
+    assert.equal((await phone.client.decrypt(page.messages[0].envelope)).text, 'Hello from desktop.');
+    assert.equal(state.members.has(phone.account.identityId), false);
+});
+
+test('desktop photo-only messages preserve both encrypted objects during text edits and deny deleted downloads', async t => { // NEW
+    const f = await fixture(t), [alice, bob] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary();
+    const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group), participants: null };
+    const send = { ...args, operationId: 'send-photo', text: '', photos: [{ dataUrl: messageJpeg, thumbnail: messageJpeg }] };
+    await alice.service.send(send);
+    for (let i = 0; i < 3; i++) { await alice.service.poll(); await bob.service.poll(); }
+    await alice.service.send(send);
+    const page = await bob.service.conversation(args), [message] = page.messages;
+    assert.equal(page.messages.length, 1); assert.equal(message.photoCount, 1);
+    const photo = thumbnail => bob.service.conversation({ ...args, photo: { id: message.id, index: 0, thumbnail } });
+    assert.equal((await photo(true)).dataUrl, messageJpeg);
+    const target = { ...args, messageId: message.id, expectedVersion: message.version };
+    const lease = await alice.service.beginEdit({ ...target, operationId: 'edit-photo' }, 'photo-window');
+    await alice.service.edit({ ...target, sessionId: lease.sessionId, operationId: 'save-photo', text: 'Added a caption.' }, 'photo-window');
+    await bob.service.poll(); assert.equal((await photo(false)).dataUrl, messageJpeg);
+    await alice.service.remove({ ...args, messageId: message.id, operationId: 'delete-photo' });
+    await alice.service.poll(); await bob.service.poll();
+    await assert.rejects(photo(false), /unavailable/);
+});
 
 test('encrypted event references reach recipients, survive text edits and retry without duplicate messages', async t => { // NEW
     const f = await fixture(t), [alice, bob] = f.profiles; f.online(); await alice.service.summary(); await bob.service.summary();

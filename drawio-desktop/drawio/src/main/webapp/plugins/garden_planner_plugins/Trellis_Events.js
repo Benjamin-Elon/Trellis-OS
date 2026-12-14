@@ -88,7 +88,7 @@
                 return false;
             }
             if (await finish(result) || !valid(version)) return;
-            const pendingPanel = note('Your change is saved in the delivery queue. It will continue when the project coordinator is available.');
+            const pendingPanel = note('Saved on this device · waiting to send.'); // CHANGE: plain-language UI.
             pendingPanel.dataset.eventsDelivery = ''; // NEW
             const check = button('Check outcome', act(async () => { const result = await call('operationStatus', { projectId: ownerId, operationId: payload.operationId }); if (await finish(result)) pendingPanel.remove(); })); pendingPanel.append(n('br'), check); body.prepend(pendingPanel); // CHANGE
             pendingPanel.append(button('Retry original change', act(async () => { const result = await call('command', payload); if (await finish(result)) pendingPanel.remove(); }))); // NEW
@@ -210,7 +210,7 @@
         /** Conflicting edits stay local until the manager explicitly reviews both versions. */ // NEW
         function offerConflictReview() {
             if (body.querySelector('[data-events-conflict]')) return;
-            const banner = note('This draft is based on an older revision. Review the latest saved version before saving.'); banner.dataset.eventsConflict = '';
+            const banner = note('This draft has changed elsewhere. Review the latest version before saving.'); banner.dataset.eventsConflict = ''; // CHANGE: plain-language UI.
             banner.append(button('Review latest version', act(async () => {
                 const local = editor, latest = await call('read', { projectId, id: local.record.id, manage: true });
                 const modal = dialog('Review conflicting changes'), columns = n('div', null, 'events-form-grid');

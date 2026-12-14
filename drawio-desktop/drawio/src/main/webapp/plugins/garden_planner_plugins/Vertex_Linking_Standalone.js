@@ -415,7 +415,7 @@ Draw.loadPlugin(function (ui) {
         if (cell && cell.id) highlightedIds.add(cell.id);
     }
 
-    const highlightDomCache = new Map(); // cellId -> { stroke, strokeWidth }
+    const highlightDomCache = new Map(); // CHANGE: cellId -> live cell, painted node, native border styles, and requested highlight styles.
 
 
     // Center of a vertex from the current view state (with Kanban fallback)        
@@ -1524,43 +1524,52 @@ Draw.loadPlugin(function (ui) {
     }
 
 
-    // DOM-based vertex highlighting (no model/undo impact)                    
+    /** Resolve the native border again after a shape paint may have replaced its SVG children. */ // CHANGE
+    function domHighlightTarget(state) { // CHANGE
+        const root = state && state.shape && state.shape.node; // CHANGE
+        return root ? root.querySelector('path, rect') || root : null; // CHANGE
+    } // CHANGE
+
+    // DOM-based vertex highlighting (no model/undo impact)
     function domHighlightVertex(cell, color, widthPx) {
         if (!cell || !cell.id) return;
         const st = graph.getView().getState(cell);
-        if (!st || !st.shape || !st.shape.node) return;
+        const target = domHighlightTarget(st); // CHANGE
+        if (!target) return; // CHANGE
 
-        const root = st.shape.node;
-        let target = root.querySelector('path, rect');
-        if (!target) target = root;
-
-        if (!highlightDomCache.has(cell.id)) {
-            highlightDomCache.set(cell.id, {
+        let entry = highlightDomCache.get(cell.id); // CHANGE
+        if (!entry || entry.cell !== cell || entry.target !== target) { // CHANGE
+            entry = { // CHANGE
+                cell, target, // CHANGE: original styles belong to this exact node, never a later cell reusing its ID.
                 stroke: target.style.stroke || '',
                 strokeWidth: target.style.strokeWidth || ''
-            });
-        }
+            }; // CHANGE
+            highlightDomCache.set(cell.id, entry); // CHANGE
+        } // CHANGE
 
         target.style.stroke = color || ORDINARY_LINK_OVERLAY_COLOR; // CHANGE: fallback vertex outlines match ordinary link blue.
         target.style.strokeWidth = (widthPx || 3) + 'px';
+        entry.color = target.style.stroke; entry.width = target.style.strokeWidth; // CHANGE: retain CSS-normalized highlight values independently of native border styles.
         markHighlighted(cell);
     }
 
+    /** Repaint only an active live outline; native rendering has just supplied its current normal styles. */ // CHANGE
+    function restoreDomHighlightAfterRedraw(state) { // CHANGE
+        if (linkingDisposed || !state || !state.cell) return; // CHANGE
+        const entry = highlightDomCache.get(state.cell.id); // CHANGE
+        if (!entry || entry.cell !== state.cell || model.getCell(state.cell.id) !== state.cell) return; // CHANGE
+        if (graph.getView().getState(state.cell) !== state || !graph.isCellVisible(state.cell)) return; // CHANGE: preview/export states and hidden cells never acquire a live selection outline.
+        const target = domHighlightTarget(state); // CHANGE
+        if (!target) return; // CHANGE
+        entry.target = target; // CHANGE
+        entry.stroke = target.style.stroke || ''; entry.strokeWidth = target.style.strokeWidth || ''; // CHANGE: deselection restores freshly rendered styles, including theme and authored style edits.
+        target.style.stroke = entry.color; target.style.strokeWidth = entry.width; // CHANGE: synchronous style-only restoration cannot trigger layout or rebuild connectors.
+    } // CHANGE
+
     function clearDomHighlights() {
-        const view = graph.getView();
-        for (const [id, prev] of highlightDomCache.entries()) {
-            const cell = model.getCell(id);
-            if (!cell) continue;
-            const st = view.getState(cell);
-            if (!st || !st.shape || !st.shape.node) continue;
-
-            const root = st.shape.node;
-            let target = root.querySelector('path, rect');
-            if (!target) target = root;
-
-            target.style.stroke = prev.stroke;
-            target.style.strokeWidth = prev.strokeWidth;
-        }
+        for (const entry of highlightDomCache.values()) { // CHANGE
+            entry.target.style.stroke = entry.stroke; entry.target.style.strokeWidth = entry.strokeWidth; // CHANGE: restore the recorded node rather than writing an old style onto a replacement state.
+        } // CHANGE
         highlightDomCache.clear();
         highlightedIds.clear();
     }
@@ -1582,6 +1591,15 @@ Draw.loadPlugin(function (ui) {
     let linkingDisposed = false, highlightRefreshTimer = null, viewRefreshTimer = null; // CHANGE
     let highlightRefreshPending = false; // NEW: coalesce model/year changes after board reflow
     let refreshingCurrentHighlight = false; // CHANGE: protect visual refresh from synchronous overlay callbacks
+
+    // Restore outlines at the actual shape-paint boundary, before validation or a browser frame returns. // CHANGE
+    const highlightRenderer = graph.cellRenderer, nativeHighlightRedraw = highlightRenderer && highlightRenderer.doRedrawShape; // CHANGE
+    function redrawWithLinkHighlight(state) { // CHANGE
+        const result = nativeHighlightRedraw.apply(this, arguments); // CHANGE: preserve earlier renderer hooks, their arguments, return values, and exceptions.
+        restoreDomHighlightAfterRedraw(state); // CHANGE
+        return result; // CHANGE
+    } // CHANGE
+    if (typeof nativeHighlightRedraw === 'function') highlightRenderer.doRedrawShape = redrawWithLinkHighlight; // CHANGE: lightweight hosts without a renderer retain their existing selection behavior.
 
     /** Rebuilds connector membership once after the current model changes settle. */ // NEW
     function requestCurrentHighlightRefresh() { // NEW
@@ -2447,6 +2465,8 @@ Draw.loadPlugin(function (ui) {
         window.removeEventListener('trellisHistoryBeforeRestore', beforeLinkHistoryRestore); window.removeEventListener('trellisHistoryAfterRestore', afterLinkHistoryRestore); // CHANGE
         window.removeEventListener('trellisUsersSessionChanged', linkOverlays.refreshAll); window.removeEventListener('trellisUsersStoreChanged', linkOverlays.refreshAll); // NEW
         window.removeEventListener('storage', reloadLinkVisibilityPreference); // NEW
+        if (highlightRenderer && highlightRenderer.doRedrawShape === redrawWithLinkHighlight) highlightRenderer.doRedrawShape = nativeHighlightRedraw; // CHANGE: a later plugin still owns any wrapper it installed around this one.
+        clearDomHighlights(); // CHANGE: release rendered-node references and their visual styles before native destruction.
         linkOverlays.clearAll(); linkVisibilityPreferences.clear(); return destroyLinkVisibilityGraph.apply(this, arguments); // NEW
     }; // NEW
 

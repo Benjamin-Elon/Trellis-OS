@@ -127,10 +127,10 @@ module.exports = async function quickstartProduction({ window, until, output }) 
     const savedPosition = await run('smokeUi.editor.graph.__trellisQuickstart.getState().preferences.position'); // NEW
 
     await run("(async()=>{smokeUi.editor.graph.__trellisQuickstart.close();await new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject));await TrellisGardenHome.openPath(smokeUi,smokeUi.getCurrentFile().fileObject.path);})()");
-    await wait("smokeUi.editor.graph.__trellisQuickstart.getState().offering && !![...document.querySelectorAll('.trellis-quickstart-card button')].find(node=>node.textContent==='Do not show again')", 'offer repeats on actual diagram reopen');
+    await wait("smokeUi.editor.graph.__trellisQuickstart.getState().offering && !!document.querySelector('input[data-quickstart-focus=disable-automatic]')", 'offer repeats on actual diagram reopen'); // CHANGE
     assert.deepEqual(await run('smokeUi.editor.graph.__trellisQuickstart.getState().preferences.position'), savedPosition); // NEW
     assert.deepEqual(await run("(()=>{const box=document.querySelector('.trellis-quickstart-card').getBoundingClientRect();return {x:box.left,y:box.top};})()"), savedPosition); // NEW
-    await run("[...document.querySelectorAll('.trellis-quickstart-card button')].find(node=>node.textContent==='Do not show again').click()");
+    await run("document.querySelector('input[data-quickstart-focus=disable-automatic]').click()"); // CHANGE
     await run("TrellisGardenHome.openPath(smokeUi,smokeUi.getCurrentFile().fileObject.path)");
     assert.equal(await run('smokeUi.editor.graph.__trellisQuickstart.getState().offering'), false);
     await run("smokeUi.actions.get('trellisQuickstart').funct()");

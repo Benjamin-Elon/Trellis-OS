@@ -154,6 +154,8 @@ function dashboardContextHarness() {
         graph, model, document: {}, GARDEN_PICKER_NO_CITY: "No city",
         dashboardDisposed: false, MODULE_CURRENT_YEAR_ATTR: "current_year", // NEW
         ui: { getCurrentFile() { return {}; } },
+        ensureViewportToolbar() { return context.toolbar; }, // NEW
+        toolbar: { leftControls: { style: {} }, returnButton: { style: {} }, availabilityNote: {} }, // NEW
         window: { TrellisPreferences: { gardenView: () => ({ getYear: garden => Number(garden.attrs.fixturePersonalYear || 2026) }) }, Trellis: { users: { getEligibleShareScopes(cells) {
             shareSelections.push(cells);
             return { ok: cells.length > 0, reason: cells.length ? "" : "Select a scope" };
@@ -286,6 +288,25 @@ test("zero and multiple gardens preserve selection and ambiguity rules", () => {
         assert.equal(resolved.reason, reason);
         assert.equal(resolved.allGardens.length, 2);
     }
+}); // NEW
+
+test('drawing pages offer a renamed workspace shortcut and restore controls on return', () => { // NEW
+    const { context, showPage } = dashboardContextHarness(); // NEW
+    const first = { getName: () => 'Allotments' }; // NEW
+    context.ui.pages = [first, {}]; // NEW
+    context.window.TrellisContentPolicy = { isWorkspace: ui => ui.currentPage === first }; // NEW
+    context.ui.currentPage = context.ui.pages[1]; // NEW
+    showPage(); // NEW
+    context.refreshViewportToolbarForSelection(); // NEW
+    assert.equal(context.toolbar.leftControls.style.display, 'none'); // NEW
+    assert.equal(context.toolbar.returnButton.textContent, 'Go to Allotments'); // NEW
+    first.getName = () => 'Kitchen garden'; // NEW
+    context.refreshViewportToolbarForSelection(); // NEW
+    assert.equal(context.toolbar.returnButton.textContent, 'Go to Kitchen garden'); // NEW
+    context.ui.currentPage = first; // NEW
+    context.refreshViewportToolbarForSelection(); // NEW
+    assert.equal(context.toolbar.returnButton.style.display, 'none'); // NEW
+    assert.equal(context.toolbar.leftControls.style.display, 'flex'); // NEW
 }); // NEW
 
 test("default context follows garden count, conversion, undo, and current-page changes", () => {

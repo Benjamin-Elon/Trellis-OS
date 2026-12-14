@@ -22,8 +22,8 @@ for (const name of ['app-data', 'documents', 'session', 'user-data']) fs.mkdirSy
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('documents', path.join(profile, 'documents')); // NEW
 app.setPath('userData', path.join(profile, 'user-data')); app.setPath('sessionData', path.join(profile, 'session')); // NEW
 if (!foregroundPlanting && !process.argv.includes('--saving-redesign')) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); } // CHANGE: foreground profiling retains normal application graphics.
-if (process.argv.includes('--creation-regression') || process.argv.includes('--saving-redesign') || process.argv.includes('--fold-controls-regression')) app.commandLine.appendSwitch('no-sandbox'); // CHANGE: isolated native regression profiles must also run where Windows cannot initialize Chromium's renderer sandbox.
-if (process.argv.includes('--fold-controls-regression')) app.commandLine.appendSwitch('disable-frame-rate-limit'); // CHANGE: hidden pointer scenarios need native animation frames.
+if (process.argv.includes('--creation-regression') || process.argv.includes('--saving-redesign') || process.argv.includes('--fold-controls-regression') || process.argv.includes('--link-highlights-regression') || process.argv.includes('--scheduler-viewport-regression')) app.commandLine.appendSwitch('no-sandbox'); // CHANGE: isolated native regression profiles must also run where Windows cannot initialize Chromium's renderer sandbox.
+if (process.argv.includes('--fold-controls-regression') || process.argv.includes('--link-highlights-regression') || process.argv.includes('--scheduler-viewport-regression')) app.commandLine.appendSwitch('disable-frame-rate-limit'); // CHANGE: hidden pointer scenarios need native animation frames.
 if (!foregroundPlanting) { // NEW: preserve actual foreground frame pacing, occlusion, timers and GC defaults.
     app.commandLine.appendSwitch('disable-renderer-backgrounding'); // NEW
     app.commandLine.appendSwitch('disable-background-timer-throttling'); // NEW
@@ -100,7 +100,10 @@ app.whenReady().then(async () => { // NEW
         void 0; // NEW
     `); // NEW
     if (process.argv.includes('--saving-redesign')) { await require('./saving-redesign-production.cjs')({ run, win, project, profile, until }); if (process.env.TRELLIS_REDESIGN_SOURCE_ROOT) require('../../scripts/check-coordinator-qualification.cjs').verifyRuntime(project, process.env.TRELLIS_REDESIGN_SOURCE_ROOT); finish(0); return; } // CHANGE: incident copies are exercised only in the test-owned identity/profile.
+    if (process.argv.includes('--history-audit')) { await require('./session-history-production.cjs')({ run, project, until }); finish(0); return; } // NEW: reuse authenticated private-project startup and owned shutdown.
     if (process.argv.includes('--creation-regression')) { await require('./module-creation-production.cjs')({ run, win, project, until }); finish(0); return; } // CHANGE
+    if (process.argv.includes('--link-highlights-regression')) { await require('./link-highlights-production.cjs')({ run, win }); finish(0); return; } // CHANGE: exercise the actual plugin set and native presentation redraw chain.
+    if (process.argv.includes('--scheduler-viewport-regression')) { await require('./scheduler-viewport-production.cjs')({ run, win, until }); finish(0); return; } // CHANGE: retain draw.io's infinite-canvas normalization during scheduling.
     if (process.argv.includes('--fold-controls-regression')) { // CHANGE
         await run('(async()=>{await Trellis.sharing.whenDocumentReady();await Trellis.sharing.settleObjectEdits();return true})()'); // CHANGE
         const scenarios = require('./fold-controls-scenarios.cjs'); // CHANGE

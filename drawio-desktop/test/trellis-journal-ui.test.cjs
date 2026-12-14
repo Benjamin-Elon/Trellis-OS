@@ -8,7 +8,7 @@ function fixture(t, { manager = true, pending = false, uncertain = false, unread
     t.after(() => w.close()); // NEW
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; // NEW
     w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); }; // NEW
-    for (const file of ['js/sanitizer/purify.min.js', 'js/trellis-content-policy.js', 'js/trellis-journal.js']) w.eval(fs.readFileSync(path.join(webapp, file), 'utf8')); // NEW
+    for (const file of ['js/sanitizer/purify.min.js', 'js/trellis-content-policy.js', 'js/trellis-ui-messages.js', 'js/trellis-journal.js']) w.eval(fs.readFileSync(path.join(webapp, file), 'utf8')); // CHANGE
     let canManage = manager, active = true, reject = false, revision = 1, accepted = false, recovery = null; // NEW
     const original = { title: 'Winter in the garden', body: '<p>Mulching our beds.</p>', photos: [{ asset: 'asset-one', thumbnail: 'thumb-one', caption: 'Winter beds', alt: 'Mulched raised beds' }] }; // NEW
     let published = structuredClone(original), draft = null; const calls = []; // NEW
@@ -82,15 +82,15 @@ test('dirty navigation offers an explicit decision; stale saves preserve editabl
 test('pending delivery can close safely while the submitted draft remains in recovery', async t => { // NEW
     const f = fixture(t, { pending: true }); await tick(); f.click('New post'); await tick(); // NEW
     const title = f.w.document.querySelector('[aria-label="Post title"]'); title.value = 'Queued post'; title.dispatchEvent(new f.w.Event('input')); f.click('Save draft'); await tick(); // NEW
-    assert.match(f.w.document.querySelector('.trellis-journal-status').textContent, /Waiting for the coordinator/); assert.ok(f.recovery()); // NEW
-    f.click('Close · Continue in background'); assert.equal(f.w.document.querySelector('dialog'), null); // NEW
+    assert.match(f.w.document.querySelector('.trellis-journal-status').textContent, /Saved on this device · confirmation pending/); assert.ok(f.recovery()); // CHANGE: pending remains distinct from a completed save.
+    f.click('Close · Keep trying'); assert.equal(f.w.document.querySelector('dialog'), null); // NEW // CHANGE: plain-language UI. // CHANGE: plain-language UI.
 }); // NEW
 
 test('uncertain storage outcomes explain background retry and retain the pending close action', async t => { // CHANGE
     const f = fixture(t, { pending: true, uncertain: true }); await tick(); f.click('New post'); await tick(); // CHANGE
     const title = f.w.document.querySelector('[aria-label="Post title"]'); title.value = 'Uncertain save'; title.dispatchEvent(new f.w.Event('input')); f.click('Save draft'); await tick(); // CHANGE
-    assert.match(f.w.document.querySelector('.trellis-journal-status').textContent, /retry the original change in the background/); assert.ok(f.recovery()); // CHANGE
-    f.click('Close · Continue in background'); assert.equal(f.w.document.querySelector('dialog'), null); // CHANGE
+    assert.match(f.w.document.querySelector('.trellis-journal-status').textContent, /Confirmation pending\. Trellis will keep trying/); assert.ok(f.recovery()); // CHANGE
+    f.click('Close · Keep trying'); assert.equal(f.w.document.querySelector('dialog'), null); // CHANGE // CHANGE: plain-language UI. // CHANGE: plain-language UI.
 }); // CHANGE
 
 test('identity changes close journal and nested photos without leaving private content behind', async t => { // NEW

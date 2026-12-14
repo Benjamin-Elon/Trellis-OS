@@ -36,6 +36,28 @@ function transact(before, after, actor) { // NEW
     return transactCurrent(before, [claim, edit], 2000); // NEW
 } // NEW
 
+/** Only a validated new garden may supply planting creation authority before publication. */ // NEW
+test('pending garden creation authorizes its creator without trusting proposed authority', () => { // NEW
+    const before = permissionSnapshot(inspectDiagram(fixture())); // NEW
+    const garden = { ...before.cells[key('garden')], id: 'new', key: key('new'), attributes: { garden_module: '1', trellis_owner_user_id: 'owner' } }; // NEW
+    const project = (cell, accounts = before.store) => C.snapshot({ store: accounts, cells: [...Object.values(before.cells), cell] }); // NEW
+    const pending = (after, actor = 'owner', target = garden.key) => C.authorizePendingCreation(before, after, actor, 'createPlanting', target, 1001, { policy: before }); // NEW
+    assert.equal(pending(project(garden)).allowed, true); // NEW
+    const adminGarden = { ...garden, attributes: { ...garden.attributes, trellis_owner_user_id: 'admin' } }; // NEW
+    assert.equal(pending(project(adminGarden), 'admin').allowed, true); // NEW
+    assert.equal(pending(project({ ...adminGarden, parent: key('missing') }), 'admin').allowed, false); // NEW
+    const revoked = C.snapshot({ ...before, store: { ...before.store, users: before.store.users.map(user => user.id === 'owner' ? { ...user, disabled: true } : user) }, cells: Object.values(before.cells) }); // NEW
+    assert.equal(C.authorizePendingCreation(before, project(garden), 'owner', 'createPlanting', garden.key, 1002, { policy: revoked }).allowed, false); // NEW
+    assert.equal(pending(before).allowed, false); // NEW
+    assert.equal(pending(project(garden), 'admin', key('garden')).allowed, false); // NEW
+    for (const attributes of [{ garden_bed: '1' }, { garden_module: '1' }, { garden_module: '1', trellis_owner_user_id: 'other' }]) { // NEW
+        assert.equal(pending(project({ ...garden, attributes }), 'admin').allowed, false); // NEW
+    } // NEW
+    const forged = { ...garden, attributes: { ...garden.attributes, trellis_access_grants_json: JSON.stringify([grant('visitor', 'gardener')]) } }; // NEW
+    assert.equal(pending(project(forged), 'visitor').allowed, false); // NEW
+    const promoted = { ...store, users: users.map(user => user.id === 'visitor' ? { ...user, admin: true } : user) }; // NEW
+    assert.equal(pending(project({ ...garden, parent: key('foreign') }, promoted), 'visitor').allowed, false); // NEW
+}); // NEW
 /** Realistic companion facts exercise physical garden identity independently of stored role hints. */ // CHANGE
 function membershipFixture(options = {}) { // CHANGE
     const original = permissionSnapshot(inspectDiagram(fixture())), facts = Object.values(original.cells).filter(cell => !['team', 'role'].includes(cell.id)).map(cell => ({ ...cell })); // CHANGE
@@ -556,3 +578,27 @@ test('later profile publication permits only the active member avatar through na
     assert.equal(validatePermissionChanges(initial, updated('disabled', user => { user.projectProfile.avatar = avatar; }), 'disabled', 1000).allowed, false); // NEW
     const privateSource = updated('gardener', user => { user.projectProfile.avatar = { ...avatar, editing: { sourceDataUrl: avatar.dataUrl, shape: 'circle', zoom: 1, centerX: 0.5, centerY: 0.5 } }; }); assert.equal(validatePermissionChanges(initial, privateSource, 'gardener', 1000).allowed, false); // NEW
 }); // NEW
+
+test('geographic publication is owner-controlled, tracks moves and expires on detachment', async () => { // NEW
+    const {publishedGardenPoints}=await import('../src/main/trellis-map-publications.js');
+    const binding={communityId:'community',generation:'join-1'}, members=[{userId:'owner'}];
+    function located(lng,visibility) {
+        const anchor=escaped(JSON.stringify({v:1,lat:48.234,lng,bearing:45}));
+        const grant=escaped(JSON.stringify({v:1,...binding,visibility,owner:'owner'}));
+        return inspectDiagram(fixture().replace('garden_module="1"','garden_module="1" trellis_geographic_anchor="'+anchor+'"'+
+            (visibility?' trellis_geographic_publication="'+grant+'"':'')));
+    }
+    const privateGarden=located(11.02), shared=located(11.02,'approximate'), moved=located(11.86,'approximate');
+    const allow=(from,to,user)=>C.validateTransition(permissionSnapshot(from),permissionSnapshot(to),user,1000).allowed;
+    assert.equal(allow(privateGarden,shared,'owner'),true);
+    assert.equal(allow(privateGarden,shared,'admin'),false);
+    assert.equal(allow(shared,privateGarden,'admin'),true);
+    assert.equal(allow(shared,privateGarden,'gardener'),false);
+    assert.equal(allow(shared,moved,'admin'),false);
+    assert.equal(allow(shared,moved,'owner'),true);
+    assert.deepEqual(publishedGardenPoints(moved,binding,members),[{lat:48.2,lng:11.9,visibility:'approximate'}]);
+    assert.deepEqual(publishedGardenPoints(located(11.86,'exact'),binding,members),[{lat:48.234,lng:11.86,visibility:'exact'}]);
+    assert.deepEqual(publishedGardenPoints(moved,{...binding,generation:'join-2'},members),[]);
+    assert.deepEqual(publishedGardenPoints(moved,binding,[]),[]);
+    assert.deepEqual(publishedGardenPoints(privateGarden,binding,members),[]);
+});

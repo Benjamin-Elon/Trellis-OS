@@ -1,5 +1,6 @@
 const { test } = require('node:test'), assert = require('node:assert/strict'); // NEW
 const { createExclusiveTimers, traceSummary, cpuSummary, distribution, validateFixture } = require('./helpers/planting-foreground-metrics.cjs'); // CHANGE
+const { comparisonConfig, PHASES, PASSES, phaseKey } = require('./helpers/planting-foreground-protocol.cjs'); // CHANGE
 test('nested and recursive timings preserve returns, exceptions and exclusive accounting', () => { // NEW
     let now = 0; const timers = createExclusiveTimers(() => now); timers.start(); // NEW
     const answer = timers.timed('geometry', () => { now += 2; timers.timed('labels', () => { now += 3; timers.timed('labels', () => { now += 4; }); }); now += 1; return 42; }); // NEW
@@ -9,16 +10,45 @@ test('nested and recursive timings preserve returns, exceptions and exclusive ac
     timers.start(); assert.deepEqual(timers.stop().totals, {}); timers.timed('disabled', () => now++); assert.deepEqual(timers.stop().totals, {}); // NEW
 }); // NEW
 test('resume accepts intact completed phases and rejects changed configuration, partial samples and cached artwork', () => { // NEW
-    const config = { sourceHash: 'frozen', count: 25, kind: 'detail', samples: 30 }, fixture = { groups: 25, circles: 375, renderedGroups: 25, renderedCircles: 375, cache: { enabled: false, entries: 0 } }; // NEW
-    const record = { complete: true, pass: 'control-before', phase: 'hover', diagnostic: false, fixture, samples: Array.from({ length: 30 }, () => ({ latencyMs: 40, frames: [16.7, 16.7] })) }; // NEW
-    const report = { config, complete: false, phases: { 'control-before-hover': record }, invalidCaptures: [{ samples: [{ latencyMs: 1 }] }] }; // NEW
+    const config = comparisonConfig('/output', 'frozen', 'native'), fixture = { groups: 250, circles: 1000, summaries: 0, renderedGroups: 250, renderedCircles: 1000, coverage: { visibleCircles: 1000 }, cache: { enabled: false, entries: 0 } }; // CHANGE
+    const record = { complete: true, variant: 'native', pass: 'scored', phase: 'hover', diagnostic: false, fixture, samples: Array.from({ length: 30 }, () => ({ latencyMs: 40, frames: [16.7, 16.7], accounting: null, coverage: fixture.coverage, cache: fixture.cache })) }; // CHANGE
+    const key = 'native/scored/hover', report = { schema: 2, config, complete: false, phases: { [key]: record }, invalidCaptures: [{ samples: [{ latencyMs: 1 }] }] }; // CHANGE
     assert.equal(validateFixture(report, config, false), report); assert.throws(() => validateFixture(report, config), /Incomplete/); // NEW
     assert.throws(() => validateFixture(report, { ...config, sourceHash: 'changed' }, false), /incompatible/); // NEW
-    for (const mutate of [copy => copy.phases['control-before-hover'].samples.pop(), copy => { copy.phases['control-before-hover'].fixture.cache.enabled = true; }, copy => { copy.phases['control-before-hover'].fixture.renderedCircles--; }, copy => { copy.phases['control-before-hover'].samples[0].frames = [-1]; }, copy => { copy.phases['control-before-hover'].diagnostic = true; }]) { // NEW
+    for (const mutate of [copy => copy.phases[key].samples.pop(), copy => { copy.phases[key].fixture.cache.enabled = true; }, copy => { copy.phases[key].fixture.renderedCircles--; }, copy => { copy.phases[key].samples[0].frames = [-1]; }, copy => { copy.phases[key].diagnostic = true; }, copy => { copy.phases[key].samples[0].accounting = {}; }, copy => { copy.phases[key].samples[0].coverage.visibleCircles--; }]) { // CHANGE
         const copy = structuredClone(report); mutate(copy); assert.throws(() => validateFixture(copy, config, false)); // NEW
     } // NEW
-    const diagnostic = structuredClone(report); diagnostic.phases = { 'diagnostic-hover': { ...structuredClone(record), pass: 'diagnostic', diagnostic: true } }; assert.throws(() => validateFixture(diagnostic, config, false), /diagnostic attribution/); // NEW
+    const diagnostic = structuredClone(report); diagnostic.phases = { 'native/diagnostic/hover': { ...structuredClone(record), pass: 'diagnostic', diagnostic: true, samples: record.samples.slice(0, 4) } }; assert.throws(() => validateFixture(diagnostic, config, false), /diagnostic attribution/); // CHANGE
+    assert.throws(() => validateFixture({ ...report, schema: 1 }, config, false), /incompatible/); // CHANGE
 }); // NEW
+test('one round contains thirty clean samples and four unscored samples for every format', () => { // CHANGE
+    for (const variant of ['native', 'svg', 'png']) { // CHANGE
+        const config = comparisonConfig('/output', 'frozen', variant), cache = { enabled: variant !== 'native', format: variant, entries: variant === 'native' ? 0 : 250 }; // CHANGE
+        const fixture = { groups: 250, circles: 1000, summaries: 0, renderedGroups: 250, renderedCircles: 1000, coverage: { visibleCircles: 1000 }, cache }; // CHANGE
+        const report = { schema: 2, config, complete: true, phases: {} }; // CHANGE
+        for (const pass of PASSES) for (const phase of PHASES) { // CHANGE
+            const diagnostic = pass === 'diagnostic', sample = { latencyMs: 40, frames: [16.7], accounting: diagnostic ? {} : null, coverage: fixture.coverage, cache }; // CHANGE
+            report.phases[phaseKey(variant, pass, phase)] = { variant, pass, phase, complete: true, diagnostic, fixture, samples: Array.from({ length: phase === 'idle' ? 1 : diagnostic ? 4 : 30 }, () => structuredClone(sample)), engine: {}, exclusive: {} }; // CHANGE
+        } // CHANGE
+        assert.equal(validateFixture(report, config), report); const copy = structuredClone(report); copy.phases[phaseKey(variant, 'diagnostic', 'zoom')].samples.push(copy.phases[phaseKey(variant, 'diagnostic', 'zoom')].samples[0]); assert.throws(() => validateFixture(copy, config), /samples/); // CHANGE
+    } // CHANGE
+}); // CHANGE
+test('qualification requires attributed full-renderer samples and complete caches for all three formats', () => { // CHANGE
+    const { validateQualification } = require('../scripts/profile-planting-foreground.cjs'), config = comparisonConfig('/qualification', 'frozen'); // CHANGE
+    const report = { schema: 2, config, complete: true, phases: {}, preparations: {} }; // CHANGE
+    for (const variant of config.variants) { // CHANGE
+        const cache = { enabled: variant !== 'native', format: variant, entries: variant === 'native' ? 0 : 250, cached: variant === 'native' ? 0 : 250 }, fixture = { groups: 250, circles: 1000, summaries: 0, renderedGroups: 250, renderedCircles: 1000, coverage: { visibleCircles: 1000 }, cache }; // CHANGE
+        report.preparations[variant] = { fixture }; // CHANGE
+        for (const pass of PASSES) for (const phase of PHASES) { // CHANGE
+            const diagnostic = pass === 'diagnostic', sample = { latencyMs: 40, frames: [16.7], accounting: diagnostic ? {} : null, coverage: fixture.coverage, cache }; // CHANGE
+            report.phases[phaseKey(variant, pass, phase)] = { variant, pass, phase, complete: true, diagnostic, fixture, samples: Array.from({ length: phase === 'idle' ? 1 : 2 }, () => structuredClone(sample)), engine: { eventCounts: { Paint: 1 } }, exclusive: { 'geometry-validation': { count: 1 }, 'labels.plant': { count: 1 } }, rendererCpu: [{}], mainCpu: [{}] }; // CHANGE
+        } // CHANGE
+    } // CHANGE
+    assert.doesNotThrow(() => validateQualification(report, config)); // CHANGE
+    const incompleteCache = structuredClone(report); incompleteCache.preparations.png.fixture.cache.cached--; assert.throws(() => validateQualification(incompleteCache, config), /warm-cache coverage/); // CHANGE
+    const absentLabels = structuredClone(report); for (const row of Object.values(absentLabels.phases).filter(row => row.variant === 'svg')) delete row.exclusive['labels.plant']; assert.throws(() => validateQualification(absentLabels, config), /attribution/); // CHANGE
+    const absentCpu = structuredClone(report); for (const row of Object.values(absentCpu.phases).filter(row => row.variant === 'native')) row.rendererCpu = []; assert.throws(() => validateQualification(absentCpu, config), /CPU profiles/); // CHANGE
+}); // CHANGE
 test('trace intervals are clipped to sample windows and partitioned separately by thread', () => { // NEW
     const events = [{ name: 'PF:start:a', ts: 0 }, { name: 'PF:end:a', ts: 20000 }, { name: 'PF:sample-start:a:0', ts: 1000 }, { name: 'PF:sample-end:a:0', ts: 10000 }, { name: 'RunTask', ph: 'X', pid: 1, tid: 2, ts: 0, dur: 20000 }, { name: 'FunctionCall', ph: 'B', pid: 1, tid: 2, ts: 2000 }, { ph: 'E', pid: 1, tid: 2, ts: 8000 }, { name: 'Layout', ph: 'X', pid: 1, tid: 2, ts: 4000, dur: 2000 }, { name: 'RasterTask', ph: 'X', pid: 1, tid: 3, ts: 2000, dur: 5000 }]; // NEW
     const result = traceSummary(events, 'a', 1); assert.equal(result.windowMs, 9); // NEW
@@ -30,6 +60,7 @@ test('CPU self time keeps idle explicit and raw sample distributions intact', ()
     const result = cpuSummary({ nodes: [{ id: 1, callFrame: { functionName: '(idle)' } }, { id: 2, callFrame: { functionName: 'label', url: 'test.js', lineNumber: 4 } }], samples: [1, 2, 2], timeDeltas: [1000, 2000, 1000] }); // NEW
     assert.equal(result[0].sampledMs, 3); assert.equal(result[1].functionName, '(idle)'); // NEW
     assert.deepEqual(distribution([3, 1, 2]), { count: 3, p50: 2, p95: 3, max: 3, samples: [3, 1, 2] }); // NEW
+    const scoped = cpuSummary({ startTime: 0, nodes: [{ id: 1, callFrame: { functionName: 'coverage' } }, { id: 2, callFrame: { functionName: 'native' } }], samples: [1, 2, 1], timeDeltas: [1000, 2000, 1000] }, [[1500, 2500]]); assert.equal(scoped.length, 1); assert.equal(scoped[0].functionName, 'native'); assert.equal(scoped[0].sampledMs, 1); // CHANGE
 }); // NEW
 test('renderer observers restore native methods and preserve a later replacement', () => { // NEW
     const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'); // NEW
@@ -55,3 +86,9 @@ test('cancelled native preparation cannot resume into a replacement capture', as
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'helpers/planting-foreground-renderer.js'), 'utf8'), { window, smokeUi: { editor: { graph } }, Trellis: { users: { getCurrentUser: () => ({ id: 'fixture-owner' }) }, sharing: { whenEditingReady: () => new Promise(resolve => { release = resolve; }) } }, performance, requestAnimationFrame() {}, cancelAnimationFrame() {} }); // NEW
     const preparation = window.foregroundPlanting.prepare('selection', 0); window.foregroundPlanting.uninstall(); release(); await assert.rejects(preparation, /PROFILE_CANCELLED/); // NEW
 }); // NEW
+test('cancelled fixture construction cannot submit a native edit after a pending acquisition resolves', async () => { // CHANGE
+    const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'); let release, edits = 0; // CHANGE
+    const garden = {}, window = {}, graph = { model: { getCell: () => garden }, getDefaultParent: () => ({}), stopEditing() {}, clearSelection() {}, __trellisPlantingGroup: { imageCache: { setEnabled() {} } }, __trellisEditContext: { apply() { edits++; } } }; // CHANGE
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'helpers/planting-foreground-renderer.js'), 'utf8'), { window, smokeUi: { editor: { graph } }, Trellis: { users: { getCurrentUser: () => ({ id: 'fixture-owner' }), canCreatePlanting: () => true }, sharing: { whenEditingReady: () => new Promise(resolve => { release = resolve; }) } }, console, performance, requestAnimationFrame() {}, cancelAnimationFrame() {} }); // CHANGE
+    const construction = window.foregroundPlanting.fixture(); window.foregroundPlanting.uninstall(); release(); await assert.rejects(construction, /PROFILE_CANCELLED/); assert.equal(edits, 0); // CHANGE
+}); // CHANGE

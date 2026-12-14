@@ -1,0 +1,109 @@
+// NEW: Shared physical scale and pure geographic operations for the desktop editor.
+(function (root) {
+    'use strict';
+    const metresPerUnit = 0.01, circumference = 2 * Math.PI * 6378137;
+    const radians = Math.PI / 180, wrap = x => ((x + 180) % 360 + 360) % 360 - 180;
+    const ground = lat => circumference * Math.cos(lat * radians);
+    const zoom = (lat, scale) => Math.log2(ground(lat) * scale / (512 * metresPerUnit));
+    const scale = (lat, z) => 512 * 2 ** z * metresPerUnit / ground(lat);
+    const key = 'trellis_geographic_anchor';
+    const attribute = (cell, name) => cell?.getAttribute?.(name) ?? cell?.value?.getAttribute?.(name);
+    const garden = c => attribute(c, 'garden_module') === '1' || attribute(c, 'trellis_garden_module') === '1' || attribute(c, 'module_type') === 'garden';
+
+    /** Anchor the centre of the garden. Bearing is clockwise from geographic north. */
+    function anchor(input) {
+        try {
+            const a = typeof input === 'string' ? JSON.parse(input) : input;
+            if (a?.v !== 1 || ![a.lat,a.lng,a.bearing].every(Number.isFinite) ||
+                Math.abs(a.lat) > 85.05112878 || Math.abs(a.lng) > 180) return null;
+            return { v:1, lat:a.lat, lng:a.lng, bearing:wrap(a.bearing) };
+        } catch { return null; }
+    }
+
+    /** Rotate a local offset into the tangent plane, using the same Mercator scale as MapLibre. */
+    function forward(a, x, y) {
+        const b = a.bearing * radians, k = metresPerUnit * 2 * Math.PI / ground(a.lat);
+        const north = Math.asinh(Math.tan(a.lat * radians)) - k * (x * Math.sin(b) + y * Math.cos(b));
+        return [wrap(a.lng + k * (x * Math.cos(b) - y * Math.sin(b)) / radians), Math.atan(Math.sinh(north)) / radians];
+    }
+    function inverse(a, lng, lat) {
+        const b = a.bearing * radians, k = ground(a.lat) / (metresPerUnit * 2 * Math.PI);
+        const x = wrap(lng - a.lng) * radians * k;
+        const y = (Math.asinh(Math.tan(a.lat * radians)) - Math.asinh(Math.tan(lat * radians))) * k;
+        return [x * Math.cos(b) + y * Math.sin(b), y * Math.cos(b) - x * Math.sin(b)];
+    }
+
+    /** Only enumerate roots of the open project. Filter before reading positions or computing bounds. */
+    function entries(ui, allowed) {
+        const model = ui.editor.graph.getModel(), result = [];
+        for (const page of new Set([ui.currentPage, ...(ui.pages || [])])) {
+            if (page !== ui.currentPage) ui.updatePageRoot?.(page);
+            const visit = cell => {
+                if (!cell) return;
+                if (!garden(cell)) { (cell.children || []).forEach(visit); return; }
+                if (!allowed(cell) || !cell.geometry) return;
+                const label = attribute(cell,'garden_name') || attribute(cell,'label') || attribute(cell,'name') || 'Garden ' + cell.id;
+                result.push({ cell, page, name:String(label).replace(/<[^>]*>/g,''), a:anchor(attribute(cell,key)) });
+            };
+            visit(page === ui.currentPage ? model.getRoot() : page.root);
+        }
+        return result;
+    }
+    /** Account for the full footprint even when a garden is offscreen or straddles the date line. */
+    function corners(item) {
+        const { width, height } = item.cell.geometry;
+        return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y]) => forward(item.a,x*width/2,y*height/2));
+    }
+    function extent(points) {
+        if (!points.length) return null;
+        const xs = points.map(p => wrap(p[0])).sort((a,b) => a-b);
+        let gap = -1, start = xs[0];
+        xs.forEach((x,i) => {
+            const next = xs[i+1] ?? xs[0]+360;
+            if (next-x > gap) { start = wrap(next); gap = next-x; }
+        });
+        const ys = points.map(p => p[1]);
+        return [[start, Math.min(...ys)], [start+360-gap, Math.max(...ys)]];
+    }
+    function collapse(previous, equivalent, occupancy) {
+        return previous ? equivalent < .8 && occupancy < .85 : equivalent <= .7 && occupancy <= .75;
+    }
+    /** Only explicit owner choices can produce a public point. Never include the cell or local bounds. */
+    function preview(a, visibility) {
+        if (!a || !['approximate','exact'].includes(visibility)) return null;
+        const round = x => visibility === 'exact' ? x : Math.round(x * 10) / 10;
+        return {lat:round(a.lat), lng:round(a.lng), visibility};
+    }
+    /** XYZ cover with a 25 m minimum margin. Wrap columns, clip polar rows, pause oversized plans. */
+    function tiles(item) {
+        const {width,height} = item.cell.geometry;
+        const radius = Math.hypot(width,height) * metresPerUnit / 2;
+        const margin = Math.max(25, radius * 0.1);
+        const z = Math.ceil(Math.log2(ground(item.a.lat) / (256 * .5)));
+        const result = [];
+        for (let level = 6; level <= z; level++) {
+            const n = 2 ** level, pad = (radius + margin) / ground(item.a.lat) * n;
+            const x = (item.a.lng + 180) / 360 * n;
+            const y = (1 - Math.asinh(Math.tan(item.a.lat * radians)) / Math.PI) / 2 * n;
+            for (let i = Math.floor(x-pad); i <= Math.floor(x+pad); i++) {
+                for (let j = Math.max(0,Math.floor(y-pad)); j <= Math.min(n-1,Math.floor(y+pad)); j++) {
+                    if (result.length >= 4096) throw Error('Large coverage area. Import a regional archive.');
+                    result.push([level,(i%n+n)%n,j]);
+                }
+            }
+        }
+        return result;
+    }
+    /** Isolate oversized gardens so order never affects other gardens' permitted coverage. */ // NEW
+    function coverage(items,onError) {
+        const keys=new Set();
+        for(const item of items) {
+            if (!item.a) continue;
+            try { for(const tile of tiles(item)) keys.add(tile.join('/')); }
+            catch(error) { onError?.(error,item); }
+        }
+        return keys;
+    }
+    root.TrellisSpatial = Object.freeze({metresPerUnit,unitsPerCm:0.01/metresPerUnit,wrap,zoom,scale,key,
+        garden,anchor,forward,inverse,entries,corners,extent,collapse,preview,tiles,coverage});
+})(typeof window === 'undefined' ? globalThis : window); // CHANGE: share conversions with Electron.

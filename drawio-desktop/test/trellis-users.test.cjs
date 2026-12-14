@@ -1773,6 +1773,43 @@ test("ordinary detached children remain rejected alongside authorized summary re
     assert.equal(summaryEditWasRejected(harness, changes), true); // NEW
 }); // NEW
 
+test('missing-reference editing guards follow the active page when cell IDs repeat', t => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; t.after(() => h.document.defaultView.close()); // CHANGE
+    identityFixture.seedProject(users, 'Owner'); users.stampCreatedOwner(h.module); // CHANGE
+    let page = 'available'; h.ui.currentPage = { getId: () => page }; // CHANGE
+    h.graph.__trellisReferenceUnavailable = { [JSON.stringify(['missing', h.module.id])]: { reason: 'Missing page definitions' } }; // CHANGE
+    const previous = h.card.value.cloneNode(true); h.card.setAttribute('label', 'Changed'); // CHANGE
+    const change = { constructor: { name: 'mxValueChange' }, cell: h.card, previous, value: h.card.value }; // CHANGE
+    assert.equal(users.canEditCell(h.card), true); assert.equal(users._test.changeAllowed(change), true); // CHANGE
+    page = 'missing'; assert.equal(users.canEditCell(h.card), false); assert.equal(users._test.changeAllowed(change), false); // CHANGE
+    page = 'available'; assert.equal(users.canEditCell(h.card), true); assert.equal(users._test.changeAllowed(change), true); // CHANGE
+}); // CHANGE
+
+test('missing-reference scheduling and invitation guards isolate pages and recover with their definitions', t => { // CHANGE
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; t.after(() => h.document.defaultView.close()); // CHANGE
+    h.module.style = 'module=1'; h.module.setAttribute('garden_module', '1'); // CHANGE
+    identityFixture.seedProject(users, 'Owner'); users.stampCreatedOwner(h.module); // CHANGE
+    const bed = appendChild(h.module, makeXmlCell(h.document, 'page-schedule-bed', { garden_bed: '1' })); h.model.cells.set(bed.id, bed); // CHANGE
+    let page = 'available'; h.ui.currentPage = { getId: () => page }; // CHANGE
+    h.graph.__trellisReferenceUnavailable = { [JSON.stringify(['missing', bed.id])]: { reason: 'Missing page definitions' } }; // CHANGE
+    assert.equal(users.getBedSchedulingDecision(bed).allowed, true); assert.equal(users.canInviteScopes([bed]).ok, true); // CHANGE
+    page = 'missing'; assert.equal(users.getBedSchedulingDecision(bed).reason, 'Missing page definitions'); assert.equal(users.canInviteScopes([bed]).ok, false); // CHANGE
+    h.graph.__trellisReferenceUnavailable = {}; assert.equal(users.getBedSchedulingDecision(bed).allowed, true); assert.equal(users.canInviteScopes([bed]).ok, true); // CHANGE
+}); // CHANGE
+
+test('bed scheduling respects locks and stale references even without project permissions', () => { // NEW
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users; // NEW
+    h.module.setAttribute('garden_module', '1'); // NEW
+    const bed = appendChild(h.module, makeXmlCell(h.document, 'schedule-bed', { garden_bed: '1' })); // NEW
+    h.model.cells.set(bed.id, bed); // NEW
+    assert.equal(users.isEnabled(), false); assert.equal(users.getBedSchedulingDecision(bed).allowed, true); // NEW
+    h.graph.isCellLocked = cell => cell === bed; assert.match(users.getBedSchedulingDecision(bed).reason, /read-only/); // NEW
+    h.graph.isCellLocked = () => false; h.graph.__trellisSharing = { isPendingCell: cell => cell === h.module }; // NEW
+    assert.match(users.getBedSchedulingDecision(bed).reason, /Refresh/); // NEW
+    delete h.graph.__trellisSharing; h.graph.__trellisReferenceUnavailable = { [JSON.stringify(['', bed.id])]: { reason: 'Missing definition' } }; // CHANGE: standalone scheduling receives page-qualified dependency keys.
+    assert.equal(users.getBedSchedulingDecision(bed).reason, 'Missing definition'); // NEW
+}); // NEW
+
 test("gardener grant creates and manages only owned planting groups", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
@@ -2951,9 +2988,9 @@ test('retained invite delivery retries and copies one full Unicode message witho
     assert.equal(h.prepared.length, 1); // NEW
     assert.equal(h.launches.length, 0); // CHANGE: only an explicit draft click can open a mail handler.
     assert.equal(h.preview().readOnly, true); // NEW
-    assert.match(h.delivery().querySelector('details').textContent, /chrome:\/\/settings\/handlers/); // NEW
-    assert.match(h.delivery().querySelector('details').textContent, /Not allowed.*×/); // NEW
-    assert.match(h.delivery().querySelector('details').textContent, /cannot.*confirm that a draft appeared/); // NEW
+    assert.match(h.delivery().querySelector('details').textContent, /Retry Email.*Copy Invitation/); // CHANGE: offer the existing manual fallback without browser setup mechanics.
+    assert.equal(h.delivery().querySelectorAll('details li').length, 3); // CHANGE
+    assert.match(h.delivery().querySelector('details').textContent, /send it from your email app/); // CHANGE: sending remains an explicit user action.
     h.button('Open email draft').focus(); h.button('Open email draft').click(); // CHANGE
     assert.equal(h.document.activeElement, h.preview()); // NEW
     await new Promise(setImmediate); // NEW

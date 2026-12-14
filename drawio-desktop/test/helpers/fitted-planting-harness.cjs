@@ -16,7 +16,7 @@ function loadFittedPlantingGeometry() { // CHANGE
     const model = { getChildCount: cell => (cell.children || []).length, getChildAt: (cell, i) => cell.children[i], isVertex: () => true }; // CHANGE
     const graph = { getModel: () => model, getCellStyle: cell => ({ rotation: cell.rotation || 0 }) }; // CHANGE
     const context = vm.createContext({ graph, mxConstants: { STYLE_ROTATION: 'rotation' }, console, window: { addEventListener() {} } }); // CHANGE: pure geometry fixtures do not dispatch crop-default UI events.
-    const config = source.slice(source.indexOf('    const PX_PER_CM'), source.indexOf('    // -------------------- Debug helper')); // CHANGE
+    const config = source.slice(source.indexOf('    // -------------------- Config'), source.indexOf('    // -------------------- Debug helper')); // CHANGE: load the tiler's current scale and slot constants together.
     const names = ['toPx', 'clamp', 'groupLabelMetrics', 'resolveAllowedOverhangPct', 'allowedOverhangForDiameter', 'bedFitLabelBandPxForSize', 'solveOuterHeightForPlantingFrame', // CHANGE
         'nearlySameNumber', 'toRad', 'rotateVectorModel', 'rotatePointAround', 'positionGeometryForLocalPoint', 'modelPointForLocalPoint', 'getTilerRotationDeg', // CHANGE
         'ymdValue', 'ymdIntervalsOverlap', 'plantingProposalConflictRank', 'computeGridStatsXY', 'classifyPlantingSlots', 'getXmlAttr', 'finiteNumberOrNull', // CHANGE

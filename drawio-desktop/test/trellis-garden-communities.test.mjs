@@ -234,26 +234,47 @@ async function registration(fixture, id) { // NEW
     return records.filter(record => record.payload.entry?.id === id).at(-1).payload.entry; // CHANGE: inspect the same latest signed registration selected by the service.
 } // NEW
 const deliveredFiles = new Map(); test.afterEach(() => deliveredFiles.clear()); // NEW: fixture transport retains only file stamps for the current isolated scenario.
-/** Emulate Syncthing's atomic completed-file replacement without overwriting a reader in place. */ // NEW
-async function deliverJson(from, to, headWriter) { // CHANGE
+let deliveryMs = 0; // NEW: measure fixture transport separately from coordinator work.
+/** Copy independent siblings in small batches, draining every write before a reader runs. */ // CHANGE
+async function deliverJson(from, to, headWriter, nested = false) { // CHANGE
+    const started = performance.now(); // NEW
     let entries; try { entries = await fs.readdir(from, { withFileTypes: true }); } catch (error) { if (error.code === 'ENOENT') return; throw error; } // CHANGE: an absent source subtree has no published records.
-    for (const entry of entries) { // CHANGE
-        if (entry.isDirectory()) await deliverJson(path.join(from, entry.name), path.join(to, entry.name), headWriter); // CHANGE
-        else if (entry.isFile() && entry.name.endsWith('.json')) { // NEW
+    for (const entry of entries) if (entry.isDirectory()) await deliverJson(path.join(from, entry.name), path.join(to, entry.name), headWriter, true); // CHANGE
+    const files = entries.filter(entry => entry.isFile() && entry.name.endsWith('.json')); // CHANGE
+    for (let offset = 0; offset < files.length; offset += 4) { // NEW
+        const batch = await Promise.allSettled(files.slice(offset, offset + 4).map(async entry => { // NEW
             const source = path.join(from, entry.name), target = path.join(to, entry.name), key = canonical([source, target, headWriter || null]); // NEW
-            const stamp = filename => fs.stat(filename, { bigint: true }).then(stat => stat.mtimeNs + ':' + stat.size).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
-            const [sourceStamp, targetStamp] = await Promise.all([stamp(source), stamp(target)]), prior = deliveredFiles.get(key); if (!sourceStamp) continue; // NEW
-            if (prior?.source === sourceStamp && targetStamp && prior.target === targetStamp) continue; // NEW: completed unchanged files do not reread historical proof bytes on every convergence observation.
-            let text; try { text = await fs.readFile(source, 'utf8'); } catch (error) { if (error.code === 'ENOENT') continue; throw error; } // CHANGE
+            const stamp = filename => fs.stat(filename, { bigint: true }).then(stat => [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs, stat.size].join(':')).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE: atomic replacement can preserve size and timestamp on Windows.
+            const [sourceStamp, targetStamp] = await Promise.all([stamp(source), stamp(target)]), prior = deliveredFiles.get(key); if (!sourceStamp) return; // CHANGE
+            if (prior?.source === sourceStamp && targetStamp && prior.target === targetStamp) return; // CHANGE
+            let text; try { text = await fs.readFile(source, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return; throw error; } // CHANGE
             const previous = await fs.readFile(target, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE
-            if (headWriter) { // CHANGE: a handoff relay sends its own mutable head; copied predecessor heads remain dependencies.
+            if (headWriter && (path.basename(from) === 'heads' || // CHANGE: both the legacy and epoch-scoped heads have one writer.
+                path.basename(path.dirname(from)) === 'heads' && path.basename(from).startsWith('epoch-'))) { // NEW
                 const payload = JSON.parse(text)?.payload; // CHANGE
-                if (path.join(from, entry.name).replaceAll('\\', '/').includes('/heads/') && [3, 6].includes(payload?.schema) && payload.checkpointId && Number.isSafeInteger(payload.sequence) && payload.deviceId !== headWriter) continue; // CHANGE
+                if ([3, 6].includes(payload?.schema) && payload.checkpointId && Number.isSafeInteger(payload.sequence) && payload.deviceId !== headWriter) return; // CHANGE
             } // CHANGE
             if (previous !== text) await writeAtomic(target, text); deliveredFiles.set(key, { source: sourceStamp, target: await stamp(target) }); // CHANGE: an interrupted or missing destination never enters the completed-delivery cache.
-        } // NEW
+        })); // CHANGE
+        const failure = batch.find(result => result.status === 'rejected'); if (failure) throw failure.reason; // NEW
     } // CHANGE
+    if (!nested) deliveryMs += performance.now() - started; // NEW
 } // NEW
+test('manual protocol delivery preserves epoch head ownership and opaque journals', async t => { // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-delivery-'));
+    t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-community-delivery-')); await fs.rm(root, { recursive: true, force: true }); });
+    const source = path.join(root, 'source'), target = path.join(root, 'target'), heads = path.join('heads', 'epoch-a');
+    for (const folder of [source, target]) await fs.mkdir(path.join(folder, heads), { recursive: true });
+    const head = deviceId => JSON.stringify({ payload: { schema: 6, checkpointId: 'current', sequence: 1, deviceId } });
+    await fs.writeFile(path.join(source, heads, 'A.json'), head('A'));
+    await fs.writeFile(path.join(source, heads, 'B.json'), head('B'));
+    await fs.writeFile(path.join(target, heads, 'B.json'), 'newer');
+    await fs.writeFile(path.join(source, 'journal.json'), 'opaque');
+    await deliverJson(source, target, 'A');
+    assert.equal(await fs.readFile(path.join(target, heads, 'A.json'), 'utf8'), head('A'));
+    assert.equal(await fs.readFile(path.join(target, heads, 'B.json'), 'utf8'), 'newer');
+    assert.equal(await fs.readFile(path.join(target, 'journal.json'), 'utf8'), 'opaque');
+});
 test('manual protocol delivery continues after a transient record disappears', async t => { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-delivery-')), source = path.join(root, 'source'), target = path.join(root, 'target'); // NEW
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-community-delivery-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW
@@ -349,6 +370,10 @@ test('signed city summaries support directory distances and unchanged polls reta
     const invalid = await f.daemon.communities.sign({ ...first.payload, moduleCities: [{ ...city, latitude: 91 }] }); assert.throws(() => verifyGardenEvidence(invalid, anchor), /location/i); // CHANGE
     const { projectImages, moduleCities, gardenModuleCount, locationsComplete, userCount, ...legacyFields } = first.payload; const legacy = await f.daemon.communities.sign(legacyFields); assert.doesNotThrow(() => verifyGardenEvidence(legacy, anchor)); // NEW
     await f.edit(garden, state => setCity(state, { ...city, cityId: 'changed-city', name: 'Changed city', longitude: 1 })); const changed = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof; assert.ok(changed.payload.revision > first.payload.revision); assert.equal(changed.payload.locationsComplete, true); assert.equal(changed.payload.moduleCities[0].cityId, 'changed-city'); // CHANGE // CHANGE
+    await f.edit(garden, state => setCity(state, { ...city, cityId: '1000000000', name: 'Local climate' })); // NEW: the reserved range must never disclose exact local weather coordinates.
+    const generated = (await f.daemon.communities.garden({ shareId: garden.entry.shareId })).proof;
+    assert.deepEqual(generated.payload.moduleCities, []);
+    assert.equal(generated.payload.locationsComplete, false);
 }); // NEW
 
 test('create, admit, describe, detach, archive, and restart preserve existing gardens', async t => { // NEW
@@ -686,7 +711,8 @@ test('a remote approved device cannot borrow another roster administrator for me
 }); // NEW
 for (const sharedProfile of [false, true]) test('automatic community backup provisions a device-only replica, takes over and loses authority on departure' + (sharedProfile ? ' with a published personal profile' : ''), { timeout: 180000 }, async t => { // CHANGE: an unresolved mocked handoff must fail instead of blocking every later suite indefinitely.
     let clock = 0, resumedAt = null; const connections = {}, capabilities = { peerProposals: true, communities: true, handoff: true, takeover: true, backup: true }, options = { capabilities, monotonic: () => clock + (resumedAt === null ? 0 : performance.now() - resumedAt), connections: () => connections }, alice = await fixture(t, 'Alice', [], options), bob = await fixture(t, 'Bob', [], options); // CHANGE
-    const phaseStarted = performance.now(), phase = label => { if (process.env.TRELLIS_COMMUNITY_DIAGNOSTIC === '1') console.log('BACKUP_PHASE:', JSON.stringify({ label, sharedProfile, elapsedMs: performance.now() - phaseStarted })); }; phase('start'); // NEW
+    const phaseStarted = performance.now(), deliveryStart = deliveryMs; // CHANGE
+    const phase = label => { if (process.env.TRELLIS_COMMUNITY_DIAGNOSTIC === '1') console.log('BACKUP_PHASE:', JSON.stringify({ label, sharedProfile, elapsedMs: performance.now() - phaseStarted, copyMs: deliveryMs - deliveryStart })); }; phase('start'); // CHANGE
     const first = await alice.garden('Entry'), target = await alice.garden('Backup target'), created = await alice.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: first.entry.diagramId, name: 'Backup community' }); // CHANGE
     phase('created'); // NEW
     if (sharedProfile) { // CHANGE: domain support must remain durable through backup takeover and departure.
@@ -744,11 +770,13 @@ for (const sharedProfile of [false, true]) test('automatic community backup prov
     await waitForRuntime('automatic backup transport withdrawal', async () => { // CHANGE: retain the convergence deadline without awaiting unrelated project maintenance in each observation.
         if (refreshError) throw refreshError; // NEW
         if (!refreshing) refreshing = Promise.all([bob.daemon.poll(), alice.daemon.poll()]).catch(error => { refreshError = error; }).finally(() => { refreshing = null; }); // CHANGE
-        for (const pair of shared) { // NEW: deliver only the folders actually authorized on both peers.
-            const folderId = 'trellis-v6-' + pair.source.shareId; if (![alice, bob].every(owner => owner.configs.get(owner.identityId)().folders.some(folder => folder.id === folderId))) continue; // NEW
+        const copies = shared.map(async pair => { // CHANGE: independent shares replicate concurrently, as they do on the live transport.
+            const folderId = 'trellis-v6-' + pair.source.shareId; if (![alice, bob].every(owner => owner.configs.get(owner.identityId)().folders.some(folder => folder.id === folderId))) return; // CHANGE
             await deliverJson(path.join(pair.backup.folderPath, '.trellis'), path.join(pair.source.folderPath, '.trellis'), bobDeviceId); await deliverJson(path.join(pair.source.folderPath, '.trellis'), path.join(pair.backup.folderPath, '.trellis'), aliceDeviceId); // CHANGE
-        } // NEW
-        await deliverChannel(alice, bob, 'community', created.communityId, aliceDeviceId); await deliverChannel(bob, alice, 'community', created.communityId, bobDeviceId); // NEW
+        }); // CHANGE
+        copies.push(deliverChannel(alice, bob, 'community', created.communityId, aliceDeviceId).then(() => deliverChannel(bob, alice, 'community', created.communityId, bobDeviceId))); // CHANGE
+        const copied = await Promise.allSettled(copies), error = copied.find(copy => copy.status === 'rejected'); // NEW
+        if (error) throw error.reason; // NEW
         return !bob.configs.get(bob.identityId)().folders.some(folder => folder.id === 'trellis-v6-' + target.entry.shareId); // CHANGE: transport withdrawal, accepted successor and preserved bytes remain mandatory.
     }, 30000).catch(async error => { // NEW: failed convergence retains bounded observations from the actual transport and role owners.
         if (process.env.TRELLIS_COMMUNITY_RETAIN_FAILURE === '1') { alice.retain(); bob.retain(); } // NEW: diagnostic failures preserve only their isolated fixture profiles for independent inspection.

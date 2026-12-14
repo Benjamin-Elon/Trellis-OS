@@ -611,7 +611,10 @@ Draw.loadPlugin(function (ui) {
     }
     const doc = mxUtils.parseXml(xml);
     const node = doc.documentElement;
-    if (node.nodeName === 'mxfile' && ui.setFileData) { ui.setFileData(xml); return; } // NEW: restore complete page structure.
+    if (node.nodeName === 'mxfile' && ui.setFileData) { // CHANGE
+      window.TrellisContentPolicy?.validateWorkspaceIdentity?.(ui.pages?.[0]?.getId?.(), node.getElementsByTagName('diagram')[0]?.getAttribute('id')); // NEW
+      ui.setFileData(xml); return; // NEW
+    } // NEW
     if (ui.editor && typeof ui.editor.setGraphXml === 'function') {
       ui.editor.setGraphXml(node);
       return;
@@ -2107,7 +2110,7 @@ Draw.loadPlugin(function (ui) {
     returnLatestBtn = makeEl('button', { padding: '5px 8px', cursor: 'pointer' });
     applyChangeMapButtonStyle(returnLatestBtn, 'open', { compact: true }); // CHANGE: shared History action semantics.
     returnLatestBtn.textContent = 'Return latest';
-    returnLatestBtn.title = 'Return from the revision preview to the latest diagram.'; // CHANGE
+    returnLatestBtn.title = 'Return to the latest saved diagram.'; // CHANGE // CHANGE: plain-language UI.
     compareBtn = makeEl('button', { padding: '5px 8px', cursor: 'pointer' });
     applyChangeMapButtonStyle(compareBtn, 'open', { compact: true }); // CHANGE: shared History action semantics.
     compareBtn.textContent = 'Compare';
@@ -2338,16 +2341,37 @@ Draw.loadPlugin(function (ui) {
     return !!(rev && rev.actorUserId === userId);
   }
 
+  /** Keep the first explanation visible after a retry. No project content is used as markup. */ // NEW
+  function historyFailureDetails(item) { // NEW
+    const details = makeEl('details', { marginTop: '4px' }), summary = makeEl('summary'); // NEW
+    summary.textContent = 'Why was this blocked?'; details.appendChild(summary); // NEW
+    for (const [label, failure] of [['Original', item.original || item], ['Latest', item]]) { // NEW
+      const line = makeEl('div', { marginTop: '4px', overflowWrap: 'anywhere' }); // NEW
+      const facts = [label + ' ' + failure.direction, failure.item, failure.reason, failure.check, failure.properties?.join(', ')]; // NEW
+      if (failure.revision != null) facts.push('Revision ' + failure.revision); // NEW
+      if (failure.available != null) facts.push(failure.available ? 'Editing available' : 'Editing unavailable'); // NEW
+      if (failure.holds != null) facts.push('Editing holds ' + failure.holds); // NEW
+      line.textContent = facts.filter(Boolean).join(' · '); details.appendChild(line); // NEW
+    } // NEW
+    return details; // NEW
+  } // NEW
   /** Session-only skipped reversals remain separate from persistent document revisions. */ // CHANGE
   function renderSkippedActions() { // CHANGE
     if (!skippedActionsWrap) return; // CHANGE
     skippedActionsWrap.replaceChildren(); // CHANGE
     const title = makeEl('div', { fontWeight: '600' }); title.textContent = 'Skipped actions - current session'; skippedActionsWrap.appendChild(title); // CHANGE
     const history = graph.__trellisSessionHistory, items = history?.listSkipped() || []; // CHANGE
+    const blocked = history?.diagnostics?.().activeFailure; // NEW
+    if (blocked && !items.some(item => item.id === blocked.id)) { // NEW
+      const current = makeEl('div', { marginTop: '8px' }); // NEW
+      current.textContent = 'Blocked ' + blocked.direction + ' · ' + blocked.item + ' · ' + blocked.reason; // NEW
+      current.appendChild(historyFailureDetails(blocked)); skippedActionsWrap.appendChild(current); // NEW
+    } // NEW
     if (!items.length) { const empty = makeEl('div', { color: '#666' }); empty.textContent = 'No skipped actions.'; skippedActionsWrap.appendChild(empty); } // CHANGE
     for (const item of items) { // CHANGE
       const row = makeEl('div', { marginTop: '8px' }); row.dataset.skippedActionId = item.id; // CHANGE
-      const text = makeEl('div'); text.textContent = item.direction + ': ' + item.action + ' (' + item.objects.join(', ') + ') - ' + item.reason; row.appendChild(text); // CHANGE
+      const text = makeEl('div'); text.textContent = [item.direction, item.action, item.item, item.reason].filter(Boolean).join(' · '); row.appendChild(text); // CHANGE
+      row.appendChild(historyFailureDetails(item)); // NEW
       const retry = makeEl('button'); retry.textContent = 'Retry ' + item.direction; retry.disabled = history.busy(); applyChangeMapButtonStyle(retry, 'open', { compact: true }); // CHANGE
       retry.addEventListener('click', async () => { retry.disabled = true; try { await history.retrySkipped(item.id); } finally { renderSkippedActions(); } }); // CHANGE
       row.appendChild(retry); skippedActionsWrap.appendChild(row); // CHANGE
@@ -2410,8 +2434,8 @@ Draw.loadPlugin(function (ui) {
 
   function updateHistoryPreview() {
     const rev = selectedHistoryRevision();
-    compareBtn.title = rev ? 'Compare the selected revision with the current diagram.' : 'Select a history revision before comparing it.'; // CHANGE
-    restoreBtn.title = rev ? 'Restore the diagram to the selected revision.' : 'Select a history revision before restoring it.'; // CHANGE
+    compareBtn.title = rev ? 'Compare this saved version with the current diagram.' : 'Select a history revision before comparing it.'; // CHANGE // CHANGE: plain-language UI.
+    restoreBtn.title = rev ? 'Restore this saved version of the diagram.' : 'Select a history revision before restoring it.'; // CHANGE // CHANGE: plain-language UI.
     if (!rev) {
       historyPreview.textContent = 'Select a revision to preview affected cells, compare, or restore.';
       compareBtn.disabled = true;
@@ -2427,12 +2451,14 @@ Draw.loadPlugin(function (ui) {
     const meta = makeEl('div', { color: '#555', fontSize: '11px', marginBottom: '4px' });
     meta.textContent = rev.category + ' - ' + formatTs(rev.timestamp) + (rev.actorName ? ' - ' + rev.actorName : '');
     const counts = makeEl('div', { color: '#333' });
-    counts.textContent = String(affected.length) + ' affected cell' + (affected.length === 1 ? '' : 's') + (rev.restoredFromRevisionId ? ' - branch restore' : '');
+    counts.textContent = String(affected.length) + ' affected item' + (affected.length === 1 ? '' : 's') + (rev.restoredFromRevisionId ? ' - restored version' : ''); // CHANGE: plain-language UI.
     historyPreview.appendChild(title);
     historyPreview.appendChild(meta);
     historyPreview.appendChild(counts);
-    const stored = makeEl('div', { color: '#555', fontSize: '11px', marginTop: '4px' }); stored.textContent = 'Stored size: ' + formatStorageBytes(rev.storedBytes) + ' · ' + (rev.storageKind === 'delta' ? 'Delta' : 'Full snapshot') + (rev.pending ? ' · Waiting for dependencies' : ''); historyPreview.appendChild(stored); // NEW
-    if (rev.pending) { compareBtn.disabled = true; restoreBtn.disabled = true; } // NEW
+    if (rev.pending) { // CHANGE: show only the information needed to compare or restore, retaining the existing safety lock.
+      const loading = makeEl('div', { color: '#555', fontSize: '11px', marginTop: '4px' }); loading.textContent = 'Loading this version…'; historyPreview.appendChild(loading); // CHANGE
+      compareBtn.disabled = true; restoreBtn.disabled = true; // CHANGE
+    } // CHANGE
     const compareSummary = graph.__ccHistoryCompareSummary;
     if (compareSummary && compareSummary.revisionId === rev.id) {
       const diff = makeEl('div', { color: '#333', marginTop: '4px' });

@@ -179,7 +179,7 @@ public class TrellisSyncPlugin extends Plugin {
     }
     private File metadataFile(String identityId, String relative) throws Exception {
         File root = new File(home(identityId), "metadata").getCanonicalFile();
-        if (relative == null || !relative.matches("(?:events|authority-events|reference-city|licenses|personal-profile|catalog|field|field-routes)/[A-Za-z0-9_./:-]+\\.json") || relative.contains("..")) throw new IOException("Invalid package path.");
+        if (relative == null || !relative.matches("(?:events|authority-events|reference-city|licenses|personal-profile|profiles|catalog|field|field-routes)/[A-Za-z0-9_./:-]+\\.json") || relative.contains("..")) throw new IOException("Invalid package path."); // CHANGE
         File file = new File(root, relative).getCanonicalFile();
         if (!file.getPath().startsWith(root.getPath() + File.separator)) throw new IOException("Package is outside managed storage.");
         return file;
@@ -221,6 +221,22 @@ public class TrellisSyncPlugin extends Plugin {
             File file = new File(new File(new File(new File(home(identityId), "field-channels"), channelId), "updates"), id + ".json"); if (file.exists() && !readText(file).equals(text)) throw new IOException("Field update identifier conflicts."); if (!file.exists()) atomic(file, text); return new JSObject().put("ok", true); // NEW
         }); // NEW
     } // NEW
+    /** Preferences are the sole mutable per-transport snapshot. The caller cannot choose the path or another device. */ // NEW
+    @PluginMethod public void writeMemberPreferences(PluginCall call) {
+        execute(call, () -> {
+            String identity = safe(call.getString("identityId")), text = call.getString("text");
+            Daemon daemon = daemons.get(identity);
+            if (daemon == null || daemon.suspended || waitingForWifi()) throw new IOException("Waiting for synchronization.");
+            if (text == null || text.getBytes(StandardCharsets.UTF_8).length > 512 * 1024) throw new IOException("Message preferences are too large.");
+            JSONObject payload = new JSONObject(text).getJSONObject("payload");
+            if (!"member-preferences".equals(payload.optString("kind")) || !identity.equals(payload.optString("identityId")) ||
+                !daemon.deviceId.equals(payload.optString("authorDeviceId"))) throw new IOException("Invalid preference owner.");
+            File directory = new File(home(identity), "metadata/member-preferences");
+            if (Files.isSymbolicLink(directory.toPath())) throw new IOException("Invalid preference folder.");
+            atomic(new File(directory, safe(daemon.deviceId) + ".json"), text);
+            return new JSObject().put("ok", true);
+        });
+    }
     @PluginMethod public void writeRecord(PluginCall call) {
         execute(call, () -> {
             File file = metadataFile(safe(call.getString("identityId")), call.getString("relative")); String text = call.getString("text");
@@ -241,7 +257,7 @@ public class TrellisSyncPlugin extends Plugin {
     @PluginMethod public void readRecords(PluginCall call) {
         execute(call, () -> { // CHANGE
             String id = safe(call.getString("identityId")); boolean waiting = waitingForWifi(); if (waiting) suspendAll(); else start(id); File root = new File(home(id), "metadata"); JSONArray result = new JSONArray(); long[] budget = new long[2]; // CHANGE: cached signed records stay readable while Wi-Fi-only blocks transport.
-            for (String name : Arrays.asList("events", "authority-events", "catalog", "field", "field-routes")) collect(new File(root, name), root, result, budget); // CHANGE
+            for (String name : Arrays.asList("events", "authority-events", "reference-city", "licenses", "profiles", "personal-profile", "member-preferences", "catalog", "field", "field-routes")) collect(new File(root, name), root, result, budget); // CHANGE
             File fieldRoot = new File(home(id), "field-channels"); JSONArray fieldRecords = new JSONArray(), channels = fieldChannels(id); // NEW
             for (int index = 0; index < channels.length(); index++) collect(new File(fieldRoot, fieldChannelId(channels.getJSONObject(index).getString("id"))), fieldRoot, fieldRecords, budget); // NEW
             for (int index = 0; index < fieldRecords.length(); index++) { JSONObject record = fieldRecords.getJSONObject(index); record.put("relative", "channels/" + record.getString("relative")); result.put(record); } // NEW
@@ -309,7 +325,7 @@ public class TrellisSyncPlugin extends Plugin {
             if (!"https".equals(base.getScheme()) || base.getHost() == null || base.getUserInfo() != null || base.getQuery() != null || base.getFragment() != null || !(base.getPath().isEmpty() || "/".equals(base.getPath()))) throw new IOException("The community service is unavailable.");
             String method = call.getString("method", "GET"), relative = call.getString("path", ""), token = call.getString("capability", ""), text = call.getString("text");
             URI target = new URI(relative);
-            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || target.isAbsolute() || target.getRawAuthority() != null || target.getFragment() != null || !target.getPath().matches("/v1/catalog(?:/[A-Za-z0-9_-]{1,160}(?:/(?:requests|blobs)(?:/[A-Za-z0-9_-]{1,160})?)?)?") || relative.length() > 2048 || !token.isEmpty() && !token.matches("[A-Za-z0-9_-]{43}") || text != null && text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw new IOException("Invalid community operation.");
+            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || target.isAbsolute() || target.getRawAuthority() != null || target.getFragment() != null || !relative.equals("/v1/recovery") && !target.getPath().matches("/v1/catalog(?:/[A-Za-z0-9_-]{1,160}(?:/route|/(?:requests|blobs)(?:/[A-Za-z0-9_-]{1,160})?)?)?") || relative.length() > 2048 || !token.isEmpty() && !token.matches("[A-Za-z0-9_-]{43}") || text != null && text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw new IOException("Invalid community operation."); // CHANGE: recovery uses the same fixed HTTPS origin and redirect policy.
             HttpURLConnection connection = (HttpURLConnection)new URL(base.toString().replaceAll("/$", "") + relative).openConnection();
             connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(10000); connection.setReadTimeout(15000); connection.setRequestMethod(method);
             if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);

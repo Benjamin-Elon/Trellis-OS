@@ -4025,7 +4025,7 @@ test('task planning dropdowns save several tools, explicit no-tools and advisory
     changeCheckbox(h.document, control.querySelector('input[value="cart"]'), true); // NEW
     assert.match(buttonByText(control, 'No tools').title, /Explicitly use no tools/); assert.match(buttonByText(control, 'Use suggestions').title, /Clear the explicit tool override/); buttonByText(control, 'Apply tools').click(); // CHANGE: P2 tooltips distinguish an explicit empty tool selection from automatic suggestions.
     assert.ok(h.document.querySelector('.trellis-task-planning-scope')); // NEW
-    buttonByText(h.document.querySelector('.trellis-task-planning-scope'), 'This occurrence').click(); await nextTick(); // NEW
+    buttonByText(h.document.querySelector('.trellis-task-planning-scope'), 'This task').click(); await nextTick(); // NEW // CHANGE: plain-language UI.
     assert.deepEqual(JSON.parse(attr(card, 'task_equipment_ids')), ['pruners', 'cart']); // NEW
     assert.match(h.document.querySelector('.trellis-task-equipment-dropdown summary').textContent, /Selected tools: Pruners, Cart/); // NEW
     assert.ok(Number(attr(card, 'task_estimated_hours')) > 0); // NEW
@@ -4044,7 +4044,7 @@ test('task type changes prompt for occurrence or series and preserve completed t
     h.setState(h.card1, { x: 20, y: 30, width: 160, height: 80 }); h.graph.setSelectionCell(h.card1); await nextTick(); // NEW
     const type = h.document.querySelector('select[aria-label="Task type"]'); type.value = 'harvesting'; type.dispatchEvent(new h.window.Event('change')); // NEW
     assert.equal(attr(h.card1, 'task_type_id'), 'pruning'); // NEW
-    buttonByText(h.document.querySelector('.trellis-task-planning-scope'), 'Series').click(); await nextTick(); // NEW
+    buttonByText(h.document.querySelector('.trellis-task-planning-scope'), 'Repeating schedule').click(); await nextTick(); // NEW // CHANGE: plain-language UI.
     assert.equal(attr(h.card1, 'task_type_id'), 'harvesting'); assert.equal(attr(h.card2, 'task_type_id'), 'pruning'); assert.equal(attr(h.weekLaneCard, 'task_type_id'), 'pruning'); // NEW
     assert.equal(JSON.parse(attr(h.source, 'task_template_json')).rules[0].taskTypeId, 'harvesting'); // NEW
     assert.equal(Object.hasOwn(JSON.parse(attr(h.card1, 'task_planning_override_json')), 'taskTypeId'), false); // NEW

@@ -5,7 +5,8 @@ const { webcrypto } = require('node:crypto'); // CHANGE
 const webapp = path.resolve(__dirname, '../drawio/src/main/webapp'); // CHANGE
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); }; // CHANGE
 async function fixture(t, quietClock) { // CHANGE
-    const h = require('./helpers/object-details-harness.cjs')(t), w = h.w, { graph, ui } = h, load = name => w.eval(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE
+    const profileReady = require('./helpers/fixture-profile.mjs').profileSetup(t, 'module-creation'); // NEW
+    const h = require('./helpers/object-details-harness.cjs')(t), w = h.w, { graph, ui } = h, load = name => w.eval(require('./helpers/fixture-source.cjs').source(path.join(webapp, name))); // CHANGE
     ui.actions.addAction = () => ({}); ui.editor.setStatus = () => {}; ui.hideDialog = () => {}; ui.alert = () => {}; ui.watchFile = async () => {}; // CHANGE
     ui.editor.setGraphXml = node => graph.model.setRoot(new w.mxCodec(node.ownerDocument).decode(node).getRoot()); // CHANGE: production Users wraps the editor decode boundary during file loads.
     Object.defineProperty(w, 'crypto', { value: webcrypto }); // CHANGE
@@ -41,8 +42,42 @@ async function fixture(t, quietClock) { // CHANGE
     assert.equal(identityFixture.signIn(users, 'Admin').ok, true); await settle(); assert.equal(users.isAdmin(), true); // CHANGE: authenticate against the opened file, rather than the fixture's pre-file bootstrap context.
     graph.model.addListener(w.mxEvent.CHANGE, (_sender, event) => { const edit = event.getProperty('edit'); if (!edit?.__trellisUsersRejected && !graph.__trellisSharingApplying) file.modified = true; }); // CHANGE
     const save = () => new Promise((resolve, reject) => file.save(false, resolve, error => reject(new Error(error?.message || String(error))))); // CHANGE
+    profileReady(); // NEW
     return { ...h, users, file, bridge, errors, replies, activityCalls, recoveryCalls, held, save, settle, key: cell => JSON.stringify([ui.currentPage?.getId?.() || '', String(cell.id)]), badges: () => [...w.document.querySelectorAll('[data-object-key]')].map(node => ({ key: node.dataset.objectKey, text: node.textContent })), observe(extra) { onActivity({ ...info, collaboration: activity(extra) }); }, create: (type, point = { x: 1000, y: 1000 }) => graph.__trellisModules.createModuleAtPoint(point, type), heartbeat() { onActivity({ ...info, collaboration: activity() }); }, status(state) { onStatus([{ ...info, state: 'upToDate', collaboration: state }]); }, blockSave() { let release; gate = { promise: new Promise(resolve => { release = resolve; }) }; return () => { release(); gate = null; }; }, getPendingSave: () => pendingSave, failSave(value) { failure = value; }, policy }; // CHANGE
 } // CHANGE
+/** Exercise the real occupancy button and the native planting/task transaction against the same unpublished garden. */ // NEW
+test('schedule from an unpublished bed and garden without a project save', async t => { // NEW
+    const h = await fixture(t, { options: { now: () => 0 } }), { graph, ui, w, users } = h; // CHANGE: keep autosave in its quiet period even on slow runners.
+    const garden = h.create('garden'); await settle(); graph.setExtendParents(false); // NEW
+    function insert(attrs) { // NEW
+        const value = w.mxUtils.createXmlDocument().createElement('object'); // NEW
+        for (const [key, text] of Object.entries(attrs)) value.setAttribute(key, text); // NEW
+        return graph.insertVertex(garden, null, value, 200, 200, 100, 200, ''); // NEW
+    } // NEW
+    for (const name of ['Bed_Succession_Navigator', 'Garden_Scheduler_Canvas']) w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name + '.js'), 'utf8')); // NEW
+    const canvas = w.TrellisSchedulerCanvas.install(ui), bed = insert({ garden_bed: '1', label: 'Bed 1' }); await settle(); // NEW
+    graph.setSelectionCell(bed); canvas.show(bed, { year: 2026 }); // NEW
+    const button = () => [...graph.container.querySelectorAll('button')].find(item => item.textContent === 'Schedule Planting'); // NEW
+    assert.equal(button().disabled, false, button().title); // NEW
+    assert.equal(users.canCreatePlanting(garden), true); assert.equal(users.canManagePlanting(bed), false); // NEW
+    h.undo.clear(); const model = graph.model; let group; // NEW
+    model.beginUpdate(); // NEW
+    try { // NEW
+        group = insert({ tiler_group: '1', trellis_owner_user_id: users.getCurrentUser().id, plant_name: 'Radish', sow_date: '2026-08-27', harvest_end: '2026-10-18' }); // NEW
+        w.USL.tasks.applySchedulerTaskReplacement({ mode: 'replace', targetGroupId: group.id, tasks: [{ title: 'Sow Radish', startISO: '2026-08-27', endISO: '2026-09-01', scheduler_task_key: 'sow::0' }] }, { insideUpdate: true }); // NEW
+    } finally { model.endUpdate(); } // NEW
+    await settle(); assert.equal(model.getCell(group.id), group); assert.equal(h.replies.length, 0); // NEW
+    const taskId = group.getAttribute('linkedTo'); assert.equal(model.getCell(taskId)?.getAttribute('start'), '2026-08-27'); // NEW
+    h.undo.undo(); await settle(); assert.equal(model.getCell(group.id), undefined); assert.equal(model.getCell(taskId), undefined); // NEW
+    h.undo.redo(); await settle(); assert.equal(model.getCell(group.id), group); assert.ok(model.getCell(taskId)); // NEW
+    h.failSave(true); await assert.rejects(h.save(), /Temporary save failure/); assert.equal(users.getBedSchedulingDecision(bed).allowed, true); // NEW
+    h.failSave(false); const release = h.blockSave(), saving = h.save(); await settle(); // NEW
+    try { const decision = users.getBedSchedulingDecision(bed); assert.equal(decision.allowed, true, decision.reason); } finally { release(); } // NEW
+    await saving; await settle(); assert.equal(users.getBedSchedulingDecision(bed).allowed, true); // NEW
+    const second = insert({ garden_bed: '1', label: 'Bed 2' }); await settle(); // NEW
+    assert.equal(users.getBedSchedulingDecision(second).allowed, true); graph.removeCells([second]); await settle(); // NEW
+    assert.equal(users.getBedSchedulingDecision(second).allowed, false); assert.deepEqual(h.errors, []); // NEW
+}); // NEW
 /** Scheduling commands must retain real native creation proof through Undo, failed saves and delayed acceptance. */ // CHANGE
 for (const role of ['Admin', 'Coordinator']) test(role + ' can reschedule an unpublished planting through save retries', async t => { // CHANGE
     const h = await fixture(t); let garden = h.create('garden'); await settle(); await h.save(); // CHANGE: the parent authority is accepted; only the planting under test remains unpublished.

@@ -49,6 +49,117 @@ function references(h, cell, ids, attrs = {}) { // CHANGE
 } // CHANGE
 const settle = h => new Promise(resolve => h.window.setTimeout(resolve, 10)); // CHANGE
 
+/** Read the same native shape border that selection highlighting paints. */ // CHANGE
+function outlineNode(h, cell) { // CHANGE
+    const node = h.graph.view.getState(cell)?.shape?.node; // CHANGE
+    assert.ok(node, 'Expected a rendered cell: ' + cell.id); // CHANGE
+    return node.querySelector('path, rect') || node; // CHANGE
+} // CHANGE
+
+test('native shape redraw preserves link outlines synchronously without layout or connector work', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; references(h, h.a, [h.b.id]); await settle(h); graph.setSelectionCell(h.a); // CHANGE
+    const before = h.xml(), history = h.undoManager.history.length; // CHANGE
+    const connectors = [...graph.container.querySelectorAll('*')].filter(node => node.__manualLinkMeta); // CHANGE
+    assert.ok(connectors.length, 'The regression must include existing connectors'); // CHANGE
+    let writes = 0, validations = 0, redraws = 0; // CHANGE
+    const execute = graph.model.execute, validate = graph.view.validate, redraw = graph.cellRenderer.doRedrawShape; // CHANGE
+    graph.model.execute = function () { writes++; return execute.apply(this, arguments); }; // CHANGE
+    graph.view.validate = function () { validations++; return validate.apply(this, arguments); }; // CHANGE
+    graph.cellRenderer.doRedrawShape = function () { redraws++; return redraw.apply(this, arguments); }; // CHANGE
+    for (const cell of [h.a, h.b]) { // CHANGE
+        graph.cellRenderer.redraw(graph.view.getState(cell), true); // CHANGE
+        assert.equal(outlineNode(h, cell).style.stroke, '#2563eb', 'A native paint must return with its highlight restored'); // CHANGE
+        assert.equal(outlineNode(h, cell).style.strokeWidth, '3px'); // CHANGE
+    } // CHANGE
+    assert.deepEqual({ writes, validations, redraws }, { writes: 0, validations: 0, redraws: 2 }); // CHANGE
+    assert.deepEqual([...graph.container.querySelectorAll('*')].filter(node => node.__manualLinkMeta), connectors); // CHANGE
+    assert.equal(graph.getSelectionCell(), h.a); assert.equal(h.undoManager.history.length, history); assert.equal(h.xml(), before); // CHANGE
+}); // CHANGE
+
+test('local presentation and graph refresh retain outlines and deselection restores replacement nodes', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; references(h, h.a, [h.b.id]); await settle(h); // CHANGE
+    const normal = outlineNode(h, h.b).style.stroke; graph.setSelectionCell(h.a); // CHANGE
+    graph.__trellisLocalView.refresh(); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.stroke, '#2563eb'); // CHANGE
+    const previous = outlineNode(h, h.b); graph.refresh(h.b); // CHANGE
+    assert.notEqual(outlineNode(h, h.b), previous, 'Exercise a replacement SVG border'); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.stroke, '#2563eb'); // CHANGE
+    graph.clearSelection(); assert.equal(outlineNode(h, h.b).style.stroke, normal); // CHANGE
+}); // CHANGE
+
+test('deselection restores a border style edited while its cell is highlighted', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; references(h, h.a, [h.b.id]); await settle(h); graph.setSelectionCell(h.a); // CHANGE
+    graph.setCellStyles('strokeColor', '#aa3300', [h.b]); graph.setCellStyles('strokeWidth', '5', [h.b]); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.stroke, '#2563eb'); // CHANGE
+    graph.clearSelection(); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.stroke, '#aa3300'); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.strokeWidth, ''); assert.equal(outlineNode(h, h.b).getAttribute('stroke-width'), '5'); // CHANGE: native width belongs to the SVG attribute; the highlight's inline override must be removed.
+}); // CHANGE
+
+test('role multi-selection preserves primary colors after revalidation and clears unsupported selections', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; graph.setCellStyles('role_card', '1', [h.a, h.b]); // CHANGE
+    references(h, h.a, [h.b.id], { manualLinkPrimary: '1' }); references(h, h.b, [h.a.id]); await settle(h); // CHANGE
+    graph.setSelectionCells([h.a, h.b]); graph.view.revalidate(); // CHANGE
+    assert.equal(outlineNode(h, h.a).style.stroke, '#ffd400'); assert.equal(outlineNode(h, h.b).style.stroke, '#2563eb'); // CHANGE
+    graph.setSelectionCells([h.a, h.moduleCell]); // CHANGE
+    assert.notEqual(outlineNode(h, h.a).style.stroke, '#ffd400'); assert.notEqual(outlineNode(h, h.b).style.stroke, '#2563eb'); // CHANGE
+}); // CHANGE
+
+test('preview states do not steal the live outline cache and graph destruction respects later hooks', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; references(h, h.a, [h.b.id]); await settle(h); // CHANGE
+    const normal = outlineNode(h, h.a).style.stroke; graph.setSelectionCell(h.a); // CHANGE
+    const state = graph.view.getState(h.a), preview = state.clone(); // CHANGE
+    preview.shape = graph.cellRenderer.createShape(preview); graph.cellRenderer.initializeShape(preview); // CHANGE
+    graph.cellRenderer.redraw(preview, true); // CHANGE
+    assert.equal((preview.shape.node.querySelector('path, rect') || preview.shape.node).style.stroke, normal); // CHANGE
+    assert.equal(outlineNode(h, h.a).style.stroke, '#2563eb'); // CHANGE
+    graph.cellRenderer.destroy(preview); // CHANGE
+    const retired = state.clone(); retired.cell = h.a.clone(); retired.cell.id = h.a.id; // CHANGE: a stale state can carry the ID of a different live cell.
+    retired.shape = graph.cellRenderer.createShape(retired); graph.cellRenderer.initializeShape(retired); graph.cellRenderer.redraw(retired, true); // CHANGE
+    assert.equal((retired.shape.node.querySelector('path, rect') || retired.shape.node).style.stroke, normal); graph.cellRenderer.destroy(retired); // CHANGE
+    const painted = outlineNode(h, h.a), installed = graph.cellRenderer.doRedrawShape; // CHANGE
+    function laterRendererHook() { return installed.apply(this, arguments); } // CHANGE
+    graph.cellRenderer.doRedrawShape = laterRendererHook; graph.destroy(); // CHANGE
+    assert.equal(graph.cellRenderer.doRedrawShape, laterRendererHook, 'Destroy must preserve a later plugin hook'); // CHANGE
+    assert.equal(painted.style.stroke, normal, 'Destroy must release the live visual override'); // CHANGE
+}); // CHANGE
+
+test('graph destruction releases the highlight renderer hook when it still owns the method', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; references(h, h.a, [h.b.id]); await settle(h); graph.setSelectionCell(h.a); // CHANGE
+    const installed = graph.cellRenderer.doRedrawShape; graph.destroy(); // CHANGE
+    assert.notEqual(graph.cellRenderer.doRedrawShape, installed); // CHANGE
+}); // CHANGE
+
+test('same-board task sibling outlines retain their thinner width after redraw', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; // CHANGE
+    const board = graph.insertVertex(null, 'sibling-board', 'Board', 100, 100, 300, 200); // CHANGE
+    const group = graph.insertVertex(null, 'sibling-source', 'Planting', 500, 100, 80, 60); // CHANGE
+    references(h, board, [], { board_key: 'KANBAN_BOARD' }); references(h, group, [h.a.id, h.b.id], { tiler_group: '1' }); // CHANGE
+    graph.model.add(board, h.a); graph.model.add(board, h.b); // CHANGE
+    references(h, h.a, [group.id], { kanban_card: '1' }); references(h, h.b, [group.id], { kanban_card: '1' }); await settle(h); // CHANGE
+    graph.setSelectionCell(h.a); assert.equal(outlineNode(h, h.b).style.strokeWidth, '1.5px'); // CHANGE
+    graph.cellRenderer.redraw(graph.view.getState(h.b), true); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.stroke, '#2563eb'); assert.equal(outlineNode(h, h.b).style.strokeWidth, '1.5px'); // CHANGE
+}); // CHANGE
+
+test('style undo and redo preserve the active outline and restore the current authored border on deselection', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; references(h, h.a, [h.b.id]); await settle(h); // CHANGE
+    const normal = outlineNode(h, h.b).style.stroke; h.undoManager.clear(); graph.setSelectionCell(h.a); // CHANGE
+    graph.setCellStyles('strokeColor', '#aa3300', [h.b]); h.undoManager.undo(); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.stroke, '#2563eb'); graph.clearSelection(); assert.equal(outlineNode(h, h.b).style.stroke, normal); // CHANGE
+    graph.setSelectionCell(h.a); h.undoManager.redo(); // CHANGE
+    assert.equal(outlineNode(h, h.b).style.stroke, '#2563eb'); graph.clearSelection(); assert.equal(outlineNode(h, h.b).style.stroke, '#aa3300'); // CHANGE
+}); // CHANGE
+
+test('hidden and deleted linked cells do not leave an outline on a later cell with the same ID', async t => { // CHANGE
+    const h = fixture(t), { graph } = h; references(h, h.a, [h.b.id]); await settle(h); // CHANGE
+    const normal = outlineNode(h, h.b).style.stroke; graph.setSelectionCell(h.a); graph.model.setVisible(h.b, false); // CHANGE
+    graph.clearSelection(); graph.model.setVisible(h.b, true); assert.equal(outlineNode(h, h.b).style.stroke, normal); // CHANGE
+    graph.removeCells([h.b]); // CHANGE
+    const replacement = graph.insertVertex(null, h.b.id, 'Replacement', 60, 10, 30, 30, 'strokeColor=#993388;'); graph.view.revalidate(); // CHANGE
+    assert.equal(outlineNode(h, replacement).style.stroke, '#993388'); // CHANGE
+}); // CHANGE
+
 test('selection, role highlights, refresh and zoom never transact or repair authored references', async t => { // CHANGE
     const h = fixture(t), { graph, window: w } = h, model = graph.model; // CHANGE
     const edge = graph.insertEdge(null, 'not-a-vertex', '', h.a, h.b); model.setVisible(h.b, false); // CHANGE

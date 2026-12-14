@@ -44,10 +44,12 @@ export function createReferenceSnapshots({ canvas, writeImmutable, budget = 32 *
     /** Missing definitions disable only their gardens; changed definitions must resolve during ordinary domain validation. */ // NEW
     async function hydrate(xml) { // NEW
         unavailable.clear(); const state = inspectDiagram(xml), snapshots = {}; // NEW
+        const pageIds = new Map(state.document.pages.map(page => [page.doc, page.container?.getAttribute('id') || ''])); // CHANGE
+        const gardenKey = cell => JSON.stringify([pageIds.get(cell.node.ownerDocument), cell.id]); // CHANGE: cell IDs are unique within a page, not across the document.
         for (const cell of state.cells) { const raw = cell.node.getAttribute(C.ATTR); if (!raw) continue; const value = JSON.parse(raw); if (!C.externalReference(value)) continue; // NEW
-            try { snapshots[value.digest] = await load(value.digest); } catch (error) { unavailable.set(cell.id, { digest: value.digest, reason: error.code === 'ENOENT' ? 'Reference definitions are still arriving or missing.' : error.message }); } // NEW
+            try { snapshots[value.digest] = await load(value.digest); } catch (error) { unavailable.set(gardenKey(cell), { digest: value.digest, reason: error.code === 'ENOENT' ? 'Reference definitions are still arriving or missing.' : error.message }); } // CHANGE: a missing snapshot disables only its page's garden.
         } // NEW
-        for (const [hash] of Object.entries(snapshots)) if (!entries.has(hash)) { delete snapshots[hash]; for (const cell of state.cells) { const raw = cell.node.getAttribute(C.ATTR); if (raw && JSON.parse(raw).digest === hash) unavailable.set(cell.id, { digest: hash, reason: 'Reference memory budget reached. Open fewer gardens before editing this garden.' }); } } // CHANGE: response objects cannot retain definitions evicted from the bounded owner cache.
+        for (const [hash] of Object.entries(snapshots)) if (!entries.has(hash)) { delete snapshots[hash]; for (const cell of state.cells) { const raw = cell.node.getAttribute(C.ATTR); if (raw && JSON.parse(raw).digest === hash) unavailable.set(gardenKey(cell), { digest: hash, reason: 'Reference memory budget reached. Open fewer gardens before editing this garden.' }); } } // CHANGE: evicted definitions retain the same page-qualified read-only boundary.
         return { snapshots, unavailable: Object.fromEntries(unavailable) }; // NEW
     } // NEW
     /** All managed projects use compact pointers; standalone exports embed their definitions. */ // CHANGE

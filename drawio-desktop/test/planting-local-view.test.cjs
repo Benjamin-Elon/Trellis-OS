@@ -176,7 +176,7 @@ test('fixed-size controls follow opposite header corners through rotation, zoom,
         await new Promise(resolve => h.w.requestAnimationFrame(resolve)); growth.refresh(); h.graph.__trellisPlantingGroup.overlay.syncSelection(); // NEW
         const state = h.graph.view.getState(group), button = h.w.document.querySelector('.trellis-planting-detail-toggle'), badge = h.w.document.querySelector('[data-trellis-growth-badge="crop"]'); // NEW
         const center = { x: state.x + state.width / 2 + 20, y: state.y + state.height / 2 + 15 }, radians = -angle * Math.PI / 180; // NEW
-        for (const [node, width, height, side] of [[button, 22, 20, 'left'], [badge, 30, 30, 'right']]) { // NEW
+        for (const [node, width, height, side] of [[button, 22, 20, 'left'], [badge, 48, 30, 'right']]) { // CHANGE: the non-harvest percentage badge uses a fixed 48 px pill.
             assert.equal(parseFloat(node.style.width), width); assert.equal(parseFloat(node.style.height), height); assert.equal(node.style.transform, ''); // NEW
             const dx = parseFloat(node.style.left) + width / 2 - center.x, dy = parseFloat(node.style.top) + height / 2 - center.y; // NEW
             const localX = dx * Math.cos(radians) - dy * Math.sin(radians) + state.width / 2, localY = dx * Math.sin(radians) + dy * Math.cos(radians) + state.height / 2; // NEW

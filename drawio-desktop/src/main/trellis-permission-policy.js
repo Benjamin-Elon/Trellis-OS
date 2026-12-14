@@ -119,7 +119,9 @@ export function validatePermissionChanges(beforeXml, afterXml, actor, at, option
     const automaticSeedEffects = validateSeedTransaction(beforeXml, afterXml); // NEW
     validateReferenceChanges(beforeXml, afterXml, actor, at, options.policy); // CHANGE: use current grants when checking a draft prepared against an earlier version.
     const afterState = inspectDiagram(afterXml), after = permissionSnapshot(afterState), pageId = afterState.document.pages.length === 1 ? afterState.document.pages[0].container?.getAttribute('id') : null; // CHANGE
-    const before = qualifyStandalone(options.before || permissionSnapshot(inspectDiagram(beforeXml)), pageId); // CHANGE
+    const beforeState = inspectDiagram(beforeXml); // NEW: administrative structural changes also preserve the first page.
+    policy.validateWorkspaceIdentity(beforeState.document.pages[0].container?.getAttribute('id'), afterState.document.pages[0].container?.getAttribute('id')); // NEW
+    const before = qualifyStandalone(options.before || permissionSnapshot(beforeState), pageId); // CHANGE
     const policySnapshot = options.policy ? qualifyStandalone(options.policy, pageId) : before; // NEW
     const remainingPages = new Set(Object.values(after.cells).map(cell => cell.pageId)); // NEW
     const reviewAdministrator = options.reviewStructural === true && policySnapshot.store.users?.some(user => user.id === actor && user.admin && !user.disabled); // NEW

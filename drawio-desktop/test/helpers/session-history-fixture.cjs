@@ -1,11 +1,11 @@
 const identityFixture = require('./project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 /** Real native model, Users, attribution and checked session history; all data is isolated in memory. */ // NEW
-const fs = require('node:fs'), path = require('node:path'), { JSDOM } = require('jsdom'); // NEW
+const { source } = require('./fixture-source.cjs'), path = require('node:path'), { JSDOM } = require('jsdom'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
 module.exports = function fixture(t) {
     const dom = new JSDOM('<!doctype html><body><div id="graph"></div></body>', { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://trellis.test' }), w = dom.window; t.after(() => w.close()); // NEW
     w.mxLoadResources = false; w.mxLoadStylesheets = false; w.HTMLCanvasElement.prototype.getContext = () => null; // NEW
-    const load = file => w.eval(fs.readFileSync(path.join(webapp, file), 'utf8')); // NEW
+    const load = file => w.eval(source(path.join(webapp, file))); // CHANGE
     for (const file of ['mxgraph/mxClient.js', 'js/trellis-reference-core.js', 'js/trellis-edit-context.js', 'js/trellis-object-attribution.js', 'js/trellis-permission-core.js', 'js/trellis-session-history.js']) load(file); // NEW
     const graph = new w.mxGraph(w.document.getElementById('graph')), model = graph.getModel(), undo = new w.mxUndoManager(), editor = new w.mxEventSource(), actions = new Map(), notices = []; let file = {}, time = 1900000000000; // NEW
     graph.isSpecialColor = () => false; graph.convertValueToString = cell => cell?.getAttribute?.('label') || ''; // NEW

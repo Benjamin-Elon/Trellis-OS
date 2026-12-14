@@ -29,8 +29,10 @@ const cropRef = Object.keys(definitions.bindings)[0], escape = value => String(t
 const cell = (id, parent, attrs) => '<object id="' + id + '" ' + Object.entries(attrs).map(([key, value]) => key + '="' + escape(value) + '"').join(' ') + '><mxCell vertex="1" parent="' + parent + '"/></object>'; // CHANGE
 function diagram(reference, completed = false) { // CHANGE
     const users = { usersEnabled: true, users: [{ id: 'a', name: 'Alice', admin: true, portableIdentityId: 'alice' }, { id: 'b', name: 'Bob', portableIdentityId: 'bob' }] }; // CHANGE
-    const page = (id, owner, done) => '<diagram id="' + id + '"><mxGraphModel><root><mxCell id="0"/>' + cell('1', '0', { trellis_users_json: users }) + cell('garden', '1', { garden_module: '1', trellis_owner_user_id: owner, trellis_references_json: reference, trellis_access_grants_json: [{ userId: 'b', preset: 'gardener' }] }) + cell('planting', 'garden', { tiler_group: '1', plant_id: '1', plant_count: '10', sow_date: '2026-06-01', trellis_owner_user_id: owner }) + cell('task', 'garden', { kanban_card: '1', linkedTo: 'planting', task_type_id: 'direct_sowing', scheduler_task_key: 'sow', start: '2026-06-01', ...(done ? { completed: '2026-06-01', workflow_state: 'DONE' } : {}) }) + '</root></mxGraphModel></diagram>'; // CHANGE
-    return '<mxfile>' + page('north', 'a', completed) + page('south', 'a', false) + page('bob', 'b', false) + '</mxfile>'; // CHANGE
+    const garden = (suffix, owner, done) => cell('garden' + suffix, '1', { garden_module: '1', trellis_owner_user_id: owner, trellis_references_json: reference, trellis_access_grants_json: [{ userId: 'b', preset: 'gardener' }] }) // CHANGE
+        + cell('planting' + suffix, 'garden' + suffix, { tiler_group: '1', plant_id: '1', plant_count: '10', sow_date: '2026-06-01', trellis_owner_user_id: owner }) // CHANGE
+        + cell('task' + suffix, 'garden' + suffix, { kanban_card: '1', linkedTo: 'planting' + suffix, task_type_id: 'direct_sowing', scheduler_task_key: 'sow', start: '2026-06-01', ...(done ? { completed: '2026-06-01', workflow_state: 'DONE' } : {}) }); // CHANGE
+    return '<mxfile><diagram id="north"><mxGraphModel><root><mxCell id="0"/>' + cell('1', '0', { trellis_users_json: users }) + garden('', 'a', completed) + garden('-south', 'a', false) + garden('-bob', 'b', false) + '</root></mxGraphModel></diagram></mxfile>'; // CHANGE
 } // CHANGE
 async function fixture(t, overrides = {}) { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-owner-workspace-')); // CHANGE
@@ -42,7 +44,7 @@ async function fixture(t, overrides = {}) { // CHANGE
     const create = () => createCollaborationStore(parameters); store = create(); // CHANGE
     const refs = createReferenceSnapshots({ canvas, writeImmutable }), compact = await refs.publish(definitions); // CHANGE
     let initial = diagram(compact); // CHANGE
-    if (overrides.southDefinitions) { const parsed = inspectDiagram(initial); parsed.cells.find(cell => cell.id === 'garden' && cell.node.ownerDocument === parsed.document.pages[1].doc).node.setAttribute('trellis_references_json', JSON.stringify(await refs.publish(overrides.southDefinitions))); initial = parsed.document.serialize(); } // CHANGE
+    if (overrides.southDefinitions) { const parsed = inspectDiagram(initial); parsed.cells.find(cell => cell.id === 'garden-south').node.setAttribute('trellis_references_json', JSON.stringify(await refs.publish(overrides.southDefinitions))); initial = parsed.document.serialize(); } // CHANGE
     await store.initialize(initial); // CHANGE
     return { root, canvas, keys, store, create, A, B, reference: compact, parameters, use: value => { store = value; } }; // CHANGE
 } // CHANGE
@@ -51,7 +53,7 @@ async function command(f, command, id, base) { // CHANGE
     return f.store.workspaceCommand('inventory', 'a', { command, baseRevision: current.revision }, id, [await f.A.endpoint()]); // CHANGE
 } // CHANGE
 
-test('one project-owner account shares stock and annual demand across pages while other scopes remain independent', async t => { // CHANGE
+test('one project-owner account shares stock and annual demand across gardens while other scopes remain independent', async t => { // CHANGE
     const f = await fixture(t); // CHANGE
     await command(f, { kind: 'seeds.save', items: [{ cropRef, seeds: 100, unit: 'seed', seedsPerUnit: 1 }] }, 'stock'); // CHANGE
     await command(f, { kind: 'plan.publish', year: 2026, plan: { year: 2026, crops: [{ plantId: '1', cropRef, seedsReq: 30, germRate: 1 }] } }, 'plan'); // CHANGE
@@ -217,7 +219,7 @@ test('project departure controls block owned gardens and private balances before
     assert.match((await transport.projectActions(input)).reason, /owned gardens/); // CHANGE
     await command(f, { kind: 'seeds.save', items: [{ cropRef, seeds: 2, unit: 'seed', seedsPerUnit: 1 }] }, 'departure-stock'); // CHANGE
     const before = await f.store.snapshot(), parsed = inspectDiagram(before.xml); // CHANGE
-    for (const garden of parsed.cells.filter(cell => cell.id === 'garden' && cell.node.getAttribute('trellis_owner_user_id') === 'a')) { // CHANGE
+    for (const garden of parsed.cells.filter(cell => cell.node.getAttribute('garden_module') === '1' && cell.node.getAttribute('trellis_owner_user_id') === 'a')) { // CHANGE
         for (const child of parsed.cells.filter(cell => cell.node.ownerDocument === garden.node.ownerDocument && cell.parentId === garden.id)) child.node.parentNode.removeChild(child.node); // CHANGE
         garden.node.parentNode.removeChild(garden.node); // CHANGE
     } // CHANGE // CHANGE
@@ -232,7 +234,7 @@ test('standalone setup binds the single local account and copied workspaces omit
     parsed.cells[0].node.setAttribute('trellis_owner_workspaces_json', JSON.stringify(workspace)); // CHANGE
     const bound = bindLocalOwner(parsed, { userId: 'owner', identityId: 'verified-alice', name: 'Alice' }, 'new-project'); // CHANGE
     assert.deepEqual(bound.workspace.scope, { projectId: 'new-project', ownerIdentityId: 'verified-alice' }); assert.equal(bound.workspace.seeds.items[0].seeds, 45); // CHANGE
-    assert.ok(parsed.cells.filter(cell => cell.id === 'garden').every(cell => cell.node.getAttribute('trellis_owner_user_id') === 'owner')); // CHANGE
+    assert.ok(parsed.cells.filter(cell => cell.node.getAttribute('garden_module') === '1').every(cell => cell.node.getAttribute('trellis_owner_user_id') === 'owner')); // CHANGE
     assert.equal(parsed.cells.some(cell => cell.node.hasAttribute('trellis_owner_workspaces_json')), false); // CHANGE
     const local = inspectDiagram(diagram(definitions)); workspace.historyRoot = 'a'.repeat(64); local.cells[0].node.setAttribute('trellis_owner_workspaces_json', JSON.stringify(workspace)); // CHANGE
     const copied = inspectDiagram(initializeCopiedSeedInventories(local.document.serialize())), copy = W.normalize(copied.cells.find(cell => cell.node.hasAttribute('trellis_owner_workspaces_json')).node.getAttribute('trellis_owner_workspaces_json')); // CHANGE
@@ -264,7 +266,7 @@ test('shared owner workspaces keep same-name independent crop and equipment refe
     await command(f, { kind: 'equipment.save', equipment: { version: 1, items: [{ id: 'hoe', name: 'Hoe', status: 'owned' }, { id: 'second-hoe', name: 'Hoe', status: 'rented' }] } }, 'independent-equipment'); // CHANGE
     const current = await f.store.workspaceRead('inventory', 'a'); assert.deepEqual(current.value.seeds.items.map(row => row.seeds), [10, 20]); // CHANGE
     const equipment = W.equipmentView(current.value, [definitions, other]); assert.deepEqual(equipment.items.map(row => row.id), ['hoe', 'second-hoe']); assert.deepEqual(equipment.items.map(row => row.status), ['owned', 'rented']); // CHANGE
-    await command(f, { kind: 'plan.publish', year: 2026, definitionGarden: { diagramId: f.canvas.diagramId, pageId: 'south', gardenId: 'garden' }, plan: { year: 2026, crops: [{ plantId: '1', seedsReq: 5, germRate: 1 }] } }, 'south-demand'); // CHANGE
+    await command(f, { kind: 'plan.publish', year: 2026, definitionGarden: { diagramId: f.canvas.diagramId, pageId: 'north', gardenId: 'garden-south' }, plan: { year: 2026, crops: [{ plantId: '1', seedsReq: 5, germRate: 1 }] } }, 'south-demand'); // CHANGE
     const plan = (await f.store.workspaceRead('inventory', 'a')).value.plans[2026]; assert.equal(plan.crops[0].cropRef, otherCrop); // CHANGE
 }); // CHANGE
 
@@ -324,7 +326,7 @@ test('catalogue publications remain public while purchasing records and starter 
 
 test('native purchasing derives private orders and retries without duplicating stock or drafts', async t => { // NEW
     const f = await fixture(t), P = globalThis.TrellisProcurementCore, before = await f.store.snapshot(), parsed = inspectDiagram(before.xml); // NEW
-    for (const cell of parsed.cells) if (cell.id === 'planting') cell.node.setAttribute('method_id', 'direct_sow.field'); // NEW
+    for (const cell of parsed.cells) if (cell.node.getAttribute('tiler_group') === '1') cell.node.setAttribute('method_id', 'direct_sow.field'); // CHANGE
     assert.equal((await f.store.action('editor', 'a', { kind: 'save', proposalId: 'seed-method', baseXml: before.xml, xml: parsed.document.serialize() })).ok, true); // NEW
     const login = { identityId: 'alice', generation: 1 }, garden = { diagramId: 'diagram', pageId: 'north', gardenId: 'garden' }; // NEW
     const daemon = { listCanvases: async () => [{ shareId: 'project', available: true, path: f.canvas.diagramPath }], setContext() {}, forgetContext() {}, async workspaceAction(caller, input, guard) { guard(); return input.command ? f.store.workspaceCommand(caller, 'a', input, input.operationId, [await f.A.endpoint()]) : f.store.workspaceRead(caller, 'a'); } }; // NEW

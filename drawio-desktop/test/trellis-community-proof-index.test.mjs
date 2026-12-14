@@ -7,6 +7,20 @@ import path from 'node:path'; // NEW
 import { createProofRepository } from '../src/main/trellis-proof-repository.js'; // NEW
 import { createCommunityProofIndex, verifyCommunityFact, verifyCommunitySelection } from '../src/main/trellis-community-proof-index.js'; // NEW
 import { writeImmutable } from '../src/main/trellis-file-persistence.js'; // NEW
+import { createProofDirectory } from '../src/main/trellis-proof-directory.js'; // NEW
+
+test('batched directory inserts produce identical authenticated roots across bucket splits and replacements', async t => { // NEW
+    const { repository } = await fixture(t), store = repository.own, directory = createProofDirectory(store);
+    const edits = [];
+    for (let n = 0; n < 40; n++) edits.push(['key-' + (n % 34), await store.putRecord({ n }, [])]);
+    const start = await directory.prepareBatch(null, edits.slice(0, 7));
+    const result = await directory.prepareBatch(start, edits.slice(7));
+    assert.equal((await directory.lookup(result, 'key-2')).ref.hash, edits[36][1].hash);
+    let root = null;
+    for (const [key, ref] of edits) root = (await directory.prepare(root, key, ref)).root;
+    assert.deepEqual(result, root);
+    await assert.rejects(directory.prepareBatch(null, Array(129).fill(edits[0])), { code: 'INPUT_LIMIT' });
+});
 
 async function fixture(t) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-proof-index-')); // NEW

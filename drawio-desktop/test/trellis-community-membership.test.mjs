@@ -15,6 +15,32 @@ async function person(id) { // NEW
 } // NEW
 const initial = admission => ({ community: { id: 'community', admissionPolicy: { admission, inviters: 'administrators' } }, members: new Set(['admin']), administrators: ['admin'], gardens: [], evidence: new Map() }); // NEW
 const coordinator = transport('coordinator'); // NEW
+
+test('coordinator relays a newly approved phone only for the current pinned or cross-signed member', async () => { // NEW
+    const alice = await person('alice'), initialProof = alice.proof;
+    const admitted = apply(initial('open'), command('member-request', { request: request(alice) }));
+    const mobile = transport('android'), exchange = await identity.keyPair('ECDH'), phone = await identity.keyPair();
+    const device = { id: 'phone', syncthingId: mobile.deviceId, sharingPublicKey: mobile.publicKey,
+        publicKey: phone.publicKey, kind: 'android', fieldExchangeKey: exchange.publicKey };
+    const addition = await identity.sign({ schema: 1, id: 'enroll', kind: 'add-device', identityId: 'alice', parents: ['genesis-alice'],
+        author: 'identity-device-alice', device, publicAuthority: 1, privateEventHash: 'b'.repeat(64) }, alice.keys.privateKey);
+    const proof = { ...initialProof, records: [...initialProof.records, addition] };
+    const refresh = value => command('member-refresh', { request: request({ desktop: mobile, proof: value }, { purpose: 'device-refresh' }) });
+    const updated = apply(admitted, refresh(proof));
+    assert.equal(updated.explicitMembers.alice.devices.length, 2);
+    assert.throws(() => apply(initial('open'), refresh(proof)), /admitted/);
+    assert.throws(() => apply(admitted, command('member-request', refresh(proof).payload.data)), /cannot request/);
+    const removed = apply(admitted, command('member-remove', { identityId: 'alice' }, 'admin'), true);
+    assert.throws(() => apply(removed, refresh(proof)), /reinstate/);
+    const derived = { ...initial('approval'), members: new Set(['admin', 'alice']), memberDevices: [{ ...alice.desktop, identityId: 'alice' }] };
+    assert.throws(() => apply(derived, refresh(proof)), /cross-signed/);
+    const attestation = signRecord({ version: 1, kind: 'identity-authority', authorDeviceId: alice.desktop.deviceId,
+        identityId: 'alice', genesisHash: proof.genesisHash }, alice.desktop.privateKey);
+    const paired = apply(derived, refresh({ ...proof, attestations: [attestation] }));
+    assert.equal(paired.explicitMembers.alice.derivedOnly, true);
+    assert.equal(effectiveCommunityMembers(paired, ['alice']).has('alice'), true);
+    assert.equal(effectiveCommunityMembers(paired, []).has('alice'), false);
+});
 function command(kind, data, actor = null) { return signRecord({ id: crypto.randomUUID(), kind, actorIdentityId: actor, authorDeviceId: actor ? 'admin-device' : coordinator.deviceId, data }, coordinator.privateKey); } // NEW
 function request(person, extra = {}) { return signRecord({ version: 1, id: crypto.randomUUID(), kind: 'community-member-request', communityId: 'community', communityAnchor: 'anchor', identityProof: person.proof, authorDeviceId: person.desktop.deviceId, ...extra }, person.desktop.privateKey); } // NEW
 const apply = (state, record, admin = false) => { const next = { ...state, ...applyCommunityMembership(state, record, { isAdmin: admin, signedMember: admin, coordinator: { ...coordinator, acceptedAt: record.payload.data.at ?? record.payload.data.issuedAt ?? 100 }, genesisHash: 'anchor' }) }; next.members = effectiveCommunityMembers(next, ['admin']); return next; }; // NEW
@@ -80,6 +106,9 @@ test('expired and consumed invitations do not permanently exhaust the live admis
 test('automatic result delivery waits for durable admission and rejects a conflicting identity root', async () => { // NEW
     const alice = await person('alice'), signed = request(alice), admitted = apply(initial('open'), command('member-request', { at: 100, request: signed })); // NEW
     assert.equal(communityAdmissionResult(admitted, signed, null, null), 'pending'); assert.equal(communityAdmissionResult(admitted, signed, {}, null), 'admitted'); // NEW
+    assert.equal(communityAdmissionResult({ ...admitted, pending: [] }, signed, {}, null), 'admitted'); // NEW
+    assert.equal(communityAdmissionResult({ ...admitted, pending: [signed] }, signed, {}, null), 'pending');
+    assert.equal(communityAdmissionResult({ ...admitted, pending: true }, signed, {}, null), 'pending');
     assert.equal(communityAdmissionResult(admitted, signed, null, { outcome: { status: 'rejected' } }), 'denied'); // NEW
     const counterfeit = await person('alice'); assert.equal(communityAdmissionResult(admitted, request(counterfeit), {}, null), 'denied'); // NEW
 }); // NEW

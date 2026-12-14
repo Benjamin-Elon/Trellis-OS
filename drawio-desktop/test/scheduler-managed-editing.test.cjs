@@ -4,6 +4,34 @@ const { schedulerFixture } = require('./helpers/scheduler-managed-fixture.cjs');
 const { makeInputs, makePlant } = require('./helpers/garden-scheduler-harness.cjs'); // CHANGE
 
 
+test('bed schedule commits planting and tasks together before the first garden save', async t => { // NEW
+    const h = await schedulerFixture(t, {}, { unpublished: true }); // NEW
+    h.undo.clear(); const group = await h.saveSchedule(); await h.settle(); // NEW
+    const task = Object.values(h.graph.model.cells).find(cell => cell.getAttribute?.('kanban_card') === '1' && String(cell.getAttribute('linkedTo')).split(',').includes(group.id)); // NEW
+    assert.ok(task); assert.equal(h.replies.length, 0); assert.equal(h.undo.history.length, 1); // NEW
+    h.undo.undo(); await h.settle(); assert.equal(h.groups().length, 0); assert.equal(h.graph.model.getCell(task.id), undefined); // NEW
+    h.undo.redo(); await h.settle(); await h.save(); await h.settle(); // NEW
+    const document = h.w.mxUtils.parseXml(h.replies.at(-1).xml), model = new h.w.mxCodec(document).decode(document.documentElement); // NEW
+    assert.equal(model.getCell(group.id).getAttribute('tiler_group'), '1'); assert.ok(model.getCell(task.id).getAttribute('linkedTo').split(',').includes(group.id)); // NEW
+}); // NEW
+
+for (const role of ['Gardener', 'Coordinator', 'Visitor', 'BedOnly']) test(role + ' bed scheduling follows garden creation rights', async t => { // NEW
+    const h = await schedulerFixture(t, {}, { role }), allowed = ['Gardener', 'Coordinator'].includes(role); // NEW
+    const decision = h.users.getBedSchedulingDecision(h.bed); // NEW
+    assert.equal(decision.allowed, allowed, decision.reason); // NEW
+    if (role === 'Gardener') { // NEW: planting access does not authorize insertion into the task board.
+        assert.equal(h.users.canEditCell(h.bed), false); const before = h.ui.getFileData(); // NEW
+        await assert.rejects(h.saveSchedule(), /permission to create tasks/); assert.equal(h.ui.getFileData(), before); // NEW
+        const group = await h.saveSchedule({ taskTemplate: { version: 2, rules: [] } }); await h.settle(); // NEW
+        assert.equal(h.graph.model.getCell(group.id), group); assert.equal(h.users.canManagePlanting(group), true); // NEW
+    } else if (allowed) { // CHANGE
+        const group = await h.saveSchedule(); await h.settle(); // NEW
+        assert.equal(h.graph.model.getCell(group.id), group); assert.ok(group.getAttribute('linkedTo')); // NEW
+    } else { // NEW
+        await assert.rejects(h.saveSchedule(), /permission to create plantings/); assert.equal(h.groups().length, 0); // NEW
+    } // NEW
+}); // NEW
+
 test('rejected bed creation reports its reason and retry does not defer on its own pending holds', async t => { // CHANGE
     const h = await schedulerFixture(t); let rejected = false; // CHANGE
     h.graph.model.addListener(h.w.mxEvent.CHANGE, (_sender, event) => { // CHANGE

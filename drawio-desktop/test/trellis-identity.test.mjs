@@ -13,6 +13,68 @@ import { createExchangeBroker, createExchangeHttpServer } from '../src/main/trel
 import { createJournalReadStore, journalPostUnread } from '../src/main/trellis-journal-read-state.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol;
 
+test('Field reconciles signed desktop metadata, rejects tampering and writes compatible profile updates', async t => { // NEW
+    const { signedMetadata, savePhoneProfile } = await import('../android-companion/www/field-identity.js');
+    const a = await fixture(t, 'mobile-metadata');
+    await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense });
+    const { identityId } = a.service.session();
+    await a.service.saveProfile({ ...a.service.session(), profile: { displayName: 'Alice A' } });
+    const state = await a.service.state(identityId), records = [];
+    for (const folder of ['reference-city', 'licenses', 'profiles']) {
+        const directory = path.join(a.service.metadataRoot(identityId), folder);
+        for (const file of await fs.readdir(directory)) records.push({ relative: folder + '/' + file, value: JSON.parse(await fs.readFile(path.join(directory, file), 'utf8')) });
+    }
+    const snapshots = await signedMetadata(state, records);
+    assert.equal(snapshots.profile.payload.profile.displayName, 'Alice A');
+    assert.equal(snapshots.homeCity.payload.city.cityId, testHomeCity.cityId);
+    assert.equal(snapshots.license.payload.kind, 'license-acceptance');
+    assert.deepEqual(await signedMetadata(state, records.reverse(), snapshots), {});
+    const forged = structuredClone(records); forged[0].value.payload.time++;
+    await assert.rejects(signedMetadata(state, forged), /signature/);
+    const { phoneParticipant } = await import('./helpers/phone-participant.mjs');
+    const { account, session } = await phoneParticipant('https://example.invalid');
+    const writes = [];
+    const details = { account, credentials: session.credentials, profile: { displayName: 'New name' }, city: { ...testHomeCity, cityId: 'second-home' },
+        nativeCall: (method, data) => { assert.equal(method, 'writeRecord'); writes.push({ relative: data.relative, value: JSON.parse(data.text) }); } };
+    await assert.rejects(savePhoneProfile({ ...details, active: () => false }), /identity changed/);
+    assert.equal(writes.length, 0);
+    await savePhoneProfile({ ...details, active: () => true });
+    assert.equal(writes.length, 2);
+    const updates = await signedMetadata(await p.reduceEvents(account.events, account.identityId), writes, account);
+    assert.equal(updates.profile.payload.profile.displayName, 'New name');
+    assert.equal(updates.homeCity.payload.city.cityId, 'second-home');
+});
+
+test('Android pairing signs one device, resumes the same encrypted setup and transfers only current directory pins', async t => { // NEW
+    const { phonePairRequest } = await import('../android-companion/www/field-identity.js');
+    const a = await fixture(t, 'paired-phone', { communityContexts: async id => ['private', 'archived', 'removed'].map(name => ({
+        entry: { id: name, genesisHash: 'ab'.repeat(32), genesis: 'private proof' }, name,
+        state: { archived: name === 'archived', members: new Set(name === 'removed' ? [] : [id]) }
+    })) });
+    await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense });
+    const db = new Map();
+    const request = await phonePairRequest({ db: { put: (key, row) => db.set(key, row) }, nativeCall(method, input) {
+        if (method === 'createRequest') return { requestId: 'phone-request', syncthingId: 'phone-transport' };
+        if (method === 'communityCrypto') {
+            assert.equal(input.operation, 'stage');
+            return { publicKey: 'phone-public', envelope: 'wrapped-private-key' };
+        }
+        assert.equal(method, 'protectPending');
+        return input.text;
+    } });
+    const approval = { request, automatic: true, ...a.service.session() };
+    const { setup } = await a.service.approvePairRequest(approval);
+    assert.deepEqual((await a.service.approvePairRequest(approval)).setup, setup);
+    const secrets = JSON.parse(db.get('request:phone-request').protectedKeys);
+    assert.equal(JSON.stringify(request).includes(secrets.pendingKey), false);
+    assert.equal(JSON.stringify(setup).includes('private proof'), false);
+    const shared = await p.sharedKey(secrets.exchange, setup.payload.exchangeKey);
+    const content = await p.open(setup.payload.envelope, shared, 'phone-request:' + request.payload.device.id);
+    assert.deepEqual(content.communityPins, [{ id: 'private', name: 'private', genesisHash: 'ab'.repeat(32) }]);
+    const authority = await p.reduceEvents(content.authorityRecords, setup.payload.identityId);
+    assert.deepEqual(authority.devices.filter(d => d.syncthingId === 'phone-transport'), [request.payload.device]);
+});
+
 test('public device authority follows pairing and credential changes without exporting password envelopes', async t => { // NEW
     const a = await fixture(t, 'public-authority'), b = await fixture(t, 'public-authority-peer'); // NEW
     const created = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense }); // NEW

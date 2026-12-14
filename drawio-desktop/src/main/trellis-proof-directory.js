@@ -17,6 +17,32 @@ export function createProofDirectory(store) { // NEW
         for (const { address, node } of change.nodes) { const stored = await store.put('index', node, { budget }); if (stored.hash !== address) throw proofError('PROOF_HASH', 'Directory node encoding diverged.'); } // NEW
         return { beforeRoot: root, root: change.root ? await store.describe('index', change.root) : null, proof: current.proof }; // NEW
     } // NEW
+    /** Apply the same ordered edits, publishing only nodes reachable from the final root. */ // NEW
+    async function prepareBatch(root, changes, budget = proofBudget()) {
+        if (changes.length > 128) throw proofError('INPUT_LIMIT', 'Too many proof directory edits.');
+        const pending = new Map(), read = load(budget);
+        let hash = rootHash(root);
+        for (const [key, ref] of changes) {
+            checkProofBudget(budget);
+            validateProofRef(ref, store.scope);
+            if (ref.kind !== 'record') throw proofError('INVALID_PROOF', 'Directory values must be proof records.');
+            await store.readRecord(ref, budget);
+            const current = await readExchangeArchiveIndex(hash, key, address => pending.get(address) || read(address));
+            const change = changeExchangeArchiveProof(hash, key, ref.hash, current.proof);
+            for (const { address, node } of change.nodes) pending.set(address, node);
+            hash = change.root;
+        }
+        async function persist(address) {
+            const node = pending.get(address);
+            if (!node) return;
+            if (node.kind === 'branch') for (const [, child] of node.children) await persist(child);
+            const stored = await store.put('index', node, { budget });
+            if (stored.hash !== address) throw proofError('PROOF_HASH', 'Directory node encoding diverged.');
+            pending.delete(address);
+        }
+        await persist(hash);
+        return hash ? store.describe('index', hash) : null;
+    }
     async function page(root, { cursor = null, limit = 30 } = {}, budget = proofBudget()) { // NEW
         const selected = rootHash(root); // NEW
         if (cursor && (cursor.root !== selected || typeof cursor.after !== 'string' || Object.keys(cursor).some(key => !['root', 'after'].includes(key)))) throw proofError('PROOF_ROOT_CHANGED', 'The directory changed. Restart pagination.'); // NEW
@@ -24,7 +50,7 @@ export function createProofDirectory(store) { // NEW
         const entries = []; for (const [key, hash] of result.entries) entries.push({ key, ref: await store.describe('record', hash) }); // NEW
         return { root, cursor, limit, entries, next: result.next ? { root: selected, after: result.next } : null, nodes: result.nodes }; // NEW
     } // NEW
-    return Object.freeze({ lookup, prepare, page }); // NEW
+    return Object.freeze({ lookup, prepare, prepareBatch, page }); // CHANGE
 } // NEW
 
 /** A page cannot hide, reorder, duplicate, or invent entries under its pinned signed root. */ // NEW

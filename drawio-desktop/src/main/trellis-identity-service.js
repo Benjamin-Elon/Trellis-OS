@@ -376,6 +376,13 @@ export function createIdentityService(options) {
             return { ok: true, request: await protocol.sign(payload, signer.privateKey) };
         });
     }
+    /** Directory pins let a paired phone find an unlisted community. Only its coordinator can authorize a read. */ // NEW
+    async function pairedCommunities(identityId, device) {
+        if (device.kind !== 'android' || !device.sharingPublicKey || !options.communityContexts) return [];
+        const contexts = await options.communityContexts(identityId) || [];
+        return contexts.filter(ctx => !ctx.state.archived && ctx.state.members.has(identityId))
+            .map(({ entry, name }) => ({ id: validId(entry.id), genesisHash: validId(entry.genesisHash), name: String(name || '').slice(0, 160) }));
+    }
     async function approvePairRequest(input) {
         return run(async () => {
             const current = await requireSessionState(); // CHANGE: already serialized by run.
@@ -396,9 +403,10 @@ export function createIdentityService(options) {
             const addition = await protocol.sign({ schema: 1, id: id(), identityId: active.identityId, kind: 'add-device', author: active.deviceId, parents: current.heads, device: p.device, requestId: p.requestId, time: now() }, active.privateKey);
             const records = [...current.records, addition];
             const authorityRecords = [...(await authorityState(current)).records, await publicEvent(addition, active.privateKey)]; // NEW
+            const communityPins = await pairedCommunities(current.identityId, p.device); // NEW
             const ephemeral = await protocol.keyPair('ECDH'), shared = await protocol.sharedKey(ephemeral.privateKey, p.exchangeKey);
             let envelope;
-            try { envelope = await protocol.seal({ records, authorityRecords, authorityBindings: await authorityBindings(current, await authorityState(current)), homeCity: await readHomeCity(current), license: await readLicense(current), profile: await readProfile(current), ...(p.automatic === true ? { sessionBootstrap: { version: 1, vaultKey: protocol.b64(active.vaultKey), passwordHeads: passwordHeads(current) } } : {}) }, shared, p.requestId + ':' + p.device.id); } // CHANGE
+            try { envelope = await protocol.seal({ records, authorityRecords, ...(communityPins.length ? { communityPins } : {}), authorityBindings: await authorityBindings(current, await authorityState(current)), homeCity: await readHomeCity(current), license: await readLicense(current), profile: await readProfile(current), ...(p.automatic === true ? { sessionBootstrap: { version: 1, vaultKey: protocol.b64(active.vaultKey), passwordHeads: passwordHeads(current) } } : {}) }, shared, p.requestId + ':' + p.device.id); } // CHANGE
             finally { shared.fill(0); }
             const setup = await protocol.sign({ schema: 1, kind: 'identity-setup', requestId: p.requestId, targetDeviceId: p.device.id, identityId: active.identityId, author: active.deviceId, exchangeKey: ephemeral.publicKey, envelope, expiresAt: p.expiresAt }, active.privateKey);
             await atomic(receiptPath, { requestHash: await protocol.fingerprint(request), setup, addition }); // CHANGE: keep a public signed event for crash recovery.

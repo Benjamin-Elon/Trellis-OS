@@ -14,7 +14,12 @@ const cache = path.join(project, '.tool-cache/gradle/caches'); // NEW
 const search = (directory, patterns) => execFileSync('rg', ['--files', directory, ...patterns.flatMap(pattern => ['-g', pattern])], { cwd: project, windowsHide: true, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean).map(filename => path.resolve(project, filename)); // NEW
 const dependencies = [...search(path.join(cache, '8.14.3/transforms'), ['*-runtime.jar', 'classes.jar']), ...search(path.join(cache, 'modules-2/files-2.1'), ['*.jar']).filter(filename => /[/\\]androidx\./.test(filename) || /[/\\]org\.jetbrains\.kotlin[/\\]kotlin-stdlib/.test(filename))]; // NEW
 const classpath = [compiled, path.join(project, 'node_modules/@capacitor/android/capacitor/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes'), path.join(sdk, 'platforms/android-36/android.jar'), ...dependencies].join(path.delimiter); // NEW
-execFileSync(binary('javac'), ['-cp', classpath, '-d', output, path.join(project, 'test/NativeEnginePolicyTest.java')], { windowsHide: true, stdio: 'inherit', timeout: 30000 }); // NEW
+execFileSync(binary('javac'), ['-cp', classpath, '-d', output, path.join(project, 'test/NativeEnginePolicyTest.java'), path.join(project, 'test/CommunityEncodingTest.java')], { windowsHide: true, stdio: 'inherit', timeout: 30000 }); // CHANGE
+const vectors = ['a/b+//==', '🌱\n"\\', 'אב גד', String.fromCharCode(...Array.from({length: 32}, (_, i) => i)), '-----BEGIN PUBLIC KEY-----\na/B//c=\n-----END PUBLIC KEY-----\n']; // NEW
+const bytes = text => Buffer.from(text).toString('base64');
+const encoded = execFileSync(binary('java'), ['-cp', output + path.delimiter + classpath, 'studio.trellis.field.CommunityEncodingTest', ...vectors.map(bytes)], { windowsHide: true, encoding: 'utf8', timeout: 30000 }).trim().split(/\r?\n/);
+if (encoded.length !== vectors.length || vectors.some((value, i) => bytes(JSON.stringify(value)) !== encoded[i])) throw Error('Native encoding differs from JavaScript signing bytes.');
+console.log('Compiled native signing vectors matched:', vectors.length); // NEW
 const run = fs.mkdtempSync(path.join(output, 'run-')); // NEW
 const result = execFileSync(binary('java'), ['-cp', output + path.delimiter + classpath, 'studio.trellis.field.NativeEnginePolicyTest', run], { windowsHide: true, encoding: 'utf8', timeout: 30000 }); // NEW
 const checked = JSON.parse(result.trim()); if (!checked.ok) throw new Error('Native engine ownership test failed.'); // NEW

@@ -26,6 +26,7 @@
 	<script src="js/trellis-permission-core.js"></script> <!-- NEW: pure policy precedes Users and details plugins. -->
 	<script src="plugins/garden_planner_plugins/Trellis_Seeds_Core.js"></script> <!-- NEW: sowing accounting is available before any native task command. -->
 	<script src="js/trellis-content-policy.js"></script> <!-- NEW: security policy precedes startup and decoding. -->
+	<script src="js/trellis-ui-messages.js"></script> <!-- CHANGE: presentation errors stay readable across startup and feature dialogs. -->
 	<script src="js/trellis-sync-contract.js"></script> <!-- NEW: the protocol contract precedes sharing plugins. -->
 	<script src="js/trellis-loading.js"></script> <!-- NEW: loading scheduling precedes startup and feature owners. -->
 	<script src="js/trellis-startup-ui.js"></script> <!-- NEW: defer editor-only shape work while Home is visible. -->
@@ -53,6 +54,13 @@
 	<script src="js/trellis-project-license.js"></script> <!-- NEW: project use is independent of personal acceptance. -->
 	<script src="js/trellis-personal-preferences.js"></script> <!-- NEW: resolve personal ownership before settings and views. -->
 	<script src="js/trellis-popup.js"></script> <!-- NEW: bounded popup presentation precedes Settings, Home, and garden plugins. -->
+	<link rel="stylesheet" href="maps/maplibre-gl.css"><!-- NEW: packaged map assets -->
+	<link rel="stylesheet" href="maps/canvas.css">
+	<script src="js/trellis-spatial.js"></script>
+	<script src="js/trellis-location-editor.js"></script> <!-- NEW: Settings and Explore share one location draft. -->
+	<script src="js/trellis-map-storage.js"></script>
+	<script src="js/trellis-map.js"></script>
+	<script src="js/trellis-geographic.js"></script>
 	<script src="js/trellis-settings.js"></script> <!-- NEW: project, garden and personal settings share one tabbed shell. -->
 	<link rel="stylesheet" href="styles/trellis-member-hub.css"> <!-- NEW -->
 	<script src="js/trellis-member-hub.js"></script> <!-- NEW -->

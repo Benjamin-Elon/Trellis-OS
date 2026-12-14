@@ -44,6 +44,51 @@ function service(t, overrides = {}, key = '') {
 }
 const generate = f => f.value.request('renderer', 'generate', { requestId: 'request-1', location: city, historyYears: 3 });
 
+test('explicit Photon lookup filters bad points, deduplicates and makes one bounded request',async t=>{ // NEW
+    const point={geometry:{type:'Point',coordinates:[-122.65,49.1]},properties:{street:'Cedar Lane',housenumber:'42',city:'Langley',country:'Canada'}};
+    const f=service(t,{'photon.komoot.io':()=>Response.json({features:[null,point,point,{...point,geometry:{type:'Point',coordinates:[-200,42]}}]})});
+    const payload={query:'42 Cedar Lane & Park',requestId:'manual'};
+    const {matches}=await f.value.request('renderer','address',payload);
+    assert.equal(matches.length,1);
+    assert.equal(matches[0].label,'42 Cedar Lane, Langley, Canada');
+    assert.equal(new URL(f.calls[0].url).searchParams.get('q'),payload.query);
+    await assert.rejects(f.value.request('renderer','address',payload),/Wait/);
+    assert.equal(f.calls.length,1);
+});
+
+test('automatic climate uses ten full POWER years and never sends an address, exact point or key',async t=>{ // NEW
+    const parameter={T2M:{},T2M_MIN:{},T2M_MAX:{},PRECTOTCORR:{}}, daily={};
+    for(let date=Date.UTC(2016,0,1);date<Date.UTC(2026,0,1);date+=86400000){
+        const day=new Date(date).toISOString().slice(0,10).replaceAll('-',''), m=day.slice(0,6);
+        daily[day]=day.endsWith('0401') || day.endsWith('1001') ? -1 : 8;
+        parameter.T2M[m]=10;parameter.T2M_MIN[m]=5;parameter.T2M_MAX[m]=15;parameter.PRECTOTCORR[m]=1;
+    }
+    const f=service(t,{'power.larc.nasa.gov':url=>Response.json({properties:{parameter:url.includes('/daily/') ? {T2M_MIN:daily} : parameter}})},'must-not-use');
+    const result=await f.value.request('renderer','climate',{requestId:'garden',lat:49.1255,lng:-122.6221,address:'Private'});
+    assert.equal(f.calls.length,2);
+    for (const {url} of f.calls) {
+        assert.equal(new URL(url).hostname,'power.larc.nasa.gov');
+        assert.equal(new URL(url).searchParams.get('latitude'),'49.1');
+        assert.doesNotMatch(url,/Private|6221|must-not-use/);
+    }
+    assert.equal(result.monthly.length,120);
+    assert.equal(result.city.last_spring_frost_doy,91);
+    assert.equal(result.city.first_fall_frost_doy,274);
+    assert.equal(result.provenance.history.startYear,2016);
+    // NEW: materialize the actual generated city and all weather foreign keys in the shipped SQL schema.
+    const fixture=sqlFixture(t), dom=new JSDOM('',{runScripts:'outside-only'});
+    t.after(()=>dom.window.close());
+    for (const name of ['trellis-reference-core','trellis-project-location'])
+        dom.window.eval(fs.readFileSync(new URL('js/'+name+'.js',webapp),'utf8'));
+    const L=dom.window.TrellisProjectLocation;
+    const capture=L.generated(fixture.store(),result,{label:'Private',city:'Town',country:'Canada'});
+    const reloaded=L.validateRecord(JSON.parse(JSON.stringify(L.record(capture))));
+    const db=materialize(Sqlite,reloaded.references,reloaded.referenceId);
+    t.after(()=>db.close());
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM CityWeatherMonthly JOIN Cities USING(city_id)').all()[0].n,120);
+    assert.doesNotMatch(JSON.stringify(capture),/Private/);
+});
+
 test('history uses only the selected complete years, including January boundaries', () => {
     for (const years of [3, 5, 10]) { const range = cityHistoryWindow(years, new Date('2026-01-01Z')); assert.equal(range.startYear, 2026 - years); assert.equal(range.endYear, 2025); }
     assert.throws(() => cityHistoryWindow(4), /Choose/);

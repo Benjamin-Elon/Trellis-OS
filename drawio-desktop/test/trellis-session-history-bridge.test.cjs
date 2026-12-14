@@ -3,8 +3,11 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const source = fs.readFileSync(path.resolve(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Syncthing.js'), 'utf8'); // NEW
 const callback = source.match(/    window\.Trellis\.sharing\.preflightHistory = async function \(proposal\) \{[\s\S]*?^    \};[^\r\n]*/m)?.[0]; // NEW
 assert.ok(callback, 'Production history preflight callback is present'); // NEW
-function setup(t, response) {
-    const h = fixture(t), cell = h.create('object'), key = '["","object"]', calls = []; h.undo.clear(); const baseline = h.ui.getFileData(); h.patch(cell, { label: 'Edited' }); // NEW
+function setup(t, response, planting = false) { // CHANGE
+    const h = fixture(t), key = '["","object"]', calls = []; // CHANGE
+    const cell = h.create('object', planting ? { tiler_group: '1' } : {}); // CHANGE
+    const baseline = h.ui.getFileData(); // CHANGE
+    if (!planting) { h.undo.clear(); h.patch(cell, { label: 'Edited' }); } // CHANGE: the planting case reverses the saved insertion itself.
     const w = h.w; Object.assign(w, { ui: h.ui, file: () => h.ui.getCurrentFile(), contextGeneration: 0, context: () => ({ userId: h.users.getCurrentUser()?.id || '' }), coordinationAvailable: () => true, localSessionId: 'session', acquisitionPromise: Promise.resolve(), discardQueue: Promise.resolve(), saveFence: Promise.resolve(), collaborationBaseline: baseline, collaboration: { holds: [] } }); // NEW
     w.Trellis.sharing = {}; w.coordinate = async input => { // NEW
         calls.push(input); const provided = await response?.(input, calls, h); if (provided) return provided; // NEW
@@ -43,6 +46,24 @@ test('preflight waits for an in-flight save and checks against its resulting acc
     const operation = h.undo.undo(); await Promise.resolve(); assert.equal(calls.length, 0); // NEW
     h.w.collaborationBaseline = h.ui.getFileData(); finish(); assert.equal(await operation, true); assert.equal(calls[0].baseXml.includes('Edited'), true); assert.equal(cell.getAttribute('label'), 'object'); // NEW
 });
+
+/** A save may release an existing claim between acquisition and the final check. */ // NEW
+test('audit: delayed release of the saved hold blocks once and retry reacquires the planting', async t => { // NEW
+    let releasing = true; // NEW
+    const { h, cell, calls } = setup(t, (input, calls, host) => { // NEW
+        if (releasing && input.kind === 'claim') return { ok: true }; // NEW: claim reused the existing generation.
+        if (releasing && input.kind === 'history-preflight' && calls.length === 3) { // NEW
+            host.w.collaboration.holds = []; releasing = false; // NEW: delayed observation of the earlier release.
+        } // NEW
+    }, true); // NEW
+    h.w.collaboration.holds = [{ key: '["","object"]', sessionId: 'session', claimId: 'saved', expiresAt: null }]; // NEW
+    const cursor = h.undo.indexOfNextAdd; // NEW
+    assert.equal(await h.undo.undo(), false); assert.equal(h.undo.indexOfNextAdd, cursor); // NEW
+    assert.ok(h.model.getCell(cell.id) === cell); assert.equal(calls.some(call => call.kind === 'release'), false); // NEW
+    assert.match(h.graph.__trellisSessionHistory.diagnostics().firstFailure.reason, /Editing access could not be confirmed/); // NEW
+    assert.equal(await h.undo.undo(), true); assert.equal(h.model.getCell(cell.id), undefined); // NEW
+    assert.equal(h.graph.__trellisSessionHistory.listSkipped().length, 0); // NEW
+}); // NEW
 
 test('production preflight negotiates purpose evidence only with an advertising coordinator', async t => { // CHANGE
     const { h, calls } = setup(t, input => input.kind === 'history-preflight' ? { ok: true, historyEvidenceVersion: 2, targets: ['["","object"]'] } : null); // CHANGE

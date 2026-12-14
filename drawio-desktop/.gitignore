@@ -2,9 +2,13 @@
 node_modules
 .project
 /dist/
+# CHANGE: generated debug logs and artwork remain local.
+/output/
 /.classpath
 /.settings
 package-lock.json
+# CHANGE: the Android companion uses npm ci and needs its dependency lockfile.
+!/android-companion/package-lock.json
 # NEW: isolate and pin the optional narration generator without changing application dependencies.
 !/tools/narration/package-lock.json
 .DS_Store

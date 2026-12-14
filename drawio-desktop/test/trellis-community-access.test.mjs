@@ -25,7 +25,7 @@ test('recovery preserves pending invitation checks and new requests create one n
 test('paired request submission chooses a currently approved source garden and excludes detached or stale bindings', () => { // NEW
     const device = { deviceId: 'current-device', publicKey: 'current-key' }, proof = (generation, devices) => ({ payload: { binding: { communityId: 'community', generation }, members: [{ identityId: 'bob', devices }] } }); // NEW
     const other = proof('first', [{ deviceId: 'other-device', publicKey: 'other-key' }]), eligible = proof('second', [device]), detached = proof('detached', [device]); // NEW
-    const current = { community: { id: 'community' }, gardens: [{ anchor: { shareId: 'first' }, bindingGeneration: 'first' }, { anchor: { shareId: 'second' }, bindingGeneration: 'second' }], evidence: new Map([['detached', detached], ['first', other], ['second', eligible]]) }; // NEW
+    const current = { members: new Set(['bob']), community: { id: 'community' }, gardens: [{ anchor: { shareId: 'first' }, bindingGeneration: 'first' }, { anchor: { shareId: 'second' }, bindingGeneration: 'second' }], evidence: new Map([['detached', detached], ['first', other], ['second', eligible]]) }; // NEW
     assert.equal(eligibleCommunityRequestSource(current, 'bob', device), eligible); eligible.payload.binding.generation = 'old-binding'; assert.equal(eligibleCommunityRequestSource(current, 'bob', device), null); // NEW
     assert.equal(eligibleCommunityRequestSource(current, 'another-identity', device), null); assert.equal(eligibleCommunityRequestSource(current, 'bob', { ...device, publicKey: 'wrong-key' }), null); // NEW
 }); // NEW

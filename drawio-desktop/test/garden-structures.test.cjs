@@ -19,7 +19,7 @@ test('creation converts nested absolute coordinates correctly through zoom, tran
     f.graph.view.scaleAndTranslate(1.5, 35, -12); f.graph.panGraph(20, 10); // NEW
     const state = f.graph.view.getState(f.garden), origin = { x: state.x / 1.5 - 35, y: state.y / 1.5 + 12 }; // NEW
     const cell = f.api.create(f.garden, { x: origin.x + 350, y: origin.y + 290 }); // NEW
-    close(cell.geometry.x, 260); close(cell.geometry.y, 200); assert.equal(cell.geometry.width, 180); // NEW
+    close(cell.geometry.x, 250); close(cell.geometry.y, 190); assert.equal(cell.geometry.width, 200); // CHANGE: centre the 2 m footprint.
 }); // NEW
 
 test('polygon validation accepts concavity and rejects crossings, touching, overlapping edges, duplicates, and zero area', t => { // NEW

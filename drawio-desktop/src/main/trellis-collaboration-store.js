@@ -76,7 +76,9 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
         if (sessions.get(actor.callerId + ':' + actor.userId) !== actor.sessionId) throw new Error('The author changed during asynchronous preparation.'); // NEW
         validateActor(actor); // NEW
     } // NEW
-    function cancelVerification() { verificationGeneration++; latest = null; pendingRefresh = null; current.cancelVerification(); } // CHANGE
+    function cancelVerification() {
+        if(process.env.TRELLIS_MEMBERSHIP_TRACE==='1') console.info('MEMBERSHIP',JSON.stringify({time:Date.now(),phase:'cancel',generation:verificationGeneration,operation:activeOperationId})); // NEW
+        verificationGeneration++; latest = null; pendingRefresh = null; current.cancelVerification(); } // CHANGE
     let recoveryLoaded = false; // CHANGE
     /** Initialize one verified state; no historical collaboration records are consulted. */ // CHANGE
     async function initialize(xml) { const captured = await references.compact(xml); const state = await current.initialize(captured); referenceView = await references.hydrate(state.xml); onVerified(state); return state; } // CHANGE
@@ -235,7 +237,9 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
                 if (!expected || !Array.isArray(input.keys) || required.some(key => !input.keys.includes(key)) || input.keys.some(key => versioned && invalidPurpose(key) || !Object.prototype.hasOwnProperty.call(expected, key) || expected[key] !== proof(baseline)(key))) return { historyEvidenceVersion: 2, ok: false, code: 'HISTORY_EVIDENCE', reason: 'Undo/Redo dependency evidence is incomplete.', collaboration: publicState(state, actor.sessionId) }; // CHANGE
                 const conflict = input.keys.find(key => expected[key] !== proof(accepted)(key)); // CHANGE
                 if (conflict) return { historyEvidenceVersion: 2, ok: false, code: 'CONFLICT', key: conflict, properties: [versioned ? input.requirements[conflict] : 'fingerprint'], reason: 'An affected object or dependency has newer accepted changes.', collaboration: publicState(state, actor.sessionId) }; // CHANGE
-                const permission = validatePermissionChanges(input.currentXml, input.xml, userId, now(), { policy: permissionSnapshot(inspectDiagram(state.xml)) }); // NEW
+                // Derive candidates from all four documents. Never trust a renderer-supplied permission flag. // NEW
+                const pendingHistoryKeys = new Set(changed.filter(key => before.has(key) && !after.has(key) && !baseline.has(key) && !accepted.has(key))); // NEW
+                const permission = validatePermissionChanges(input.currentXml, input.xml, userId, now(), { policy: permissionSnapshot(inspectDiagram(state.xml)), pendingHistoryKeys }); // CHANGE
                 if (!permission.allowed) return { historyEvidenceVersion: 2, ok: false, code: 'PERMISSION_DENIED', key: permission.key, properties: permission.properties, reason: permission.reason, collaboration: publicState(state, actor.sessionId) }; // NEW
                 const delta = diffObjects(input.currentXml, input.xml), targets = delta.targets.filter(key => key === '*' || accepted.has(key)), blocked = await beforeCommit(actor, targets); // NEW: unsaved creations reserve their existing parent rather than a nonexistent accepted child.
                 if (blocked.length) return { historyEvidenceVersion: 2, ok: false, code: 'EDITING_BUSY', reason: 'Another editor holds an affected object.', collaboration: publicState(state, actor.sessionId) }; // NEW
@@ -324,7 +328,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
                         const before = objects(input.baseXml), after = objects(input.xml), delta = diffObjects(input.baseXml, input.xml); // NEW
                         for (const change of delta.changes) { // NEW
                             if (change.key === '*') throw new Error('Restore missing reference definitions before changing project structure.'); // NEW
-                            for (const index of [before, after]) for (let cell = index.get(change.key); cell; cell = index.get(JSON.stringify([cell.pageId, cell.parent]))) if (unavailable.has(cell.id)) throw new Error('Reference definitions are unavailable for this garden.'); // NEW: deletion and reparenting cannot bypass the affected garden's read-only boundary.
+                            for (const index of [before, after]) for (let cell = index.get(change.key); cell; cell = index.get(JSON.stringify([cell.pageId, cell.parent]))) if (unavailable.has(cell.key)) throw new Error('Reference definitions are unavailable for this garden.'); // CHANGE: deletion and reparenting use hydration's page-qualified read-only boundary.
                         } // NEW
                     } // NEW
                 } // CHANGE

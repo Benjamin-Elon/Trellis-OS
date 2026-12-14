@@ -10,7 +10,7 @@ const action = (container, text) => [...container.querySelectorAll('button')].fi
 
 test('window hover cannot dismiss timing controls, discard edits, or replace their confirmation', async t => { // CHANGE
     const f = await createSchedulerSeasonFixture(t, { multiple: false }); click(f, f.marker('HARVEST_END')); await waitFor(() => timing(f)); // CHANGE
-    const popup = timing(f), input = popup.querySelector('input[type=number]'); input.value = '14'; f.dispatch(input, 'input'); // CHANGE
+    const popup = timing(f), input = popup.querySelector('[data-timing-days]'); input.value = '14'; f.dispatch(input, 'input'); // CHANGE
     const band = f.dialog.querySelector('.usl-scheduler-window-trigger'); f.dispatch(band, 'mouseover'); // CHANGE
     assert.equal(timing(f), popup); assert.equal(input.value, '14'); assert.equal(f.dialog.querySelector('[data-scheduler-window-popover]'), null); // CHANGE
     click(f, f.marker('HARVEST_END')); await waitFor(() => popup.querySelector('[data-scheduler-timing-navigation]')); // CHANGE

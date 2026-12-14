@@ -21,6 +21,7 @@ function references() { // NEW
     const cities = [1, 2].map(city_id => ({ city_id, city_name: 'City ' + city_id, country_name: 'Canada', region_name: 'BC', latitude: 45, longitude: -122, last_spring_frost_doy: 1, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [[`avg_monthly_high_c${i + 1}`, 22], [`avg_monthly_low_c${i + 1}`, 18]]).flat()) })); // NEW
     const tables = { Plants: plants, Cities: cities, PlantGrowthStages: [], CityWeatherMonthly: [] }; // NEW
     const columns = { Plants: plants[0], Cities: cities[0], PlantGrowthStages: { stage_id: 1, plant_id: 1, stage_key: '', stage_label: '', active: 1, sort_order: 0, is_default: 0, gdd_ratio: 1, yield_ratio: 1, spacing_ratio: 1, plant_diameter_ratio: 1, plant_height_ratio: 1, created_at: '', updated_at: '' }, CityWeatherMonthly: { city_id: 1, month: 1, temp_min_c: 1, temp_max_c: 1, temp_mean_c: 1 } }; // NEW
+    columns.CityWeatherMonthly.weather_month = ''; // NEW: current weather schema for local climate drafts.
     const schema = Object.fromEntries(Object.entries(columns).map(([name, row]) => { const pk = name === 'Plants' ? ['plant_id'] : name === 'Cities' ? ['city_id'] : name === 'PlantGrowthStages' ? ['stage_id'] : ['city_id', 'month']; return [name, { pk, foreignKeys: [], columns: Object.entries(row).map(([key, value]) => ({ name: key, type: typeof value === 'number' ? 'REAL' : 'TEXT', pk: pk.indexOf(key) + 1, notnull: 0, dflt_value: null })) }]; })); // NEW
     return C.capture({ schema, tables }); // NEW
 } // NEW
@@ -105,6 +106,82 @@ test('Garden Settings inherits the project city and keeps it read-only for nonad
     assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); assert.equal(f.window.TrellisProjectLocation.read(f.ui).city.city_id, 1); // NEW
 }); // NEW
 
+test('address search stages a project point, separate garden climate and historical crop pointers', async t => { // NEW
+    const f=fixture(t), w=f.window, L=w.TrellisProjectLocation, [garden,other]=f.gardens;
+    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    let calls=0, dialog;
+    const tick=()=>new Promise(resolve=>setTimeout(resolve,5));
+    w.trellisCityData={
+        address:async({query})=>{calls++;return {matches:[{label:query,lat:query==='42 Cedar'?49.123:50.23,lng:-122.45,city:'Town',country:'Canada'}]};},
+        climate:async({lat,lng})=>({city:{...f.location.city,latitude:lat,longitude:lng},monthly:[],provenance:{source:'nasa-power'}})
+    };
+    f.ui.showDialog=node=>{dialog=node;w.document.body.append(node);}; f.ui.hideDialog=()=>dialog.remove();
+    const open=async()=>{await f.graph.__trellisStarterSettings.open(garden,null,()=>{});};
+    async function search(tab,label) {
+        dialog.querySelector('[data-settings-tab='+tab+']').click();
+        const input=dialog.querySelector('[aria-label="'+(tab==='project'?'Project':'Garden')+' address"]');
+        const weather=input.closest('.trellis-location').querySelector('.trellis-climate-consent'); // NEW
+        if (!weather.checked) weather.click();
+        const n=calls;
+        input.value=label;input.dispatchEvent(new w.Event('input'));
+        assert.equal(calls,n);
+        input.nextSibling.click(); await tick();
+        input.closest('.trellis-location').querySelector('.trellis-location-results button').click(); await tick();
+        assert.equal(calls,n+1);
+    }
+    async function save(){
+        [...dialog.querySelectorAll('button')].find(b=>b.textContent==='OK').click();
+        for(let i=0;i<100 && dialog.isConnected;i++) await tick();
+        assert.equal(dialog.isConnected,false,dialog.textContent);
+    }
+    await open(); await search('project','42 Cedar');
+    assert.equal(L.address(f.ui),null);
+    await search('garden','18 Orchard');
+    await save();
+    assert.equal(L.address(f.ui).lat,49.123);
+    assert.equal(L.read(f.ui,other).city.latitude,49.1);
+    assert.equal(L.read(f.ui,garden).city.latitude,50.2);
+    const crop=JSON.parse(JSON.stringify(L.read(f.ui,garden)));
+    assert.doesNotMatch(JSON.stringify(crop),/Orchard/);
+    await open();dialog.querySelector('[data-settings-tab=garden]').click();
+    dialog.querySelector('[aria-label="Garden address"]').closest('.trellis-location').querySelector('input[type=checkbox]').click();
+    await save();
+    assert.equal(L.read(f.ui,garden).referenceId,L.read(f.ui).referenceId);
+    assert.equal(L.validate(crop,f.ui).city.latitude,50.2);
+});
+
+test('location drafts discard late search responses, validate manual points and preserve placed gardens', async t=>{ // NEW
+    const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
+    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    const point={v:1,lat:49.123,lng:-122.56,bearing:0,label:'Project address'};
+    L.write(f.ui,f.location,point);
+    const host=w.document.createElement('div'), store=()=>f.store;
+    const fresh=w.TrellisLocationEditor.create(f.ui,host,{store,cell:f.gardens[0],creating:true});
+    assert.equal(w.TrellisSpatial.anchor(fresh.attributes()[w.TrellisSpatial.key]).lat,point.lat);
+    fresh.dispose();
+    const existing=w.TrellisLocationEditor.create(f.ui,host,{store,cell:f.gardens[1]});
+    assert.equal(existing.changed,false);
+    existing.dispose();
+    let finish, cancelled=false;
+    w.trellisCityData={address:()=>new Promise(resolve=>{finish=resolve;}),cancel:async()=>{cancelled=true;}};
+    const draft=w.TrellisLocationEditor.create(f.ui,host,{store});
+    const input=draft.wrap.querySelector('[aria-label="Project address"]');
+    input.value='Another town'; input.nextSibling.click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.throws(()=>draft.validate(),/Choose/);
+    input.nextSibling.nextSibling.click();
+    assert.equal(cancelled,true);
+    finish({matches:[{label:'Obsolete result'}]});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(input.value,point.label);
+    assert.equal(draft.wrap.querySelector('.trellis-location-results').children.length,0);
+    const lat=draft.wrap.querySelector('[aria-label=Latitude]');
+    lat.value='87'; lat.dispatchEvent(new w.Event('change'));
+    assert.throws(()=>draft.validate(),/latitude/);
+    draft.dispose();
+    assert.equal(L.address(f.ui).lat,point.lat);
+});
+
 test('an administrator saves the project city once without creating module overrides', async t => { // NEW
     const f = fixture(t), L = f.window.TrellisProjectLocation; let dialog; // NEW
     f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
@@ -133,12 +210,13 @@ test('project location reads the live current page root rather than a stale draw
     assert.equal(w.TrellisProjectLocation.read(f.ui).city.city_id, 2); assert.equal(JSON.parse(layer.getAttribute(w.TrellisProjectLocation.ATTR)).city.city_id, 1); // NEW
 }); // NEW
 
-test('an administrator saves the shared city from a garden on another page', async t => { // NEW
+test('an administrator saves the shared city from the workspace with metadata on another page', async t => { // CHANGE
     const f = fixture(t), w = f.window, model = f.graph.getModel(), L = w.TrellisProjectLocation, projectRoot = model.getRoot(); // NEW
+    for (const original of f.gardens) model.remove(original); // CHANGE: leave only the project metadata on the drawing.
     const otherRoot = new w.mxCell(), layer = new w.mxCell(); otherRoot.insert(layer); model.setRoot(otherRoot); // NEW
     const garden = f.graph.insertVertex(layer, 'other-garden', f.gardens[0].value.cloneNode(true), 0, 0, 100, 100); // NEW
     const projectPage = { root: projectRoot, getId: () => 'project-page' }, otherPage = { root: otherRoot, getId: () => 'other-page' }; // NEW
-    f.ui.pages = [projectPage, otherPage]; f.ui.currentPage = otherPage; let dialog; // NEW
+    f.ui.pages = [otherPage, projectPage]; f.ui.currentPage = otherPage; let dialog; // CHANGE
     f.ui.showDialog = node => { dialog = node; w.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
     await f.graph.__trellisStarterSettings.open(garden, null, () => {}); [...dialog.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); // CHANGE
     dialog.querySelector('[data-trellis-quickstart="settings-city"]').value = '2'; // NEW

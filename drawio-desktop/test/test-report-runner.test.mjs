@@ -51,6 +51,25 @@ test('test report aggregates files and tests by descending duration', () => {
 	assert.equal(report.status, 'passed');
 });
 
+test('heavy files run exactly once between ordinary and native owners, preserving filters', () => { // NEW
+	const heavy = [
+		'./test/trellis-session-history-store.test.mjs',
+		'./test/scheduler-offline-recovery.test.cjs',
+		'./test/companion-layout-preview.test.cjs',
+		'./test/scheduler-timeline-timing.test.cjs',
+		'./test/scheduler-managed-editing.test.cjs',
+		'./test/module-creation-permissions.test.cjs',
+		'./test/garden-irrigation-planner.test.cjs',
+	];
+	const options = parseCliArgs(['--test-name-pattern', 'saved planting']);
+	const files = ['./test/other.test.cjs', ...heavy, './test/home-electron.test.cjs', './test/trellis-cache-runtime.test.mjs'];
+	const lanes = planTestLanes(options.testArgs, files, true);
+	assert.deepEqual(lanes.map(lane => lane.name), ['ordinary', 'heavy', 'native', 'runtime']);
+	assert.deepEqual(lanes[1].testArgs, ['--test-name-pattern', 'saved planting', '--test-concurrency=1', ...heavy.sort()]);
+	assert.deepEqual(lanes.flatMap(lane => lane.testArgs.filter(arg => files.includes(arg))).sort(), files.sort());
+	assert.equal(planTestLanes(heavy, files, false)[0].name, 'selected');
+});
+
 test('default discovery assigns every file once and serializes native and runtime owners', () => { // CHANGE
 	const files = ['./test/plain.test.mjs', './test/a-electron.test.cjs', './test/splash-dialog.test.cjs', './test/trellis-file-opening.test.cjs', './test/trellis-identity-gate.test.cjs', './test/trellis-identity-runtime.test.mjs', './test/trellis-save-stress.test.mjs', './test/trellis-exchange-private-runtime.test.mjs', './test/trellis-exchange-vault-runtime.test.mjs', './test/trellis-owner-workspace-runtime.test.mjs', './test/trellis-phase5-recovery.test.mjs', './test/trellis-garden-communities.test.mjs', './test/trellis-syncthing.test.mjs', './test/trellis-proof-native.test.mjs']; // CHANGE: include real crash-worker, directory and service handoff timing files.
 	const options = parseCliArgs(['--test-name-pattern', 'two words']); // CHANGE
@@ -82,6 +101,25 @@ test('runner awaits lanes and continues after an earlier failed lane', async () 
 	}); // CHANGE
 	assert.equal(code, 1); assert.equal(seen.length, 2); assert.equal(report.counts.tests, 2); assert.equal(report.status, 'failed'); // CHANGE
 }); // CHANGE
+
+test('serial heavy files retain individual evidence and honor explicit runner timeouts', async () => { // NEW
+	const files = ['./test/garden-irrigation-planner.test.cjs', './test/companion-layout-preview.test.cjs'];
+	const runs = [], names = [];
+	const operations = {
+		discover: async () => files, makeTempDir: async () => '/tmp/heavy',
+		runTests: async ({ testArgs }) => { runs.push(testArgs); return { code: 0 }; },
+		readFile: async () => JSON.stringify(event('test:summary', { success: true, counts: { tests: 1, passed: 1 } })),
+		saveEvents: async (_, name) => names.push(name), write: async () => {}, prune: async () => {}, rm: async () => {}
+	};
+	assert.equal(await runCli([], operations), 0);
+	assert.deepEqual(names, ['heavy-companion-layout-preview', 'heavy-garden-irrigation-planner']);
+	for (const args of runs) {
+		assert.equal(args.filter(arg => files.includes(arg)).length, 1);
+		assert.ok(Number(args.find(arg => arg.startsWith('--test-timeout='))?.split('=')[1]) >= 240000);
+	}
+	assert.equal(await runCli(['--test-timeout', '900000'], operations), 0);
+	assert.deepEqual(runs[2], ['--test-timeout', '900000', '--test-concurrency=1', ...files.sort()]);
+});
 
 test('malformed lane evidence is retained and later lanes still run without erasing earlier results', async () => { // CHANGE
 	const saved = [], seen = []; let report; // CHANGE

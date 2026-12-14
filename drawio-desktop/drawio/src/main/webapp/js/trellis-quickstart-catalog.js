@@ -72,7 +72,7 @@
     section('recipes', 'Task recipes', 'Planning', [
         ["This Garden contains reusable schedules. Duplicate a recipe when you need a variation without changing its original definition."], // CHANGE: explain decisions and consequences.
         ["Compatible growing methods and grown-for stages determine where a recipe can be used. Timing and recurrence must fit the intended planting."], // CHANGE: explain decisions and consequences.
-        ["Saved recipe changes apply to future use; existing plantings retain snapshots. Importing from another local project requires dependency review."] // CHANGE: explain decisions and consequences.
+        ["Recipe changes apply to future use. Existing plantings keep their saved recipe. Review required items when importing from another project."] // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
     ]);
 
     section('equipment', 'Equipment planning', 'Tools', [
@@ -95,7 +95,7 @@
     ]);
     section('people', 'People and sharing', 'Projects', [
         ["Choose the intended recipient and included areas. A user invitation and approval of another computer solve different access needs."], // CHANGE: explain decisions and consequences.
-        ["Access presets limit editing authority; they do not make downloaded project content confidential. Review area scopes and coordination options before sharing."], // CHANGE: explain decisions and consequences.
+        ["Roles control editing. Members can see downloaded project content. Review access and sharing support before inviting someone."], // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
         ["Delivery and approval are separate states. Follow the invitation’s status and any requested reply before assuming the recipient has access."] // CHANGE: explain decisions and consequences.
     ]);
     section('community', 'Community sharing', 'Projects', [
@@ -106,7 +106,7 @@
     section('sync', 'Garden project sync', 'Projects', [
         ["Local save status describes this computer’s copy. Synchronization describes exchange with approved computers; check both when work appears missing elsewhere."], // CHANGE: explain decisions and consequences.
         ["Approve a new computer through Account & devices before relying on synchronization. A project invitation alone does not confirm device pairing."], // CHANGE: explain decisions and consequences.
-        ["When a peer or coordinator is unavailable, follow the reported refresh or recovery action. A pending operation does not confirm another computer accepted it."] // CHANGE: explain decisions and consequences.
+        ["Follow the shown recovery action if a computer is offline. Check pending changes before retrying."] // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
     ]);
     section('exchange-overview', 'Request seeds', 'Projects', [
         ["Choose a seed listing in the intended community and review its crop, quantity and terms before requesting seeds. Managing a garden’s listings requires owner authority."], // CHANGE: explain decisions and consequences.
@@ -135,7 +135,7 @@
         ["Changing administrators or detaching a garden affects the community relationship. Existing project permissions are managed separately."] // CHANGE: explain decisions and consequences.
     ]);
     section('inventory', 'Owner inventories', 'Management', [
-        ["Private inventory belongs to its owner workspace. Project administration or coordination alone does not grant access to that stock."], // CHANGE: explain decisions and consequences.
+        ["Private stock belongs to its owner. Project administrators need separate permission to access it."], // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
         ["Use the intended crop, variety and stock unit for quantity. Protected and reserved amounts constrain stock available for other commitments."], // CHANGE: explain decisions and consequences.
         ["Check the accepted save result before making commitments against changed stock. A pending or rejected operation has not confirmed the new quantity."] // CHANGE: explain decisions and consequences.
     ]);

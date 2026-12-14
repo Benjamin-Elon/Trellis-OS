@@ -43,7 +43,7 @@
         const controller = { navigate, destroy, dialog }; activeViewer = controller; // NEW
         const valid = () => alive && (!options.isActive || options.isActive()); // NEW
         const call = (method, data = {}) => root.trellisJournal[method]({ owner: options.owner, expectedIdentityId: options.identityId, expectedGeneration: options.generation, ...data }); // CHANGE
-        function report(error) { if (!valid()) return; root.TrellisLoading?.requireInput(dialog, 'journal-retry'); status.textContent = error.message || String(error); status.classList.add('is-error'); if (['JOURNAL_ACCESS_REMOVED', 'JOURNAL_IDENTITY_CHANGED'].includes(error.code)) { editor = null; for (const frame of auxiliary) frame.remove(); auxiliary.clear(); body.replaceChildren(); footer.replaceChildren(); } } // NEW
+        function report(error) { if (!valid()) return; root.TrellisLoading?.requireInput(dialog, 'journal-retry'); status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this journal action.") || error.message; status.classList.add('is-error'); if (['JOURNAL_ACCESS_REMOVED', 'JOURNAL_IDENTITY_CHANGED'].includes(error.code)) { editor = null; for (const frame of auxiliary) frame.remove(); auxiliary.clear(); body.replaceChildren(); footer.replaceChildren(); } } // NEW // CHANGE: plain-language UI.
         function clearStatus() { root.TrellisLoading?.clearInput(dialog); status.textContent = ''; status.classList.remove('is-error'); } // NEW
         function dirty() { return editor && JSON.stringify(editor.content()) !== editor.saved; } // NEW
         function setBusy(value) { busy = value || !!operation; dialog.setAttribute('aria-busy', String(busy)); for (const control of footer.querySelectorAll('button')) control.disabled = busy && !control.dataset.allowPending; if (editor) editor.panel.inert = busy; } // NEW
@@ -91,7 +91,7 @@
         async function lightbox(entryId, index, details, draft, dataUrl) { // NEW
             const origin = document.activeElement, frame = node('dialog', null, 'trellis-journal-lightbox'), image = node('img'), text = node('p', details.caption || ''), close = button('Close photo', () => { frame.close?.(); frame.remove(); origin?.focus(); }); // NEW
             auxiliary.add(frame); image.alt = details.alt || details.caption || 'Garden photo'; frame.setAttribute('aria-label', 'Journal photo'); frame.append(close, image, text); frame.addEventListener('close', () => { auxiliary.delete(frame); frame.remove(); origin?.focus(); }); openDialog(frame); close.focus(); // NEW
-            try { const result = dataUrl ? { dataUrl } : await call('media', { entryId, index, draft, thumbnail: false }); if (valid() && frame.isConnected) image.src = result.dataUrl; } catch (error) { if (frame.isConnected) text.textContent = error.message; } // NEW
+            try { const result = dataUrl ? { dataUrl } : await call('media', { entryId, index, draft, thumbnail: false }); if (valid() && frame.isConnected) image.src = result.dataUrl; } catch (error) { if (frame.isConnected) text.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this journal action.") || error.message; } // NEW // CHANGE: plain-language UI.
         } // NEW
         function toolbar() { // NEW
             const tools = node('div', null, 'trellis-journal-tools'); // NEW
@@ -236,7 +236,7 @@
                         drawPhotos(); changed(); // NEW
                     } catch (error) { report(error); } finally { picker.value = ''; if (alive) setBusy(false); } // NEW
                 }); // NEW
-                function editorFooter() { footer.replaceChildren(node('span', editor.revision ? 'Saved draft · Revision ' + editor.revision : 'New draft'), button('Cancel', () => navigate(home)), button('Save draft', () => save(false), undefined, "Save this journal draft for managers without publishing it."), button('Publish', () => save(true), true, "Publish this post’s current draft to the journal.")); } // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                function editorFooter() { footer.replaceChildren(node('span', editor.revision ? 'Saved draft · Version ' + editor.revision : 'New draft'), button('Cancel', () => navigate(home)), button('Save draft', () => save(false), undefined, "Save this journal draft for managers without publishing it."), button('Publish', () => save(true), true, "Publish this post’s current draft to the journal.")); } // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
                 title.addEventListener('input', changed); text.addEventListener('input', changed); drawPhotos(); editorFooter(); // NEW
                 if (recovery.recovery) { // NEW
                     status.textContent = 'Unsaved work from this device is available.'; // NEW
@@ -265,10 +265,10 @@
                 }); // NEW
             } catch (error) { // NEW
                 report(error); // NEW
-                if (error.code === 'JOURNAL_CONFLICT') footer.prepend(button('Review latest revision', () => { // NEW
+                if (error.code === 'JOURNAL_CONFLICT') footer.prepend(button('Review latest version', () => { // NEW // CHANGE: plain-language UI.
                     const comparison = node('section', null, 'trellis-journal-conflict'); // NEW
                     void call('entry', { entryId: draft.id, draft: true }).then(result => { // NEW
-                        if (!valid() || !result.entry) return; comparison.replaceChildren(node('h3', 'Latest saved revision'), node('h4', result.entry.content.title), rich(result.entry.content.body), node('p', 'Your unsaved work remains in the editor. Copy any changes you need before retrying.'), button('Use this revision as the base for my edit', () => { draft.revision = result.entry.revision; comparison.remove(); status.textContent = 'Review your text, then save to replace the latest draft.'; }, undefined, "Use the latest saved revision as the base for this edit; review your text before replacing the latest draft.")); body.prepend(comparison); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                        if (!valid() || !result.entry) return; comparison.replaceChildren(node('h3', 'Latest saved version'), node('h4', result.entry.content.title), rich(result.entry.content.body), node('p', 'Your unsaved work remains in the editor. Copy any changes you need before retrying.'), button('Edit from this version', () => { draft.revision = result.entry.revision; comparison.remove(); status.textContent = 'Review your text, then save to replace the latest draft.'; }, undefined, "Keep your text and edit from the latest saved version. Review before saving.")); body.prepend(comparison); // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
                     }).catch(report); // NEW
                 })); // NEW
             } finally { if (alive) setBusy(false); } // NEW
@@ -277,7 +277,7 @@
         async function finish(result, accepted) { // NEW
             if (!result.ok || result.state === 'rejected') { const error = Error(result.reason || 'This change was rejected.'); error.code = result.code; throw error; } // NEW
             if (result.state === 'accepted') { await accepted(); return; } // NEW
-            status.textContent = result.reason || 'Waiting for the coordinator. Your submitted change is saved on this device.'; operation = { result, accepted }; const dismiss = button('Close · Continue in background', destroy); dismiss.dataset.allowPending = '1'; footer.replaceChildren(node('span', 'Change queued on this device'), dismiss); setBusy(true); // CHANGE
+            status.textContent = root.TrellisUIMessages?.errorMessage(result.reason) || result.reason || 'Saved on this device · confirmation pending.'; operation = { result, accepted }; const dismiss = button('Close · Keep trying', destroy); dismiss.dataset.allowPending = '1'; footer.replaceChildren(dismiss); setBusy(true); // CHANGE: one pending status covers both delivery and confirmation without claiming that transmission has not started.
             const check = async () => { // NEW
                 if (!valid() || !operation) return; // NEW
                 try { // NEW

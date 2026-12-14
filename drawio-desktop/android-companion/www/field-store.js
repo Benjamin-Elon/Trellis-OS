@@ -13,6 +13,13 @@ export async function openStore() {
         });
     }
     return {
+        /** Replace the encrypted library index and its changed records as a single commit. */ // NEW
+        commitCommunity(entries, removed) {
+            return transaction('readwrite', records => {
+                for (const key of removed) records.delete(key);
+                for (const [key, value] of entries) records.put(value, key);
+            });
+        },
         /** Allocate a combined task/alert request atomically; each action receives its own durable outcome. */ // NEW
         recordOperations(counterKey, workKey, createOperations, overlay) { // NEW
             return transaction('readwrite', (records, done) => { // NEW

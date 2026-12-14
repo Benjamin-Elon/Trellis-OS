@@ -6,12 +6,11 @@ import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PX_PER_CM = 5;
-const DRAW_SCALE = 0.18;
+const UNITS_PER_CM = 1; // CHANGE: centimetres.
 const CM_PER_INCH = 2.54;
 
 function cmToUnits(cm) {
-    return Number(cm || 0) * PX_PER_CM * DRAW_SCALE;
+    return Number(cm || 0) * UNITS_PER_CM;
 }
 
 function inchesToUnits(inches) {
@@ -104,13 +103,16 @@ function installPlugin(moduleCell) {
     };
     global.window = { TrellisIrrigationPlanner: null, addEventListener() {}, removeEventListener() {} };
     global.document = {
-        createElement() { return { style: {}, children: [], childNodes: [], appendChild(child) { this.children.push(child); this.childNodes.push(child); }, addEventListener() {}, setAttribute() {}, textContent: "", className: "" }; },
+        createElement() { return { style: {}, classList:{ add(){}, remove(){}, toggle(){} }, dataset:{}, children: [], childNodes: [], appendChild(child) { this.children.push(child); this.childNodes.push(child); }, addEventListener() {}, setAttribute() {}, textContent: "", className: "" }; },
         createTextNode(text) { return { textContent: text }; },
         implementation: { createDocument() { return { createElement() { return makeXmlNode({}); } }; } }
     };
     global.Draw = { loadPlugin(fn) { callbacks.push(fn); } };
     global.mxEvent = { CHANGE: "change", CLICK: "click", CELLS_ADDED: "cellsAdded", ADD_CELLS: "addCells", CELLS_REMOVED: "cellsRemoved", REMOVE_CELLS: "removeCells", SCALE: "scale", TRANSLATE: "translate", SCALE_AND_TRANSLATE: "scaleAndTranslate" };
     global.mxUtils = { createXmlDocument() { return { createElement() { return makeXmlNode({}); } }; } };
+    global.window.TrellisReferenceCore = { requireGarden: cell => assert.ok(cell) }; // CHANGE: provide the same reference port used by production.
+    const catalogs = new WeakMap(); // NEW
+    graph.__trellisReferences = { scopeForConsumer: cell => cell, catalog: cell => catalogs.get(cell), saveCatalog: (cell, key, data) => catalogs.set(cell, data) }; // NEW
     const pluginPath = path.join(__dirname, "Garden_Irrigation_Planner.js");
     vm.runInThisContext(fs.readFileSync(pluginPath, "utf8"), { filename: pluginPath });
     callbacks[0]({ editor: { graph }, actions: { addAction() {} } });
@@ -416,7 +418,7 @@ function irrigationLayoutRows(assembly) {
 function rowCenterInches(row, axis) {
     const geo = row.geometry || {};
     const units = axis === "x" ? Number(geo.x || 0) + Number(geo.width || 0) / 2 : Number(geo.y || 0) + Number(geo.height || 0) / 2;
-    return units / (PX_PER_CM * DRAW_SCALE) / CM_PER_INCH;
+    return units / (UNITS_PER_CM) / CM_PER_INCH;
 }
 
 function runBedRowSpacingGeometryTests() {
@@ -795,7 +797,7 @@ function runAnalysisLinearBedCoverageTests() { // NEW
     assert.strictEqual(coverage.wettedWidthIn, 12); // NEW
     assert.strictEqual(coverage.bands.length, 2); // NEW
     assert.ok(coverage.bands.every(band => band.width === 100)); // NEW
-    assert.ok(coverage.bands.every(band => band.height > 20 && band.height < 30)); // NEW
+    assert.ok(coverage.bands.every(band => Math.abs(band.height - 30.48) < 0.001)); // NEW
     assert.ok(bedBadge.emitterDetail.emitterCount > 0); // NEW
     assert.ok(Math.abs(bedBadge.emitterDetail.perEmitterGpm - (0.8 / 60)) < 0.0001); // NEW
     assert.ok(bedBadge.detailLines.some(line => line.includes("Emitters"))); // NEW

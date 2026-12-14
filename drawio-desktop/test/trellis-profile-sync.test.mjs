@@ -53,11 +53,11 @@ test('photo-only profiles clear legacy personal text and revisions reject stale 
     assert.equal(withMemberProfile(first.xml, 'alice', blank, rev(2)).changed, false); // NEW
     assert.throws(() => withMemberProfile(first.xml, 'unknown', blank, rev(3)), /active project membership/); // NEW
 }); // NEW
-test('compressed multipage publication retains page representation and updates each matching linked card', () => { // NEW
-    const page = diagram(), packed = zlib.deflateRawSync(Buffer.from(encodeURIComponent(page))).toString('base64'); // NEW
+test('compressed multipage publication retains page representation and updates only the linked card', () => { // CHANGE
+    const page = diagram(), packed = zlib.deflateRawSync(Buffer.from(encodeURIComponent('<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><object id="name" label="Drawing"><mxCell parent="1" vertex="1"/></object></root></mxGraphModel>'))).toString('base64'); // CHANGE
     const xml = '<mxfile><diagram id="a">' + page + '</diagram><diagram id="b">' + packed + '</diagram></mxfile>', result = withMemberProfile(xml, 'alice', { displayName: 'Shared' }, rev(1)); // NEW
     const parsed = inspectDiagram(result.xml); assert.equal(parsed.document.pages.length, 2); assert.deepEqual(parsed.document.pages.map(page => page.compressed), [false, true]); // NEW
-    assert.deepEqual(parsed.cells.filter(cell => cell.id === 'name').map(cell => cell.node.getAttribute('label')), ['Shared', 'Shared']); // NEW
+    assert.deepEqual(parsed.cells.filter(cell => cell.id === 'name').map(cell => cell.node.getAttribute('label')), ['Shared', 'Drawing']); // CHANGE
 }); // NEW
 test('native collaboration accepts and persists memberProfile through its signed transaction path', async t => { // NEW
     const root = await temporary(t), pair = crypto.generateKeyPairSync('ed25519'), keys = { privateKey: pair.privateKey, publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }; // NEW

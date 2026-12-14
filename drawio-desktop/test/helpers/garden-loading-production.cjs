@@ -27,6 +27,13 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     assert.equal(await run(`loadingSamples.some(sample=>sample.stage==='validate'&&sample.max===2&&sample.value!==null)`), true); // NEW
     assert.equal(await run(`!document.querySelector('.trellis-garden-loading')&&!smokeUi.__trellisGardenOpening`), true); // NEW
     assert.equal(fs.existsSync(recovery), true); fs.unlinkSync(recovery); // NEW: Ignore leaves the disposable recovery data intact.
+    assert.equal(await run('smokeUi.currentPage===smokeUi.pages[0]'), true); // NEW
+    await run('smokeUi.editor.graph.__trellisQuickstart?.close();smokeUi.selectPage(smokeUi.pages[1]);void 0'); // NEW
+    await wait(`document.querySelector('.trellis-workspace-return')?.getBoundingClientRect().width>0`, 'drawing page workspace shortcut'); // NEW
+    assert.equal(await run(`document.querySelector('.trellis-workspace-return').textContent`), 'Go to First'); // NEW
+    assert.equal(await run(`document.querySelector('.trellis-garden-dashboard-create-garden').getBoundingClientRect().width`), 0); // NEW
+    await run(`document.querySelector('.trellis-workspace-return').click();void 0`); // NEW
+    await wait(`smokeUi.currentPage===smokeUi.pages[0]&&document.querySelector('.trellis-garden-dashboard-create-garden')?.getBoundingClientRect().width>0`, 'restore first page creation controls'); // NEW
     await run(`loadingObserver.disconnect();smokeUi.editor.graph.__trellisQuickstart?.close();Promise.resolve(smokeUi.fileLoaded(null,true)).then(()=>true)`); // CHANGE: retire the disposable ordinary document before starting the independent managed-garden phase.
     assert.equal(await run(`smokeUi.getCurrentFile()===null`), true); // CHANGE: incidental ordinary-document edits must not leave a discard prompt blocking the next opening.
     const session = await run('trellisIdentity.getSession()'); assert.ok(session?.identityId); // CHANGE: reuse the shared host's real licensed session.

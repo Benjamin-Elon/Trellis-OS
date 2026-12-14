@@ -22,7 +22,7 @@ import { cleanupRuntimeServices, runtimeOperation, waitForRuntime as eventually 
 import { fixtureProfile } from './helpers/fixture-profile.mjs'; // NEW: diagnostic-only disjoint setup and cleanup timing.
 
 const options = { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 600000 }; // CHANGE
-async function scenario(t, { trading = '', backupOnly = false } = {}) { // CHANGE
+async function scenario(t, { trading = '', backupOnly = false, geographic = false } = {}) { // CHANGE
     const profile = fixtureProfile(t, 'native-community'); // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-community-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(), services = []; // NEW
     const directoryRefreshes = new Map(); // CHANGE: retain the actual maintenance tasks for teardown.
@@ -76,7 +76,13 @@ async function scenario(t, { trading = '', backupOnly = false } = {}) { // CHANG
         return { identities, library, communities, identityId, daemon, edit, garden, inventories, exchange }; // CHANGE
     } // NEW
     const startClient = name => runtimeOperation('create ' + name, () => client(name)).catch(error => { retainProfile = true; throw error; }); // CHANGE
-    const alice = await startClient('Alice'), bob = await startClient('Bob'); // CHANGE
+    const alice = await startClient('Alice'), bob = await startClient('Bob');
+    if (geographic) { // NEW: use the production identity and daemon fixture, including verified onboarding and teardown.
+        const { verifyGeographicPeers } = await import('./helpers/geographic-peers.mjs');
+        await verifyGeographicPeers({owner:alice,admin:bob,reader:await startClient('Carol'),outside:await startClient('Dana'),eventually,t});
+        successful=true;
+        return;
+    } // CHANGE
     profile.mark('identities-and-native-startup'); // NEW
     const entry = await runtimeOperation('create entry garden', () => alice.garden('Entry')), target = await runtimeOperation('create target garden', () => alice.garden('Target', true)), userId = crypto.randomUUID(); // CHANGE
     await alice.edit(entry, state => { state.store.users.push({ id: userId, name: 'Bob', email: 'bob@example.org', portableIdentityId: bob.identityId, admin: false, disabled: false }); state.cells.find(c => c.id === 'runtime-garden').node.setAttribute('trellis_access_user_ids_json', JSON.stringify([userId])); }); // NEW
@@ -484,6 +490,7 @@ async function scenario(t, { trading = '', backupOnly = false } = {}) { // CHANG
     successful = true; // NEW
 } // CHANGE
 
+test('geographic publication and withdrawal across four real peers',options,t=>scenario(t,{geographic:true})); // NEW
 test('real peers deliver departed-member access and automatically replicate and detach community backup', options, t => scenario(t)); // CHANGE
 test('real owners publish, request, approve and fulfill a gift without sharing the source canvas', options, t => scenario(t, { trading: 'gift' })); // CHANGE
 test('real owners complete a multi-crop sale with each original quote and currency', options, t => scenario(t, { trading: 'sale' })); // CHANGE

@@ -18,6 +18,16 @@ Trellis uses **Project · Edit · View · Settings · Help**. Frequent garden-pl
 
 **User Preferences → Appearance** controls Night mode for the whole workspace and offers separate personal light/Midnight canvas colors. Saved diagram backgrounds retain precedence, and appearance changes do not edit the diagram or its exports. See [Workspace appearance](workspace-appearance.md). <!-- NEW -->
 
+## First-page workspace
+
+The first page of every document opened in Trellis is the workspace. Rename it freely. It stays first and cannot be duplicated or deleted. Normal opens start here, while explicit links can open a drawing page. Add any number of gardens, modules and planning objects to the workspace. <!-- NEW -->
+
+Use the other pages for drawings, images, links, comments and object details. **Go to [workspace name]** returns to the workspace even with page tabs hidden. Drawing pages can be renamed, duplicated, reordered after the workspace or deleted. Project permissions still apply. <!-- NEW -->
+
+Trellis rejects a mixed paste or import as a whole if any planning object would land on a drawing page. Multi-page imports can append new pages even when the workspace is selected. A file containing planning objects on a later page cannot be opened. Trellis reports the page and object type without moving or removing content. <!-- NEW -->
+
+When adding planning objects, register their identifying flags or typed attributes in `TrellisContentPolicy.workspaceKind` and cover native cells, compressed XML and plain XML. General-purpose metadata such as ownership, links or comments does not identify a planning object. <!-- NEW -->
+
 **Project → File Tools → Import Diagram or Image…** inserts content into the open document using the existing importer. Diagram objects can also be copied and pasted. Destination permissions and role-card restrictions still apply. Multi-page import retains its native page handling and Undo behavior. This is content transfer, not whole-project migration: ownership, linked resources, and complete Trellis gardens need separate validation. <!-- NEW -->
 
 The menu bar omits Close, Exit, native Synchronize, standalone-project conversion, draw.io Help, and panel-opening commands. Native window controls, Synchronize's underlying action/shortcut, and separate panel-opening workflows remain available. Internal library registration remains available to approved joining and other existing services; no replacement conversion UI is introduced. <!-- NEW -->

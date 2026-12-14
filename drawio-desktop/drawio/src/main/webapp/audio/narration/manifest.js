@@ -8140,6 +8140,104 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Choose a role and review selected areas. Approved computers can support sharing. Garden ownership stays the same.",
+      "file": "clip-0588.mp3",
+      "duration": 8.7,
+      "bytes": 105452,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Recipe changes apply to future use. Existing plantings keep their saved recipe. Review required items when importing from another project.",
+      "file": "clip-0589.mp3",
+      "duration": 11.1,
+      "bytes": 134252,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Roles control editing. Members can see downloaded project content. Review access and sharing support before inviting someone.",
+      "file": "clip-0590.mp3",
+      "duration": 9.75,
+      "bytes": 118124,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Follow the shown recovery action if a computer is offline. Check pending changes before retrying.",
+      "file": "clip-0591.mp3",
+      "duration": 7.775,
+      "bytes": 94220,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Private stock belongs to its owner. Project administrators need separate permission to access it.",
+      "file": "clip-0592.mp3",
+      "duration": 7.125,
+      "bytes": 86444,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This workflow has closed. Reopen it and choose Help → Quickstart to continue.",
+      "file": "clip-0593.mp3",
+      "duration": 6.375,
+      "bytes": 77516,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "This workflow now refers to a different object. Choose Help → Quickstart to follow the current context.",
+      "file": "clip-0594.mp3",
+      "duration": 8.45,
+      "bytes": 102572,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

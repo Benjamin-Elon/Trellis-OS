@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite'; // NEW
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 await fs.mkdir(path.join(root, 'www', 'shared'), { recursive: true });
-for (const name of ['trellis-content-policy.js', 'trellis-permission-core.js', 'trellis-observation-photos.js', 'trellis-field-protocol.js', 'trellis-identity-protocol.js', 'trellis-exchange-protocol.js', 'trellis-sync-contract.js', 'trellis-authority-rules.js', 'trellis-field-delivery.js', 'trellis-mobile-community.js', 'trellis-personal-license.js', 'trellis-personal-profile.js', 'trellis-narration-catalog.js']) { // CHANGE
+for (const name of ['trellis-content-policy.js', 'trellis-ui-messages.js', 'trellis-permission-core.js', 'trellis-observation-photos.js', 'trellis-field-protocol.js', 'trellis-identity-protocol.js', 'trellis-exchange-protocol.js', 'trellis-sync-contract.js', 'trellis-authority-rules.js', 'trellis-field-delivery.js', 'trellis-mobile-community.js', 'trellis-personal-license.js', 'trellis-personal-profile.js', 'trellis-narration-catalog.js']) { // CHANGE: desktop and phone use the same presentation-only error wording.
     await fs.copyFile(path.join(root, '..', 'drawio', 'src', 'main', 'webapp', 'js', name), path.join(root, 'www', 'shared', name));
 }
 // Bundle only public city geography for offline identity setup, using the same source as desktop. // NEW

@@ -312,8 +312,10 @@ function loadPlugin(options = {}) {
     };
     ui.currentPage={getId:() => 'fixture-page'}; dom.window.Trellis = { users: { getCurrentUser:() => ({...(options.currentUser || {}),portableIdentityId:options.currentUser?.id || 'fixture-identity'}),getDiagramKey:() => 'fixture-document' } }; // CHANGE // NEW
     require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture(context, graph, moduleCell); // CHANGE
-    vm.runInNewContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
-    vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
+    const { runScript } = require('./helpers/fixture-source.cjs'); // CHANGE: reuse compiled code, never the test context.
+    vm.createContext(context);
+    runScript(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), context);
+    runScript(PLUGIN_PATH, context);
     moduleCell.value.setAttribute(graph.__trellisIrrigationPlanner.attrs.CATALOG_JSON, JSON.stringify(graph.__trellisIrrigationPlanner.starterCatalog())); // CHANGE: seed creation defaults explicitly, before exercising native reads.
     return { api: graph.__trellisIrrigationPlanner, graph, model, root, moduleCell, bed, bed2, document, ui, actions, undoManager, consoleLogs, context, runTrackedTimers, previewGraphs }; // CHANGE
 }
@@ -5166,7 +5168,7 @@ test("bed template anchor selection uses largest pipe-like required part determi
 test("bed template BOM quantities, flow, pressure, and meter costs scale from row meters", () => {
     const { api } = loadPlugin();
     const catalog = addDripTapeBomParts(sampleCatalog());
-    const bom = api.__test.computeBedTemplateBom(catalog, { width: 90, height: 45 }, "drip_tape_bed", 3, "width");
+    const bom = api.__test.computeBedTemplateBom(catalog, { width: 100, height: 50 }, "drip_tape_bed", 3, "width"); // CHANGE: preserve physical test dimensions.
     assert.ok(Math.abs(bom.rowLengthMeters - 1) < 0.0001);
     assert.ok(Math.abs(bom.totalRowMeters - 3) < 0.0001);
     assert.ok(Math.abs(bom.requiredParts[0].quantityMeters - 3) < 0.0001);
@@ -5181,7 +5183,7 @@ test("bed recipe BOM reads persisted nested emitter spacing when recomputing dem
     catalog.items.push(part("test_drip_emitter", "Test drip emitter", "emitter", "in_stock", 1, 1, 0, "barb", "1/2", "", "", { flowGpm: 0.1, operatingPressurePsi: 15 }, undefined, true)); // NEW
     catalog.items.push(part("overhead_sprinkler_head_30psi", "Overhead sprinkler head", "sprinkler", "in_stock", 14, 1, 1, "barb", "1/2", "barb", "1/2", { flowGpm: 2.5, operatingPressurePsi: 30 }, undefined, true)); // NEW
     const recipe = { inletPartId: "half_barb_coupler", rowPartId: "poly_distribution_1_2", emitterPartId: "test_drip_emitter", rowTakeoffPartId: "barb_tee_1_2", rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", spacing: { emitterInches: 6 } }; // NEW
-    const bom = api.__test.computeBedTemplateBom(catalog, { width: 306, height: 178 }, "overhead_sprinkler_block", 2, "width", recipe); // NEW
+    const bom = api.__test.computeBedTemplateBom(catalog, { width: 340, height: 197.777778 }, "overhead_sprinkler_block", 2, "width", recipe); // CHANGE: preserve physical test dimensions.
     const emitterLine = bom.recipe.resolvedBomParts.find(entry => entry.role === "emitter_device"); // NEW
     assert.equal(bom.recipe.emitterSpacingIn, 6); // NEW
     assert.equal(emitterLine.quantity, 46); // NEW
@@ -5207,7 +5209,7 @@ test("bed recipe BOM keeps emitter spacing compatibility and precedence", () => 
 test("bed recipe BOM uses catalog spacing for self-emitting row parts", () => { // NEW
     const { api } = loadPlugin(); // NEW
     const catalog = addDripTapeBomParts(sampleCatalog()); // NEW
-    const bom = api.__test.computeBedTemplateBom(catalog, { width: 306, height: 178 }, "drip_tape_bed", 2, "width", { inletPartId: "half_barb_coupler", rowPartId: "drip_tape_8mil_12in", rowTakeoffPartId: "barb_tee_1_2", rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", spacing: { emitterInches: 6 } }); // NEW
+    const bom = api.__test.computeBedTemplateBom(catalog, { width: 340, height: 197.777778 }, "drip_tape_bed", 2, "width", { inletPartId: "half_barb_coupler", rowPartId: "drip_tape_8mil_12in", rowTakeoffPartId: "barb_tee_1_2", rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", spacing: { emitterInches: 6 } }); // CHANGE: preserve physical test dimensions.
     assert.equal(bom.recipe.emitterSpacingIn, 12); // NEW
     assert.ok(Math.abs(bom.demand.flowGpm - 8.16) < 0.0001); // NEW
 }); // NEW
@@ -5321,7 +5323,7 @@ test("overhead sprinkler bed recipe resolves precise BOM roles", () => {
     const { api } = loadPlugin();
     const catalog = addDripTapeBomParts(sampleCatalog());
     catalog.items.push(part("overhead_sprinkler_head_30psi", "Overhead sprinkler head", "sprinkler", "in_stock", 14, 1, 1, "barb", "1/2", "barb", "1/2", { flowGpm: 2.5, operatingPressurePsi: 30 }, undefined, true));
-    const bom = api.__test.computeBedTemplateBom(catalog, { width: 306, height: 178 }, "overhead_sprinkler_block", 3, "width", { inletPartId: "fpt_to_half_barb", rowPartId: "poly_distribution_1_2", emitterPartId: "overhead_sprinkler_head_30psi", rowTakeoffPartId: "barb_tee_1_2", rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", emitterSpacingIn: 12 });
+    const bom = api.__test.computeBedTemplateBom(catalog, { width: 340, height: 197.777778 }, "overhead_sprinkler_block", 3, "width", { inletPartId: "fpt_to_half_barb", rowPartId: "poly_distribution_1_2", emitterPartId: "overhead_sprinkler_head_30psi", rowTakeoffPartId: "barb_tee_1_2", rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", emitterSpacingIn: 12 }); // CHANGE: preserve physical test dimensions.
     const byRole = Object.fromEntries(bom.recipe.resolvedBomParts.map(entry => [entry.role, entry]));
     assert.equal(byRole.inlet.partId, "fpt_to_half_barb");
     assert.equal(byRole.supply_pipe.partId, "poly_distribution_1_2");

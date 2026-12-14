@@ -5,6 +5,51 @@
     const attr = (cell, name) => cell?.value?.getAttribute?.(name) || '';
     const parse = (text, fallback) => { try { return JSON.parse(text || 'null') || fallback; } catch (_) { return fallback; } };
     const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    /** Copy only permitted canonical cells; codec copying retains field IDs without invoking the user-paste identity reset. */ // CHANGE
+    function copyGarden(graph,drawing) { // CHANGE
+        const encode = () => { // CHANGE: canonical() must remain synchronous so authored geometry is restored before yielding.
+            const doc = mxUtils.createXmlDocument(), node = doc.createElement('root'), codec = new mxCodec(doc); doc.appendChild(node); // CHANGE
+            for (const cell of drawing) codec.encodeCell(cell, node, false); // CHANGE
+            const included = new Set(drawing); // CHANGE
+            for (const cell of drawing.slice(1)) for (let parent = cell.parent; parent && parent !== drawing[0] && !included.has(parent); parent = parent.parent) { // CHANGE
+                const carrier = new mxCell(null, parent.geometry?.clone(), 'fillColor=none;strokeColor=none;'); carrier.id = parent.id; carrier.vertex = true; carrier.parent = parent.parent; carrier.collapsed = parent.collapsed; // CHANGE: an explicitly readable child retains its position without copying its denied ancestor's value or styling.
+                codec.encodeCell(carrier, node, false); included.add(parent); // CHANGE
+            } // CHANGE
+            const gardenCell = node.firstChild.nodeName === 'mxCell' ? node.firstChild : node.firstChild.getElementsByTagName('mxCell')[0]; gardenCell.removeAttribute('parent'); // CHANGE: the garden becomes the isolated root and must not resolve a live layer reference.
+            return doc; // CHANGE
+        }; // CHANGE
+        const doc = graph.__trellisLocalView ? graph.__trellisLocalView.canonical(encode) : encode(); // CHANGE
+        const decoder = new mxCodec(doc), copies = []; // CHANGE
+        for (const node of Array.from(doc.documentElement.childNodes)) if (node.nodeType === 1) copies.push(decoder.decodeCell(node)); // CHANGE
+        for (const cell of copies) { // CHANGE: expand only the detached copy, including authored folded containers.
+            if (cell.collapsed && cell.geometry?.alternateBounds) { cell.geometry = cell.geometry.clone(); cell.geometry.swap(); } // CHANGE
+            cell.collapsed = false; cell.visible = true; // CHANGE
+        } // CHANGE
+        return drawing.map(cell => decoder.getObject(cell.id)); // CHANGE: only authorized cells participate in export bounds, selection and regions.
+    } // CHANGE
+    /** Use the production graph/exporter in a disposable host without changing the live view or selection. */ // CHANGE
+    function renderGarden(graph,drawing,gardenObjectKind) { // CHANGE
+        const copies = copyGarden(graph,drawing), host = document.createElement('div'); let render; // CHANGE
+        host.style.cssText = 'position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;'; // CHANGE
+        document.body.appendChild(host); // CHANGE
+        try { // CHANGE
+            render = new Graph(host); // CHANGE: standard exporter behavior without editor plugin view hooks.
+            const stylesheet = new mxStylesheet(); // CHANGE: export may temporarily adjust styles, so do not share mutable style objects.
+            stylesheet.styles = Object.fromEntries(Object.entries(graph.getStylesheet().styles).map(([name, style]) => [name, { ...style }])); render.setStylesheet(stylesheet); // CHANGE
+            render.setEnabled(false); render.setHtmlLabels(false); // CHANGE: embedded previews use passive SVG text rather than foreignObject HTML.
+            const isHtmlLabel = render.isHtmlLabel.bind(render), getLabel = render.getLabel.bind(render); // CHANGE
+            render.getLabel = cell => { const label = getLabel(cell); return isHtmlLabel(cell) ? Editor.convertHtmlToText(label) : label; }; // CHANGE: preserve readable rich-label text with the existing sanitized conversion.
+            render.isHtmlLabel = () => false; // CHANGE: Graph's per-cell HTML styles otherwise override setHtmlLabels(false).
+            render.getModel().add(render.getDefaultParent(), copies[0]); render.view.validate(); render.setSelectionCells(copies); // CHANGE: production SVG selection bounds belong only to the isolated graph.
+            const bounds = render.getBoundingBox(copies), scale = render.view.scale; // CHANGE
+            if (!bounds) throw new Error('The garden preview has no drawable bounds.'); // CHANGE
+            const offsetX = Math.floor(-bounds.x / scale), offsetY = Math.floor(-bounds.y / scale); // CHANGE
+            const regions = (gardenObjectKind ? copies.slice(1) : []).filter(cell => cell.vertex && attr(cell, ID_ATTR)).map(cell => render.view.getState(cell)).filter(Boolean).map(state => ({ id: attr(state.cell, ID_ATTR), kind: gardenObjectKind(state.cell), x: state.x / scale + offsetX, y: state.y / scale + offsetY, width: state.width / scale, height: state.height / scale, rotation: Number(state.shape?.getShapeRotation?.() || 0) % 360, label: attr(state.cell, 'label') || attr(state.cell, 'plant_name'), details: { plant: attr(state.cell, 'plant_name'), variety: attr(state.cell, 'variety_name'), notes: attr(state.cell, 'notes') } })); // CHANGE
+            const svg = render.getSvg(gardenObjectKind ? '#ffffff' : null, 1, 0, false, false, true, true, render.createSvgImageExport(), '_blank', false, false, 'light', null, copies, true, true); // CHANGE
+            const centre=render.view.getState(copies[0]); // NEW: align by garden centre even for protruding edges.
+            return { svg, regions, x:centre.getCenterX()/scale+offsetX, y:centre.getCenterY()/scale+offsetY }; // CHANGE
+        } finally { try { render?.destroy(); } finally { host.remove(); } } // CHANGE: failures must release graph listeners and DOM resources too.
+    } // CHANGE
     function install(ui) {
         if (ui.__trellisFieldRuntime || !root.trellisField && !root.trellisFieldWorker) return; // CHANGE
         ui.__trellisFieldRuntime = true;
@@ -135,50 +180,6 @@
             const gardens = previews ? await gardenPreviews() : lastWork?.diagramId === users().getDiagramKey(false) && lastWork.workerId === worker.id ? lastWork.gardens : []; // CHANGE: a different garden's cached preview cannot enter this worker package.
             return p.validateWork({ schema: 1, kind: 'field-work', agendaVersion: 1, packageId: root.crypto.randomUUID(), diagramId: users().getDiagramKey(false), workerId: worker.id, exportedAt: Date.now(), tasks, breaks, gardens, ...(observations ? { observations: observations.snapshot() } : {}), acknowledgments: parse(attr(metadata(), ACKS), []) }); // CHANGE
         }
-        /** Copy only permitted canonical cells; codec copying retains field IDs without invoking the user-paste identity reset. */ // CHANGE
-        function copyGarden(drawing) { // CHANGE
-            const encode = () => { // CHANGE: canonical() must remain synchronous so authored geometry is restored before yielding.
-                const doc = mxUtils.createXmlDocument(), node = doc.createElement('root'), codec = new mxCodec(doc); doc.appendChild(node); // CHANGE
-                for (const cell of drawing) codec.encodeCell(cell, node, false); // CHANGE
-                const included = new Set(drawing); // CHANGE
-                for (const cell of drawing.slice(1)) for (let parent = cell.parent; parent && parent !== drawing[0] && !included.has(parent); parent = parent.parent) { // CHANGE
-                    const carrier = new mxCell(null, parent.geometry?.clone(), 'fillColor=none;strokeColor=none;'); carrier.id = parent.id; carrier.vertex = true; carrier.parent = parent.parent; carrier.collapsed = parent.collapsed; // CHANGE: an explicitly readable child retains its position without copying its denied ancestor's value or styling.
-                    codec.encodeCell(carrier, node, false); included.add(parent); // CHANGE
-                } // CHANGE
-                const gardenCell = node.firstChild.nodeName === 'mxCell' ? node.firstChild : node.firstChild.getElementsByTagName('mxCell')[0]; gardenCell.removeAttribute('parent'); // CHANGE: the garden becomes the isolated root and must not resolve a live layer reference.
-                return doc; // CHANGE
-            }; // CHANGE
-            const doc = graph.__trellisLocalView ? graph.__trellisLocalView.canonical(encode) : encode(); // CHANGE
-            const decoder = new mxCodec(doc), copies = []; // CHANGE
-            for (const node of Array.from(doc.documentElement.childNodes)) if (node.nodeType === 1) copies.push(decoder.decodeCell(node)); // CHANGE
-            for (const cell of copies) { // CHANGE: expand only the detached copy, including authored folded containers.
-                if (cell.collapsed && cell.geometry?.alternateBounds) { cell.geometry = cell.geometry.clone(); cell.geometry.swap(); } // CHANGE
-                cell.collapsed = false; cell.visible = true; // CHANGE
-            } // CHANGE
-            return drawing.map(cell => decoder.getObject(cell.id)); // CHANGE: only authorized cells participate in export bounds, selection and regions.
-        } // CHANGE
-        /** Use the production graph/exporter in a disposable host without changing the live view or selection. */ // CHANGE
-        function renderGarden(drawing) { // CHANGE
-            const copies = copyGarden(drawing), host = document.createElement('div'); let render; // CHANGE
-            host.style.cssText = 'position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;'; // CHANGE
-            document.body.appendChild(host); // CHANGE
-            try { // CHANGE
-                render = new Graph(host); // CHANGE: standard exporter behavior without editor plugin view hooks.
-                const stylesheet = new mxStylesheet(); // CHANGE: export may temporarily adjust styles, so do not share mutable style objects.
-                stylesheet.styles = Object.fromEntries(Object.entries(graph.getStylesheet().styles).map(([name, style]) => [name, { ...style }])); render.setStylesheet(stylesheet); // CHANGE
-                render.setEnabled(false); render.setHtmlLabels(false); // CHANGE: embedded previews use passive SVG text rather than foreignObject HTML.
-                const isHtmlLabel = render.isHtmlLabel.bind(render), getLabel = render.getLabel.bind(render); // CHANGE
-                render.getLabel = cell => { const label = getLabel(cell); return isHtmlLabel(cell) ? Editor.convertHtmlToText(label) : label; }; // CHANGE: preserve readable rich-label text with the existing sanitized conversion.
-                render.isHtmlLabel = () => false; // CHANGE: Graph's per-cell HTML styles otherwise override setHtmlLabels(false).
-                render.getModel().add(render.getDefaultParent(), copies[0]); render.view.validate(); render.setSelectionCells(copies); // CHANGE: production SVG selection bounds belong only to the isolated graph.
-                const bounds = render.getBoundingBox(copies), scale = render.view.scale; // CHANGE
-                if (!bounds) throw new Error('The garden preview has no drawable bounds.'); // CHANGE
-                const offsetX = Math.floor(-bounds.x / scale), offsetY = Math.floor(-bounds.y / scale); // CHANGE
-                const regions = copies.slice(1).filter(cell => cell.vertex && attr(cell, ID_ATTR)).map(cell => render.view.getState(cell)).filter(Boolean).map(state => ({ id: attr(state.cell, ID_ATTR), kind: gardenObjectKind(state.cell), x: state.x / scale + offsetX, y: state.y / scale + offsetY, width: state.width / scale, height: state.height / scale, rotation: Number(state.shape?.getShapeRotation?.() || 0) % 360, label: attr(state.cell, 'label') || attr(state.cell, 'plant_name'), details: { plant: attr(state.cell, 'plant_name'), variety: attr(state.cell, 'variety_name'), notes: attr(state.cell, 'notes') } })); // CHANGE
-                const svg = render.getSvg('#ffffff', 1, 0, false, false, true, true, render.createSvgImageExport(), '_blank', false, false, 'light', null, copies, true, true); // CHANGE
-                return { svg, regions }; // CHANGE
-            } finally { try { render?.destroy(); } finally { host.remove(); } } // CHANGE: failures must release graph listeners and DOM resources too.
-        } // CHANGE
         /** Render all permitted gardens independently of city filtering, folding, zoom and personal layout. */ // CHANGE
         async function gardenPreviews() {
             const gardens = [];
@@ -192,7 +193,7 @@
                 walk(garden);
                 const permittedVertices = new Set([garden, ...descendants.filter(cell => cell.vertex)]); // NEW
                 const drawing = [garden, ...descendants.filter(cell => !cell.edge || ((!cell.source || permittedVertices.has(cell.source)) && (!cell.target || permittedVertices.has(cell.target))))]; // CHANGE: unrelated endpoints must not leak through an otherwise readable connector.
-                const { svg, regions } = renderGarden(drawing); // CHANGE
+                const { svg, regions } = renderGarden(graph,drawing,gardenObjectKind); // CHANGE
                 const svgWidth = parseFloat(svg.getAttribute('width')), svgHeight = parseFloat(svg.getAttribute('height')); // CHANGE: production SVG dimensions include the px unit.
                 if (!(svgWidth > 0 && svgHeight > 0)) throw new Error('The garden preview has no drawable bounds.'); // NEW
                 const canvas = await new Promise((resolve, reject) => ui.editor.convertImages(svg, converted => {
@@ -278,5 +279,5 @@
         // CHANGE: native providers own automatic delivery; interactive editors retain only field version tracking.
         root.Trellis = root.Trellis || {}; root.Trellis.field = { snapshot, ...(worker ? { processIncoming, resetProjection() { lastPublishedHash = ''; lastWork = null; } } : {}) }; // CHANGE
     }
-    root.TrellisFieldRuntime = { install };
+    root.TrellisFieldRuntime = { install, renderGarden, copyGarden };
 })(window);

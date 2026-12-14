@@ -22,8 +22,7 @@ Draw.loadPlugin(function (ui) {
     const CREATE_BED_ACTION_ID = "trellisIrrigationCreateBedEndpoint";
     const CREATE_BRANCH_ACTION_ID = "trellisIrrigationCreateBranchpointEndpoint";
     const MODE_CHANGED_EVENT = "trellisIrrigationModeChanged";
-    const PX_PER_CM = 5;
-    const DRAW_SCALE = 0.18;
+    const UNITS_PER_CM = window.TrellisSpatial?.unitsPerCm ?? 1; // CHANGE: 100 graph units per metre.
     const CM_PER_FOOT = 30.48;
     const CM_PER_INCH = 2.54;
     const HUD_SYNC_DEBOUNCE_MS = 200;
@@ -414,7 +413,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function isIrrigationUndoRedoReplay() {
-        return irrigationUndoRedoReplayDepth > 0 || graph.__trellisIrrigationUndoRedoReplayDepth > 0;
+        return graph.__trellisSessionHistory?.replaying?.() || irrigationUndoRedoReplayDepth > 0 || graph.__trellisIrrigationUndoRedoReplayDepth > 0; // CHANGE: includes Retry and compensation after async checks.
     }
 
     function installIrrigationUndoRedoReplayGuard() {
@@ -428,12 +427,12 @@ Draw.loadPlugin(function (ui) {
         um.undo = function () {
             irrigationUndoRedoReplayDepth++;
             graph.__trellisIrrigationUndoRedoReplayDepth++;
-            try { return oldUndo(); } finally { irrigationUndoRedoReplayDepth = Math.max(0, irrigationUndoRedoReplayDepth - 1); graph.__trellisIrrigationUndoRedoReplayDepth = Math.max(0, graph.__trellisIrrigationUndoRedoReplayDepth - 1); }
+            try { return oldUndo(...arguments); } finally { irrigationUndoRedoReplayDepth = Math.max(0, irrigationUndoRedoReplayDepth - 1); graph.__trellisIrrigationUndoRedoReplayDepth = Math.max(0, graph.__trellisIrrigationUndoRedoReplayDepth - 1); } // CHANGE
         };
         um.redo = function () {
             irrigationUndoRedoReplayDepth++;
             graph.__trellisIrrigationUndoRedoReplayDepth++;
-            try { return oldRedo(); } finally { irrigationUndoRedoReplayDepth = Math.max(0, irrigationUndoRedoReplayDepth - 1); graph.__trellisIrrigationUndoRedoReplayDepth = Math.max(0, graph.__trellisIrrigationUndoRedoReplayDepth - 1); }
+            try { return oldRedo(...arguments); } finally { irrigationUndoRedoReplayDepth = Math.max(0, irrigationUndoRedoReplayDepth - 1); graph.__trellisIrrigationUndoRedoReplayDepth = Math.max(0, graph.__trellisIrrigationUndoRedoReplayDepth - 1); } // CHANGE
         };
     }
 
@@ -716,7 +715,7 @@ Draw.loadPlugin(function (ui) {
     };
 
     function unitsToCm(units) {
-        return Number(units) / (PX_PER_CM * DRAW_SCALE);
+        return Number(units) / (UNITS_PER_CM);
     }
 
     function unitsToAreaM2(widthUnits, heightUnits) {
@@ -5538,7 +5537,7 @@ Draw.loadPlugin(function (ui) {
         const titleRow = document.createElement("div");
         titleRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;";
         const title = document.createElement("h2");
-        title.textContent = "Irrigation BOM";
+        title.textContent = "Irrigation parts"; // CHANGE: plain-language UI.
         title.style.cssText = "font-size:16px;margin:0;";
         const totalText = document.createElement("div");
         totalText.className = "trellis-irrigation-bom-totals"; // CHANGE: allow search refresh to update totals without replacing controls
@@ -5553,7 +5552,7 @@ Draw.loadPlugin(function (ui) {
             selectedScopeNotice.className = "trellis-irrigation-selected-bom-scope";
             selectedScopeNotice.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;padding:7px 8px;border:1px solid #b6c7e6;background:var(--trellis-surface-inset,#eef5ff);color:#1f3b64;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const label = document.createElement("span");
-            label.textContent = "Showing BOM for " + selectedScopePartIds.length + " selected catalog part" + (selectedScopePartIds.length === 1 ? "" : "s") + ".";
+            label.textContent = "Parts for " + selectedScopePartIds.length + " selected catalog part" + (selectedScopePartIds.length === 1 ? "" : "s") + "."; // CHANGE: plain-language UI.
             selectedScopeNotice.appendChild(label);
             selectedScopeNotice.appendChild(button("Show All", function () { state.selectedScopeActive = false; state.selectedPartIds = []; renderBomDialog(container, moduleCell, state); }, null, "Show the bill of materials for the whole garden instead of the selected items.")); // CHANGE: explicit action tooltip.
             container.appendChild(selectedScopeNotice);
@@ -5563,7 +5562,7 @@ Draw.loadPlugin(function (ui) {
             const disconnectedNotice = document.createElement("div");
             disconnectedNotice.className = "trellis-irrigation-disconnected-bom-notice";
             disconnectedNotice.style.cssText = "margin:0 0 10px;padding:7px 8px;border:1px solid var(--trellis-warning-border,#f2c94c);background:var(--trellis-warning-soft,#fff8db);color:var(--trellis-warning,#92400e);"; // CHANGE
-            disconnectedNotice.textContent = bom.disconnectedTreeCount + " irrigation tree" + (bom.disconnectedTreeCount === 1 ? " is" : "s are") + " disconnected from a source. Connected parts are included in this BOM, but source and hydraulic checks are incomplete.";
+            disconnectedNotice.textContent = bom.disconnectedTreeCount + " irrigation section" + (bom.disconnectedTreeCount === 1 ? " is" : "s are") + " not connected to water. Parts are listed; connect the section to check flow and pressure."; // CHANGE: plain-language UI.
             container.appendChild(disconnectedNotice);
         }
 
@@ -5690,7 +5689,7 @@ Draw.loadPlugin(function (ui) {
         });
         if (!visibleRows.length) {
             const emptyRow = document.createElement("tr");
-            emptyRow.innerHTML = "<td colspan=\"" + colspan + "\">No planned BOM rows match the current scope and filters.</td>"; // CHANGE
+            emptyRow.innerHTML = "<td colspan=\"" + colspan + "\">No planned parts match these filters.</td>"; // CHANGE // CHANGE: plain-language UI.
             emptyRow.children[0].style.cssText = "padding:10px;color:var(--trellis-surface-muted,#6b7280);font-style:italic;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tbody.appendChild(emptyRow);
         }
@@ -7377,6 +7376,7 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
 
     function openIrrigationMode(moduleCell, options) {
+        if (graph.__trellisGeographic?.active() && moduleCell && graph.__trellisGeographic.editing() !== moduleCell) return null; // NEW: stale sessions cannot reopen after a switch.
         const guardedModes = window.Trellis?.interactionModes; // NEW
         if (guardedModes?.getActive()?.mode === 'structure-footprint') { // NEW
             const requested = moduleCell || findGardenModuleAncestor(graph.getSelectionCell()); // NEW
@@ -7492,7 +7492,9 @@ Draw.loadPlugin(function (ui) {
         return true; // NEW
     } // NEW
 
-    function closeIrrigationMode() {
+    // A page switch invalidates the old graph root, including pending connection and bed previews.
+    ui.editor?.addListener?.('pageSelected', finishClosingIrrigationMode); // NEW
+    function closeIrrigationMode() { // NEW
         return leaveBedSetup(activeIrrigationMode, finishClosingIrrigationMode); // CHANGE
     } // CHANGE
 
@@ -8306,8 +8308,8 @@ Draw.loadPlugin(function (ui) {
         appendPipeEdgeStyleControls(session, hud, context);
         appendPipeEdgeTakeoffControls(session, hud, context); // NEW
         const connectionActions = hudActions();
-        connectionActions.appendChild(button("Select Upstream", function () { selectConnectionEndpoint(session, context.sourceCell); }, null, "Select the upstream endpoint of this irrigation connection.")); // CHANGE: explicit action tooltip.
-        connectionActions.appendChild(button("Select Downstream", function () { selectConnectionEndpoint(session, context.targetCell); }, null, "Select the downstream endpoint of this irrigation connection.")); // CHANGE: explicit action tooltip.
+        connectionActions.appendChild(button("Select Upstream", function () { selectConnectionEndpoint(session, context.sourceCell); }, null, "Select the part supplying this connection.")); // CHANGE: explicit action tooltip. // CHANGE: plain-language UI.
+        connectionActions.appendChild(button("Select Downstream", function () { selectConnectionEndpoint(session, context.targetCell); }, null, "Select the part receiving water from this connection.")); // CHANGE: explicit action tooltip. // CHANGE: plain-language UI.
         appendHudActionSection(hud, "Connections", connectionActions);
         appendHudDangerAction(hud, "Disconnect", function () { disconnectSelectedConnections(session, [context.boundary]); }, "Disconnect the selected irrigation connection."); // CHANGE
     }
@@ -11978,7 +11980,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function feetToModelUnits(feet) { // NEW
-        return finiteNumber(feet, 0) * CM_PER_FOOT * PX_PER_CM * DRAW_SCALE; // NEW
+        return finiteNumber(feet, 0) * CM_PER_FOOT * UNITS_PER_CM; // NEW
     } // NEW
 
     function renderIrrigationWarningBadges(session) {
@@ -13716,6 +13718,7 @@ Draw.loadPlugin(function (ui) {
         window.addEventListener('trellisHistoryBeforeRestore', beforeIrrigationHistoryRestore); window.addEventListener('trellisHistoryAfterRestore', afterIrrigationHistoryRestore); // CHANGE
         const destroyIrrigationGraph = graph.destroy; // CHANGE
         graph.destroy = function () { // CHANGE
+            ui.editor?.removeListener?.(finishClosingIrrigationMode); // NEW
             irrigationDisposed = true; finishClosingIrrigationMode(); cancelPendingHudGraphStateSync(); clearTimeout(inactiveEntryRefreshTimer); removeHudNode(inactiveEntryOverlay); inactiveEntryOverlay = null; // CHANGE
             window.removeEventListener('trellisHistoryBeforeRestore', beforeIrrigationHistoryRestore); window.removeEventListener('trellisHistoryAfterRestore', afterIrrigationHistoryRestore); // CHANGE
             return destroyIrrigationGraph.apply(this, arguments); // CHANGE

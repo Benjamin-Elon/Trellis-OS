@@ -719,7 +719,21 @@
       const nextGarden = after.cells[garden.key]; // NEW
       return !!nextGarden && cell.attributes[OWNER] === nextGarden.attributes[OWNER] && equal(parse(cell.attributes[GRANTS], []), parse(companionGrants(nextGarden.attributes[GRANTS]), [])); // CHANGE
     } // NEW
-    const removed = new Set(effects.filter(effect => effect.before && !effect.after && can('delete', effect.key)).map(effect => effect.before.id)); // NEW
+    // A history cancellation must pass the forward creation rules against accepted authority. // NEW
+    // Reconstruct only missing insertions. Never grant deletion rights on an accepted object. // NEW
+    const cancellations = new Set(); // NEW
+    if (options.pendingHistoryKeys?.size) { // NEW
+      const creation = transitionContext(after, before, actor, at, { policy }); // NEW
+      for (const effect of creation.effects) { // NEW
+        const cell = effect.after; // NEW
+        if (effect.before || !cell || !options.pendingHistoryKeys.has(cell.key) || policy.cells[cell.key]) continue; // NEW
+        if (cell.root || cell.layer || cell.attributes[OWNER] && cell.attributes[OWNER] !== actor) continue; // NEW
+        const ancestry = chain(before, cell.key), accepted = ancestry.findIndex(parent => policy.cells[parent.key]); // NEW
+        if (accepted < 1 || ancestry.slice(0, accepted).some(parent => after.cells[parent.key] || !options.pendingHistoryKeys.has(parent.key))) continue; // NEW
+        if (validateObjectChange(creation, effect).allowed) cancellations.add(cell.key); // NEW
+      } // NEW
+    } // NEW
+    const removed = new Set(effects.filter(effect => effect.before && !effect.after && (cancellations.has(effect.key) || can('delete', effect.key))).map(effect => effect.before.id)); // CHANGE
     return { // NEW
       before, // NEW
       after, // NEW
@@ -731,7 +745,7 @@
       account, // NEW
       setup, // NEW
       can, // NEW
-      createAllowed, // NEW
+      createAllowed, cancellations, // CHANGE
       createdPlantings, // NEW
       derivedPlanting, // NEW
       removed, // NEW
@@ -767,6 +781,23 @@
       } = effect, // NEW
       cell = old || next, // NEW
       names = changedAttributes(old, next); // NEW
+    // NEW: The project transaction is the only writer of per-garden publication consent.
+    const sharing='trellis_geographic_publication', anchor='trellis_geographic_anchor';
+    if (names.includes(sharing) || names.includes(anchor) && old?.attributes[sharing]) {
+      const owner=old?.attributes[OWNER];
+      if (!old || !flag(old,'garden_module') || !owner || !account || !policy.store.usersEnabled)
+        return decision(false,'Publish only from an existing owned garden.');
+      if (next && names.includes(anchor) && old.attributes[sharing] && actor!==owner)
+        return decision(false,'Only the owner can move a published garden. Withdraw its pin first.');
+      const raw=next?.attributes[sharing];
+      if (raw) {
+        const value=JSON.parse(raw), point=JSON.parse(next.attributes[anchor]);
+        if (actor!==owner || value.owner!==owner || value.v!==1 || !value.communityId || typeof value.communityId!=='string' ||
+            !['number','string'].includes(typeof value.generation) || !['approximate','exact'].includes(value.visibility) ||
+            ![point.lat,point.lng,point.bearing].every(Number.isFinite) || point.v!==1 || Math.abs(point.lat)>85.05112878 || Math.abs(point.lng)>180)
+          return decision(false,'Only the current owner can publish a valid garden location.');
+      } else if (actor!==owner && !account.admin) return decision(false,'Only the owner or an administrator can withdraw a pin.');
+    }
     const ordinary = names.filter(name => !AUDIT.has(name) && name !== STORE && name !== 'createdByUserId'); // NEW
     const invitationRecipients = context.inviteEffects?.get(key); // CHANGE
     if (names.includes(GRANTS) || wholeGarden(old) !== wholeGarden(next)) { // CHANGE
@@ -818,7 +849,7 @@
       if (flag(old, 'garden_module') && old.attributes[OWNER] !== actor) return decision(false, 'Only the garden owner may remove a garden.'); // CHANGE: deletion cannot indirectly remove another owner's workspace obligations.
       if (!options.legacyInventoryAuthority && ['trellis_seeds_json', 'equipment_inventory_json'].some(name => old.attributes[name]) && !can('manage_inventory', key)) return decision(false, 'Only the garden owner may remove inventory.'); // CHANGE: deleting a cell cannot bypass the stock-management boundary.
       if ((type(old, 'tile') || type(old, 'summary')) && derivedPlanting(nearest(before, key, 'planting'))) return decision(true); // NEW
-      if (!can('delete', key)) return decision(false, 'You cannot delete this object.'); // NEW
+      if (!context.cancellations.has(key) && !can('delete', key)) return decision(false, 'You cannot delete this object.'); // CHANGE
       return decision(true); // NEW
     } // NEW
     const selfClaim = type(old, 'module') && !policy.cells[key]?.attributes[OWNER] && next.attributes[OWNER] === actor; // NEW
@@ -916,6 +947,7 @@
       context.pendingRecipients = new Set([...(before.store.invites || []), ...(after.store.invites || [])].filter(invite => invite.status === 'pending').map(invite => invite.pendingUserId)); // CHANGE
       const membership = analyzeMembershipTransition(before, after, actor, at, options); // CHANGE
       if (!membership.allowed) return decision(false, membership.reason); // CHANGE
+      if (!membership.automatic && membership.accessChanges.length) options.onMembershipReview?.(membership); // NEW: surface the validated proposal without rescanning the graph.
       for (const effect of context.effects) { // NEW
         if (options.removedReviewPageContainer?.(effect)) continue; // NEW: the trusted XML adapter limits this exception to mechanical containers of fully removed pages in audited administrator reversals.
         const field = effect.before, owner = field && before.cells[field.parent], key = field && Object.entries(root.TrellisPersonalProfile?.fields || {}).find(([name]) => flag(field, name))?.[1]; // NEW
@@ -936,7 +968,9 @@
       const policy = options.policy || before; // NEW
       const taskInitialization = ['moveTask', 'editTaskDetails'].includes(action) && type(after.cells[key], 'task'); // CHANGE: generated task reflow is initialization until its creation is accepted.
       const plantingManagement = action === 'managePlanting' && !!nearest(after, key, 'planting'); // CHANGE: scheduling requires a real planting, including when querying generated descendants.
-      if ((!taskInitialization && !plantingManagement && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE
+      const plantingCreation = action === 'createPlanting' && after.cells[key] && flag(after.cells[key], 'garden_module'); // NEW: only an actual garden can host new plantings.
+      const plantingAction = plantingManagement || plantingCreation; // NEW
+      if ((!taskInitialization && !plantingAction && !['edit', 'move', 'add', 'transferOwnership', 'manageAccess', 'manageScopeGrants', 'manageTeamMembership', 'configureCircleLimits', 'manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa'].includes(action)) || before.cells[key] || policy.cells[key] || !after.cells[key]) return decision(false); // CHANGE
       if (action === 'manageTeamMembership' && policy.store.usersEnabled) { // CHANGE
         const account = user(policy, actor, at), garden = membershipGarden(after, after.cells[key]); // CHANGE
         if (!account || !account.admin && (!garden || !authorize(policy, actor, 'manageAccess', garden.key, at).allowed)) return decision(false, 'Only project admins and this garden’s owners or managers may change team membership.'); // CHANGE: creation authority cannot substitute for membership authority.
@@ -955,14 +989,15 @@
         if (before.cells[cell.key] || policy.cells[cell.key]) break; // NEW
         const result = validateObjectChange(context, { key: cell.key, after: cell }); // NEW
         if (!result.allowed) return result; // NEW
-        if (plantingManagement) { // CHANGE: pending grants never supply management authority.
+        if (plantingAction) { // CHANGE: pending grants never supply creation or management authority.
           const attributes = { ...cell.attributes }; delete attributes[GRANTS]; // CHANGE
           pendingAncestry.push({ ...cell, attributes }); // CHANGE
         } // CHANGE
       } // NEW
-      if (plantingManagement) { // CHANGE: creation alone cannot grant temporary scheduling rights before the first save.
+      if (plantingAction) { // CHANGE: validateObjectChange above binds a new garden to its authenticated creator.
+        if (plantingCreation && !policy.cells[pendingAncestry[pendingAncestry.length - 1]?.parent]) return decision(false); // NEW: detached gardens lack an accepted insertion point.
         const projected = snapshot({ ...policy, cells: [...Object.values(policy.cells), ...pendingAncestry] }); // CHANGE: accepted accounts, memberships and existing ancestry remain authoritative.
-        return nearest(projected, key, 'planting') ? authorize(projected, actor, action, key, at) : decision(false); // CHANGE: use the same management rules as a saved planting.
+        return plantingCreation || nearest(projected, key, 'planting') ? authorize(projected, actor, action, key, at) : decision(false); // CHANGE: apply the saved object's normal policy.
       } // CHANGE
       return decision(true); // NEW
     } catch (_) { return decision(false, 'Invalid pending creation.'); } // NEW

@@ -196,7 +196,7 @@ export function createWorkUI({ main, node, button, field, context, render, alert
 
     function renderDetail(value, state) { // NEW
         const record = value.record, work = record.display || record.work, task = work.tasks.find(item => item.id === state.detail);
-        main.append(button('‹ Back to work', () => { remember(); state.detail = null; displayed = null; render(); }));
+        main.append(button('‹ Back to work', back)); // CHANGE
         if (!task || task.assignedToMe === false) { main.append(node('p', 'This task is no longer available in your work.')); return; }
         main.append(node('p', work.name || work.gardens[0]?.name || work.diagramId), node('h2', task.title));
         const alertCount = alerts.taskAlertCount(task.id); // NEW
@@ -236,7 +236,7 @@ export function createWorkUI({ main, node, button, field, context, render, alert
         const focused = main.contains(document.activeElement) ? document.activeElement : null, focusedTask = focused?.closest('[data-task-id]')?.dataset.taskId; // NEW
         const focusedClass = focused?.classList.contains('work-complete') ? 'work-complete' : 'work-task-open'; // NEW
         main.replaceChildren(); main.classList.add('work-screen');
-        if (!state) { main.append(node('p', 'No field work downloaded yet. Work will arrive automatically when an authorized desktop or project coordinator is available.')); displayed = null; return; } // CHANGE
+        if (!state) { main.append(node('p', 'No work downloaded yet. Assigned work downloads when connected.')); displayed = null; return; } // CHANGE // CHANGE: plain-language UI. // CHANGE: plain-language UI.
         displayed = state; displayedPage = state.detail || state.view;
         if (state.detail) renderDetail(value, state); else renderList(value, state);
         const scroll = state.scroll[displayedPage] || 0;
@@ -247,5 +247,10 @@ export function createWorkUI({ main, node, button, field, context, render, alert
         });
     }
 
-    return { render: renderWork, remember, reset() { states.clear(); saving.clear(); displayed = null; ++paint; } }; // NEW
+    function back() { // NEW: use the same list position for hardware and visible Back.
+        const state = stateFor();
+        if (!state?.detail) return false;
+        remember(); state.detail = null; displayed = null; render(); return true;
+    }
+    return { render: renderWork, back, remember, reset() { states.clear(); saving.clear(); displayed = null; ++paint; } }; // CHANGE
 } // NEW

@@ -104,7 +104,7 @@ function installPlugin(cells, parents, selection) {
 }
 
 function cmToUnits(cm) {
-    return cm * 5 * 0.18;
+    return cm; // CHANGE: centimetres are diagram units.
 }
 
 function fireListeners(listeners, eventName) { // CHANGE
@@ -133,16 +133,16 @@ function run() {
     assert.strictEqual(api.formatMetricLengthCm(99.94), "99.9 cm");
     assert.strictEqual(api.formatMetricLengthCm(100), "1.00 m");
     assert.strictEqual(graph.__gardenScaleController.formatLengthFromUnits(cmToUnits(200), group), "2.00 m"); // NEW
-    assert.strictEqual(graph.__gardenScaleController.formatLengthFromUnits(cmToUnits(121.92), bed), "4 ft 0 in"); // NEW
+    assert.strictEqual(graph.__gardenScaleController.formatLengthFromUnits(cmToUnits(121.92), bed), "1.22 m"); // CHANGE
     assert.strictEqual(graph.lastEvent.name, 'trellisGardenScaleReady'); // NEW
     assert.strictEqual(api.formatImperialLengthCm(121.92), "4 ft 0 in");
     assert.strictEqual(api.formatImperialLengthCm(47.6 * 2.54), "4 ft 0 in");
-    assert.strictEqual(api.resolveUnitSystem(bed), "imperial");
+    assert.strictEqual(api.resolveUnitSystem(bed), "metric");
     assert.strictEqual(api.resolveUnitSystem(group), "metric");
     assert.strictEqual(api.resolveUnitSystem(outsideBed), "metric");
     assert.strictEqual(api.resolveUnitSystem(moduleMetric), "metric"); // CHANGE
 
-    assert.strictEqual(api.formatCellDimensions(bed), "4 ft 0 in x 8 ft 0 in");
+    assert.strictEqual(api.formatCellDimensions(bed), "1.22 m x 2.44 m");
     assert.strictEqual(api.formatCellDimensions(group), "1.00 m x 2.00 m");
     assert.strictEqual(api.formatCellDimensions(moduleMetric), "4.00 m x 3.00 m"); // CHANGE
     assert.strictEqual(api.resolveTargetCellForOverlay(moduleMetric), moduleMetric); // CHANGE
@@ -156,7 +156,7 @@ function run() {
         unscaledBounds: { width: cmToUnits(152.4), height: cmToUnits(304.8) }
     };
     api.replaceResizeHintText(handler);
-    assert.strictEqual(handler.hint.innerHTML, "5 ft 0 in x 10 ft 0 in");
+    assert.strictEqual(handler.hint.innerHTML, "1.52 m x 3.05 m");
 
     const moduleHandler = { // CHANGE
         state: { cell: moduleMetric },
@@ -175,7 +175,7 @@ function run() {
     wrappedHandler.hint = { innerHTML: "" };
     wrappedHandler.unscaledBounds = { width: cmToUnits(182.88), height: cmToUnits(365.76) };
     wrappedHandler.updateHint({});
-    assert.strictEqual(wrappedHandler.hint.innerHTML, "6 ft 0 in x 12 ft 0 in");
+    assert.strictEqual(wrappedHandler.hint.innerHTML, "1.83 m x 3.66 m");
 
     const nonGardenHandler = {
         state: { cell: plain },
@@ -188,7 +188,7 @@ function run() {
     assert.strictEqual(nonGardenHandler.hint.innerHTML, "native");
 
     assert.strictEqual(container.children.length, 1);
-    assert.strictEqual(container.children[0].textContent, "4 ft 0 in x 8 ft 0 in");
+    assert.strictEqual(container.children[0].textContent, "1.22 m x 2.44 m");
     assert.strictEqual(container.children[0].dataset.trellisDimensions, "bed"); // NEW
     assert.strictEqual(graph.__gardenScaleController.getOverlayPlacement(bed).bottom, parseFloat(container.children[0].style.top) + 22); // NEW
     global.window.TrellisGardenScale._test.markResizeTarget({ state: { cell: bed } }, true);

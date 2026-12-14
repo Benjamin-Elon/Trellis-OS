@@ -1857,7 +1857,7 @@ Draw.loadPlugin(function (ui) {
             refs.editDefaults.disabled = state.reviewing || state.spacingPending || !allocationDefaultsDraft(state)?.plantResolution || !defaultsReady || defaultAccess?.create === false; // CHANGE
             refs.editDefaults.title = defaultAccess?.create === false ? 'You do not have permission to save garden defaults.' : 'Edit reusable lifecycle and task defaults, then return to Allocate.'; // CHANGE
             refs.create.disabled = state.awaitingBedSelection || state.reviewing || !defaultsReady || state.spacingPending || state.spacingValid === false || !graph.__trellisPlantingGroup?.preview || !state.draft?.geometry?.ok || state.draft.status === "structural_failure" || state.draft.status === "unavailable"; // CHANGE
-            refs.create.title = !defaultsReady ? 'Wait for the defaults check, or retry if it failed.' : refs.create.disabled ? 'Choose a valid, available planting preview first.' : 'Create this planting using saved defaults and built-in fallbacks.'; // CHANGE
+            refs.create.title = !defaultsReady ? 'Wait for the defaults check, or retry if it failed.' : refs.create.disabled ? 'Choose a valid, available planting preview first.' : 'Create this planting with the displayed settings.'; // CHANGE // CHANGE: plain-language UI.
         }
 
         const REQUIRED_DEFAULT_LABELS = { method: 'Planting method', tasks: 'Task recipe', grownFor: 'Grown-for stage' }; // CHANGE

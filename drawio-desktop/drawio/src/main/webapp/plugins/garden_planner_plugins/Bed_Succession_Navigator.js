@@ -1191,6 +1191,16 @@ Draw.loadPlugin(function (ui) {
         return { selectedId: selected.id, scope: 'bed', bedId: '', items: [], bedBounds: null }; // CHANGE: bed-only occupancy uses center-in-bed containment instead of overlap clustering.
     }
 
+    /** Resolve the complete authored workspace without depending on selection or date visibility. */ // CHANGE
+    function schedulingOccupancyFor(target) { // CHANGE
+        const selected = findTilerGroupSelection(target), bed = isGardenBed(target) ? target : selected && resolveOccupiedBedAnchor(selected); // CHANGE
+        const record = !bed && selected ? selectedClusterRecordFor(selected) : null; // CHANGE
+        const cells = bed ? containedPlantingGroupsForBed(bed) : record?.component || (selected ? [selected] : []); // CHANGE
+        const corners = (bed ? [bed] : cells).flatMap(cell => { const rect = getRotatedRectModel(cell); return rect ? rotatedRectCorners(rect) : []; }); // CHANGE
+        const minX = Math.min(...corners.map(point => point.x)), minY = Math.min(...corners.map(point => point.y)), maxX = Math.max(...corners.map(point => point.x)), maxY = Math.max(...corners.map(point => point.y)); // CHANGE
+        return { scope: bed ? 'bed' : 'cluster', bed, bedId: bed?.id || '', target: bed || selected, selectedId: selected?.id || '', cells, items: orderedOccupancyItemsForCells(cells, selected), bounds: corners.length ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY } : null }; // CHANGE
+    } // CHANGE
+
     function selectedClusterRecordFor(cell) {
         const selected = findTilerGroupSelection(cell || graph.getSelectionCell());
         if (!selected) return null;
@@ -2263,7 +2273,7 @@ Draw.loadPlugin(function (ui) {
     function renderMiniRailFor(key) {
         const host = getHost();
         const st = clusterStates.get(key); if (!st) return;
-        if (allocationPreview) { hideMiniRailFor(key); return; } // CHANGE: the allocation panel replaces duplicate regular occupancy rails.
+        if (allocationPreview || window.USL?.scheduler?.showOccupancy || graph.__trellisSchedulingMode?.isActive()) { hideMiniRailFor(key); return; } // CHANGE: one shared surface replaces the legacy cluster-only rail.
         if (!st.miniRail) {
             const rail = document.createElement('div');
             rail.dataset.occupancyNavigator = '1'; // CHANGE: Occupancy now lives above the cluster instead of inside the selected overlay.
@@ -2714,6 +2724,7 @@ Draw.loadPlugin(function (ui) {
     function refreshAllForSelectionOrAnchor() {
         if (disposed) return; // NEW
         const sel = graph.getSelectionCell();
+        if (window.USL?.scheduler?.showOccupancy && !graph.__trellisSchedulingMode?.isActive()) void window.USL.scheduler.showOccupancy(ui, sel).catch(error => console.warn('[Occupancy]', error)); // CHANGE: includes empty beds and single plantings without entering an editing mode.
         renderBedUnitSelectors(selectedBedSelectors, resolveOccupiedBedMoveUnit(sel)); // CHANGE
         refreshBedSelectorHover(); // NEW: reapply selection-dependent actions and deduplicate the two rows.
         const selectedTilerGroup = findTilerGroupSelection(sel);
@@ -2852,6 +2863,7 @@ Draw.loadPlugin(function (ui) {
     if (ui.editor.addListener) listenMx(ui.editor, 'fileLoaded', clearBedSelectorHover); // NEW
 
     graph.__trellisBedSuccessionNavigator = Object.assign({}, graph.__trellisBedSuccessionNavigator, {
+        getSchedulingOccupancy: schedulingOccupancyFor, // CHANGE
         getProposalClusterOccupancy, // CHANGE
         showAllocationPreview, // CHANGE
         clearAllocationPreview, // CHANGE

@@ -1,5 +1,7 @@
 import { proofInputReferences } from './trellis-proof-input.js'; // NEW
 import { createCoordinationUptime } from './trellis-coordination-uptime.js'; // NEW
+import { communityAdmissionResult } from './trellis-community-membership.js'; // NEW
+import { decideInquiry, inquiryScope } from './trellis-offer-inquiries.js'; // CHANGE
 import { cloneGardenEvidence } from './trellis-community-protocol.js'; // NEW
 import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 import { verifyProofDirectoryPage } from './trellis-proof-directory.js'; // NEW
@@ -281,16 +283,55 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
             if (input.operation === 'journalCommit') snapshot = await commitJournal(value, input.intent, expected); // CHANGE
             return { scope, directory, endpointDirectory: path.join(value.directory, 'member-messages', 'endpoints'), members: memberPrincipals(snapshot.state, value.canvas, 'community'), managers: communityJournalManagers(snapshot.state), state: snapshot.state, owner: value.canvas.coordinatorDeviceId === deviceId(), coordinator: { deviceId: value.canvas.coordinatorDeviceId, publicKey: value.canvas.coordinatorPublicKey }, available: !snapshot.pending && !snapshot.state.archived }; // NEW
         } // NEW
+        if (input.operation === 'memberAdmission') { // NEW: a coordinator relays the signed request without assuming a personal administrator identity.
+            const { request } = input, id = 'membership-' + digest(canonical(request));
+            const leaving = request.payload.kind === 'community-departure'; // NEW
+            const kind = leaving ? 'member-leave' : request.payload.purpose === 'device-refresh' ? 'member-refresh' : 'member-request'; // CHANGE
+            let snapshot = await read(value);
+            if (snapshot.pending || snapshot.state.archived || value.canvas.coordinatorDeviceId !== deviceId())
+                throw Object.assign(Error('Community authority unavailable.'), { code: 'COMMUNITY_PENDING' });
+            const accepted = await value.store.receipt(id);
+            if (accepted && canonical(accepted.record.payload.data.request) !== canonical(request)) throw Error('Membership request differs from its receipt.');
+            if (!accepted) {
+                const record = signRecord({ schema: SYNC_PROTOCOL.community, contractRevision: SYNC_PROTOCOL.contractRevision,
+                    id, kind, communityId: entry.id, clock: snapshot.state.clock + 1, parents: snapshot.state.heads, // CHANGE
+                    authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: [], data: { at: request.payload.at || 0, request, ...(leaving ? { identityId: request.payload.identityId } : {}) } }, keys().privateKey); // CHANGE
+                assertGeneration(expected);
+                await value.store.accept(record);
+                snapshot = await read(value);
+            }
+            const receipt = accepted || await value.store.receipt(id); // CHANGE
+            if (leaving) { // NEW: a lost response must never cause a second departure after reinstatement.
+                if (receipt?.record.payload.kind !== kind) throw Object.assign(Error('Waiting for the departure receipt.'), { code: 'COMMUNITY_PENDING' });
+                return { state: 'left', entry };
+            }
+            return { state: communityAdmissionResult(snapshot.state, request, receipt), entry };
+        }
+        if (input.operation === 'offerInquiry') { // NEW: serialize requester and publisher decisions at the authoritative directory head.
+            const snapshot = await read(value);
+            if (snapshot.pending || snapshot.state.archived || value.canvas.coordinatorDeviceId !== deviceId())
+                throw Object.assign(Error('Waiting for current offer authority.'), { code: 'COMMUNITY_PENDING' });
+            const result = decideInquiry(snapshot.state, entry.genesisHash, input.inquiry);
+            if (!result.duplicate) {
+                const record = signRecord({ schema: SYNC_PROTOCOL.community, kind: 'offer-inquiry-record',
+                    id: 'inquiry-' + result.receipt.hash, communityId: entry.id, clock: snapshot.state.clock + 1,
+                    parents: snapshot.state.heads, actorIdentityId: null, authorDeviceId: deviceId(), evidenceHashes: [], data: {},
+                    inquiry: input.inquiry }, keys().privateKey);
+                assertGeneration(expected); await value.store.accept(record);
+            }
+            return result.receipt;
+        }
         if (input.operation === 'memberContext' || input.operation === 'memberCommit') { // NEW: internal-only chat source interface.
             let snapshot = await read(value);
             const group = { kind: 'community', id: entry.id, anchor: entry.genesisHash }, directory = path.join(value.directory, 'member-messages');
             const members = memberPrincipals(snapshot.state, value.canvas, 'community');
             if (input.operation === 'memberCommit') {
-                if (snapshot.state.archived || value.canvas.coordinatorDeviceId !== deviceId()) throw Object.assign(new Error('The community coordinator is unavailable.'), { code: 'MEMBER_OFFLINE' }); // CHANGE
-                const archive = createMemberMessageArchive({ directory, writeImmutable });
-                const prepared = await archive.prepare(snapshot.state, input.intent, group, members, Date.now());
+                if (snapshot.pending || snapshot.state.archived || value.canvas.coordinatorDeviceId !== deviceId()) throw Object.assign(new Error('The community coordinator is unavailable.'), { code: 'MEMBER_OFFLINE' }); // CHANGE
+                const scope = input.inquiryId ? inquiryScope(snapshot.state, entry.genesisHash, input.inquiryId, directory) : { state: snapshot.state, directory, group, members }; // CHANGE
+                const archive = createMemberMessageArchive({ directory: scope.directory, writeImmutable }); // CHANGE
+                const prepared = await archive.prepare(scope.state, input.intent, scope.group, scope.members, Date.now()); // CHANGE
                 if (!prepared.duplicate) {
-                    const record = signRecord({ schema: SYNC_PROTOCOL.community, id: 'member-delivery-' + digest(canonical(input.intent)), kind: 'member-message-record', communityId: entry.id, clock: snapshot.state.clock + 1, parents: snapshot.state.heads, authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: [], data: {}, memberMessage: prepared }, keys().privateKey);
+                    const record = signRecord({ schema: SYNC_PROTOCOL.community, id: 'member-delivery-' + digest(canonical(input.intent)), kind: 'member-message-record', communityId: entry.id, clock: snapshot.state.clock + 1, parents: snapshot.state.heads, authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: [], data: {}, memberMessage: prepared, ...(input.inquiryId ? { inquiryId: input.inquiryId } : {}) }, keys().privateKey); // CHANGE
                     assertGeneration(expected); await value.store.accept(record); snapshot = await read(value);
                 }
             }

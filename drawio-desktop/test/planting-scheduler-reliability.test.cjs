@@ -912,8 +912,8 @@ test('spring frost resolver infers missing frost dates from monthly lows', () =>
     assert.equal(resolved.source, 'inferred_monthly_normals');
     assert.equal(resolved.bufferDays, 14);
     assert.ok(resolved.doy >= 105 && resolved.doy <= 130, JSON.stringify(resolved));
-    assert.match(tip.text, /^Inferred /);
-    assert.match(tip.tooltip, /monthly low normals/);
+    assert.match(tip.text, /^Estimated frost date:/); // CHANGE
+    assert.match(tip.tooltip, /average monthly low temperatures.*14-day safety margin/); // CHANGE
 });
 
 test('spring frost resolver handles warm and unusable monthly normals', () => {

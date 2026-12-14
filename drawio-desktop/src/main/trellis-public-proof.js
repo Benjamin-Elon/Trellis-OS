@@ -7,6 +7,16 @@ import { communityFactsFromSelected } from './trellis-community-facts.js';
 import { prepareProofInput, proofInputReferences } from './trellis-proof-input.js';
 import { proofBudget } from './trellis-proof-store.js';
 
+/** A public endpoint signature alone cannot authorize a new mail reader. Bind its private-key proof to one write. */ // NEW
+export function deliveryId(communityId, anchor) { // NEW: derive a private mailbox from the pinned community, independent of consent.
+    return 'delivery-' + digest(canonical([communityId, anchor]));
+}
+export function publicationClaim({ publicationId, proof, route, challenge, capabilityHash, delivery = false }) {
+    return { kind: delivery ? 'mobile-delivery-owner' : 'mobile-publication-owner', version: 1, publicationId,
+        ...(delivery ? { routeHash: digest(canonical(route)) } : {}), // NEW: let phones check a signed address without fetching private proof facts.
+        commitment: digest(canonical([proof, route, challenge, capabilityHash])) };
+}
+
 /** Export only explicitly referenced verification dependencies; never enumerate a community or project archive. */ // NEW
 export async function exportPublicProof(proof, entry, repository) {
     const pending = [proof, ...proofInputReferences(entry)], seen = new Set(), objects = []; let bytes = 0;
@@ -37,14 +47,20 @@ export function createPublicProofVerifier({ directory }) {
         return repository.run(async () => {
             await prepareProofInput({ entry, proof }, { repository, entries: [entry], budget: proofBudget() });
             const selected = await readCommunityProof(proof, entry, { repository, requiredEpochs: previous?.position ? [previous.position.epoch] : [] }), facts = communityFactsFromSelected(selected, entry), metadata = facts.metadata;
-            const consent = selected.require('publications', publicationId);
-            if (!consent) throw Error('This public preview has not been approved.');
             if (!route?.payload || route.payload.deviceId !== selected.role.deviceId || route.payload.publicKey !== selected.role.publicKey || !verifyRecord(route, selected.role.publicKey)) throw Error('Publication routing is not the accepted coordinator.');
             if (previous?.position?.epoch === selected.position.epoch && (selected.position.sequence < previous.position.sequence || selected.position.sequence === previous.position.sequence && selected.position.hash !== previous.position.hash)) throw Error('Public discovery authority regressed or diverged.');
+            if (input.delivery === true) { // NEW: require the same verified role even when no public publication has ever existed.
+                if (publicationId !== deliveryId(entry.id, entry.genesisHash)) throw Error('Incorrect community delivery address.');
+                return { delivery: true, archived: !!metadata.archived, anchor: entry.genesisHash, route, position: selected.position,
+                    entry: { id: publicationId, communityId: entry.id, revision: Math.max(1, metadata.clock || 1) } };
+            }
+            const consent = selected.require('publications', publicationId);
+            if (!consent) throw Error('This public preview has not been approved.');
             let listed = consent.listed && !metadata.archived;
             if (consent.type !== 'community') {
-                const offer = selected.require('exchangeListings', consent.offerId);
-                listed = listed && !!offer && (offer.owner || offer.operator) === consent.publisherIdentityId && facts.member(consent.publisherIdentityId);
+                // A verified absence withdraws the preview. An incomplete selection still fails verification. // CHANGE
+                const offer = selected.has('exchangeListings', consent.offerId) ? selected.require('exchangeListings', consent.offerId) : null;
+                listed = listed && !!offer && offer.visible !== false && (offer.owner || offer.operator) === consent.publisherIdentityId && facts.member(consent.publisherIdentityId); // CHANGE
             }
             const publicEntry = { ...consent, listed, revision: Math.max(1, metadata.clock || consent.revision), ...(consent.type === 'community' ? { title: metadata.community.name, description: metadata.community.description, admission: metadata.community.admissionPolicy?.admission || 'approval' } : {}) };
             return { entry: publicEntry, anchor: entry.genesisHash, bootstrap: { id: entry.id, genesisHash: entry.genesisHash }, route, position: selected.position };

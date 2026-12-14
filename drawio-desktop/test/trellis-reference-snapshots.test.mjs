@@ -28,17 +28,17 @@ test('canonical addresses, compact stock overlays and portable export preserve p
     assert.equal(JSON.parse(garden.node.getAttribute('irrigation_catalog_json')).items[0].name, undefined); // NEW
     const portable = await f.snapshots.portable(compact); assert.equal(diffObjects(input, portable).changes.length, 0); // NEW
     await f.snapshots.compact(input); assert.equal((await fs.readdir(path.join(f.root, '.trellis', 'references'))).length, 1); // NEW
-    const copied = createReferenceSnapshots(f.parameters); assert.equal((await copied.hydrate(compact)).unavailable.garden, undefined); // NEW
-    const corruptPath = path.join(f.root, '.trellis', 'references', pointer.digest + '.json'); await fs.writeFile(corruptPath, '{}'); const fresh = createReferenceSnapshots(f.parameters); assert.match((await fresh.hydrate(compact)).unavailable.garden.reason, /verification/); await assert.rejects(fresh.portable(compact), /verification/); // NEW
+    const copied = createReferenceSnapshots(f.parameters); assert.equal((await copied.hydrate(compact)).unavailable['["","garden"]'], undefined); // CHANGE: standalone diagrams use the empty logical page.
+    const corruptPath = path.join(f.root, '.trellis', 'references', pointer.digest + '.json'); await fs.writeFile(corruptPath, '{}'); const fresh = createReferenceSnapshots(f.parameters); assert.match((await fresh.hydrate(compact)).unavailable['["","garden"]'].reason, /verification/); await assert.rejects(fresh.portable(compact), /verification/); // CHANGE
 }); // NEW
 
 test('numeric keys share exact browser/file addresses and cached dependencies detect deletion and replacement', async t => { // NEW
     const f = await fixture(t), store = { ...references(), provenance: { '2': 'two', '10': 'ten' } }, compact = await f.snapshots.compact(diagram(store)), pointer = JSON.parse(inspectDiagram(compact).cells.find(cell => cell.id === 'garden').node.getAttribute(C.ATTR)); // NEW
     const filename = path.join(f.root, '.trellis', 'references', pointer.digest + '.json'), raw = await fs.readFile(filename, 'utf8'); // NEW
     assert.equal(raw, C.canonical(store)); assert.equal(digest(raw), pointer.digest); assert.equal(C.snapshotDigest(raw), pointer.digest); // NEW
-    await fs.unlink(filename); assert.ok((await f.snapshots.hydrate(compact)).unavailable.garden); // NEW
-    await f.snapshots.publish(store); assert.equal((await f.snapshots.hydrate(compact)).unavailable.garden, undefined); // NEW: a late valid dependency restores editing without substituting defaults.
-    await fs.writeFile(filename, '{}'); assert.match((await f.snapshots.hydrate(compact)).unavailable.garden.reason, /verification/); // NEW
+    await fs.unlink(filename); assert.ok((await f.snapshots.hydrate(compact)).unavailable['["","garden"]']); // CHANGE
+    await f.snapshots.publish(store); assert.equal((await f.snapshots.hydrate(compact)).unavailable['["","garden"]'], undefined); // CHANGE: a late valid dependency restores only its logical garden.
+    await fs.writeFile(filename, '{}'); assert.match((await f.snapshots.hydrate(compact)).unavailable['["","garden"]'].reason, /verification/); // CHANGE
 }); // NEW
 test('new-format coordinator saves, restarts and exports without embedding definitions or changing legacy sources', async t => { // NEW
     const f = await fixture(t), source = diagram(references()), store = createCollaborationStore(f.parameters), initial = await store.initialize(source); // NEW
@@ -51,7 +51,7 @@ test('new-format coordinator saves, restarts and exports without embedding defin
 test('missing references keep unrelated gardens editable and reject edits in the affected garden', async t => { // NEW
     const f = await fixture(t), store = createCollaborationStore(f.parameters), initial = await store.initialize(diagram(references())); // NEW
     const pointer = JSON.parse(inspectDiagram(initial.xml).cells.find(c => c.id === 'garden').node.getAttribute(C.ATTR)); await fs.unlink(path.join(f.root, '.trellis', 'references', pointer.digest + '.json')); // NEW
-    const reopened = createCollaborationStore(f.parameters), opened = await reopened.action(2, 'owner', { kind: 'open-view', explicitRefresh: true }); assert.ok(opened.collaboration.references.unavailable.garden); // NEW
+    const reopened = createCollaborationStore(f.parameters), opened = await reopened.action(2, 'owner', { kind: 'open-view', explicitRefresh: true }); assert.ok(opened.collaboration.references.unavailable['["","garden"]']); // CHANGE
     const next = initial.xml.replace('label="Other"', 'label="Allowed"'), result = await reopened.action(2, 'owner', { kind: 'save', baseXml: initial.xml, xml: next }); assert.equal(result.ok, true, result.reason); // NEW
     await assert.rejects(reopened.action(2, 'owner', { kind: 'save', baseXml: next, xml: next.replace('label="Garden"', 'label="Blocked"') }), /unavailable/); // NEW
     const withoutGarden = next.replace(/<object id="garden"[\s\S]*?<\/object>/, ''); await assert.rejects(reopened.action(2, 'owner', { kind: 'save', baseXml: next, xml: withoutGarden }), /unavailable/); // NEW: deleting a missing-dependency garden remains a content mutation.
@@ -63,7 +63,7 @@ test('concurrent project verification cannot borrow another project’s matching
     const pointer = JSON.parse(inspectDiagram(initial.xml).cells.find(cell => cell.id === 'garden').node.getAttribute(C.ATTR)); await fs.unlink(path.join(second.root, '.trellis', 'references', pointer.digest + '.json')); // NEW
     const reopenedLeft = createCollaborationStore(first.parameters), reopenedRight = createCollaborationStore(second.parameters); // NEW
     const [available, unavailable] = await Promise.all([reopenedLeft.action(1, 'owner', { kind: 'open-view', explicitRefresh: true }), reopenedRight.action(1, 'owner', { kind: 'open-view', explicitRefresh: true })]); // NEW
-    assert.equal(available.collaboration.references.unavailable.garden, undefined); assert.ok(unavailable.collaboration.references.unavailable.garden); // NEW
+    assert.equal(available.collaboration.references.unavailable['["","garden"]'], undefined); assert.ok(unavailable.collaboration.references.unavailable['["","garden"]']); // CHANGE
     await assert.rejects(reopenedRight.action(1, 'owner', { kind: 'save', baseXml: initial.xml, xml: initial.xml.replace('label="Garden"', 'label="Blocked"') }), /unavailable/); // NEW
 }); // NEW
 test('browser object transactions match native hashes, enforce predecessor versions and retry once', async t => { // NEW
@@ -106,3 +106,37 @@ test('a forgotten actor cannot publish after its private proposal write finishes
     invalidate = true; await assert.rejects(store.action(1, 'owner', { kind: 'save', proposalId: 'late-author', baseXml: initial.xml, xml: initial.xml.replace('label="Other"', 'label="Obsolete"'), explicitRefresh: true }), /author|actor|context/i); // NEW
     assert.equal((await store.snapshot()).xml.includes('label="Obsolete"'), false); // NEW
 }); // NEW
+
+test('a missing snapshot does not block a drawing with the same cell ID', async t => { // CHANGE
+    const f = await fixture(t), left = references(); // NEW
+    const input = '<mxfile><diagram id="left">' + diagram(left) + '</diagram><diagram id="right"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><object id="garden" label="Plan"><mxCell parent="1" vertex="1"/></object></root></mxGraphModel></diagram></mxfile>'; // NEW
+    const store = createCollaborationStore(f.parameters), initial = await store.initialize(input), parsed = inspectDiagram(initial.xml); // CHANGE
+    const leftPage = parsed.document.pages.find(page => page.container.getAttribute('id') === 'left'), leftGarden = parsed.cells.find(cell => cell.node.ownerDocument === leftPage.doc && cell.id === 'garden'); // CHANGE
+    const pointer = JSON.parse(leftGarden.node.getAttribute(C.ATTR)); await fs.unlink(path.join(f.root, '.trellis', 'references', pointer.digest + '.json')); // CHANGE
+    const reopened = createCollaborationStore(f.parameters), opened = await reopened.action(2, 'owner', { kind: 'open-view', explicitRefresh: true }); // CHANGE
+    assert.deepEqual(Object.keys(opened.collaboration.references.unavailable), [JSON.stringify(['left', 'garden'])]); // CHANGE
+    const rightPage = parsed.document.pages.find(page => page.container.getAttribute('id') === 'right'), rightGarden = parsed.cells.find(cell => cell.node.ownerDocument === rightPage.doc && cell.id === 'garden'); rightGarden.node.setAttribute('label', 'Allowed on right'); // CHANGE
+    const result = await reopened.action(2, 'owner', { kind: 'save', proposalId: 'page-isolated-edit', baseXml: initial.xml, xml: parsed.document.serialize(), explicitRefresh: true }); // CHANGE
+    assert.equal(result.ok, true, result.reason); // CHANGE
+    const accepted = (await reopened.snapshot()).xml, blocked = inspectDiagram(accepted), missingPage = blocked.document.pages.find(page => page.container.getAttribute('id') === 'left'); // CHANGE
+    blocked.cells.find(cell => cell.node.ownerDocument === missingPage.doc && cell.id === 'garden').node.setAttribute('label', 'Still blocked on left'); // CHANGE
+    await assert.rejects(reopened.action(2, 'owner', { kind: 'save', proposalId: 'blocked-left-edit', baseXml: accepted, xml: blocked.document.serialize(), explicitRefresh: true }), /unavailable/); // CHANGE
+    const deleted = inspectDiagram(accepted), deletedPage = deleted.document.pages.find(page => page.container.getAttribute('id') === 'left'); // CHANGE
+    const deletedGarden = deleted.cells.find(cell => cell.node.ownerDocument === deletedPage.doc && cell.id === 'garden'); deletedGarden.node.parentNode.removeChild(deletedGarden.node); // CHANGE
+    await assert.rejects(reopened.action(2, 'owner', { kind: 'save', proposalId: 'deleted-left-garden', baseXml: accepted, xml: deleted.document.serialize(), explicitRefresh: true }), /missing reference|unavailable/i); // CHANGE
+    const moved = inspectDiagram(accepted), movedPage = moved.document.pages.find(page => page.container.getAttribute('id') === 'left'); // CHANGE
+    moved.cells.find(cell => cell.node.ownerDocument === movedPage.doc && cell.id === 'garden').node.getElementsByTagName('mxCell')[0].setAttribute('parent', '0'); // CHANGE
+    await assert.rejects(reopened.action(2, 'owner', { kind: 'save', proposalId: 'reparented-left-garden', baseXml: accepted, xml: moved.document.serialize(), explicitRefresh: true }), /missing reference|unavailable/i); // CHANGE
+    await f.snapshots.publish(left); const recovered = await reopened.action(2, 'owner', { kind: 'get' }); assert.deepEqual(recovered.collaboration.references.unavailable, {}); // CHANGE: late dependencies restore only their verified page's availability.
+    const repaired = await reopened.action(2, 'owner', { kind: 'save', proposalId: 'repaired-left-edit', baseXml: accepted, xml: blocked.document.serialize(), explicitRefresh: true }); assert.equal(repaired.ok, true, repaired.reason); // CHANGE
+}); // CHANGE
+
+test('reference cache eviction identifies the affected garden on the workspace', async t => { // CHANGE
+    const f = await fixture(t), left = references(), right = C.putCatalog(left, 'irrigation_catalog_json', { version: 1, items: [{ id: 'pipe', name: 'Other pipe', stockState: 'owned', stockQuantity: 7 }] }); // CHANGE
+    const second = diagram(right).match(/<object id="garden".*?<\/object>/)[0].replace('id="garden"', 'id="other-garden"'); // NEW
+    const input = '<mxfile><diagram id="left">' + diagram(left).replace('</root>', second + '</root>') + '</diagram></mxfile>'; // NEW
+    const compact = await f.snapshots.compact(input), budget = Math.max(canonical(left).length, canonical(right).length) * 2; // CHANGE
+    const limited = createReferenceSnapshots({ ...f.parameters, budget }), hydrated = await limited.hydrate(compact); // CHANGE
+    assert.deepEqual(Object.keys(hydrated.unavailable), [JSON.stringify(['left', 'garden'])]); assert.match(hydrated.unavailable['["left","garden"]'].reason, /memory budget/); // CHANGE
+    assert.ok(hydrated.snapshots[digest(canonical(right))]); assert.equal(hydrated.unavailable['["left","other-garden"]'], undefined); // CHANGE
+}); // CHANGE

@@ -17,7 +17,7 @@
     } // NEW
     function element(tag, text) { const node = document.createElement(tag); if (text != null) node.textContent = text; return node; } // NEW
     function button(text, action, variant = 'neutral', tooltip) { // CHANGE: callers explicitly describe each action's semantic role. // CHANGE: P2 tooltip scope and prerequisites.
-        const node = element('button', text); node.type = 'button'; if (tooltip) node.title = tooltip; node.addEventListener('click', action); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+        const node = element('button', text); node.type = 'button'; if (tooltip && String(tooltip).trim() !== node.textContent.trim()) node.title = tooltip; node.addEventListener('click', action); // CHANGE: omit tooltips that only repeat the label.
         root.Trellis?.ui?.applyButtonStyle?.(node, variant); return node; // CHANGE
     } // NEW
     function showError(error) { root.alert(error.message || String(error)); } // NEW
@@ -62,7 +62,7 @@
                 if (loadingScope) await loadingScope.ready; // CHANGE
                 if (closed) return; // NEW: forced disposal (for example identity loss) cancels queued activation.
                 status.textContent = ''; status.style.color = ''; return await action(); // CHANGE
-            } catch (error) { if (!closed) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = error.message; root.TrellisLoading?.requireInput(dialog, 'inventory-retry'); } } // CHANGE
+            } catch (error) { if (!closed) { status.style.color = 'var(--trellis-red,#b91c1c)'; status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; root.TrellisLoading?.requireInput(dialog, 'inventory-retry'); } } // CHANGE // CHANGE: plain-language UI.
             finally { try { if (loadingScope) await loadingScope.finish().catch(() => {}); } finally { busy = false; } } // CHANGE
         } }; // CHANGE
     } // NEW
@@ -200,7 +200,7 @@
         function render() { // NEW
             body.replaceChildren(); // NEW
             const current = S.normalize({ ...snapshot.seeds, items }), protection = S.planningStatus(current, snapshot.plans, snapshot.references), availability = protection.availability; // CHANGE
-            warnings.replaceChildren(...[...(snapshot.inventoryPending ? ['Local inventory changes are provisional and remain pending until coordinator contact is restored.'] : []), ...protection.warnings].map(warning => element('p', warning))); // CHANGE
+            warnings.replaceChildren(...[...(snapshot.inventoryPending ? ['Inventory changes are saved here, awaiting confirmation.'] : []), ...protection.warnings].map(warning => element('p', warning))); // CHANGE // CHANGE: plain-language UI.
             for (const item of items) { // NEW
                 const row = element('tr'), entry = availability.find(entry => S.key(entry) === S.key(item)), name = choices.find(choice => S.key(choice) === S.key(item))?.label || item.label || S.key(item); // NEW
                 row.append(element('td', name)); // NEW
@@ -539,10 +539,10 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         } // NEW
         checkbox.addEventListener('change', () => { // NEW
             checkbox.disabled = true; const desired = checkbox.checked; // NEW
-            void service.notifications({ desktop: desired, expectedIdentityId: identityId }).then(value => { if (!disposed) checkbox.checked = value.desktop; }, error => { if (!disposed) { checkbox.checked = !desired; feedback.textContent = error.message; } }).finally(() => { if (!disposed) checkbox.disabled = false; }); // NEW
+            void service.notifications({ desktop: desired, expectedIdentityId: identityId }).then(value => { if (!disposed) checkbox.checked = value.desktop; }, error => { if (!disposed) { checkbox.checked = !desired; feedback.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; } }).finally(() => { if (!disposed) checkbox.disabled = false; }); // NEW // CHANGE: plain-language UI.
         }); // NEW
-        void service.notifications({ expectedIdentityId: identityId }).then(value => { if (!disposed) { checkbox.checked = value.desktop; checkbox.disabled = false; } }, error => { if (!disposed) feedback.textContent = error.message; }); // NEW
-        const dispose = service.onStatus?.(() => { void load(undefined, undefined, false, true).catch(error => { if (!disposed) notice.textContent = error.message; }); }); // NEW
+        void service.notifications({ expectedIdentityId: identityId }).then(value => { if (!disposed) { checkbox.checked = value.desktop; checkbox.disabled = false; } }, error => { if (!disposed) feedback.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; }); // NEW // CHANGE: plain-language UI.
+        const dispose = service.onStatus?.(() => { void load(undefined, undefined, false, true).catch(error => { if (!disposed) notice.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; }); }); // NEW // CHANGE: plain-language UI.
         view.onClose(() => { disposed = true; dispose?.(); }); // NEW
         return target => load(undefined, target); // NEW
     } // NEW
@@ -590,7 +590,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 activate('Seed Library'); await seed.open({ id: row.id, name: row.garden }, row.action, row.line); // NEW
             }); // NEW
             instance.showActivity = async target => { activate('Activity'); activity.tab.focus(); await load(target); }; // NEW
-            void load(options.agreementId).catch(error => { view.status.textContent = error.message; }); // NEW
+            void load(options.agreementId).catch(error => { view.status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; }); // NEW // CHANGE: plain-language UI.
         } else activity.panel.append(element('p', 'Your private Activity inbox is unavailable in this build.')); // CHANGE
         const lock = () => { view.destroy(); exchangeDrafts.clear(); draftIdentity = undefined; }; // NEW
         const locked = root.trellisIdentity?.onLocked?.(lock); if (locked) view.onClose(locked); // NEW
@@ -661,7 +661,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             const learning = kind === 'csa.publish' ? options.ui?.editor?.graph?.__trellisQuickstart?.captureTask?.('season-published') : null; // NEW // CHANGE
             const result = await service.command({ kind, ...(seasonId ? { target: seasonId } : {}), ...((!seasonId || kind === 'csa.request') && commandCommunity ? { communityId: commandCommunity } : {}), data }); // CHANGE: discovery requests carry their offer community; existing commitments retain their own season routes.
             if (disposed) return;
-            feedback.textContent = result.state === 'accepted' ? 'CSA change accepted. Publication and notices may still be arriving.' : 'CSA action is pending. Check its exact outcome before sending another action.';
+            feedback.textContent = result.state === 'accepted' ? 'CSA change confirmed. Listings and notices are updating.' : 'Confirmation pending. Check status before making another change.'; // CHANGE: plain-language UI.
             if (result.state === 'accepted') { options.ui?.editor?.graph?.__trellisQuickstart?.completeTask?.(learning); await after?.(result); } // CHANGE
             await showPending(); return result;
         }
@@ -700,7 +700,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         root.TrellisQuickstartCatalog?.bindSurface(publication, 'csa-publication'); root.TrellisQuickstartCatalog?.bindControls({ 'csa-source': [garden, year], 'csa-details': Object.values(fields).map(field => field.node), 'csa-prices': sizes, 'csa-confirm': confirmation, 'csa-publish': publication }); // NEW: semantic guide targets retain native behavior.
         function rememberSizes() { if (draftIdentity === identityId) exchangeDrafts.set(sizeDraftKey, sizeRows.map(row => ({ id: row.id, name: row.name.value, multiplier: row.multiplier.value, price: row.price.value }))); } // NEW
         function addSize(saved = {}) { // CHANGE
-            const id = saved.id || root.crypto.randomUUID(), row = element('div'), name = labeled('Size name', saved.name ?? (sizeRows.length ? '' : 'Base')), multiplier = labeled('Base-share multiplier', saved.multiplier ?? 1, 'number'), price = labeled('Price per pickup', saved.price ?? 0, 'number'); // CHANGE
+            const id = saved.id || root.crypto.randomUUID(), row = element('div'), name = labeled('Size name', saved.name ?? (sizeRows.length ? '' : 'Base')), multiplier = labeled('Share size (× base)', saved.multiplier ?? 1, 'number'), price = labeled('Price per pickup', saved.price ?? 0, 'number'); // CHANGE // CHANGE: plain-language UI.
             multiplier.node.min = '0.001'; multiplier.node.step = 'any'; price.node.min = '0'; price.node.step = 'any'; price.node.addEventListener('input', () => { confirmation.checked = false; });
             const entry = { id, name: name.node, multiplier: multiplier.node, price: price.node };
             row.append(name.field, multiplier.field, price.field, button('Remove size', () => { sizeRows.splice(sizeRows.indexOf(entry), 1); row.remove(); rememberSizes(); }, "danger", "Remove this share size from the season draft.")); sizeRows.push(entry); sizes.append(row); row.addEventListener('input', rememberSizes); rememberSizes(); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
@@ -725,7 +725,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         }
         async function openSeason(seasonId, row, targetAction = {}) {
             const result = row?.season ? row : await service.csaRead({ seasonId }); if (disposed) return; // CHANGE
-            if (!result.season) throw new Error('Waiting for the season coordinator.');
+            if (!result.season) throw new Error('Waiting for the season to load.'); // CHANGE: plain-language UI.
             const season = result.season, existing = cards.get(seasonId);
             if (!result.owner && targetAction.enrollmentId) { selectedSubscription = seasonId; for (const [id, card] of cards) if (!card.owner) card.article.hidden = id !== seasonId; } // NEW
             if (existing && !targetAction.enrollmentId && (!row?.season || row.season.revision === existing.revision)) { existing.article.hidden = false; return; } // CHANGE
@@ -839,7 +839,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 if (targetAction.action === 'csa.decide') ownerNavigation.activate('Subscribers'); else if (targetAction.action) { ownerNavigation.activate('Pickups'); advanced.open = true; } // NEW
             } // NEW
             const selected = rows.find(row => row.id === enrollment.value), progress = season.activityByEnrollment?.[selected?.id]?.[identityId]; // NEW
-            if (selected && progress && (!result.owner || targetAction.enrollmentId) && (progress.count > progress.read || (progress.reminderVersion || 0) > (progress.clearedVersion || 0))) void action('csa.read', seasonId, { enrollmentId: selected.id, through: progress.count, reminderVersion: progress.reminderVersion || 0 }).catch(error => { if (!disposed) feedback.textContent = error.message; }); // NEW
+            if (selected && progress && (!result.owner || targetAction.enrollmentId) && (progress.count > progress.read || (progress.reminderVersion || 0) > (progress.clearedVersion || 0))) void action('csa.read', seasonId, { enrollmentId: selected.id, through: progress.count, reminderVersion: progress.reminderVersion || 0 }).catch(error => { if (!disposed) feedback.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; }); // NEW // CHANGE: plain-language UI.
             const target = [...body.querySelectorAll('[data-csa-action]')].find(control => control.dataset.csaAction === targetAction.action && (!control.dataset.csaEnrollment || control.dataset.csaEnrollment === enrollment.value)); // NEW
             (target || heading).focus();
         }
@@ -896,7 +896,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
         const requestTracking = element('div'); let trackedWithdrawal; // CHANGE
         async function withdrawTrackedRequest(tracking) { // CHANGE
             const result = await service.command({ kind: 'trade.request.withdraw', data: { garden: tracking.garden, requestOperationId: tracking.operationId } }); // CHANGE
-            if (result.state !== 'accepted') throw new Error('Withdrawal awaits acceptance. Check the original request outcome before retrying.'); // CHANGE
+            if (result.state !== 'accepted') throw new Error('Withdrawal pending. Check status before retrying.'); // CHANGE // CHANGE: plain-language UI.
             return { state: 'rejected', reason: 'Request withdrawn. Its local reservations and wanted capacity were released.' }; // CHANGE
         } // CHANGE
         function updateRequestTracking() { // CHANGE
@@ -913,7 +913,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                         root.localStorage.removeItem(requestTrackingKey); updateRequestTracking(); view.status.textContent = result.reason; // CHANGE
                     }), "danger", "Withdraw this pending seed request."); requestTracking.append(trackedWithdrawal); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                 } // CHANGE
-                view.status.textContent = outcome.reason || (outcome.state === 'delivered' ? 'The request was delivered. Refresh Your seed agreements.' : outcome.state === 'unknown' ? 'No submitted request was found. Prepare a new request from an availability listing.' : 'Request outcome · ' + outcome.state); // CHANGE
+                view.status.textContent = root.TrellisUIMessages?.errorMessage(outcome.reason) || outcome.reason || (outcome.state === 'delivered' ? 'The request was delivered. Refresh Your seed agreements.' : outcome.state === 'unknown' ? 'No submitted request was found. Prepare a new request from an availability listing.' : 'Request outcome · ' + outcome.state); // CHANGE // CHANGE: plain-language UI.
             }))); // CHANGE
         } // CHANGE
         const mutationControls = new Set(), publicIntentKey = 'trellis-exchange-public-intent-v1:' + identityId; // NEW
@@ -1065,19 +1065,19 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             } // NEW
             form.addEventListener('input', rememberInput); form.addEventListener('change', rememberInput); // NEW
             addBarter.disabled = true; // CHANGE
-            const send = button('Submit exact request', () => form.requestSubmit(), "add", "Submit this reviewed seed request with its exact displayed terms."), check = button('Check request outcome', () => view.run(checkRequest)), retry = button('Retry exact request', () => view.run(sendOriginal), undefined, "Retry the same retained seed request without changing its terms."), close = button('Close request form', () => { rememberInput(); requestDraft = null; recoverRequest = null; requests.replaceChildren(); updateRequestTracking(); requestTracking.hidden = false; }, "close"); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
+            const send = button('Send request', () => form.requestSubmit(), "add", "Submit this reviewed seed request with its exact displayed terms."), check = button('Check request status', () => view.run(checkRequest)), retry = button('Retry request', () => view.run(sendOriginal), undefined, "Retry the same retained seed request without changing its terms."), close = button('Close request form', () => { rememberInput(); requestDraft = null; recoverRequest = null; requests.replaceChildren(); updateRequestTracking(); requestTracking.hidden = false; }, "close"); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             const withdraw = button('Withdraw pending request', () => view.run(async () => { // CHANGE
                 if (!pending || running || !mayWithdraw) return; // CHANGE
                 running = true; update(); // CHANGE
                 try { show(await withdrawTrackedRequest(pending)); } finally { running = false; update(); } // CHANGE
             }), "danger", "Withdraw this pending seed request."); // CHANGE // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
             form.append(send, check, retry, withdraw, close); form.addEventListener('submit', event => { event.preventDefault(); void view.run(submitRequest); }); // CHANGE
-            function update() { updateRequestTracking(); requestTracking.hidden = !!requestDraft; send.disabled = running || !!pending; send.title = running ? 'Wait for the current seed-request operation to finish.' : pending ? 'Check the outcome of the original request before submitting another.' : 'Submit this reviewed seed request with its exact displayed terms.'; retry.title = running ? 'Wait for the current seed-request operation to finish.' : !original ? 'The original request payload is unavailable for retry.' : !mayRetry ? 'Check the original request outcome before retrying it.' : 'Retry the same retained seed request without changing its terms.'; withdraw.title = running ? 'Wait for the current seed-request operation to finish.' : 'Withdraw this pending seed request.'; check.title = 'Check the outcome of the original seed request.'; check.hidden = !pending; check.disabled = running; retry.hidden = !original || !pending; retry.disabled = running || !mayRetry; withdraw.hidden = !pending || !mayWithdraw; withdraw.disabled = running; close.disabled = running; } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            function update() { updateRequestTracking(); requestTracking.hidden = !!requestDraft; send.disabled = running || !!pending; send.title = running ? 'Wait for the current seed-request operation to finish.' : pending ? 'Check the outcome of the original request before submitting another.' : 'Submit this reviewed seed request with its exact displayed terms.'; retry.title = running ? 'Wait for the current seed-request operation to finish.' : !original ? 'This request cannot be retried here.' : !mayRetry ? 'Check the original request outcome before retrying it.' : 'Retry the same retained seed request without changing its terms.'; withdraw.title = running ? 'Wait for the current seed-request operation to finish.' : 'Withdraw this pending seed request.'; check.title = 'Check the outcome of the original seed request.'; check.hidden = !pending; check.disabled = running; retry.hidden = !original || !pending; retry.disabled = running || !mayRetry; withdraw.hidden = !pending || !mayWithdraw; withdraw.disabled = running; close.disabled = running; } // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             function show(result) { // CHANGE
                 if (requestDraft !== form) return; // CHANGE
                 if (['delivered', 'rejected', 'conflict'].includes(result.state) || result.state === 'unknown' && !original) { root.localStorage.removeItem(trackedKey); pending = null; original = null; delete draft.original; } // CHANGE
                 mayRetry = result.state === 'unknown'; mayWithdraw = result.withdrawable === true; // CHANGE
-                feedback.textContent = result.reason || ({ delivered: 'Request delivered. Open Your seed agreements to follow the supplier’s approval.', rejected: 'The request was rejected. Your draft is preserved.', conflict: 'This operation ID has different accepted contents.', unknown: original ? 'No accepted request was found. You can retry the unchanged submission while this draft is open.' : 'No submitted request was found. Review this draft before submitting.' })[result.state] || 'The request is awaiting delivery. Check its outcome before retrying.'; // CHANGE
+                feedback.textContent = root.TrellisUIMessages?.errorMessage(result.reason) || result.reason || ({ delivered: 'Request delivered. Open Your seed agreements to follow the supplier’s approval.', rejected: 'The request was rejected. Your draft is preserved.', conflict: 'This operation ID has different accepted contents.', unknown: original ? 'No accepted request was found. You can retry the unchanged submission while this draft is open.' : 'No submitted request was found. Review this draft before submitting.' })[result.state] || 'The request is awaiting delivery. Check its outcome before retrying.'; // CHANGE // CHANGE: plain-language UI.
                 update(); // CHANGE
             } // CHANGE
             async function checkRequest() { // CHANGE
@@ -1092,7 +1092,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                         const outcome = await service.operationStatus(pending); show(outcome); // CHANGE
                         if (outcome.state === 'unknown' && !initialStatus.workflows?.activity) { root.localStorage.removeItem(trackedKey); pending = null; original = null; delete draft.original; } // CHANGE: only exact absence permits editing and submitting another request.
                     } catch (_) { /* Keep the immutable submission while its outcome is unavailable. */ } // CHANGE
-                    feedback.textContent = error.message; throw error; // CHANGE
+                    feedback.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; throw error; // CHANGE // CHANGE: plain-language UI.
                 } // CHANGE // CHANGE
                 finally { running = false; update(); } // CHANGE
             } // CHANGE
@@ -1108,7 +1108,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 draft.original = original; await sendOriginal(); // CHANGE
             } // CHANGE
             if (draft.destination != null) { destination.value = draft.destination; await loadBarter(); for (const line of draft.barter || []) if (receiver) addOutgoing(line); } // NEW
-            recoverRequest = checkRequest; if (pending && initialStatus.workflows?.activity) void checkRequest().catch(error => { if (requestDraft === form) feedback.textContent = error.message; }); // NEW
+            recoverRequest = checkRequest; if (pending && initialStatus.workflows?.activity) void checkRequest().catch(error => { if (requestDraft === form) feedback.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; }); // NEW // CHANGE: plain-language UI.
             if (pending) feedback.textContent = 'A previous private request is awaiting outcome resolution.'; // CHANGE
             update(); // CHANGE
         } // NEW
@@ -1154,19 +1154,19 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                     const accepted = ['accepted', 'resolved'].includes(outcome.state); // NEW
                     root.localStorage.removeItem(publicIntentKey); submitted = null; checkedOutcome = false; // NEW
                     if (accepted && submittedFormValues !== null) baseline = submittedFormValues; submittedFormValues = null; // NEW
-                    view.status.textContent = outcome.reason || (accepted ? 'Public listing change accepted.' : 'The change was not accepted. Your form is preserved.'); // NEW
+                    view.status.textContent = root.TrellisUIMessages?.errorMessage(outcome.reason) || outcome.reason || (accepted ? 'Public listing change accepted.' : 'The change was not accepted. Your form is preserved.'); // NEW // CHANGE: plain-language UI.
                     await refreshListings(); // NEW
                     if (navigation.panels.get('My listings').tab.getAttribute('aria-selected') === 'true') { ownDetail.replaceChildren(); await loadOwnListings(); } // NEW
                 } else { // NEW
                     checkedOutcome = initialStatus.workflows?.activity ? outcome.state === 'unknown' : true; // NEW
-                    view.status.textContent = outcome.state === 'unknown' ? 'No durable result is recorded yet. A retry will use the original operation ID and contents.' : 'The original operation is still awaiting confirmation.'; // NEW
+                    view.status.textContent = outcome.state === 'unknown' ? 'No confirmation yet. Retry will send the same change.' : 'Confirmation pending.'; // NEW // CHANGE: plain-language UI.
                 } // NEW
             } finally { publicChecking = false; if (!disposed) { renderPending(); updateControls(); } } // NEW
         } // NEW
         function renderPending() { // CHANGE
-            pending.replaceChildren(); if (!submitted) return; pending.append(element('h4', 'Submitted public change'), element('p', 'This operation is retained on this computer. Check its durable outcome before retrying.')); // NEW
-            pending.append(button('Check submitted outcome', () => view.run(checkPublicOutcome), undefined, "Check the outcome of the previously submitted operation.")); // NEW // CHANGE: P2 tooltip scope and prerequisites.
-            const retry = button('Retry original submission', () => view.run(async () => { if (!checkedOutcome) return; const outcome = await service.operationStatus({ communityId: submitted.communityId, operationId: submitted.operationId }); if (outcome.state === 'unknown' || !initialStatus.workflows?.activity && outcome.state === 'awaiting-validation') await sendOriginal(); else { checkedOutcome = false; view.status.textContent = 'The outcome changed. Check the submitted outcome again.'; renderPending(); } }), undefined, "Retry the retained original submission without changing its payload."); retry.disabled = !checkedOutcome; retry.title = checkedOutcome ? 'Retry the retained original submission without changing its payload.' : 'Check the submitted outcome before retrying the original submission.'; pending.append(retry); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+            pending.replaceChildren(); if (!submitted) return; pending.append(element('h4', 'Pending change'), element('p', 'Check status before retrying this change.')); // NEW // CHANGE: plain-language UI.
+            pending.append(button('Check status', () => view.run(checkPublicOutcome), undefined, "Check whether this change was confirmed.")); // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
+            const retry = button('Retry submission', () => view.run(async () => { if (!checkedOutcome) return; const outcome = await service.operationStatus({ communityId: submitted.communityId, operationId: submitted.operationId }); if (outcome.state === 'unknown' || !initialStatus.workflows?.activity && outcome.state === 'awaiting-validation') await sendOriginal(); else { checkedOutcome = false; view.status.textContent = 'Status changed. Check again before retrying.'; renderPending(); } }), undefined, "Send the same change again."); retry.disabled = !checkedOutcome; retry.title = checkedOutcome ? 'Send the same change again.' : 'Check status before retrying.'; pending.append(retry); // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
         } // NEW
         const invalidate = () => { const wasOnline = currentStatus.online !== false; void refreshStatus().then(() => { if (initialStatus.workflows?.activity && !wasOnline && currentStatus.online) return checkPublicOutcome().then(() => recoverRequest?.()); }).catch(error => { if (!disposed) { currentStatus = { available: false, reason: error.message }; updateControls(); } }); }; // NEW
         for (const [bridge, names] of [[service, ['onStatus']], [root.trellisIdentity, ['onStatus', 'onLocked']]]) for (const name of names) { const dispose = bridge?.[name]?.(invalidate); if (dispose) view.onClose(dispose); } // NEW
@@ -1177,11 +1177,11 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             const [, type, sourceIndex, cropIndex, seeds, savedArea, title, details, sale, price, code, checked] = draft.values; // NEW
             [kind.value, garden.value, quantity.value, area.value, name.value, description.value, terms.value, amount.value, currency.value, confirmed.checked] = [type, sourceIndex, seeds, savedArea, title, details, sale, price, code, checked]; // NEW
             respondingTo = draft.respondingTo; // NEW
-            if (sourceIndex && garden.value === sourceIndex) { try { await loadGarden(sourceIndex); crop.value = cropIndex; } catch (error) { view.status.textContent = error.message; } } // NEW
+            if (sourceIndex && garden.value === sourceIndex) { try { await loadGarden(sourceIndex); crop.value = cropIndex; } catch (error) { view.status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; } } // NEW // CHANGE: plain-language UI.
         } // NEW
         renderPending(); updateRequestTracking(); updatePreview(); // CHANGE
-        try { await refreshListings(); } catch (error) { view.status.textContent = error.message; } // NEW
-        if (initialStatus.workflows?.activity && submitted && currentStatus.online) void checkPublicOutcome().catch(error => { if (!disposed) view.status.textContent = error.message; }); // NEW
+        try { await refreshListings(); } catch (error) { view.status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; } // NEW // CHANGE: plain-language UI.
+        if (initialStatus.workflows?.activity && submitted && currentStatus.online) void checkPublicOutcome().catch(error => { if (!disposed) view.status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; }); // NEW // CHANGE: plain-language UI.
         return { ...privateDraft, open(reference, action, line) { editor.hidden = true; navigation.activate('My agreements'); return privateDraft.open?.(reference, action, line); } }; // CHANGE
     } // NEW
     /** Private forms remain mounted through recoverable failures; only operation IDs leave the form for local tracking. */ // NEW
@@ -1210,12 +1210,12 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 if (useActivity) void recoverPending(); // NEW
             } // NEW
             const open = button('Open seed agreement · ' + reference.name, () => view.run(() => openCard()), 'open'), refreshButton = button('Refresh agreement', () => view.run(refresh)), older = button('Older messages', () => view.run(() => readMessages(next)), "open"), mark = button('Mark thread read', () => view.run(async () => { await available(); const progress = await service.markRead({ agreementId: reference.id, through }); if (!disposed) status.textContent = progress.unread ? progress.unread + ' unread messages remain.' : 'Messages marked read.'; })); // NEW // CHANGE: shared button contract.
-            message.rows = 3; message.maxLength = 10000; const send = button('Send private message', () => view.run(begin), "add", "Send the composed private message to this seed-agreement conversation."), check = button('Check private outcome', () => view.run(checkOutcome), undefined, "Check the outcome of the previously submitted private message."), retry = button('Retry original message', () => view.run(async () => { if (!submitted || !checked || originalText === null) return; await available(); await deliver(); }), undefined, "Retry the retained original private message without changing its payload."); // NEW // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
+            message.rows = 3; message.maxLength = 10000; const send = button('Send private message', () => view.run(begin), "add", "Send the composed private message to this seed-agreement conversation."), check = button('Check message status', () => view.run(checkOutcome), undefined, "Check whether this message was confirmed."), retry = button('Retry message', () => view.run(async () => { if (!submitted || !checked || originalText === null) return; await available(); await deliver(); }), undefined, "Send the same message again."); // NEW // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             form.append(exchangeField('Private message · ' + reference.name, message), send); form.addEventListener('submit', event => { event.preventDefault(); void view.run(begin); }); message.addEventListener('input', () => { draft.message = message.value; controls(); }); // NEW
-            pending.append(element('p', 'The submitted message is retained by its operation ID. Check its durable outcome before retrying.'), check, retry); tradeStatus.setAttribute('role', 'status'); body.append(nextAction, actions, tradeStatus, summary, refreshButton, element('h4', 'Private messages'), thread, older, mark, form, pending, status); article.append(body); agreementDetails.append(article); open.classList.add('exchange-row'); agreementList.append(open); // CHANGE
+            pending.append(element('p', 'Check message status before retrying.'), check, retry); tradeStatus.setAttribute('role', 'status'); body.append(nextAction, actions, tradeStatus, summary, refreshButton, element('h4', 'Private messages'), thread, older, mark, form, pending, status); article.append(body); agreementDetails.append(article); open.classList.add('exchange-row'); agreementList.append(open); // CHANGE // CHANGE: plain-language UI.
             const back = button('Back to agreements', () => { workspace.classList.remove('exchange-show-detail'); article.hidden = true; open.focus(); }, "open"); back.classList.add('exchange-mobile-back'); body.prepend(back); // NEW // CHANGE: shared button contract.
             root.TrellisQuickstartCatalog?.bindSurface(article, 'exchange', { agreementId: reference.id }); article.dataset.quickstartTab = 'agreements'; root.TrellisQuickstartCatalog?.bindControls({ 'exchange-agreements': [summary, message], 'exchange-handover': [actions, nextAction, tradeStatus] }); // NEW: semantic guide targets retain native behavior.
-            function controls() { send.disabled = !online || !loaded || !!submitted || !message.value.trim(); send.title = !online ? 'Reconnect the agreement authority before sending a private message.' : !loaded ? 'Wait for the agreement conversation to load.' : submitted ? 'Check the original message outcome before sending another.' : !message.value.trim() ? 'Enter a private message before sending.' : 'Send the composed private message to this seed-agreement conversation.'; retry.title = !online ? 'Reconnect the agreement authority before retrying this message.' : !checked ? 'Check the original message outcome before retrying it.' : originalText === null ? 'The original message payload is unavailable for retry.' : 'Retry the retained original private message without changing its payload.'; refreshButton.disabled = !online; older.hidden = !next; older.disabled = !online; mark.disabled = !online || !through; pending.hidden = !submitted; check.disabled = !online; retry.disabled = !online || !checked || originalText === null; } // NEW // CHANGE: P2 tooltip scope and prerequisites.
+            function controls() { send.disabled = !online || !loaded || !!submitted || !message.value.trim(); send.title = !online ? 'Reconnect before sending a message.' : !loaded ? 'Wait for the agreement conversation to load.' : submitted ? 'Check the pending message before sending another.' : !message.value.trim() ? 'Enter a private message before sending.' : 'Send the composed private message to this seed-agreement conversation.'; retry.title = !online ? 'Reconnect before retrying.' : !checked ? 'Check message status before retrying.' : originalText === null ? 'The original message cannot be retried here.' : 'Send the same message again.'; refreshButton.disabled = !online; older.hidden = !next; older.disabled = !online; mark.disabled = !online || !through; pending.hidden = !submitted; check.disabled = !online; retry.disabled = !online || !checked || originalText === null; } // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             async function available() { const current = await service.status({ operation: { kind: 'readThread', target: reference.id } }); if (disposed) throw new Error('The private view was closed.'); if (current.identityId !== identityId) { lock(); throw new Error('Your identity changed. Reopen The Grand Exchange.'); } online = current.available !== false && current.online !== false; controls(); if (!online) throw new Error(current.reason || 'The required agreement authority is unavailable.'); } // NEW
             async function readMessages(after) { // NEW
                 await available(); const page = await service.thread({ agreementId: reference.id, ...(after ? { after } : {}), limit: 30 }); if (disposed) return; // NEW
@@ -1223,7 +1223,7 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 thread.replaceChildren(...[...messages.values()].sort((left, right) => right.sequence - left.sequence).map(entry => element('li', (entry.actor === identityId ? 'You' : 'Garden representative') + ': ' + entry.text))); controls(); // NEW
             } // NEW
             async function refresh(markOpened = false) { // CHANGE
-                await available(); const result = await service.list({ agreementId: reference.id }); if (disposed) return; const trade = result.trades?.[0]; if (!trade) throw new Error('The agreement read is awaiting its durable outcome.'); // NEW
+                await available(); const result = await service.list({ agreementId: reference.id }); if (disposed) return; const trade = result.trades?.[0]; if (!trade) throw new Error('The agreement is still loading.'); // NEW // CHANGE: plain-language UI.
                 const heading = element('h4', 'Seed agreement · ' + trade.status); heading.tabIndex = -1; const lines = element('table'), header = element('tr'), tableScroll = element('div'); lines.className = 'exchange-workspace-table'; tableScroll.className = 'exchange-table-scroll'; ['Agreed transfer', 'Handover', 'Receipt'].forEach(label => header.append(element('th', label))); lines.append(header); // CHANGE
                 trade.lines?.forEach((line, index) => { const row = element('tr'), outgoing = line.from && (trade.partyGardens?.[identityId] || []).some(garden => sameRef(garden, line.from)), title = line.name || trade.listingQuotes?.find(quote => quote.cropRef === line.cropRef)?.name || 'Seed line ' + (index + 1); row.append(element('td', (outgoing ? 'You give · ' : line.to ? 'You receive · ' : '') + title + ' · ' + line.seeds + ' seeds'), element('td', trade.handovers?.includes(index) ? 'Recorded' : 'Awaiting handover'), element('td', trade.receipts?.includes(index) ? 'Confirmed' : 'Awaiting receipt')); lines.append(row); }); tableScroll.append(lines); summary.replaceChildren(heading, tableScroll); // NEW
                 if (trade.listingQuotes?.length) { // CHANGE
@@ -1241,8 +1241,8 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 if (result.activity?.status) summary.append(element('p', result.activity.status)); // NEW
                 if (result.activity?.update) summary.append(element('p', result.activity.update)); // NEW
                 loaded = true; await readMessages(); // CHANGE
-                if (markOpened === true && initialStatus.workflows?.activity && result.activity?.through && result.activity.unread) void acknowledgeActivity(service, identityId, reference.id, result.activity.through).catch(error => { if (!disposed) status.textContent = error.message; }); // NEW
-                status.textContent = submitted ? 'A submitted message is awaiting outcome resolution.' : 'Private agreement refreshed.'; controls(); // NEW
+                if (markOpened === true && initialStatus.workflows?.activity && result.activity?.through && result.activity.unread) void acknowledgeActivity(service, identityId, reference.id, result.activity.through).catch(error => { if (!disposed) status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; }); // NEW // CHANGE: plain-language UI.
+                status.textContent = submitted ? 'Message confirmation pending.' : 'Private agreement refreshed.'; controls(); // NEW // CHANGE: plain-language UI.
             } // NEW
             const history = element('ol'), historyStatus = element('p'); let historyNext; // NEW
             if (useActivity && service.activityHistory) { // NEW
@@ -1265,8 +1265,8 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
                 if (disposed) return; // CHANGE
                 tradeChecked = result.state === 'unknown'; // CHANGE
                 if (['accepted', 'resolved', 'rejected', 'conflict'].includes(result.state) || result.state === 'unknown' && !tradeOriginal) { clearTrade(); await refresh(); } // CHANGE
-                tradeStatus.textContent = result.reason || (result.state === 'unknown' && !tradeOriginal ? 'No submitted trade action was found. Review the current agreement before another action.' : tradeChecked ? 'No accepted operation was found. An unchanged retry is available while this view is open.' : 'Operation outcome · ' + result.state); // CHANGE
-                const retry = actions.querySelector('[data-trade-retry]'); if (retry) { retry.disabled = !tradeOriginal || !tradeChecked; retry.title = !tradeOriginal ? 'The original trade-action payload is unavailable for retry.' : !tradeChecked ? 'Check the original trade-action outcome before retrying it.' : 'Retry the retained original trade action with its reviewed terms.'; } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                tradeStatus.textContent = root.TrellisUIMessages?.errorMessage(result.reason) || result.reason || (result.state === 'unknown' && !tradeOriginal ? 'No submitted trade action was found. Review the current agreement before another action.' : tradeChecked ? 'No confirmation found. You can retry the same change here.' : 'Operation outcome · ' + result.state); // CHANGE // CHANGE: plain-language UI. // CHANGE: plain-language UI.
+                const retry = actions.querySelector('[data-trade-retry]'); if (retry) { retry.disabled = !tradeOriginal || !tradeChecked; retry.title = !tradeOriginal ? 'This change cannot be retried here.' : !tradeChecked ? 'Check status before retrying this change.' : 'Send the same change again.'; } // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             } // CHANGE
             async function submitTrade(kind, data) { // CHANGE
                 if (tradeTracking || tradeRunning) throw new Error('Resolve the submitted trade action first.'); // CHANGE
@@ -1296,9 +1296,9 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             function appendTradeTracking() { // CHANGE
                 if (!tradeTracking || actions.querySelector('[data-trade-retry]')) return; // CHANGE
                 actions.querySelectorAll('button').forEach(control => { control.disabled = true; }); // CHANGE: unresolved stock intent leaves outcome and unchanged-retry controls as the permitted actions.
-                const retry = button('Retry exact trade action', () => view.run(async () => { if (!tradeChecked) return; await available(); await sendTrade(); }), undefined, "Retry the retained original trade action with its reviewed terms."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
-                retry.setAttribute('data-trade-retry', ''); retry.disabled = !tradeOriginal || !tradeChecked; retry.title = !tradeOriginal ? 'The original trade-action payload is unavailable for retry.' : !tradeChecked ? 'Check the original trade-action outcome before retrying it.' : 'Retry the retained original trade action with its reviewed terms.'; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
-                actions.append(button('Check trade action outcome', () => view.run(tradeOutcome), undefined, "Check the outcome of the previously submitted trade action."), retry); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                const retry = button('Retry exact trade action', () => view.run(async () => { if (!tradeChecked) return; await available(); await sendTrade(); }), undefined, "Send the same change again."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
+                retry.setAttribute('data-trade-retry', ''); retry.disabled = !tradeOriginal || !tradeChecked; retry.title = !tradeOriginal ? 'This change cannot be retried here.' : !tradeChecked ? 'Check status before retrying this change.' : 'Send the same change again.'; // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
+                actions.append(button('Check change status', () => view.run(tradeOutcome), undefined, "Check whether this change was confirmed."), retry); // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             } // CHANGE
             function tradeActions(trade) { // CHANGE
                 actions.replaceChildren(); if (trade.sourceSettlementPending) actions.append(element('p', 'Final settlement is waiting for one or more source inventories.')); if (trade.releasePending?.length) actions.append(element('p', 'Reservations are still being released at one or more sources.')); // CHANGE
@@ -1359,8 +1359,8 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             } // CHANGE
             function completed() { root.localStorage.removeItem(trackingKey); submitted = null; checked = false; if (message.value === originalText) message.value = ''; draft.message = message.value; delete draft.messageOriginal; originalText = null; controls(); } // NEW
             async function deliver() { // NEW
-                try { const result = await service.command({ kind: 'message', target: reference.id, operationId: submitted.operationId, data: { text: originalText } }); if (disposed) return; if (['accepted', 'resolved'].includes(result.state)) { completed(); await readMessages(); status.textContent = 'Private message accepted.'; } else status.textContent = 'The submitted message is awaiting confirmation. Check its outcome before retrying.'; checked = false; controls(); } // NEW
-                catch (error) { checked = false; if (!disposed) { status.textContent = error.message; controls(); } throw error; } // NEW
+                try { const result = await service.command({ kind: 'message', target: reference.id, operationId: submitted.operationId, data: { text: originalText } }); if (disposed) return; if (['accepted', 'resolved'].includes(result.state)) { completed(); await readMessages(); status.textContent = 'Private message accepted.'; } else status.textContent = 'Message confirmation pending. Check status before retrying.'; checked = false; controls(); } // NEW // CHANGE: plain-language UI.
+                catch (error) { checked = false; if (!disposed) { status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; controls(); } throw error; } // NEW // CHANGE: plain-language UI.
             } // NEW
             async function begin() { // NEW
                 await available(); if (submitted) throw new Error('Resolve the submitted message before sending another.'); if (!message.value.trim()) throw new Error('Enter a private message.'); // NEW
@@ -1369,16 +1369,16 @@ const exchangeDrafts = new Map(); let activeExchange, draftIdentity; // NEW
             } // NEW
             async function checkOutcome() { // NEW
                 if (!submitted) return; await available(); const result = await service.operationStatus({ agreementId: reference.id, operationId: submitted.operationId }); if (disposed) return; // NEW
-                checked = !useActivity || result.state === 'unknown'; if (['accepted', 'resolved'].includes(result.state)) { completed(); await readMessages(); status.textContent = 'The private message was already accepted.'; } else if (['rejected', 'conflict'].includes(result.state) || useActivity && result.state === 'unknown' && originalText === null) { root.localStorage.removeItem(trackingKey); submitted = null; delete draft.messageOriginal; originalText = null; status.textContent = 'The private message was rejected. Your current draft is preserved.'; } else status.textContent = 'The durable outcome is not yet recorded. Reconnect before retrying the unchanged original message.'; controls(); // NEW
+                checked = !useActivity || result.state === 'unknown'; if (['accepted', 'resolved'].includes(result.state)) { completed(); await readMessages(); status.textContent = 'The private message was already accepted.'; } else if (['rejected', 'conflict'].includes(result.state) || useActivity && result.state === 'unknown' && originalText === null) { root.localStorage.removeItem(trackingKey); submitted = null; delete draft.messageOriginal; originalText = null; status.textContent = 'The private message was rejected. Your current draft is preserved.'; } else status.textContent = 'No confirmation yet. Reconnect, then check message status.'; controls(); // NEW // CHANGE: plain-language UI.
             } // NEW
             let recovering = false; // NEW
             async function recoverPending() { // NEW
                 if (recovering || disposed || !online) return; recovering = true; // NEW
-                try { if (tradeTracking) await tradeOutcome(); if (submitted) await checkOutcome(); } catch (error) { if (!disposed) status.textContent = error.message; } finally { recovering = false; } // NEW
+                try { if (tradeTracking) await tradeOutcome(); if (submitted) await checkOutcome(); } catch (error) { if (!disposed) status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; } finally { recovering = false; } // NEW // CHANGE: plain-language UI.
             } // NEW
             cards.set(reference.id, { article, openButton: open, open: openCard, dirty: () => !!message.value || !!tradeTracking, clear() { message.value = ''; messages.clear(); tradeOriginal = null; }, async update() { // CHANGE
                 if (body.hidden || disposed) return; const wasOnline = online; // NEW
-                try { await available(); if (useActivity && !wasOnline) await recoverPending(); } catch (error) { if (!disposed) { online = false; status.textContent = error.message; controls(); } } // CHANGE
+                try { await available(); if (useActivity && !wasOnline) await recoverPending(); } catch (error) { if (!disposed) { online = false; status.textContent = root.TrellisUIMessages?.errorMessage(error, "Could not complete this inventory or Exchange action.") || error.message; controls(); } } // CHANGE // CHANGE: plain-language UI.
             } }); controls(); // NEW
         } // NEW
         references.forEach(mount); const refreshList = button('Refresh seed agreements', () => view.run(async () => { const current = await service.list(); if (!disposed) (current.agreements || []).forEach(mount); })); section.append(refreshList); // NEW

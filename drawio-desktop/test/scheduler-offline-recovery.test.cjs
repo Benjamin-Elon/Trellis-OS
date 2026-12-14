@@ -38,7 +38,12 @@ async function nativeScheduler(t, bedFirst) { // CHANGE
     return { ...h, root, service, calls, target, open, type, get dialog() { return dialog; }, get editor() { return editor; }, get config() { return config; }, expire() { clock += LEASE_MS + 1; return service.snapshot('local', userId); }, notice: () => h.w.document.querySelector('[data-trellis-draft-recovery]'), restore: () => h.w.document.querySelector('[data-trellis-draft-recovery] button') }; // CHANGE
 } // CHANGE
 for (const bedFirst of [false, true]) test(`${bedFirst ? 'bed-first' : 'existing'} scheduler releases an expired claim and restores a dirty draft under a fresh claim`, async t => { // CHANGE
-    const h = await nativeScheduler(t, bedFirst); await h.open(); h.type('2027'); await h.editor.acquire(); const original = h.calls.filter(call => call.input.kind === 'claim').at(-1).result.collaboration.holds.find(hold => hold.key === h.key(h.target)).claimId; // CHANGE
+    const h = await nativeScheduler(t, bedFirst); // CHANGE
+    if (bedFirst) { // NEW: recovering a planting draft does not require permission to change the physical bed.
+        const canEdit = h.users.canEditCell; h.users.canEditCell = cell => cell !== h.bed && canEdit(cell); // NEW
+        assert.equal(h.users.getBedSchedulingDecision(h.bed).allowed, true); // NEW
+    } // NEW
+    await h.open(); h.type('2027'); await h.editor.acquire(); const original = h.calls.filter(call => call.input.kind === 'claim').at(-1).result.collaboration.holds.find(hold => hold.key === h.key(h.target)).claimId; // CHANGE
     h.expire(); h.type('2028'); await h.editor.acquire().catch(() => {}); await until(() => !h.dialog.isConnected && h.restore() && !h.restore().disabled); // CHANGE
     const release = h.calls.find(call => call.input.kind === 'release' && call.input.claimIds.includes(original)); assert.ok(release, 'field-only loss retires its native generation'); // CHANGE
     h.restore().click(); await until(() => !h.notice() || h.notice().textContent.includes('waiting:') && !h.restore().disabled); assert.equal(h.notice(), null, h.notice()?.textContent); assert.equal(h.dialog.isConnected, true); assert.equal(h.dialog.querySelector('[aria-label="Season start year"]').value, '2028'); assert.equal(h.editor.dirty(), true); // CHANGE

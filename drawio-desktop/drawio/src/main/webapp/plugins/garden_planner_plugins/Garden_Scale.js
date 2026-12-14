@@ -18,8 +18,7 @@ Draw.loadPlugin(function (ui) {
     graph.__gardenScaleOverlayInstalled = true;
 
     // -------------------- Config --------------------
-    const PX_PER_CM = 5;
-    const DRAW_SCALE = 0.18;
+    const UNITS_PER_CM = window.TrellisSpatial?.unitsPerCm ?? 1; // CHANGE: 100 graph units per metre.
     const CM_PER_FOOT = 30.48;
     const CM_PER_INCH = 2.54;
 
@@ -95,7 +94,7 @@ Draw.loadPlugin(function (ui) {
 
     // -------------------- Unit conversion and formatting --------------------
     function unitsToCm(units) {
-        return Number(units) / (PX_PER_CM * DRAW_SCALE);
+        return Number(units) / (UNITS_PER_CM);
     }
 
     function normalizeUnitSystem(units) {

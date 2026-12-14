@@ -82,19 +82,19 @@ test('minimum yield is first in collapsed Advanced and still recalculates and re
     const f = fixture(t); let editor; // CHANGE
     f.plants[0].topt_low_c = 25; // CHANGE: the fixture's 20 C climate predicts less than full yield.
     f.api.__testWindow.Trellis = { sharing: { registerEditor(config) { editor = config; return { touch() {}, dispose() {}, frozen: () => false }; } } }; // CHANGE
-    await f.open(); const dialog = f.getDialog(), yieldRow = row(dialog, 'Minimum yield multiplier:'), input = yieldRow.querySelector('input'); // CHANGE
+    await f.open(); const dialog = f.getDialog(), yieldRow = row(dialog, 'Minimum yield (% of normal):'), input = yieldRow.querySelector('input'); // CHANGE
     const advanced = yieldRow.closest('details'); // CHANGE
     assert.ok(advanced); assert.equal(advanced.open, false); assert.equal(advanced.querySelector('summary').textContent, 'Advanced'); // CHANGE
     assert.equal(yieldRow.parentElement.firstElementChild, yieldRow); // CHANGE
-    assert.equal(Array.from(dialog.querySelectorAll('.usl-scheduler-row')).filter(element => element.firstElementChild?.textContent === 'Minimum yield multiplier:').length, 1); // CHANGE
-    assert.equal(input.value, '0.5'); assert.equal(input.min, '0'); assert.equal(input.max, '1'); assert.equal(input.step, '0.01'); // CHANGE
-    const before = f.snapshot(); advanced.open = true; input.value = '1'; f.dispatch(input, 'input'); // CHANGE
+    assert.equal(Array.from(dialog.querySelectorAll('.usl-scheduler-row')).filter(element => element.firstElementChild?.textContent === 'Minimum yield (% of normal):').length, 1); // CHANGE
+    assert.equal(input.value, '50'); assert.equal(input.min, '0'); assert.equal(input.max, '100'); assert.equal(input.step, '1'); // CHANGE
+    const before = f.snapshot(); advanced.open = true; input.value = '100'; f.dispatch(input, 'input'); // CHANGE
     await waitFor(() => editor.capture().formState.scheduleWarnings.some(warning => warning.type === 'yield_multiplier_below_minimum')); // CHANGE
     const saved = editor.capture(); assert.equal(saved.formState.minYieldMultiplier, 1); // CHANGE
-    input.value = '0.5'; f.dispatch(input, 'input'); // CHANGE
+    input.value = '50'; f.dispatch(input, 'input'); // CHANGE
     await waitFor(() => !editor.capture().formState.scheduleWarnings.some(warning => warning.type === 'yield_multiplier_below_minimum')); // CHANGE
-    await editor.restore(saved); assert.equal(input.value, '1'); assert.equal(editor.capture().formState.minYieldMultiplier, 1); // CHANGE
-    f.button('Tasks').click(); f.button('Schedule').click(); assert.equal(row(dialog, 'Minimum yield multiplier:').querySelector('input'), input); // CHANGE
+    await editor.restore(saved); assert.equal(input.value, '100'); assert.equal(editor.capture().formState.minYieldMultiplier, 1); // CHANGE
+    f.button('Tasks').click(); f.button('Schedule').click(); assert.equal(row(dialog, 'Minimum yield (% of normal):').querySelector('input'), input); // CHANGE
     assert.equal(f.snapshot(), before); f.button('Cancel').click(); // CHANGE
 }); // CHANGE
 
@@ -112,13 +112,13 @@ test('transplant and perennial modes keep the simplified fields and existing vis
     assert.equal(row(perennial, 'Days to first harvest:').style.display, 'none'); // CHANGE
     assert.equal(row(perennial, 'Lifespan end:').querySelector('input').disabled, false); // CHANGE
     assert.equal(perennial.querySelector('[data-scheduler-bed-context]').textContent, 'Kitchen ⌄'); // CHANGE
-    assert.ok(row(perennial, 'Minimum yield multiplier:').closest('details')); // CHANGE
+    assert.ok(row(perennial, 'Minimum yield (% of normal):').closest('details')); // CHANGE
     f.button('Cancel').click(); // CHANGE
 }); // CHANGE
 
 test('allocation yield stays locked after expanding Advanced and unlocking lifecycle settings', async t => { // CHANGE
     const f = fixture(t); const { pending } = await f.openAllocation(); // CHANGE
-    const dialog = f.getDialog(), input = row(dialog, 'Minimum yield multiplier:').querySelector('input'); // CHANGE
+    const dialog = f.getDialog(), input = row(dialog, 'Minimum yield (% of normal):').querySelector('input'); // CHANGE
     input.closest('details').open = true; assert.equal(input.disabled, true); // CHANGE
     const lock = row(dialog, 'Lock lifecycle:').querySelector('input'); lock.checked = false; f.dispatch(lock, 'change'); // CHANGE
     assert.equal(input.disabled, true); f.button('Cancel').click(); assert.equal((await pending).action, 'cancel'); // CHANGE

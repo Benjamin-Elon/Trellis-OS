@@ -40,6 +40,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" /> <!-- NEW: requested only after opt-in. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" /> <!-- NEW -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" /> <!-- NEW -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" /> <!-- NEW -->

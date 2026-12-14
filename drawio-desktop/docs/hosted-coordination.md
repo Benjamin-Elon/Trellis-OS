@@ -27,7 +27,9 @@ node scripts/hosted-pilot.mjs offer --data /var/lib/trellis-hosted-pilot --input
 ```
 
 3. Paste `offer.json` into the matching Trellis coverage form, review the service and data-processing consent, and approve. Wait for accepted approval. Export accepted enrollment into `enrollment.json`. A new offer cannot replace another project's scope or silently enroll a service through community membership. <!-- NEW -->
-4. Activate the enrollment and start the service. The worker verifies original trust dependencies and accepted administrator consent after replication before it can coordinate. Reuse the workflow for renewal; operator revision and paid-through dates cannot regress. <!-- NEW -->
+4. Activate the enrollment and start the service. The worker verifies original trust dependencies and accepted administrator consent after replication before it can coordinate. Reuse the workflow for renewal. Operator revision and paid-through dates cannot regress. <!-- CHANGE -->
+
+For mobile delivery, set `TRELLIS_BROKER_URL` in the worker environment to the same trusted HTTPS origin used by Field and desktop. Install the compatible broker first. Without that setting the worker continues ordinary coordination with mobile delivery disabled. Each elected, covered community worker registers one private delivery route and separately publishes approved previews. Preserve the operator key and worker storage across restarts. Handback or loss of coverage stops the gateway. The worker receives no personal identity credentials or conversation keys. <!-- NEW -->
 
 ```sh
 node scripts/hosted-pilot.mjs enroll --data /var/lib/trellis-hosted-pilot --input enrollment.json

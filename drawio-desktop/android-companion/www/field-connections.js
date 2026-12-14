@@ -38,7 +38,9 @@ export function createPhoneConnections({ db, nativeCall, createRequest, installS
                 } // NEW
                 if (value.phase === 'installing') { // CHANGE
                     if (!value.receipt) { await installSetup(value.setup); const signed = await receipt(value.request.payload.requestId); if (signed.payload?.requestId !== value.request.payload.requestId || signed.payload.identityId !== value.setup.payload.identityId || !await p.verify(signed, value.request.payload.device.publicKey)) throw Error('The selected identity changed during device setup.'); value.receipt = signed; await save(value); } // NEW
-                    await publish(value, 'connected', { receipt: value.receipt }); value.phase = 'complete'; delete value.setup; await save(value); onProgress({ phase: 'complete', code: value.code }); // CHANGE
+                    await publish(value, 'connected', { receipt: value.receipt }); // CHANGE
+                    await db.put('request:' + value.request.payload.requestId, null); // NEW: the durable signed receipt suffices for any further retries.
+                    await save({ phase: 'complete' }); onProgress({ phase: 'complete', code: value.code }); // CHANGE
                 } // CHANGE
             } finally { working = false; } // NEW
         }, // NEW

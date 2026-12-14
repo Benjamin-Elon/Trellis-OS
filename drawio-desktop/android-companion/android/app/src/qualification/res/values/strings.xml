@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NEW: visibly distinguish this disposable application from the user's Field installation. -->
+<resources>
+    <string name="app_name">Field USB Test</string>
+    <string name="title_activity_main">Field USB Test</string>
+</resources>

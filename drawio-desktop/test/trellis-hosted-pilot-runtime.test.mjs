@@ -4,11 +4,16 @@ import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import os from 'node:os'; // NEW
+import { randomBytes } from 'node:crypto'; // NEW
 import { createSyncthingService } from '../src/main/trellis-syncthing-service.js'; // NEW
 import { createHostedPilot } from '../src/main/trellis-hosted-pilot.js'; // NEW
 import { waitForRuntime, cleanupRuntimeServices } from './helpers/runtime-lifecycle.mjs'; // NEW
 import { SYNC_PROTOCOL, digest, canonical } from '../src/main/trellis-share-protocol.js'; // NEW
 import { testHomeCity } from './helpers/home-city.mjs'; // NEW
+import { phoneParticipant } from './helpers/phone-participant.mjs'; // NEW
+import { createPublicCatalog } from '../src/main/trellis-public-catalog.js';
+import { createPublicProofVerifier, deliveryId } from '../src/main/trellis-public-proof.js';
+import { createExchangeHttpServer } from '../src/main/trellis-exchange-broker.js';
 
 test('a subscribed standalone project replicates to a scoped hosted worker and survives coordinator shutdown', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 240000 }, async t => { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-runtime-')), addresses = new Map(), workers = [], diagnostics = []; let workerOffset = 0; // NEW
@@ -46,11 +51,16 @@ test('a subscribed standalone project replicates to a scoped hosted worker and s
     assert.equal(diagnostics.some(event => /Community hosting never authorizes/.test(event.reason)), false); passed = true; // NEW
 }); // NEW
 
-test('free hosted community coordination takes over without receiving its unsubscribed garden project', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 240000 }, async t => { // NEW
+test('free hosted community coordination takes over without receiving its unsubscribed garden project', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: process.env.TRELLIS_HOSTED_USB === '1' ? 960000 : 240000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-community-')), addresses = new Map(), workers = []; let offset = 0, passed = false; // NEW
+    const catalog = createPublicCatalog({ root: path.join(root, 'broker'), authorizePublication: createPublicProofVerifier({ directory: path.join(root, 'verification') }) }); // NEW
+    const server = createExchangeHttpServer({ broker: {}, catalog });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    const brokerUrl = 'http://127.0.0.1:' + server.address().port;
     const shared = { binaryRoot: path.resolve('vendor/syncthing'), setStartup: async () => {}, deviceAddresses: id => addresses.get(id) || ['dynamic'], onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]) }; // NEW
     const sourceRoot = path.join(root, 'source'), source = createSyncthingService({ ...shared, userDataPath: sourceRoot, documentsPath: path.join(sourceRoot, 'documents') }); // NEW
-    const pilot = createHostedPilot({ root: path.join(root, 'pilot'), runtimeFactory: options => { const runtime = createSyncthingService({ ...options, ...shared, monotonic: () => performance.now() + offset }); workers.push(runtime); return runtime; } }); // NEW
+    const pilot = createHostedPilot({ root: path.join(root, 'pilot'), brokerUrl, allowLoopback: true, runtimeFactory: options => { const runtime = createSyncthingService({ ...options, ...shared, monotonic: () => performance.now() + offset }); workers.push(runtime); return runtime; } }); // CHANGE
     t.after(async () => { await pilot.close(); await cleanupRuntimeServices([source, ...workers], root, { retainProfile: !passed }); }); // NEW
     await source.start(); const users = { usersEnabled: true, users: [{ id: 'alice', portableIdentityId: 'identity', name: 'Alice', admin: true }], invites: [] }; // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="hosted-community" trellis_users_json="' + JSON.stringify(users).replaceAll('"', '&quot;') + '"><mxCell parent="0"/></object></root></mxGraphModel>', filename = path.join(root, 'Garden.drawio'); // NEW
@@ -61,15 +71,101 @@ test('free hosted community coordination takes over without receiving its unsubs
     const entry = { id: 'community', genesis, genesisHash: digest(canonical(genesis)), anchor }; // NEW
     await source.communities.stageRegistration(entry, await source.projectProofRepository(project.shareId)); await source.communities.current({ entry, operation: 'registration' }); await source.communities.current({ entry, operation: 'read' }); // NEW
     const request = { version: 1, scope: { kind: 'community', id: entry.id, anchor: entry.genesisHash }, entry }, hosting = await pilot.offer(request); // NEW
+    const created = await source.communities.current({ entry, operation: 'snapshot' }); // NEW
+    const open = await source.communities.sign({ schema: SYNC_PROTOCOL.community, id: 'allow-phone', communityId: entry.id,
+        kind: 'member-policy', clock: created.state.clock + 1, parents: created.state.heads, actorIdentityId: 'identity',
+        evidenceHashes: [], data: { policy: { admission: 'open', inviters: 'administrators' } } });
+    await source.communities.current({ entry, operation: 'submit', record: open, evidence: [] });
     const initial = await source.communities.current({ entry, operation: 'snapshot' }); // NEW
     const command = await source.communities.sign({ schema: SYNC_PROTOCOL.community, id: 'free-hosting-consent', communityId: entry.id, kind: 'coordination', clock: initial.state.clock + 1, parents: initial.state.heads, actorIdentityId: 'identity', evidenceHashes: [], data: { operation: 'hosting', hosting, revision: 0, at: Date.now() } }); // NEW
     await source.communities.current({ entry, operation: 'submit', record: command, evidence: [] }); // NEW
     const accepted = await source.communities.current({ entry, operation: 'snapshot' }); assert.equal(accepted.state.coordination.hosting.enabled, true); // NEW
     const identity = await source.getTransportIdentity(); await source.configureMetadataChannel({ kind: 'community', id: entry.id, directory: path.join(sourceRoot, 'community-data', entry.id), devices: [identity.deviceId, hosting.offer.payload.deviceId] }); // NEW
+    const sender = await source.communities.current({ entry, operation: 'memberContext' }); // NEW: publish the administrator's ordinary signed recipient key before going offline.
+    await fs.mkdir(path.join(sender.directory, 'endpoints'), { recursive: true });
+    await fs.writeFile(path.join(sender.directory, 'endpoints', identity.deviceId + '.json'), canonical(await source.communities.endpoint()));
     await pilot.activate({ ...request, hosting: accepted.state.coordination.hosting }); // NEW
     await waitForRuntime('hosted directory receives scoped consent and source proofs', async () => { const status = await pilot.tick(); await source.poll(); return status[0]?.synchronization === 'verified'; }, 90000, 30000); // NEW
     assert.equal((await workers.at(-1).listCanvases()).length, 0, 'Free directory hosting must not receive a project canvas'); // NEW
+    await waitForRuntime('hosted directory receives administrator endpoint', async () => { // NEW
+        await pilot.tick(); await source.poll();
+        const replica = await workers.at(-1).communities.current({ entry, operation: 'memberContext' });
+        return fs.stat(path.join(replica.directory, 'endpoints', identity.deviceId + '.json')).then(() => true, () => false);
+    }, 60000, 30000);
     await source.stop(); offset += 61000; // NEW
     await waitForRuntime('hosted community directory takes over independently', async () => { await pilot.tick(); const status = await workers.at(-1).communities.current({ entry, operation: 'availability' }); return status.coordinatorDeviceId === hosting.offer.payload.deviceId && status.online; }, 60000, 30000); // NEW
+    const scopeId = deliveryId(entry.id, entry.genesisHash); // NEW
+    await waitForRuntime('hosted worker registers the never-listed phone route', async () => {
+        await pilot.tick();
+        const delivery = await catalog.delivery(scopeId).catch(error => { if (error.status !== 404) throw error; });
+        return delivery?.route.payload.deviceId === hosting.offer.payload.deviceId;
+    }, 30000, 10000);
+    const { client, account, session, db } = await phoneParticipant(brokerUrl); // CHANGE
+    const listing = await client.privateCommunity(entry);
+    const finish = async id => {
+        await waitForRuntime('hosted worker answers phone operation', async () => {
+            const observations = await Promise.allSettled([pilot.tick(), client.poll()]); // CHANGE: the hosted worker and participant progress independently, including during a slow commit.
+            for (const observation of observations) if (observation.status === 'rejected') throw observation.reason; // NEW: drain both before retrying either.
+            const job = (await client.view()).requests[id];
+            assert.notEqual(job.delivery, 'rejected', job.error);
+            return job.acknowledged;
+        }, 85000, 10000); // CHANGE: a shared loopback IP can enter a real one-minute broker cooldown.
+        return (await client.view()).requests[id].result;
+    };
+    assert.equal((await finish(await client.join(listing))).state, 'admitted');
+    const context = await finish(await client.request(listing, 'context'));
+    assert.ok(context.members.some(item => item.id === account.identityId));
+    assert.equal(context.members.some(item => item.id === hosting.offer.payload.deviceId), false);
+    let expected = 'Private hosted delivery';
+    if (process.env.TRELLIS_HOSTED_USB === '1') { // NEW: the desktop is stopped and this second participant has no signing keys for the physical Android device.
+        const { androidExchange } = await import('./helpers/android-community-usb.mjs');
+        const challenge = randomBytes(16).toString('hex');
+        expected = 'USB / 🌱 ' + challenge;
+        await androidExchange(t, { directory: root, broker: server, gateway: { poll: () => pilot.tick() }, challenge, privateAnchor: entry.genesisHash });
+    } else {
+        const operationId = await client.send((await client.view()).communities[entry.id], null, expected);
+        assert.deepEqual(await finish(operationId), { state: 'accepted', operationId });
+    }
+    const { conversationId } = await globalThis.TrellisMobileCommunity.conversation(context.group);
+    const history = await finish(await client.request(listing, 'conversation', { conversationId }));
+    assert.equal(history.messages.length, 1);
+    const message = history.messages[0];
+    assert.ok((await client.decrypt(message.envelope, message.grant)).text === expected, 'Recipient failed to decrypt the unique hosted message.'); // CHANGE
+    assert.equal(await workers.at(-1).communities.memberOpen(message.envelope), null, 'A hosting worker has no recipient key'); // NEW
+    assert.deepEqual((await client.discovery('community')).rows, []);
+    const joined = (await client.view()).communities[entry.id]; // NEW: rejoin advances the accepted membership generation.
+    const oldDeparture = await (await client.ready()).sign({ version: 1, id: randomBytes(16).toString('hex'), kind: 'community-departure',
+        communityId: entry.id, communityAnchor: listing.anchor, identityId: account.identityId, membershipEpoch: context.membershipEpoch });
+    assert.equal((await finish(await client.leave(joined))).state, 'left');
+    const departed = (await client.view()).communities[entry.id];
+    assert.equal(departed.status, 'left');
+    assert.equal(departed.context, undefined);
+    assert.equal((await finish(await client.join(listing))).state, 'admitted');
+    const renewed = await finish(await client.request(listing, 'context'));
+    assert.equal(renewed.membershipEpoch, context.membershipEpoch + 1);
+    await assert.rejects(client.leave(joined), /Refresh membership/); // NEW: refuse a stale view even before queueing.
+    await assert.rejects(workers.at(-1).communities.current({ entry, operation: 'memberAdmission', request: oldDeparture }), /current membership/);
+    assert.equal((await finish(await client.request(listing, 'context'))).member, true);
+    const { removeOtherPhone } = await import('../android-companion/www/field-identity.js'); // NEW: relay a signed revocation to a coordinator without the desktop.
+    const identityProtocol = globalThis.TrellisIdentityProtocol;
+    const other = (await phoneParticipant(brokerUrl)).account.events[0].payload.device;
+    const addition = await identityProtocol.sign({ schema: 1, kind: 'add-device', id: 'additional-phone', author: account.deviceId,
+        identityId: account.identityId, parents: [account.events[0].payload.id], time: Date.now(), device: { ...other, syncthingId: 'another-phone' } }, session.credentials.privateKey);
+    account.events.push(addition);
+    account.authorityRecords.push(await identityProtocol.sign(identityProtocol.authorityPayload(addition, await identityProtocol.fingerprint(addition)), session.credentials.privateKey));
+    assert.equal((await finish(await client.refreshDevice(listing))).state, 'admitted');
+    const approved = async () => (await workers.at(-1).communities.current({ entry, operation: 'memberContext' })).state.explicitMembers[account.identityId].devices;
+    assert.equal((await approved()).length, 2);
+    const removal = { account, credentials: session.credentials, db, deviceId: other.id, active: () => true };
+    await assert.rejects(removeOtherPhone({ ...removal, deviceId: account.deviceId }), /another approved phone/);
+    await assert.rejects(removeOtherPhone({ ...removal, active: () => false }), /identity changed/);
+    await assert.rejects(removeOtherPhone({ ...removal, db: { put() { throw Error('Storage unavailable'); } } }), /Storage unavailable/);
+    assert.equal(account.events.length, 2);
+    await removeOtherPhone(removal);
+    assert.equal((await db.get('account:' + account.identityId)).bootstrapRecords.at(-1).value.payload.kind, 'remove-device');
+    await client.refreshPending();
+    const refresh = Object.values((await client.view()).requests).find(job => job.operation === 'refresh-device' && !job.acknowledged);
+    assert.equal((await finish(refresh.id)).state, 'admitted');
+    assert.deepEqual((await approved()).map(device => device.identityDeviceId), [account.deviceId]);
     assert.equal((await workers.at(-1).listCanvases()).length, 0); passed = true; // NEW
 }); // NEW

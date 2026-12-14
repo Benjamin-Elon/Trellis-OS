@@ -1,0 +1,70 @@
+/* NEW: Scoped to the geographic canvas and its two personal view controls. */
+.trellis-map-selector{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:8px 0 12px}
+.trellis-map-selector>div{display:flex;border:1px solid var(--trellis-control-border,#abb7b8);border-radius:6px;overflow:hidden}
+.trellis-map-selector button,.trellis-map-tools button,.trellis-map-explore button{cursor:pointer;color:inherit;font:inherit;border:0;background:none;padding:6px 9px;border-radius:4px}
+.trellis-map-selector button[aria-pressed=true],.trellis-map-explore button[aria-current=true]{background:#21674d;color:white}
+.trellis-map-selector button:focus-visible{outline:2px solid #cf942d;outline-offset:-3px}
+.trellis-map-selector button:disabled,.trellis-map-explore button:disabled{opacity:.6;cursor:default}
+.trellis-map-live,.geDiagramContainer[data-trellis-workspace].trellis-map-live{background:none!important;overflow:hidden!important}
+.trellis-map-live>svg{background:transparent!important}
+.trellis-map-live>.geBackgroundPage{visibility:hidden!important}
+.trellis-map-browse{visibility:hidden!important;pointer-events:none!important}
+.trellis-map-host,.trellis-map-hud{position:absolute;overflow:hidden;box-sizing:border-box}
+.trellis-map-host{background:#142834}
+.trellis-map-hud{pointer-events:none;z-index:5;font:13px/1.4 Arial,sans-serif;color:var(--trellis-surface-ink,#1d322b)}
+.trellis-map-hud button,.trellis-map-explore,.trellis-map-tools{pointer-events:auto}
+.trellis-map-explore,.trellis-map-tools,.trellis-map-notice{position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#bac9c4);border-radius:8px;box-shadow:0 3px 14px #132a211a}
+.trellis-map-tools{bottom:24px;right:12px;display:flex;gap:2px;padding:3px}
+.trellis-map-tools button:hover,.trellis-map-explore button:enabled:hover{box-shadow:inset 0 0 0 1px #579e87}
+.trellis-map-explore{top:68px;left:12px;width:min(254px,75%);max-height:calc(100% - 110px);overflow:auto;padding:9px;box-sizing:border-box}
+.trellis-map-explore summary{cursor:pointer;padding:5px;overflow-wrap:anywhere;font-weight:bold}
+.trellis-map-explore details details{border-left:1px solid #97ac9d66;padding-left:7px}
+.trellis-map-explore .joined::marker{color:#36906d}
+.trellis-map-explore small{display:block;opacity:.85;margin:4px 6px}
+.trellis-map-explore form{display:grid;gap:5px;padding:6px 3px}
+.trellis-map-explore label{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.trellis-map-explore input[type=number]{width:114px}
+.trellis-map-explore select{max-width:100%}
+.trellis-map-row{display:flex;align-items:center;justify-content:space-between}
+.trellis-map-row button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.trellis-map-notice{right:12px;bottom:70px;max-width:60%;padding:5px 10px}
+.trellis-map-notice:empty{display:none}
+.trellis-map-credit{position:absolute;bottom:0;right:0;background:#ffffffe6;color:#28392f;padding:1px 5px;font-size:10px}
+.trellis-map-pin{position:absolute;transform:translate(-9px,-50%);display:flex;align-items:center;gap:6px;border:none;background:none;font:bold 12px Arial;color:#183f31;text-shadow:0 0 2px white,0 0 4px white,0 0 5px white;cursor:pointer;white-space:nowrap;padding:0}
+.trellis-map-pin:before{content:"";width:14px;height:14px;border-radius:100%;background:#23684e;border:2px solid white;box-shadow:0 1px 5px #0005}
+.trellis-map-pin[data-kind=community]:before{background:#296699;width:20px;height:20px}
+.trellis-map-pin[data-kind=project]:before{background:#99622c;width:17px;height:17px}
+.trellis-map-pin[data-kind=preview]:before{background:#747e84}
+.trellis-map-hud canvas{position:absolute;inset:0;pointer-events:none}
+/* NEW: location search, map previews, and draggable markers in Settings and Explore. */
+.trellis-location{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;overflow-wrap:anywhere}
+.trellis-location [hidden],.trellis-location-pin[hidden]{display:none!important}
+.trellis-location small,.trellis-climate-info{font-size:12px;line-height:1.5}
+.trellis-location-search{display:flex;gap:6px;flex-wrap:wrap}
+.trellis-location-search input{min-width:0;flex:1 1 126px}
+.trellis-location-search button,.trellis-location-map>div:nth-child(2) button,.trellis-location-results button,.trellis-location>button,.trellis-location details button,.trellis-location-actions button,.trellis-climate-info~button{border:1px solid var(--trellis-control-border,#958d83);border-radius:5px;padding:5px 9px;color:inherit;background:var(--trellis-surface-base,#fffdfa);cursor:pointer}
+.trellis-location-search button,.trellis-location-actions button:first-child{border-color:currentColor;color:var(--trellis-blue,#1565c0)}
+.trellis-location-results button{width:100%;text-align:left;display:block}
+.trellis-location-results button:is(:focus,:hover){background:var(--trellis-blue-soft,#e1efff)}
+.trellis-location details label{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:6px 0}
+.trellis-location summary,.trellis-climate-info~details summary{cursor:pointer;padding:5px 0}
+.trellis-climate-info~details>div{overflow-x:auto}
+.trellis-climate-info~details td{padding:3px;text-align:right}
+.trellis-location-map{position:relative;height:185px;border-radius:6px;overflow:hidden;background:#cedccd}
+.trellis-location-map>div:first-child{position:absolute;inset:0}
+.trellis-location-map>div:nth-child(2){display:grid;position:absolute;left:8px;top:8px}
+.trellis-location-map>small{position:absolute;bottom:0;right:0;padding:2px 6px;background:#fffe;color:#293931}
+.trellis-location-pin{position:absolute;z-index:1;transform:translate(-50%,-100%);width:30px;height:36px;cursor:grab;touch-action:none;border:none!important;background:none!important;padding:0!important}
+.trellis-location-pin:before{content:"";position:absolute;inset:1px 1px auto;height:23px;border-radius:50% 50% 0 50%;transform:rotate(45deg);background:#128342;border:2px solid white;box-shadow:1px 2px 5px #0005}
+.trellis-location-pin:after{content:"";position:absolute;left:10px;top:10px;width:10px;height:10px;background:white;border-radius:50%}
+.trellis-location-pin.project{pointer-events:none;z-index:0}
+.trellis-location-pin.project:before{background:#767d78}
+.trellis-map-explore,.trellis-map-tools{z-index:2}
+.trellis-location-actions{display:flex;gap:5px;flex-wrap:wrap}
+.trellis-map-explore .trellis-location>label{justify-content:flex-start}
+
+/* NEW: fit device controls and source credits even in narrow Explore panels. */
+.trellis-map-live{touch-action:none}
+.trellis-map-explore details small,.trellis-settings-dialog [data-settings-tab="device"] small{overflow-wrap:anywhere}
+.trellis-settings-dialog [id$="-device-panel"] details>*{display:block;margin:8px 0}
+.trellis-map-credit{max-width:70%;max-height:4em;overflow:auto;overflow-wrap:anywhere;pointer-events:auto}

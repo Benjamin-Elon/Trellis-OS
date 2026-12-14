@@ -6,7 +6,7 @@ import '../../drawio/src/main/webapp/js/trellis-project-location.js'; // NEW
 import { images } from './trellis-project-images.js'; // NEW
 import { cityRecord } from './trellis-project-summary.js'; // NEW
 import { verifyProjectAuthority, projectAuthorityRecord } from './trellis-coordinator-policy.js'; // CHANGE
-import { applyExchangeAdvertisement } from './trellis-exchange-discovery.js'; // NEW
+import { applyExchangeAdvertisement, exchangeScope } from './trellis-exchange-discovery.js'; // CHANGE
 import { applyExchangeReference } from './trellis-exchange-directory.js'; // NEW
 import { requireExchangeAuthorityProgress } from './trellis-exchange-evidence.js'; // CHANGE
 import { readProjectAuthority } from './trellis-project-proof-authority.js'; // NEW
@@ -16,6 +16,15 @@ export const communityHomeLocation = value => globalThis.TrellisProjectLocation.
 export const COMMUNITY_VERSION = SYNC_PROTOCOL.community; // NEW
 export const COMMUNITY_PRESETS = Object.freeze({ visitor: [], gardener: ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details'], coordinator: ['create_plantings', 'manage_own_plantings', 'move_tasks', 'edit_task_details', 'manage_scope_content', 'manage_access'] }); // NEW
 export const communityHash = record => digest(canonical(record)); // NEW
+/** Community records carry one explicitly published point, never private anchors or bounds. */ // NEW
+export function communityMapPreview(point) {
+    if (point === null) return null;
+    const {lat,lng,visibility} = point || {};
+    if (!['approximate','exact'].includes(visibility) || !Number.isFinite(lat) || !Number.isFinite(lng) ||
+        Math.abs(lat)>85.1 || Math.abs(lng)>180 || Object.keys(point).length!==3) throw Error('Invalid map preview.');
+    if (visibility==='approximate' && [lat,lng].some(v=>Math.round(v*10)/10!==v)) throw Error('Round approximate map positions before sharing.');
+    return {lat,lng,visibility};
+}
 export function communityText(value, maximum, required = false) { // NEW
     if (typeof value !== 'string' || value.length > maximum || required && !value.trim()) throw new Error('Enter valid community details.'); // NEW
     return value.trim(); // NEW
@@ -51,6 +60,8 @@ export function verifyGardenEvidence(record, anchor) { // NEW
     if (p.events !== undefined && (p.events.journalProtocol !== 1 || p.events.journalPublishedRoot !== null && !/^[a-f0-9]{64}$/.test(p.events.journalPublishedRoot) || !Number.isSafeInteger(p.events.journalPublishedCount) || p.events.journalPublishedCount < 0 || Object.keys(p.events).some(key => !['journalProtocol', 'journalPublishedRoot', 'journalPublishedCount'].includes(key)))) throw new Error('Invalid public events reference.'); // NEW: private events/roster roots cannot enter discovery.
     if (p.projectImages?.version === 2 && [p.projectImages.full, p.projectImages.thumbnail].filter(Boolean).some(photo => photo.ref?.scope?.id !== descriptor.shareId)) throw new Error('Project image has a different source scope.'); // NEW
     if (p.projectImages != null && canonical(images.display(p.projectImages)) !== canonical(p.projectImages)) throw new Error('Invalid public project images.'); // NEW: originals and unknown fields cannot enter discovery evidence.
+    if (p.mapPreviews !== undefined && (!Array.isArray(p.mapPreviews) || p.mapPreviews.length > (p.gardenModuleCount||0) ||
+        p.mapPreviews.some(point=>!communityMapPreview(point)))) throw Error('Invalid published garden locations.'); // NEW
     if (p.plantingCount !== undefined && (!Number.isSafeInteger(p.plantingCount) || p.plantingCount < 0)) throw new Error('Invalid garden planting count.'); // NEW
     const identities = new Set(), approvedDevices = new Set(members.map(device => canonical([device.deviceId, device.publicKey, device.userId]))); // CHANGE: verify each roster once instead of rescanning it for every device.
     if (p.userCount !== undefined && (!Number.isSafeInteger(p.userCount) || p.userCount < p.members.length)) throw new Error('Invalid garden member count.'); // NEW
@@ -174,7 +185,7 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                 if (COMMUNITY_MEMBERSHIP_KINDS.includes(p.kind)) { // NEW
                     if (![...gardens.values()].some(garden => associated(garden, evidence.get(garden.anchor.shareId)?.payload))) throw Error('This community is archived.'); // NEW
                     const memberDevices = [...gardens.values()].flatMap(garden => (evidence.get(garden.anchor.shareId)?.payload.members || []).flatMap(member => member.devices.map(device => ({ ...device, identityId: member.identityId })))); // NEW
-                    const next = applyCommunityMembership({ ...membership, community, exchangeListings, memberDevices, members: memberIdentities(), administrators: admins }, record, { isAdmin, signedMember: signedMember(record), coordinator: deviceAuthority, genesisHash }); // CHANGE
+                    const next = applyCommunityMembership({ ...membership, community, exchangeListings, memberDevices, members: memberIdentities(), administrators: admins, memberMessageMemberships: seed?.memberMessageMemberships }, record, { isAdmin, signedMember: signedMember(record), coordinator: deviceAuthority, genesisHash }); // CHANGE: verify departures against the same accepted membership generation as chat.
                     if (next.community) { community = next.community; delete next.community; } membership = next; // NEW
                 } else if (p.kind === 'evidence-refresh') { // CHANGE
                     const directoryRelay = p.actorIdentityId === null && p.authorDeviceId === deviceAuthority?.deviceId && verifyRecord(record, deviceAuthority?.publicKey); // CHANGE: authority is supplied by the checkpoint verifier, never the incoming record.
@@ -214,7 +225,9 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
                 } else if (p.kind === 'garden-description') { // NEW
                     const garden = gardens.get(d.diagramId); // NEW
                     if (!garden || !evidenceSigner(evidence.get(garden.anchor.shareId), record, true)) throw new Error('Garden administrator access is required.'); // NEW
-                    garden.description = communityText(d.description || '', 1000); // NEW
+                    const preview = 'mapPreview' in d ? communityMapPreview(d.mapPreview) : undefined; // NEW
+                    garden.description = communityText(d.description || '', 1000); // CHANGE
+                    if (preview !== undefined) garden.mapPreview = preview; // NEW
                 } else throw new Error('Unsupported community operation.'); // NEW
             } // NEW
             accepted.push(record); // NEW
@@ -230,6 +243,21 @@ export function reduceCommunity(records, genesisHash, evidenceRecords = [], seed
         const capability = listing.type === 'program' ? 'publish_csa' : 'manage_seed_exchange'; // NEW
         return !!proof && (listing.type !== 'program' || proof.members.some(member => member.identityId === listing.operator)) && (proof.exchangeScopes || []).some(scope => scope.gardenId === listing.garden.gardenId && (scope.pageId || '') === (listing.garden.pageId || '') && scope.capabilities.includes(capability) && proof.members.some(member => member.identityId === scope.identityId && member.devices.length)); // NEW
     })); // NEW
+    // Reusing a listing ID or restoring a publisher's role must never reactivate an old opt-in. // NEW
+    for (const preview of Object.values(membership.publications || {})) {
+        if (!preview.listed) continue;
+        let valid = activeGardens.length > 0;
+        if (preview.offerId) {
+            const source = exchangeListings[preview.offerId], publisher = preview.publisherIdentityId;
+            const garden = source && activeGardens.find(item => item.anchor.diagramId === source.garden.diagramId);
+            const proof = garden && evidence.get(garden.anchor.shareId);
+            const capability = source?.type === 'program' ? 'publish_csa' : 'manage_seed_exchange';
+            valid = !!proof && source.visible !== false && (source.owner || source.operator) === publisher &&
+                members.has(publisher) && exchangeScope(proof, publisher, source.garden, capability) &&
+                proof.payload.members.some(person => person.identityId === publisher && person.devices.length);
+        }
+        if (!valid) membership.publications[preview.id] = { ...preview, listed: false, revision: preview.revision + 1 };
+    }
     const referenced = new Set(accepted.flatMap(r => r.payload.parents)); // NEW
     exchangeReferences = Object.fromEntries(Object.entries(exchangeReferences).filter(([, reference]) => activeGardens.some(garden => canonical(garden.anchor) === canonical(reference.originAnchor)))); // NEW: departure removes public discovery routing; private registrations retain agreement access.
     return { community, ...membership, ...(seed?.exchangeDirectoryProtocol || accepted.some(record => record.payload.kind === 'exchange-agreement') ? { exchangeDirectoryProtocol: 1, exchangeReferences } : {}), exchangeListings, ...(seed?.exchangeDiscoveryProtocol || accepted.some(record => record.payload.kind === 'exchange-listing') ? { exchangeDiscoveryProtocol: 1 } : {}), gardens: activeGardens, admissions: [...admissions.values()], detachments: [...detachments.values()], evidence, members, administrators: effectiveAdmins, automaticSuccessor, archived: !!community && !activeGardens.length, accepted, heads: [...predecessorHeads].filter(id => !referenced.has(id)).concat(accepted.filter(r => !referenced.has(r.payload.id)).map(r => r.payload.id)), clock: accepted.reduce((n, r) => Math.max(n, r.payload.clock), seed?.clock || 0), rejected, pending: sorted.pending }; // CHANGE

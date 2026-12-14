@@ -9,6 +9,21 @@ import '../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW
 import '../drawio/src/main/webapp/js/trellis-exchange-protocol.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol, exchange = globalThis.TrellisExchangeProtocol; // NEW
 
+test('the HTTP rate limiter advertises the remaining window and resumes at the boundary', async t => { // NEW
+    let clock = 58200;
+    const server = createExchangeHttpServer({ broker: {}, requestsPerMinute: 1, now: () => clock });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const get = () => fetch('http://127.0.0.1:' + server.address().port + '/unknown');
+    assert.equal((await get()).status, 404);
+    const limited = await get();
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('Retry-After'), '2');
+    assert.equal((await limited.json()).retryAfter, 2);
+    clock = 60000;
+    assert.equal((await get()).status, 404);
+});
+
 test('ciphertext mailboxes survive restart, reject capability confusion and preserve message identity', async t => { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-broker-')); let now = 1000; // NEW
     let broker = await createExchangeBroker({ root, now: () => now }); t.after(async () => { await broker.stop(); await fs.rm(root, { recursive: true, force: true }); }); // NEW

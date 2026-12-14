@@ -1382,12 +1382,12 @@ test('interplant preview offsets alternating row and column parity like the tile
     const row0col0 = companionDots.find(dot => dot.row === 0 && dot.col === 0);
     const row0col1 = companionDots.find(dot => dot.row === 0 && dot.col === 1);
     const row1col0 = companionDots.find(dot => dot.row === 1 && dot.col === 0);
-    assert.equal(row0col0.x, 18);
-    assert.equal(row0col0.y, 18);
-    assert.equal(row0col1.x, 27);
-    assert.equal(row0col1.y, 9);
-    assert.equal(row1col0.x, 9);
-    assert.equal(row1col0.y, 27);
+    assert.equal(row0col0.x, 20); // CHANGE: 20 cm spacing, 10 cm half step.
+    assert.equal(row0col0.y, 20); // CHANGE: 20 cm spacing, 10 cm half step.
+    assert.equal(row0col1.x, 30); // CHANGE: 20 cm spacing, 10 cm half step.
+    assert.equal(row0col1.y, 10); // CHANGE: 20 cm spacing, 10 cm half step.
+    assert.equal(row1col0.x, 10); // CHANGE: 20 cm spacing, 10 cm half step.
+    assert.equal(row1col0.y, 30); // CHANGE: 20 cm spacing, 10 cm half step.
 });
 
 test('layout patches write spacing and bed-relative offsets for current planting rows', () => {
@@ -1961,7 +1961,7 @@ test('scheduler year selector owns visible date bounds and clamping', () => {
 
 test('today timeline boundary is blue while latest harvest remains neutral', () => {
     const start = schedulerSource.indexOf('        function renderLifecycleTimelineTrack('), end = schedulerSource.indexOf('        function renderLifecycleTimelineAxis(', start); // CHANGE: exercise the production track and label-position helper without exposing a new application API.
-    const context = vm.createContext({ document: hooks.__testWindow.document, setTooltip(node, text) { node.setAttribute('data-test-tooltip', text); } }); // CHANGE
+    const context = vm.createContext({ canvasPresentation: null, document: hooks.__testWindow.document, setTooltip(node, text) { node.setAttribute('data-test-tooltip', text); } }); // CHANGE: test the standalone timeline, which owns its Today marker.
     vm.runInContext(schedulerSource.slice(start, end), context); // CHANGE
     const track = context.renderLifecycleTimelineTrack({ bands: [], visibleMilestones: [], todayPercent: 20, todayISO: '2026-05-01', latestHarvestBoundary: { percent: 80, label: 'Latest harvest', tooltip: 'Last harvest: 2026-10-01' } }, { status: 'feasible' }); // CHANGE
     const today = track.querySelector('[data-usl-today-marker]'), latest = track.querySelector('[data-usl-latest-harvest-marker]'); // CHANGE
@@ -1969,6 +1969,17 @@ test('today timeline boundary is blue while latest harvest remains neutral', () 
     assert.match(today.nextSibling.style.color, /var\(--trellis-blue,/); assert.equal(today.getAttribute('data-test-tooltip'), 'Today: 2026-05-01'); // CHANGE
     assert.equal(latest.style.left, '80%'); assert.equal(latest.nextSibling.textContent, 'Latest harvest'); assert.match(latest.nextSibling.style.color, /var\(--trellis-surface-muted,/); assert.equal(latest.getAttribute('data-test-tooltip'), 'Last harvest: 2026-10-01'); // CHANGE
 });
+
+test('canvas context hides routine statuses but keeps warnings and invalid saved dates visible', () => { // CHANGE
+    const view = hooks.renderScheduleSummary(true), field = view.fields.feasibility; // CHANGE
+    assert.deepEqual(Object.keys(view.fields), ['context', 'bed', 'year', 'feasibility']); // CHANGE
+    for (const status of ['feasible', 'warning', 'not_applicable', 'outside_window']) { // CHANGE
+        const feasibility = { status, label: 'Check date', warningMessages: ['Low yield'] }; // CHANGE
+        hooks.updateScheduleSummary(view, { context: 'Test City', feasibility }); // CHANGE
+        assert.equal(field.parentElement.hidden, ['feasible', 'not_applicable'].includes(status)); // CHANGE
+        assert.equal(field.textContent, status === 'warning' ? 'Low yield' : 'Check date'); // CHANGE
+    } // CHANGE
+}); // CHANGE
 
 test('schedule summary keeps non-warning feasibility as plain text', () => {
     const summaryView = hooks.renderScheduleSummary();

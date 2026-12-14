@@ -1,3 +1,4 @@
+import { publishedGardenPoints } from './trellis-map-publications.js'; // NEW
 import { independentRequestSource, verifyRequestSource, requestSourceSigner } from './trellis-community-request-source.js'; // NEW
 import { proofInputReferences } from './trellis-proof-input.js'; // NEW
 import { proofBudget } from './trellis-proof-store.js'; // NEW
@@ -237,9 +238,16 @@ export function createCommunityTransport(context) { // NEW
         const knownCities = new Map((catalog || []).map(cityRecord).filter(Boolean).map(city => [city.cityId, city])); // CHANGE
         for (const city of (previous?.payload.moduleCities || []).map(cityRecord).filter(Boolean)) if (!knownCities.has(city.cityId)) knownCities.set(city.cityId, city); // NEW: retain verified coordinates missing from this device's catalog.
         const locations = projectSummary(state, [...knownCities.values()], true); // CHANGE
+        const mapPreviews=publishedGardenPoints(state,association,members); // NEW
+        // Never forward generated local weather coordinates as directory cities.
+        locations.moduleCities = locations.moduleCities.filter(city => { // CHANGE: legacy city keys are opaque. Generated weather IDs occupy the reserved numeric range.
+            const id = String(city.cityId).trim();
+            return id && (Number.isNaN(Number(id)) || Number(id) < 1000000000);
+        });
+        locations.locationsComplete=locations.moduleCities.length===locations.gardenModuleCount;
         const retiredSigners = []; // CHANGE: checkpoint-covered community acceptance removes the need for lifetime per-author journal IDs.
         const acceptedState = await collaborationStore(canvas).snapshot(), acceptedJournal = journalState(acceptedState); // CHANGE
-        const fields = { journal: { journalProtocol: 1, journalPublishedRoot: acceptedJournal.journalPublishedRoot, journalPublishedCount: acceptedJournal.journalPublishedCount }, ...(acceptedState.eventsProtocol ? { events: eventsPublicState(acceptedState) } : {}), schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, ...(locations.projectImages ? { projectImages: COMMUNITY_VERSION >= 3 ? await publicProjectImages(locations.projectImages, collaborationStore(canvas).proofRepository) : locations.projectImages } : {}), userCount: locations.userCount, plantingCount: locations.plantingCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, ...(coordinatorEndpointRef ? { coordinatorEndpointRef } : {}), deleted: false }; // CHANGE: publish only the event discovery root, never private manager or roster roots.
+        const fields = { journal: { journalProtocol: 1, journalPublishedRoot: acceptedJournal.journalPublishedRoot, journalPublishedCount: acceptedJournal.journalPublishedCount }, ...(acceptedState.eventsProtocol ? { events: eventsPublicState(acceptedState) } : {}), schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(mapPreviews.length ? {mapPreviews} : {}), ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, ...(locations.projectImages ? { projectImages: COMMUNITY_VERSION >= 3 ? await publicProjectImages(locations.projectImages, collaborationStore(canvas).proofRepository) : locations.projectImages } : {}), userCount: locations.userCount, plantingCount: locations.plantingCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, ...(coordinatorEndpointRef ? { coordinatorEndpointRef } : {}), deleted: false }; // CHANGE: publish only the event discovery root, never private manager or roster roots.
         if (previous && canonical({ ...previous.payload, revision: 0 }) === canonical({ ...fields, revision: 0 })) { if (canonical(await optional(path.join(area(canvas), 'evidence.json')).catch(() => null)) !== canonical(previous)) await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(previous)); return previous; } // CHANGE: repair tampering without rewriting unchanged evidence on every poll.
         const record = signRecord({ ...fields, revision: (previous?.payload.revision || 0) + 1 }, context.keys().privateKey); // NEW
         await writeAtomic(evidencePath(canvas), JSON.stringify(record)); await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(record)); return record; // CHANGE
@@ -501,7 +509,7 @@ export function createCommunityTransport(context) { // NEW
         if (saved && canvas.projectRetired) return; // NEW: an already completed Trash operation has retained and published its original dependencies.
         const previous = await optional(path.join(area(canvas), 'evidence.json')); if (!previous?.payload.binding?.communityId) return; // NEW
         const store = collaborationStore(canvas), snapshot = await store.snapshot(), fresh = saved ? null : await evidence(canvas, await canvasState(canvas)); // NEW
-        const record = saved || signRecord({ ...fresh.payload, revision: fresh.payload.revision + 1, deleted: true, members: [], exchangeScopes: [], binding: { communityId: null, generation: makeId() } }, context.keys().privateKey); // CHANGE
+        const record = saved || signRecord({ ...fresh.payload, revision: fresh.payload.revision + 1, deleted: true, mapPreviews: [], members: [], exchangeScopes: [], binding: { communityId: null, generation: makeId() } }, context.keys().privateKey); // CHANGE
         const entry = snapshot.community?.bootstrap?.payload?.data?.entry; // NEW
         if (entry) { // NEW: the community must retain original role dependencies before the owning folder can move to Trash.
             const repository = await directoryCoordinator.proofRepositoryFor(entry), budget = proofBudget(); // NEW

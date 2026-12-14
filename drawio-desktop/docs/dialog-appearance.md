@@ -1,5 +1,15 @@
 # Dialog appearance
 
+## UI language <!-- CHANGE -->
+
+Lead with a short outcome and, when needed, one next action. Remove explanations of storage, transport and internal processing unless they help the person choose a setting or recover from a problem. Keep the status in one place; tooltips should explain an unavailable action or a consequence rather than repeat its label. Accessible names and help must use the same action names as visible controls. <!-- CHANGE -->
+
+Saved on this device, waiting to send, delivered, awaiting confirmation, confirmed and rejected are different states. Copy must reflect the actual state without changing retry, approval or draft-retention rules. Preserve essential privacy, access, deletion and unsaved-work consequences. Specialist fields may retain necessary scientific terms and units with a familiar label. <!-- CHANGE -->
+
+Use `js/trellis-ui-messages.js` at presentation boundaries for known technical failures. It retains actionable validation messages, unwraps Electron transport prefixes and uses the owning action's concise failure text for implementation errors. It never changes the underlying error, error code or operation status. Desktop and the Android bundle load this same module; no diagnostic-details panel or telemetry is added. <!-- CHANGE -->
+
+Display minimum expected yield as a percentage of normal yield. Calculations, collaboration snapshots and detached recovery drafts retain their fractional representation, including blank unfinished fields and legacy recovery data. The audit register and validation checklist live in [UI language audit](ui-language-audit.md). <!-- CHANGE -->
+
 Trellis dialogs and floating panels use Warm Parchment by default. **View options → Night mode** switches them to Midnight immediately, including forms already open. Layouts and drafts remain mounted. <!-- NEW -->
 
 The splash and project library always use Warm Parchment, including their account, licensing, creation, join, rename, confirmation, and inventory/Exchange flows. Their background artwork continues to use the splash artwork setting. These fixed scopes use `data-trellis-surface-theme="parchment"` on content and native shells. Nested shared surfaces inherit that exception when the user's Night mode choice changes. <!-- NEW -->

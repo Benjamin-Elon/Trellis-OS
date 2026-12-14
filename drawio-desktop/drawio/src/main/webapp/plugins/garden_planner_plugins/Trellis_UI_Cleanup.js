@@ -101,7 +101,7 @@
         b.type = 'button';
         b.textContent = String(label == null ? '' : label);
         applyButtonStyle(b, variant, options);
-        if (options && options.title != null) b.title = String(options.title);
+        if (options && options.title != null && String(options.title).trim() !== b.textContent.trim()) b.title = String(options.title); // CHANGE: a label already names its action; retain tooltips that add context or consequences.
         if (options && options.ariaLabel != null) b.setAttribute('aria-label', String(options.ariaLabel));
         if (typeof onClick === 'function') b.addEventListener('click', onClick);
         return b;
@@ -1258,7 +1258,7 @@ Draw.loadPlugin(function (ui) {
             return; // CHANGE
         } // CHANGE
         const dashboard = ui.editor?.graph?.__trellisGardenDashboard; // CHANGE
-        if (!dashboard?.exportGardenData) return; // CHANGE
+        if (!dashboard?.exportGardenData || window.TrellisContentPolicy?.isWorkspace?.(ui) === false) return; // CHANGE
         const enabled = !!dashboard.canExportGardenData(); // CHANGE
         const row = menu.addItem('Export Garden Data…', null, function () { // CHANGE
             const current = ui.editor?.graph?.__trellisGardenDashboard; // CHANGE

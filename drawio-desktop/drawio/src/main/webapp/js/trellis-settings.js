@@ -57,7 +57,7 @@
         reset.setAttribute('aria-label', 'Reset canvas color to default'); // NEW
         for (const [mode, label] of [['light', 'Light canvas color'], ['midnight', 'Midnight canvas color']]) { // NEW
             const row = element('div', null, parent); row.className = 'trellis-canvas-color-row'; element('span', label, row); // NEW
-            const trigger = button('', () => open(mode), 'neutral'); trigger.classList.add('trellis-canvas-color-trigger'); trigger.dataset.canvasColorTrigger = mode; trigger.disabled = !available; // NEW
+            const trigger = button('', () => open(mode), 'neutral'); trigger.classList.add('trellis-canvas-color-trigger'); trigger.dataset.canvasColorTrigger = mode; trigger.dataset.colorAvailable = String(available); trigger.disabled = !available; // NEW
             trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-controls', popover.id); trigger.setAttribute('aria-expanded', 'false'); // NEW
             const swatch = element('span', null, trigger); swatch.className = 'trellis-canvas-color-preview'; swatch.setAttribute('aria-hidden', 'true'); // NEW
             const value = element('span', null, trigger); value.id = popover.id + '-' + mode; trigger.setAttribute('aria-describedby', value.id); // NEW
@@ -136,7 +136,11 @@
         } // NEW
         const appearance = section('preferences', 'Appearance'); // NEW
         checkbox(appearance, 'Night mode', () => theme?.getNightMode(), value => theme.setNightMode(value), !!theme); // CHANGE
-        const canvasColors = mountCanvasColors(appearance, theme); controls.push(canvasColors.refresh); cleanups.push(canvasColors.dispose); // CHANGE
+        const geographic = root.TrellisGeographic?.install(ui); // NEW
+        if (geographic) cleanups.push(geographic.mount(appearance, mode => { // NEW
+            for (const trigger of appearance.querySelectorAll(".trellis-canvas-color-trigger")) trigger.disabled = mode !== "Diagram" || trigger.dataset.colorAvailable !== "true"; // NEW
+        })); // NEW
+        const canvasColors = mountCanvasColors(appearance, theme); controls.push(canvasColors.refresh); cleanups.push(canvasColors.dispose); geographic?.refreshControls(); // CHANGE // CHANGE
         element('p', 'Night mode switches the whole workspace. Canvas colors are personal and do not change saved artwork or exports. Saved diagram backgrounds take precedence.', appearance).className = 'trellis-settings-note'; // NEW
         const fixedShell = element('p', 'Editor layout and language are application-wide.', appearance); fixedShell.className = 'trellis-settings-note'; // CHANGE
         for (const [label, value] of [['Editor layout', 'Trellis'], ['Language', 'System language']]) { const row = element('label', label + ' ', appearance), control = element('select', null, row); element('option', value, control); control.disabled = true; control.setAttribute('aria-label', label); } // NEW
@@ -213,8 +217,8 @@
         const tabs = element('div', null, div); tabs.className = 'trellis-settings-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Settings'); // NEW
         const body = element('div', null, div); body.className = 'trellis-settings-body'; // NEW
         const error = element('div', null, body); error.className = 'trellis-settings-error'; error.setAttribute('role', 'alert'); error.hidden = true; // NEW
-        const panels = {}, buttons = {}, token = root.crypto.randomUUID(); let preferenceCleanup, selected; // NEW
-        for (const [key, label, enabled] of [['project', 'Project', project], ['garden', 'Garden', !!garden], ['preferences', 'User Preferences', true]]) { // NEW
+        const panels = {}, buttons = {}, token = root.crypto.randomUUID(); let preferenceCleanup, deviceMaps, selected; // NEW
+        for (const [key, label, enabled] of [['project', 'Project', project], ['garden', 'Garden', !!garden], ['preferences', 'User Preferences', true], ...(project && root.trellisMapStorage && root.TrellisMapStorage ? [['device','Device',true]] : [])]) { // NEW
             const tab = button(label, () => activate(key), 'mode'); tab.id = token + '-' + key; tab.dataset.settingsTab = key; tab.setAttribute('role', 'tab'); tab.disabled = !enabled; // NEW
             if (!enabled) tab.title = key === 'garden' ? 'Select a garden and reopen Settings to edit it.' : 'Open a project to edit its settings.'; // NEW
             const panel = element('div', null, body); panel.setAttribute('role', 'tabpanel'); panel.id = tab.id + '-panel'; panel.setAttribute('aria-labelledby', tab.id); tab.setAttribute('aria-controls', panel.id); panels[key] = panel; buttons[key] = tab; tabs.append(tab); // NEW
@@ -226,7 +230,7 @@
         } // NEW
         if (project && root.Trellis?.sharing?.showCoordinationSettings) { // NEW
             const coordination = element('section', null, panels.project); coordination.className = 'trellis-settings-section'; element('h3', 'Collaboration', coordination); // NEW
-            coordination.append(button('Coordination settings', () => root.Trellis.sharing.showCoordinationSettings(), 'open')); // NEW
+            coordination.append(button('Sharing settings', () => root.Trellis.sharing.showCoordinationSettings(), 'open')); // NEW // CHANGE: plain-language UI.
         } // NEW
         const footer = element('div', null, div); footer.className = 'trellis-settings-footer'; // NEW
         const note = element('span', 'OK saves Project and Garden changes together.', footer); note.className = 'trellis-settings-footer-note'; // NEW
@@ -236,13 +240,24 @@
             if (changed) div.dispatchEvent(new root.CustomEvent('trellisSettingsTabChanged', { detail: { tab: key } })); // NEW
             for (const name of Object.keys(panels)) { panels[name].hidden = name !== key; buttons[name].setAttribute('aria-selected', String(name === key)); buttons[name].tabIndex = name === key ? 0 : -1; root.Trellis?.ui?.applyButtonStyle?.(buttons[name], 'mode', { active: name === key }); } // NEW
             div.dataset.settingsTab = key; body.scrollTop = 0; onTabChange?.(key); // NEW
+            if(key==='device' && !deviceMaps) { // NEW
+                const panel=section('device','Offline Maps'), prefs=root.TrellisPreferences.install(ui).bucket('map-climate',[],{pageId:'project'});
+                deviceMaps=root.TrellisMapStorage.create(ui,panel,()=>[],()=>{},()=>true);
+                panel.querySelector('details').open=true;
+                const label=element('label',null,panel), weather=element('input',null,label);
+                weather.type='checkbox'; weather.checked=prefs.read('enabled',false)===true;
+                weather.onchange=()=>{prefs.patch({enabled:weather.checked});for(const other of div.querySelectorAll('.trellis-climate-consent')) {
+                    other.checked=weather.checked;if (!weather.checked) other.onchange();
+                }};
+                label.append(' Look up local climate with NASA POWER using rounded coordinates');
+            }
             if (key === 'preferences' && !preferenceCleanup) preferenceCleanup = mountPreferences(ui, panels.preferences, section); // NEW
         } // NEW
         function section(tab, title) { const group = element('section', null, panels[tab]); group.className = 'trellis-settings-section'; element('h3', title, group); return group; } // NEW
         function reveal(node) { const name = Object.keys(panels).find(key => panels[key].contains(node)); if (name) activate(name); } // NEW
         div.addEventListener('trellisSettingsReveal', event => reveal(event.detail?.target)); // NEW
         div.addEventListener('focusin', event => { if (event.target.closest('[role=tabpanel]')?.hidden) reveal(event.target); }); // NEW
-        return { div, panels, footer, error, section, activate, reveal, get tab() { return selected; }, dispose() { preferenceCleanup?.(); } }; // NEW
+        return { div, panels, footer, error, section, activate, reveal, get tab() { return selected; }, dispose() { deviceMaps?.dispose(); preferenceCleanup?.(); } }; // NEW
     } // NEW
     /** Account entry works before a project is open; project forms retain their existing owner. */ // NEW
     async function open(ui, options = {}) { // NEW

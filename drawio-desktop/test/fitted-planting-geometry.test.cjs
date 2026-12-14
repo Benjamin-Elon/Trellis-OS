@@ -77,7 +77,7 @@ test('offsets preserve baseline capacity, grow only for shifted plants, and reco
     assert.equal(tooMany.ok, false); assert.ok(tooMany.capacity > 0); // CHANGE
     const partial = api.proposePlantingGeometry({ ...request, plantCount: tooMany.capacity }); // CHANGE
     assert.equal(partial.ok, true); assert.equal(partial.fittedPlantCount, tooMany.capacity); // CHANGE
-    assert.equal(partial.plantCount, 165); assert.equal(partial.offsetOmittedPlantCount, 22); // CHANGE: known bed-edge losses are not replaced to fill the original recommendation.
+    assert.equal(partial.plantCount, 140); assert.equal(partial.offsetOmittedPlantCount, 10); // CHANGE: the 300 cm square fits 15 by 10 slots and the shift omits one column.
     for (const offset of [-100000, 100000]) { // CHANGE
         const none = api.proposePlantingGeometry({ ...request, offsetXCm: offset }); // CHANGE
         assert.equal(none.ok, false); assert.equal(none.capacity, tooMany.capacity); assert.equal(none.slots.length, 0); // CHANGE

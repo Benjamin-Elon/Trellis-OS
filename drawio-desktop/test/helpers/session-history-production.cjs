@@ -1,0 +1,140 @@
+/** Run inside the existing isolated desktop fixture. Only synthetic crop inputs cross the test seam. */ // NEW
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { makeCity, makePlant, makeInputs } = require('./garden-scheduler-harness.cjs');
+
+/** Collect detached canonical facts at native publication, before deferred listeners or saves. */
+async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded) { // CHANGE
+    const sharing = Trellis.sharing, history = graph.__trellisSessionHistory, guard = TrellisSessionHistory;
+    const file = smokeUi.getCurrentFile(), model = graph.model;
+    const check = (condition, message) => { if (!condition) throw Error(message); };
+    const capture = (xml = smokeUi.getFileData()) => guard.capture(xml).objects;
+    const diff = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter(key => guard.fingerprint(a.get(key)) !== guard.fingerprint(b.get(key)));
+    const stage = (label, facts) => console.log('CLUSTER_STAGE: history ' + label + ' ' + JSON.stringify(facts));
+    const save = async () => {
+        await sharing.settleObjectEdits();
+        await frames();
+        check(!file.isModified(), 'Project still modified after save');
+        return capture(await sharing.historyXml());
+    };
+    check(Trellis.users.isAdmin() && sharing.getInfo()?.managed && graph.__trellisProjectFormat === 2, 'Expected a managed admin project');
+    graph.__trellisQuickstart?.setPreferences({ automatic: false, readAloud: false });
+    graph.__trellisQuickstart?.close();
+    const starter = Object.values(model.cells).find(cell => cell.getAttribute?.('garden_module') === '1');
+    const garden = starter || graph.__trellisModules.createModuleAtPoint({ x: 1000, y: 1000 }, 'garden');
+    await frames();
+    if (garden.getAttribute('trellis_reference_pending') === '1') {
+        const definitions = await graph.__trellisReferences.initialize(garden);
+        const city = (await trellisGardenLibrary.cities()).cities[0];
+        definitions.finalize(city.cityId);
+        model.beginUpdate();
+        try { definitions.apply(); } finally { model.endUpdate(); }
+    }
+    while (smokeUi.dialog) smokeUi.hideDialog();
+    const bed = graph.insertVertex(garden, null, value({ garden_bed: 1, label: 'History test' }), 200, 200, 100, 150, 'dashed=1;');
+    graph.setSelectionCell(bed);
+    const neighbor = folded && graph.insertVertex(garden, null, value({ // NEW: persist an expanded planting before applying this user's preference.
+        tiler_group: 1, plant_abbr: 'RAD', plant_name: 'Radish', spacing_cm: 30, bed_auto_fit: 0,
+        season_start_year: TrellisPreferences.gardenView(smokeUi).getYear(garden), // NEW: the production dashboard hides undated annual plantings.
+        trellis_reference_pin: graph.__trellisReferences.read(garden).current, trellis_owner_user_id: Trellis.users.getCurrentUser().id
+    }), 350, 200, 90, 90, 'verticalAlign=top;');
+    await save();
+    if (neighbor) { // NEW
+        const live = model.getCell(neighbor.id); // CHANGE: the accepted save can replace renderer cells.
+        check(live?.getAttribute('tiler_group') === '1', 'Saved neighbor missing');
+        const expanded = capture();
+        const fold = USL.tiler.setPlantingGroupDetail(live, false); // CHANGE
+        check(fold.ok, 'Cannot fold neighbor: ' + fold.reason);
+        await frames();
+        check(live.getAttribute('lod_collapsed') === '1', 'The neighbor did not fold'); // NEW
+        check(!diff(expanded, capture()).length && !file.isModified(), 'Fold changed the saved project');
+        graph.setSelectionCell(bed); // NEW: continue from the scheduling target.
+    }
+    stage('bed saved', { bed: bed.id });
+    // Companion defaults query the same immutable garden scope as interactive scheduling.
+    const scope = graph.__trellisReferences.sqlContext(bed, { editable: false });
+    let hooks;
+    window.__TRELLIS_PLANTING_SCHEDULER_TEST__ = true;
+    try { hooks = window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__.forReferenceScope(scope); }
+    finally { delete window.__TRELLIS_PLANTING_SCHEDULER_TEST__; }
+    const rows = TrellisReferenceCore.project(graph.__trellisReferences.read(garden)).tables;
+    const crop = rows.Plants.find(row => /basil/i.test(row.plant_name)) || rows.Plants.find(row => Number(row.annual) === 1);
+    check(crop, 'Missing annual crop definition');
+    const inputs = makeInputs(hooks, { plant: makePlant(hooks, { ...crop, spacing_cm: 30 }), city: makeCity(hooks) });
+    const result = hooks.computeScheduleResult(inputs);
+    const creation = await hooks.prepareBedScheduleCreation(smokeUi, bed, inputs, result);
+    undo.clear();
+    const before = capture(), entries = [];
+    function recorded() { entries.push(capture()); }
+    undo.addListener(mxEvent.ADD, recorded);
+    const taskTemplate = { version: 2, rules: titles.map((title, index) => ({
+        id: 'task' + index, title, startAnchorStage: 'SOW', startOffsetDays: index, endMode: 'fixed_days', durationDays: 0
+    })) };
+    let group;
+    try {
+        group = await hooks.applyScheduleToGraph(smokeUi, bed, inputs, {
+            result, taskTemplate, createTargetCell: creation.createTargetCell, applyCompanionSetDefaults: true
+        });
+    } finally {
+        undo.removeListener(recorded);
+        await scope.release();
+    }
+    const tasks = String(group.getAttribute('linkedTo') || '').split(',').filter(id => model.getCell(id)?.getAttribute('kanban_card') === '1');
+    const circles = (group.children || []).filter(cell => cell.getAttribute('plant_tiler') === '1').map(cell => cell.id);
+    stage('created', { group: group.id, tasks, circles: circles.length, entries: entries.length });
+    check(tasks.length === titles.length && circles.length && entries.length === 1, 'Fixture did not generate one complete schedule');
+    const accepted = await save(), saved = capture(), ids = [group.id, ...tasks, ...circles];
+    if (neighbor) ids.push(neighbor.id); // NEW
+    const state = () => ({
+        cursor: undo.indexOfNextAdd, size: undo.history.length, revision: graph.__trellisSharedPolicy?.policyRevision,
+        holds: (sharing.getStatus()?.collaboration?.holds || []).map(h => h.key),
+        first: history.diagnostics().firstFailure, last: history.diagnostics().lastFailure
+    });
+    // Report names of changed attributes without logging their values.
+    const recordedDrift = diff(entries[0], saved).map(key => {
+        const a = entries[0].get(key), b = saved.get(key);
+        const names = node => node?.getAttributeNames() || [];
+        const attributes = [...new Set([...names(a?.node), ...names(b?.node)])]
+            .filter(name => a?.node.getAttribute(name) !== b?.node.getAttribute(name));
+        return { key, attributes, geometry: a?.geometry !== b?.geometry,
+            children: [entries[0], saved, accepted].map(objects => objects.get(key)?.children) };
+    });
+    stage('saved', { ...state(), recordedDrift, acceptedDrift: diff(saved, accepted) });
+    check(!recordedDrift.length && !diff(saved, accepted).length, 'History publication, live layout and signed save must agree'); // NEW
+    for (const direction of ['undo', 'redo']) {
+        const target = direction === 'undo' ? before : saved;
+        const applied = await undo[direction]();
+        const differences = diff(target, capture());
+        stage(direction, { ...state(), applied, differences });
+        if (!applied) {
+            const failure = history.diagnostics().firstFailure;
+            check(!diff(saved, capture()).length && undo.indexOfNextAdd === 1 && undo.history.length === 1 && direction === 'undo',
+                'Blocked request did not preserve the saved edit');
+        } // CHANGE: every rejection now fails this regression.
+        check(applied && !differences.length && undo.history.length === 1, direction + ' failed to restore one complete command');
+        const persisted = await save();
+        if (neighbor) check(model.getCell(neighbor.id)?.getAttribute('lod_collapsed') === '1', direction + ' lost the fold'); // NEW
+        check(!diff(target, persisted).length, direction + ' differs from accepted state');
+    }
+    await smokeUi.fileLoaded(null, true);
+    check(await TrellisGardenHome.openPath(smokeUi, sample.path), 'Reopening failed');
+    await sharing.whenDocumentReady();
+    const reopened = capture();
+    check(!undo.history.length && ids.every(id => model.getCell(id)), 'Reopen lost children or retained native history');
+    return diff(saved, reopened).filter(key => ids.includes(JSON.parse(key)[1]));
+}
+
+module.exports = async function ({ run, project, until }) {
+    await run('Trellis.sharing.whenDocumentReady().then(()=>Trellis.sharing.settleObjectEdits()).then(()=>true)');
+    await until(() => run('Trellis.sharing.getStatus()?.editingAvailability?.available === true'), 'history coordinator');
+    const source = fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js'), 'utf8');
+    // Opt into the existing scoped command hooks without registering a second set of menus.
+    await run('window.savedLoadPlugin=Draw.loadPlugin;window.savedScheduler=USL.scheduler;Draw.loadPlugin=fn=>fn(smokeUi);window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true;void 0');
+    try { await run(source + '\n;void 0;'); }
+    finally { await run('Draw.loadPlugin=savedLoadPlugin;USL.scheduler=savedScheduler;delete window.__TRELLIS_PLANTING_SCHEDULER_TEST__;void 0'); }
+    const titles = process.argv.includes('--single-task') ? ['Sow'] : ['Sow', 'Inspect'];
+    const changed = await run('(' + exerciseHistory + ')(' + [makeCity, makePlant, makeInputs, JSON.stringify(titles), process.argv.includes('--folded-neighbor')].join(',') + ').catch(error=>{console.log("CLUSTER_STAGE: history "+error.stack);throw error})'); // CHANGE
+    assert.deepEqual(changed, []);
+    console.log('HISTORY_REOPEN_OK');
+};

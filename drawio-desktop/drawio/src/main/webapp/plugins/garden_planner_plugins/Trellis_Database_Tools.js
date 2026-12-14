@@ -101,13 +101,13 @@
 
     function loadDatabaseInfo(container) {
         if (!window.trellisApp || typeof window.trellisApp.getDatabaseInfo !== "function") {
-            container.textContent = "Database metadata is not available in this build.";
+            container.textContent = "Database information is not available in this version."; // CHANGE: plain-language UI.
             return;
         }
         window.trellisApp.getDatabaseInfo().then(function (info) {
             renderDatabaseInfo(container, info || {});
         }).catch(function (error) {
-            container.textContent = error && error.message ? error.message : String(error || "Database metadata could not be read.");
+            container.textContent = error && error.message ? error.message : String(error || "Database information could not be read."); // CHANGE: plain-language UI.
         });
     }
 

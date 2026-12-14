@@ -308,18 +308,47 @@ export function parseCliArgs(argv) { // CHANGE: exercise flag/path routing witho
 	return options;
 }
 
-/** Keep native windows and daemon owners serial while ordinary files use Node's normal concurrency. */ // CHANGE
+/** Large native graph and catalog fixtures compete for enough memory to stall other workers. */ // NEW
+const HEAVY_BUDGET_MINUTES = Object.freeze({ // NEW: reviewed limits from serial medians, see docs/test-suite.md.
+	'trellis-session-history-store.test.mjs': 4,
+	'scheduler-offline-recovery.test.cjs': 4,
+	'companion-layout-preview.test.cjs': 4,
+	'scheduler-timeline-timing.test.cjs': 19,
+	'scheduler-managed-editing.test.cjs': 16,
+	'module-creation-permissions.test.cjs': 10,
+	'garden-irrigation-planner.test.cjs': 10,
+});
+
+/** Keep heavyweight fixtures, native windows and daemon owners in separate serial groups. */ // CHANGE
 export function planTestLanes(testArgs, files, defaultDiscovery = false) { // CHANGE
 	const serialRuntime = /(?:trellis-(?:[\w-]+-runtime|save-stress|phase5-recovery|garden-communities|syncthing|proof-native))\.test\.mjs$/; // CHANGE: crash sweeps, directory benchmarks and service handoff timing need the same isolated resource window as daemon owners.
 	const native = /(?:-electron|(?:^|\/)(?:splash-dialog|trellis-file-opening|trellis-identity-gate))\.test\.cjs$/; // CHANGE: legacy mixed files also launch real Electron windows.
 	if (!defaultDiscovery) return [{ name: 'selected', testArgs: ['--test-concurrency=1', ...testArgs] }]; // CHANGE: explicit paths, globs and filter arguments pass through intact.
 	const flags = testArgs.filter(arg => !DEFAULT_TEST_PATTERNS.includes(arg)); // CHANGE
-	const lanes = [{ name: 'ordinary', files: [] }, { name: 'native', files: [] }, { name: 'runtime', files: [] }]; // CHANGE
+	const lanes = { ordinary: [], heavy: [], native: [], runtime: [] }; // CHANGE
 	for (const file of [...files].sort()) { // CHANGE
-		lanes[serialRuntime.test(file) ? 2 : native.test(file) ? 1 : 0].files.push(file); // CHANGE
+		const normalized = normalizeSlashes(file); // CHANGE
+		if (serialRuntime.test(normalized)) lanes.runtime.push(file);
+		else if (native.test(normalized)) lanes.native.push(file);
+		else if (Object.hasOwn(HEAVY_BUDGET_MINUTES, path.posix.basename(normalized))) lanes.heavy.push(file); // NEW
+		else lanes.ordinary.push(file);
 	} // CHANGE
-	return lanes.filter(lane => lane.files.length).map(lane => ({ name: lane.name, testArgs: [...flags, ...(lane.name === 'ordinary' ? [] : ['--test-concurrency=1']), ...lane.files] })); // CHANGE
+	return Object.entries(lanes).filter(([, group]) => group.length).map(([name, group]) => ({ // CHANGE
+		name, testArgs: [...flags, ...(name === 'ordinary' ? [] : ['--test-concurrency=1']), ...group]
+	}));
 } // CHANGE
+
+/** Node applies one timeout to every file in a process. Keep shard membership and explicit limits intact. */ // NEW
+function budgetedRuns(lane) {
+	if (lane.name !== 'heavy' || lane.testArgs.some(arg => /^--test-(?:shard|timeout)(?:=|$)/.test(arg))) return [lane];
+	const firstFile = lane.testArgs.lastIndexOf('--test-concurrency=1') + 1;
+	const flags = lane.testArgs.slice(0, firstFile);
+	return lane.testArgs.slice(firstFile).map(file => {
+		const name = path.posix.basename(normalizeSlashes(file));
+		const minutes = HEAVY_BUDGET_MINUTES[name];
+		return { name: 'heavy-' + name.split('.')[0], testArgs: [...flags, '--test-timeout=' + minutes * 60000, file] }; // NEW
+	});
+}
 
 /** Keep the latest raw lane stream beside its report, including malformed failure evidence. */ // CHANGE
 async function preserveLaneEvents(reportDir, laneName, raw) { // CHANGE
@@ -366,7 +395,7 @@ export async function runCli(argv = process.argv.slice(2), operations = {}) {
 	const tempDir = await makeTempDir(path.join(os.tmpdir(), 'trellis-test-events-'));
 	const lanes = planTestLanes(options.testArgs, options.defaultDiscovery ? await discover() : [], options.defaultDiscovery); // CHANGE
 	const events = [], phases = []; let exitCode = 0; // CHANGE
-	for (const lane of lanes) { // CHANGE: await every lane and retain all failures.
+	for (const lane of lanes.flatMap(budgetedRuns)) { // CHANGE: await every file budget and retain every failure.
 		console.log('\nTest lane: ' + lane.name); // CHANGE
 		const eventsPath = path.join(tempDir, lane.name + '.ndjson'); // CHANGE
 		const result = await runTests({ testArgs: lane.testArgs, eventsPath }); // CHANGE

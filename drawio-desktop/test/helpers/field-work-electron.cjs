@@ -46,6 +46,9 @@ async function run() { // NEW
     await click('Messages'); await until('document.querySelector("main h2")?.textContent==="Messages"', 'messages destination'); // NEW
     await click('Exchange'); await until('document.querySelector("main h2")?.textContent==="Exchange"', 'exchange destination'); await capture('exchange'); // NEW
     await evaluate('document.querySelector("#identity button").click()'); assert.equal(await evaluate('document.querySelector("main h2").textContent'), 'Account'); // NEW
+    const nativeBack = () => evaluate('window.dispatchEvent(new Event("trellisBack", {cancelable:true}))'); // NEW
+    assert.equal(await nativeBack(), false); await until('document.querySelector("main h2")?.textContent==="Exchange"', 'Back from Profile');
+    assert.equal(await nativeBack(), true, 'Root leaves the Android task available to background');
     await click('Work'); await until('document.querySelectorAll("#work-list > .work-task").length===5', 'returning to Work'); // NEW
     assert.equal(await evaluate('document.querySelectorAll(".work-break").length'), 1);
     assert.equal(await evaluate('document.querySelector("[data-task-id=readonly] .work-complete").disabled'), true);
@@ -73,9 +76,9 @@ async function run() { // NEW
     await evaluate('document.querySelector("[data-task-id=weed] .work-task-open").click()'); await until('!!document.querySelector(".work-schedule-info")', 'detail screen'); await settle(); await capture('task-detail');
     await evaluate('const note=document.querySelector(".work-screen input");note.value="Finish edges near path";note.dispatchEvent(new Event("change"))');
     await until('testWrites.length===2', 'signed progress and note outbox');
-    await click('‹ Back to work'); await settle(); assert.equal(await evaluate('scrollY'), scroll, 'Back restores work-list scroll.');
+    assert.equal(await nativeBack(), false); await settle(); assert.equal(await evaluate('scrollY'), scroll, 'Back restores work-list scroll.'); // CHANGE
     await evaluate('document.querySelector("[data-task-id=weed] .work-task-open").click()'); await click('Show planting groups'); await until('!!document.querySelector(".map-layer")', 'garden navigation');
-    await evaluate('document.getElementById("work-tab").click()'); await until('!!document.querySelector(".work-schedule-info")', 'return to detail');
+    assert.equal(await nativeBack(), false); await until('!!document.querySelector(".work-schedule-info")', 'return to detail'); // CHANGE
     await evaluate(`(async()=>{
         const{openStore}=await import('/field-store.js'),db=await openStore(),id=await db.get('selected-account'),account=await db.get('account:'+id),I=TrellisIdentityProtocol,genesis=account.events[0],vault=await I.unlockPassword(genesis.payload.credential,'work-test-password',id+':'+genesis.payload.id),keys=await I.open(account.vault,vault,id+':'+account.deviceId),record=await db.get((await db.get('work-index:'+id))[0]);vault.fill(0);
         const work=TrellisFieldProtocol.mergeUpdates(record.work,record.pending).work;work.packageId=crypto.randomUUID();work.exportedAt=Date.now()+100;const refreshed=TrellisFieldProtocol.refreshWork(work,record.pending);await db.put((await db.get('work-index:'+id))[0],{...record,work,display:refreshed.work,pending:refreshed.pending}); // CHANGE: received-package fixture; automatic authenticated transport has its own integration suite.
@@ -111,7 +114,7 @@ async function run() { // NEW
     await evaluate('document.querySelector("#identity button").click()'); await click('Log out'); await until('!!document.querySelector("input[type=password]")', 'logout boundary'); // NEW
     assert.equal(await evaluate('document.getElementById("app-navigation").hidden'), true); assert.equal(await evaluate('document.getElementById("work-navigation").hidden'), true); // NEW
     assert.deepEqual(errors, []);
-    fs.writeFileSync(path.join(output, 'checks.json'), JSON.stringify({ passed: true, widths: [320, 360, 412, 768], assertions: ['agenda and breaks', 'permission controls', 'duplicate completion', 'completed row position', 'linked alert prompt', 'planning groups', 'location search and filter', 'detail/map/back navigation', 'scroll restoration', 'signed offline edits', 'signed desktop acknowledgments', 'day/tab retention'], errors }, null, 2));
+    fs.writeFileSync(path.join(output, 'checks.json'), JSON.stringify({ passed: true, widths: [320, 360, 412, 768], assertions: ['agenda and breaks', 'permission controls', 'duplicate completion', 'completed row position', 'linked alert prompt', 'planning groups', 'location search and filter', 'detail/map/back navigation', 'scroll restoration', 'signed offline edits', 'received package fixture', 'day/tab retention', 'conditional Work navigation', 'logout boundary'], errors }, null, 2)); // CHANGE: real encrypted delivery is checked by the separate field processing suite.
     console.log('Field work UI passed; screenshots and checks: ' + output);
 }
 run().then(() => { clearTimeout(timer); window?.destroy(); server?.close(); app.exit(0); }, error => { console.error(error.stack); console.error(errors); clearTimeout(timer); window?.destroy(); server?.close(); app.exit(1); }); // NEW

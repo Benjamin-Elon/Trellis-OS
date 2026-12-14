@@ -4250,7 +4250,7 @@ EditorUi.prototype.redo = function(evt) // CHANGE: carry optional keyboard repea
 		}
 		else
 		{
-			this.editor.undoManager.redo(evt); // CHANGE
+			return this.editor.undoManager.redo(evt); // CHANGE
 		}
 	}
 	catch (e)
@@ -4278,12 +4278,12 @@ EditorUi.prototype.undo = function(evt) // CHANGE: carry keyboard repeat evidenc
 			if (value == graph.cellEditor.textarea.innerHTML)
 			{
 				graph.stopEditing(true);
-				this.editor.undoManager.undo(evt); // CHANGE
+				return this.editor.undoManager.undo(evt); // CHANGE
 			}
 		}
 		else
 		{
-			this.editor.undoManager.undo(evt); // CHANGE
+			return this.editor.undoManager.undo(evt); // CHANGE
 		}
 	}
 	catch (e)

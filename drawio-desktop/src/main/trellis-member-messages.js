@@ -13,13 +13,13 @@ export const memberEditDeadline = message => message.editSession ? message.editS
 /** Reject unsupported or malformed chat checkpoint state before accepting portable authority. */ // NEW
 export function validateMemberMessageState(state) { // NEW
     const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-    if (state?.memberMessagingProtocol !== undefined && (![1, 2, 3].includes(state.memberMessagingProtocol) || !hash(state.memberMessagesRoot) || !Array.isArray(state.memberConversations) || state.memberConversations.some(id => !hash(id)) || new Set(state.memberConversations).size !== state.memberConversations.length)) reject('Invalid member messaging checkpoint.'); // CHANGE
+    if (state?.memberMessagingProtocol !== undefined && (![1, 2, 3, 4].includes(state.memberMessagingProtocol) || !hash(state.memberMessagesRoot) || !Array.isArray(state.memberConversations) || state.memberConversations.some(id => !hash(id)) || new Set(state.memberConversations).size !== state.memberConversations.length)) reject('Invalid member messaging checkpoint.'); // CHANGE
     for (const [id, epoch] of [...Object.entries(state?.memberMessageMemberships || {}), ...Object.entries(state?.memberMessageDeviceMemberships || {})]) { safeId(id); if (!Number.isSafeInteger(epoch) || epoch < 0) reject('Invalid message membership epoch.'); }
 } // NEW
 export const memberProjectGroup = canvas => ({ kind: 'project', id: canvas.diagramId, anchor: canonical([canvas.shareId, canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey]) }); // NEW
 const reject = message => { throw Object.assign(new Error(message), { code: 'MEMBER_MESSAGE_REJECTED' }); }; // NEW
 export function memberGroupKey(group) { // NEW
-    if (!group || !['project', 'community'].includes(group.kind) || typeof group.anchor !== 'string' || !group.anchor) reject('Invalid message group.');
+    if (!group || !['project', 'community', 'offer-inquiry'].includes(group.kind) || typeof group.anchor !== 'string' || !group.anchor) reject('Invalid message group.'); // CHANGE
     safeId(group.id); return digest(canonical([group.kind, group.id, group.anchor]));
 } // NEW
 export function memberConversationId(group, participants = null) { // NEW
@@ -31,7 +31,7 @@ export function memberText(value) { // NEW
     textLimit(value, Math.min(LIMITS.text || 32768, 32768)); return value;
 } // NEW
 export const memberKeys = { conversation: id => 'conversation-' + id, message: id => 'message-' + digest(id), ordinal: (id, number) => 'ordinal-' + digest(canonical([id, number])), operation: id => 'operation-' + digest(id) }; // NEW
-export const memberIntentHash = p => digest(canonical({ action: p.action, conversationId: p.conversationId, messageId: p.messageId, identityId: p.identityId, participants: p.participants, expectedVersion: p.expectedVersion ?? null, body: p.envelope?.payload?.body || null, ...(p.version === 2 ? { version: 2, sessionId: p.sessionId || null, windowId: p.windowId || null, authorDeviceId: p.authorDeviceId } : {}), ...(p.version === 3 ? { version: 3, nameBody: p.nameEnvelope?.payload?.body || null, expectedNameVersion: p.expectedNameVersion ?? null } : {}) })); // CHANGE
+export const memberIntentHash = p => digest(canonical({ action: p.action, conversationId: p.conversationId, messageId: p.messageId, identityId: p.identityId, participants: p.participants, expectedVersion: p.expectedVersion ?? null, body: p.envelope?.payload?.body || null, ...(p.version === 2 ? { version: 2, sessionId: p.sessionId || null, windowId: p.windowId || null, authorDeviceId: p.authorDeviceId } : {}), ...(p.version === 4 ? { attachments: p.attachments } : {}), ...(p.version >= 3 ? { version: p.version, nameBody: p.nameEnvelope?.payload?.body || null, expectedNameVersion: p.expectedNameVersion ?? null } : {}) })); // CHANGE
 /** Names are plain, bounded text inside the participants' encrypted envelope; empty clears a name. */ // NEW
 export function memberConversationName(value) { // NEW
     if (typeof value !== 'string' || value.length > 120 || /[\u0000-\u001f\u007f]/.test(value)) reject('Use a conversation name of up to 120 characters on one line.'); // NEW
@@ -63,7 +63,7 @@ export function memberPrincipals(state, canvas, kind) { // NEW
 /** Verify an immutable author intent against the currently accepted roster. */ // NEW
 export function verifyMemberIntent(record, group, members) { // NEW
     const p = record?.payload;
-    if (p?.kind !== 'member-message-intent' || ![1, 2, 3].includes(p.version) || p.groupKey !== memberGroupKey(group) || !['send', 'edit', 'delete', ...(p.version === 2 ? ['begin-edit', 'renew-edit', 'end-edit'] : []), ...(p.version === 3 ? ['rename'] : [])].includes(p.action) || p.version === 3 && !['send', 'rename'].includes(p.action)) reject('Invalid message intent.'); // CHANGE
+    if (p?.kind !== 'member-message-intent' || ![1, 2, 3, 4].includes(p.version) || p.groupKey !== memberGroupKey(group) || !['send', 'edit', 'delete', ...(p.version === 2 ? ['begin-edit', 'renew-edit', 'end-edit'] : []), ...(p.version === 3 ? ['rename'] : [])].includes(p.action) || p.version === 3 && !['send', 'rename'].includes(p.action)) reject('Invalid message intent.'); // CHANGE
     if (p.version === 2 && (sessionAction(p.action) || p.action === 'edit')) { safeId(p.sessionId); safeId(p.windowId); if (!Number.isSafeInteger(p.expectedVersion) || p.expectedVersion < 1) reject('Invalid edit content version.'); } // CHANGE
     if (p.action === 'begin-edit' && p.sessionId !== p.operationId) reject('An edit session must use its unique begin operation ID.'); // CHANGE: an ended generation cannot be recreated by a different begin operation.
     for (const name of ['operationId', 'messageId', 'identityId', 'authorDeviceId', 'conversationId']) safeId(p[name]);
@@ -71,11 +71,13 @@ export function verifyMemberIntent(record, group, members) { // NEW
     if (!device || !verifyRecord(record, device.publicKey)) reject('Current member and approved device access are required.');
     if ((p.membershipEpoch || 0) !== (group.kind === 'community' ? person.membershipEpoch || 0 : device.membershipEpoch || 0) || group.kind === 'community' && (p.deviceMembershipEpoch || 0) !== (device.membershipEpoch || 0)) reject('Membership ended after this message was submitted.'); // NEW: old queued intents cannot revive after rejoining.
     if (p.conversationId !== memberConversationId(group, p.participants)) reject('The conversation audience changed.');
+    if (group.kind === 'offer-inquiry' && (members.length !== 2 || !p.participants || p.participants.length !== 2 || // NEW
+        !members.every(member => p.participants.includes(member.id)) || p.nameEnvelope || p.action === 'rename')) reject('The inquiry audience is fixed.');
     if (p.participants && (!p.participants.includes(person.id) || p.action === 'send' && p.newConversation && p.participants.some(id => !members.some(member => member.id === id)))) reject('Choose current members for a private conversation.');
     if (['send', 'edit'].includes(p.action) && (!p.envelope?.payload?.body?.data || p.envelope.payload.channelId !== 'member-chat-' + p.conversationId || !verifyRecord(p.envelope, device.publicKey))) reject('The encrypted message is invalid.'); // CHANGE
     const eligibleDevices = new Set(members.filter(member => !p.participants || p.participants.includes(member.id)).flatMap(member => member.devices.map(entry => entry.deviceId))); // NEW
     if (p.nameEnvelope || p.action === 'rename') { // NEW
-        if (p.version !== 3 || !p.participants || !['send', 'rename'].includes(p.action) || !p.nameEnvelope?.payload?.body?.data || p.nameEnvelope.payload.channelId !== 'member-name-' + p.conversationId || !verifyRecord(p.nameEnvelope, device.publicKey) || (p.nameEnvelope.payload.envelopes || []).some(wrap => !eligibleDevices.has(wrap.deviceId))) reject('Invalid private conversation name.'); // NEW
+        if (p.version < 3 || !p.participants || !['send', 'rename'].includes(p.action) || !p.nameEnvelope?.payload?.body?.data || p.nameEnvelope.payload.channelId !== 'member-name-' + p.conversationId || !verifyRecord(p.nameEnvelope, device.publicKey) || (p.nameEnvelope.payload.envelopes || []).some(wrap => !eligibleDevices.has(wrap.deviceId))) reject('Invalid private conversation name.'); // NEW // CHANGE
     } // NEW
     if (['send', 'edit'].includes(p.action) && (p.envelope.payload.envelopes || []).some(wrap => !eligibleDevices.has(wrap.deviceId))) reject('Message recipients changed. Reconnect before delivery.'); // CHANGE
     if (Buffer.byteLength(canonical(record)) > LIMITS.record) reject('The message exceeds its delivery limit.');
@@ -98,7 +100,7 @@ function messageHeads(p, old, before, members, at) { // NEW
         return [[memberKeys.conversation(p.conversationId), before], [memberKeys.message(p.messageId), message], [memberKeys.ordinal(p.conversationId, old.ordinal), message], [memberKeys.operation(p.operationId), outcome]];
     } // CHANGE
     const version = (before?.version || 0) + 1, ordinal = old?.ordinal || (before?.count || 0) + 1;
-    const message = { type: 'member-message', id: p.messageId, conversationId: p.conversationId, author: p.identityId, ordinal, version, acceptedAt: old?.acceptedAt ?? at, editUntil: p.version === 2 && p.action === 'edit' ? at + MEMBER_EDIT_MS : old ? memberEditDeadline(old) : at + MEMBER_EDIT_MS, deleted: p.action === 'delete', edited: p.action === 'edit' || !!old?.edited, envelope: p.action === 'delete' ? old?.envelope : p.envelope }; // CHANGE
+    const message = { type: 'member-message', ...(p.attachments ? { attachments: p.attachments } : {}), id: p.messageId, conversationId: p.conversationId, author: p.identityId, ordinal, version, acceptedAt: old?.acceptedAt ?? at, editUntil: p.version === 2 && p.action === 'edit' ? at + MEMBER_EDIT_MS : old ? memberEditDeadline(old) : at + MEMBER_EDIT_MS, deleted: p.action === 'delete', edited: p.action === 'edit' || !!old?.edited, envelope: p.action === 'delete' ? old?.envelope : p.envelope }; // CHANGE
     const incoming = { ...(before?.incoming || {}) };
     if (p.action !== 'delete') for (const member of members) if (member.id !== p.identityId && (!p.participants || p.participants.includes(member.id))) incoming[member.id] = version;
     const activity = { ...(before?.activity || {}) }; if (p.action !== 'delete') activity[p.identityId] = version; // NEW
@@ -111,6 +113,13 @@ function messageHeads(p, old, before, members, at) { // NEW
 
 /** Validate authorship and leases before writing heads and again when replaying accepted proofs. */ // CHANGE
 function validateMessageChange(p, old, acceptedAt, protocol, before) { // CHANGE
+    // Only a new send can introduce encrypted objects. Keys stay inside the participant envelope. // NEW
+    if (p.version === 4) { // NEW
+        const hashes = p.attachments; // NEW
+        if (p.action !== 'send' || !Array.isArray(hashes) || ![2, 4, 6].includes(hashes.length) || // NEW
+            new Set(hashes).size !== hashes.length || hashes.some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) reject('Invalid message attachment addresses.'); // NEW
+    } else if (p.attachments !== undefined && p.action !== 'edit') reject('Unexpected attachments.'); // NEW
+    if (p.action === 'edit' && canonical(p.attachments ?? null) !== canonical(old?.attachments ?? null)) reject('Send replacement photos in another message.'); // NEW
     if (p.action === 'rename') { // NEW
         if (!before?.participants || !before.participants.includes(p.identityId) || p.expectedNameVersion !== (before.name?.version || 0)) reject('The conversation name changed. Refresh before renaming.'); // NEW
         return; // NEW

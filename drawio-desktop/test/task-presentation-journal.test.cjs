@@ -23,6 +23,28 @@ function fixture(t, withBoard = true, cardCount = 1) { // CHANGE
     return {...h,value,unrelated,board,lane,card,refresh,turn,journal:()=>journal}; // CHANGE
 } // CHANGE
 
+test('a complete presentation reflow batches lane refreshes into the board refresh', async t => { // NEW
+    const h = fixture(t, true, 12), { graph, board } = h;
+    await h.turn();
+    const counts = { boards: 0, lanes: 0, validations: 0 };
+    const refresh = graph.refresh, validate = graph.view.validate;
+    graph.refresh = function(cell) {
+        if (cell === board) counts.boards++;
+        if (cell?.parent === board) counts.lanes++;
+        return refresh.apply(this, arguments);
+    };
+    graph.view.validate = function() {
+        counts.validations++;
+        return validate.apply(this, arguments);
+    };
+    try { h.refresh(); }
+    finally { graph.refresh = refresh; graph.view.validate = validate; }
+    t.diagnostic(JSON.stringify(counts));
+    assert.equal(counts.boards, 1);
+    assert.equal(counts.lanes, 0);
+    assert.ok(counts.validations < 34); // NEW: unbatched fixture validated once per lane plus board passes.
+});
+
 test('task replay with no boards preserves independent folding, geometry and the registry object', async t => { // CHANGE
     const h=fixture(t,false), {graph,unrelated}=h, registry=graph.model.cells; await h.turn(); // CHANGE
     h.undoManager.clear(); const xml=h.ui.getFileData(); // CHANGE
@@ -75,6 +97,7 @@ test('failed task rendering rolls back its own changes and allows the next refre
     const h=fixture(t),{graph}=h;await h.turn();h.undoManager.clear();const before=h.ui.getFileData(),refresh=graph.refresh;let fail=true; // CHANGE
     graph.refresh=function(cell){if(fail&&cell===h.board){fail=false;throw new Error('Injected layout failure');}return refresh.apply(this,arguments);}; // CHANGE
     try{assert.throws(()=>h.refresh(),/Injected layout failure/);}finally{graph.refresh=refresh;} // CHANGE
+    assert.ok(!graph.__trellisLocalViewChanging, 'a failed render must release the module listener guard'); // NEW
     h.refresh();await h.turn();assert.equal(h.ui.getFileData(),before);assert.equal(h.undoManager.history.length,0);assert.equal(graph.model.getCell(h.card.id),h.card); // CHANGE
 }); // CHANGE
 

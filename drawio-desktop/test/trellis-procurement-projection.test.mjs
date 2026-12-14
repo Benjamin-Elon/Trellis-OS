@@ -62,3 +62,9 @@ test('legacy irrigation paths retain measured demand and require review for unme
     assert.equal(row.quantity, 0); assert.match(row.issue, /route length/); // NEW
 }); // NEW
 
+
+test('a planned 900-unit bent pipe adds nine metres to the existing twelve', () => { // NEW
+    const pipe='<object id="demoedge" irrigation_pipe_edge="1" irrigation_pipe_part_id="pipe" irrigation_part_state="planned"><mxCell edge="1" parent="north"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="0" as="sourcePoint"/><Array as="points"><mxPoint x="300" y="0"/></Array><mxPoint x="300" y="600" as="targetPoint"/></mxGeometry></mxCell></object>';
+    const facts=purchasingFacts(xml().replace('</root>',pipe+'</root>'),workspace(),2027);
+    assert.equal(facts.requirements.find(r=>r.section==='irrigation').quantity,21);
+});

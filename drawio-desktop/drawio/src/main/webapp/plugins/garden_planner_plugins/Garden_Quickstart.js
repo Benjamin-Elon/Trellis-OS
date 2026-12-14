@@ -66,6 +66,7 @@
         let browser = null, focusTask = false, pendingFocus = null; const disclosures = new Map(); // NEW: presentation state never replaces the live guide or enters progress storage.
         const managementRows = new Map(); // NEW: mounted hosts and authority reads have separate lifecycles.
         const sessionPreferences = new Map(), unsavedPreferences = new Set(); // NEW: unavailable storage retains each identity's choices across project openings.
+        const dismissalSessions = new Map(); let automaticAppearance = false, hintAttempted = false, optOutHint = null; // NEW: dismissal signals belong only to this editor session and identity.
         const confirmedManagementProjects = new Map(); // CHANGE: first-visit grant signals remain bound to the receiving identity.
         let authorityNeedsServices = true; // NEW: graph edits do not repeatedly enumerate remote catalogs.
         let identityStatusGeneration = 0; // NEW: initial identity discovery cannot overwrite a newer live status.
@@ -114,17 +115,74 @@
             show({ ...request, automatic: true }); // NEW
         } // NEW
         function openQuickstart() { // NEW
+            useGuide(); // CHANGE: manually requested help cancels an unshown dismissal hint.
             const request = surfaceRequest(activeOwner()); if (request) { show(request); return; } // NEW
             close(); contextual = suspended = null; browserOnly = true; active = true; preferences.collapsed = false; ensureCard(); openBrowser(); observe(); render(); // NEW
         } // NEW
         /** Closing either help flow dismisses automatic help for the current native visit. */ // NEW
         function dismissGuide() { // NEW
+            if (automaticAppearance && (active || offering) && !browser && !recovery && preferences.automatic !== false) dismissalSession().count = Math.min(3, dismissalSession().count + 1); // NEW: only an explicit close of automatic guidance counts.
             const owner = activeOwner(); if (owner && visits.has(owner)) visits.get(owner).dismissed = true; // NEW
             if (contextual) closeContext(); else close(); // NEW
         } // NEW
         function disableAutomatic() { // NEW
             preferences.automatic = false; pendingRecovery = { identity, owner: frameFor(contextual?.context.ownerElement || currentSurface()) }; // NEW
+            closeOptOutHint(); if (offering) close(); // NEW: the startup offer has no workflow to retain after opt-out.
             persist(); root.dispatchEvent(new root.CustomEvent('trellisQuickstartPreferencesChanged')); scheduleDiscovery(); // NEW
+        } // NEW
+        /** Session signals never enter personal preferences or diagram data. */ // NEW
+        function dismissalSession() { // NEW
+            if (!dismissalSessions.has(identity)) dismissalSessions.set(identity, { count: 0, shown: false }); // NEW
+            return dismissalSessions.get(identity); // NEW
+        } // NEW
+        function hintRequested() { // NEW
+            const session = dismissalSession(); // NEW
+            return !!root.TrellisPopup && automaticAppearance && !hintAttempted && preferences.automatic !== false && session.count >= 3 && !session.shown && !browser && !browserOnly && !recovery; // NEW
+        } // NEW
+        /** Deliberate use turns the current appearance into an engaged guide rather than a dismissal signal. */ // NEW
+        function useGuide() { // NEW
+            dismissalSession().count = 0; automaticAppearance = false; closeOptOutHint(); // NEW
+        } // NEW
+        /** The checkbox is the inverse of the existing automatic preference, including changes made in Settings. */ // NEW
+        function renderAutomaticControl(use) { // NEW
+            const label = use('automatic-control', () => { // NEW
+                const label = element('label'), input = element('input', null, label); input.type = 'checkbox'; input.dataset.quickstartFocus = 'disable-automatic'; // NEW
+                label.appendChild(document.createTextNode(' Don’t show automatically again')); // NEW
+                label.addEventListener('mousedown', event => event.preventDefault()); // NEW: toggling help must not blur-save a native draft.
+                input.addEventListener('change', () => { // NEW
+                    useGuide(); // NEW
+                    if (input.checked) disableAutomatic(); // NEW
+                    else { pendingRecovery = null; setPreferences({ automatic: true }); } // NEW
+                }); // NEW
+                return label; // NEW
+            }); // NEW
+            label.firstElementChild.checked = preferences.automatic === false; // NEW
+        } // NEW
+        /** Retire the popup before its card/anchor disappears; dismissing a hint never changes preferences. */ // NEW
+        function closeOptOutHint() { // NEW
+            if (!optOutHint) return; const hint = optOutHint; optOutHint = null; // NEW
+            const focused = hint.element.contains(document.activeElement); // NEW
+            hint.popup.dispose(); hint.element.remove(); hint.anchor.removeAttribute('aria-describedby'); hint.anchor.parentElement?.classList.remove('trellis-quickstart-target'); // NEW
+            if (focused && visible(hint.anchor)) hint.anchor.focus({ preventScroll: true }); // NEW
+            schedule(); // NEW
+        } // NEW
+        /** One nonmodal, bounded popup draws attention without taking focus from native drafts. */ // NEW
+        function renderOptOutHint() { // NEW
+            if (optOutHint) { optOutHint.anchor.scrollIntoView?.({ block: 'nearest' }); optOutHint.popup.reposition(); return; } // NEW: keep the pointed control visible when the companion reflows.
+            if (!hintRequested() || !root.TrellisPopup) return; // NEW
+            const anchor = card?.querySelector('input[data-quickstart-focus="disable-automatic"]'); if (!visible(anchor)) return; // NEW
+            hintAttempted = true; // NEW: an unplaceable anchor retries on a later appearance rather than causing a render loop.
+            anchor.scrollIntoView?.({ block: 'nearest' }); // NEW
+            const popup = element('aside', null, card); popup.id = 'trellis-quickstart-opt-out-hint'; popup.setAttribute('role', 'note'); // NEW
+            popup.style.cssText = 'width:280px;max-width:280px;padding:10px;border:1px solid var(--trellis-blue-border,#2563eb);border-radius:8px;background:var(--trellis-surface-base,#F5F0E6);color:var(--trellis-surface-ink,#172033);box-shadow:0 4px 18px #0003;font:12px/1.45 Arial,sans-serif'; // NEW
+            element('p', 'Prefer to explore on your own? Check this to stop automatic Quickstart. You can turn it back on later.', popup); // NEW
+            const done = element('button', 'Got it', popup); done.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(done, 'close', { compact: true }); // NEW
+            done.addEventListener('mousedown', event => event.preventDefault()); done.addEventListener('click', closeOptOutHint); // NEW
+            const controller = root.TrellisPopup.create({ element: popup, owner: card, anchor, boundary: document.documentElement, requestClose: closeOptOutHint }); // NEW
+            optOutHint = { element: popup, anchor, popup: controller }; // NEW
+            if (controller.open() === false || !optOutHint) { closeOptOutHint(); return; } // NEW
+            dismissalSession().shown = true; anchor.setAttribute('aria-describedby', popup.id); anchor.parentElement.classList.add('trellis-quickstart-target'); // NEW
+            root.clearTimeout(pacingTimer); pacingTimer = null; stopSpeech(); // NEW
         } // NEW
         /** The recovery tour is a one-time opt-out exception, never an automatic opt-in. */ // NEW
         function renderRecovery() { // NEW
@@ -135,6 +193,7 @@
                 guideText(use, 'recovery-text', 'p', control ? 'Turn on Show Quickstart automatically to resume unfinished guides. Help → Quickstart always opens help manually.' : 'Restore automatic guides in Settings → User Preferences → Help. Open User Preferences to find the switch.'); // NEW
                 if (!control) guideButton(use, 'preferences', 'Open User Preferences', async () => { await root.TrellisSettings.open(ui, { tab: 'preferences' }); if (recovery) { recovery.opened = true; renderRecovery(); } }); // NEW
                 guideButton(use, 'recovery-done', 'Done', () => { recovery = null; close(); }); // NEW
+                if (storageWarning) guideText(use, 'recovery-warning', 'p', storageWarning, true); // NEW: canvas opt-out must retain any session-only preference warning.
             }); // NEW
             highlight(control); control?.scrollIntoView?.({ block: 'nearest' }); // NEW
             if (recovery.opened && !control) { recovery = null; close(); } // NEW
@@ -171,7 +230,7 @@
         } // NEW
         function pacingBlocked() { // NEW
             const owner = lesson?.guide.owner, top = activeOwner(); // NEW
-            return paused || browser || preferences.collapsed || document.hidden || !active || recovery || !visible(owner) || top && !owner.contains(top) && !top.contains(owner); // NEW
+            return paused || browser || optOutHint || hintRequested() || preferences.collapsed || document.hidden || !active || recovery || !visible(owner) || top && !owner.contains(top) && !top.contains(owner); // CHANGE: an opt-out hint holds automatic teaching in place.
         } // NEW
         function earnStep(guide, step, advance = true) { // NEW
             if (!step || !applicable(guide, step)) return; const saved = sectionProgress(guide.context, guide.section), key = stepKey(guide, step), newly = !saved.completed[key]; if (saved.finished) return; // NEW
@@ -207,7 +266,7 @@
             startLesson(guide, detail, unavailable); const saved = sectionProgress(guide.context, guide.section), steps = teachingSteps(guide).filter(step => applicable(guide, step)); // NEW
             guideText(use, 'task-progress', 'div', saved.finished ? 'Guide complete' : steps.filter(step => saved.completed[stepKey(guide, step)]).length + ' of ' + steps.length + ' tasks complete', true); // CHANGE
             guideButton(use, 'pause-progress', paused ? 'Resume' : 'Pause', () => { paused = !paused; root.clearTimeout(pacingTimer); pacingTimer = null; stopSpeech(); if (!paused && lesson && lesson.step.completion.kind !== 'explanation' && saved.completed[stepKey(guide, lesson.step)]) advanceLesson(guide, lesson.step); }); // NEW
-            guideButton(use, 'disable-automatic', 'Don’t show automatically again', disableAutomatic, preferences.automatic === false); // NEW
+            renderAutomaticControl(use); // CHANGE
         } // NEW
         /** A capability binds native asynchronous success to the initiating identity, visit and record. */ // NEW
         function captureTask(action, owner = activeOwner()) { // NEW
@@ -233,6 +292,7 @@
             const guide = teachingGuide(); if (!guide || !guide.owner?.contains(node) || card?.contains(node) || browser || recovery) return; // NEW
             const step = teachingSteps(guide).find(item => teachingNodes(guide, item).some(target => target === node || target.contains(node))); // NEW
             if (!step || !applicable(guide, step)) return; // NEW
+            useGuide(); // NEW: only the existing deliberate native-field path cancels dismissal signals.
             if (lesson?.step.id !== step.id || lesson?.guide.owner !== guide.owner) selectTeachingStep(guide, step); // NEW
             if (!earn || step.completion.kind !== 'fields') return; visitedFields.set(node, taskSignature(guide.owner) + ':' + fieldRecord(node)); // NEW
             const record = fieldRecord(node), signature = taskSignature(guide.owner); // CHANGE // NEW
@@ -263,7 +323,7 @@
         function setPreferences(value) { // CHANGE
             if (disposed) return; // CHANGE
             if (typeof value.readAloud === 'boolean') { preferences.readAloud = value.readAloud; speechWarning = ''; stopSpeech(); cancelPacing(); } // CHANGE
-            if (typeof value.automatic === 'boolean') preferences.automatic = value.automatic; // CHANGE
+            if (typeof value.automatic === 'boolean') { preferences.automatic = value.automatic; pendingRecovery = null; useGuide(); } // CHANGE: Settings changes retire pending opt-out presentation.
             persist(); schedule(); scheduleDiscovery(); root.dispatchEvent(new root.CustomEvent('trellisQuickstartPreferencesChanged')); // CHANGE
         } // CHANGE
         function helpContext(host) {
@@ -657,6 +717,7 @@
             node.addEventListener('mousedown', event => event.preventDefault()); // NEW: pointer navigation must not trigger a native field's blur-save.
             node.addEventListener('click', () => { // CHANGE
                 if (!node.isConnected) return; // NEW
+                if (buttonActions.get(node) !== dismissGuide) useGuide(); // NEW: guide actions reset the streak; Close retains its dismissal meaning.
                 notice = ''; // CHANGE
                 try { // CHANGE
                     const result = buttonActions.get(node)(); // CHANGE
@@ -789,7 +850,7 @@
             const bounded = { x: Math.max(8, Math.min(position.x, root.innerWidth - width - 8)), y: Math.max(8, Math.min(position.y, root.innerHeight - height - 8)) }; // NEW
             const left = bounded.x + 'px', top = bounded.y + 'px'; // CHANGE
             if (card.style.left !== left) card.style.left = left; // NEW
-            if (card.style.top !== top) card.style.top = top; // NEW
+            if (card.style.top !== top) card.style.top = top; optOutHint?.popup.reposition(); // CHANGE: the shared popup follows direct card movement as well as viewport changes.
             return bounded; // NEW: save viewport coordinates rather than an out-of-bounds pointer position.
         }
         /** Save preferred offsets only for deliberate movement, never for automatic avoidance or resizing. */ // CHANGE
@@ -938,6 +999,8 @@
             surface = cardAnchor = null; card = element('section'); card.className = 'trellis-quickstart-card'; card.style.position = 'fixed'; card.style.width = '310px'; card.setAttribute('aria-label', 'Trellis Quickstart'); // CHANGE
             card.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
             for (const event of ['mousedown', 'click', 'dblclick']) card.addEventListener(event, event => event.stopPropagation()); // NEW
+            card.addEventListener('click', event => { if (event.target.closest('summary')) useGuide(); }); // NEW: explicitly opening guide disclosures is deliberate use too.
+            card.addEventListener('change', event => { if (event.target.dataset.quickstartFocus !== 'disable-automatic') useGuide(); }); // NEW: selectors and narration choices are deliberate guide use.
             const header = element('header', null, card); dragHandle = createDragHandle(header); element('strong', 'Quickstart', header); // NEW
             header.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
             collapseButton = updateButton(createButton(header), 'Collapse', () => { preferences.collapsed = !preferences.collapsed; cancelPacing(); clearHighlight(); stopSpeech(); persist(); }); // CHANGE
@@ -958,7 +1021,7 @@
         }
         /** One playback request owns the whole prompt, including any introduction or recovery sentence. */ // CHANGE
         function narrate(detail, key) { // CHANGE
-            if (!preferences.readAloud || preferences.collapsed || paused || browser || document.hidden || !active || key === speechKey) return; // CHANGE
+            if (!preferences.readAloud || preferences.collapsed || paused || browser || optOutHint || hintRequested() || document.hidden || !active || key === speechKey) return; // CHANGE: do not speak over the opt-out explanation.
             stopSpeech(); speechKey = key; // CHANGE
             const sentences = detail.sentences || [detail.text]; // NEW
             const request = {}; utterance = request; let index = 0; // CHANGE
@@ -1376,7 +1439,7 @@
         function renderOffer(use) { // NEW
             guideText(use, 'offer-intro', 'p', 'Build your first garden plan, or find your way around a shared project.'); // CHANGE
             guideButton(use, 'offer-resume', 'Start / Resume', () => { offering = false; active = true; preferences.collapsed = false; bindGarden(); resumeStage(); observe(); persist(); }); // CHANGE
-            guideButton(use, 'offer-suppress', 'Do not show again', () => { disableAutomatic(); if (persist()) close(); }); // CHANGE
+            renderAutomaticControl(use); // CHANGE: startup and task guidance expose the same opt-out checkbox.
             const browse = guideButton(use, 'offer-sections', 'Browse help', openBrowser); // CHANGE
             if (focusTask) { pendingFocus = browse; focusTask = false; } // NEW
             if ([...managementRows.values()].some(rows => rows.length)) guideButton(use, 'offer-management', 'Management', () => show({ section: 'management' })); // NEW
@@ -1435,7 +1498,7 @@
             const narrationKey = [identity, documentId(), pageId(), p.gardenId, p.year, stageKey, container?.dataset.quickstartSurface || 'canvas', container?.dataset.quickstartSession || '', detail.speechContext || promptKey].join(':'); // CHANGE
             guideButton(use, 'browse-sections', 'Browse help', openBrowser); // NEW
             if (!container && !ui.dialog) { const checklist = disclosure(use, 'walkthrough-details', 'Walkthrough details'); updateSection(checklist, check => renderChecklist(check, p, values, stageKey)); } // NEW
-            const teaching = teachingGuide(); if (teaching) renderLearning(use, teaching, detail, false); // CHANGE
+            const teaching = teachingGuide(); if (teaching) renderLearning(use, teaching, detail, false); else renderAutomaticControl(use); // CHANGE: the canvas guide also retains its opt-out control.
             const options = disclosure(use, 'more-options', 'More options'); // NEW
             updateSection(options, option => { // NEW
                 if (retry && !recoveryRetry) guideButton(option, 'retry', 'Retry', () => { lastPromptKey = ''; }); // CHANGE
@@ -1455,6 +1518,7 @@
             if (recovery) { renderRecovery(); return; } // CHANGE
             scheduled = null; if (disposed || !active && !offering) return; // CHANGE
             if (userKey() !== identity) { resetIdentity(); return; }
+            if (hintRequested()) preferences.collapsed = false; // NEW: the pending explanation needs its checkbox visible.
             if (offering && !browserOnly && (ui.dialog || currentSurface())) return; // NEW: never interrupt startup or an existing modal.
             if (contextual) { // NEW: direct help is independent of garden/year prerequisites and journey completion.
                 const guide = contextualGuide(), owner = guide.owner; // CHANGE
@@ -1462,7 +1526,7 @@
                 ensureCard(); const top = activeOwner(); moveCard(owner && (!top || top === owner || top.contains(owner)) ? owner : top); if (dragging) return; // CHANGE
                 body.hidden = !!preferences.collapsed; setText(collapseButton, preferences.collapsed ? 'Expand' : 'Collapse'); setAttribute(collapseButton, 'aria-expanded', String(!preferences.collapsed));
                 if (!preferences.collapsed) { if (!renderBrowserView()) { updateSection(body, renderContext); restoreGuideFocus(); if (renderedContextDetail) presentInstruction(renderedContextDetail, 'section:' + guide.section + ':' + renderedContextDetail.speechContext + ':' + renderedContextDetail.index); } } else { clearHighlight(); stopSpeech(); } // CHANGE
-                renderManagementNotice(); return;
+                renderManagementNotice(); renderOptOutHint(); return; // CHANGE
             }
             if (browserOnly) { ensureCard(); renderBrowserView(); return; } // CHANGE
             bindGarden(); ensureCard();
@@ -1475,13 +1539,13 @@
             setText(collapseButton, collapsed ? 'Expand' : 'Collapse'); // CHANGE
             setAttribute(collapseButton, 'aria-expanded', String(!collapsed)); // CHANGE
             const values = active ? completions() : null; // CHANGE
-            if (active) { // NEW
+            if (active && !optOutHint && !hintRequested()) { // CHANGE: the hint also suspends automatic journey advancement.
                 if (!reviewing && preferences.journey === 'invitee') observeInviteeStage(progress().stage, container, values); // NEW
                 updateStage(container, values); // NEW
             }
             if (collapsed) { clearHighlight(); stopSpeech(); if (surface) placeCompanion([]); else clampCard(); return; } // CHANGE
             if (renderBrowserView()) return; // NEW
-            if (offering) { updateSection(body, renderOffer); restoreGuideFocus(); clampCard(); return; } // CHANGE
+            if (offering) { updateSection(body, renderOffer); restoreGuideFocus(); clampCard(); renderOptOutHint(); return; } // CHANGE
             const detail = introduceMode(container, instruction(values) || { text: narration.text('reopenTheCurrentWorkflowThenChooseRetry') }); // CHANGE
             const promptKey = progress().stage + ':' + (detail.index || 0) + ':' + detail.text; // CHANGE
             const targetKey = promptKey + ':' + (detail.speechContext || ''); // CHANGE
@@ -1490,6 +1554,7 @@
             presentInstruction(detail, targetKey); // CHANGE
             const teaching = teachingGuide(); if (teaching) startLesson(teaching, detail, false); // CHANGE // CHANGE
             if (focusKey && !focus.isConnected) [...card.querySelectorAll('[data-quickstart-focus]')].find(node => node.dataset.quickstartFocus === focusKey)?.focus({ preventScroll: true }); // CHANGE
+            renderOptOutHint(); // NEW: anchor the popup only after the card has its final placement.
         }
         function schedule() { if (!disposed && (active || offering) && scheduled == null) scheduled = root.setTimeout(render, 30); } // CHANGE
         /** Observe native owner/ancestor classes, excluding highlight-only changes that would feed back into rendering. */ // NEW
@@ -1505,15 +1570,17 @@
             observer = new MutationObserver(records => { if (records.some(event => !card?.contains(event.target) && event.target !== card && (event.attributeName === 'class' ? ownerClassChanged(event) : event.type === 'attributes' || ![...event.addedNodes, ...event.removedNodes].every(node => node === card)))) schedule(); }); // CHANGE
             observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['style', 'hidden', 'class', 'aria-hidden', 'disabled', 'open', TARGET, 'data-quickstart-crop', 'data-quickstart-year', 'data-quickstart-join', 'data-quickstart-form', 'data-quickstart-tab', 'aria-pressed', 'aria-disabled'] }); // CHANGE
         }
-        function close() { recovery = null; pendingAdvance.clear(); visitGeneration++; visitedFields = new WeakMap(); browserOnly = false; cancelPacing(); lesson = renderedContextDetail = null; browser = pendingFocus = null; focusTask = false; disclosures.clear(); pendingExit = null; reviewing = false; modeVisit = null; joinHandoff = null; finishDrag(true); stopSpeech(); focusedDemandLines.clear(); guidanceGeneration++; speechWarning = ''; active = false; offering = false; observer?.disconnect(); observer = null; sizeObserver?.disconnect(); clearHighlight(); root.clearTimeout(scheduled); scheduled = null; card?.remove(); card = body = cardAnchor = null; dragHandle = null; collapseButton = null; surface = null; ownerFrame = null; canvasPlacement = null; placementTarget = null; placementKey = ''; } // CHANGE
+        function close() { closeOptOutHint(); automaticAppearance = hintAttempted = false; recovery = null; pendingAdvance.clear(); visitGeneration++; visitedFields = new WeakMap(); browserOnly = false; cancelPacing(); lesson = renderedContextDetail = null; browser = pendingFocus = null; focusTask = false; disclosures.clear(); pendingExit = null; reviewing = false; modeVisit = null; joinHandoff = null; finishDrag(true); stopSpeech(); focusedDemandLines.clear(); guidanceGeneration++; speechWarning = ''; active = false; offering = false; observer?.disconnect(); observer = null; sizeObserver?.disconnect(); clearHighlight(); root.clearTimeout(scheduled); scheduled = null; card?.remove(); card = body = cardAnchor = null; dragHandle = null; collapseButton = null; surface = null; ownerFrame = null; canvasPlacement = null; placementTarget = null; placementKey = ''; } // CHANGE: retire owned hint presentation without counting internal lifecycle closes.
         function show(options) { // CHANGE: a named section suspends rather than rewrites the full walkthrough.
             if (disposed) return; // NEW
             if (options?.section != null && !catalog.sections[options.section]?.standalone) return; // NEW: rejected requests must not restart or replace the active guide.
             if (!options?.section && !file()) return; // NEW: no-project entry points are absent; a stale unnamed request preserves the current interaction.
+            if (!options?.automatic) useGuide(); // NEW: explicit help opening resets session dismissal signals.
             browser = null; focusTask = false; // NEW: explicit help launchers always open task guidance.
             if (options?.section && catalog.sections[options.section]) {
                 if (catalog.sections[options.section].group === 'Management') { authorityNeedsServices = true; scheduleAuthority(); } // NEW: explicit help opening retries previously unavailable services.
                 if (contextual?.context.ownerElement?.contains(options.context?.ownerElement) && contextual.context.ownerElement !== options.context.ownerElement) { // NEW
+                    closeOptOutHint(); hintAttempted = false; automaticAppearance = !!options.automatic; // NEW: a nested automatic appearance retains its own origin.
                     contextual = { section: options.section, context: { ...options.context }, parents: [...(contextual.parents || []), { section: contextual.section, context: contextual.context }] }; // NEW
                     returnFocus = options.launcher || returnFocus; stopSpeech(); clearHighlight(); render(); return; // NEW: keep the shared companion and parent state through native child forms.
                 } // NEW
@@ -1521,6 +1588,7 @@
                 close(); suspended = saved; returnFocus = options.launcher || (options.automatic ? null : document.activeElement !== document.body && document.activeElement); // CHANGE
                 contextual = { section: options.section, context: { ...(options.context || {}), ownerElement: options.context?.ownerElement || null } };
                 preferences.collapsed = false; active = true; // CHANGE
+                automaticAppearance = !!options.automatic; // NEW
                 if (options.automatic) { // NEW
                     const guide = contextualGuide(), steps = teachingSteps(guide).filter(step => applicable(guide, step)); // NEW
                     const next = steps.find(step => !sectionProgress(guide.context, guide.section).completed[stepKey(guide, step)]) || steps.at(-1); // NEW
@@ -1554,7 +1622,7 @@
             if (handoff?.identity === identity && handoff.path === pathKey(file()?.fileObject?.path)) { // NEW
                 joinHandoff = handoff; preferences.journey = 'invitee'; active = true; resumeStage(); observe(); schedule(); return; // NEW
             }
-            if (file() && preferences.automatic !== false && !preferences.walkthroughFinished) { offering = true; observe(); schedule(); }
+            if (file() && preferences.automatic !== false && !preferences.walkthroughFinished) { offering = true; automaticAppearance = true; observe(); schedule(); } // CHANGE: offers participate in the same session dismissal streak as contextual guides.
         }
         function contextChanged() { // NEW
             if (disposed) return; // NEW
@@ -1598,7 +1666,7 @@
             unsavedPreferences.delete(identity); preferences = readPreferences(); root.dispatchEvent(new root.CustomEvent('trellisQuickstartHelpChanged'));  schedule(); renderManagementNotice(); // CHANGE: a confirmed write from another window replaces the local display snapshot.
         });
         if (root.ResizeObserver) sizeObserver = new root.ResizeObserver(schedule); // CHANGE: owner and card dimensions may change without style mutations.
-        listenQuickstart(root, 'resize', schedule); // CHANGE: owner-relative layout must be recomputed before clamping.
+        listenQuickstart(root, 'resize', () => { if (optOutHint) render(); else schedule(); }); // CHANGE: reposition the hinted checkbox before the popup measures a resized viewport.
         for (const type of ['input', 'change']) listenQuickstart(document, type, event => { if (active && event.target.closest?.('[data-quickstart-surface],[data-quickstart-section],[data-quickstart-form]') && !card?.contains(event.target)) schedule(); }, true); // NEW
         listenQuickstart(document, 'pointerdown', event => { if (event.isTrusted) { inputIntent = event.target; followField(event.target); root.setTimeout(() => { inputIntent = null; }, 0); } }, true); // CHANGE
         listenQuickstart(document, 'keydown', event => { if (event.isTrusted && event.key === 'Tab') { inputIntent = 'tab'; root.setTimeout(() => { inputIntent = null; }, 0); } }, true); // CHANGE

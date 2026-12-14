@@ -5,6 +5,12 @@ import crypto from 'node:crypto'; // NEW
 import { backupReplicationPeers, coordinatorCandidates, createCoordinatorHealth, chooseCoordinator, coordinatorReadiness, verifyCoordinatorTransition, verifyBackupConsent, compareCoordinatorTransitions, projectAuthority, verifyProjectAuthority, requiredCoordinatorExtensions, automaticBackupApproval } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
 import { signRecord, canonical, digest, inspectDiagram, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // NEW
 
+test('only accepted attachment protocol state adds the photo coordination requirement', () => { // NEW
+    assert.equal(requiredCoordinatorExtensions({ memberMessagingProtocol: 3 }).messageAttachments, undefined);
+    assert.equal(requiredCoordinatorExtensions({ memberMessagingProtocol: 4 }).messageAttachments, 1);
+    assert.equal(requiredCoordinatorExtensions({ state: { memberMessagingProtocol: 4 } }).messageAttachments, 1);
+});
+
 function fixture() { // NEW
     const pairs = Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map(id => { const pair = crypto.generateKeyPairSync('ed25519'); return [id, { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }]; })); // NEW
     const canvas = { shareId: 'garden', diagramId: 'diagram', coordinatorDeviceId: 'A', coordinatorPublicKey: pairs.A.publicKey, members: ['A', 'B', 'C', 'D'].map(deviceId => ({ deviceId, userId: deviceId, publicKey: pairs[deviceId].publicKey })) }; // NEW
@@ -60,6 +66,12 @@ test('failure succession skips a connected but nonresponsive incumbent and an un
     assert.equal(adopted?.payload.successorDeviceId, 'C'); assert.equal(adopted.payload.mode, 'takeover'); // NEW
 }); // NEW
 
+test('active phone membership requires both participant and delivery support from successors', () => { // NEW
+    const state = { explicitMembers: { three: { devices: [{ mobile: true }] } } };
+    assert.equal(requiredCoordinatorExtensions(state).mobileCoordination, 1);
+    assert.equal(requiredCoordinatorExtensions(state).mobileParticipation, 1);
+    assert.equal(requiredCoordinatorExtensions({ explicitMembers: {} }).mobileCoordination, undefined);
+});
 test('every garden requires current field and membership support alongside its domain extensions', () => { // NEW
     const f = fixture(), current = f.transition('B'), payload = { ...current.payload.readiness.payload }; delete payload.extensions; // NEW
     const legacy = signRecord({ ...current.payload, readiness: signRecord(payload, f.pairs.B.privateKey) }, f.pairs.A.privateKey); // NEW

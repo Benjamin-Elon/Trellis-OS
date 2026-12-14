@@ -6,6 +6,7 @@ import { applyCommunityCoordination } from './trellis-community-coordination.js'
 /** Community protocol 2 current state: signed checkpoint plus at most thirty decisions, without journal enumeration. */ // NEW
 import { reconciliationChildren, reconcileDecisionPages } from './trellis-reconciliation.js'; // CHANGE
 import { applyMemberMessageRecord, createMemberMessageArchive, memberPrincipals, validateMemberMessageState } from './trellis-member-messages.js'; // NEW
+import { decideInquiry, inquiryScope } from './trellis-offer-inquiries.js'; // CHANGE
 import { applyJournalRecord, validateJournalState, createJournalArchive, communityJournalManagers } from './trellis-journal.js'; // NEW
 import { directoryMembershipTransition, validateDirectoryMemberships } from './trellis-member-directory.js'; // NEW
 import path from 'node:path'; // NEW
@@ -52,8 +53,20 @@ export function applyDirectoryDecision(previous, record, genesisHash, evidence =
         if (!previous || previous.archived || p.actorIdentityId !== null || p.authorDeviceId !== coordinator?.deviceId || !verifyRecord(record, coordinator.publicKey) || p.communityId !== previous.community.id || p.clock !== previous.clock + 1 || canonical(p.parents) !== canonical(previous.heads)) throw new Error('Invalid community journal authority.'); // NEW
         return { ...applyJournalRecord(previous, p.journalRecord, { kind: 'community', id: p.communityId, anchor: genesisHash }, communityJournalManagers(previous)), clock: p.clock, heads: [p.id] }; // NEW
     } // NEW
-    if (p.kind === 'member-message-record') { // NEW: chat acceptance is opaque to directory administrators.
+    if (p.kind === 'member-message-record' || p.kind === 'offer-inquiry-record') { // CHANGE: both use the elected coordinator's signed position.
         if (!previous || previous.archived || p.actorIdentityId !== null || p.authorDeviceId !== coordinator?.deviceId || !verifyRecord(record, coordinator.publicKey) || p.communityId !== previous.community.id || p.clock !== previous.clock + 1 || canonical(p.parents) !== canonical(previous.heads)) throw new Error('Invalid community message authority.');
+        if (p.kind === 'offer-inquiry-record') { // NEW
+            const result = decideInquiry(previous, genesisHash, p.inquiry);
+            if (result.duplicate) throw Error('Duplicate inquiry decision.');
+            return { ...result.state, clock: p.clock, heads: [p.id] };
+        }
+        if (p.inquiryId) { // NEW: only accepted, two-party message proofs advance this independent root.
+            const scope = inquiryScope(previous, genesisHash, p.inquiryId, '.');
+            const archive = applyMemberMessageRecord(scope.state, p.memberMessage, scope.group, scope.members);
+            const row = { ...previous.offerInquiries[p.inquiryId], archive };
+            return { ...previous, offerInquiries: { ...previous.offerInquiries, [p.inquiryId]: row },
+                ...(archive.memberMessagingProtocol === 4 ? { inquiryAttachmentProtocol: 1 } : {}), clock: p.clock, heads: [p.id] };
+        }
         const group = { kind: 'community', id: p.communityId, anchor: genesisHash };
         return { ...applyMemberMessageRecord(previous, p.memberMessage, group, memberPrincipals(previous, null, 'community')), clock: p.clock, heads: [p.id] };
     } // NEW
@@ -65,6 +78,8 @@ export function applyDirectoryDecision(previous, record, genesisHash, evidence =
         if (p.reviewId && (!canReviewDirectory(previous, p.actorIdentityId, p.authorDeviceId) || !reviews.some(review => review.id === p.reviewId) || !previous.gardens.some(garden => evidenceSigner(previous.evidence.get(garden.anchor.shareId), record)))) throw new Error('Current directory administrator access and an open review are required.'); // CHANGE
         const next = applyCommunityDecision(previous, record, genesisHash, evidence, coordinator); // CHANGE
         if (previous?.coordination) next.coordination = structuredClone(previous.coordination); // NEW
+        if (previous?.offerInquiryProtocol) Object.assign(next, { offerInquiryProtocol: 1, offerInquiries: previous.offerInquiries }); // NEW: source withdrawals cannot erase accepted threads.
+        if (previous?.inquiryAttachmentProtocol) next.inquiryAttachmentProtocol = 1; // NEW
         if (previous?.journalProtocol) Object.assign(next, { journalProtocol: previous.journalProtocol, journalRoot: previous.journalRoot, journalPublishedRoot: previous.journalPublishedRoot, journalCount: previous.journalCount, journalPublishedCount: previous.journalPublishedCount }); // NEW
         if (previous?.memberMessagingProtocol) Object.assign(next, { memberMessagingProtocol: previous.memberMessagingProtocol, memberMessagesRoot: previous.memberMessagesRoot, memberConversations: previous.memberConversations }); // NEW: directory edits retain the accepted chat domain.
         const epochs = { ...(previous?.memberMessageMemberships || {}) }; // NEW

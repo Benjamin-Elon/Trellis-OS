@@ -124,7 +124,7 @@ function createFullyFitted(harness, rotation = 0, size = [300, 500]) { // CHANGE
 
 /** Serialized model includes tiles, geometry, fit flags, disabled slots, counts and yield. */ // CHANGE
 function serializeModel(harness) { // CHANGE
-    return harness.window.mxUtils.getXml(new harness.window.mxCodec().encode(harness.graph.getModel())); // CHANGE
+    return harness.window.mxUtils.getXml(harness.ui.getXmlFileData()); // CHANGE: compare saved children across Undo, excluding transient personal summary IDs.
 } // CHANGE
 
 test('expanded allocation offsets retain reviewed slots through production tiling, LOD and reopening', () => { // CHANGE

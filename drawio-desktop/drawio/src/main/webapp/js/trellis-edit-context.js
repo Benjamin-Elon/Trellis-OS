@@ -72,13 +72,14 @@
             for (const [key, record] of defaultWrites) try { record.check(); } catch (_) { record.notice?.remove(); defaultWrites.delete(key); } // CHANGE
         } // CHANGE
         /** Capture identity and actual source versions before asynchronous preparation. */ // CHANGE
-        function commitGuard(options) { // CHANGE
+        function commitGuard(options) {
+            const gardenEpoch=graph.__trellisGeographic?.epoch?.(); // NEW: invalidate in-flight tool preparation across garden transitions. // CHANGE
             const document = documentIdentity(), rootCell = model.getRoot(), actor = user()?.id || '', targetPage = page(); // CHANGE
             const cells = (typeof options.cells === 'function' ? options.cells() : options.cells || []).filter(Boolean); // CHANGE
             const version = cell => JSON.stringify([valueContent(cell.value), cell.geometry, cell.style, (cell.children || []).map(child => child.id)]); // CHANGE: attribute changes mutate XML in place; object identity alone is insufficient.
             const versions = cells.map(cell => [cell, version(cell), model.getParent(cell)]); // CHANGE
             return () => { // CHANGE
-                if (disposed || document !== documentIdentity() || rootCell !== model.getRoot() || actor !== (user()?.id || '') || targetPage !== page() || options.isCurrent && !options.isCurrent() || versions.some(([cell, value, parent]) => model.getCell(cell.id) !== cell || version(cell) !== value || model.getParent(cell) !== parent)) { // CHANGE: native disposal invalidates in-flight preparation even when the model root remains reachable.
+                if (gardenEpoch !== graph.__trellisGeographic?.epoch?.() || disposed || document !== documentIdentity() || rootCell !== model.getRoot() || actor !== (user()?.id || '') || targetPage !== page() || options.isCurrent && !options.isCurrent() || versions.some(([cell, value, parent]) => model.getCell(cell.id) !== cell || version(cell) !== value || model.getParent(cell) !== parent)) { // CHANGE: native disposal invalidates in-flight preparation even when the model root remains reachable.
                     const error = new Error('The editor, source object, document or user changed. Review the current draft and try again.'); error.code = 'TRELLIS_EDIT_STALE'; throw error; // CHANGE
                 } // CHANGE
             }; // CHANGE

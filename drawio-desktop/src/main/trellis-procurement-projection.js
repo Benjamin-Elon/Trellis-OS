@@ -1,4 +1,5 @@
 /** Accepted planting and irrigation facts adapted to purchasing without opening or editing a canvas. */ // NEW
+import '../../drawio/src/main/webapp/js/trellis-spatial.js'; // NEW: use the same physical scale as the editor.
 import { permissionSnapshot } from './trellis-permission-policy.js'; // NEW
 import { inspectDiagram, digest, canonical } from './trellis-share-protocol.js'; // CHANGE
 import { referenceCore as R } from './trellis-reference-database.js'; // NEW
@@ -83,7 +84,7 @@ export function purchasingFacts(xml, workspace, year) { // NEW
                 const source = points.find(node => node.attributes.as === 'sourcePoint'), target = points.find(node => node.attributes.as === 'targetPoint'), bends = cell.geometry?.children?.find(node => node.name === 'Array' && node.attributes.as === 'points')?.children || []; // NEW
                 if (source && target) { // NEW
                     const route = [source, ...bends, target].map(node => node.attributes); // NEW
-                    metres = route.slice(1).reduce((sum, point, index) => sum + Math.hypot(Number(point.x) - Number(route[index].x), Number(point.y) - Number(route[index].y)), 0) / 90; // NEW
+                    metres = route.slice(1).reduce((sum, point, index) => sum + Math.hypot(Number(point.x) - Number(route[index].x), Number(point.y) - Number(route[index].y)), 0) * globalThis.TrellisSpatial.metresPerUnit; // CHANGE
                 } // NEW
             } // NEW
             add(cell.attributes.irrigation_pipe_part_id, metres || 0, 'm', metres === null ? 'Open irrigation BOM to review the saved route length' : '', cell); // CHANGE

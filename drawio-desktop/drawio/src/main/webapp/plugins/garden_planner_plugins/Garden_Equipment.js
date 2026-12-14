@@ -2444,7 +2444,7 @@ Draw.loadPlugin(function (ui) {
         const complexity = div('trellis-eq-form-grid'); // CHANGE
         uniqueStrings(COMPLEXITY_KEYS.concat(Object.keys(tt.complexityModifiers))).forEach(key => { // CHANGE
             const input = numberInput(tt.complexityModifiers[key], event => { if (event.target.validity.badInput) tt.complexityModifiers[key] = 'invalid multiplier'; else if (event.target.value === '') delete tt.complexityModifiers[key]; else tt.complexityModifiers[key] = Number(event.target.value); }); // CHANGE
-            input.step = 'any'; input.setAttribute('aria-label', labelize(key) + ' work-time multiplier'); complexity.appendChild(field(labelize(key) + ' multiplier', input)); // CHANGE
+            input.step = 'any'; input.setAttribute('aria-label', labelize(key) + ' work-time multiplier'); complexity.appendChild(field(labelize(key) + ' adjustment (×)', input)); // CHANGE // CHANGE: plain-language UI.
         }); advanced.appendChild(complexity); // CHANGE
         const retained = Object.keys(tt.baseHoursPerUnit).filter(unit => !tt.allowedQuantityBases.includes(unit)); // CHANGE
         if (retained.length) { // CHANGE
@@ -3104,6 +3104,7 @@ Draw.loadPlugin(function (ui) {
         const oldFactory = graph.popupMenuHandler.factoryMethod;
         graph.popupMenuHandler.factoryMethod = function (menu, cell, evt) {
             if (typeof oldFactory === "function") oldFactory.apply(this, arguments);
+            if (window.TrellisContentPolicy?.isWorkspace?.(ui) === false) return; // NEW
 
             const moduleCell = cell ? findAncestorGardenModule(cell) : getActiveGardenModule();
             const isRootClick = !cell;

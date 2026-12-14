@@ -45,7 +45,7 @@
         "bed-repairs": "Complete the highlighted required part or layout field and review the bed’s message.", // NEW
         "share-recipient": "Enter the intended recipient’s email address. A user invitation and approval of another computer have different access consequences.", // CHANGE: explain the native dependency or consequence.
         "share-access": "Choose an access role and review selected areas before creating the invitation. Editing scopes do not make downloaded project content confidential.", // CHANGE: explain the native dependency or consequence.
-        "share-access-coordination": "Choose an access role and review selected areas. Coordination lets this computer coordinate collaboration; it does not transfer garden ownership.", // CHANGE: explain the native dependency or consequence.
+        "share-access-coordination": "Choose a role and review selected areas. Approved computers can support sharing. Garden ownership stays the same.", // CHANGE: explain the native dependency or consequence. // CHANGE: plain-language UI.
         "community-identity": "The community name and home city identify its directory. Community membership remains separate from access inside its gardens.", // CHANGE: explain the native dependency or consequence.
         "community-project": "Check the selected garden project and description before creating the community. This relationship does not replace project permissions.", // CHANGE: explain the native dependency or consequence.
         "community-new-project": "Enter a name for the new garden, optionally add an image and garden description, then choose Create community. Save or cancel an active image crop before continuing.", // CHANGE: images are optional in community creation.

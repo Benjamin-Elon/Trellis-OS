@@ -55,7 +55,7 @@
     function install(ui) {
         if (!root.trellisMemberHub || !root.trellisIdentity) return null;
         if (instances.has(ui)) return instances.get(ui);
-        const service = root.trellisMemberHub, anchors = new Map(), drafts = new Map(), keptDrafts = new Map(), submissions = new Map(), editStarts = new Map(), summaryListeners = new Set(), sourceListeners = new Set(); // CHANGE
+        const service = root.trellisMemberHub, anchors = new Map(), photoDrafts = new Map(), drafts = new Map(), keptDrafts = new Map(), submissions = new Map(), editStarts = new Map(), summaryListeners = new Set(), sourceListeners = new Set(); // CHANGE
         let identity, generation = 0, identitySequence = 0, request = 0, panel, body, header, status, selected, view = 'account', expanded = false, visible = false, archiveView = false, summary, inbox, page, editing, timer, editTimer, busy = false, listScroll = 0, historyScroll = null, options = {}, disposed = false, composing = false, leaseTimer, pendingEdit, editSequence = 0, profileCleanup; // CHANGE // CHANGE
         let profileController, exitPrompt, lastEditingFocus, pointerInside = false, suppressPointerClick = false; // CHANGE
         let directoryState, directoryReturn = false, summarySequence = 0; // CHANGE: summary reads have their own ordering, independent of panel navigation.
@@ -72,7 +72,7 @@
         /** User dismissal restores focus; workflow handoffs use hide without moving it. */ // CHANGE
         function close() { return leave(() => { const anchor = options.anchor; hideNow(); anchor?.focus({ preventScroll: true }); }); } // CHANGE
         function reset() { disposeProfile(); releaseEdit(); clearTimeout(editTimer); // CHANGE
-            generation++; identitySequence++; request++; summarySequence++; initialChecking = false; retryTask = null; sourceHintPending = false; exitPrompt?.finish(false, false); drafts.clear(); keptDrafts.clear(); submissions.clear(); directoryState = null; directoryReturn = false; editStarts.clear(); identity = null; selected = null; page = null; summary = null; options = {}; editing = null; busy = false; view = 'account'; expanded = false; lastEditingFocus = null; body?.replaceChildren(); header?.replaceChildren(); if (status) status.textContent = ''; panel?.remove(); panel = body = header = status = sourceView = messagesControl = refreshControl = null; visible = false; updateAnchors(); publishSummary(); } // CHANGE
+            generation++; identitySequence++; request++; summarySequence++; initialChecking = false; retryTask = null; sourceHintPending = false; exitPrompt?.finish(false, false); drafts.clear(); photoDrafts.clear(); keptDrafts.clear(); submissions.clear(); directoryState = null; directoryReturn = false; editStarts.clear(); identity = null; selected = null; page = null; summary = null; options = {}; editing = null; busy = false; view = 'account'; expanded = false; lastEditingFocus = null; body?.replaceChildren(); header?.replaceChildren(); if (status) status.textContent = ''; panel?.remove(); panel = body = header = status = sourceView = messagesControl = refreshControl = null; visible = false; updateAnchors(); publishSummary(); } // CHANGE
         /** A conversation can contain both an unsent message and an inline correction. */ // CHANGE
         function activeDraftKeys() { return view === 'conversation' ? [selected?.id, editing?.draftKey, selected && nameKey(selected.id), selected && renameKey(selected.id)].filter(Boolean) : []; } // CHANGE
         function draftChanged(key) { return drafts.has(key) && drafts.get(key) !== (keptDrafts.get(key) ?? ''); } // CHANGE
@@ -380,6 +380,21 @@
                 const selectedRows = rows.filter(row => kind === 'conversation' ? row.kind === 'conversation' : row.kind !== 'conversation'); if (!selectedRows.length) continue;
                 host.append(node('h3', label));
                 for (const row of selectedRows) {
+                    if (row.kind === 'offer-inquiry') { // NEW
+                        const card = node('article', null, 'trellis-member-item');
+                        card.append(node('strong', row.label), node('p', row.detail));
+                        if (!row.available) card.append(node('small', 'Offer changed or withdrawn'));
+                        for (const action of ['accept','decline','block']) {
+                            if (action === 'accept' && !row.available) continue;
+                            card.append(button(action[0].toUpperCase() + action.slice(1), () => void perform(async () => {
+                                if (action === 'block' && !root.confirm('Block future inquiries from this person?')) return;
+                                const result = await service.answerInquiry(credentials({ groupKey: row.groupKey, id: row.id, requestId: row.requestId, action }));
+                                if (result.state === 'queued') card.replaceChildren(node('p', 'Decision queued.'));
+                                else { await refreshSummary(); await render(); }
+                            })));
+                        }
+                        host.append(card); continue;
+                    }
                     const item = button(row.label, () => { if (row.kind === 'conversation' && view === 'conversation' && selected?.id === row.id) return; void leave(() => { if (row.kind !== 'conversation') return perform(() => openWorkflow(row)); releaseEdit(); selected = row; options.groupKey = row.groupKey; historyScroll = null; editing = null; view = 'conversation'; return render(); }); }, 'trellis-member-item' + (selected?.id === row.id ? ' selected' : ''), 'open'); // CHANGE
                     if (row.kind === 'conversation') item.append(node('small', row.participants ? 'Private · ' + row.participants.length + ' participants' : 'Shared with project/community members'));
                     else item.append(node('small', row.detail));
@@ -458,6 +473,59 @@
             host.append(document.createTextNode(text.slice(offset)));
         }
         function conversationInput(extra = {}) { return credentials({ groupKey: selected.groupKey, conversationId: selected.id, participants: selected.participants, ...extra }); }
+        /** Resolve each attachment from the currently authorized message. Never pass raw addresses to IPC. */ // NEW
+        function messagePhotos(row, message) {
+            const scope = generation, thread = selected.id;
+            for (let index = 0; index < message.photoCount; index++) {
+                const preview = node('img'), status = node('small');
+                preview.alt = 'Message photo'; preview.width = 120;
+                const load = async thumbnail => {
+                    status.textContent = 'Loading photo…';
+                    try {
+                        const result = await service.conversation(conversationInput({ photo: { id: message.id, index, thumbnail } }));
+                        if (generation !== scope || selected?.id !== thread || !row.isConnected) return;
+                        status.textContent = '';
+                        if (thumbnail) { preview.src = result.dataUrl; return; }
+                        const viewer = node('dialog'), image = node('img');
+                        image.alt = 'Message photo'; image.src = result.dataUrl;
+                        image.style.maxWidth = '90vw'; image.style.maxHeight = '80vh';
+                        viewer.append(image, button('Close photo', () => viewer.close()));
+                        viewer.onclose = () => viewer.remove(); row.append(viewer); viewer.showModal();
+                    } catch { status.textContent = 'Photo unavailable. Open to retry.'; }
+                };
+                row.append(preview, button('Open photo', () => void load(false)), status);
+                void load(true);
+            }
+        }
+        /** Keep unsent images scoped to this composer's identity and conversation. */ // NEW
+        function attachPhotos(form, draftKey) {
+            const picker = node('input'), tray = node('div'), scope = generation;
+            picker.type = 'file'; picker.accept = 'image/png,image/jpeg,image/webp'; picker.multiple = true; picker.hidden = true;
+            function draw() {
+                tray.replaceChildren();
+                const photos = photoDrafts.get(draftKey) || [];
+                photos.forEach((photo, index) => {
+                    const preview = node('img'); preview.src = photo.thumbnail; preview.width = 90; preview.alt = 'Unsent photo';
+                    tray.append(preview, button('Remove photo', () => {
+                        if (submissions.has(draftKey)) return;
+                        photos.splice(index, 1); draw();
+                    }));
+                });
+            }
+            picker.addEventListener('change', () => void perform(async () => {
+                try {
+                    const photos = photoDrafts.get(draftKey) || [];
+                    if (photos.length + picker.files.length > 3) throw Error('Choose up to three photos.');
+                    for (const file of picker.files) {
+                        const photo = await root.TrellisObservationPhotos.normalize(file);
+                        if (scope !== generation || selected?.id !== draftKey || submissions.has(draftKey)) return;
+                        photos.push(photo); photoDrafts.set(draftKey, photos);
+                    }
+                    draw();
+                } finally { picker.value = ''; }
+            }));
+            form.append(picker, button('Choose photos', () => { if (!submissions.has(draftKey)) picker.click(); }), tray); draw();
+        }
         /** Optional initial names and explicit renames share the existing protected draft lifecycle. */ // NEW
         function conversationNameControls(title) { // NEW
             if (!selected.participants) return; // NEW
@@ -593,6 +661,7 @@
                     row.append(inlineEditor(activeEdit));
                 } else {
                     const text = node('div', null, 'trellis-member-message-text'); if (message.deleted) text.textContent = 'Message deleted'; else if (message.pendingHistory) text.textContent = 'Waiting for encrypted history…'; else renderText(text, message.text); row.append(text);
+                    if (message.photoCount && !message.deleted) messagePhotos(row, message); // NEW
                     if (!message.deleted && !message.pendingHistory) for (const link of message.references || []) row.append(button(link.label, () => void perform(async () => { if (!root.TrellisInventories?.openResource) throw Error('Open Exchange to enable Trellis resource links.'); await root.TrellisInventories.openResource(ui, link.reference); }), 'trellis-member-message-reference', 'open')); // NEW: native navigation checks current access when the reference is opened.
                     if (message.author === identity.identityId && !message.deleted && !message.pendingHistory && !page.archived) {
                         const actions = node('div', null, 'trellis-member-message-actions');
@@ -618,8 +687,9 @@
                 input.addEventListener('input', () => drafts.set(draftKey, input.value));
                 input.addEventListener('compositionstart', () => { composing = true; }); input.addEventListener('compositionend', () => { composing = false; schedule(); }); // NEW
                 const send = button(submissions.has(draftKey) ? 'Confirm send' : 'Send', () => form.requestSubmit(), 'trellis-member-send', 'add', { title: submissions.has(draftKey) ? 'Confirm the outcome of the original message send.' : 'Send the composed message to this conversation.' }); form.append(input, send); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
-                form.addEventListener('submit', event => { event.preventDefault(); const text = input.value; if (!text.trim() || scope !== generation || selected?.id !== conversationId) return; const original = selected.id; // CHANGE
-                     void perform(async () => { const name = drafts.get(nameKey(original)); const attempt = submissions.get(draftKey) || { text, operationId: root.crypto.randomUUID(), ...(!page.latestOrdinal && selected.participants && name?.trim() ? { name: name.trim() } : {}) }; submissions.set(draftKey, attempt); input.readOnly = true; const args = conversationInput(attempt); try { await service.send(args); } catch (error) { if (scope === generation && ['MEMBER_MESSAGE_REJECTED', 'MEMBER_IDENTITY_CHANGED'].includes(error.code)) { submissions.delete(draftKey); input.readOnly = false; } else send.textContent = 'Confirm send'; throw error; } if (scope !== generation) return; submissions.delete(draftKey); drafts.delete(draftKey); keptDrafts.delete(draftKey); drafts.delete(nameKey(original)); keptDrafts.delete(nameKey(original)); if (selected?.id === original) { await loadConversation(); } }); }); // CHANGE
+                attachPhotos(form, draftKey); form.append(send); // CHANGE: Send remains the last stop in the keyboard focus cycle.
+                form.addEventListener('submit', event => { event.preventDefault(); const text = input.value, photos = photoDrafts.get(draftKey); if (!text.trim() && !photos?.length || scope !== generation || selected?.id !== conversationId) return; const original = selected.id; // CHANGE
+                     void perform(async () => { const name = drafts.get(nameKey(original)); const attempt = submissions.get(draftKey) || { text, ...(photos?.length ? { photos: [...photos] } : {}), operationId: root.crypto.randomUUID(), ...(!page.latestOrdinal && selected.participants && name?.trim() ? { name: name.trim() } : {}) }; submissions.set(draftKey, attempt); input.readOnly = true; const args = conversationInput(attempt); try { await service.send(args); } catch (error) { if (scope === generation && ['MEMBER_MESSAGE_REJECTED', 'MEMBER_IDENTITY_CHANGED'].includes(error.code)) { submissions.delete(draftKey); input.readOnly = false; } else send.textContent = 'Confirm send'; throw error; } if (scope !== generation) return; submissions.delete(draftKey); photoDrafts.delete(draftKey); drafts.delete(draftKey); keptDrafts.delete(draftKey); drafts.delete(nameKey(original)); keptDrafts.delete(nameKey(original)); if (selected?.id === original) { await loadConversation(); } }); }); // CHANGE
                 input.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); } }); detail.append(form);
             }
             const listRows = inbox?.rows?.filter(row => row.groupKey === selected.groupKey) || []; if (!listRows.some(row => row.id === selected.id)) listRows.unshift(selected); renderLayout(listRows, detail); // CHANGE

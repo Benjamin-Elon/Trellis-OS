@@ -1,4 +1,4 @@
-const fs = require('node:fs');
+const { source, runScript } = require('./fixture-source.cjs'); // CHANGE
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
@@ -24,6 +24,7 @@ const SCHEDULER_CORE_PATHS = [
 
 /** Load the shipped scheduler with optional test-owned cleanup; injected clocks retain caller ownership. */ // NEW
 function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration can supply reference-data fixtures.
+    if (options.window) return loadNativeSchedulerHooks(options); // CHANGE: native DOM objects execute in their owning Chromium realm.
     const dom = new JSDOM('<!doctype html><html><body></body></html>');
     const nativeSetTimeout = setTimeout, nativeClearTimeout = clearTimeout; // NEW: handles remain paired with the provider captured by the original loader, even after a global mock changes.
     const timers = new Set(); let disposed = false; // NEW: only default native timers belong to this fixture.
@@ -67,19 +68,15 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
             ...options.globals // CHANGE: real mxGraph save integration supplies the production change/geometry constructors.
         });
 
-        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-popup.js'), 'utf8'), context); // NEW
-        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-personal-preferences.js'), 'utf8'), context); // NEW: mirror the required production preference dependency.
-        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-reference-core.js'), 'utf8'), context); context.window.TrellisReferenceCore = context.TrellisReferenceCore; // CHANGE
-        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-quickstart-catalog.js'), 'utf8'), context); // CHANGE: match production so optional guide bindings cannot hide undefined controls.
-        for (const corePath of SCHEDULER_CORE_PATHS) {
-            vm.runInContext(fs.readFileSync(corePath, 'utf8'), context, {
-                filename: corePath
-            });
-        }
-        vm.runInContext(fs.readFileSync(path.join(PLUGIN_DIR, '../../js/trellis-edit-context.js'), 'utf8'), context); // CHANGE: save tests exercise the production commit owner.
-        vm.runInContext(fs.readFileSync(SCHEDULER_PATH, 'utf8'), context, {
-            filename: SCHEDULER_PATH
-        });
+        const runCore = name => runScript(path.join(PLUGIN_DIR, '../../js/trellis-' + name + '.js'), context); // CHANGE
+        runCore('popup');
+        runCore('personal-preferences');
+        runCore('reference-core');
+        context.window.TrellisReferenceCore = context.TrellisReferenceCore;
+        runCore('quickstart-catalog');
+        for (const corePath of SCHEDULER_CORE_PATHS) runScript(corePath, context);
+        runCore('edit-context');
+        runScript(SCHEDULER_PATH, context);
 
         const rootHooks = context.window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__; // CHANGE
         const C = context.window.TrellisReferenceCore; const store = C.putCatalogBatch(C.newStore({}), Object.fromEntries(C.CATALOGS.map(kind => [kind, { version: 1, items: [] }]))); // CHANGE
@@ -91,6 +88,22 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
         return hooks;
     } catch (error) { dispose(); throw error; } // NEW: release timers and DOM after partial initialization.
 }
+
+/** Load the same scoped test API in Chromium without passing native DOM objects through a Node VM. */ // NEW
+function loadNativeSchedulerHooks(options) { // NEW
+    const window = options.window, run = file => window.eval(source(file)); // CHANGE
+    window.__TRELLIS_PLANTING_SCHEDULER_TEST__ = true; window.dbBridge = options.dbBridge; // NEW
+    run(path.join(PLUGIN_DIR, '../../js/trellis-reference-core.js')); // NEW
+    run(path.join(PLUGIN_DIR, '../../js/trellis-quickstart-catalog.js')); // NEW
+    for (const file of SCHEDULER_CORE_PATHS) run(file); // NEW
+    run(SCHEDULER_PATH); // NEW
+    const C = window.TrellisReferenceCore, store = C.putCatalogBatch(C.newStore({}), Object.fromEntries(C.CATALOGS.map(kind => [kind, { version: 1, items: [] }]))); // NEW
+    const projection = { store, manifestId: store.current, bridge: new Proxy({}, { get: (_target, key) => window.dbBridge?.[key] }), filterRows: (_table, rows) => rows, ...options.referenceScope }; // NEW
+    const hooks = window.__TRELLIS_PLANTING_SCHEDULER_TEST_HOOKS__.forReferenceScope(projection); // NEW
+    window.USL.scheduler = { ...window.USL.scheduler, ...hooks.schedulerApi }; // NEW
+    hooks.__testWindow = window; hooks.__testGraph = options.graph; hooks.__referenceScope = projection; hooks.__testDispose = () => {}; // NEW
+    return hooks; // NEW
+} // NEW
 
 function makeCity(hooks, meanC = 20) {
     const row = {

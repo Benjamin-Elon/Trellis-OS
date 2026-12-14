@@ -693,6 +693,13 @@ export function createAlertsUI({ // NEW
   } // NEW
   return { // NEW
     render: renderAlerts, // NEW
+    back() { // NEW
+      if (mode === 'list') return false;
+      if (composing || ['task','capture'].includes(mode)) {
+        if (!window.confirm('Discard your unsaved alert changes?')) return true;
+      }
+      navigate('list'); return true;
+    },
     /** A task may have its own observations and an originating alert on another object. */ // NEW
     taskAlertCount(id) { // NEW
       const linked = current()?.work.observations?.tasks.find(item => item.id === id); // NEW

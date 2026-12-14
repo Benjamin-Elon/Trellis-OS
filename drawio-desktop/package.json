@@ -16,6 +16,7 @@
     "test:full": "node ./scripts/test-full-suite.mjs",
     "test:task-manager": "node --test ./test/task-manager-overlays.test.cjs ./test/planting-scheduler-reliability.test.cjs ./test/trellis-overlay-layering.test.cjs",
     "test:release-prepare": "node --test ./test/release-prepare.test.mjs",
+    "test:community-release": "node ./scripts/test-community-release.mjs",
     "test:coordinator-qualification": "node scripts/check-coordinator-qualification.cjs",
     "start": "electron .",
     "syncthing:prepare": "node ./scripts/prepare-syncthing.mjs",

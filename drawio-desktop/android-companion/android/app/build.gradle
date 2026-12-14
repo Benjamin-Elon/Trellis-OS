@@ -11,8 +11,8 @@ android {
         applicationId "studio.trellis.field"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode = (System.getenv('TRELLIS_ANDROID_VERSION_CODE') ?: '1').toInteger() // CHANGE
+        versionName = System.getenv('TRELLIS_ANDROID_VERSION_NAME') ?: '1.0' // CHANGE
         buildConfigField "String", "TRELLIS_BROKER_URL", '"' + trellisBrokerOrigin.replace('\\', '\\\\').replace('"', '\\"') + '"' // CHANGE
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -21,11 +21,36 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs { // NEW: the signing key and passwords stay outside the repository.
+        if (System.getenv('TRELLIS_ANDROID_KEYSTORE')) {
+            pilot {
+                storeFile file(System.getenv('TRELLIS_ANDROID_KEYSTORE'))
+                storePassword System.getenv('TRELLIS_ANDROID_STORE_PASSWORD')
+                keyAlias System.getenv('TRELLIS_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('TRELLIS_ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
+        if (providers.gradleProperty('trellisUsbPort').isPresent()) { // NEW: opt in only for an isolated, disposable instrumentation build.
+            qualification {
+                initWith debug
+                matchingFallbacks = ['debug']
+                applicationIdSuffix '.qualification'
+                def port = providers.gradleProperty('trellisUsbPort').get().toInteger()
+                if (port < 1024 || port > 65535) throw new GradleException('Invalid USB test port')
+                buildConfigField 'String', 'TRELLIS_BROKER_URL', '"https://127.0.0.1:' + port + '"'
+            }
+        }
         release {
+            if (signingConfigs.findByName('pilot')) signingConfig signingConfigs.pilot // NEW
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+    if (providers.gradleProperty('trellisUsbPort').isPresent()) { // NEW: only this variant receives the temporary test certificate.
+        testBuildType 'qualification'
+        sourceSets.qualification.res.srcDir layout.buildDirectory.dir('usb/res')
     }
     buildFeatures { buildConfig true } // NEW
     packagingOptions { jniLibs { useLegacyPackaging = true } } // NEW: launch the engine from Android's native-library directory.

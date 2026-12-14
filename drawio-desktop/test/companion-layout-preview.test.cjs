@@ -6,6 +6,7 @@ const { loadPlantTilerMxGraph } = require('./helpers/plant-tiler-mxgraph-harness
 
 /** Production layout services and DOM controls share the actual mxGraph undo model. */ // CHANGE
 function setup({ saved = null, legacy = null, diameters = [20, 20], rotation = 0 } = {}) { // CHANGE
+    const profile = require('./helpers/fixture-profile.mjs').fixtureProfile({ name: 'allocation layout' }, 'companion'); // NEW
     const h = loadPlantTilerMxGraph(), { window, graph } = h; // CHANGE
     const plugins = path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins'); // CHANGE
     const plants = diameters.map((d, i) => ({ plant_id: i + 1, plant_name: i ? 'Basil' : 'Tomato', spacing_x_cm: 30, spacing_y_cm: 30, veg_diameter_cm: d, yield_per_plant_kg: 1 })); // CHANGE
@@ -34,6 +35,14 @@ function setup({ saved = null, legacy = null, diameters = [20, 20], rotation = 0
         spacingXCm: 30, spacingYCm: 30, offsetXCm: 0, offsetYCm: 0, vegDiameterCm: diameters[1], // CHANGE
         attributes: { label: 'Basil group', plant_name: 'Basil', plant_abbr: 'BAS', plant_yield: '1' } }; // CHANGE
     h.undoManager.clear(); // CHANGE
+    if (process.env.TRELLIS_TEST_PROFILE === '1') { // NEW: the preview owns its own close outside test hooks.
+        const close = h.close;
+        profile.mark('setup');
+        h.close = () => {
+            profile.mark('application-and-assertions');
+            try { close(); } finally { profile.mark('cleanup'); profile.finish(); }
+        };
+    }
     return Object.assign(h, { source, row, bed, plants, plugins, tools: window.USL.scheduler.layoutTools, writes, ui, getDialog: () => dialog }); // CHANGE
 } // CHANGE
 
@@ -596,12 +605,32 @@ test('shared spacing editor previews an unsaved row and toggles without graph or
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
+/** The usable frame includes the selected crop's allowed overhang on both edges. */ // NEW
+async function centeredAllocation(h, height, expected) {
+    Object.assign(h.plants[1], { spacing_x_cm: 30, spacing_y_cm: 30, allowed_overhang_pct: 30 });
+    const bedGeometry = h.bed.getGeometry().clone();
+    bedGeometry.width = 500;
+    bedGeometry.height = height;
+    h.graph.getModel().setGeometry(h.bed, bedGeometry);
+    h.graph.getModel().execute(new h.window.mxCellAttributeChange(h.source, 'sow_date', '2026-04-01'));
+    h.graph.getModel().execute(new h.window.mxCellAttributeChange(h.source, 'harvest_end', '2026-07-01'));
+    const { state } = await startAllocate(h);
+    await allocationWait(() => state.draft && !state.spacingPending);
+    const geometry = state.draft.geometry;
+    assert.equal(new Set(geometry.slots.map(slot => slot.y)).size, 4);
+    assert.ok(Math.abs(geometry.layoutBaseOffsetYCm - expected) < 1e-6, String(geometry.layoutBaseOffsetYCm));
+    return state;
+}
+
+test('Allocate centers four 30 cm rows in a 125 cm bed with 6 cm overhang per edge', async () => { // NEW
+    const h = setup({ diameters: [20, 20] });
+    try { await centeredAllocation(h, 125, 8.5); } finally { h.close(); }
+});
+
 test('Allocate keeps fractional automatic centering separate from zero user offsets and commits its exact preview', async () => { // CHANGE
-    const h = setup(); // CHANGE
+    const h = setup({ diameters: [20, 19] }); // CHANGE
     try { // CHANGE
-        const bedGeometry = h.bed.getGeometry().clone(); bedGeometry.width = 500; bedGeometry.height = 125; h.graph.getModel().setGeometry(h.bed, bedGeometry); // CHANGE: force a fractional automatic Y centering offset that rounds to zero.
-        h.graph.getModel().execute(new h.window.mxCellAttributeChange(h.source, 'sow_date', '2026-04-01')); h.graph.getModel().execute(new h.window.mxCellAttributeChange(h.source, 'harvest_end', '2026-07-01')); // CHANGE: this fixture's new allocation has no occupied lifecycle overlap.
-        const { state } = await startAllocate(h); await allocationWait(() => state.draft && !state.spacingPending); // CHANGE
+        const state = await centeredAllocation(h, 109, 0.2); // CHANGE: (109 + 2 × 5.7 − 120) / 2.
         const original = state.draft.geometry; assert.ok(original.layoutBaseOffsetYCm > 0 && original.layoutBaseOffsetYCm < 0.5); assert.equal(original.layoutOffsetYCm, 0); // CHANGE
         h.window.document.querySelector('[data-allocation-view="spacing"]').click(); await allocationWait(() => state.draft && !state.spacingPending); // CHANGE
         const fields = state.spacingBody.querySelectorAll('input[type=number]'); assert.equal(fields[3].value, '0'); // CHANGE

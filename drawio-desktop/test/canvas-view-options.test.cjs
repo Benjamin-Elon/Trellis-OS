@@ -1,6 +1,6 @@
 const test = require('node:test'); // NEW
 const assert = require('node:assert/strict'); // NEW
-const { fixture } = require('./helpers/garden-structures-harness.cjs'); // NEW
+const { fixture, read } = require('./helpers/garden-structures-harness.cjs'); // NEW
 const { canvasViewControlsSource } = require('./helpers/canvas-view-controls-harness.cjs'); // NEW
 
 function toolbarFixture(t) { // NEW
@@ -10,19 +10,38 @@ function toolbarFixture(t) { // NEW
     const changes = []; let links = true, harvest = false; // NEW
     f.graph.__trellisPlantingLinking = { getShowLinks: () => links, setShowLinks: value => { links = value; changes.push(['links', value]); } }; // NEW
     f.graph.__trellisPlantingGroup = { growth: { getShowCurrentGrowth: () => harvest, setShowCurrentGrowth: (garden, value) => { assert.equal(garden, f.garden); harvest = value; changes.push(['harvest', value]); } } }; // NEW
-    f.ui.editor = Object.assign(new f.w.mxEventSource(), { graph: f.graph }); f.ui.toolbar = { container: toolbar }; f.w.ui = f.ui; f.w.garden = f.garden; f.w.eval(canvasViewControlsSource()); // CHANGE: exercise production navigation and readiness subscriptions.
+    f.ui.editor = Object.assign(new f.w.mxEventSource(), { graph: f.graph }); f.ui.toolbar = { container: toolbar }; f.w.ui = f.ui; f.w.garden = f.garden; // CHANGE
+    f.w.ResizeObserver ||= class { observe(){} disconnect(){} };
+    f.w.TrellisMap = { create:()=>new Promise(()=>{}) }; // NEW: the native test exercises the renderer.
+    f.w.TrellisMapStorage = { create:()=>({dispose(){},reconcile(){}}) };
+    // Use the production personal preference controller installed by the fixture. // CHANGE
+    f.graph.__trellisUsers ||= { isEnabled:()=>false };
+    f.w.eval(read('js/trellis-spatial.js'));
+    f.w.eval(read('js/trellis-geographic.js'));
+    f.w.eval(canvasViewControlsSource());
+    t.after(()=>f.graph.__trellisGeographic?.dispose()); // CHANGE: exercise production navigation and readiness subscriptions.
     const api = f.w.canvasControlsTest, trigger = toolbar.querySelector('.trellis-canvas-view-options'), popover = doc.querySelector('[aria-label="Canvas view options"]'); // NEW
     controls = api; // NEW
     return { ...f, doc, toolbar, zoom, trigger, popover, controls: api, changes }; // NEW
 } // NEW
 
-test('Show help delegates to the shared controller and preserves an open popover and the diagram', t => { // NEW
-    const f = toolbarFixture(t), before = f.serialized(); let visible = true;
-    f.graph.__trellisQuickstart = { getShowHelp: () => visible, setShowHelp(value) { visible = value; f.w.dispatchEvent(new f.w.CustomEvent('trellisQuickstartHelpChanged')); } };
-    f.controls.refresh(); f.trigger.click(); const input = f.popover.querySelector('[data-trellis-show-help]');
-    assert.equal(input.checked, true); assert.equal(input.disabled, false); input.click();
-    assert.equal(visible, false); assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before);
-    visible = true; f.w.dispatchEvent(new f.w.CustomEvent('trellisQuickstartHelpChanged')); assert.equal(input.checked, true);
+test('canvas view in the popover and preferences share state without editing the diagram', t => { // CHANGE
+    const f = toolbarFixture(t), before = f.serialized();
+    f.trigger.click();
+    const field = f.doc.createElement('div'), values = [];
+    const dispose = f.graph.__trellisGeographic.mount(field,mode=>values.push(mode));
+    const choices = [...f.popover.querySelectorAll('.trellis-map-selector button')];
+    assert.deepEqual(choices.map(b=>b.textContent),['Diagram','Map','Aerial']);
+    assert.equal(choices[0].getAttribute('aria-pressed'),'true');
+    choices[1].click();
+    assert.equal(field.querySelector('[aria-pressed=true]').textContent,'Map');
+    field.querySelectorAll('button')[2].click();
+    assert.equal(choices[2].getAttribute('aria-pressed'),'true');
+    choices[0].click();
+    assert.equal(values.at(-1),'Diagram');
+    assert.equal(f.popover.hidden,false);
+    assert.equal(f.serialized(),before);
+    dispose();
 });
 
 test('using an owned companion does not dismiss View options', t => { // NEW
@@ -37,7 +56,7 @@ test('view dropdown replaces inline checkboxes, delegates unchanged scopes and r
     assert.equal(f.trigger.textContent, 'View options ▾'); assert.equal(f.trigger.getAttribute('aria-expanded'), 'false'); // NEW
     assert.equal(f.popover.hidden, true); f.trigger.click(); assert.equal(f.popover.hidden, false); // NEW
     assert.equal(f.trigger.getAttribute('aria-expanded'), 'true'); assert.equal(f.doc.activeElement.dataset.trellisCurrentGrowth, '1'); // NEW
-    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false, false, true]); assert.equal(inputs[3].disabled, true); // CHANGE: Show help defaults on, independently of controller readiness.
+    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false, false]); assert.equal(inputs[3].disabled, true); // CHANGE: Canvas view uses buttons independently of the five checkboxes.
     inputs.forEach(input => input.click()); assert.deepEqual(f.changes, [['harvest', true], ['links', false]]); assert.equal(f.api.getShowSideLengths(), true); // NEW
     assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
     assert.match(f.popover.textContent, /Side lengths are always shown while editing a footprint/); // NEW

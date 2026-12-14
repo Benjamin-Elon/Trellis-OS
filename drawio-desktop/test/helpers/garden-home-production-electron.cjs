@@ -28,7 +28,7 @@ app.setPath('documents', path.join(profile, 'documents')); // CHANGE
 app.setPath('userData', path.join(profile, 'user-data')); app.setPath('sessionData', path.join(profile, 'session')); // CHANGE
 app.disableHardwareAcceleration(); // CHANGE: retain Chromium's separate GPU process; in-process rendering can stall hidden Windows test windows.
 let window, smokeStage = "starting"; // CHANGE
-app.on('browser-window-created', (_event, created) => { window = created; created.hide(); created.webContents.on('render-process-gone', (_event, details) => { console.error('Production renderer exited:', details.reason); void cleanup(1); }); created.webContents.on('did-fail-load', (_event, code, description) => console.error('Production load failed:', code, description)); created.webContents.setBackgroundThrottling(false); created.webContents.on('console-message', (_event, details, message) => { if ((details.level || details) === 'error' || details === 3) console.error('Renderer:', details.message || message); }); }); // CHANGE: a deliberately hidden test window must retain normal active-editor scheduling.
+app.on('browser-window-created', (_event, created) => { window = created; created.hide(); created.webContents.on('render-process-gone', (_event, details) => { console.error('Production renderer exited:', details.reason); void cleanup(1); }); created.webContents.on('did-fail-load', (_event, code, description) => console.error('Production load failed:', code, description)); created.webContents.setBackgroundThrottling(false); created.webContents.on('console-message', (_event, details, message) => { if ((details.message||message||'').startsWith('MEMBERSHIP ')) console.log(details.message||message); if ((details.level || details) === 'error' || details === 3) console.error('Renderer:', details.message || message); }); }); // CHANGE: a deliberately hidden test window must retain normal active-editor scheduling.
 let controlServer = null, cleanupTask = null; // NEW
 /** All test exit paths use production Quit before a last-resort bounded exit. */ // NEW
 function cleanup(code) { // NEW
@@ -44,13 +44,24 @@ function cleanup(code) { // NEW
             if (!(response >= 0)) throw new Error('Unexpected production cleanup dialog: ' + JSON.stringify(options)); // CHANGE
             return { response }; // CHANGE
         }; // CHANGE
-        app.once('will-quit', event => { event.preventDefault(); clearTimeout(emergency); console.log('PRODUCTION_CLEANUP:', JSON.stringify({ code, ownedChildrenAlive: [...ownedChildren].filter(child => child.exitCode == null && child.signalCode == null).length })); app.exit(ownedChildren.size ? 1 : code); }); // NEW: resources have stopped before preserving the test result's exit code.
+        app.once('will-quit', event => { // CHANGE: drain pending exit notifications before evaluating the actual child count.
+            event.preventDefault();
+            const alive=()=>[...ownedChildren].filter(child=>child.exitCode==null && child.signalCode==null);
+            const pending=alive();
+            if(pending.length)console.log('PRODUCTION_DRAIN:',pending.length);
+            Promise.all(pending.map(child=>new Promise(resolve=>{child.once('exit',resolve);child.once('close',resolve);}))).then(()=>{
+                clearTimeout(emergency);
+                const ownedChildrenAlive=alive().length;
+                console.log('PRODUCTION_CLEANUP:',JSON.stringify({code,ownedChildrenAlive}));
+                app.exit(ownedChildrenAlive?1:code);
+            });
+        });
         app.quit(); // NEW
     })(); // NEW
     return cleanupTask; // NEW
 } // NEW
 function smokeTimeout() { console.error('Production smoke timed out at: ' + smokeStage); const snapshot = window?.webContents.executeJavaScript("({body:document.body.innerText.slice(0,2000),queued:window.App?.DrawPlugins?.length,callback:String(window.Draw?.loadPlugin).slice(0,300),status:document.querySelector('.trellis-splash-login-status')?.textContent})"); Promise.race([snapshot, new Promise(resolve => setTimeout(resolve, 2000))]).then(value => console.error('Smoke state:', JSON.stringify(value))).finally(() => cleanup(1)); } // CHANGE // NEW
-const timeout = setTimeout(smokeTimeout, physicalMode ? 1800000 : process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1' || process.env.TRELLIS_FIRST_SAVE_TEST === '1' ? 240000 : process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' ? 180000 : 120000); // CHANGE: first-save feedback measures three real starter setups in its isolated profile.
+const timeout = setTimeout(smokeTimeout, physicalMode ? 1800000 : process.env.TRELLIS_MEMBERSHIP_QUALIFICATION === '1' ? 360000 : process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1' || process.env.TRELLIS_FIRST_SAVE_TEST === '1' || process.env.TRELLIS_GEOGRAPHIC_TEST === '1' ? 240000 : process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' ? 180000 : 120000); // CHANGE: first-save feedback measures three real starter setups in its isolated profile.
 const stopFile = process.env.TRELLIS_SMOKE_STOP_FILE; // NEW
 if (stopFile && (path.basename(stopFile) !== 'stop' || path.dirname(path.dirname(stopFile)) !== require('node:os').tmpdir() || !path.basename(path.dirname(stopFile)).startsWith('trellis-smoke-run-'))) throw new Error('Invalid parent smoke control path.'); // NEW
 const parentControl = stopFile ? setInterval(() => { if (fs.existsSync(stopFile)) void cleanup(1); }, 200) : null; parentControl?.unref(); // NEW
@@ -78,8 +89,13 @@ async function run() {
     const editorReady = window.webContents.executeJavaScript(`Draw.loadPlugin(${observeEditor});void 0;`); // CHANGE: registration must finish before authentication releases the queued editor callback.
     if (!resume && !foldResume) { // CHANGE: every fresh-profile production scenario authenticates before awaiting its first file.
         await editorReady; // NEW: registration completes without waiting for the gated callback.
+        // CHANGE: start with a completed signed-out screen. Racing the initial native read can leave a stale login form.
+        await until(()=>window.webContents.executeJavaScript("!![...document.querySelectorAll('.trellis-identity-gate-actions button')].find(button=>button.textContent==='Create identity'&&!button.disabled)"),'initial login surface');
+        await window.webContents.executeJavaScript("[...document.querySelectorAll('.trellis-identity-gate-actions button')].find(button=>button.textContent==='Create identity').click();void 0;");
+        const backReady=await window.webContents.executeJavaScript("[...document.querySelectorAll('.trellis-identity-gate button')].map(button=>button.textContent)"); // NEW
+        if(!backReady.includes('Back to log in'))throw new Error('Missing onboarding return action '+JSON.stringify(backReady).slice(0,220));
         smokeStage = 'quickstart identity bootstrap'; // NEW
-        await window.webContents.executeJavaScript(`(async()=>{const catalog=await trellisGardenLibrary.cities(),username=${JSON.stringify(process.env.TRELLIS_SECTION_FOLDS_TEST?'Fold Smoke':'Quickstart Smoke')};const created=await trellisIdentity.create({username,password:'isolated-quickstart-smoke-password',keepLoggedIn:true,homeCityId:catalog.cities[0].cityId,license:{version:'3',termsVersion:'2',name:username,signature:username,email:'quickstart@example.test',oathCompletedAt:new Date().toISOString()}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:username}});const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}})()`); // CHANGE: complete required fixture profile setup before rereading accepted startup state.
+        await window.webContents.executeJavaScript(`(async()=>{const catalog=await trellisGardenLibrary.cities(),username=${JSON.stringify(process.env.TRELLIS_SECTION_FOLDS_TEST?'Fold Smoke':'Quickstart Smoke')};const created=await trellisIdentity.create({username,password:'isolated-quickstart-smoke-password',keepLoggedIn:true,homeCityId:catalog.cities[0].cityId,license:{version:'3',termsVersion:'2',name:username,signature:username,email:'quickstart@example.test',oathCompletedAt:new Date().toISOString()}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:username}});[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();})()`); // CHANGE: complete required fixture profile setup before rereading accepted startup state.
         await until(() => window.webContents.executeJavaScript('!!window.smokeUi'), 'authenticated editor callback'); // NEW
     } // NEW
     await editorReady; // NEW
@@ -146,11 +162,18 @@ async function run() {
     } // NEW
     await window.webContents.executeJavaScript(`(async()=>{window.smokeIdentity={session:await trellisIdentity.getSession()};window.smokeGarden=await trellisGardenLibrary.create({fullImage:${JSON.stringify(fullImage)},name:'Production garden'});window.smokeGardenReady=false;window.smokeGardenOpening=TrellisGardenHome.openPath(smokeUi,smokeGarden.path,{starterPending:true}).then(result=>{smokeGardenReady=result;return result;});})()`); // CHANGE: complete real first-opening setup before preview invariants begin.
     await until(()=>window.webContents.executeJavaScript('!!smokeUi.dialog?.container.querySelector("[data-trellis-quickstart=settings-save]")'), 'field fixture starter settings'); // CHANGE
+    await until(()=>window.webContents.executeJavaScript("!!Trellis.users.getCurrentUser()?.portableIdentityId && Trellis.sharing.getStatus()?.editingAvailability?.available !== false && Trellis.sharing.getInfo()?.editingAvailability?.available !== false"),'starter membership and coordinator'); // NEW
     await window.webContents.executeJavaScript(`(()=>{const panel=smokeUi.dialog.container,search=panel.querySelector('.trellis-city-popup input'),units=panel.querySelector('[data-trellis-quickstart=settings-units]');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));panel.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
     await until(()=>window.webContents.executeJavaScript('smokeGardenReady===true&&!smokeUi.getCurrentFile()?.__trellisStarterSetup'), 'field fixture starter saved'); // CHANGE
     await window.webContents.executeJavaScript('smokeUi.editor.graph.__trellisQuickstart?.close();void 0;'); // CHANGE
     await until(() => window.webContents.executeJavaScript('!!Trellis?.users?.getCurrentUser()?.portableIdentityId'));
     assert.equal(await window.webContents.executeJavaScript('Trellis.users.getCurrentUser().portableIdentityId === smokeIdentity.session.identityId'), true);
+    if (process.env.TRELLIS_MEMBERSHIP_TRACE === '1') await window.webContents.executeJavaScript(`(()=>{
+        window.traceAccess=(phase,data={})=>console.log('MEMBERSHIP '+JSON.stringify({time:Date.now(),phase,...data}));
+        trellisIdentity.onStatus(v=>{if(v.session?.identityId!==smokeIdentity.session.identityId || v.session?.generation!==smokeIdentity.session.generation)traceAccess('changed',{same:v.session?.identityId===smokeIdentity.session.identityId,generation:v.session?.generation});});
+        for(const name of ['trellisUsersSessionChanged','trellisUsersStoreChanged'])window.addEventListener(name,()=>traceAccess(name,{member:!!Trellis.users.getCurrentUser()}));
+    })()`); // NEW
+    if (process.env.TRELLIS_GEOGRAPHIC_TEST === '1') { await require('./geographic-production.cjs')(window,until); await cleanup(0); return; } // NEW
     if (process.env.TRELLIS_SMOKE_EXIT_MODE === 'failure') throw new Error('Injected production smoke failure after owned transport creation.'); // NEW
     if (process.env.TRELLIS_SMOKE_EXIT_MODE === 'timeout') { smokeTimeout(); return; } // NEW: exercise the real timeout cleanup without waiting two minutes.
     await window.webContents.executeJavaScript(`smokeUi.pickFile();`);
@@ -258,46 +281,31 @@ async function run() {
         graph.model.remove(unrelated); // CHANGE: remove the privacy fixture before command/Undo checks.
         smokeUi.editor.undoManager.clear(); // CHANGE: save the stable task-board fixture after clearing its creation history.
         await new Promise((resolve, reject) => smokeUi.getCurrentFile().save(false, resolve, reject));
-        await trellisField.publishWork({ work: smokeWork });
+        // CHANGE: the desktop exposes field status only. The isolated provider below applies the saved task update.
+        if ((await trellisField.status()).state !== 'automatic') throw Error('The automatic field provider is unavailable.');
         const update = { schema: 1, kind: 'task-updates', diagramId: smokeWork.diagramId, workerId: worker.id, operations: [{ id: 'smoke-phone:1', taskId: task.value.getAttribute('trellis_field_object_id'), field: 'progress', value: { state: 'DONE', completedDay: '2026-09-30' }, version: { time: Date.now() + 1000, deviceId: 'smoke-phone', counter: 1 } }] };
-        await trellisField.importUpdates({ updates: update }); // CHANGE
-        const incomingDeadline = Date.now() + 30000; // NEW: the background poll can already own the processing guard when an import completes.
-        while (task.value.getAttribute('workflow_state') !== 'DONE' && Date.now() < incomingDeadline) { // NEW
-            if (smokeUi.getCurrentFile().isModified()) await new Promise((resolve, reject) => smokeUi.getCurrentFile().save(false, resolve, reject)); // NEW: only this fixture's delayed board normalization is saved here.
-            await Trellis.field.processIncoming(); await new Promise(resolve => setTimeout(resolve, 100)); // NEW
-        } // NEW
-        if (task.value.getAttribute('workflow_state') !== 'DONE') throw new Error('Field command did not apply: ' + JSON.stringify({ state: task.value.getAttribute('workflow_state'), modified: smokeUi.getCurrentFile().isModified(), conflict:smokeUi.getCurrentFile().inConflictState,status:smokeUi.editor.status,taskId:task.value.getAttribute('trellis_field_object_id'),roleOwner:role.value.getAttribute('trellis_role_user_id'),worker:worker.id,packets:(await trellisField.pendingUpdates({diagramId:smokeWork.diagramId})).packages.length, acknowledgments: graph.getDefaultParent().value?.getAttribute?.('trellis_field_acknowledgments_json') })); // CHANGE: report only this fixture's public state when processing fails.
-        if (task.value.getAttribute('start') !== '2026-10-01' || task.value.getAttribute('completed') !== '2026-09-30') throw new Error('Field update changed planned day or completion calendar day.');
-        const saved = await new Promise((resolve, reject) => electron.request({ action: 'readFile', filename: smokeGarden.path, encoding: 'utf8' }, resolve, reject));
-        const savedModel = mxUtils.getXml(Editor.extractGraphModel(mxUtils.parseXml(saved).documentElement)); // CHANGE: saved desktop files may contain compressed pages.
-        if (!savedModel.includes('smoke-phone:1') || !savedModel.includes('applied')) throw new Error('Acknowledgment was not saved in diagram.'); // CHANGE
-        const undo = smokeUi.editor.undoManager; await undo.undo(); // CHANGE: managed history waits for native access checks before assertions.
-        if (task.value.getAttribute('workflow_state') !== 'TODO' || !graph.getDefaultParent().value.getAttribute('trellis_field_acknowledgments_json').includes('smoke-phone:1')) throw new Error('Mobile Undo lost its command or operation receipt: ' + smokeUi.editor.status); // CHANGE
-        if (!undo.canRedo()) throw new Error('Field-version metadata trimmed Redo.'); await undo.redo(); // NEW
-        if (task.value.getAttribute('workflow_state') !== 'DONE') throw new Error('Mobile Redo did not restore its task command: ' + smokeUi.editor.status); // NEW
+        const undo=smokeUi.editor.undoManager;
+        Trellis.taskCommands.commitCardPatch(task,{workflow_state:'DONE',completed:'2026-09-30'},{reflow:true,skipAlertPrompt:true});
+        await undo.undo();
+        if (task.value.getAttribute('workflow_state') !== 'TODO' || !undo.canRedo()) throw Error('Progress Undo failed.');
+        await undo.redo();
+        if (task.value.getAttribute('workflow_state') !== 'DONE') throw Error('Progress Redo failed.');
+        await undo.undo();
         Trellis.taskCommands.commitCardPatch(task, { card_note: 'Undo annotation test' }, { reflow: false }); await undo.undo(); // NEW
         if (task.value.getAttribute('card_note')) throw new Error('Field bookkeeping added an extra desktop Undo step.'); // NEW
         if (!undo.canRedo()) throw new Error('Desktop Undo lost Redo.'); await undo.redo(); // NEW
         if (task.value.getAttribute('card_note') !== 'Undo annotation test') throw new Error('Desktop annotation Redo failed.'); await undo.undo(); // NEW
         await new Promise((resolve, reject) => smokeUi.getCurrentFile().save(false, resolve, reject)); // NEW
-        await Trellis.field.processIncoming();
-        if (task.value.getAttribute('card_note')) throw new Error('An acknowledged phone edit replayed after Undo.'); // NEW
         const automaticTarget = Object.values(graph.model.cells).find(cell => cell.getAttribute?.('trellis_field_object_id') === task.getAttribute('trellis_field_object_id')); // CHANGE: stable field identity survives replacement of the collaboration projection's cell objects and IDs.
         const automaticEdit = automaticTarget && Trellis.taskCommands.commitCardPatch(automaticTarget, { card_note: 'Automatic saved desktop edit' }, { reflow: false }); // CHANGE
         if (!automaticEdit || automaticTarget.getAttribute('card_note') !== 'Automatic saved desktop edit') throw new Error('Automatic desktop edit was rejected before publication: ' + JSON.stringify({ automaticEdit, targetFound: !!automaticTarget, sameCell: automaticTarget === task, saving: smokeUi.getCurrentFile().savingFile, collaborationSaving: smokeUi.getCurrentFile().__trellisCollaborativeSaving, tasks: Object.values(graph.model.cells).filter(cell=>cell.getAttribute?.('kanban_card')==='1').map(cell=>({id:cell.id,title:cell.getAttribute('title'),fieldId:cell.getAttribute('trellis_field_object_id')})) })); // CHANGE
-        await new Promise((resolve, reject) => smokeUi.getCurrentFile().save(false, resolve, reject)); await Trellis.field.processIncoming(); // NEW
-        return { previewChecks, desktopFieldApplication: true, persistedAcknowledgment: true, plannedDayPreserved: true, undoRedoPreserved: true, diagramId: smokeWork.diagramId, workerId: worker.id }; // CHANGE
-    })();`); // NEW
-    const identitySession = await window.webContents.executeJavaScript('trellisIdentity.getSession()'); // NEW
-    const workDirectory = path.join(app.getPath('userData'), 'trellis-identities', identitySession.identityId, 'metadata', 'field', field.diagramId, field.workerId, 'work'); // NEW
-    await until(async () => fs.readdirSync(workDirectory).map(name => JSON.parse(fs.readFileSync(path.join(workDirectory, name), 'utf8'))).some(record => record.payload.work.tasks.find(task => task.title === 'Water lettuce group')?.annotation === 'Automatic saved desktop edit'), 'automatic saved field publication', 15000); // CHANGE: cover three background polls and report a bounded operation failure.
-    const publishedFiles = fs.readdirSync(workDirectory); // NEW: inspect the actual signed outbox, not a renderer return value.
-    await window.webContents.executeJavaScript(`(async()=>{Trellis.taskCommands.commitCardPatch(smokeUi.editor.graph.model.getCell(window.smokeTaskId),{card_note:'Unpublished draft'},{reflow:false});await Trellis.field.processIncoming();})()`); // NEW
-    assert.equal(fs.readdirSync(workDirectory).length, publishedFiles.length, 'A draft cannot trigger background field publication.'); // NEW
-    await window.webContents.executeJavaScript(`(async()=>{smokeUi.editor.undoManager.undo();await new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject));await Trellis.field.processIncoming();})()`); // NEW
-    const stableCount = fs.readdirSync(workDirectory).length; await window.webContents.executeJavaScript('Trellis.field.processIncoming()'); // NEW
-    assert.equal(fs.readdirSync(workDirectory).length, stableCount, 'An unchanged poll cannot create another package.'); // NEW
-    field.automaticSavedRefresh = true; field.draftPreserved = true; field.unchangedPollSkipped = true; // NEW
+        await new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject)); // CHANGE
+        return {previewChecks,undoRedoPreserved:true,diagramId:smokeWork.diagramId,workerId:worker.id,update};
+    })();`);
+    smokeStage='saved field worker and replay'; // NEW
+    const {checkFieldProvider}=await import('./membership-field.mjs');
+    Object.assign(field,await checkFieldProvider(window,field));
+    delete field.update;
     fs.writeFileSync(path.join(output, 'home.png'), (await window.webContents.capturePage()).toPNG());
     const result = { ok: true, productionLoading: true, managedCreateAndOpen: true, linkedLogin: true, openingChoice: opening, canceledWithoutReplacement: true, ...field }; fs.writeFileSync(path.join(output, 'checks.json'), JSON.stringify(result, null, 2)); console.log(JSON.stringify(result)); // CHANGE: save the verification record directly rather than depending on Windows console redirection.
     if (physicalMode) { await preparePhysicalDesktop(); return; } // NEW: retain this isolated desktop for the paired phone's automatic round trip.

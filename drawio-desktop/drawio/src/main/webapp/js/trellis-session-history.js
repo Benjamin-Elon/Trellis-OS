@@ -136,14 +136,15 @@
         const graph = ui.editor.graph, model = graph.getModel(), manager = ui.editor.undoManager; // NEW
         if (!manager || graph.__trellisSessionHistory) return graph.__trellisSessionHistory; // NEW
         const entries = new WeakMap(), pending = new WeakMap(), identifiers = new WeakMap(), skipped = new Map(), original = { execute: model.execute, record: manager.undoableEditHappened, undo: manager.undo, redo: manager.redo, canUndo: manager.canUndo, canRedo: manager.canRedo, clear: manager.clear }; // CHANGE
-        let sequence = 0, confirmation = null, firstFailure = null, lastFailure = null; // CHANGE
+        let sequence = 0, confirmation = null, firstFailure = null, lastFailure = null, activeFailure = null; // CHANGE
+        const recordingFailures = new WeakMap(), origins = new WeakMap(); // NEW: bounded by native and retained edits.
         let generation = 0, revision = 0, busy = false, applying = false, reversal = null, identity = options.user()?.id || '', knownFile = ui.getCurrentFile?.(); // NEW
         const enabled = () => options.enabled?.() !== false; // NEW
         const activePage = () => ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || ''; // NEW
         const remote = () => ui.openingFile || graph.__trellisSharingApplying || graph.__trellisLocalViewChanging || graph.__ccHistoryRestoring; // NEW
         const notice = message => options.notice?.(message); // NEW
         const changedEvent = () => graph.fireEvent(new root.mxEventObject('trellisSessionHistoryChanged')); // CHANGE
-        const reset = () => { generation++; confirmation = null; skipped.clear(); firstFailure = lastFailure = null; original.clear.call(manager); changedEvent(); }; // CHANGE
+        const reset = () => { generation++; confirmation = null; skipped.clear(); firstFailure = lastFailure = activeFailure = null; original.clear.call(manager); changedEvent(); }; // CHANGE
         const updateIdentity = () => { const user = options.user()?.id || '', file = ui.getCurrentFile?.(); if (user !== identity || file !== knownFile) { identity = user; knownFile = file; reset(); } }; // NEW
         const read = () => capture(ui.getFileData()); // NEW
         model.execute = function (change) {
@@ -156,18 +157,22 @@
         manager.undoableEditHappened = function (edit) {
             if (remote() || applying || edit.__trellisUsersRejected) return; // NEW: incoming updates cannot trim a user's Redo branch.
             const start = pending.get(edit); pending.delete(edit); // NEW
+            if (!start) recordingFailures.set(edit, start === null ? 'CAPTURE_FAILED' : 'MISSING_SNAPSHOT'); // NEW
             if (enabled() && start) {
                 try {
                     const after = read(), changed = [...new Set([...start.before.objects.keys(), ...after.objects.keys()])].filter(key => fingerprint(start.before.objects.get(key)) !== fingerprint(after.objects.get(key))); // NEW
                     const purposes = requirements(start.before.objects, after.objects, changed), keys = Object.keys(purposes), actors = new Set(edit.changes.map(c => c.__trellisOperation?.actorUserId).filter(Boolean)); // CHANGE
                     const supported = edit.source === model && edit.changes.every(c => typeof c.execute === 'function' && (nativeChanges.has(c.constructor?.name) || c.__trellisUsersActorStamp === true)); // NEW: page/root replacements and arbitrary custom commands are never probed on the live graph.
                     const references = [...new Set(edit.changes.flatMap(c => [c.cell, c.child, c.parent, c.previous, c.terminal]).filter(cell => cell instanceof root.mxCell))]; // NEW: a same-ID replacement must not reuse changes that reference detached native objects.
-                    if (supported && changed.length && start.page === activePage() && start.before.envelope === after.envelope && actors.size <= 1 && (!actors.size || actors.has(start.actor))) entries.set(edit, { // NEW
+                    const issue = !supported ? 'UNSUPPORTED_COMMAND' : !changed.length ? 'EMPTY_CHANGE' : start.page !== activePage() ? 'PAGE_CHANGED' : // NEW
+                        start.before.envelope !== after.envelope ? 'ENVELOPE' : actors.size && (actors.size > 1 || !actors.has(start.actor)) ? 'AUTHOR_MISMATCH' : null; // NEW
+                    if (issue) recordingFailures.set(edit, issue); // NEW
+                    else entries.set(edit, { // CHANGE
                         actor: start.actor, generation: start.generation, file: start.file, page: start.page, // NEW
                         references, changes: edit.changes.slice(), envelope: after.envelope, changed, keys, purposes, // CHANGE
                         before: image(start.before.objects, keys), after: image(after.objects, keys) // NEW
                     }); // NEW
-                } catch (_) { /* Unverifiable edits are retired on the next requested reversal. */ } // NEW
+                } catch (_) { recordingFailures.set(edit, 'CAPTURE_FAILED'); } // CHANGE
             }
             return original.record.apply(this, arguments); // NEW
         };
@@ -184,8 +189,34 @@
             return { id: identifiers.get(edit), action: created ? 'Create object' : removed ? 'Remove object' : moved ? 'Move object' : 'Edit object', objects }; // CHANGE
         } // CHANGE
         function failure(reason, check, key = null, properties = []) { return Object.assign(new Error(reason), { check, key, properties }); } // CHANGE
+        const recordingReasons = { // NEW
+            CAPTURE_FAILED: 'The original diagram state could not be recorded.', MISSING_SNAPSHOT: 'The starting state of this edit is missing.', // NEW
+            EMPTY_CHANGE: 'No reversible diagram change was recorded.', UNSUPPORTED_COMMAND: 'This command cannot be reversed safely.', // NEW
+            PAGE_CHANGED: 'The page changed while recording this edit.', ENVELOPE: 'The document structure changed.', // NEW
+            AUTHOR_MISMATCH: 'The edit contains changes from a different author.' // NEW
+        }; // NEW
+        /** Use object types and stable identifiers only. Never retain object values or exception text. */ // NEW
         function detail(error, edit, entry, direction) { // CHANGE
-            return { ...description(edit, entry), direction, reason: error.message || error.reason || 'The reversal could not be checked.', check: error.check || error.code || 'CHECK_FAILED', key: error.key || null, properties: error.properties || [] }; // CHANGE
+            const info = description(edit, entry), key = error.key || null; // NEW
+            const id = entry?.before.get(key)?.id || entry?.after.get(key)?.id || info.objects[0]; // NEW
+            const cell = id && model.getCell(id); // NEW
+            const type = cell?.getAttribute?.('lane_key') ? 'task lane' : cell?.getAttribute?.('kanban_card') === '1' ? 'task' : cell?.getAttribute?.('tiler_group') === '1' ? 'planting' : 'object'; // NEW
+            const status = graph.__trellisSharing?.getStatus?.(); // NEW
+            const properties = error.properties || []; // NEW
+            const order = error.check === 'CONFLICT' && type === 'task lane' && properties.includes('children'); // NEW
+            const reason = order ? 'The tasks or their order changed.' : error.message || 'The reversal could not be checked.'; // NEW
+            return { ...info, direction, reason, check: error.check, key, properties, item: id ? type + ' ' + id : info.action, // NEW
+                revision: graph.__trellisSharedPolicy?.policyRevision ?? null, cursor: manager.indexOfNextAdd, // NEW
+                holds: status?.collaboration?.holds?.filter(hold => !key || hold.key === key).length ?? null, // NEW
+                available: status?.editingAvailability?.available ?? null }; // NEW
+        } // NEW
+        function remember(error, edit, entry, direction) { // NEW
+            const diagnostic = detail(error, edit, entry, direction); // NEW
+            if (!origins.has(edit)) origins.set(edit, diagnostic); // NEW
+            firstFailure ||= diagnostic; lastFailure = diagnostic; // NEW
+            activeFailure = { ...diagnostic, original: origins.get(edit) }; // NEW
+            const item = skipped.get(diagnostic.id); if (item) item.detail = activeFailure; // NEW
+            return activeFailure; // NEW
         } // CHANGE
         /** Diagnose differing property names without placing XML or profile values in diagnostics. */ // CHANGE
         function differingProperties(actual, prior) { // CHANGE
@@ -200,16 +231,17 @@
         } // CHANGE
         /** First failure warns; a matching second request parks exactly one entry without executing another. */ // CHANGE
         function blocked(error, edit, entry, direction, index, retrying) { // CHANGE
-            const diagnostic = detail(error, edit, entry, direction); lastFailure = diagnostic; firstFailure ||= diagnostic; // CHANGE
-            const signature = canonical(diagnostic), same = confirmation?.edit === edit && confirmation.direction === direction && confirmation.page === activePage() && confirmation.signature === signature; // CHANGE
-            if (retrying) { const item = skipped.get(diagnostic.id); if (item) item.detail = diagnostic; notice(diagnostic.reason); changedEvent(); return false; } // CHANGE
+            const diagnostic = remember(error, edit, entry, direction); // CHANGE
+            const signature = canonical([diagnostic.check, diagnostic.key, diagnostic.properties, diagnostic.reason]); // NEW: volatile hold counts are not confirmation evidence.
+            const same = confirmation?.edit === edit && confirmation.direction === direction && confirmation.page === activePage() && confirmation.signature === signature; // CHANGE
+            if (retrying) { notice(diagnostic.reason); changedEvent(); return false; } // CHANGE
             if (same) { // CHANGE
                 skipped.set(diagnostic.id, { edit, direction, detail: diagnostic }); // CHANGE
                 manager.history.splice(index, 1); if (index < manager.indexOfNextAdd) manager.indexOfNextAdd--; confirmation = null; // CHANGE
                 notice('Skipped ' + direction + ' action; retained in History → Skipped actions. No diagram content changed.'); // CHANGE
             } else { // CHANGE
                 confirmation = { edit, direction, page: activePage(), signature }; // CHANGE
-                notice('Cannot ' + direction + ': ' + diagnostic.reason + ' Press ' + direction + ' again to skip this action and keep it in History.'); // CHANGE
+                notice('Cannot ' + direction + ' the change to ' + diagnostic.item + '. ' + diagnostic.reason + ' Press ' + direction + ' again to skip this action and keep it in History.'); // CHANGE
             } // CHANGE
             changedEvent(); return false; // CHANGE
         } // CHANGE
@@ -244,8 +276,12 @@
                     try { edit.notify(); } catch (_) { /* Snapshot verification below decides whether compensation succeeded. */ } // NEW
                     graph.refresh(); const restored = read(); // NEW
                     if (restored.envelope !== before.envelope || [...new Set([...restored.objects.keys(), ...before.objects.keys()])].some(key => fingerprint(restored.objects.get(key)) !== fingerprint(before.objects.get(key)))) throw new Error('The original diagram could not be restored.'); // NEW
-                    notice('Undo/Redo failed; the original state was restored. ' + error.message); // NEW
-                } catch (recoveryError) { graph.__trellisEditContext?.quarantine(new Error('Undo/Redo recovery failed. Reopen the saved project before saving. ' + recoveryError.message)); notice('Undo/Redo recovery failed. Reopen the saved project before saving.'); } // NEW
+                    notice(remember(failure('Undo/Redo failed and the original state was restored.', 'EXECUTION_FAILED'), edit, entries.get(edit), direction).reason); // CHANGE
+                } catch (_) { // CHANGE
+                    const problem = failure('Undo/Redo recovery failed. Reopen the saved project before saving.', 'RECOVERY_QUARANTINE'); // NEW
+                    graph.__trellisEditContext?.quarantine(problem); // NEW
+                    notice(remember(problem, edit, entries.get(edit), direction).reason); // NEW
+                } // NEW
                 finally { ui.openingFile = loading; graph.__trellisSharingApplying = sharing; } return false; // NEW
             } finally { reversal = priorReversal; for (const [change, execute] of methods) change.execute = execute; } // CHANGE
         }
@@ -255,30 +291,51 @@
             updateIdentity(); // CHANGE
             if (busy || event?.repeat) return false; // CHANGE
             if (confirmation?.direction !== direction || confirmation?.page !== activePage()) confirmation = null; // CHANGE
-            if (!enabled()) return original[direction].call(manager); // CHANGE
+            if (!enabled()) return original[direction].call(manager, event); // CHANGE
             try { graph.__trellisEditContext?.assertCapturable(); } catch (error) { notice(error.message); return false; } // CHANGE
             const requestGeneration = generation, requestFile = knownFile, requestActor = identity, requestPage = activePage(); // CHANGE
-            const next = () => { // CHANGE
+            const sameSession = () => requestGeneration === generation && requestFile === knownFile && requestActor === identity && requestPage === activePage(); // NEW
+            const canceled = () => { confirmation = null; notice('Undo/Redo canceled because the editing context changed.'); return false; }; // NEW
+            const next = (approved = null) => { // CHANGE
                 if (!original[direction === 'undo' ? 'canUndo' : 'canRedo'].call(manager)) return false; // CHANGE
                 const index = direction === 'undo' ? manager.indexOfNextAdd - 1 : manager.indexOfNextAdd, edit = manager.history[index], entry = entries.get(edit); // CHANGE
                 const reject = error => blocked(error, edit, entry, direction, index, retrying); // CHANGE
+                const issue = recordingFailures.get(edit); // NEW
+                if (issue) return reject(failure(recordingReasons[issue], issue)); // NEW
                 if (!entry || !identity || entry.actor !== identity || entry.generation !== generation || entry.file !== knownFile || (direction === 'undo' ? edit.undone : !edit.undone)) return reject(failure('entry belongs to another session or has no verifiable author', 'SESSION')); // CHANGE
                 let candidate; // CHANGE
                 try { candidate = preparePreview(entry, edit, direction); } catch (error) { return reject(error.check ? error : failure('History entry cannot be reconstructed safely.', 'INVALID_ENTRY')); } // CHANGE
                 const { current, proposed, after } = candidate; // CHANGE
                 let decision; // CHANGE
-                try { decision = options.validate(permissionSnapshot(current), permissionSnapshot(after)); } catch (_) { decision = { allowed: false, reason: 'The reversal is not permitted.' }; } // CHANGE
+                const validate = () => options.validate(permissionSnapshot(current), permissionSnapshot(after), entry.changes); // NEW
+                try { decision = validate(); } catch (_) { decision = { allowed: false, reason: 'The reversal is not permitted.' }; } // CHANGE
                 if (!decision.allowed) return reject(failure(decision.reason, 'PERMISSION_DENIED', decision.key, decision.properties)); // CHANGE
                 const localRevision = revision, localXml = ui.getFileData(), sharing = graph.__trellisSharing; // CHANGE
+                const cursor = manager.indexOfNextAdd; // NEW
+                const isCurrent = () => sameSession() && cursor === manager.indexOfNextAdd && localRevision === revision && manager.history[index] === edit && localXml === ui.getFileData(); // NEW
+                if (approved && approved !== decision.fingerprint) return canceled(); // NEW
+                if (decision.review && !approved) { // NEW: confirm before acquiring claims, then rebuild and authorize the candidate.
+                    confirmation = null; // NEW
+                    return decision.review(isCurrent).then(ok => { // NEW
+                        updateIdentity(); // NEW
+                        if (!ok) return false; // NEW
+                        return isCurrent() ? next(decision.fingerprint) : canceled(); // NEW
+                    }); // NEW
+                } // NEW
                 const apply = result => { // CHANGE
                     updateIdentity(); // CHANGE
                     const cancel = () => { if (result?.cancel) Promise.resolve(result.cancel()).catch(() => notice('Undo/Redo hold release failed.')); }; // CHANGE
-                    if (requestGeneration !== generation || requestFile !== knownFile || requestActor !== identity || requestPage !== activePage() || localRevision !== revision || manager.history[index] !== edit || localXml !== ui.getFileData()) { cancel(); confirmation = null; notice('Undo/Redo canceled because the editing context changed.'); return false; } // CHANGE
+                    if (!isCurrent()) { cancel(); return canceled(); } // CHANGE
                     if (!result?.ok) { cancel(); return reject(failure(result?.reason || 'Undo/Redo checks are unavailable. Try again.', result?.code || 'CHECK_UNAVAILABLE', result?.key, result?.properties)); } // CHANGE
                     if (result.isCurrent && !result.isCurrent()) { cancel(); return reject(failure('Editing access changed. Try Undo/Redo again.', 'ACCESS_CHANGED')); } // CHANGE
+                    if (graph.__trellisProjectFormat === 2) { // NEW: policy or expiring grants may have changed during the claims round trip.
+                        let latest; // NEW
+                        try { latest = validate(); } catch (_) { cancel(); return canceled(); } // NEW
+                        if (!latest.allowed || latest.fingerprint !== decision.fingerprint) { cancel(); return reject(failure('Editing access changed. Try Undo/Redo again.', 'ACCESS_CHANGED')); } // NEW
+                    } // NEW
                     let applied; applying = true; try { applied = executeEntry(edit, direction, current); } finally { applying = false; } // CHANGE
                     if (!applied) { cancel(); confirmation = null; return false; } // CHANGE
-                    confirmation = null; // CHANGE
+                    confirmation = activeFailure = null; origins.delete(edit); // CHANGE
                     if (!retrying && !edit.isSignificant()) return next(); // CHANGE
                     manager.fireEvent(new root.mxEventObject(direction === 'undo' ? root.mxEvent.UNDO : root.mxEvent.REDO, 'edit', edit)); return true; // CHANGE
                 }; // CHANGE
@@ -293,7 +350,13 @@
             }; // CHANGE
             const settled = () => { busy = false; manager.fireEvent(new root.mxEventObject(root.mxEvent.CLEAR)); changedEvent(); }; // CHANGE
             busy = true; let result; // CHANGE
-            try { result = next(); } catch (_) { settled(); notice('Undo/Redo could not be checked.'); return false; } // CHANGE
+            try { // CHANGE
+                const sharing = graph.__trellisSharing, start = revision, cursor = manager.indexOfNextAdd; // NEW
+                result = graph.__trellisProjectFormat === 2 && sharing?.waitForHistorySave ? sharing.waitForHistorySave().then(() => { // NEW
+                    updateIdentity(); // NEW
+                    return sameSession() && start === revision && cursor === manager.indexOfNextAdd && sharing === graph.__trellisSharing ? next() : canceled(); // NEW
+                }) : next(); // NEW
+            } catch (_) { settled(); notice('Undo/Redo could not be checked.'); return false; } // CHANGE
             if (result?.then) return result.catch(() => { notice('Undo/Redo could not be completed.'); return false; }).finally(settled); // CHANGE
             settled(); return result; // CHANGE
         } // CHANGE
@@ -343,7 +406,10 @@
             } // CHANGE
             reversal?.clocks.set(key, versions); // CHANGE: repeated native notifications may advance the same field more than once.
         } // CHANGE
-        const api = { reset, busy: () => busy, rebaseFieldVersions, listSkipped: () => Array.from(skipped.values(), item => ({ ...item.detail, objects: item.detail.objects.slice(), properties: item.detail.properties.slice() })), retrySkipped, diagnostics: () => JSON.parse(JSON.stringify({ firstFailure, lastFailure })) }; graph.__trellisSessionHistory = api; return api; // CHANGE
+        const api = { reset, busy: () => busy, replaying: () => applying, rebaseFieldVersions, retrySkipped, // CHANGE
+            listSkipped: () => JSON.parse(JSON.stringify(Array.from(skipped.values(), item => item.detail))), // CHANGE: detach nested originals too.
+            diagnostics: () => JSON.parse(JSON.stringify({ firstFailure, lastFailure, activeFailure })) }; // CHANGE
+        graph.__trellisSessionHistory = api; return api; // CHANGE
     }
     root.TrellisSessionHistory = { install, capture, permissionSnapshot, dependencies, requirements, evidence, fingerprint, linkedIds, normalizeObject: normalize }; // CHANGE: native history uses the same complete field-clock normalization as the renderer.
 })(globalThis);

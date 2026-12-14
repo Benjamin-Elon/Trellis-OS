@@ -91,7 +91,7 @@ export async function createExchangeBroker({ root, now = Date.now, maxExchanges 
 } // NEW
 
 /** No account cookie or plaintext credential is accepted. Proxy identity is deliberately ignored for rate limits. */ // NEW
-export function createExchangeHttpServer({ broker, catalog, maxBodyBytes = 24 * 1024 * 1024, requestsPerMinute = 120, maxRateKeys = 4096, trustLoopbackProxy = false, now = Date.now, releasesUrl = 'https://github.com/Benjamin-Elon/trellis-studio/releases' }) { // CHANGE
+export function createExchangeHttpServer({ broker, catalog, recovery, maxBodyBytes = 24 * 1024 * 1024, requestsPerMinute = 120, maxRateKeys = 4096, trustLoopbackProxy = false, now = Date.now, releasesUrl = 'https://github.com/Benjamin-Elon/trellis-studio/releases' }) { // CHANGE
     const buckets = new Map(); // NEW
     const send = (response, status, value) => { response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }); response.end(JSON.stringify(value)); }; // NEW
     async function body(request) { // NEW
@@ -104,13 +104,27 @@ export function createExchangeHttpServer({ broker, catalog, maxBodyBytes = 24 * 
             const address = request.socket.remoteAddress, forwarded = request.headers['x-real-ip']; // NEW
             const key = trustLoopbackProxy && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address) && typeof forwarded === 'string' && isIP(forwarded) ? forwarded : address, minute = Math.floor(now() / 60000); // CHANGE: only the configured local proxy may supply the originating address.
             let bucket = buckets.get(key); if (!bucket || bucket.minute !== minute) { for (const [address, entry] of buckets) if (entry.minute !== minute) buckets.delete(address); if (buckets.size >= maxRateKeys && !buckets.has(key)) throw failure(429, 'Service busy.'); buckets.set(key, bucket = { minute, count: 0 }); } // NEW
-            if (++bucket.count > requestsPerMinute) throw failure(429, 'Too many requests. Try again shortly.'); // NEW
+            if (++bucket.count > requestsPerMinute) { // CHANGE: the phone bridge exposes the JSON body, while other clients can use Retry-After.
+                const retryAfter = Math.max(1, Math.ceil(((minute + 1) * 60000 - now()) / 1000));
+                response.setHeader('Retry-After', retryAfter);
+                return send(response, 429, { error: 'Too many requests. Try again shortly.', retryAfter });
+            }
             const url = new URL(request.url, 'http://localhost'), parts = url.pathname.split('/').filter(Boolean); // NEW
+            if (url.pathname === '/v1/recovery' && recovery) { // NEW: no backup or passphrase endpoint.
+                if (request.method === 'GET') return send(response, 200, { version: 1, publicKey: recovery.publicKey });
+                if (request.method === 'POST') return send(response, 200, await recovery.submit(await body(request)));
+                throw failure(405, 'Unsupported recovery operation.');
+            }
             if (parts[0] === 'v1' && parts[1] === 'catalog' && catalog) { // NEW: the same bounded HTTPS service carries explicitly public data and opaque participant mail.
                 const capability = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1];
-                if (parts.length === 2 && request.method === 'GET') return send(response, 200, await catalog.search({ type: url.searchParams.get('type') || 'community', query: url.searchParams.get('query') || '', after: url.searchParams.get('after') || '', ...(url.searchParams.has('latitude') ? { latitude: Number(url.searchParams.get('latitude')), longitude: Number(url.searchParams.get('longitude')) } : {}) }));
+                if (parts.length === 2 && request.method === 'GET') return send(response, 200, await catalog.search({ // CHANGE: filter before pagination.
+                    type: url.searchParams.get('type') || 'community', query: url.searchParams.get('query') || '', after: url.searchParams.get('after') || '',
+                    city: url.searchParams.get('city') || '', communityId: url.searchParams.get('communityId') || '',
+                    ...(url.searchParams.has('latitude') ? { latitude: Number(url.searchParams.get('latitude')), longitude: Number(url.searchParams.get('longitude')) } : {})
+                }));
                 if (parts.length === 2 && request.method === 'POST') return send(response, 200, await catalog.publish(await body(request)));
                 const scope = parts[2];
+                if (parts.length === 4 && parts[3] === 'route' && request.method === 'GET') return send(response, 200, await catalog.delivery(scope)); // NEW
                 if (parts.length === 3 && request.method === 'GET') return send(response, 200, await catalog.detail(scope));
                 if (parts[3] === 'requests' && parts.length === 4 && request.method === 'POST') return send(response, 200, await catalog.submit(scope, await body(request)));
                 if (parts[3] === 'requests' && parts.length === 4 && request.method === 'GET') return send(response, 200, await catalog.pending(scope, capability));
@@ -118,7 +132,7 @@ export function createExchangeHttpServer({ broker, catalog, maxBodyBytes = 24 * 
                 if (parts[3] === 'requests' && parts.length === 5 && request.method === 'POST') return send(response, 200, await catalog.respond(scope, capability, parts[4], await body(request)));
                 if (parts[3] === 'requests' && parts.length === 5 && request.method === 'DELETE') return send(response, 200, await catalog.acknowledge(scope, parts[4], capability));
                 if (parts[3] === 'blobs' && parts.length === 5 && request.method === 'POST') return send(response, 200, await catalog.putBlob(scope, parts[4], await body(request), capability)); // CHANGE
-                if (parts[3] === 'blobs' && parts.length === 5 && request.method === 'GET') return send(response, 200, await catalog.blob(scope, parts[4]));
+                if (parts[3] === 'blobs' && parts.length === 5 && request.method === 'GET') return send(response, 200, await catalog.blob(scope, parts[4], capability)); // CHANGE
                 throw failure(405, 'Unsupported catalog request.');
             } // NEW
             if (request.method === 'GET' && url.pathname === '/connect') { // NEW

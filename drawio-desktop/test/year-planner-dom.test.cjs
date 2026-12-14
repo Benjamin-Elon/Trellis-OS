@@ -1824,7 +1824,7 @@ test("Plan Check diagnostics badge opens and highlights diagnostics", async t =>
     setStripExpanded(harness.document, "plan-check", false);
     scrollSpy.reset();
 
-    const badge = findAttentionButton(harness.document, /Plan Check has diagnostics/);
+    const badge = findAttentionButton(harness.document, /Plan Check has items to review/); // CHANGE: plain-language UI.
     assert.ok(badge);
     badge.click();
 
@@ -1846,13 +1846,13 @@ test("crop diagnostics popover navigates to invalid basics and package fields", 
     });
     await harness.openModal(2026);
 
-    let diagnostics = openDiagnostics(harness.document, /Tomato - Mature diagnostics/); // CHANGE: stage is visible in crop identity labels.
+    let diagnostics = openDiagnostics(harness.document, /Tomato - Mature checks/); // CHANGE: stage is visible in crop identity labels. // CHANGE: plain-language UI.
     assert.match(diagnostics.popover.textContent, /Enter kg\/plant greater than 0/);
     assert.match(diagnostics.popover.textContent, /Enter package quantity greater than 0/);
     clickDiagnosticItem(diagnostics.popover, /kg\/plant/);
     assert.equal(harness.document.activeElement, findYearPlanField(harness.document, "kgPerPlant", { cropId: "crop_1" }));
 
-    diagnostics = openDiagnostics(harness.document, /Tomato - Mature diagnostics/); // CHANGE: stage is visible in crop identity labels.
+    diagnostics = openDiagnostics(harness.document, /Tomato - Mature checks/); // CHANGE: stage is visible in crop identity labels. // CHANGE: plain-language UI.
     clickDiagnosticItem(diagnostics.popover, /package quantity/);
     assert.ok(harness.findButton("Basics"));
     assert.equal(harness.document.activeElement, findYearPlanField(harness.document, "baseQty", { cropId: "crop_1", packageIndex: "0" }));
@@ -1928,7 +1928,7 @@ test("duplicate crop identity diagnostics attach to the second crop and focus va
 
     findCropCardById(harness.document, "crop_2").click();
     await harness.settle(10);
-    const diagnostics = openDiagnostics(harness.document, /Tomato - Mature diagnostics/); // CHANGE: stage is visible in crop identity labels.
+    const diagnostics = openDiagnostics(harness.document, /Tomato - Mature checks/); // CHANGE: stage is visible in crop identity labels. // CHANGE: plain-language UI.
     assert.match(diagnostics.popover.textContent, /Each plant\/variety\/growth stage can appear only once/);
     clickDiagnosticItem(diagnostics.popover, /plant\/variety/);
     assert.equal(findCropCardById(harness.document, "crop_2").dataset.selected, "true");
@@ -1945,7 +1945,7 @@ test("missing plant diagnostics fall back to the trigger instead of disabled Pla
     });
     await harness.openModal(2026);
 
-    const diagnostics = openDiagnostics(harness.document, /crop_missing - Mature diagnostics/);
+    const diagnostics = openDiagnostics(harness.document, /crop_missing - Mature checks/); // CHANGE: plain-language UI.
     clickDiagnosticItem(diagnostics.popover, /Choose a plant/);
     assert.equal(findStripHeader(harness.document, "crop-plan").getAttribute("aria-expanded"), "true");
     assert.equal(findYearPlanField(harness.document, "plantId", { cropId: "crop_missing" }).disabled, true);

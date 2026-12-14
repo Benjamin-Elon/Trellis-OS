@@ -11,7 +11,11 @@ services:
     restart: unless-stopped
     shm_size: 256mb
     command: ["scripts/hosted-pilot.mjs", "serve", "--data", "/var/lib/trellis-hosted-pilot", "--max-scopes", "3"]
+    environment: # NEW: scope workers use the same authenticated HTTPS origin as participants.
+      NODE_EXTRA_CA_CERTS: /trust/ca.crt
+      TRELLIS_BROKER_URL: https://broker:8443
     volumes:
+      - ${TRELLIS_CA_CERT:?Missing public CA certificate}:/trust/ca.crt:ro
       - hosting-data:/var/lib/trellis-hosted-pilot
     ports:
       - "127.0.0.1:${TRELLIS_PROJECT_PORT_1:-23001}:23001/tcp"

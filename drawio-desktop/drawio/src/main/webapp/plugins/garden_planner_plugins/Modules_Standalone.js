@@ -32,8 +32,7 @@ Draw.loadPlugin(function (ui) {
     const DELETE_PERMISSION_DENIED_MESSAGE = "You do not have permission to delete the selected module contents."; // NEW
     const CM_PER_METER = 100; // NEW
     const CM_PER_FOOT = 30.48; // NEW
-    const PX_PER_CM = 5; // NEW
-    const DRAW_SCALE = 0.18; // NEW
+    const UNITS_PER_CM = window.TrellisSpatial?.unitsPerCm ?? 1; // CHANGE: 100 graph units per metre.
 
     function applyTrellisButtonStyle(button, variant, options) {
         if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === "function") {
@@ -159,7 +158,7 @@ Draw.loadPlugin(function (ui) {
 
 
     const MIN_W = 60, MIN_H = 40;
-    const DEFAULT_MODULE_MARGIN_UNITS = 450; // CHANGE: 5 m at PX_PER_CM 5 and DRAW_SCALE 0.18
+    const DEFAULT_MODULE_MARGIN_UNITS = 500; // CHANGE: 5 metres.
     const DEFAULT_MODULE_EXTERNAL_MARGIN_UNITS = 40; // NEW: default spacing kept between neighboring top-level modules
 
     const EPS = 0.5; // epsilon                                                      
@@ -291,11 +290,11 @@ Draw.loadPlugin(function (ui) {
     }
 
     function graphUnitsToCm(units) {
-        return Number(units) / (PX_PER_CM * DRAW_SCALE); // NEW
+        return Number(units) / (UNITS_PER_CM); // NEW
     }
 
     function cmToGraphUnits(cm) {
-        return Number(cm) * PX_PER_CM * DRAW_SCALE; // NEW
+        return Number(cm) * UNITS_PER_CM; // NEW
     }
 
     function lengthCmToDisplay(cm, units) {
@@ -2326,7 +2325,7 @@ Draw.loadPlugin(function (ui) {
 
         function sanitizeModuleParents(cells) {
             const source = cells && cells.length ? cells : (model.cells ? Object.values(model.cells) : []);
-            if (!source.length) return false;
+            if (!source.some(cell => isModule(cell) && !isAllowedModuleParentForCell(cell, model.getParent(cell)))) return false; // CHANGE: empty repair transactions rebuild every active view.
             let changed = false;
             model.beginUpdate();
             try { source.forEach(function (cell) { changed = restoreModuleToDefaultParent(cell) || changed; }); } finally { model.endUpdate(); }
@@ -2438,6 +2437,7 @@ Draw.loadPlugin(function (ui) {
 
         // After cells are added, defer reparenting to AFTER paste move     
         graph.addListener(mxEvent.CELLS_ADDED, function (sender, evt) {
+            if (graph.__trellisLocalViewChanging) return; // CHANGE: presentation replay must not queue another transaction after this flag clears.
             const cells = evt.getProperty("cells") || [];
             if (!cells.length) return;
 
@@ -2445,9 +2445,9 @@ Draw.loadPlugin(function (ui) {
             setTimeout(function () {
                 const liveCells = cells.filter(cell => cell && model.getCell(cell.id) === cell); // CHANGE: a queued addition must not resurrect cells removed by tiling, rollback, or Undo.
                 if (!liveCells.length) return; // CHANGE: do not start a transaction for obsolete additions.
-                sanitizeModuleParents(liveCells); // CHANGE
                 model.beginUpdate();
                 try {
+                    liveCells.forEach(restoreModuleToDefaultParent); // CHANGE: repair first, sharing the paste maintenance transaction.
                     reparentCellsIntoModules(liveCells); // CHANGE
                     enforceModuleExternalMarginsFor(liveCells, { manageUpdate: false }); // CHANGE
                 } finally {
@@ -2960,6 +2960,10 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
     /** Keep creation atomic, including starter initialization, final placement, and permission rejection. */ // CHANGE
     function createModuleCommand(point, type, options) { // CHANGE
+        if (window.TrellisContentPolicy?.isWorkspace?.(ui) === false) { // NEW
+            ui.handleError?.(new Error('Switch to the first page to create a Trellis module.')); // NEW
+            return null; // NEW
+        } // NEW
         const existing = new Set(allTopLevelModules()), previousSelection = graph.getSelectionCells?.() || [], roadmapApi = graph.__trellisRoadmapManager; // CHANGE
         const previousPlacement = creationPlacement; creationPlacement = { existing }; // CHANGE
         const previousCreation = graph.__trellisModuleCreation; graph.__trellisModuleCreation = { actorUserId: window.Trellis?.users?.getCurrentUser?.()?.id || '' }; // CHANGE: collaboration may extend one pending local claim batch for a legitimate creation command; permission checks still validate every change.
@@ -4556,6 +4560,7 @@ Draw.loadPlugin(function (ui) {
         addItems: function (menu, cell, evt) {
 
         // Add Module on background or right-click on module
+        if (window.TrellisContentPolicy?.isWorkspace?.(ui) === false) return; // NEW
         if (!cell) {
             menu.addItem("Add Module", null, function () {
                 const pt = graph.getPointForEvent(evt);

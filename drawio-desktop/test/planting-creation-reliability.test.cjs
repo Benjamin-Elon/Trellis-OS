@@ -71,6 +71,45 @@ test('proposals above the personal circle budget generate one summary without fi
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
+test('a layout save repairs duplicate slots and Undo restores exactly the previous children', t => { // NEW
+    const h = fixture(); t.after(() => h.close()); // NEW
+    const group = h.create(), original = h.circles(); // NEW
+    h.graph.addCells(h.graph.cloneCells(original), group); // NEW
+    assert.equal(group.getChildCount(), original.length * 2); // NEW
+    const before = h.window.mxUtils.getXml(h.ui.getXmlFileData()); h.undoManager.clear(); // NEW
+    h.tiler.retileGroup(h.graph, group, { preferInPlace: true }); // NEW
+    assert.equal(group.getChildCount(), original.length); // NEW
+    assert.equal(new Set(group.children.map(c => c.getAttribute('tile_r') + ',' + c.getAttribute('tile_c'))).size, original.length); // NEW
+    h.undoManager.undo(); assert.equal(h.window.mxUtils.getXml(h.ui.getXmlFileData()), before); // NEW
+    h.undoManager.redo(); assert.equal(group.getChildCount(), original.length); // NEW
+}); // NEW
+
+test('failed or incomplete child replacement restores the previous layout without an undo entry', t => { // NEW
+    const h = fixture(); t.after(() => h.close()); // NEW
+    const group = h.create(), graph = h.graph, first = group.getChildAt(0); // NEW
+    const snapshot = () => h.window.mxUtils.getXml(h.ui.getXmlFileData()); // NEW
+    const before = snapshot(); h.undoManager.clear(); // NEW
+    const { removeCells, addCells, isCellDeletable } = graph; // NEW
+    for (const failure of ['denied', 'partial', 'throw', 'missing', 'duplicate']) { // NEW
+        graph.isCellDeletable = failure === 'denied' ? () => false : isCellDeletable; // NEW
+        graph.removeCells = function (cells) { // NEW
+            if (failure === 'partial') return removeCells.call(this, cells.slice(1)); // NEW
+            if (failure === 'throw') throw new Error('Injected removal failure'); // NEW
+            return removeCells.apply(this, arguments); // NEW
+        }; // NEW
+        graph.addCells = function (cells, parent) { // NEW
+            if (failure === 'missing') return addCells.call(this, cells.slice(1), parent); // NEW
+            if (failure === 'duplicate') cells[1].setAttribute('tile_c', '0'); // NEW
+            return addCells.apply(this, arguments); // NEW
+        }; // NEW
+        assert.throws(() => h.tiler.retileGroup(graph, group), /planting layout|Injected removal failure/i, failure); // NEW
+        assert.equal(snapshot(), before, failure); assert.equal(group.getChildAt(0), first); // NEW
+        assert.equal(h.undoManager.history.length, 0); // NEW
+    } // NEW
+    Object.assign(graph, { removeCells, addCells, isCellDeletable }); // NEW
+    h.tiler.retileGroup(graph, group); assert.equal(group.getChildCount(), h.proposal.plantCount); // NEW
+}); // NEW
+
 test('failed circle generation removes the provisional group and its pending additions', async () => { // CHANGE
     const h = fixture(); // CHANGE
     try { // CHANGE

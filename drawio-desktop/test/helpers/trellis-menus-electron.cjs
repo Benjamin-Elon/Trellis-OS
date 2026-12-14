@@ -107,6 +107,56 @@ app.whenReady().then(async () => { // NEW
         assert.deepEqual(await run('({connected:preview.div.isConnected,visible:getComputedStyle(preview.div).display!=="none",height:preview.div.getBoundingClientRect().height>0})'), {connected:true,visible:true,height:true}); // CHANGE: a populated detached table is insufficient evidence that the native menu opens.
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,200))))'); // CHANGE: let popup paint and any appearance transition settle before capturing the hidden fixture.
         fs.writeFileSync(path.join(output, 'project-menu.png'), (await win.webContents.capturePage({}, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
-        console.log('TRELLIS_MENUS:passed'); win.destroy(); app.quit(); // NEW
+        stage = 'workspace restrictions'; // NEW
+        await load('js/trellis-content-policy.js'); // NEW
+        await load('js/trellis-permission-core.js'); // NEW
+        await load('js/trellis-edit-context.js'); // NEW
+        await load('plugins/garden_planner_plugins/Trellis_Users.js'); // NEW
+        await run('preview.hideMenu();ui.editor.undoManager.clear();ui.pages[0].setName("Garden");void 0;'); // NEW
+        const mixed = multi.replace('value="Imported diagram content"', 'style="module=1;"'); // NEW
+        await run('ui.importXml(' + JSON.stringify(mixed) + ');ui.movePage(1,0);ui.removePage(ui.pages[0]);ui.duplicatePage(ui.pages[0],"Copy");void 0;'); // NEW
+        assert.deepEqual(await run('[ui.pages.length,ui.pages[0].getName(),ui.editor.undoManager.canUndo()]'), [3, 'Garden', false]); // NEW
+        await run('ui.selectPage(ui.pages[1]);ui.editor.undoManager.clear();void 0;'); // NEW
+        assert.deepEqual(await run(`(()=> { // NEW
+            const model=graph.model, parent=graph.getDefaultParent(); // NEW
+            model.beginUpdate(); // NEW
+            try { // NEW
+                const group=graph.insertVertex(parent,'new-group','Mixed group',0,0,80,80); // NEW
+                graph.insertVertex(group,'nested-bed','Bed',0,0,20,20,'garden_bed=1;'); // NEW
+            } finally {model.endUpdate();} // NEW
+            return [!!model.getCell('new-group'),!!model.getCell('nested-bed'),ui.editor.undoManager.canUndo()]; // NEW
+        })()`), [false, false, false]); // NEW
+        assert.deepEqual(await run(`(()=> { // NEW
+            const shape=graph.insertVertex(null,'drawing','Notes',0,0,80,40,'rounded=1;'); // NEW
+            ui.editor.undoManager.clear(); // NEW
+            graph.model.setStyle(shape,'module=1;'); // NEW
+            return [graph.model.getCell('drawing')===shape,shape.style,ui.editor.undoManager.canUndo()]; // NEW
+        })()`), [true, 'rounded=1;', false]); // NEW
+        assert.deepEqual(await run(`(()=> { // NEW
+            const model=graph.model, undo=ui.editor.undoManager, before=ui.pages.map(p=>p.getId()); // NEW
+            const shape=model.getCell('drawing'), xml=mxUtils.createXmlDocument().createElement('object'); // NEW
+            xml.setAttribute('kanban_card','1'); // NEW
+            model.setValue(shape,xml); // NEW
+            if (shape.value!=='Notes' || undo.canUndo()) throw Error('Rejected conversion entered undo history'); // NEW
+            model.setValue(shape,'Revised'); // NEW
+            undo.undo(); const reverted=shape.value; // NEW
+            undo.redo(); const revised=shape.value; // NEW
+            ui.movePage(2,1); // NEW
+            const moved=ui.pages[1].getId()===before[2]; // NEW
+            undo.undo(); // NEW
+            return [reverted,revised,moved,ui.pages.every((page,i)=>page.getId()===before[i])]; // NEW
+        })()`), ['Notes','Revised',true,true]); // NEW
+        assert.deepEqual(await run(`(()=> { // NEW
+            const workspace=ui.pages[0], drawing=ui.currentPage; // NEW
+            graph.setSelectionCell(graph.model.getCell('drawing')); // NEW
+            ui.pasteXml(${JSON.stringify(mixed)}, false, true); // NEW
+            const retained=graph.getSelectionCell()?.id==='drawing'; // NEW
+            ui.selectPage(workspace); // NEW
+            const copy=ui.duplicatePage(drawing,'Copied drawing'); // NEW
+            const copied=ui.pages.includes(copy) && copy===ui.currentPage && Object.values(graph.model.cells).some(cell=>cell.value==='Revised'); // NEW: duplicated cells receive fresh IDs.
+            ui.removePage(copy); // NEW
+            return [retained,copied,ui.pages[0]===workspace,ui.pages.length]; // NEW
+        })()`), [true,true,true,3]); // NEW
+        console.log('TRELLIS_MENUS:passed'); win.destroy(); app.quit(); // CHANGE
     } catch (error) { console.error(error.stack || error); win.destroy(); app.exit(1); } // NEW
 }).catch(error => { console.error(error); app.exit(1); }); // NEW

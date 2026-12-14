@@ -41,15 +41,28 @@
         const shared = await p.sharedKey(privateKey, wrap.exchangeKey);
         try { const key = p.un64((await p.open(wrap.envelope, shared, channelId)).key); try { return await p.open(value.body, key, channelId); } finally { key.fill(0); } } finally { shared.fill(0); }
     }
+    /** Apply the same byte and pixel ceilings to outgoing and decrypted images. */ // NEW
+    function checkPhoto(source, thumbnail) {
+        const maximum = thumbnail ? 128 * 1024 : 2 * 1024 * 1024, edge = thumbnail ? 480 : 2048;
+        const prefix = 'data:image/jpeg;base64,';
+        if (typeof source !== 'string' || !source.startsWith(prefix) || source.length > prefix.length + 4 * Math.ceil(maximum / 3))
+            throw Error('Normalize the photo before sending.');
+        const encoded = source.slice(prefix.length);
+        if (encoded.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw Error('Invalid message photo.');
+        const bytes = p.un64(encoded);
+        if (bytes.length > maximum || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) throw Error('Invalid message photo.');
+        const info = root.TrellisContentPolicy?.rasterInfo(bytes);
+        if (info?.mime !== 'image/jpeg' || Math.max(info.width, info.height) > edge) throw Error('Invalid message photo.');
+    }
     /** Large image ciphertext travels separately; the participant-encrypted body alone carries its keys. */ // NEW
     async function photoAssets(photos, channelId) {
         if (!Array.isArray(photos) || photos.length > MAX_PHOTOS) throw Error('Choose up to three photos.');
         const manifests = [], assets = [];
         for (const photo of photos) {
             const manifest = {};
-            for (const [name, maximum] of [['dataUrl', 2 * 1024 * 1024], ['thumbnail', 128 * 1024]]) {
-                const source = photo[name];
-                if (typeof source !== 'string' || !source.startsWith('data:image/jpeg;base64,') || source.length > Math.ceil(maximum * 4 / 3) + 64) throw Error('Normalize the photo before sending.');
+            for (const name of ['dataUrl', 'thumbnail']) { // CHANGE
+                const source = photo?.[name];
+                checkPhoto(source, name === 'thumbnail');
                 const key = crypto.getRandomValues(new Uint8Array(32)), context = channelId + ':photo:' + crypto.randomUUID();
                 try {
                     const value = await p.seal({ dataUrl: source }, key, context), address = await hash(p.canonical(value));
@@ -60,12 +73,12 @@
         }
         return { manifests, assets };
     }
-    async function openPhoto(reference, value) {
+    async function openPhoto(reference, value, thumbnail = false) { // CHANGE
         if (!reference || !/^[a-f0-9]{64}$/.test(reference.hash) || await hash(p.canonical(value)) !== reference.hash) throw Error('Photo content differs from its signed message.');
         const key = p.un64(reference.key);
         try {
             const result = await p.open(value, key, reference.context);
-            if (!result.dataUrl?.startsWith('data:image/jpeg;base64,') || result.dataUrl.length > 3 * 1024 * 1024) throw Error('Invalid message photo.');
+            checkPhoto(result.dataUrl, thumbnail); // CHANGE
             return result.dataUrl;
         } finally { key.fill(0); }
     }

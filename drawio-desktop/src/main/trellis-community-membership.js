@@ -41,7 +41,8 @@ export function explicitCommunityDevice(state, identityId, deviceId) { // NEW
     return get(state.explicitMembers, identityId)?.devices.find(device => device.deviceId === deviceId) || null; // NEW
 } // NEW
 export function effectiveCommunityMembers(state, derived) { // NEW
-    return new Set([...derived, ...Object.keys(state.explicitMembers || {})].filter(id => !get(state.communityBlocks, id) && !get(state.communityDepartures, id))); // NEW
+    const independent = Object.keys(state.explicitMembers || {}).filter(id => !state.explicitMembers[id].derivedOnly); // CHANGE: a transport refresh cannot convert garden access into permanent membership.
+    return new Set([...derived, ...independent].filter(id => !get(state.communityBlocks, id) && !get(state.communityDepartures, id)));
 } // NEW
 /** A voluntary identity-device removal must leave a currently eligible human administrator. */ // NEW
 export function assertCommunityDeviceRemoval(state, identityId, remainingDeviceIds, devices) { // NEW
@@ -52,7 +53,8 @@ export function assertCommunityDeviceRemoval(state, identityId, remainingDeviceI
 /** A delivered request is pending until its original durable outcome exists; an ID alone never proves admission. */ // NEW
 export function communityAdmissionResult(current, request, accepted, submission) { // NEW
     if (['rejected', 'conflict'].includes(submission?.outcome?.status)) return 'denied'; // NEW
-    if (!accepted || current.pending || current.communityMemberRequests?.[request.payload.id]) return 'pending'; // NEW
+    const pending = Array.isArray(current.pending) ? current.pending.length > 0 : !!current.pending; // CHANGE: verified reducer state contains an empty array.
+    if (!accepted || pending || current.communityMemberRequests?.[request.payload.id]) return 'pending';
     const proof = request.payload.identityProof, member = current.explicitMembers?.[proof.identityId]; // NEW
     return !current.archived && current.members.has(proof.identityId) && member?.genesisHash === proof.genesisHash && member.devices.some(device => device.deviceId === request.payload.authorDeviceId) ? 'admitted' : 'denied'; // NEW
 } // NEW
@@ -91,7 +93,13 @@ export function applyCommunityMembership(state, record, { isAdmin, signedMember,
     } // NEW
     if (['member-remove', 'member-reinstate', 'member-leave'].includes(p.kind)) { // NEW
         const target = safeId(d.identityId); // NEW
-        if (p.kind === 'member-leave' ? !signedMember || target !== p.actorIdentityId : !isAdmin) throw Error('Community membership authority is required.'); // NEW
+        if (p.kind === 'member-leave' && system) { // NEW: a coordinator may relay only the current participant's signed departure.
+            const r = d.request?.payload, device = explicitCommunityDevice(state, target, r?.authorDeviceId);
+            if (!device?.mobile || r.version !== 1 || r.kind !== 'community-departure' || r.communityId !== state.community.id ||
+                r.communityAnchor !== genesisHash || r.identityId !== target || r.membershipEpoch !== (state.memberMessageMemberships?.[target] || 0) ||
+                !verifyRecord(d.request, device.publicKey)) throw Error('A signed departure from the current membership is required.');
+            safeId(r.id);
+        } else if (p.kind === 'member-leave' ? !signedMember || target !== p.actorIdentityId : !isAdmin) throw Error('Community membership authority is required.'); // CHANGE
         if (p.kind !== 'member-reinstate' && state.administrators.includes(target) && !state.administrators.some(id => id !== target && state.members.has(id))) throw Error('Appoint another community administrator before removing the last administrator.'); // NEW
         return p.kind === 'member-remove' ? { ...next, communityBlocks: { ...next.communityBlocks, [target]: true } } : p.kind === 'member-reinstate' ? { ...next, communityBlocks: without(next.communityBlocks, target), communityDepartures: without(next.communityDepartures, target) } : { ...next, communityDepartures: { ...next.communityDepartures, [target]: true } }; // NEW
     } // NEW
@@ -109,9 +117,15 @@ export function applyCommunityMembership(state, record, { isAdmin, signedMember,
     if (!device || !verifyRecord(request, device.publicKey)) throw Error('Membership request does not belong to an approved identity device.'); // NEW
     if (get(next.communityBlocks, binding.identityId)) throw Error('An administrator must reinstate this community member.'); // NEW
     if (p.kind === 'member-refresh') { // NEW
-        if (!state.members.has(binding.identityId) || p.actorIdentityId !== binding.identityId || p.authorDeviceId !== r.authorDeviceId || !verifyRecord(record, device.publicKey)) throw Error('Only the admitted identity may refresh its devices.'); // CHANGE: a newly paired device proves the same pinned identity before joining directory transport.
-        return { ...next, explicitMembers: { ...next.explicitMembers, [binding.identityId]: { version: 2, ...binding } } }; // CHANGE
+        const previous = get(next.explicitMembers, binding.identityId);
+        const direct = p.actorIdentityId === binding.identityId && p.authorDeviceId === r.authorDeviceId && verifyRecord(record, device.publicKey);
+        const relayed = system && r.purpose === 'device-refresh' && device.mobile && (previous || known.length); // NEW: only an approved phone can request a relay against a pinned member or cross-signed project device.
+        if (!state.members.has(binding.identityId) || !direct && !relayed) throw Error('Only the admitted identity may refresh its devices.');
+        const derivedOnly = previous?.derivedOnly || !previous && relayed;
+        if (state.administrators.includes(binding.identityId) && !binding.devices.some(device => !device.mobile)) throw Error('Keep an approved administrator computer.'); // NEW
+        return { ...next, explicitMembers: { ...next.explicitMembers, [binding.identityId]: { version: 2, ...binding, ...(derivedOnly ? { derivedOnly: true } : {}) } } };
     } // NEW
+    if (r.purpose) throw Error('A device refresh cannot request community admission.'); // NEW
     if (p.kind === 'member-approve' ? !isAdmin : !system && !signedMember) throw Error('Current community admission authority is required.'); // NEW: an existing member may relay a signed outsider request but cannot bypass policy.
     let invitation; // NEW
     if (r.invitationId) { // NEW

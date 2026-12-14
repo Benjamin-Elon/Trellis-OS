@@ -6,7 +6,7 @@ import { createProofDirectory } from './trellis-proof-directory.js'; // NEW
 import { verifyExchangeArchiveProof } from './trellis-exchange-archive.js'; // NEW
 import { communityDevices, communityCoordinatorCandidates } from './trellis-coordinator-policy.js'; // NEW
 
-const specs = Object.freeze({ publications: 'object', evidence: 'map', explicitMembers: 'object', communityBlocks: 'object', communityDepartures: 'object', communityInvitations: 'object', communityMemberRequests: 'object', members: 'set', gardens: 'array', admissions: 'array', detachments: 'array', administrators: 'set-array', reviews: 'array', exchangeListings: 'object', exchangeReferences: 'object', memberMessageMemberships: 'object', memberMessageDeviceMemberships: 'object', memberDirectoryMemberships: 'object', memberConversations: 'set-array', coordinatorCandidates: 'object', gardenShares: 'object', gardenSummaries: 'object', backupOffers: 'object', transportDevices: 'object' }); // NEW
+const specs = Object.freeze({ offerInquiries: 'object', publications: 'object', evidence: 'map', explicitMembers: 'object', communityBlocks: 'object', communityDepartures: 'object', communityInvitations: 'object', communityMemberRequests: 'object', members: 'set', gardens: 'array', admissions: 'array', detachments: 'array', administrators: 'set-array', reviews: 'array', exchangeListings: 'object', exchangeReferences: 'object', memberMessageMemberships: 'object', memberMessageDeviceMemberships: 'object', memberDirectoryMemberships: 'object', memberConversations: 'set-array', coordinatorCandidates: 'object', gardenShares: 'object', gardenSummaries: 'object', backupOffers: 'object', transportDevices: 'object' }); // NEW // CHANGE
 const derived = new Set(['coordinatorCandidates', 'gardenShares', 'gardenSummaries', 'backupOffers', 'transportDevices']); // NEW
 const same = (a, b) => canonical(a) === canonical(b); // NEW
 function itemKey(field, value, index) { // NEW
@@ -72,13 +72,16 @@ export function createCommunityProofIndex(repository, { owner = false } = {}) { 
             const entries = collectionEntries(field, value), previous = priorHashes[field] || new Map(), hashes = new Map(); // CHANGE
             if (!priorHashes[field] && !retained.has(field) && priorSnapshot?.collections[field]?.root) { let cursor = null; do { const selected = await directory.page(priorSnapshot.collections[field].root, { cursor, limit: 30 }, budget); for (const item of selected.entries) previous.set(item.key, null); cursor = selected.next; } while (cursor); } // NEW: a reloaded snapshot still removes omitted active keys without loading historical values. // NEW
             let root = priorSnapshot?.collections[field]?.root || null, count = retained.has(field) ? priorSnapshot?.collections[field]?.count || 0 : entries.length; // NEW
+            const batch = []; // NEW: keys are unique within a collection, so pending inserts cannot affect another key's existence.
             for (let index = 0; index < entries.length; index++) { // NEW
                 const [key, item] = entries[index], leaf = { field, key, value: item, ...(['array', 'set-array'].includes(specs[field]) ? { order: index } : {}) }, hash = digest(canonical(leaf)); // NEW
                 safeId(key); if (hashes.has(key)) throw proofError('INVALID_PROOF', 'Duplicate community collection identity.'); hashes.set(key, hash); // NEW
                 if (previous.get(key) === hash) continue; // NEW
                 if (retained.has(field) && !(await directory.lookup(root, key, budget)).ref) count++; // NEW
-                const ref = await store.putRecord(leaf, [], { budget }); root = (await directory.prepare(root, key, ref, budget)).root; // NEW
+                batch.push([key, await store.putRecord(leaf, [], { budget })]); // CHANGE
+                if (batch.length === 128) root = await directory.prepareBatch(root, batch.splice(0), budget);
             } // NEW
+            if (batch.length) root = await directory.prepareBatch(root, batch, budget); // NEW: deletions below see the final inserted root.
             for (const key of previous.keys()) if (!retained.has(field) && !hashes.has(key)) root = (await directory.prepare(root, key, null, budget)).root; // NEW
             for (const key of removed[field] || []) { // NEW
                 safeId(key); if (hashes.has(key)) throw proofError('INVALID_PROOF', 'A collection update both removes and replaces the same fact.'); // NEW

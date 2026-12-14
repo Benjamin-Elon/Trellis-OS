@@ -69,10 +69,17 @@ export function diagramDocument(xml, maximum = LIMITS.diagram) { // CHANGE: cons
     if (cached) { if (cached.decodedBytes > maximum) policy.fail('INPUT_LIMIT', 'Decoded diagram exceeds its total byte limit.'); return cloneDecoded(cached); } // NEW
     const outer = parseXml(xml);
     const pages = []; let decodedBytes = 0; // CHANGE
-    const accept = page => { const text = serialize(page.doc.documentElement); decodedBytes += Buffer.byteLength(text); if (decodedBytes > maximum) policy.fail('INPUT_LIMIT', 'Decoded diagram exceeds its total byte limit.'); policy.validateModel(page.doc.documentElement); pages.push(page); }; // NEW
+    const accept = page => { // CHANGE: check the decoded destination before caching or publishing it.
+        const text = serialize(page.doc.documentElement); decodedBytes += Buffer.byteLength(text); // NEW
+        if (decodedBytes > maximum) policy.fail('INPUT_LIMIT', 'Decoded diagram exceeds its total byte limit.'); // NEW
+        policy.validateModel(page.doc.documentElement, pages.length, page.container?.getAttribute('name'), pages[0]?.container?.getAttribute('name')); // NEW
+        pages.push(page); // NEW
+    }; // NEW
     if (outer.documentElement.nodeName === 'mxGraphModel') accept({ doc: outer, container: null });
     else if (outer.documentElement.nodeName === 'mxfile') {
-        for (const page of Array.from(outer.getElementsByTagName('diagram'))) {
+        const diagrams = Array.from(outer.getElementsByTagName('diagram')); // NEW
+        policy.validatePageIds(diagrams.map(page => page.getAttribute('id'))); // NEW
+        for (const page of diagrams) { // CHANGE
             const model = Array.from(page.childNodes).find(node => node.nodeType === 1 && node.nodeName === 'mxGraphModel');
             if (model) accept({ doc: parseXml(serialize(model)), container: page, compressed: false });
             else {
@@ -82,7 +89,6 @@ export function diagramDocument(xml, maximum = LIMITS.diagram) { // CHANGE: cons
         }
     }
     if (!pages.length) throw new Error('Only XML .drawio garden projects can be shared.'); // CHANGE: project terminology.
-    policy.validatePageIds(pages.map(page => page.container?.getAttribute('id'))); // CHANGE: reject names inherited by native page dictionaries too.
     if (cache) { // NEW: cache only after complete structural and budget validation succeeds.
         const size = xml.length * 8 + decodedBytes * 4, limit = 32 * 1024 * 1024; // NEW: bounded per-verification working set.
         if (size <= limit) { // NEW

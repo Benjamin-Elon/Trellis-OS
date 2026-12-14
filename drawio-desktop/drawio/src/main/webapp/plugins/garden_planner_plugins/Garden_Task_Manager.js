@@ -1426,7 +1426,8 @@ const SchedulePolicyCore = Object.freeze({
     buildStackSchedulePlan
 });
 
-const TASK_REFLOW_TEST_COUNTER_KEYS = Object.freeze(['classification', 'layout', 'lanes', 'badges', 'boardLayout', 'schedulePack', 'labelWriteSkip']);
+const TASK_REFLOW_TEST_COUNTER_KEYS = Object.freeze(['classification', 'layout', 'lanes', 'badges', 'boardLayout', 'schedulePack', 'labelWriteSkip', // CHANGE
+    'presentation', 'scan', 'reflow', 'paging', 'boardRefresh', 'laneRefresh', 'geometryWrite', 'visibilityWrite', 'derivedWrite', 'derivedSkip']);
 
 function getTaskReflowTestCounters() { // NEW: test-only runtime instrumentation, never persisted on graph cells
     if (typeof globalThis === 'undefined' || !globalThis.__TRELLIS_TASK_MANAGER_TEST__) return null;
@@ -1788,6 +1789,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     } // NEW
     /** One owned journal replaces the native changes from this render, avoiding duplicate replay. */ // CHANGE
     function restoreTaskPresentation() { // CHANGE
+      bumpTaskReflowTestCounter('presentation'); // NEW
       const before = captureTaskDisplay(), edit = model.currentEdit, start = edit?.changes.length || 0; // CHANGE
       const previousRendering = renderingTaskView; // CHANGE
       projectedTaskCells.clear(); // CHANGE
@@ -2494,7 +2496,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         });
     }
 
-    function applyBoardViewLayout(board, lanes) {
+    function applyBoardViewLayout(board, lanes, deferRefresh = false) { // CHANGE
         bumpTaskReflowTestCounter('boardLayout');
         ensureCanonicalBoardStyle(board);
         ensureBoardPlanningDefaults(board);
@@ -2561,10 +2563,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const weekContentHeight = mode === 'WEEK' ? Math.max(SCHEDULE_MIN_CARD_HEIGHT, maxLaneHeight, laneHeights.TODO_STAGED || 0) : maxLaneHeight;
         geo.height = mode === 'WEEK' ? y + weekContentHeight + BOARD_BOTTOM_PADDING : (getPersistedFullLaneHeight(board) ? y + maxLaneHeight + BOARD_BOTTOM_PADDING : BOARD_GEOM.h);
         if (!graph.isCellCollapsed(board) && !geometryMatchesRounded(board.getGeometry && board.getGeometry(), geo)) model.setGeometry(board, geo); // CHANGE: folded boards retain native visible and alternate bounds.
-        graph.refresh(board);
+        if (!deferRefresh) { bumpTaskReflowTestCounter('boardRefresh'); graph.refresh(board); } // CHANGE
     }
 
-    function ensureLanes(board) {
+    function ensureLanes(board, layoutPending = false) { // CHANGE
         const existingByKey = {};
         const count = model.getChildCount(board);
 
@@ -2592,7 +2594,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 setAttrNoUndo(laneCell, 'status', lane.label, true);
                 existingByKey[lane.key] = laneCell;
             } else {
-                if (renderingTaskView) laneCell.setStyle(style); // CHANGE: existing lane presentation belongs only to its journal.
+                if (renderingTaskView && laneCell.getStyle() !== style) laneCell.setStyle(style); // CHANGE
 
                 // applyBoardViewLayout below owns final geometry; resetting it first creates false edits on every deferred initialization. // CHANGE
 
@@ -2602,11 +2604,11 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 }
             }
 
-            graph.refresh(laneCell);
+            if (!layoutPending) { bumpTaskReflowTestCounter('laneRefresh'); graph.refresh(laneCell); } // CHANGE
             x += LANE_W + LANE_GAP;
         });
 
-        if (renderingTaskView) applyBoardViewLayout(board, existingByKey); // CHANGE: domain commands create missing containers without persisting personal bounds.
+        if (renderingTaskView && !layoutPending) applyBoardViewLayout(board, existingByKey); // CHANGE: full reflow measures final bounds immediately before paging.
     }
 
     function lanesMap(board) { // FIX: build lane_key -> lane cell lookup for a board
@@ -3091,17 +3093,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return Number.POSITIVE_INFINITY;
     }
 
-    function sortLaneCards(lane, laneKey, opts) {
+    function orderedLaneCards(cards, laneKey, opts) { // CHANGE: share the Full comparator with generated insertions.
         // Collect cards                                                                                    
         const items = [];
-        const n = model.getChildCount(lane);
-        for (let i = 0; i < n; i++) {
-            const c = model.getChildAt(lane, i);
-            if (model.isVertex(c) && isRenderableKanbanCard(c)) {
-                const key = getLaneSortKey(laneKey, c, opts);
-                const title = (getAttr(c, 'title') || '').toLowerCase();
-                items.push({ cell: c, key, title });
-            }
+        for (const cell of cards) { // CHANGE
+            const key = getLaneSortKey(laneKey, cell, opts); // CHANGE
+            const title = (getAttr(cell, 'title') || '').toLowerCase(); // CHANGE
+            items.push({ cell, key, title }); // CHANGE
         }
         if (!items.length) return [];
 
@@ -3117,14 +3115,19 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             cmp = (a, b) => (a.key - b.key) || a.title.localeCompare(b.title);
         }
 
-        const sorted = items.slice().sort(cmp);
+        return items.sort(cmp).map(entry => entry.cell); // CHANGE
+    } // NEW
+
+    function sortLaneCards(lane, laneKey, opts) { // CHANGE
+        const sorted = orderedLaneCards(getLaneCardsInOrder(lane), laneKey, opts); // CHANGE
+        if (!sorted.length) return sorted; // NEW
 
         // Reinsert in desired order                                                                        
         const insideUpdate = opts && opts.insideUpdate;
         if (!insideUpdate) model.beginUpdate();
         try {
             for (let i = 0; i < sorted.length; i++) {
-                const c = sorted[i].cell;
+                const c = sorted[i]; // CHANGE
                 model.add(lane, c, i);
             }
         } finally {
@@ -3132,7 +3135,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }
 
         // Return sorted card cells for paging                                                   
-        return sorted.map(entry => entry.cell);
+        return sorted; // CHANGE
     }
 
 
@@ -3345,6 +3348,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const next = !!visible;
         const current = !model.isVisible || model.isVisible(cell);
         if (current === next) return false;
+        bumpTaskReflowTestCounter('visibilityWrite'); // NEW
         if (cell && typeof cell.setVisible === 'function') cell.setVisible(next);
         else if (cell) cell.visible = next;
         return true;
@@ -3353,6 +3357,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     function setCellGeometryNoUndo(cell, geometry) { // NEW: paging is view state even when it restacks the visible page
         const current = cell && (cell.getGeometry ? cell.getGeometry() : cell.geometry);
         if (!cell || !geometry || geometryMatchesRounded(current, geometry)) return false;
+        bumpTaskReflowTestCounter('geometryWrite'); // NEW
         if (typeof cell.setGeometry === 'function') cell.setGeometry(geometry);
         else cell.geometry = geometry;
         return true;
@@ -3424,6 +3429,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     } // CHANGE
 
     function applyLanePaging(lane, laneKey, sortedCards, opts) { // CHANGE: task manager owns height planning, visibility, anchor, and selection repair
+        bumpTaskReflowTestCounter('paging'); // NEW
         if (!lane) return null;
         const options = opts || {};
         if (taskPresentation && !renderingTaskView) { // CHANGE: page commands publish intent; only the owned renderer changes visibility and geometry.
@@ -3494,7 +3500,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         lanePagingStates.set(taskCellId(lane), state);
         if (changed) {
             if (graph.view && graph.view.invalidate) graph.view.invalidate(lane, true, true);
-            graph.refresh(lane);
+            if (!options.deferRefresh) { bumpTaskReflowTestCounter('laneRefresh'); graph.refresh(lane); } // CHANGE
         }
 
         if (options.explicitNavigation) {
@@ -3541,12 +3547,12 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (isWeekDayLane(laneKey)) { // NEW: manual stack order is schedule order
             const board = (opts && opts.board) || findBoardAncestor(lane);
             const cards = getScheduleLaneCardsInOrder(board, lane, laneKey);
-            applyLanePaging(lane, laneKey, cards);
+            applyLanePaging(lane, laneKey, cards, { deferRefresh: opts?.deferRefresh }); // CHANGE
             applySchedulePlanToDayLane(board, lane, laneKey, { refresh: false });
             return;
         }
         const sortedCards = sortLaneCards(lane, laneKey, opts) || [];
-        const pageOptions = {};
+        const pageOptions = { deferRefresh: opts?.deferRefresh }; // CHANGE
         if (opts && opts.resetSelectedPeriodStagedPage && selectedPeriodStagedSortEnabled(laneKey, opts)) pageOptions.anchorCardId = ''; // NEW: selected-period changes start from the newly sorted first page
         if (opts && Number.isFinite(Number(opts.targetPageIndex))) pageOptions.targetPageIndex = Number(opts.targetPageIndex); // NEW: staged search resets paging to the first filtered page
         applyLanePaging(lane, laneKey, sortedCards, pageOptions);
@@ -3748,6 +3754,18 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
 
     // -------------------- Task creation and card commands --------------------
+    /** Keep generated siblings in Full order before ADD. Only move new cards, never manual siblings. */ // NEW
+    function orderGeneratedBatch(byLane) { // NEW
+        for (const [lane, cards] of byLane) { // NEW
+            if (cards.length < 2) continue; // NEW
+            const sorted = orderedLaneCards(cards, getAttr(lane, 'lane_key'), { viewMode: 'FULL' }); // NEW
+            const start = model.getChildCount(lane) - cards.length; // NEW: createCard appends each new vertex.
+            sorted.forEach((card, index) => { // NEW
+                if (model.getChildAt(lane, start + index) !== card) model.add(lane, card, start + index); // NEW
+            }); // NEW
+        } // NEW
+    } // NEW
+
     function createTasks(tasks, targetGroupId, opts) {
         const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // NEW
         if (context && context.current()?.kind !== 'generated-content') return context.run('generated-content', { // NEW
@@ -3782,6 +3800,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const { board, lanes } = boardLayoutService.ensureBoardTemplateIn(gardenModule, { insideUpdate: true, createMainBoard: true });
             if (!board) return out;
 
+            const byLane = new Map(); // NEW
             for (const t of tasks) {
                 const laneKey = decideUpcomingLaneKey(t.startISO);
                 const parentLane = lanes[laneKey] || lanes['TODO_STAGED'];
@@ -3810,13 +3829,16 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 const preservedAssignees = schedulerTaskKey && assignmentIdsByTaskKey && assignmentIdsByTaskKey.get ? assignmentIdsByTaskKey.get(schedulerTaskKey) : null;
                 if (preservedAssignees && preservedAssignees.length) setAttrNoUndo(card, TASK_ASSIGNEE_ROLE_IDS_ATTR, serializeTaskAssigneeRoleIds(preservedAssignees), true);
 
-                if (grp) linkBothWays(grp, card);
+                if (grp) linkNewTask(grp, card); // CHANGE
                 refreshSelectedToolEstimate(card); // NEW: restored choices use the current saved task context.
                 updateBadgeForLane(card, getAttr(parentLane, 'lane_key'));
 
+                if (!byLane.has(parentLane)) byLane.set(parentLane, []); // NEW
+                byLane.get(parentLane).push(card); // NEW
                 out.push({ cellId: card.id, title: t.title });
             }
 
+            orderGeneratedBatch(byLane); // NEW
             // Run scan only on the affected board inside the same transaction
             if (board && reflow) {
                 scanAndReflowBoard(board, { insideUpdate: true });
@@ -3879,14 +3901,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (setDerivedCardAttribute(cell, LINK_ATTR, Array.from(set).join(','))) graph.refresh(cell); // CHANGE: relationship edits join their authorized command's native Undo transaction.
         if (getAttr(cell, 'kanban_card') === '1') refreshCardLabel(cell);                  // refresh only for cards
     }
-    function linkBothWays(a, b) {
-        if (!a || !b || a === b) return false;
-        const sa = getLinkSet(a), sb = getLinkSet(b);
-        let changed = false;
-        if (!sa.has(b.id)) { sa.add(b.id); setLinkSet(a, sa); changed = true; } // route via setLinkSet (refresh)
-        if (!sb.has(a.id)) { sb.add(a.id); setLinkSet(b, sb); changed = true; } // route via setLinkSet (refresh)
-        return changed;
-    }
+    /** Initialize the new card with its other creation fields. Only the existing source needs a separate undoable link edit. */ // CHANGE
+    function linkNewTask(group, card) { // CHANGE
+        const links = getLinkSet(group); // NEW
+        links.add(card.id); setLinkSet(group, links); // NEW
+        setAttrNoUndo(card, LINK_ATTR, group.id, true); // NEW
+        refreshCardLabel(card); // NEW
+    } // CHANGE
     function getLinkedCellsOf(cell) {
         const out = [];
         getLinkSet(cell).forEach(id => {
@@ -4151,7 +4172,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     function setDerivedCardAttribute(card, key, value) { // NEW: derived attributes do not create separate undo steps
         const current = getAttr(card, key);
         const next = value == null || value === '' ? null : String(value);
-        if ((current == null ? null : String(current)) === next) return false;
+        if ((current == null ? null : String(current)) === next) { bumpTaskReflowTestCounter('derivedSkip'); return false; } // CHANGE
+        bumpTaskReflowTestCounter('derivedWrite'); // NEW
         if (preferences && !renderingTaskView) model.setValue(card, cloneCardValueWithAttributes(card, { [key]: next })); else setAttrNoUndo(card,key,next,true); // CHANGE
         return true;
     }
@@ -4553,7 +4575,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         bumpTaskReflowTestCounter('lanes');
         const laneKeyFilter = normalizeReflowLaneKeySet(opts);
         const laneRenderOptions = Object.assign({}, opts || {}, sortContext || {}, { insideUpdate: true }); // NEW: preserve selected-period paging flags while keeping current sort context authoritative
-        if (!opts || opts.applyLayout !== false) applyBoardViewLayout(board, lanes); // CHANGE: paging must measure the final lane height
+        if (!opts || opts.applyLayout !== false) applyBoardViewLayout(board, lanes, opts?.deferRefresh); // CHANGE: keep synchronous height measurements before paging.
         for (const { lane, laneKey } of dirtyLanes.values()) {
             if (laneKeyFilter && !laneKeyFilter.has(laneKey)) continue;
             resortAndPageLane(lane, laneKey, laneRenderOptions);
@@ -4577,7 +4599,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             }
 
             const cards = getLaneCardsInOrder(lane);
-            applyLanePaging(lane, laneKey, cards);
+            applyLanePaging(lane, laneKey, cards, { deferRefresh: opts?.deferRefresh }); // CHANGE
         }
         if (canonicalTaskView) { // NEW: size the canonical board to its complete Full arrangement.
             const geometry=model.getGeometry(board).clone(); geometry.height=Math.max(BOARD_GEOM.h,...Object.values(lanes).filter(lane => model.isVisible(lane)).map(lane => lane.geometry.y+lane.geometry.height+BOARD_BOTTOM_PADDING)); setCellGeometryNoUndo(board,geometry); // NEW
@@ -4605,13 +4627,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
           }) // NEW
         }, () => reflowBoard(board, opts)); // NEW
 
-        if (renderingTaskView) ensureLanes(board); // NEW: new presentation lanes remain inside its journal.
+        bumpTaskReflowTestCounter('reflow'); // NEW
+        const scopePlan = normalizeTaskReflowScopePlan(opts && opts.scope); // CHANGE
+        if (renderingTaskView) ensureLanes(board, scopePlan.layout); // CHANGE
         ensureBoardPlanningDefaults(board);
         reconcileSelectedBacklog(board); // NEW: removed and transferred cells never become accidental new members.
         const lanes = boardLanes(board);
         const sortContext = getBoardSortContext(board);
         const insideUpdate = opts && opts.insideUpdate;
-        const scopePlan = normalizeTaskReflowScopePlan(opts && opts.scope);
         const dirtyLanes = new Map();
         let boardDirty = false;
 
@@ -4619,11 +4642,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         try {
             if (scopePlan.classification) boardDirty = classifyBoardCards(board, lanes, dirtyLanes) || boardDirty;
             if (scopePlan.layout) bumpTaskReflowTestCounter('layout');
-            if (scopePlan.lanes) renderBoardLanes(board, lanes, dirtyLanes, sortContext, Object.assign({ applyLayout: scopePlan.layout }, opts || {}));
+            const batch = scopePlan.layout && scopePlan.lanes && opts?.applyLayout !== false; // NEW: standalone page and badge commands stay immediate.
+            if (scopePlan.lanes) renderBoardLanes(board, lanes, dirtyLanes, sortContext, Object.assign({ applyLayout: scopePlan.layout }, opts, { deferRefresh: batch })); // CHANGE
             else if (scopePlan.layout) applyBoardViewLayout(board, lanes);
             if (scopePlan.badges) boardDirty = refreshBoardBadges(board, lanes, opts) || boardDirty;
 
-            if (boardDirty) {
+            if (boardDirty || batch) { // CHANGE: flush within the journal so rendering failures still roll back.
+                bumpTaskReflowTestCounter('boardRefresh'); // NEW
                 graph.refresh(board);
             }
         } finally {
@@ -4636,6 +4661,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function scanAllBoards(opts) {
+        bumpTaskReflowTestCounter('scan'); // NEW
         const insideUpdate = opts && opts.insideUpdate;
 
         const boards=[]; // CHANGE: actual boards may live in companion Task modules or directly on the canvas.
@@ -8898,9 +8924,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 planning.querySelector('.trellis-task-planning-scope')?.remove(); // CHANGE
                 const scope = document.createElement('div'); scope.className = 'trellis-task-planning-scope'; scope.setAttribute('role', 'group'); scope.setAttribute('aria-label', 'Apply planning change to'); // CHANGE
                 scope.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;padding:6px 0;'; // CHANGE
-                const note = document.createElement('div'); note.textContent = 'Apply to this occurrence or the series?'; note.style.width = '100%'; scope.appendChild(note); // CHANGE
-                button('This occurrence', () => void save(patch, 'occurrence'), scope, "add", "Save this planning change for this occurrence only."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
-                const series = button('Series', () => void save(patch, 'series'), scope, "add", "Save this planning change for the recurring source series."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                const note = document.createElement('div'); note.textContent = 'Change this task or its repeating schedule?'; note.style.width = '100%'; scope.appendChild(note); // CHANGE // CHANGE: plain-language UI.
+                button('This task', () => void save(patch, 'occurrence'), scope, "add", "Change this task only."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
+                const series = button('Repeating schedule', () => void save(patch, 'series'), scope, "add", "Change the repeating task schedule."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
                 const users = graph.__trellisUsers || window.Trellis?.users; // CHANGE
                 series.disabled = !!info.reason || !window.USL?.scheduler?.taskPlanning || !!(users?.canManagePlanting && !users.canManagePlanting(info.source)); // CHANGE
                 if (series.disabled) series.title = info.reason || 'Source planting editing is unavailable or not permitted.'; // CHANGE
@@ -8956,7 +8982,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (!result.candidates.length && !result.selected.length) { const empty = document.createElement('div'); empty.textContent = context.taskType ? 'No matching tools. Link this task type under Helps with in Equipment.' : 'Choose a task type to see tools.'; list.appendChild(empty); } // CHANGE
             list.appendChild(estimate); updateEstimate(); // CHANGE
             const actions = document.createElement('div'); actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;'; tools.appendChild(actions); // CHANGE
-            button('Apply tools', () => chooseScope({ equipmentIds: [...draft] }, tools), actions, "open", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Apply the selected tools; choose occurrence or series scope when requested.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            button('Apply tools', () => chooseScope({ equipmentIds: [...draft] }, tools), actions, "open", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Apply tools to this task or its repeating schedule.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             button('No tools', () => chooseScope({ equipmentIds: [] }, tools), actions, "open", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Explicitly use no tools for this task.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             button('Use suggestions', () => chooseScope({ equipmentIds: null }, tools), actions, "open", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Clear the explicit tool override and use suggested tools for this task.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
             planning.appendChild(tools); // CHANGE
@@ -8966,7 +8992,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 kind: 'object-form', title: 'Task planning', element: planning, targets: [JSON.stringify([pageId, String(card.id)])], // CHANGE
                 capture: () => ({ pageId, objectId: String(card.id), equipmentIds: [...draft] }), // CHANGE
                 restore: baseline => { draft.clear(); for (const id of baseline?.equipmentIds || []) draft.add(id); planning.querySelectorAll('input[type="checkbox"]').forEach(field => { field.checked = draft.has(field.value); }); updateEstimate(); }, // CHANGE
-                save: () => { if (taskPlanningSeriesInfo(card).recurring) { chooseScope({ equipmentIds: [...draft] }, tools); message.textContent = 'Choose This occurrence or Series before leaving this edit.'; return false; } return save({ equipmentIds: [...draft] }, 'occurrence'); }, // CHANGE
+                save: () => { if (taskPlanningSeriesInfo(card).recurring) { chooseScope({ equipmentIds: [...draft] }, tools); message.textContent = 'Choose This task or Repeating schedule to finish.'; return false; } return save({ equipmentIds: [...draft] }, 'occurrence'); }, // CHANGE // CHANGE: plain-language UI.
                 freeze() { planning.querySelectorAll('input,select,button').forEach(field => { field.disabled = true; }); }, discard() { planning.style.display = 'none'; }, // CHANGE
             }); // CHANGE
             planning.onchange = () => planningHold?.touch(); // CHANGE
@@ -8977,7 +9003,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             units.value = context.quantity?.unit || getAttr(card, 'task_quantity_basis') || context.taskType?.defaultQuantityBasis || 'tasks'; units.disabled = !editable; // CHANGE
             const amount = document.createElement('input'); amount.type = 'number'; amount.min = '0'; amount.step = 'any'; amount.setAttribute('aria-label', 'Job quantity'); amount.style.width = '80px'; amount.value = context.quantity?.value ?? getAttr(card, 'task_quantity_value') ?? ''; amount.disabled = !editable; // CHANGE
             quantity.appendChild(amount); quantity.appendChild(units); // CHANGE
-            button('Save quantity', () => { if (amount.value === '' || !amount.checkValidity()) { message.textContent = 'Enter a non-negative job quantity.'; return; } void save({ quantityBasis: units.value, quantityValue: Number(amount.value) }, 'occurrence'); }, quantity, "add", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Save this job quantity for the selected occurrence.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            button('Save quantity', () => { if (amount.value === '' || !amount.checkValidity()) { message.textContent = 'Enter zero or a positive quantity.'; return; } void save({ quantityBasis: units.value, quantityValue: Number(amount.value) }, 'occurrence'); }, quantity, "add", !editable ? isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'You do not have permission to edit this task’s planning.' : 'Save the quantity for this task.').disabled = !editable; // CHANGE // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
             planning.appendChild(quantity); // CHANGE
             if (getAttr(card, 'task_equipment_estimate_note')) message.textContent = getAttr(card, 'task_equipment_estimate_note'); // CHANGE
             if (!editable) message.textContent = isCompletedPlanningTask(card.value) ? 'Completed task planning is preserved.' : 'Read only — task-detail editing is not permitted.'; // CHANGE

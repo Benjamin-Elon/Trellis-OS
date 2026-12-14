@@ -1236,6 +1236,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function getSelectedGardenBedsForOverlay() {
+        if (graph.__trellisSchedulingMode?.isActive()) return []; // CHANGE: scheduling owns the canvas surfaces until Done.
         const cells = graph.getSelectionCells ? (graph.getSelectionCells() || []) : [];
         if (!cells.length || cells.some(function (cell) { return !isGardenBed(cell); })) return [];
         const byId = new Map();

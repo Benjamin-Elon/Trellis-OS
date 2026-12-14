@@ -40,8 +40,11 @@ function measure() { // CHANGE
     const summary = dialog.querySelector('.usl-scheduler-summary'), items = [...summary.querySelectorAll('[data-scheduler-summary-field]')].filter(node => !node.hidden); // CHANGE
     const rectangles = items.map(node => { const r = node.getBoundingClientRect(); return { key: node.dataset.schedulerSummaryField, top: r.top, left: r.left, right: r.right }; }); // CHANGE
     const rect = popup?.getBoundingClientRect(); // CHANGE
+    const yieldControl = dialog.querySelector('[aria-label="Minimum yield (% of normal)"]'), yieldRow = yieldControl.closest('.usl-scheduler-row'), body = dialog.querySelector('.usl-scheduler-body'); // CHANGE
+    const overflowNodes = body.scrollWidth > body.clientWidth + 1 ? [...body.querySelectorAll('*')].filter(node => node.getBoundingClientRect().right > body.getBoundingClientRect().right + 1).slice(0, 8).map(node => ({ tag: node.tagName, class: node.className, text: node.textContent.slice(0, 50), width: node.getBoundingClientRect().width })) : []; // CHANGE: identify a clipping source when a visual regression occurs.
     return { width: innerWidth, overflow: document.body.scrollWidth > innerWidth + 1 || summary.scrollWidth > summary.clientWidth + 1, rectangles, // CHANGE
         fieldOverflow: items.some(node => node.scrollWidth > node.clientWidth + 1), // CHANGE
+        yieldPercent: yieldControl.value, yieldVisible: yieldControl.getBoundingClientRect().height > 0, yieldOverflow: yieldRow.scrollWidth > yieldRow.clientWidth + 1, advancedOverflow: body.scrollWidth > body.clientWidth + 1, overflowNodes, // CHANGE: verify both the percent row and its expanded climate settings.
         year: summary.querySelector('[aria-label="Season start year"]').value, headerInputs: dialog.querySelector('.usl-scheduler-header').querySelectorAll('input').length, // CHANGE
         popupFits: !rect || rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight, // CHANGE
         editLink: !popup || getComputedStyle(popup.querySelector('.usl-scheduler-timing-link')).textDecorationLine.includes('underline'), // CHANGE
@@ -142,18 +145,21 @@ app.whenReady().then(async () => { // CHANGE
             const state = await win.webContents.executeJavaScript('(()=>{try{const tabsContainer=document.querySelector(".usl-scheduler-dialog");' + layoutFunction + markerFunction + 'return (' + measure.toString() + ')();}catch(error){return {rendererError:error.stack};}})()'); // CHANGE
             assert.equal(state.rendererError, undefined, state.rendererError); // CHANGE: retain the renderer failure instead of Electron's generic IPC error.
             assert.equal(state.overflow, false, name + ' fits viewport at ' + width); assert.equal(state.fieldOverflow, false, name + ' fields fit at ' + width); assert.equal(state.popupFits, true); assert.equal(state.headerInputs, 0); // CHANGE
+            if (name === 'yield-settings') { assert.equal(state.yieldPercent, '50'); assert.equal(state.yieldVisible, true); assert.equal(state.yieldOverflow, false); assert.equal(state.advancedOverflow, false, JSON.stringify(state.overflowNodes)); } // CHANGE
             assert.equal(state.editLink, true); assert.equal(state.topLayer, true); assert.equal(state.variant, 'neutral'); // CHANGE
             assert.equal(state.popupVisible, name === 'bed-popover', name + ' retains the expected popup state'); // CHANGE
             if (width === 1200) { assert.ok(state.rectangles.every(rect => Math.abs(rect.top - state.rectangles[0].top) < 1)); assert.deepEqual(state.rectangles.map(rect => rect.key), ['crop', 'context', 'feasibility', 'bed', 'year']); } // CHANGE
             if (name === 'nested-editor') assert.equal(state.child, true); // CHANGE
             await win.webContents.executeJavaScript('bedCheck.settle()'); // CHANGE: capture the painted top layer after marker layout and popup observer work settle.
             assert.equal(await win.webContents.executeJavaScript('!!document.querySelector("[data-scheduler-bed-popover]:popover-open")'), name === 'bed-popover'); // CHANGE
+            if (name === 'yield-settings') await win.webContents.executeJavaScript(`document.querySelector('[aria-label="Minimum yield (% of normal)"]').scrollIntoView({block:'center'});bedCheck.settle()`); // CHANGE: narrow captures include the actual percent control below the fold.
             fs.writeFileSync(file.replace(/\.html$/, '.png'), (await win.webContents.capturePage()).toPNG()); results.push({ name, theme, ...state }); // CHANGE
         } // CHANGE
     } // CHANGE
     try { // CHANGE
         f.bed.setAttribute('label', 'Bed 1 — long garden bed name that must wrap within the summary'); // CHANGE
         await f.open(); const dialog = f.getDialog(), date = f.schedulerConfig.capture().formState.startISO; await render('summary'); // CHANGE: the selected sow date is independent of lifespan field order.
+        const advanced = dialog.querySelector('[aria-label="Minimum yield (% of normal)"]').closest('details'); advanced.open = true; await render('yield-settings'); advanced.open = false; // CHANGE: render the new control at every supported theme, size and zoom.
         dialog.querySelector('[data-scheduler-bed-context]').click(); await render('bed-popover'); // CHANGE
         dialog.querySelector('[aria-label="Close bed conditions"]').click(); await f.editBed(); await render('nested-editor'); // CHANGE
         const sun = f.bedControl('Sun exposure'); sun.value = 'full_sun'; f.dispatch(sun, 'change'); f.button('Save').click(); // CHANGE

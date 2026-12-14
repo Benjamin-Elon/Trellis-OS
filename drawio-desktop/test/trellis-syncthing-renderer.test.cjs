@@ -149,7 +149,7 @@ test('hosted project coverage displays lifecycle limits and requires explicit co
     const h = harness(t); await settle(); const snapshot = coordinationSnapshot({ hosting: { state: 'grace', enabled: true, synchronization: 'synchronized', endsAt: Date.now() + 10 * 86400000 }, policy: { community: true, hosted: true, preset: 'availability' } }); // NEW
     h.bridge.collaborationAction = async input => { h.calls.push({ hostingInput: input }); return { ok: true, coordination: snapshot }; }; // NEW
     await h.sharing.showSharingDialog({ coordination: true }); [...h.window.document.querySelectorAll('button')].find(item => item.textContent === 'Manage coverage').click(); await settle(); // NEW
-    const panel = h.window.document.querySelector('[aria-label="Hosted project coordination"]'); assert.ok(panel); assert.match(panel.textContent, /14-day grace period/); assert.match(panel.textContent, /30 more days/); assert.match(panel.textContent, /Hosted copy: Synchronized/); assert.doesNotMatch(panel.textContent, /undefined/); // NEW
+    const panel = h.window.document.querySelector('[aria-label="Project hosting"]'); assert.ok(panel); assert.match(panel.textContent, /14-day grace period/); assert.match(panel.textContent, /30 more days/); assert.match(panel.textContent, /Hosted copy: Synchronized/); assert.doesNotMatch(panel.textContent, /undefined/); // NEW // CHANGE: plain-language UI.
     const offer = panel.querySelector('textarea'); offer.value = JSON.stringify({ enabled: true, offer: { payload: { serviceId: 'pilot' } } }); offer.dispatchEvent(new h.window.Event('input')); // NEW
     const approve = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Approve coverage offer'); approve.click(); await settle(); assert.equal(h.calls.some(item => item.hostingInput?.operation === 'hosting'), false); // NEW
     panel.querySelector('input[type="checkbox"]').checked = true; approve.click(); await settle(); assert.equal(h.calls.filter(item => item.hostingInput?.operation === 'hosting').length, 1); // NEW
@@ -160,7 +160,7 @@ test('an open hosting form cannot submit under a replacement project or author',
         const h = harness(t); await settle(); const snapshot = coordinationSnapshot(); // NEW
         h.bridge.collaborationAction = async input => { h.calls.push({ hostingInput: input }); return { ok: true, coordination: snapshot }; }; // NEW
         await h.sharing.showSharingDialog({ coordination: true }); [...h.window.document.querySelectorAll('button')].find(item => item.textContent === 'Manage coverage').click(); await settle(); // NEW
-        const panel = h.window.document.querySelector('[aria-label="Hosted project coordination"]'); // NEW
+        const panel = h.window.document.querySelector('[aria-label="Project hosting"]'); // NEW // CHANGE: plain-language UI.
         if (replacement === 'project') h.ui.getCurrentFile = () => ({ ...h.current }); else h.users.getCurrentUser = () => ({ id: 'bob', portableIdentityId: 'sync-fixture' }); // NEW
         [...panel.querySelectorAll('button')].find(item => item.textContent === 'Copy hosting request').click(); await settle(); // NEW
         assert.equal(h.calls.some(item => item.hostingInput?.operation === 'hosting-request'), false, replacement); // NEW
@@ -173,7 +173,7 @@ test('hosting participation drafts preserve enabled coverage and do not infer pe
     h.bridge.collaborationAction = async () => ({ ok: true, coordination: snapshot }); await h.sharing.showSharingDialog({ coordination: true }); // NEW
     const settings = h.window.document.querySelector('[data-coordination-settings]'), inputs = settings.querySelectorAll('input[type="checkbox"]'); assert.equal(inputs[1].checked, true); assert.equal(inputs[1].disabled, true); // NEW
     [...settings.querySelectorAll('button')].find(item => item.textContent === 'Manage coverage').click(); await settle(); // NEW
-    const panel = h.window.document.querySelector('[aria-label="Hosted project coordination"]'); for (const title of ['Copy hosting request', 'Approve coverage offer', 'Export accepted enrollment', 'Disable hosted coordination…']) assert.equal([...panel.querySelectorAll('button')].find(item => item.textContent === title).disabled, true); // NEW
+    const panel = h.window.document.querySelector('[aria-label="Project hosting"]'); for (const title of ['Copy hosting request', 'Approve coverage offer', 'Export accepted enrollment', 'Turn off hosting…']) assert.equal([...panel.querySelectorAll('button')].find(item => item.textContent === title).disabled, true); // NEW // CHANGE: plain-language UI. // CHANGE: plain-language UI.
 }); // NEW
 
 test('coordination overview retains two columns and disables unsafe departure with an explanation', async t => { // NEW
@@ -181,7 +181,7 @@ test('coordination overview retains two columns and disables unsafe departure wi
     h.bridge.collaborationAction = async input => { h.calls.push({ coordinationInput: input }); return { ok: true, coordination: snapshot }; }; // NEW
     await h.sharing.showSharingDialog(); const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); // NEW
     const grid = panel.querySelector('.trellis-coordination-grid'); assert.equal(grid.children.length, 2); // NEW
-    assert.match(grid.children[0].textContent, /Current coordinator/); assert.ok(grid.children[0].querySelector('[data-canvas-people-count]')); assert.match(grid.children[1].textContent, /Backup coordinators/); // NEW
+    assert.match(grid.children[0].textContent, /Computer supporting sharing/); assert.ok(grid.children[0].querySelector('[data-canvas-people-count]')); assert.match(grid.children[1].textContent, /Backup computers/); // CHANGE
     assert.equal(panel.querySelectorAll('[data-backup-device]').length, 3); // NEW
     const more = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Show all 4'); more.click(); assert.equal(panel.querySelectorAll('[data-backup-device]').length, 4); // NEW
     const stepDown = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Step down'); assert.equal(stepDown.disabled, true); stepDown.click(); // NEW
@@ -209,7 +209,7 @@ test('coordination eligibility and uncertain policy retries use exact operation 
         return { ok: true, coordination: snapshot }; // NEW
     }; // NEW
     await h.sharing.showSharingDialog(); const panel = h.window.document.querySelector('[aria-label="Garden project collaboration"]'); // NEW
-    [...panel.querySelectorAll('button')].find(item => item.textContent === 'Request backup eligibility').click(); await settle(); // NEW
+    [...panel.querySelectorAll('button')].find(item => item.textContent === 'Offer this computer').click(); await settle(); // NEW // CHANGE: plain-language UI.
     assert.ok([...panel.querySelectorAll('button')].find(item => item.textContent === 'Request pending' && item.disabled)); // NEW
     const settings = panel.querySelector('[data-coordination-settings]'); settings.open = true; const preset = settings.querySelector('select'); preset.value = 'project-first'; preset.dispatchEvent(new h.window.Event('change')); // NEW
     [...settings.querySelectorAll('button')].find(item => item.textContent === 'Save changes').click(); await settle(); // NEW
@@ -514,6 +514,21 @@ test('management is collapsed, preserves pause and admin workflows, and keeps jo
 }); // NEW
 
 /** Drive the real countdown and quiet waits without waiting twenty wall-clock seconds. */ // NEW
+test('a membership recheck resumes exactly once and never submits after a new login', async t => { // NEW
+    const h = await countdownHarness(t);
+    let release, state='checking', login=1, writes=0;
+    h.users.membershipState=()=>({state,login,document:1});
+    h.users.whenLoginRestored=()=>new Promise(resolve=>{release=resolve;});
+    h.bridge.collaborationAction=async input=>{if(input.kind==='save')writes++;return {ok:true,xml:input.xml,collaboration:observation(100)};};
+    const save=()=>new Promise((resolve,reject)=>h.current.save(false,resolve,reject));
+    h.edit();
+    const initial=save();await settle();assert.equal(writes,0);
+    state='granted';release();await initial;assert.equal(writes,1);
+    state='checking';h.setXml('different edit');h.edit();
+    const obsolete=save();await settle();
+    login++;state='granted';release();
+    await assert.rejects(obsolete,{message:/access changed/});assert.equal(writes,1);
+});
 async function countdownHarness(t) { // NEW
     let time = 0, sequence = 0, composing = false, revision = 0; const timers = new Map(); // NEW
     const background = { options: { now: () => time, busy: () => composing, setInterval(fn, delay) { timers.set(++sequence, { fn, delay }); return sequence; }, clearInterval(id) { timers.delete(id); }, setTimeout(fn, delay) { timers.set(++sequence, { fn, at: time + delay }); return sequence; }, clearTimeout(id) { timers.delete(id); } } }; // NEW
@@ -932,7 +947,7 @@ test('first share waits for editor confirmation without calling a browser prompt
     let approve; // NEW
     h.window.confirm = () => assert.fail('Native browser confirmation can strand Electron focus'); // NEW
     h.ui.confirm = (message, onApprove, _onCancel, _approveLabel, _cancelLabel, closable) => { // NEW
-        assert.match(message, /Selected scopes limit editing, not visibility/); // NEW
+        assert.match(message, /Editing permissions do not hide content/); // CHANGE: sharing still discloses full-project visibility.
         assert.equal(closable, false, 'Setup must settle through an explicit decision'); // NEW
         approve = onApprove; // NEW
     }; // NEW

@@ -1311,11 +1311,11 @@ test("promptSetModuleMargin updates style and reapplies module sizing", async ()
     const child = new TestCell("child", new TestGeometry(20, 30, 220, 80), "");
     child.vertex = true;
     harness.model.add(mod, child);
-    harness.setPromptValue(String(45/90)); // CHANGE: prompt values use metres.
+    harness.setPromptValue(String(45/100)); // CHANGE: prompt values use metres.
     harness.graph.__trellisModules.promptSetModuleMargin(mod);
     await waitForTimers();
     assert.equal(harness.promptCalls.length, 1);
-    assert.equal(harness.promptCalls[0].value, "0.133"); // CHANGE
+    assert.equal(harness.promptCalls[0].value, "0.12"); // CHANGE
     assert.match(mod.style, /(?:^|;)module_margin=45(?:;|$)/);
     assert.doesNotMatch(mod.style, /(?:^|;)module_margin=12(?:;|$)/);
     assert.equal(mod.geometry.width, 285);
@@ -1325,7 +1325,7 @@ test("promptSetModuleMargin updates style and reapplies module sizing", async ()
 test("module margin prompt can be requested through the fallback graph event", async () => {
     const harness = makeHarness();
     const mod = harness.graph.__trellisModules.createModuleAtPoint({ x: 11, y: 22 }, "regular");
-    harness.setPromptValue(String(30/90)); // CHANGE
+    harness.setPromptValue(String(30/100)); // CHANGE
     harness.graph.fireEvent(makeEventObject("usl:requestPromptSetModuleMargin", ["cell", mod]));
     await waitForTimers();
     assert.equal(harness.promptCalls.length, 1);
@@ -1339,7 +1339,7 @@ test("module margin API updates style and reapplies module sizing without prompt
     const child = new TestCell("child", new TestGeometry(20, 30, 220, 80), "");
     child.vertex = true;
     harness.model.add(mod, child);
-    assert.equal(harness.graph.__trellisModules.getModuleMargin(mod), 450); // CHANGE
+    assert.equal(harness.graph.__trellisModules.getModuleMargin(mod), 500); // CHANGE
     harness.graph.__trellisModules.setModuleMargin(mod, 35);
     assert.equal(harness.promptCalls.length, 0);
     assert.equal(harness.graph.__trellisModules.getModuleMargin(mod), 35); // CHANGE
@@ -2173,8 +2173,8 @@ test("role overlay margin button opens the combined module margins dialog", () =
     assert.equal(harness.lastDialog.querySelector("div").textContent, "Set Module Margins"); // CHANGE
     const inputs = harness.lastDialog.querySelectorAll("input"); // CHANGE
     assert.equal(inputs.length, 2); // CHANGE
-    inputs[0].value = String(65/90); // CHANGE // CHANGE
-    inputs[1].value = String(25/90); // CHANGE // CHANGE
+    inputs[0].value = String(65/100); // CHANGE // CHANGE
+    inputs[1].value = String(25/100); // CHANGE // CHANGE
     Array.from(harness.lastDialog.querySelectorAll("button")).find(button => button.textContent === "OK").dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true })); // CHANGE
     assert.match(team.style, /(?:^|;)module_margin=65(?:;|$)/);
     assert.match(team.style, /(?:^|;)module_external_margin=25(?:;|$)/); // CHANGE
@@ -2191,11 +2191,11 @@ test("standalone team module margin dialog uses personal metric display units", 
     const labels = Array.from(harness.lastDialog.querySelectorAll("label")).map(label => label.textContent); // NEW
     const inputs = harness.lastDialog.querySelectorAll("input"); // NEW
     assert.deepEqual(labels, ["Internal margin (m):", "External margin (m):"]); // CHANGE
-    assert.equal(inputs[0].value, "2"); // CHANGE // CHANGE
-    assert.equal(inputs[1].value, "0.5"); // CHANGE // CHANGE
+    assert.equal(inputs[0].value, "1.8"); // CHANGE
+    assert.equal(inputs[1].value, "0.45"); // CHANGE
 
-    inputs[0].value = String(270/90); // CHANGE // CHANGE
-    inputs[1].value = String(113/90); // CHANGE // CHANGE
+    inputs[0].value = String(270/100); // CHANGE // CHANGE
+    inputs[1].value = String(113/100); // CHANGE // CHANGE
     Array.from(harness.lastDialog.querySelectorAll("button")).find(button => button.textContent === "OK").dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true })); // NEW
     assert.match(team.style, /(?:^|;)module_margin=270(?:;|$)/); // NEW
     assert.match(team.style, /(?:^|;)module_external_margin=113(?:;|$)/); // NEW

@@ -865,7 +865,7 @@ Draw.loadPlugin(function (ui) {
             writeRootJsonMap(Env.ATTRS.PLAN_TEMPLATES_ATTR, templates);
         }
 
-        function rekeyTemplateToPlan(template, year) {
+        function rekeyTemplateToPlan(template, year, garden) { // CHANGE
             const rekeyed = template ? PlanSchema.clonePlain(template) : {};
             const validYear = value => {
                 const number = Number(value);
@@ -899,7 +899,7 @@ Draw.loadPlugin(function (ui) {
             }
             if (idMap.has(rekeyed.cropFilterId)) rekeyed.cropFilterId = idMap.get(rekeyed.cropFilterId);
             else delete rekeyed.cropFilterId;
-            for (const crop of rekeyed.crops || []) crop.calculationLocation = window.TrellisProjectLocation?.read(ui); // NEW
+            for (const crop of rekeyed.crops || []) crop.calculationLocation = window.TrellisProjectLocation?.read(ui,garden); // CHANGE
             delete rekeyed.templateBaseYear;
             return PlanSchema.normalizeForRuntime(rekeyed, targetYear);
         }
@@ -3585,7 +3585,7 @@ Draw.loadPlugin(function (ui) {
             } // CHANGE
 
             function diagnosticsSectionKey(label, sectionId) {
-                return `${String(label || "Diagnostics")}|${String(sectionId || "plan-check")}`;
+                return `${String(label || "Plan checks")}|${String(sectionId || "plan-check")}`; // CHANGE: plain-language UI.
             } // NEW
 
             function setDiagnosticsSectionCollapsed(key, collapsed) {
@@ -3609,10 +3609,10 @@ Draw.loadPlugin(function (ui) {
                 const panelId = Env.uid("yp-diagnostics-section");
                 button.setAttribute("aria-controls", panelId);
                 button.setAttribute("aria-expanded", collapsed ? "false" : "true");
-                button.title = (collapsed ? "Expand " : "Collapse ") + (titleText || "Diagnostics"); // CHANGE
+                button.title = (collapsed ? "Expand " : "Collapse ") + (titleText || "Plan checks"); // CHANGE // CHANGE: plain-language UI.
                 const title = document.createElement("span");
                 title.className = "yp-diagnostics-section-title";
-                title.textContent = titleText || "Diagnostics";
+                title.textContent = titleText || "Plan checks"; // CHANGE: plain-language UI.
                 const count = document.createElement("span");
                 count.className = "yp-diagnostics-section-count";
                 count.textContent = String(diagnostics.length);
@@ -3632,7 +3632,7 @@ Draw.loadPlugin(function (ui) {
                     const nextCollapsed = button.getAttribute("aria-expanded") === "true";
                     setDiagnosticsSectionCollapsed(key, nextCollapsed);
                     button.setAttribute("aria-expanded", nextCollapsed ? "false" : "true");
-                    button.title = (nextCollapsed ? "Expand " : "Collapse ") + (titleText || "Diagnostics"); // CHANGE
+                    button.title = (nextCollapsed ? "Expand " : "Collapse ") + (titleText || "Plan checks"); // CHANGE // CHANGE: plain-language UI.
                     cue.textContent = nextCollapsed ? "Expand" : "Collapse";
                     panel.hidden = nextCollapsed;
                 }); // NEW
@@ -4082,7 +4082,7 @@ Draw.loadPlugin(function (ui) {
                         appendDiagnosticsSection(popover, label, type, warningTypeLabel(type), items, trigger); // CHANGE
                     } // CHANGE
                 } else {
-                    appendDiagnosticsSection(popover, label, "diagnostics", "Diagnostics", diagnostics.map(result => ({ message: validationMessage(result), target: result && result.target, result })), trigger); // CHANGE
+                    appendDiagnosticsSection(popover, label, "diagnostics", "Plan checks", diagnostics.map(result => ({ message: validationMessage(result), target: result && result.target, result })), trigger); // CHANGE // CHANGE: plain-language UI.
                 }
                 bindDiagnosticsPopover(wrapControl, trigger, popover, { toggleOnClick: true }); // CHANGE
                 wrapControl.appendChild(trigger);
@@ -4233,7 +4233,7 @@ Draw.loadPlugin(function (ui) {
                 for (const metric of ((dashboard && dashboard.cropMetrics) || [])) {
                     const cropDiagnostics = cropValidationResults(metric.crop.id);
                     if (metric.status === "Missing data") add(createValidationAttentionChip(`${cropLabel(metric.crop)} missing data`, "danger", cropDiagnostics, false, () => selectCropFromAttention(metric.crop.id)));
-                    else if (cropDiagnostics.length) add(createValidationAttentionChip(`${cropLabel(metric.crop)} diagnostics`, "danger", cropDiagnostics, false, () => selectCropFromAttention(metric.crop.id)));
+                    else if (cropDiagnostics.length) add(createValidationAttentionChip(`${cropLabel(metric.crop)} checks`, "danger", cropDiagnostics, false, () => selectCropFromAttention(metric.crop.id))); // CHANGE: plain-language UI.
                     else if (metric.status === "Short") add(createChip(`${cropLabel(metric.crop)} short ${formatKg(metric.shortKg)}`, "", "danger", () => selectCropFromAttention(metric.crop.id, { highlightPlanCheckRow: true }), { title: 'Select this crop and show its shortage in Plan Check.' })); // CHANGE
                     else if (metric.status === "Expired / timing issue") add(createChip(`${cropLabel(metric.crop)} timing ${formatKg(metric.shortKg)}`, "", "warning", () => selectCropFromAttention(metric.crop.id, { highlightPlanCheckRow: true }), { title: 'Select this crop and inspect its harvest timing in Plan Check.' })); // CHANGE
                 }
@@ -4244,7 +4244,7 @@ Draw.loadPlugin(function (ui) {
                 if (selfErrors.length) add(createValidationAttentionChip("Self Sufficiency needs setup", "danger", selfErrors, true, () => { state.selfSufficiencyExpanded = true; renderSelfSufficiencyStrip(true); })); // CHANGE
                 const csaErrors = PlanSchema.validateCsa(plan); // NEW
                 if (csaErrors.length) add(createValidationAttentionChip("CSA setup issues", "danger", csaErrors, true, () => { state.csaExpanded = true; renderCsa(true); })); // CHANGE
-                if ((dashboard && dashboard.diagnostics || []).length && !items.length) add(createChip("Plan Check has diagnostics", "", "warning", null, { title: (dashboard.diagnostics || []).join("\n"), primaryTarget: { area: "plan-check", section: "diagnostics" }, chipKind: "plan-check-diagnostics" })); // CHANGE
+                if ((dashboard && dashboard.diagnostics || []).length && !items.length) add(createChip("Plan Check has items to review", "", "warning", null, { title: (dashboard.diagnostics || []).join("\n"), primaryTarget: { area: "plan-check", section: "diagnostics" }, chipKind: "plan-check-diagnostics" })); // CHANGE // CHANGE: plain-language UI.
                 const shortageItems = topShortageItems(); // CHANGE
                 const groupedShort = createGroupedShortAttentionChip(shortageItems); // CHANGE
                 if (groupedShort) items.push(groupedShort); // CHANGE
@@ -5403,7 +5403,7 @@ Draw.loadPlugin(function (ui) {
                 titleGroup.appendChild(sub);
                 const statusRow = document.createElement("div");
                 statusRow.className = "yp-chip-row";
-                statusRow.appendChild(createChip("Status", statusText, statusToneName, null, statusToneName === 'warning' || statusToneName === 'danger' ? { title: 'Inspect the plan status and related diagnostics in Plan Check.', primaryTarget: { area: 'plan-check', section: (dashboard && dashboard.diagnostics || []).length ? 'diagnostics' : 'summary' } } : null)); // CHANGE
+                statusRow.appendChild(createChip("Status", statusText, statusToneName, null, statusToneName === 'warning' || statusToneName === 'danger' ? { title: 'Review this plan in Plan Check.', primaryTarget: { area: 'plan-check', section: (dashboard && dashboard.diagnostics || []).length ? 'diagnostics' : 'summary' } } : null)); // CHANGE // CHANGE: plain-language UI.
                 if (loadedDraftForCurrentYear) statusRow.appendChild(createChip("Draft", "", "primary")); // CHANGE
                 if (dirty) statusRow.appendChild(createChip("Unsaved", "", "primary"));
                 head.appendChild(titleGroup);
@@ -5518,7 +5518,7 @@ Draw.loadPlugin(function (ui) {
                 trigger.setAttribute("aria-controls", popover.id); // CHANGE
                 const title = document.createElement("div"); // CHANGE
                 title.className = "yp-diagnostics-title"; // CHANGE
-                title.textContent = `${label} diagnostics`; // CHANGE
+                title.textContent = `${label} checks`; // CHANGE // CHANGE: plain-language UI.
                 popover.appendChild(title); // CHANGE
                 const summary = document.createElement("div"); // CHANGE
                 summary.className = "yp-crop-status-summary"; // CHANGE
@@ -5889,7 +5889,7 @@ Draw.loadPlugin(function (ui) {
                     const metric = dashboard.cropMetricsById.get(String(crop.id));
                     const statusCell = cropRows[index] && cropRows[index].cells && cropRows[index].cells[8];
                     if (!statusCell || !metric || !cropHasDiagnostics(crop.id)) return;
-                    const diagnostics = createDiagnosticsChip("Details", statusTone(metric.status), cropValidationResults(crop.id), null, { popoverTitle: `${cropLabel(crop)} diagnostics` }); // CHANGE
+                    const diagnostics = createDiagnosticsChip("Details", statusTone(metric.status), cropValidationResults(crop.id), null, { popoverTitle: `${cropLabel(crop)} checks` }); // CHANGE // CHANGE: plain-language UI.
                     if (diagnostics) statusCell.appendChild(document.createTextNode(" "));
                     if (diagnostics) statusCell.appendChild(diagnostics);
                 });
@@ -6227,7 +6227,7 @@ Draw.loadPlugin(function (ui) {
                         select.appendChild(element);
                     }
                     diagnostic.textContent = options.some(option => option.value === current && option.unavailable)
-                        ? "The saved planting method is not available in current plant metadata. It will be preserved until changed."
+                        ? "This planting method is no longer listed. Your selection is kept until you change it." // CHANGE: plain-language UI.
                         : "";
                     const selectedOption = options.find(option => option.value === String(crop.method || "")) || null;
                     if (!current && options.length) {
@@ -6242,7 +6242,7 @@ Draw.loadPlugin(function (ui) {
                     if (SessionController.isActive(session)) {
                         select.innerHTML = "";
                         select.appendChild(new Option(String(crop.method || "(unavailable)"), String(crop.method || "")));
-                        diagnostic.textContent = "Planting method metadata could not be loaded. The current value is preserved.";
+                        diagnostic.textContent = "Planting methods could not load. Your selection is kept."; // CHANGE: plain-language UI.
                     }
                 } finally {
                     if (SessionController.isActive(session) && editorRefs.method === select) select.disabled = false;
@@ -7026,7 +7026,7 @@ Draw.loadPlugin(function (ui) {
                 setYearPlanField(multiplier, "nutritionMultiplier");
                 controls.appendChild(document.createTextNode("Adults")); controls.appendChild(adults);
                 controls.appendChild(document.createTextNode("Children")); controls.appendChild(children);
-                controls.appendChild(document.createTextNode("Nutrition multiplier")); controls.appendChild(multiplier);
+                controls.appendChild(document.createTextNode("Nutrition adjustment (×)")); controls.appendChild(multiplier); // CHANGE: plain-language UI.
                 controls.appendChild(addLine);
                 const note = document.createElement("div");
                 note.style.cssText = "color:var(--trellis-surface-muted,#666);font-size:11px;margin:-2px 0 9px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
@@ -7811,7 +7811,7 @@ Draw.loadPlugin(function (ui) {
                 const cropYield = Number.isFinite(overrideYield) ? overrideYield : baseYield;
                 const numericVarietyId = selectedOption.varietyId == null ? NaN : Number(selectedOption.varietyId);
                 const crop = {
-                    calculationLocation: window.TrellisProjectLocation?.read(ui), preferredHarvestWindowSource: "sowing_window_estimate", // NEW
+                    calculationLocation: window.TrellisProjectLocation?.read(ui,moduleCell), preferredHarvestWindowSource: "sowing_window_estimate", // NEW
                     referenceGardenKey: graph.__trellisOwnerWorkspace?.cellKey(moduleCell) || "", // NEW
                     referenceManifestId: DbClient.referenceContext?.manifestId || '', // NEW: existing plan consumers retain their reference versions.
                     id: Env.uid("crop"), plantId, plant: selectedOption.plantName, method: String(item.default_planting_method || "").trim() || "direct_sow.field",
@@ -8363,7 +8363,7 @@ Draw.loadPlugin(function (ui) {
                 const name = String(templateSel.value || "");
                 const template = name && PlanRepository.loadTemplateByName(name);
                 if (!template) return;
-                replacePlan(PlanRepository.rekeyTemplateToPlan(template, currentYear), currentYear, loadedExistingForCurrentYear, loadedDraftForCurrentYear, state.lastDraftSavedAt && state.lastDraftSavedAt.toISOString ? state.lastDraftSavedAt.toISOString() : ""); // CHANGE
+                replacePlan(PlanRepository.rekeyTemplateToPlan(template, currentYear, moduleCell), currentYear, loadedExistingForCurrentYear, loadedDraftForCurrentYear, state.lastDraftSavedAt && state.lastDraftSavedAt.toISOString ? state.lastDraftSavedAt.toISOString() : ""); // CHANGE
                 cropChangeHistoryByGarden.get(moduleCell)?.delete(currentYear); // CHANGE: replacement invalidates only this garden/year's action history.
                 renderAll();
             });

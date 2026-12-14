@@ -92,14 +92,36 @@
                 function collect(parent) { if (lineage.has(parent)) return; const value = accepted.get(parent); if (!value) return; lineage.set(parent, value); for (const ancestor of value.payload.parents) collect(ancestor); } // NEW
                 for (const parent of p.parents) collect(parent); // NEW
                 const ancestorDevices = new Map(), ancestorRevocations = new Set(); // NEW
-                for (const value of lineage.values()) { const event = value.payload; if (event.device) ancestorDevices.set(event.device.id, event.device); if (event.kind === 'remove-device') ancestorRevocations.add(event.deviceId); } // NEW
-                const signer = p.kind === 'genesis' ? p.device : ancestorDevices.get(p.author); // CHANGE
+                for (const value of lineage.values()) { const event = value.payload; if (event.device) ancestorDevices.set(event.device.id, event.device); if (event.kind === 'remove-device' || event.kind === 'recover-device') ancestorRevocations.add(event.deviceId); } // CHANGE
+                if (p.kind === 'recover-device') { // NEW: the issuer, separate recovery key, service and new device must all agree on this enrollment.
+                    const source = ancestorDevices.get(p.deviceId), authorization = p.recovery?.authorization;
+                    const a = authorization?.payload, grant = p.recovery?.grant, enrollment = grant?.payload?.enrollment;
+                    const e = enrollment?.payload;
+                    const validKey = key => key?.kty === 'EC' && key.crv === 'P-256' && !key.d && typeof key.x === 'string' && typeof key.y === 'string';
+                    if (!genesis || source?.kind !== 'android' || ancestorRevocations.has(p.deviceId) ||
+                        [...ancestorDevices.keys()].some(key => key !== p.deviceId && !ancestorRevocations.has(key)) ||
+                        p.device?.kind !== 'android' || p.device.id !== p.author || ancestorDevices.has(p.author) ||
+                        !validKey(p.device.publicKey) || !validKey(p.device.fieldExchangeKey) || !p.device.sharingPublicKey || !p.device.syncthingId ||
+                        [...ancestorDevices.values()].some(device => device.syncthingId === p.device.syncthingId || device.sharingPublicKey === p.device.sharingPublicKey ||
+                            device.publicKey.x === p.device.publicKey.x || device.fieldExchangeKey?.x === p.device.fieldExchangeKey.x) ||
+                        a?.kind !== 'recovery-authorization' || a.version !== 1 || a.identityId !== expectedIdentityId || a.author !== source.id ||
+                        !validKey(a.key) || !validKey(a.serviceKey) || canonical(a.heads) !== canonical(p.parents) ||
+                        grant?.payload?.kind !== 'recovery-enrolled' || grant.payload.version !== 1 || e?.kind !== 'recovery-enroll' ||
+                        e.version !== 1 || e.id !== p.id || e.anchor !== a.anchor || canonical(e.device) !== canonical(p.device) ||
+                        canonical(e.authorization) !== canonical(authorization) || p.credential ||
+                        !(yield { record: authorization, publicKey: source.publicKey }) ||
+                        !(yield { record: enrollment, publicKey: a.key }) ||
+                        !(yield { record: grant, publicKey: a.serviceKey })) throw Error('Invalid recovery enrollment.');
+                }
+                const signer = ['genesis','recover-device'].includes(p.kind) ? p.device : ancestorDevices.get(p.author); // CHANGE
                 if (!signer || ancestorRevocations.has(p.author) || !(yield { record, publicKey: signer.publicKey })) throw new Error('Identity event signature or membership is invalid.'); // CHANGE
                 if (p.kind === 'genesis') {
                     if (genesis || p.parents.length || p.author !== p.device.id || !p.username || !p.credential) throw new Error('Invalid identity genesis.');
                     genesis = record; devices.set(p.device.id, p.device);
                 } else if (!genesis) throw new Error('Missing identity genesis.');
-                else if (p.kind === 'add-device') {
+                else if (p.kind === 'recover-device') { // NEW: the old phone can never authorize a descendant of this recovery.
+                    revoked.add(p.deviceId); devices.delete(p.deviceId); devices.set(p.author, p.device);
+                } else if (p.kind === 'add-device') {
                     if (!p.device || ancestorDevices.has(p.device.id) || ancestorRevocations.has(p.device.id)) throw new Error('Device already enrolled or revoked.'); // CHANGE
                     devices.set(p.device.id, p.device);
                 } else if (p.kind === 'remove-device') {
@@ -135,7 +157,7 @@
     /** Explicit public projection excludes credentials, password envelopes, vaults, and unrelated private metadata. */ // NEW
     function authorityPayload(record, privateEventHash) { // NEW
         const event = record.payload, device = event.device && Object.fromEntries(['id', 'publicKey', 'syncthingId', 'sharingPublicKey', 'name', 'kind', 'fieldExchangeKey'].filter(key => event.device[key] !== undefined).map(key => [key, event.device[key]])); // CHANGE
-        return { schema: 1, id: event.id, identityId: event.identityId, kind: event.kind, author: event.author, parents: event.parents, publicAuthority: 1, privateEventHash, ...(device ? { device } : {}), ...(event.deviceId ? { deviceId: event.deviceId } : {}), ...(event.kind === 'genesis' ? { username: event.username, credential: { public: true } } : {}) }; // CHANGE
+        return { schema: 1, id: event.id, identityId: event.identityId, kind: event.kind, author: event.author, parents: event.parents, publicAuthority: 1, privateEventHash, ...(event.kind === 'recover-device' ? { recovery: event.recovery } : {}), ...(device ? { device } : {}), ...(event.deviceId ? { deviceId: event.deviceId } : {}), ...(event.kind === 'genesis' ? { username: event.username, credential: { public: true } } : {}) }; // CHANGE
     } // NEW
     root.TrellisIdentityProtocol = Object.freeze({ authorityPayload, canonical, fingerprint, keyPair, sign, verify, seal, open, b64, un64, protectPassword, unlockPassword, sharedKey, reduceEvents, reduceEventsWithVerifier }); // CHANGE
 })(typeof globalThis !== 'undefined' ? globalThis : window);

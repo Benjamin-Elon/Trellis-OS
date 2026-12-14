@@ -16,13 +16,14 @@ function diagram(label = 'Original', attributes = {}, extra = '') {
     const users = { usersEnabled: true, users: [{ id: 'alice', name: 'Alice', admin: true }, { id: 'viewer', name: 'Viewer' }] }; // NEW
     return '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' + escaped(JSON.stringify(users)) + '"><mxCell parent="0"/></object><object id="a" label="' + escaped(label) + '" ' + Object.entries(attributes).map(([key, value]) => key + '="' + escaped(value) + '"').join(' ') + '><mxCell parent="1" vertex="1"/></object>' + extra + '</root></mxGraphModel>'; // NEW
 }
-async function fixture(t, options = {}) {
+async function fixture(t, options = {}, initial = diagram(), coordinator = 'alice') { // CHANGE: bind the signed fixture to the author of the supplied initial project.
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-session-history-')); // NEW
     t.after(async () => { assert.equal(path.dirname(directory), path.resolve(os.tmpdir())); assert.ok(path.basename(directory).startsWith('trellis-session-history-')); await fs.rm(directory, { recursive: true, force: true }); }); // NEW
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
     const canvas = { protocolVersion: 6, shareId: 'garden', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: directory, diagramPath: path.join(directory, 'Garden.drawio'), coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', userId: 'alice', publicKey: keys.publicKey }] }; // NEW
+    canvas.members[0].userId = coordinator; // NEW: the native Users fixture allocates its own project-local ID.
     const parameters = { canvas, keys, deviceId: 'device', profile: path.join(directory, 'private'), writeAtomic, writeImmutable, ...options }; // NEW
-    const create = () => createCollaborationStore(parameters), store = create(); await store.initialize(diagram()); // NEW
+    const create = () => createCollaborationStore(parameters), store = create(); await store.initialize(initial); // CHANGE
     return { store, create }; // NEW
 }
 /** Build the same expected accepted fingerprints that the browser sends, independently of its DOM. */ // NEW
@@ -69,6 +70,49 @@ test('historical badge roles cannot authorize ownership changes or comment imper
     assert.equal(validatePermissionChanges(before, forged, 'alice', at).allowed, false); // NEW
     assert.equal(validatePermissionChanges(before, diagram('Original', { trellis_comments_json: comments, trellis_actor_role: 'admin', trellis_owner_user_id: 'viewer' }), 'viewer', at).allowed, false); // NEW
 });
+
+/** Hold the actor and proposed reversal constant. Only publication changes between checks. */ // NEW
+test('audit: administrator can cancel a valid planting before and after its first signed save', async t => { // NEW
+    const guard = await versionedGuard(t); // NEW
+    const core = globalThis.TrellisReferenceCore; // NEW
+    const store = core.putCatalogBatch(core.newStore({}), Object.fromEntries(core.CATALOGS.map(name => [name, { version: 1, items: [] }]))); // NEW
+    const garden = { garden_module: '1', trellis_owner_user_id: 'alice', trellis_references_json: JSON.stringify(store) }; // NEW
+    const f = await fixture(t, {}, diagram('Garden', garden)); // NEW
+    const { xml: base } = await f.store.snapshot(); // NEW
+    const planted = base.replace('</root>', // NEW
+        '<object id="p" tiler_group="1" trellis_reference_pin="' + store.current + '" trellis_owner_user_id="alice"><mxCell parent="a" vertex="1"/></object>' + // NEW
+        '<object id="c" plant_tiler="1"><mxCell parent="p" vertex="1"/></object></root>'); // NEW
+    const action = input => f.store.action(1, 'alice', input); // NEW
+    const pending = await action(versionedPreflight(guard, base, planted, base)); // NEW
+    const forged = planted.replace('trellis_owner_user_id="alice"><mxCell parent="a"', 'trellis_owner_user_id="viewer"><mxCell parent="a"'); // NEW
+    assert.notEqual(forged, planted); // NEW
+    const denied = await action(versionedPreflight(guard, base, forged, base)); // NEW
+    assert.equal(denied.code, 'PERMISSION_DENIED'); // NEW: an absent key alone cannot prove cancellation.
+    const viewer = await f.store.action(2, 'viewer', versionedPreflight(guard, base, forged, base)); // NEW
+    assert.equal(viewer.code, 'PERMISSION_DENIED'); // NEW: claiming ownership cannot grant accepted parent authority.
+    const saved = await action({ kind: 'save', baseXml: base, xml: planted }); // NEW
+    assert.ok(saved.ok, saved.reason); // NEW
+    const published = await action(versionedPreflight(guard, planted, planted, base)); // NEW
+    assert.ok(published.ok, published.reason); // NEW
+    assert.ok(pending.ok, pending.reason); // NEW
+}); // NEW
+
+for (const titles of [['Sow'], ['Sow', 'Check'], ['Sow', 'Inspect', 'Check', 'Check']]) { // CHANGE: reverse order and equal titles.
+    test('audit: saved bed scheduling and signed Undo/Redo survive restart with ' + titles.length + ' generated tasks', async t => { // NEW
+        const { default: exercise } = await import('./helpers/session-history-schedule.cjs'); // NEW
+        await exercise(t, fixture, titles); // NEW
+    }); // NEW
+} // NEW
+
+test('audit: unpublished schedule with generated tasks reverses before its first signed save', async t => { // NEW
+    const { default: exercise } = await import('./helpers/session-history-schedule.cjs'); // NEW
+    await exercise(t, fixture, ['Sow', 'Check'], { unpublished: true }); // NEW
+}); // NEW
+
+test('audit: saved schedule reversal preserves a neighboring planting with a personal fold', { timeout: 220000 }, async t => { // CHANGE
+    const { default: exercise } = await import('./helpers/session-history-schedule.cjs'); // NEW
+    await exercise(t, fixture, ['Sow'], { foldedNeighbor: true }); // NEW
+}); // NEW
 
 test('preflight is read-only and accepts an unsaved local reversal against its unchanged accepted base', async t => {
     const f = await fixture(t), before = await f.store.snapshot(), current = diagram('Unsaved edit', { lastEditedByUserId: 'alice' }); // NEW
@@ -119,6 +163,47 @@ function versionedPreflight(guard, baseXml, currentXml, xml) { // CHANGE
     const requirements = guard.requirements(before, after, changed), keys = Object.keys(requirements); // CHANGE
     return { kind: 'history-preflight', direction: 'undo', evidenceVersion: 2, requirements, baseXml, currentXml, xml, keys, expectedObjects: Object.fromEntries(keys.map(key => [key, guard.evidence(baseline.get(key), requirements[key])])) }; // CHANGE
 } // CHANGE
+
+/** Independent native editors share one signed coordinator. Only the second window publishes remote changes. */ // NEW
+test('audit: two connected windows preserve unrelated edits and block overlapping reversals', async t => { // NEW
+    const { default: editor } = await import('./helpers/session-history-fixture.cjs'); // NEW
+    const local = editor(t), peer = editor(t), guard = local.w.TrellisSessionHistory; // NEW
+    const actor = local.users.getCurrentUser().id; // NEW
+    assert.equal(peer.users.getCurrentUser().id, actor); // NEW: same login must not bypass conflict checks.
+    const target = local.create('target'), independent = local.create('independent'); // NEW
+    const base = local.ui.getFileData(), f = await fixture(t, {}, base, actor); // NEW
+    const document = peer.w.mxUtils.parseXml(base); // NEW
+    peer.remote(() => new peer.w.mxCodec(document).decode(document.documentElement, peer.model)); // NEW
+    const { default: identities } = await import('./helpers/project-identity-fixture.cjs'); // NEW
+    identities.signIn(peer.users, 'Alice'); // NEW: the second window must authenticate against the opened project.
+    assert.equal(peer.users.getCurrentUser().id, actor); // NEW
+    local.undo.clear(); peer.undo.clear(); // NEW
+    const checks = []; // NEW
+    local.managed(proposal => { // NEW
+        checks.push(proposal.direction); // NEW
+        return f.store.action(1, actor, { ...versionedPreflight(guard, base, proposal.currentXml, proposal.xml), direction: proposal.direction }); // NEW
+    }); // NEW
+    local.patch(target, { label: 'Local' }); // NEW
+    const publish = async (id, label) => { // NEW
+        const baseXml = (await f.store.snapshot()).xml; // NEW
+        peer.patch(peer.model.getCell(id), { label }); // NEW
+        assert.equal(peer.model.getCell(id).getAttribute('label'), label, JSON.stringify(peer.notices)); // NEW
+        const result = await f.store.action(2, actor, { kind: 'save', baseXml, xml: peer.ui.getFileData() }); // NEW
+        assert.ok(result.ok, result.reason); // NEW
+        assert.equal(guard.capture((await f.store.snapshot()).xml).objects.get(key(id)).node.getAttribute('label'), label); // NEW
+    }; // NEW
+    await publish('independent', 'Keep this'); // NEW
+    local.remote(() => local.patch(independent, { label: 'Keep this' })); // NEW
+    assert.equal(await local.undo.undo(), true, JSON.stringify(local.graph.__trellisSessionHistory.diagnostics())); // NEW
+    assert.equal(independent.getAttribute('label'), 'Keep this'); // NEW
+    assert.equal(await local.undo.redo(), true); // NEW
+    await publish('target', 'Remote'); // NEW
+    assert.deepEqual(checks, ['undo', 'redo']); // NEW
+    const before = local.ui.getFileData(), cursor = local.undo.indexOfNextAdd; // NEW
+    assert.equal(await local.undo.undo(), false); // NEW
+    assert.equal(local.graph.__trellisSessionHistory.diagnostics().lastFailure.check, 'CONFLICT'); // NEW
+    assert.equal(local.ui.getFileData(), before); assert.equal(local.undo.indexOfNextAdd, cursor); // NEW
+}); // NEW
 
 test('versioned ancestry evidence permits unrelated accepted additions while legacy evidence stays strict', async t => { // CHANGE
     const f = await fixture(t), guard = await versionedGuard(t), base = diagram(), current = diagram('Edited'), extra = '<object id="unrelated" label="Keep"><mxCell parent="1" vertex="1"/></object>'; // CHANGE

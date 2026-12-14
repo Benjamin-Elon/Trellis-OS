@@ -145,6 +145,7 @@ test('unsupported native commands are retained without executing their inverse',
     const h = fixture(t), cell = h.create('object'); h.undo.clear(); let calls = 0; // NEW
     const command = { cell, execute() { calls++; const node = cell.value.cloneNode(true); node.setAttribute('label', calls === 1 ? 'Custom' : 'Unsafe inverse'); cell.value = node; } }; // NEW
     h.model.execute(command); const before = h.ui.getFileData(); assert.equal(h.undo.undo(), false); assert.equal(calls, 1); assert.equal(h.ui.getFileData(), before); // NEW
+    assert.equal(h.graph.__trellisSessionHistory.diagnostics().lastFailure.check, 'UNSUPPORTED_COMMAND'); // NEW
 });
 
 test('same-ID native replacements cannot execute changes against detached old cells', t => {
@@ -157,12 +158,17 @@ test('native observer failures compensate the whole entry and retain its history
     const h = fixture(t), cell = h.create('object'); h.undo.clear(); h.patch(cell, { label: 'Edited' }); const before = h.ui.getFileData(); let once = true; // NEW
     h.model.addListener(h.w.mxEvent.CHANGE, (_s, event) => { if (once && event.getProperty('edit').undone) { once = false; throw new Error('Rendering observer failed'); } }); // NEW
     assert.equal(h.undo.undo(), false); assert.equal(h.ui.getFileData(), before); assert.equal(h.undo.indexOfNextAdd, 1); assert.equal(h.undo.history[0].undone, false); // NEW
-    assert.match(h.notices.at(-1), /original state was restored/); assert.equal(h.undo.undo(), true); // NEW
+    assert.match(h.notices.at(-1), /original state was restored/); // CHANGE
+    assert.equal(h.graph.__trellisSessionHistory.diagnostics().lastFailure.check, 'EXECUTION_FAILED'); // NEW
+    assert.doesNotMatch(JSON.stringify(h.graph.__trellisSessionHistory.diagnostics()), /Rendering observer/); // NEW
+    assert.equal(h.undo.undo(), true); // NEW
 });
 
 test('failed compensation uses the existing capture quarantine until document replacement', t => {
     const h = fixture(t), cell = h.create('object'); h.undo.clear(); h.patch(cell, { label: 'Edited' }); // NEW
     h.model.addListener(h.w.mxEvent.CHANGE, (_s, event) => { if (event.getProperty('edit').undone) throw new Error('Observer failed'); }); h.graph.refresh = () => { throw new Error('Rendering cannot recover'); }; // NEW
-    assert.equal(h.undo.undo(), false); assert.throws(() => h.graph.__trellisEditContext.assertCapturable(), /recovery failed/); assert.equal(h.undo.undo(), false); // NEW
+    assert.equal(h.undo.undo(), false); // NEW
+    assert.equal(h.graph.__trellisSessionHistory.diagnostics().lastFailure.check, 'RECOVERY_QUARANTINE'); // NEW
+    assert.throws(() => h.graph.__trellisEditContext.assertCapturable(), /recovery failed/); assert.equal(h.undo.undo(), false); // CHANGE
     h.replaceFile(); assert.doesNotThrow(() => h.graph.__trellisEditContext.assertCapturable()); // NEW
 });

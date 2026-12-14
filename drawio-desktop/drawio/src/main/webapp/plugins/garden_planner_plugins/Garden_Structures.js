@@ -5,7 +5,7 @@ Draw.loadPlugin(function (ui) { // NEW
     const model = graph.getModel(), EPS = 1e-7, MODE = 'structure-footprint'; // NEW
     const GRAPH_OVERLAY_Z = Object.freeze({ ANNOTATION: 10000, CONNECTION: 10010, CONTROL: 10020, CONTROL_TOP: 10030 }); // NEW
     const ATTR = 'structure_footprint_json', RECT = [[0, 0], [1, 0], [1, 1], [0, 1]]; // NEW
-    const DEFAULT_SIZE_UNITS = 200 * 5 * 0.18; // NEW: 2 m using the same centimeter scale as garden beds and dimension feedback.
+    const DEFAULT_SIZE_UNITS = 200 * (window.TrellisSpatial?.unitsPerCm ?? 1); // CHANGE: 2 metres.
     let session = null, panelCell = null, panel = null, nameInput = null, message = '', hiddenCell = null, timer = null, committing = false, restoringSelection = false, destroyed = false; // NEW
     const disposers = []; // NEW
     const isStructure = cell => !!cell && cell.getAttribute?.('garden_structure') === '1'; // NEW

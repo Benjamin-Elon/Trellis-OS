@@ -13,11 +13,15 @@ function createExclusiveTimers(clock) { // NEW
     return { timed, count(name) { if (active) calls[name] = (calls[name] || 0) + 1; }, start() { if (stack.length) throw Error('Cannot reset active timing stack'); totals = {}; calls = {}; active = true; }, stop() { active = false; if (stack.length) throw Error('Unbalanced timing stack'); return { totals, calls }; } }; // NEW
 } // NEW
 /** CPU samples describe sampled self time; idle/runtime frames remain explicit rather than attributed to geometry. */ // NEW
-function cpuSummary(profile) { // NEW
+function cpuSummary(profile, windows = null) { // CHANGE
     const nodes = new Map(profile.nodes.map(node => [node.id, node.callFrame])), totals = new Map(); // NEW
+    let timestamp = profile.startTime; // CHANGE
+    if (windows && !Number.isFinite(timestamp)) throw Error('CPU profile has no monotonic start time'); // CHANGE
     for (let index = 0; index < (profile.samples || []).length; index++) { // NEW
-        const frame = nodes.get(profile.samples[index]); if (!frame) continue; // NEW
-        const key = JSON.stringify(frame), elapsed = (profile.timeDeltas?.[index] || 0) / 1000; totals.set(key, (totals.get(key) || 0) + elapsed); // NEW
+        const duration = profile.timeDeltas?.[index] || 0, end = timestamp + duration; // CHANGE
+        const elapsed = (windows ? windows.reduce((sum, [lo, hi]) => sum + Math.max(0, Math.min(end, hi) - Math.max(timestamp, lo)), 0) : duration) / 1000; timestamp = end; // CHANGE
+        const frame = nodes.get(profile.samples[index]); if (!frame || elapsed <= 0) continue; // CHANGE
+        const key = JSON.stringify(frame); totals.set(key, (totals.get(key) || 0) + elapsed); // CHANGE
     } // NEW
     return [...totals].map(([frame, sampledMs]) => ({ ...JSON.parse(frame), sampledMs })).sort((a, b) => b.sampledMs - a.sampledMs); // NEW
 } // NEW

@@ -7,6 +7,7 @@ import { createSyncthingService, writeAtomic } from './trellis-syncthing-service
 import { canonical, digest, signRecord } from './trellis-share-protocol.js'; // NEW
 import { verifyHosting, hostingCoverage } from './trellis-hosting-policy.js'; // NEW
 import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
+import { hostedMobileGateway } from './trellis-hosted-mobile.js'; // NEW
 
 /** flock locks the inherited open-file description; the main process retains that descriptor until shutdown. */ // NEW
 async function linuxOwnership(root) { // NEW
@@ -49,11 +50,22 @@ export async function acquireHostingLock(root) { // NEW
 } // NEW
 
 /** Operator access is a local signed-file control interface; no public admin port or billing account is created. */ // NEW
-export function createHostedPilot({ root, binaryRoot, fieldWorker, now = Date.now, runtimeFactory = createSyncthingService, maxScopes = 16, maxScopeBytes = 1024 ** 3, onDiagnostic = () => {} }) { // CHANGE
+export function createHostedPilot({ root, binaryRoot, fieldWorker, brokerUrl = '', allowLoopback = false, now = Date.now, runtimeFactory = createSyncthingService, maxScopes = 16, maxScopeBytes = 1024 ** 3, onDiagnostic = () => {} }) { // CHANGE
     if (!Number.isSafeInteger(maxScopes) || maxScopes < 1 || maxScopes > 512 || !Number.isSafeInteger(maxScopeBytes) || maxScopeBytes < 1) throw new Error('Invalid hosted scope or storage limit.'); // NEW
     root = path.resolve(root); const workers = new Map(); let operator, entries = [], release, initialized = false; // NEW
     const manifest = path.join(root, 'scopes.json'); // NEW
     const scopeDirectory = scope => path.join(root, 'scopes', digest(canonical(scope))); // NEW
+    const gateways = new Map(); // NEW: the gateway follows the scoped worker and never drives elections.
+    async function stopMobile(key) {
+        const gateway = gateways.get(key);
+        if (gateway) { await gateway.stop(); gateways.delete(key); }
+    }
+    function pollMobile(key, entry, runtime) {
+        const onError = error => onDiagnostic({ scope: entry.scope, code: error.code || 'MOBILE_DELIVERY', reason: 'Mobile delivery will retry.' });
+        if (!gateways.has(key)) gateways.set(key, hostedMobileGateway({ runtime, enrollment: entry.enrollment,
+            operator, root: scopeDirectory(entry.scope), baseUrl: brokerUrl, allowLoopback, now, onError })); // CHANGE: loopback is enabled only by the native runtime test.
+        void gateways.get(key).poll().catch(onError); // A broker outage must not block the election heartbeat.
+    }
     const persist = () => { const text = JSON.stringify({ version: 1, entries }); if (Buffer.byteLength(text) > LIMITS.metadata) throw new Error('Hosting control metadata exceeds its storage limit.'); return writeAtomic(manifest, text); }; // CHANGE // NEW
     async function initialize() { // NEW
         if (initialized) return; release = await acquireHostingLock(root); // NEW
@@ -116,6 +128,7 @@ export function createHostedPilot({ root, binaryRoot, fieldWorker, now = Date.no
             try { // NEW
                 let coverage = hostingCoverage(hosting, now()); // NEW
                 if (!coverage.accepting) { // NEW
+                    await stopMobile(key); // NEW
                     if (runtime) { try { if (entry.scope.kind === 'project') await runtime.handoffCoordinators({ deadline: Date.now() + 1000 }); else await runtime.communities.current({ entry: entry.enrollment.entry, operation: 'handoff' }); } catch (error) { onDiagnostic({ scope: entry.scope, reason: error.message }); } const stopped = await runtime.stop(); if (stopped?.ok !== true) throw new Error('Hosted shutdown is unconfirmed; retain the replica.'); workers.delete(key); } // CHANGE
                     if (!coverage.retained) { // NEW
                         const target = path.resolve(scopeDirectory(entry.scope)), parent = path.resolve(root, 'scopes'); if (path.dirname(target) !== parent || !/^[a-f0-9]{64}$/.test(path.basename(target))) throw new Error('Invalid hosted deletion target.'); // NEW
@@ -128,7 +141,10 @@ export function createHostedPilot({ root, binaryRoot, fieldWorker, now = Date.no
                 const current = entry.scope.kind === 'project' ? await runtime.hostedProjectStatus() : await runtime.communities.current({ entry: entry.enrollment.entry, operation: 'snapshot' }).then(snapshot => ({ hosting: snapshot.state.coordination?.hosting, state: snapshot.pending ? 'catching-up' : 'verified' })); // NEW
                 if (current.hosting) { const accepted = verifyHosting(current.hosting, entry.scope); if (accepted.operatorPublicKey !== operator.publicKey || accepted.deviceId !== entry.hosting.offer.payload.deviceId) throw new Error('Accepted hosting authority changed.'); entry.observedHosting = current.hosting; await persist(); } // NEW
                 coverage = hostingCoverage(entry.observedHosting || entry.hosting, now()); status.push({ scope: entry.scope, ...coverage, synchronization: current.state }); // NEW
+                if (brokerUrl && entry.scope.kind === 'community' && current.hosting && coverage.accepting && current.state === 'verified') pollMobile(key, entry, runtime); // NEW
+                else await stopMobile(key);
             } catch (error) { // NEW
+                await stopMobile(key); // NEW
                 const pending = ['ENOENT', 'PROOF_PENDING', 'PEER_DEPENDENCY_PENDING'].includes(error.code); // NEW
                 if (!pending && runtime) { const stopped = await runtime.stop(); if (stopped?.ok !== true) throw new Error('Hosted shutdown is unconfirmed; retain the replica.'); workers.delete(key); } // NEW
                 status.push({ scope: entry.scope, state: pending ? 'catching-up' : 'unavailable', reason: error.message }); onDiagnostic({ scope: entry.scope, code: error.code, reason: error.message }); // NEW
@@ -137,6 +153,7 @@ export function createHostedPilot({ root, binaryRoot, fieldWorker, now = Date.no
     } // NEW
     async function close() { // CHANGE
         const stopped = await Promise.allSettled([...workers].map(async ([key, runtime]) => { // NEW
+            await stopMobile(key); // NEW
             const entry = entries.find(item => digest(canonical(item.scope)) === key); // NEW
             if (entry?.activated) { try { if (entry.scope.kind === 'project') await runtime.handoffCoordinators({ deadline: Date.now() + 1000 }); else await runtime.communities.current({ entry: entry.enrollment.entry, operation: 'handoff' }); } catch (error) { onDiagnostic({ scope: entry.scope, reason: error.message }); } } // NEW
             const result = await runtime.stop(); if (result?.ok !== true) throw new Error('Hosted worker shutdown is unconfirmed; retain its profile for operator review.'); // NEW

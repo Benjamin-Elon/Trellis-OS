@@ -1,11 +1,11 @@
 const identityFixture = require('./project-identity-fixture.cjs'); // CHANGE: select authenticated identities in permission fixtures.
 /** Shared real-model permissions/collaboration fixture for editor and creation regressions. */ // CHANGE
-const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'); // CHANGE
+const assert = require('node:assert/strict'), { source } = require('./fixture-source.cjs'), path = require('node:path'); // CHANGE
 const { webcrypto } = require('node:crypto'); // CHANGE
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // CHANGE
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); }; // CHANGE
 async function fixture(t, quietClock) { // CHANGE
-    const h = require('./object-details-harness.cjs')(t), w = h.w, { graph, ui } = h, load = name => w.eval(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE
+    const h = require('./object-details-harness.cjs')(t), w = h.w, { graph, ui } = h, load = name => w.eval(source(path.join(webapp, name))); // CHANGE
     ui.actions.addAction = () => ({}); ui.editor.setStatus = () => {}; ui.hideDialog = () => {}; ui.alert = () => {}; ui.watchFile = async () => {}; // CHANGE
     Object.defineProperty(w, 'crypto', { value: webcrypto }); // CHANGE
     for (const name of ['js/trellis-reference-core.js', 'js/trellis-object-transactions.js', 'js/trellis-edit-context.js', 'js/trellis-sync-contract.js', 'js/trellis-incoming-changes.js', 'js/trellis-background-saving.js', 'js/trellis-editing-holds.js', 'plugins/garden_planner_plugins/Trellis_Users.js']) load(name); // CHANGE

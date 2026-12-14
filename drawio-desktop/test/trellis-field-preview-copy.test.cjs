@@ -19,9 +19,8 @@ test('preview copying preserves field IDs, canonical geometry and readable desce
     graph.cloneCells = () => { throw new Error('User-paste identity reset must not run during previews'); }; // CHANGE
     const canonicalGeometry = garden.geometry.clone(), displayGeometry = garden.geometry.clone(); displayGeometry.width = 10; displayGeometry.height = 10; garden.geometry = displayGeometry; garden.collapsed = true; // CHANGE
     graph.__trellisLocalView = { canonical(operation) { garden.geometry = canonicalGeometry; garden.collapsed = false; try { return operation(); } finally { garden.geometry = displayGeometry; garden.collapsed = true; } } }; // CHANGE
-    const source = fs.readFileSync(path.join(webapp, 'js/trellis-field-runtime.js'), 'utf8'), start = source.indexOf('        function copyGarden(drawing) {'), end = source.indexOf('        /** Use the production graph/exporter', start); // CHANGE
-    assert.ok(start >= 0 && end > start); w.eval('window.copyGardenForTest = ' + source.slice(start, end)); // CHANGE
-    const before = w.mxUtils.getXml(new w.mxCodec().encode(model)), copies = w.copyGardenForTest([garden, child]); // CHANGE
+    w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-field-runtime.js'), 'utf8')); // CHANGE: exercise the actual shared exporter.
+    const before = w.mxUtils.getXml(new w.mxCodec().encode(model)), copies = w.TrellisFieldRuntime.copyGarden(graph,[garden, child]); // CHANGE
     assert.equal(copies[0].geometry.width, 600); assert.equal(copies[0].collapsed, false); assert.equal(copies[1].getAttribute('trellis_field_object_id'), 'child-id'); // CHANGE
     assert.equal(copies[1].parent.id, denied.id); assert.ok(copies[1].parent.value == null); assert.doesNotMatch(copies[1].parent.style, /00ff00/); // CHANGE: the codec omits the neutral carrier's empty value.
     assert.notEqual(copies[1].parent, denied); assert.equal(copies[1].parent.geometry.x + copies[1].geometry.x, 40); // CHANGE

@@ -1263,8 +1263,14 @@ export function createSyncthingService(options) {
         await initialize();
         const canvas=registry.find(c=>samePath(c.diagramPath,filename));
         if(canvas) {
+            // NEW: the document may still name this account after its device or local replica was retired.
+            const assertMapReplica=()=>{
+                if (canvas.revoked || canvas.localRemoved || canvas.projectRetired)
+                    throw Object.assign(Error('Project map access was withdrawn.'),{revoked:true,projectId:canvas.diagramId});
+            };
+            assertMapReplica();
             const state=await canvasState(canvas);
-            try { await authorizeAcceptedCanvas(callerId,canvas); }
+            try { await authorizeAcceptedCanvas(callerId,canvas); assertMapReplica(); }
             catch(error) {
                 const identity=options.getIdentitySession?.()?.identityId;
                 if(identity && !state.store.users.some(u=>!u.disabled && u.portableIdentityId===identity)) {

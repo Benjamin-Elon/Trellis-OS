@@ -40,7 +40,7 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
         async function transportFactory(identityId, profileRoot) { // CHANGE
             if (fixtureClosed) throw new Error('The native fixture has already closed.'); // CHANGE
             if (!transports.has(identityId)) { // NEW
-                const service = createSyncthingService({ profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), canStart: () => !fixtureClosed, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onExchangeDiagnostic: error => console.log('NATIVE_EXCHANGE_FAILURE:', error.code, error.stack || error.message), onCoordinationDiagnostic: error => console.log('NATIVE_COORDINATION:', JSON.stringify(error)), onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: deviceId => addresses.get(deviceId) || ['dynamic'] }); // NEW
+                const service = createSyncthingService({ ...(geographic ? {getIdentitySession:()=>identities.session(),identityId} : {}), profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), canStart: () => !fixtureClosed, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onExchangeDiagnostic: error => console.log('NATIVE_EXCHANGE_FAILURE:', error.code, error.stack || error.message), onCoordinationDiagnostic: error => console.log('NATIVE_COORDINATION:', JSON.stringify(error)), onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: deviceId => addresses.get(deviceId) || ['dynamic'] }); // NEW
                 transports.set(identityId, service); services.push(service); // NEW
             } // NEW
             return transports.get(identityId); // NEW
@@ -48,8 +48,8 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
         const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(base, 'identities'), transportFactory, adoptTransport: async () => {}, protectPending: text => text, unprotectPending: text => text }); // NEW
         const library = createGardenLibraryService({ identities, legacyService: () => transportFactory('legacy', path.join(base, 'legacy')) }), communities = createGardenCommunityService({ identities, library, onDiagnostic: error => t.diagnostic('NATIVE_COMMUNITY: ' + error.code + ' ' + (error.stack || error.message)) }); // NEW
         await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: name, password: 'runtime-community-password' }); const identityId = identities.session().identityId, daemon = await identities.transport(identityId); // NEW
-        async function edit(garden, mutate) { // NEW
-            const xml = await fs.readFile(garden.path, 'utf8'), state = inspectDiagram(xml); mutate(state); // NEW
+        async function edit(garden, mutate, base = null) { // NEW
+            const xml = base ?? await fs.readFile(garden.path, 'utf8'), state = inspectDiagram(xml); mutate(state); // NEW
             for (const cell of state.cells) if (cell.node.hasAttribute('trellis_users_json')) cell.node.setAttribute('trellis_users_json', JSON.stringify(state.store)); // NEW
             daemon.setContext('runtime', { diagramPath: garden.path, diagramId: garden.entry.diagramId, userId: garden.entry.workerId }); // NEW
             const saved = await daemon.collaborationAction('runtime', { shareId: garden.entry.shareId, kind: 'save', baseXml: xml, xml: state.document.serialize(), usersPolicyAction: true }); assert.equal(saved.ok, true, saved.reason); await daemon.collaborationAction('runtime', { shareId: garden.entry.shareId, kind: 'release' }); // NEW
@@ -62,6 +62,13 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
             } // NEW
             await edit(created, state => { // NEW
                 const doc = state.document.pages[0].doc, node = doc.createElement('object'), cell = doc.createElement('mxCell'); node.setAttribute('id', 'runtime-garden'); node.setAttribute('garden_module', '1'); node.setAttribute('trellis_owner_user_id', created.entry.workerId); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); node.appendChild(cell); doc.getElementsByTagName('root')[0].appendChild(node); // NEW
+                if (geographic) { // NEW: a physical extent is needed for the regional imagery queue.
+                    const bounds=doc.createElement('mxGeometry');
+                    bounds.setAttribute('as','geometry');
+                    bounds.setAttribute('width','300');
+                    bounds.setAttribute('height','400');
+                    cell.appendChild(bounds);
+                }
                 node.setAttribute(referenceCore.ATTR, JSON.stringify(pointer)); // CHANGE: all garden saves pass native-format validation.
             }); // CHANGE
             if (withInventory) { // CHANGE
@@ -79,7 +86,7 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
     const alice = await startClient('Alice'), bob = await startClient('Bob');
     if (geographic) { // NEW: use the production identity and daemon fixture, including verified onboarding and teardown.
         const { verifyGeographicPeers } = await import('./helpers/geographic-peers.mjs');
-        await verifyGeographicPeers({owner:alice,admin:bob,reader:await startClient('Carol'),outside:await startClient('Dana'),eventually,t});
+        await verifyGeographicPeers({owner:alice,admin:bob,reader:await startClient('Carol'),outside:await startClient('Dana'),eventually,t,refreshDirectories,directoryRefreshes});
         successful=true;
         return;
     } // CHANGE
@@ -94,8 +101,8 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
         catch (error) { if (['ENOENT', 'PEER_DEPENDENCY_PENDING'].includes(error.code)) return false; throw error; } // CHANGE
     }, 120000, 40000); // CHANGE
     const community = await runtimeOperation('create community', () => alice.communities.create({ diagramId: entry.entry.diagramId, name: 'Runtime community', homeLocation: { kind: 'city', cityId: testHomeCity.cityId, name: testHomeCity.name, region: testHomeCity.region, country: testHomeCity.country } })); await runtimeOperation('add target garden', () => alice.communities.addGarden({ communityId: community.communityId, diagramId: target.entry.diagramId })); // CHANGE
-    function refreshDirectories() { // CHANGE
-        for (const peer of [alice, bob]) { // CHANGE
+    function refreshDirectories(peers = [alice,bob]) { // CHANGE
+        for (const peer of peers) { // CHANGE
             const previous = directoryRefreshes.get(peer); // CHANGE
             if (fixtureClosed || previous?.pending || Date.now() < (previous?.next || 0)) continue; // CHANGE
             const refresh = { pending: true, next: Date.now() + 5000 }; directoryRefreshes.set(peer, refresh); // CHANGE: each device runs at most one maintenance pass.

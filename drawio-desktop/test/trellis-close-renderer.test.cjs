@@ -249,7 +249,7 @@ test('delayed tray creation is disposed when committed shutdown overtakes it', a
 function shutdownFixture(overrides = {}) { // NEW
     const events = [], native = { destroyed: false, isDestroyed() { return this.destroyed; } }; // NEW
     const context = { waitUntil: require('../src/main/trellis-service-work.js').waitUntil, process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
-        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, deviceConnectionsService: null, invitationExchangesService: null, fieldWorker: null, memberHubService: null, journalService: null, eventsService: null, gardenCommunityService: null, // CHANGE: explicitly represent every optional owner used by the production stop adapter.
+        log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, mobileGatewayService: null, deviceConnectionsService: null, invitationExchangesService: null, fieldWorker: null, memberHubService: null, journalService: null, eventsService: null, gardenCommunityService: null, // CHANGE: explicitly represent every optional owner used by the production stop adapter.
         sharingService: { stop: async () => { events.push('transport'); } }, identityTransports: new Map(), windowsRegistry: [], fileWatchRegistry: { unwatchWindow() {} }, historyService: { close() {} }, dbRegistry: new Map(), dbRegistryPaths: new Map(), ...overrides }; // NEW
     context.disposeSharingTray = productionFunction('src/main/electron.js', 'disposeSharingTray', context); // NEW
     return { context, events, stop: productionFunction('src/main/electron.js', 'stopTrellisResources', context) }; // NEW
@@ -302,7 +302,7 @@ test('a stalled service cannot retain an icon after Quit commits', async () => {
     finish(); await pending; // NEW
 }); // NEW
 
-for (const owner of ['deviceConnectionsService', 'invitationExchangesService', 'fieldWorker']) { // NEW
+for (const owner of ['mobileGatewayService','deviceConnectionsService', 'invitationExchangesService', 'fieldWorker']) { // NEW
     for (const outcome of ['completed', 'rejected', 'timed out']) test(owner + ' shutdown ' + outcome + ' preserves independent transport and resource cleanup', async () => { // NEW
         const starts = [], cleaned = [], failure = new Error(owner + ' rejected'); // NEW
         const f = shutdownFixture({ // NEW

@@ -9,7 +9,10 @@ function setup(t, options = {}) { // CHANGE
     const f = fixture(t, { width: 1600, height: 1200, ...options, plugins: ['Planting_Group.js', ...(options.plugins || [])] }); // CHANGE
     f.model.setStyle(f.garden, 'module=1;'); // CHANGE: match production garden identity used by the planting controller.
     f.graph.setExtendParents(false); f.graph.setConstrainChildren(false); // CHANGE
-    for (const id of ['small', 'medium', 'large']) f.w.TrellisPreferences.install(f.ui).bucket('garden-creation',[f.garden.id],{cell:f.garden}).patch({[`default_path_${id}_enabled`]:'0'}); // CHANGE
+    f.resetPresets = () => { // CHANGE: reopening creates a new document preference context.
+        for (const id of ['small', 'medium', 'large']) f.w.TrellisPreferences.install(f.ui).bucket('garden-creation',[f.garden.id],{cell:f.garden}).patch({[`default_path_${id}_enabled`]:'0'}); // CHANGE
+    };
+    f.resetPresets();
     f.snap = f.graph.__trellisPlantingGroup.pathSnap; // CHANGE
     f.object = (kind, id, x, y, angle = 0, width = 120, height = 100) => { // CHANGE
         let cell; // CHANGE
@@ -21,7 +24,7 @@ function setup(t, options = {}) { // CHANGE
         } // CHANGE
         return cell; // CHANGE
     }; // CHANGE
-    f.preset = (width, id = 'small') => { f.w.TrellisPreferences.install(f.ui).bucket('garden-creation',[f.garden.id],{cell:f.garden}).patch({[`default_path_${id}_enabled`]:'1',[`default_path_${id}_width_cm`]:width/0.9}); }; // CHANGE
+    f.preset = (width, id = 'small') => { f.w.TrellisPreferences.install(f.ui).bucket('garden-creation',[f.garden.id],{cell:f.garden}).patch({[`default_path_${id}_enabled`]:'1',[`default_path_${id}_width_cm`]:width}); }; // CHANGE: one diagram unit is one centimetre.
     return f; // CHANGE
 } // CHANGE
 
@@ -97,9 +100,9 @@ test('disabled presets, tolerance boundaries, cap, overlap, and containment do n
     const f = setup(t), active = f.object('structure', 'active', 550, 350, 30), other = f.object('bed', 'other', 300, 350); // CHANGE
     assert.equal(f.snap.evaluate(active).candidates.length, 0); // CHANGE
     f.model.setGeometry(active, new f.w.mxGeometry(650, 350, 120, 100)); const cappedGap = distance(f, active, other); // CHANGE
-    f.preset(cappedGap - 27); assert.ok(f.snap.evaluate(active).candidates.some(c => c.activeSnap)); // CHANGE
-    f.preset(cappedGap - 27 + 1e-5); assert.ok(f.snap.evaluate(active).candidates.some(c => c.activeSnap)); // CHANGE
-    f.preset(cappedGap - 27 - 1e-5); assert.equal(f.snap.evaluate(active).candidates.length, 0); // CHANGE
+    f.preset(cappedGap - 30); assert.ok(f.snap.evaluate(active).candidates.some(c => c.activeSnap)); // CHANGE
+    f.preset(cappedGap - 30 + 1e-5); assert.ok(f.snap.evaluate(active).candidates.some(c => c.activeSnap)); // CHANGE
+    f.preset(cappedGap - 30 - 1e-5); assert.equal(f.snap.evaluate(active).candidates.length, 0); // CHANGE
     f.model.setGeometry(active, new f.w.mxGeometry(550, 350, 120, 100)); const gap = distance(f, active, other); // CHANGE
     f.preset(gap / 1.25); assert.ok(f.snap.evaluate(active).candidates.some(c => c.activeSnap)); // CHANGE
     f.preset(gap / 1.25 + 1e-5); assert.ok(f.snap.evaluate(active).candidates.some(c => c.activeSnap)); // CHANGE
@@ -128,7 +131,7 @@ test('structure creation and resizing snap once, preserve dimensions, and rotati
     close(created.geometry.x, 474); assert.equal(f.undo.history.length, 1); f.undo.undo(); assert.equal(f.model.contains(created), false); f.undo.redo(); // CHANGE
     const resized = new f.w.mxRectangle(480, 350, 150, 90); f.undo.clear(); // CHANGE
     f.graph.resizeCells([created], [resized]); close(created.geometry.x, 474); close(created.geometry.width, 150); close(created.geometry.height, 90); // CHANGE
-    assert.equal(f.undo.history.length, 1); f.undo.undo(); close(created.geometry.width, 180); f.undo.redo(); // CHANGE
+    assert.equal(f.undo.history.length, 1); f.undo.undo(); close(created.geometry.width, 200); f.undo.redo(); // CHANGE
     const x = created.geometry.x, y = created.geometry.y; f.graph.setCellStyles('rotation', '30', [created]); close(created.geometry.x, x); close(created.geometry.y, y); // CHANGE
 }); // CHANGE
 
@@ -181,7 +184,7 @@ test('exact clearances create no numerical edits, locked objects reject apply, a
     assert.equal(f.snap.applyNoTxn(active), null); assert.equal(f.undo.history.length, 0); f.graph.isCellLocked = isCellLocked; // CHANGE
     const expected = f.snap.evaluate(active), reopeningWidth=distance(f,active,other)-5, xml = new f.w.mxCodec().encode(f.model); // CHANGE
     new f.w.mxCodec(xml.ownerDocument).decode(xml, f.model); // CHANGE
-    const reopened = f.model.getCell(active.id); f.garden=f.model.getCell(f.garden.id); f.preset(reopeningWidth); const actual = f.snap.evaluate(reopened); close(actual.dx, expected.dx); close(actual.dy, expected.dy); // CHANGE
+    const reopened = f.model.getCell(active.id); f.garden=f.model.getCell(f.garden.id); f.resetPresets(); f.preset(reopeningWidth); const actual = f.snap.evaluate(reopened); close(actual.dx, expected.dx); close(actual.dy, expected.dy); // CHANGE
     assert.equal(reopened.getAttribute('structure_footprint_json'), active.getAttribute('structure_footprint_json')); // CHANGE
 }); // CHANGE
 

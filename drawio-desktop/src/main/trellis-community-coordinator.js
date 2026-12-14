@@ -92,6 +92,11 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         try { const snapshot = await value.store.read(); value.ready = true; if (value.memberPosition !== snapshot.hash) { setMembers(value, snapshot.state); value.memberPosition = snapshot.hash; } value.lastVerified = snapshot; return snapshot; } // CHANGE: unchanged checkpoint reads do not rederive every garden's device roster.
         catch (error) { // CHANGE
             if (!['ENOENT', 'PROOF_PENDING'].includes(error.code)) throw error; // NEW
+            if (process.env.TRELLIS_MEMBERSHIP_TRACE === '1' && value.pendingAt !== (value.lastVerified?.sequence ?? -1)) { // NEW
+                value.pendingAt = value.lastVerified?.sequence ?? -1;
+                console.log('MEMBERSHIP '+JSON.stringify({phase:'directory-pending',time:Date.now(),revision:value.pendingAt,reason:error.code,
+                    calls:error.stack?.split('\n').slice(1,6).map(line=>line.match(/([a-z-]+\.js:\d+):/)?.[1]||'-')}));
+            }
             const previous = value.lastVerified || { state: value.initial, sequence: 0, hash: value.entry.genesisHash }; // NEW
             const state = { ...structuredClone(previous.state), evidence: new Map([...previous.state.evidence].map(([key, evidence]) => [key, cloneGardenEvidence(evidence)])) }; // NEW
             setMembers(value, state); return { ...previous, state, pending: true }; // CHANGE: out-of-order heads never replace the last verified position or authorize mutation.

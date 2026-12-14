@@ -4,7 +4,9 @@ module.exports=async function geographicProduction(window,until){
     const run=code=>window.webContents.executeJavaScript(code);
     const wait=(code,label)=>until(()=>run(code),label,30000);
     await wait("!!smokeUi.editor.graph.__trellisGeographic","geographic controller");
-    const state=await run(`(()=>{
+    await run("Trellis.sharing.refresh()"); // NEW: open the accepted base before acquiring the edit.
+    const state=await run(`(async()=>{
+
         window.addEventListener('error',event=>console.error('Map error',String(event.error?.stack || event.message))); // NEW: surface renderer stacks across Electron's serialization boundary.
         trellisIdentity.onStatus(status=>{if(status.session?.generation!==smokeIdentity.session.generation) console.error('Identity generation changed',status.reason || 'unknown',smokeIdentity.session.generation,status.session?.generation);}); // NEW
         window.addEventListener('trellisUsersSessionChanged',()=>{if(!Trellis.users.getCurrentUser()) console.error('Map membership changed',new Error().stack);}); // NEW
@@ -17,7 +19,9 @@ module.exports=async function geographicProduction(window,until){
         const preview=TrellisFieldRuntime.renderGarden(graph,drawing);
         graph.setSelectionCell(cell);
         const anchor={v:1,lat:48.2,lng:2.31,bearing:27};
-        graph.model.execute(new mxCellAttributeChange(cell,TrellisSpatial.key,JSON.stringify(anchor)));
+        const context=graph.__trellisEditContext; // CHANGE: use the same claim and transaction as placement.
+        context.apply({cells:[cell],manualSources:[cell],includeAncestors:false},()=>graph.model.execute(new mxCellAttributeChange(cell,TrellisSpatial.key,JSON.stringify(anchor))));
+        await context.whenSettled();
         window.geoSmoke={graph,cell,pick,controller,dispose,scale:graph.view.scale};
         return [preview.svg.nodeName,Number.isFinite(preview.x),cell.getAttribute(TrellisSpatial.key)];
     })()`);
@@ -37,5 +41,6 @@ module.exports=async function geographicProduction(window,until){
     await wait("geoSmoke.controller.editing()===geoSmoke.cell","shared geographic selection");
     await run("geoSmoke.pick('Diagram');geoSmoke.dispose();void 0");
     await wait("Math.abs(geoSmoke.graph.view.scale-geoSmoke.scale)<.001","local viewport restoration");
+    await run("Trellis.sharing.whenHistoryPublished().then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))"); // NEW: complete the restored diagram frame before requesting Quit.
     console.log('PASS production geographic editor, garden export, toolbar, native storage and local viewport');
 };

@@ -1757,21 +1757,21 @@ test('fitted allocation updates count and supply without cumulative rounding dur
     assert.equal(initial.plantCount, 10); assert.equal(initial.requestedPlantCount, 7); // CHANGE
     assert.equal(initial.projectedKg, 1); assert.ok(Math.abs(initial.demandServedKg - 0.7) < 1e-9); // CHANGE
     const rotated = api.rotateAllocationResult(state, initial); // CHANGE
-    assert.equal(rotated.geometry.fitAxis, 'height'); assert.equal(rotated.plantCount, 18); // CHANGE
+    assert.equal(rotated.geometry.fitAxis, 'height'); assert.equal(rotated.plantCount, 16); // CHANGE: 500 cm accommodates 16 full 30 cm rows. // CHANGE
     assert.equal(rotated.geometry.spacingXCm, 20); assert.equal(rotated.geometry.spacingYCm, 30); // CHANGE
     const returned = api.rotateAllocationResult(state, rotated); // CHANGE
     assert.equal(returned.plantCount, 10); assert.equal(returned.requestedPlantCount, 7); // CHANGE
-    assert.equal(returned.projectedKg, 1); assert.deepEqual(counts, [10, 18, 10]); // CHANGE
+    assert.equal(returned.projectedKg, 1); assert.deepEqual(counts, [10, 16, 10]); // CHANGE
 }); // CHANGE
 
 test('partial fitted allocation uses complete-row capacity and recomputes it on the other axis', async () => { // CHANGE
     const { api, state, crop, bed, counts } = fittedAllocationFixture(800); // CHANGE
     const initial = await api.computeBedResult(state, crop, bed); // CHANGE
-    assert.equal(initial.partialPlanting, true); assert.equal(initial.plantCount, 90); // CHANGE
+    assert.equal(initial.partialPlanting, true); assert.equal(initial.plantCount, 80); // CHANGE: 5 by 16 complete spaces. // CHANGE
     assert.equal(initial.fullPlantCount, 800); assert.equal(initial.requestedPlantCount, 800); // CHANGE
     const rotated = api.rotateAllocationResult(state, initial); // CHANGE
-    assert.equal(rotated.plantCount, 90); assert.equal(rotated.fullPlantCount, 810); // CHANGE
-    assert.equal(rotated.projectedKg, 9); assert.deepEqual(counts, [90, 90]); // CHANGE
+    assert.equal(rotated.plantCount, 80); assert.equal(rotated.fullPlantCount, 800); // CHANGE
+    assert.equal(rotated.projectedKg, 8); assert.deepEqual(counts, [80, 80]); // CHANGE
 }); // CHANGE
 
 test('Allocate classifies every overlapping crop and lookup failures remain unknown', async () => { // CHANGE

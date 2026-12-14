@@ -529,6 +529,23 @@ test('a membership recheck resumes exactly once and never submits after a new lo
     login++;state='granted';release();
     await assert.rejects(obsolete,{message:/access changed/});assert.equal(writes,1);
 });
+test('five-second verification timeout keeps the draft and a late result cannot submit', async t => { // NEW
+    const h = await countdownHarness(t);
+    let release, timeout;
+    h.users.membershipState = () => ({state:'checking', login:1, document:1});
+    h.users.whenLoginRestored = () => new Promise(resolve => { release = resolve; });
+    const schedule = h.window.setTimeout.bind(h.window);
+    h.window.setTimeout = (fn,ms,...args) => ms === 5000 ? (timeout = fn, 0) : schedule(fn,ms,...args);
+    h.edit();
+    const pending = new Promise((resolve,reject) => h.current.save(false,resolve,reject));
+    await settle();
+    timeout();
+    await assert.rejects(pending, {message:/Retry saving/});
+    release();
+    await settle();
+    assert.equal(h.current.modified,true);
+    assert.equal(h.calls.filter(c=>c.collaboration?.kind==='save').length,0);
+});
 async function countdownHarness(t) { // NEW
     let time = 0, sequence = 0, composing = false, revision = 0; const timers = new Map(); // NEW
     const background = { options: { now: () => time, busy: () => composing, setInterval(fn, delay) { timers.set(++sequence, { fn, delay }); return sequence; }, clearInterval(id) { timers.delete(id); }, setTimeout(fn, delay) { timers.set(++sequence, { fn, at: time + delay }); return sequence; }, clearTimeout(id) { timers.delete(id); } } }; // NEW

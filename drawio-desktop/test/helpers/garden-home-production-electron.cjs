@@ -91,9 +91,11 @@ async function run() {
         await editorReady; // NEW: registration completes without waiting for the gated callback.
         // CHANGE: start with a completed signed-out screen. Racing the initial native read can leave a stale login form.
         await until(()=>window.webContents.executeJavaScript("!![...document.querySelectorAll('.trellis-identity-gate-actions button')].find(button=>button.textContent==='Create identity'&&!button.disabled)"),'initial login surface');
-        await window.webContents.executeJavaScript("[...document.querySelectorAll('.trellis-identity-gate-actions button')].find(button=>button.textContent==='Create identity').click();void 0;");
-        const backReady=await window.webContents.executeJavaScript("[...document.querySelectorAll('.trellis-identity-gate button')].map(button=>button.textContent)"); // NEW
-        if(!backReady.includes('Back to log in'))throw new Error('Missing onboarding return action '+JSON.stringify(backReady).slice(0,220));
+        await until(()=>window.webContents.executeJavaScript(`(()=>{
+            const button = label => [...document.querySelectorAll('.trellis-identity-gate button')].find(b=>!b.disabled && b.textContent===label);
+            if (!button('Back to log in')) button('Create identity')?.click();
+            return !!button('Back to log in');
+        })()`),'onboarding return action',15000); // CHANGE: wait through the startup overlay before any identity mutation.
         smokeStage = 'quickstart identity bootstrap'; // NEW
         await window.webContents.executeJavaScript(`(async()=>{const catalog=await trellisGardenLibrary.cities(),username=${JSON.stringify(process.env.TRELLIS_SECTION_FOLDS_TEST?'Fold Smoke':'Quickstart Smoke')};const created=await trellisIdentity.create({username,password:'isolated-quickstart-smoke-password',keepLoggedIn:true,homeCityId:catalog.cities[0].cityId,license:{version:'3',termsVersion:'2',name:username,signature:username,email:'quickstart@example.test',oathCompletedAt:new Date().toISOString()}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:username}});[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();})()`); // CHANGE: complete required fixture profile setup before rereading accepted startup state.
         await until(() => window.webContents.executeJavaScript('!!window.smokeUi'), 'authenticated editor callback'); // NEW
@@ -170,6 +172,7 @@ async function run() {
     assert.equal(await window.webContents.executeJavaScript('Trellis.users.getCurrentUser().portableIdentityId === smokeIdentity.session.identityId'), true);
     if (process.env.TRELLIS_MEMBERSHIP_TRACE === '1') await window.webContents.executeJavaScript(`(()=>{
         window.traceAccess=(phase,data={})=>console.log('MEMBERSHIP '+JSON.stringify({time:Date.now(),phase,...data}));
+        window.addEventListener('unhandledrejection',event=>traceAccess('renderer-rejection',{calls:String(event.reason?.stack||'').split('\\n').slice(1,6).map(line=>line.match(/([\\w-]+\\.js:\\d+):/)?.[1]||'-')})); // NEW
         trellisIdentity.onStatus(v=>{if(v.session?.identityId!==smokeIdentity.session.identityId || v.session?.generation!==smokeIdentity.session.generation)traceAccess('changed',{same:v.session?.identityId===smokeIdentity.session.identityId,generation:v.session?.generation});});
         for(const name of ['trellisUsersSessionChanged','trellisUsersStoreChanged'])window.addEventListener(name,()=>traceAccess(name,{member:!!Trellis.users.getCurrentUser()}));
     })()`); // NEW
@@ -283,7 +286,6 @@ async function run() {
         await new Promise((resolve, reject) => smokeUi.getCurrentFile().save(false, resolve, reject));
         // CHANGE: the desktop exposes field status only. The isolated provider below applies the saved task update.
         if ((await trellisField.status()).state !== 'automatic') throw Error('The automatic field provider is unavailable.');
-        const update = { schema: 1, kind: 'task-updates', diagramId: smokeWork.diagramId, workerId: worker.id, operations: [{ id: 'smoke-phone:1', taskId: task.value.getAttribute('trellis_field_object_id'), field: 'progress', value: { state: 'DONE', completedDay: '2026-09-30' }, version: { time: Date.now() + 1000, deviceId: 'smoke-phone', counter: 1 } }] };
         const undo=smokeUi.editor.undoManager;
         Trellis.taskCommands.commitCardPatch(task,{workflow_state:'DONE',completed:'2026-09-30'},{reflow:true,skipAlertPrompt:true});
         await undo.undo();
@@ -300,12 +302,13 @@ async function run() {
         const automaticEdit = automaticTarget && Trellis.taskCommands.commitCardPatch(automaticTarget, { card_note: 'Automatic saved desktop edit' }, { reflow: false }); // CHANGE
         if (!automaticEdit || automaticTarget.getAttribute('card_note') !== 'Automatic saved desktop edit') throw new Error('Automatic desktop edit was rejected before publication: ' + JSON.stringify({ automaticEdit, targetFound: !!automaticTarget, sameCell: automaticTarget === task, saving: smokeUi.getCurrentFile().savingFile, collaborationSaving: smokeUi.getCurrentFile().__trellisCollaborativeSaving, tasks: Object.values(graph.model.cells).filter(cell=>cell.getAttribute?.('kanban_card')==='1').map(cell=>({id:cell.id,title:cell.getAttribute('title'),fieldId:cell.getAttribute('trellis_field_object_id')})) })); // CHANGE
         await new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,resolve,reject)); // CHANGE
+        const update = { schema: 1, kind: 'task-updates', diagramId: smokeWork.diagramId, workerId: worker.id, operations: [{ id: 'smoke-phone:1', taskId: automaticTarget.getAttribute('trellis_field_object_id'), field: 'progress', value: { state: 'DONE', completedDay: '2026-09-30' }, version: { time: Date.now(), deviceId: 'smoke-phone', counter: 1 } }] }; // CHANGE: issue the phone operation after desktop Undo advances the progress clock.
         return {previewChecks,undoRedoPreserved:true,diagramId:smokeWork.diagramId,workerId:worker.id,update};
     })();`);
     smokeStage='saved field worker and replay'; // NEW
     const {checkFieldProvider}=await import('./membership-field.mjs');
     Object.assign(field,await checkFieldProvider(window,field));
-    delete field.update;
+    delete field.update; delete field.diagramId; delete field.workerId; // CHANGE: omit session-specific identifiers from reports.
     fs.writeFileSync(path.join(output, 'home.png'), (await window.webContents.capturePage()).toPNG());
     const result = { ok: true, productionLoading: true, managedCreateAndOpen: true, linkedLogin: true, openingChoice: opening, canceledWithoutReplacement: true, ...field }; fs.writeFileSync(path.join(output, 'checks.json'), JSON.stringify(result, null, 2)); console.log(JSON.stringify(result)); // CHANGE: save the verification record directly rather than depending on Windows console redirection.
     if (physicalMode) { await preparePhysicalDesktop(); return; } // NEW: retain this isolated desktop for the paired phone's automatic round trip.

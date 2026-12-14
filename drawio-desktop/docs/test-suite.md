@@ -1,5 +1,39 @@
 # Local test suites
 
+## Presentation stability
+
+Default discovery runs ordinary files first, followed by the seven heavy files below, then native and runtime groups. Each heavy file runs serially in its own Node process so its file deadline cannot cancel another suite. The report retains the individual raw streams as `raw/heavy-<suite>.ndjson`. An explicit timeout or shard keeps the heavy group together under the caller's flags. Explicit paths still use the selected lane. <!-- NEW -->
+
+The initial measurements used Node 22.20.0 and three serial, uninstrumented runs per file. The budget in `scripts/test-report-runner.mjs` is twice the median file duration rounded up to whole minutes, with a four-minute minimum. Review any increase against new serial runs with matching test names and outcomes. Never use instrumented runtimes to set limits. The scheduler and collaboration deadlines and the 220-second folded-neighbor limit remain independent. <!-- NEW -->
+
+| Suite | File seconds across three samples | Median seconds | Budget minutes | Tests per sample |
+|---|---|---:|---:|---:|
+| Signed history store | 88.4 / 94.5 / 105.5 | 94.5 | 4 | 19 |
+| Offline recovery | 88.4 / 98.6 / 90.7 | 90.7 | 4 | 3 |
+| Companion layouts | 97.5 / 117.4 / 103.4 | 103.4 | 4 | 57 |
+| Timeline timing | 110.6 / 91.6 / 113.2 | 110.6 | 4 | 59 |
+| Managed scheduling | 209.5 / 217.5 / 239.1 | 217.5 | 8 | 15 |
+| Module creation | 297.4 / 270.2 / 412.4 | 297.4 | 10 | 36 |
+| Irrigation | 266.0 / 306.0 / 279.9 | 279.9 | 10 | 222 |
+
+All 21 initial runs completed without cancellations or skips. Large host clock gaps affected the original timeline (300.6 / 690.6 / 546.8 seconds) and managed (724.9 / 468.1 / 435.0 seconds) series. The table uses three subsequent serial measurements for those two files, including the two qualification campaigns. The campaigns ran with provisional limits of 19 and 16 minutes respectively. The final limits exclude the interrupted series. The Visitor and BedOnly tests consistently received a task-board denial while expecting the planting denial first. Both failures are retained. Compare runs on a quiet host before interpreting wall-time changes as application improvements. <!-- NEW -->
+
+To investigate one file, set `TRELLIS_TEST_PROFILE=1` for the diagnostic child only, then run `node --require ./test/helpers/presentation-resources.cjs --cpu-prof --cpu-prof-interval=10000 --cpu-prof-dir=.test-artifacts --test --test-concurrency=1 --test-reporter=tap test/trellis-session-history-store.test.mjs`. Substitute the target file. The worker reports CPU time, peak resident memory and event-loop delay. The existing fixture profiler records setup, scenario work including assertions, and teardown. Independently timed fixtures can overlap. The irrigation phase records cover two connector scenarios. A delay histogram cannot measure a synchronous block before its first tick. <!-- NEW -->
+
+| Diagnostic worker | Peak MiB | CPU seconds | Max sampled delay, seconds | Setup / scenario / cleanup, seconds |
+|---|---:|---:|---:|---:|
+| Signed history store | 684 | 95.6 | 10.77 | 78.76 / 200.17 / 0.37 |
+| Offline recovery | 795 | 64.8 | 13.43 | 76.44 / 55.59 / 0.09 |
+| Companion layouts | 979 | 63.6 | 7.46 | 16.75 / 53.03 / 0.09 |
+| Timeline timing | 723 | 140.9 | 12.02 | 186.75 / 206.64 / 0.37 |
+| Managed scheduling | 1372 | 263.7 | 19.56 | 339.78 / 110.52 / 1.10 |
+| Module creation | 1443 | 188.6 | 6.85 | 7.46 / 140.26 / 0.16 |
+| Irrigation | 710 | 114.6 | 0.03 | 0.08 / 2.40 / 0.002 |
+
+Graph validation and canonical task rendering remain substantial costs. Timeline profiles include repeated schedule-date and degree-day calculations. Irrigation samples frequently enter catalog normalization and sorting. The fixtures reuse immutable code while each test owns its runtime objects. The diagnostic companion run hit the five-second waiting limit for Redo during a pending bed search. Keep this separate from the fractional-centering fixture, which verifies both the 0.2 cm and 8.5 cm offsets. <!-- NEW -->
+
+## Other test suites
+
 Occupancy scheduling coverage is documented in [Occupancy scheduling](canvas-scheduling.md). Run `node --test --test-concurrency=1 test/scheduler-canvas.test.cjs` for shared browsing/editor behavior, native transactions/history handoffs, cancellation, permission revalidation, recovery and camera checks. Run `node --test test/scheduler-canvas-electron.test.cjs` separately for Chromium bounds, shared-axis/Today boundaries, scrolling, native text undo and inline controls at desktop, 760 px and 480 px widths in Parchment/Midnight, including browser zoom. Screenshots, DOM and measurements remain under `.test-artifacts/scheduler-canvas/<pid>/`. Both fixtures reuse the production scheduler and spacing renderer. <!-- CHANGE -->
 
 Robustness regressions cover atomic native saves/backups, exact journal retry after uncertain acceptance, journal/message immutable publication, independent bounded shutdown, and resumable isolated outbox scans. See [Robustness boundaries](robustness-boundaries.md). Run `node --test --test-concurrency=1 test/trellis-sync-persistence.test.mjs test/trellis-native-file-writer.test.mjs test/trellis-publication-crash.test.mjs test/trellis-service-work.test.mjs test/trellis-activity-v3.test.mjs test/trellis-journal.test.mjs test/trellis-journal-coordinators.test.mjs test/trellis-journal-ui.test.cjs test/trellis-journal-stop-queue.test.mjs test/trellis-journal-diagnostics.test.cjs test/trellis-journal-outbox-budget.test.mjs test/trellis-member-hub-service.test.mjs test/trellis-close-renderer.test.cjs test/trellis-lifecycle.test.mjs` for focused failure-path coverage. Run `test/trellis-native-save-electron.test.cjs` and `test/trellis-lifecycle-electron.test.cjs` serially for disposable-profile native checks. Existing deadlines and native cleanup assertions remain required. <!-- CHANGE -->

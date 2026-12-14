@@ -199,17 +199,17 @@
                 const dated = Number.isFinite(day(item.startISO)) && Number.isFinite(day(item.endISO));
                 if (dated && (item.endISO < bounds.startISO || item.startISO > bounds.endISO)) continue;
                 const row = node('div', 'trellis-scheduling-row'); row.dataset.plantingId = item.cellId;
-                row.dataset.occupancyNavigatorRow = item.cellId; row.tabIndex = 0; // CHANGE: keyboard focus reveals the same controls as pointer hover.
+                row.dataset.occupancyNavigatorRow = item.cellId; row.dataset.schedulingFocus = item.cellId + ':row'; row.tabIndex = 0; // CHANGE: keyboard focus reveals the same controls as pointer hover.
                 row.setAttribute('role', 'group'); row.setAttribute('aria-label', item.label || item.cropName || 'Planting'); root.TrellisQuickstartCatalog?.bindControls({ 'succession-edit': row }); // CHANGE
                 if (item.cellId === state.selectedId || item.draft) row.classList.add('selected');
-                const select = () => item.draft || item.cellId === state.selectedId ? undefined : navigate(state, () => selectPlanting(state, item.cellId)); // CHANGE: selecting the active preview is not a draft handoff.
+                const select = () => !row.isConnected || item.draft || item.cellId === state.selectedId ? undefined : navigate(state, () => selectPlanting(state, item.cellId)); // CHANGE: selecting the active preview is not a draft handoff.
                 const label = node('div', 'trellis-scheduling-label'), crop = button(item.cropName || item.label || 'Planting', select, 'neutral'); // CHANGE
                 crop.dataset.schedulingFocus = item.cellId + ':select'; label.appendChild(crop);
                 row.addEventListener('keydown', event => { if (event.target === row && ['Enter', ' '].includes(event.key)) { event.preventDefault(); crop.click(); } }); row.addEventListener('click', event => { if (!event.target.closest('button,input,select')) crop.click(); }); // CHANGE: preserve row selection without nesting interactive buttons.
                 if (item.varietyName) label.appendChild(node('span', 'trellis-scheduling-secondary', item.varietyName));
                 if (dated && (item.startISO < bounds.startISO || item.endISO > bounds.endISO)) label.appendChild(node('span', 'trellis-scheduling-secondary', `${dateLabel(item.startISO)} – ${dateLabel(item.endISO)}`)); // CHANGE: clipped perennials retain their true lifespan dates.
                 const track = node('div', 'trellis-scheduling-track'), bar = button('', select, 'neutral', `${item.label || item.cropName}: ${dateLabel(item.startISO)} to ${dateLabel(item.endISO)}`); track.dataset.occupancyNavigatorTrack = item.cellId; track.dataset.startPercent = dated ? percent(item.startISO) : 0; track.dataset.endPercent = dated ? percent(item.endISO) : 100; // CHANGE
-                bar.className = 'trellis-scheduling-bar'; if (item.draft) bar.classList.add('draft');
+                bar.classList.add('trellis-scheduling-bar'); if (item.draft) bar.classList.add('draft'); // CHANGE: preserve button semantics.
                 if (dated) { bar.style.left = percent(item.startISO) + '%'; bar.style.width = Math.max(0, percent(item.endISO) - percent(item.startISO)) + '%'; } else { bar.style.left = '0'; bar.style.width = '100%'; bar.classList.add('undated'); bar.textContent = 'Dates missing'; } // CHANGE: hit targets spread independently; short bars retain their exact represented duration.
                 track.appendChild(bar);
                 if (state.preview && !item.draft && overlap(item, state.preview)) {

@@ -3109,6 +3109,10 @@ ipcMain.on("rendererReq", async (event, args) => {
     if (progressKey) { gardenOpenProgress.get(progressKey)?.abort(); gardenOpenProgress.set(progressKey, progressController); event.sender.once('destroyed', stopProgress); } // NEW
 
 	try {
+        if (!lifecycle.acceptsWork) traceMembership('shutdown-request', { // NEW: classify only known bridge calls.
+            channel:['trellisIdentity','trellisShare','trellisGardenLibrary','trellisGardenCommunities','trellisField','trellisReferences','fileStat','watchFile'].includes(args.action) ? args.action : 'other',
+            method:['list','status','getSession','setContext','collaborationAction','shareInfo','getProfile','getPreferences','devicePreferences','taskReadState','historyStorage','activityAction','editingDiagnostic','listCanvases','recovery','getInfo'].includes(args.method) ? args.method : 'other'
+        });
 		assertTrellisRunning(); // NEW: late renderer commands cannot acquire resources after shutdown commits.
 		let ret = null; // CHANGE: preference changes no longer replace the renderer.
 		const profile = path.join(app.getPath('userData'), 'trellis-sharing'); // NEW: retain ordinary filesystem APIs while protecting the service profile.

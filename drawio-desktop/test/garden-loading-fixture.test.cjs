@@ -17,6 +17,8 @@ test('loading fixture retires its disposable ordinary document before managed cr
             if (script.includes('window.loadingSamples=[]')) currentFile = { modified: true }; // NEW: ordinary-file startup can produce incidental edits before replacement.
             if (script.includes('fileLoaded(null,true)')) { currentFile = null; events.push('retired'); } // NEW
             if (script === 'smokeUi.getCurrentFile()===null') return currentFile === null; // NEW
+            if (script === "document.querySelector('.trellis-workspace-return').textContent") return 'Go to First'; // NEW
+            if (script === "document.querySelector('.trellis-garden-dashboard-create-garden').getBoundingClientRect().width") return 0; // NEW
             if (script === 'smokeUi.pages.length') return 2; // NEW
             if (script.includes(".hasAttribute('value')")) return false; // NEW
             return true; // NEW: renderer-only focus, page progress and cancellation checks remain native assertions in the full scenario.

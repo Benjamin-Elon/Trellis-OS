@@ -23,6 +23,7 @@ async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded) 
     graph.__trellisQuickstart?.close();
     const starter = Object.values(model.cells).find(cell => cell.getAttribute?.('garden_module') === '1');
     const garden = starter || graph.__trellisModules.createModuleAtPoint({ x: 1000, y: 1000 }, 'garden');
+    check(garden, 'The editor rejected the fixture garden before scheduling'); // NEW
     await frames();
     if (garden.getAttribute('trellis_reference_pending') === '1') {
         const definitions = await graph.__trellisReferences.initialize(garden);
@@ -39,6 +40,14 @@ async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded) 
         season_start_year: TrellisPreferences.gardenView(smokeUi).getYear(garden), // NEW: the production dashboard hides undated annual plantings.
         trellis_reference_pin: graph.__trellisReferences.read(garden).current, trellis_owner_user_id: Trellis.users.getCurrentUser().id
     }), 350, 200, 90, 90, 'verticalAlign=top;');
+    // Seed claims can trigger a fresh coordinator check. Never submit the baseline while saving is unavailable. // NEW
+    await sharing.whenEditingReady();
+    const deadline = performance.now() + 90000, actor = Trellis.users.getCurrentUser().id;
+    while (sharing.getStatus()?.editingAvailability?.available !== true || sharing.getInfo()?.editingAvailability?.available === false) {
+        check(performance.now() < deadline, 'Seed project did not regain verified coordination');
+        await frames();
+        check(smokeUi.getCurrentFile() === file && Trellis.users.getCurrentUser()?.id === actor, 'Seed editing context changed');
+    }
     await save();
     if (neighbor) { // NEW
         const live = model.getCell(neighbor.id); // CHANGE: the accepted save can replace renderer cells.
@@ -126,8 +135,22 @@ async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded) 
 }
 
 module.exports = async function ({ run, project, until }) {
-    await run('Trellis.sharing.whenDocumentReady().then(()=>Trellis.sharing.settleObjectEdits()).then(()=>true)');
-    await until(() => run('Trellis.sharing.getStatus()?.editingAvailability?.available === true'), 'history coordinator');
+    // Join normal first-open metadata initialization before creating the test garden, as in the lifecycle fixture. // CHANGE
+    await run(`(async () => {
+        await Trellis.users.whenLoginRestored();
+        await Trellis.sharing.whenDocumentReady();
+        await TrellisProjectLicense.migrate(smokeUi);
+        await Trellis.sharing.whenEditingReady();
+        return true;
+    })()`);
+    const available = () => run('Trellis.sharing.getStatus()?.editingAvailability?.available === true && Trellis.sharing.getInfo()?.editingAvailability?.available !== false');
+    await until(available, 'initial project coordinator');
+    await run(`(async () => {
+        await Trellis.sharing.settleObjectEdits({ release: true });
+        if (TrellisProjectLicense.read(smokeUi)?.version !== 2 || smokeUi.__trellisCommercialModeError) throw Error('Project license initialization failed');
+        return true;
+    })()`);
+    await until(available, 'history coordinator');
     const source = fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js'), 'utf8');
     // Opt into the existing scoped command hooks without registering a second set of menus.
     await run('window.savedLoadPlugin=Draw.loadPlugin;window.savedScheduler=USL.scheduler;Draw.loadPlugin=fn=>fn(smokeUi);window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true;void 0');

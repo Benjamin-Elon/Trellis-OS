@@ -140,7 +140,24 @@
             if (!visible || withinHub(event.target) || isTrigger(event.target) || event.detail > 0 && pointerInside) return; // CHANGE
             if (needsExitDecision()) { event.preventDefault(); event.stopImmediatePropagation(); } void hide(); // CHANGE
         } // CHANGE
-        async function identityChanged() { if (disposed) return; const sequence = ++identitySequence, next = await root.trellisIdentity.getSession(); if (sequence !== identitySequence || disposed) return; const different = next?.identityId !== identity?.identityId || next?.generation !== identity?.generation; if (different) { if (identity) reset(); identity = next; } await refreshSummary(); if (different && visible) await render(); } // CHANGE: a session read started before locking cannot restore the old member's badges.
+        async function identityChanged(status) { // CHANGE: a native notification supersedes any unfinished initial read.
+            if (disposed) return;
+            const sequence = ++identitySequence;
+            let next;
+            try {
+                next = status && Object.hasOwn(status,'session') ? status.session : await root.trellisIdentity.getSession();
+            } catch (error) {
+                if (disposed || sequence !== identitySequence) return;
+                reset();
+                if (!root.__trellisClosing) console.warn('Member identity unavailable', error.message);
+                return;
+            }
+            if (sequence !== identitySequence || disposed) return;
+            const different = next?.identityId !== identity?.identityId || next?.generation !== identity?.generation;
+            if (different) { if (identity) reset(); identity = next; }
+            await refreshSummary();
+            if (different && visible) await render();
+        }
         /** Subscribers observe cached attention without owning click handling or another poller. */ // CHANGE
         function subscribeSummary(listener) { summaryListeners.add(listener); listener(summary || null); return () => summaryListeners.delete(listener); } // CHANGE
         /** A failed presentation subscriber must not interrupt other consumers or messaging. */ // CHANGE
@@ -768,7 +785,7 @@
         } // NEW
         document.addEventListener('keydown', guardKeys, true); document.addEventListener('keydown', containGuideTab, true); document.addEventListener('pointerdown', outsidePointer, true); document.addEventListener('click', outsideClick, true); document.addEventListener('focusin', rememberEditingFocus, true); // CHANGE
         (ui.destroyFunctions ||= []).push(() => { disposed = true; reset(); clearTimeout(timer); root.removeEventListener('resize', position); root.removeEventListener('focus', schedule); document.removeEventListener('keydown', guardKeys, true); document.removeEventListener('keydown', containGuideTab, true); document.removeEventListener('pointerdown', outsidePointer, true); document.removeEventListener('click', outsideClick, true); document.removeEventListener('focusin', rememberEditingFocus, true); }); // CHANGE
-        service.onStatus(schedule); root.trellisIdentity.onLocked(reset); root.trellisIdentity.onStatus(() => void identityChanged()); root.addEventListener('resize', position); root.addEventListener('focus', schedule);
+        service.onStatus(schedule); root.trellisIdentity.onLocked(reset); root.trellisIdentity.onStatus(status => void identityChanged(status)); root.addEventListener('resize', position); root.addEventListener('focus', schedule);
         service.onOpen?.(target => { if (identity?.identityId === target.identityId) { if (target.workflow?.kind === 'change-rejection') void perform(() => openWorkflow(target.workflow)); else void open({ ...target, view: 'conversation' }); } }); // CHANGE
         const controller = { open, bind, hide, subscribeSummary, subscribeSourceStatus, retrySources, refresh: refreshSummary, getState: () => ({ view, expanded, visible, conversationId: selected?.id }) }; instances.set(ui, controller); // CHANGE
         void identityChanged(); return controller;

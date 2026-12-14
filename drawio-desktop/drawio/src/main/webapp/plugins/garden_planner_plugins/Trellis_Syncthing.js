@@ -656,8 +656,20 @@ Draw.loadPlugin(function (ui) {
                 if (typeof arguments[2] === 'function') arguments[2]({ message: 'Finish Garden Settings before saving this project.' }); // CHANGE
                 return; // CHANGE
             } // CHANGE
-            if (current.__trellisNamingMove) { const args = arguments; current.__trellisNamingMove.then(() => { current.__trellisAutomaticRequest = automatic; current.save.apply(current, args); }); return; } // CHANGE: retain request intent through native naming waits.
-            if (file() === current && refreshing) { const args = arguments; refreshFinished.then(() => { current.__trellisAutomaticRequest = automatic; current.save.apply(current, args); }); return; } // CHANGE: retain request intent while managed status is unresolved.
+            const pending = current.__trellisNamingMove || (file() === current && refreshing && refreshFinished); // CHANGE
+            if (pending) {
+                const args = arguments, generation = contextGeneration, actor = context().userId, revision = modelRevision;
+                const login = users()?.membershipState?.().login;
+                const wait = pending === refreshFinished ? boundedAccess(pending) : pending;
+                wait.then(() => {
+                    if (file() !== current || generation !== contextGeneration || actor !== context().userId ||
+                        login !== users()?.membershipState?.().login || revision !== modelRevision)
+                        throw new Error('The project, user or draft changed. Retry saving the current draft.');
+                    current.__trellisAutomaticRequest = automatic;
+                    current.save.apply(current, args);
+                }).catch(reason => { if (typeof args[2] === 'function') args[2](reason); });
+                return;
+            }
             if (file() === current && isCollaborative()) { saveCollaborative(current, arguments[1], arguments[2], automatic); return; } // CHANGE
             return originalSave.apply(this, arguments);
         };
@@ -1393,18 +1405,22 @@ Draw.loadPlugin(function (ui) {
         const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join(''); // NEW
         current.__trellisPendingProposal = { id, userId, baseXml, xml, claims, usersPolicyAction }; return id; // NEW
     } // NEW
+    /** Time out only our wait. A late native reply must never submit this request. */ // NEW
+    async function boundedAccess(readiness) {
+        let timer;
+        try {
+            await Promise.race([readiness, new Promise((_, reject) => {
+                timer = window.setTimeout(() => reject(new Error('Still checking project access. Your draft was preserved. Retry saving.')), 5000);
+            })]);
+        } finally { window.clearTimeout(timer); }
+    }
     /** Preserve a single queued capture during a recheck. Never replay an uncertain submission. */ // NEW
     async function awaitMembership(batch, current, saveUser) {
         const state = users()?.membershipState?.();
         if (!state || state.state === 'idle') return;
         if (state.state === 'checking') {
             const revision = modelRevision;
-            let timer;
-            try {
-                await Promise.race([users().whenLoginRestored(), new Promise((_, reject) => {
-                    timer = window.setTimeout(() => reject(new Error('Still checking project access. Your draft was preserved. Retry saving.')), 5000);
-                })]);
-            } finally { window.clearTimeout(timer); }
+            await boundedAccess(users().whenLoginRestored()); // CHANGE
             if (revision !== modelRevision) throw new Error('The draft changed during verification. Retry saving the latest changes.');
         }
         const verified = users().membershipState();

@@ -340,7 +340,7 @@ test('coordination opt-in follows the selected role and scope', t => { // CHANGE
     assert.equal(checkbox.disabled, true); assert.equal(checkbox.checked, true); // CHANGE
     checkbox.click(); // CHANGE
     assert.equal(checkbox.checked, true); // CHANGE
-    assert.match(label.nextElementSibling.textContent, /coordinate the whole garden project/); // CHANGE
+    assert.match(label.nextElementSibling.textContent, /keep sharing available for the whole project/); // CHANGE
     send.click(); // CHANGE
     assert.equal(submitted[1].preset, 'coordinator'); // CHANGE
     assert.equal(Object.hasOwn(submitted[1], 'coordinateCollaboration'), false); // CHANGE
@@ -358,7 +358,7 @@ test('bed-only Coordinators see the scope limit and the dialog offers only permi
     const label = bed.document.querySelector('input[type=checkbox]').closest('label'); // CHANGE
     assert.equal(bed.window.getComputedStyle(label).display, 'none'); // CHANGE
     assert.equal(label.parentElement.hidden, false); // CHANGE
-    assert.match(label.nextElementSibling.textContent, /requires a grant on a whole garden/); // CHANGE
+    assert.match(label.nextElementSibling.textContent, /Sharing support must be allowed from a whole garden/); // CHANGE
     const restricted = createFixture(t); restricted.openShare(undefined, { roles: ['visitor'], wholeGarden: true }); // CHANGE
     assert.deepEqual([...restricted.document.querySelectorAll('input[type=radio]')].map(input => input.value), ['visitor']); // CHANGE
 }); // CHANGE

@@ -54,7 +54,11 @@ export function createFieldWorker({ executable, packaged = false, entry = fileUR
             clearTimeout(timer); // CHANGE
             try { // NEW
                 await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); // NEW: cleanup follows confirmed process exit and is part of job completion.
-                if (failure) throw failure; if (code !== 0 || !result || result.id !== task.input.id || result.savedHash !== digest(result.xml)) throw Error('Field renderer exited without a complete verified result.'); // NEW
+                if (failure) throw failure;
+                if (code !== 0 || !result || result.id !== task.input.id || result.savedHash !== digest(result.xml)) {
+                    if (process.env.TRELLIS_MEMBERSHIP_TRACE === '1') console.log('MEMBERSHIP '+JSON.stringify({phase:'worker',time:Date.now(),code,received,result:!!result,matched:result?.id===task.input.id})); // NEW
+                    throw Error('Field renderer exited without a complete verified result.');
+                }
                 protocol.validateWork(result.work); if (result.work.diagramId !== task.input.diagramId || result.work.workerId !== task.input.workerId || Buffer.byteLength(result.xml) > LIMITS.diagram) throw Error('Field renderer changed its assigned scope.'); // NEW
                 task.resolve(result); // NEW
             } catch (error) { task.reject(error); } // NEW

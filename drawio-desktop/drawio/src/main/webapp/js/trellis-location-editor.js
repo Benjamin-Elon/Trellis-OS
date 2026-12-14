@@ -22,7 +22,7 @@
     /** Keep markers separate from MapLibre so software maps use identical drag maths. */
     function markers(host, map, point, project, drop) {
         const pin = button(host, '', null), base = element(host,'span',null,'trellis-location-pin project');
-        pin.className = 'trellis-location-pin';
+        pin.classList.add('trellis-location-pin'); // CHANGE: preserve factory classes.
         pin.title = drop ? 'Drag to position the pin' : 'Location';
         pin.setAttribute('aria-label', pin.title);
         pin.disabled = !drop;

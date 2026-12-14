@@ -10,7 +10,24 @@ In the isolated reproduction, cumulative summary insertions grew from 3 to 15 ac
 
 The signed test now runs by default with a 220-second limit. The focused module test counts both summary insertions and model updates during idle turns. The task presentation fixture measured two board refreshes, 31 lane refreshes and 34 validations before batching, then one board refresh, zero lane refreshes and two validations. See [test qualification](test-suite.md#presentation-stability) for the separate suite measurements. These observations identify a rendering loop but cannot establish the cause of every historical proof timeout or the original private session warning. <!-- NEW -->
 
-## Remediation follow-up
+**Integrated qualification.** Two serial campaigns each ran 1,028 tests across 21 files. Both completed the 1,024 Node checks with 1,022 passes and the same two pre-existing denial-message failures. No file timed out. The initial Electron results differed between campaigns. One seed save encountered unavailable coordination. The second campaign passed the folded case but failed two other cases before scheduling. The fixture now joins login and license initialization and waits for verified coordination before settling setup writes. It still fails on refused saves or leaked processes. A subsequent standalone run passed all four Electron cases, including the folded two-task round trip in 62.3 seconds. All three production project runs reported zero surviving owned children. <!-- NEW -->
+
+### Qualification evidence
+
+| Run on 14 December | Passed | Failed | Skipped or cancelled | Notes |
+|---|---:|---:|---:|---|
+| Full campaign 1 | 1,025 | 3 | 0 | Visitor, BedOnly and folded fixture setup |
+| Full campaign 2 | 1,024 | 4 | 0 | Visitor, BedOnly and two ordinary fixture setup failures. Folded case passed |
+| Isolated Electron after setup changes | 4 | 0 | 0 | All private projects reopened |
+| Final budget and Electron checks | 88 | 2 | 0 | Visitor and BedOnly only. All four Electron tests passed again |
+
+The final run covered the runner, both recalibrated scheduler files and the two Electron files. Managed scheduling took 263.3 seconds under an eight-minute limit. Timeline timing took 129.7 seconds under a four-minute limit. The folded Electron scenario took 59.6 seconds. No application deadline changed. These are separate runs, not a combined green result. <!-- NEW -->
+
+The Visitor and BedOnly assertions in `test/scheduler-managed-editing.test.cjs` expect a planting-permission denial. The actual first refusal concerns permission to create generated tasks on the garden board. Keep both authorization checks. Decide the intended ordering of competing messages in the permissions workstream. An earlier diagnostic-only timeout in the companion Redo case did not reproduce in either full campaign. The companion DOM fixture also logs that the optional canvas scheduler loader is unavailable. It does not establish native canvas behavior. <!-- NEW -->
+
+Local evidence is under `.test-artifacts/presentation-stability/`. The three report directories are `campaign-1`, `campaign-2` and `campaign-final`, each with a Markdown report, JSON and raw reporter events. Baseline and diagnostic summaries are in `measure.ndjson` and `profile.ndjson`. Early desktop attempts are retained, including startup stalls, a temporary-library lock, one failed child cleanup, the initially undated neighbor and coordinator readiness failures. None count as successful retries. <!-- NEW -->
+
+## Original remediation follow-up · 13 December 2026
 
 The findings below describe the original failures. The working tree now includes fixes for H1–H5 and D1. The original private session remains unidentified. No file migration or protocol change is required. <!-- NEW -->
 
@@ -28,7 +45,7 @@ The findings below describe the original failures. The working tree now includes
 
 **Isolated reruns.** The signed-store file passed 18 tests with no TODOs. Its only skipped case was the optional folded-neighbor investigation. A focused rerun across six larger files reported seven passes with the module and managed scheduling files timing out. On both the original and updated source copies the planting preview passed when rerun, and the collaboration form expected “Coordination settings” where the UI offered “Sharing settings”. The latter is a pre-existing expectation mismatch. <!-- NEW -->
 
-The managed scheduling case that commits planting and tasks together before the first garden save passed when run alone. The separate folded-neighbor probe exceeded its 220-second process deadline without a history rejection diagnostic. The combined personal-fold and signed-store round trip remains unverified. <!-- NEW -->
+The managed scheduling case that commits planting and tasks together before the first garden save passed when run alone. The separate folded-neighbor probe exceeded its 220-second process deadline without a history rejection diagnostic. The 14 December follow-up above supersedes that result. <!-- CHANGE -->
 
 ## Original audit decision summary
 
@@ -176,7 +193,7 @@ The following map distinguishes direct guarded tests from neighboring tests that
 
 ## Reproducing the checks
 
-Run from the desktop package directory. H1–H5 now use mandatory assertions. TODO counts in the original verification record refer to the pre-fix audit only. The additional folded-neighbor investigation remains opt-in. <!-- CHANGE -->
+Run from the desktop package directory. H1–H5 and the folded-neighbor case now use mandatory assertions. TODO counts in the original verification record refer to the pre-fix audit only. <!-- CHANGE -->
 
 ```powershell
 node --test --test-concurrency=1 --test-name-pattern="audit:" test/session-history-audit.test.cjs test/trellis-session-history-store.test.mjs test/trellis-session-history-bridge.test.cjs
@@ -192,15 +209,12 @@ node --test --test-concurrency=2 --test-reporter=tap $files.FullName
 
 ## Verification record
 
-**Opt-in probe for a neighboring planting.** The additional signed-store case starts with a Radish planting and applies a personal collapse before scheduling Basil. Two isolated runs ended with `REPLAY_TIMEOUT` inside proof storage, once while reading authority and once while recording a receipt. A more expensive setup that created both crops in the test also stalled and was stopped. Neither result identifies an Undo rejection or proves that the personal preference caused the delay. The normal command skips this extra case. Recheck it on an idle machine with a process deadline, keeping the production proof limits intact. <!-- NEW -->
+**Neighboring planting.** The signed-store case folds an existing radish before scheduling basil. Early probes exceeded the proof deadline while reading authority or recording a receipt. The isolated idle test now detects the rendering loop directly. The two integrated campaigns completed the signed case in 13.6 and 15.8 seconds. The desktop fixture supplies the neighbor's season year because normal dashboard filtering hides undated annuals. <!-- CHANGE -->
 
 ```powershell
-$env:TRELLIS_HISTORY_FOLDED_NEIGHBOR = '1'
-try {
-    node --test --test-name-pattern="neighboring planting" test/trellis-session-history-store.test.mjs
-} finally {
-    Remove-Item Env:TRELLIS_HISTORY_FOLDED_NEIGHBOR
-}
+node --test test/planting-module-stability.test.cjs
+node --test --test-timeout=220000 --test-name-pattern="neighboring planting" test/trellis-session-history-store.test.mjs
+node --test --test-name-pattern="folded neighbor" test/session-history-audit-electron.test.cjs
 ```
 
 

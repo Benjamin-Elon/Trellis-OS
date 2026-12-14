@@ -209,7 +209,7 @@ test('account action icons preserve labels, semantics, permissions, and accessib
 
 test('an identity read started before locking cannot restore attention after reset', async t => { // CHANGE
     const f = fixture(t); await settle(); const updates = []; f.controller.subscribeSummary(value => updates.push(value)); // CHANGE
-    let finish; f.w.trellisIdentity.getSession = () => new Promise(resolve => { finish = resolve; }); const reading = f.listeners.identity(); // CHANGE
+    let finish; f.w.trellisIdentity.getSession = () => new Promise(resolve => { finish = resolve; }); const reading = f.listeners.identity({}); // CHANGE: omit the session so the pending lookup races with the lock.
     f.identity(null); f.listeners.lock(); const afterReset = updates.length; finish({ identityId: 'alex', username: 'Alex', generation: 1 }); await reading; // CHANGE
     assert.equal(updates.length, afterReset); assert.equal(updates.at(-1), null); assert.equal(f.anchor.querySelector('.trellis-member-badge'), null); // CHANGE
 }); // CHANGE

@@ -224,7 +224,15 @@ export function createCommunityCurrentState({ communityId, genesisHash, coordina
         if (sourceEvidence?.payload?.coordination?.version === 2 && anchor) await prepareGardenEvidence(sourceEvidence, anchor, { repository: proofs, budget }); // NEW
         for (const proof of evidence) { const garden = [...(previous?.gardens || []), ...(previous?.detachments || [])].find(garden => garden.anchor.shareId === proof?.payload?.descriptor?.shareId); if (garden && proof.payload.coordination?.version === 2) { const prior = previous?.evidence.get(garden.anchor.shareId), epoch = prior && projectAuthorityRecord(prior.payload.coordination).payload.parent.epoch; await prepareGardenEvidence(proof, garden.anchor, { repository: proofs, budget, requiredEpochs: epoch ? [epoch] : [] }); } } // NEW
         const admission = previous?.admissions?.find(row => row.record.payload.id === record?.payload?.data?.admissionId || record?.payload?.kind === 'detach' && row.record.payload.data.anchor.diagramId === record.payload.data.diagramId), submitted = admission?.record.payload.data; // NEW
-        if (submitted?.evidence?.payload?.coordination?.version === 2) await prepareGardenEvidence(submitted.evidence, submitted.anchor, { repository: proofs, budget }); // NEW
+        if (submitted?.evidence?.payload?.coordination?.version === 2) { // CHANGE
+            // On re-admission the detached predecessor may only be present as an indexed record.
+            // Prepare its signed authority before installEvidence compares coordinator epochs.
+            const prior = previous.evidence.get(submitted.anchor.shareId);
+            if (prior?.payload?.coordination?.version === 2)
+                await prepareGardenEvidence(prior, submitted.anchor, { repository: proofs, budget });
+            const epoch = prior && projectAuthorityRecord(prior.payload.coordination)?.payload.parent.epoch;
+            await prepareGardenEvidence(submitted.evidence, submitted.anchor, { repository: proofs, budget, requiredEpochs: epoch ? [epoch] : [] });
+        }
         const source = record?.payload?.kind === 'review-import' ? record.payload.data?.source : null; // NEW
         if (source?.proof?.kind === 'record') await readCommunityProof(source.proof, source.entry, { repository: proofs, budget }); // CHANGE
         return previous; // NEW // NEW

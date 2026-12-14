@@ -46,6 +46,7 @@
             files.replaceChildren();
             if (!preview) for(const p of data.packs) {
                 const remove=document.createElement('button');
+                root.Trellis?.ui?.applyButtonStyle?.(remove,'remove'); // NEW
                 remove.type='button'; remove.textContent='Remove '+(p.vector?'street':'aerial')+' archive · '+(p.size/1e6).toFixed(1)+' MB';
                 remove.onclick=()=>{if(root.confirm('Remove this project copy?')) run('remove',{id:p.id});};
                 files.append(remove);

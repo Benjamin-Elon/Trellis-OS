@@ -20,12 +20,12 @@ export async function checkFieldProvider(window,field) {
     try {
         const result=await project('home-edit',xml);
         const task=result.work.tasks.find(item=>item.id===operation.taskId);
+        assert.deepEqual(receipts(result).map(ack=>ack.status),['applied']); // CHANGE: report rejected or superseded operations before checking UI state.
         assert.equal(task?.progress.state,'DONE');
         assert.equal(task.progress.completedDay,'2026-09-30');
         assert.equal(task.annotation,'Automatic saved desktop edit');
         const saved=inspectDiagram(result.xml).cells.find(c=>c.node.getAttribute('trellis_field_object_id')===task.id);
         assert.equal(saved.node.getAttribute('start'),'2026-10-01');
-        assert.deepEqual(receipts(result).map(ack=>ack.status),['applied']);
         const replay=await project('home-replay',result.xml);
         assert.deepEqual(receipts(replay).map(ack=>ack.status),['applied']);
         await run("Trellis.taskCommands.commitCardPatch(smokeUi.editor.graph.model.getCell(smokeTaskId),{card_note:'Unpublished draft'},{reflow:false});void 0");

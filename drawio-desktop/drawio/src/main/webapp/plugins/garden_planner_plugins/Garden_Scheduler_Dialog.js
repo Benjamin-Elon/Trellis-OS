@@ -12656,7 +12656,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                 state.error = document.createElement('div'); state.error.hidden = true; state.error.className = 'usl-scheduler-timing-error'; // CHANGE
                 state.error.setAttribute('role', 'status'); popup.appendChild(state.error); // CHANGE
                 const restore = timingButton('Restore', 'Restore opening values', () => restoreTiming(state)); // CHANGE
-                restore.className = 'usl-timing-restore'; restore.disabled = state.locked; // CHANGE
+                restore.classList.add('usl-timing-restore'); restore.disabled = state.locked; // CHANGE
                 styleTrellisButton(restore, 'neutral'); actions.prepend(restore); // CHANGE
                 state.apply = document.createElement('button'); state.apply.type = 'button'; state.apply.textContent = 'Apply'; applySharedButtonStyle(state.apply, 'add'); // CHANGE
                 state.apply.addEventListener('click', () => { void applyTimingPopover(state); }); actions.appendChild(state.apply); // CHANGE

@@ -19,7 +19,7 @@ export async function waitForRuntime(label, check, timeoutMs = 60000, observatio
             let timer; // CHANGE
             try { // CHANGE
                 const result = await Promise.race([check(), new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('Observation exceeded its operation bound'), { code: 'RUNTIME_OPERATION_TIMEOUT' })), Math.min(observationMs, deadline - Date.now())); })]); // CHANGE
-                if (result) { outcome = 'passed'; return; } // CHANGE: retain the actual convergence result in diagnostics.
+                if (result) { outcome = 'passed'; return result; } // CHANGE: inspect the verified observation without racing a second read.
             } catch (error) { if (error.code === 'RUNTIME_OPERATION_TIMEOUT') { if (lastError) error.message += '; last completed observation: ' + lastError.message; throw error; } lastError = error; } // CHANGE
             finally { clearTimeout(timer); } // CHANGE
             await new Promise(resolve => setTimeout(resolve, Math.min(400, Math.max(0, deadline - Date.now())))); // CHANGE

@@ -7,7 +7,12 @@ import { webcrypto } from 'node:crypto'; // NEW: the production preload runs wit
 
 test('Exchange IPC preserves pre-submission classification, uncertainty, and its saved-plan preview bridge', async () => { // NEW
     const listeners = new Map(), bridges = new Map(), messages = []; // NEW
-    const ipcRenderer = { on(name, listener) { const group = listeners.get(name) || []; group.push(listener); listeners.set(name, group); }, removeListener() {}, send(channel, value) { messages.push({ channel, value }); } }; // NEW
+    const ipcRenderer = {
+        async invoke(channel,value) { // NEW: the production preload initializes its loading connection on startup.
+            assert.equal(channel,'trellisLoading'); assert.equal(value.method,'connect');
+            return {ok:true};
+        },
+        on(name, listener) { const group = listeners.get(name) || []; group.push(listener); listeners.set(name, group); }, removeListener() {}, send(channel, value) { messages.push({ channel, value }); } }; // NEW
     const context = { require(name) { assert.equal(name, 'electron'); return { ipcRenderer, contextBridge: { exposeInMainWorld: (name, value) => bridges.set(name, value) } }; }, process: { type: 'renderer', platform: 'win32', versions: {} }, window: { addEventListener() {}, postMessage() {} }, console: { log() {}, error() {} } }; // CHANGE
     context.crypto = webcrypto; // NEW
     vm.runInNewContext(await fs.readFile(new URL('../src/main/electron-preload.js', import.meta.url), 'utf8'), context); // NEW

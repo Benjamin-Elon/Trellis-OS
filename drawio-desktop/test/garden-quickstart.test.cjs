@@ -1313,9 +1313,9 @@ test('person sharing groups recipient and access while optional coordination fol
     const recipient = f.target('share-create', 'input', form), role = f.target('share-role', 'fieldset', form), coordination = f.target('share-coordination', 'input', form), areas = f.target('share-areas', 'section', form), submit = f.target('share-submit', 'button', form); // NEW
     coordination.hidden = true; areas.hidden = true; await f.flush(); assert.ok(recipient.classList.contains('trellis-quickstart-target')); // NEW
     recipient.value = 'friend@example.test'; f.press('Next'); await f.flush(); assert.ok(role.classList.contains('trellis-quickstart-target') && submit.classList.contains('trellis-quickstart-target')); // NEW
-    assert.doesNotMatch(f.text(), /Coordination lets/); // NEW
-    coordination.hidden = false; areas.hidden = false; await f.flush(); assert.match(f.text(), /Coordination lets/); assert.ok(coordination.classList.contains('trellis-quickstart-target')); // NEW
-    coordination.disabled = true; await f.flush(); assert.doesNotMatch(f.text(), /Coordination lets/); assert.equal(coordination.classList.contains('trellis-quickstart-target'), false); // NEW
+    assert.doesNotMatch(f.text(), /Approved computers can support sharing/); // NEW
+    coordination.hidden = false; areas.hidden = false; await f.flush(); assert.match(f.text(), /Approved computers can support sharing/); assert.ok(coordination.classList.contains('trellis-quickstart-target')); // NEW
+    coordination.disabled = true; await f.flush(); assert.doesNotMatch(f.text(), /Approved computers can support sharing/); assert.equal(coordination.classList.contains('trellis-quickstart-target'), false); // NEW
     f.press('Back'); await f.flush(); assert.equal(recipient.value, 'friend@example.test'); assert.equal(f.state().completion.people, false); // NEW
 }); // NEW
 

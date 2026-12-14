@@ -8,7 +8,11 @@ app.commandLine.appendSwitch('renderer-process-limit', '1'); // NEW
 let window, complete = false; // CHANGE
 app.setPath('userData', process.env.TRELLIS_FIELD_WORKER_PROFILE); // NEW: the parent removes this private temporary directory after confirmed exit.
 async function finish(result) { // NEW
-    if (complete) return; complete = true; process.send?.({ result }); // NEW
+    if (complete) return; complete = true;
+    // CHANGE: large results may still be buffered when Electron exits. Flush before destroying the last window.
+    if (!process.connected) return app.exit(1);
+    const failure = await new Promise(resolve => process.send({ result }, resolve));
+    if (failure) return app.exit(1);
     if (window && !window.isDestroyed()) window.destroy(); // NEW
     await app.quit(); // NEW
 } // NEW

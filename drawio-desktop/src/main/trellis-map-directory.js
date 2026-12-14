@@ -1,9 +1,10 @@
 /** Last verified locations are a display projection, never an access or download credential. */ // NEW
+import { newerAccessEvidence } from './trellis-access-notices.js'; // NEW
 import { communityMapPreview } from './trellis-community-protocol.js';
 
 /** Derive the smallest map listing from the accepted community head. */
-function projectCommunity(entry, current, identityId) {
-    const joined = !current.archived && current.members.has(identityId);
+function projectCommunity(entry, current, identityId, authorized) {
+    const joined = !current.archived && current.members.has(identityId) && authorized(current); // CHANGE
     const row = { id: entry.id, name: current.community.name, joined, gardens: [] };
     if (!joined) return row;
     for (const garden of current.gardens) {
@@ -29,12 +30,13 @@ function retained(row) {
 }
 
 /** The caller serializes per-identity reads so late work cannot undo a newer withdrawal. */
-export async function mapDirectoryEntry({ entry, identityId, transport, read, active, now = Date.now }) {
+export async function mapDirectoryEntry({ entry, identityId, transport, read, active, authorized, now = Date.now }) {
     const repository = await transport.communities.proofRepositoryFor(entry);
     const key = { kind: 'community-map-v1', identityId, communityId: entry.id, genesis: entry.genesisHash };
     const prior = await repository.verification.load(key);
     active();
-    const status = await transport.communities.current({ entry, operation: 'availability' }).catch(() => null);
+    const disconnected = ['paused', 'unavailable'].includes(transport.backgroundStatus?.().state); // NEW
+    const status = disconnected ? { online: false } : await transport.communities.current({ entry, operation: 'availability' }).catch(() => null);
     const health = status?.online ? 'current' : status ? 'offline' : 'failed';
     const snapshot = await read().catch(error => {
         if (['ENOENT','PROOF_PENDING','PEER_DEPENDENCY_PENDING','ETIMEDOUT'].includes(error.code)) return null;
@@ -43,17 +45,21 @@ export async function mapDirectoryEntry({ entry, identityId, transport, read, ac
     active();
     const pending = !snapshot || snapshot.pendingTransport;
     const previous = prior?.position, position = snapshot?.accessPosition;
-    const older = previous && position && previous.epoch === position.epoch && previous.sequence > position.sequence;
+    // NEW: a different head must advance the signed chain, including across coordinator changes.
+    const unchanged = previous && position && previous.epoch === position.epoch &&
+        previous.sequence === position.sequence && previous.hash === position.hash;
+    const older = previous && position && !unchanged &&
+        !newerAccessEvidence(position, { ...previous, source: position.source });
     if (pending || older) {
         return { row: prior?.row, status: health === 'offline' ? health : 'failed', lastSync: prior?.lastSync };
     }
-    const row = projectCommunity(entry, snapshot, identityId);
+    const row = projectCommunity(entry, snapshot, identityId, authorized);
     const revoked = prior?.row?.joined && !row.joined;
     const lastSync = health === 'current' || previous?.hash !== position.hash ? now() : prior?.lastSync;
     // Preserve a signed empty projection on loss or withdrawal so older replies cannot revive a pin.
     const saved = { position: { epoch: position.epoch, sequence: position.sequence, hash: position.hash },
         lastSync, row: retained(row) };
-    if (lastSync !== prior?.lastSync || previous?.hash !== position.hash) {
+    if (revoked || lastSync !== prior?.lastSync || !unchanged) {
         active();
         await repository.verification.save(key, saved);
         active();

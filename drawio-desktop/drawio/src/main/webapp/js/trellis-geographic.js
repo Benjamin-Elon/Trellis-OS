@@ -561,7 +561,7 @@
                 if (!visible(coord)) return;
                 const {x,y}=projectPoint(coord);
                 if (x<0 || y<0 || x>w || y>h) return;
-                const b=button(s.pins,label,action);b.className='trellis-map-pin';b.dataset.kind=kind;b.title=label;
+                const b=button(s.pins,label,action);b.classList.add('trellis-map-pin');b.dataset.kind=kind;b.title=label; // CHANGE: preserve factory classes.
                 b.setAttribute('aria-label',label);
                 if (placed.some(p=>Math.abs(p.x-x)<115 && Math.abs(p.y-y)<21)) b.textContent='';
                 b.style.left=x+'px';b.style.top=y+'px';placed.push({x,y});

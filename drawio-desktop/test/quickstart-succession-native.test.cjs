@@ -32,6 +32,8 @@ async function fixture(t, { cards = false, deferSuccessor = false } = {}) { // C
     const currentFile = { getTitle: () => 'Native succession' }; h.ui.getCurrentFile = () => currentFile; h.ui.addListener = () => {}; h.ui.menus = { get: () => null }; // CHANGE: native save guards compare the active file by identity.
     h.graph.__trellisUsers = { getCurrentUser: () => ({ id: 'native', portableIdentityId: 'native' }), isLoggedIn: () => true, canEditCell: () => true }; // NEW
     for (const name of ['trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) w.eval(fs.readFileSync(path.join(webapp, 'js', name), 'utf8')); // CHANGE
+    w.eval(fs.readFileSync(path.join(webapp,'plugins/garden_planner_plugins/Garden_Scheduler_Canvas.js'),'utf8')); // NEW
+    api.__testWindow.TrellisSchedulerCanvas = w.TrellisSchedulerCanvas; // NEW: mount the shared Occupancy renderer in the graph's own document.
     w.USL.scheduler = api.__testWindow.USL.scheduler; // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Bed_Succession_Navigator.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
@@ -46,7 +48,7 @@ test('native scheduler saves, overlay activation and Occupancy row navigation co
     assert.equal(h.quickstart.getState().completion['manual-succession'], false); // NEW
     assert.ok(h.graph.__trellisBedSuccessionNavigator.sharesPlantingFootprint(h.source, h.successor)); // NEW
     for (const view of ['schedule', 'spacing']) { const button = h.graph.__trellisPlantingGroup.overlay.registry.get(h.graph.getSelectionCell().id)?.panel.querySelector('[data-planting-view="' + view + '"]'); assert.ok(button, view); button.click(); await tick(); } // CHANGE
-    for (const cell of [h.source, h.successor]) { const row = [...w.document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === cell.id); assert.ok(row, cell.id); row.click(); await tick(); assert.equal(h.graph.getSelectionCell(), cell); } // NEW
+    for (const cell of h.graph.getSelectionCell() === h.source ? [h.successor,h.source] : [h.source,h.successor]) { const row = [...w.document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === cell.id); assert.ok(row, cell.id); row.click(); await tick(); assert.equal(h.graph.getSelectionCell(), cell); } // NEW
     assert.equal(h.quickstart.getState().completion['manual-succession'], true); assert.equal(h.quickstart.getState().progress.stage, 'people'); // NEW
     assert.equal(h.xml(), before); assert.equal(h.undoManager.canUndo(), false, 'Viewing creates no authored undo edit'); // NEW
     h.graph.removeCells([h.successor]); await tick(); assert.equal(h.quickstart.getState().completion['manual-succession'], false); // NEW
@@ -72,14 +74,14 @@ test('native Tasks availability is required and default rendering does not count
     h.graph.setSelectionCell(h.source); h.graph.__trellisPlantingGroup.overlay.syncSelection(); await tick(); // NEW: creating a successor may leave its schedule-only overlay selected.
     assert.match(w.document.querySelector('.trellis-quickstart-card [aria-live]').textContent, /Choose Tasks/); // CHANGE: guidance uses the visible tab label.
     for (const view of ['cards', 'schedule', 'spacing']) { const button = h.graph.__trellisPlantingGroup.overlay.registry.get(h.graph.getSelectionCell().id)?.panel.querySelector('[data-planting-view="' + view + '"]'); assert.ok(button, view); button.click(); await tick(); } // CHANGE
-    for (const cell of [h.source, h.successor]) { const row = [...w.document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === cell.id); row.click(); await tick(); } // NEW
+    for (const cell of h.graph.getSelectionCell() === h.source ? [h.successor,h.source] : [h.source,h.successor]) { const row = [...w.document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === cell.id); row.click(); await tick(); } // NEW
     assert.equal(h.quickstart.getState().completion['manual-succession'], true); // NEW
 }); // NEW
 
 test('replaced native controls cannot report actions and Occupancy accepts keyboard navigation', { timeout: 30000 }, async t => { // NEW
     const h = await fixture(t), w = h.window, reports = [], report = h.quickstart.recordPlantingAction; // NEW
     h.quickstart.recordPlantingAction = (...args) => { reports.push(args[0]); return report(...args); }; // NEW
-    const panel = h.graph.__trellisPlantingGroup.overlay.registry.get(h.graph.getSelectionCell().id).panel, oldButton = panel.querySelector('[data-planting-view="schedule"]'), oldRow = w.document.querySelector('[data-occupancy-navigator-row]'); // NEW
+    const panel = h.graph.__trellisPlantingGroup.overlay.registry.get(h.graph.getSelectionCell().id).panel, oldButton = panel.querySelector('[data-planting-view="schedule"]'), oldRow = w.document.querySelector('[data-occupancy-navigator-row].selected'); // NEW
     panel.querySelector('[data-planting-view="spacing"]').click(); await tick(); assert.equal(oldButton.isConnected, false); oldRow.remove(); // CHANGE: a persistent second rail need not rebuild with the selected overlay; simulate its later owner disposal independently.
     reports.length = 0; oldButton.click(); oldRow.click(); assert.deepEqual(reports, []); // NEW
     const row = w.document.querySelector('[data-occupancy-navigator-row]'), planting = h.graph.model.getCell(row.dataset.occupancyNavigatorRow); assert.equal(row.tabIndex, 0); row.focus(); row.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await tick(); // CHANGE

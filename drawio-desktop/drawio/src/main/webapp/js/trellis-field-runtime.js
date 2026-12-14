@@ -60,8 +60,11 @@
         const observations = root.TrellisObservationsRuntime?.install(ui); // NEW
         let applying = false, polling = false, session = null, lastWork = null, lastPublishedHash = '', revision = 0; // CHANGE: saved content determines when a new package is needed.
         const versionSource = root.crypto.randomUUID(); // NEW: distinct windows cannot allocate the same field-version tuple.
-        identitySession().then(value => { session = value; }); // CHANGE
-        if (!worker) root.trellisIdentity.onStatus(value => { if (session?.identityId !== value.session?.identityId || session?.deviceId !== value.session?.deviceId) lastPublishedHash = ''; session = value.session; }); // CHANGE: publication caching cannot cross an identity switch or lock.
+        let notified = false; // NEW: initial authorization cannot overwrite a later session event.
+        identitySession().then(value => { if (!notified) session = value; }, error => {
+            if (!notified && !root.__trellisClosing) console.warn('Field identity unavailable', error.message);
+        });
+        if (!worker) root.trellisIdentity.onStatus(value => { notified = true; if (session?.identityId !== value.session?.identityId || session?.deviceId !== value.session?.deviceId) lastPublishedHash = ''; session = value.session; }); // CHANGE: publication caching cannot cross an identity switch or lock.
         const cells = () => Object.values(model.cells || {});
         const users = () => graph.__trellisUsers || root.Trellis?.users;
         const commands = () => root.Trellis?.taskCommands;

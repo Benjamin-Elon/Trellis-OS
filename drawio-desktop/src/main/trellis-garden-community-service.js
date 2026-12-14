@@ -917,7 +917,8 @@ export function createGardenCommunityService({ identities, library, capabilities
         for (const entry of await registrations(identityId)) {
             active();
             const { row, status, lastSync } = await mapDirectoryEntry({entry, identityId, transport, active,
-                read: () => state(identityId, entry, false)});
+                read: () => state(identityId, entry, false),
+                authorized: current => !!eligibleCommunityRequestSource(current, identityId, transport.libraryDevice())}); // NEW
             states.push(status);
             if (row) communities.push({...row, mapStatus:status, lastSync});
         }
@@ -961,14 +962,10 @@ export function createGardenCommunityService({ identities, library, capabilities
                 if (!accessible) { removed.push(garden.anchor.diagramId); if (member && canSubmit) routes.set(garden.anchor.diagramId, entry.id); } // CHANGE
             } // NEW
             if (!current.pendingTransport && (member || removed.length)) observations.push({ entityType: 'community', entityId: entry.id, accessible: member, evidence: current.accessPosition, display: { ...current.community, homeCity, gardenIds: removed } }); // CHANGE
-            if (!member) { // CHANGE: the known community name is the only public display field.
-                if (scope==='map') communities.push({id:entry.id,name:current.community.name,joined:false,gardens:[]});
-                continue;
-            }
+            if (!member) continue; // CHANGE: public map names are handled exclusively by mapListing.
             const gardens = current.gardens.filter(g => scope !== 'accessible' || current.evidence.get(g.anchor.shareId)?.payload.members.some(m => m.identityId === session.identityId)).map(g => { // CHANGE // NEW
                 const proof = current.evidence.get(g.anchor.shareId)?.payload; // NEW
-                return { projectImages: proof?.projectImages || null, diagramId: g.anchor.diagramId, name: proof?.name || g.name, description: g.description, ...(scope==='map' && !current.pendingTransport && proof?.binding?.communityId===entry.id && proof.binding.generation===g.bindingGeneration ?
-                    {bindingGeneration:g.bindingGeneration,mapPreviews:proof.mapPreviews||[]} : {}), joined: !!proof?.members.some(m => m.identityId === session.identityId), canAdminister: !!proof?.members.some(m => m.identityId === session.identityId && m.admin), people: projectPeople(proof?.members, session.identityId, proof?.members.some(member => member.identityId === session.identityId) ? telemetry : null, proof?.userCount ?? proof?.members.length ?? null, tokens), moduleCities: proof?.moduleCities || [], gardenModuleCount: proof?.gardenModuleCount ?? null, locationsComplete: proof?.locationsComplete === true, distanceKm: nearestDistance(reference?.city, proof?.moduleCities) }; // NEW
+                return { projectImages: proof?.projectImages || null, diagramId: g.anchor.diagramId, name: proof?.name || g.name, description: g.description, joined: !!proof?.members.some(m => m.identityId === session.identityId), canAdminister: !!proof?.members.some(m => m.identityId === session.identityId && m.admin), people: projectPeople(proof?.members, session.identityId, proof?.members.some(member => member.identityId === session.identityId) ? telemetry : null, proof?.userCount ?? proof?.members.length ?? null, tokens), moduleCities: proof?.moduleCities || [], gardenModuleCount: proof?.gardenModuleCount ?? null, locationsComplete: proof?.locationsComplete === true, distanceKm: nearestDistance(reference?.city, proof?.moduleCities) }; // NEW
             }); // NEW
             communities.push({ ...current.community, homeCity, distanceKm: nearestDistance(reference?.city, homeCity ? [homeCity] : []), canAdminister: current.administrators.includes(session.identityId), administrators: current.administrators, automaticSuccessor: current.automaticSuccessor, gardens, admissions: current.administrators.includes(session.identityId) ? current.admissions.filter(a => a.status === 'pending').map(a => ({ id: a.record.payload.id, name: a.record.payload.data.evidence.payload.name, description: a.record.payload.data.description })) : [], memberIds: current.administrators.includes(session.identityId) ? [...current.members] : undefined }); // CHANGE
         } // NEW

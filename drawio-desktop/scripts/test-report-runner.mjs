@@ -313,8 +313,8 @@ const HEAVY_BUDGET_MINUTES = Object.freeze({ // NEW: reviewed limits from serial
 	'trellis-session-history-store.test.mjs': 4,
 	'scheduler-offline-recovery.test.cjs': 4,
 	'companion-layout-preview.test.cjs': 4,
-	'scheduler-timeline-timing.test.cjs': 19,
-	'scheduler-managed-editing.test.cjs': 16,
+	'scheduler-timeline-timing.test.cjs': 4,
+	'scheduler-managed-editing.test.cjs': 8,
 	'module-creation-permissions.test.cjs': 10,
 	'garden-irrigation-planner.test.cjs': 10,
 });

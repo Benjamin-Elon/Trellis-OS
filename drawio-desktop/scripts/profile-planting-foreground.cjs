@@ -7,7 +7,7 @@ const { SCHEMA, VARIANTS, PHASES, comparisonConfig, phaseKey } = require('../tes
 const project = path.resolve(__dirname, '..'), digest = content => crypto.createHash('sha256').update(content).digest('hex'); // CHANGE
 function sourceInputs() { // CHANGE
     const inputs = new Map([...sourceInventory(project)].filter(([name]) => /^(main\/|browser-js\/|plugins\/|webapp-resources\/|mxClient.js$|index.html$|package.json$|.*lock(?:\.json|\.yaml)?$)/.test(name))); // CHANGE
-    for (const name of ['module-clusters-production-electron.cjs', 'planting-foreground-profile.cjs', 'planting-foreground-renderer.js', 'planting-foreground-metrics.cjs', 'planting-foreground-protocol.cjs', 'project-images.cjs', 'responsiveness-sources.cjs', 'electron-shutdown.cjs']) inputs.set('helpers/' + name, path.join(project, 'test/helpers', name)); // CHANGE
+    for (const name of ['module-clusters-production-electron.cjs', 'planting-foreground-profile.cjs', 'planting-foreground-renderer.js', 'planting-foreground-metrics.cjs', 'planting-foreground-protocol.cjs', 'project-images.cjs', 'responsiveness-sources.cjs', 'electron-shutdown.cjs', 'electron-fixture-main.cjs', 'electron-fixture-log.cjs']) inputs.set('helpers/' + name, path.join(project, 'test/helpers', name)); // CHANGE
     inputs.set('profile-planting-foreground.cjs', __filename); inputs.set('trellis_seed.config.json', path.join(project, 'trellis_seed.config.json')); return inputs; // CHANGE
 } // CHANGE
 function fingerprint(inputs) { return Object.fromEntries([...inputs].sort(([a], [b]) => a.localeCompare(b)).map(([name, filename]) => [name, digest(fs.readFileSync(filename))])); } // CHANGE

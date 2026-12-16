@@ -12,13 +12,13 @@ import { createCommunityTransport } from '../src/main/trellis-community-transpor
 import { createExchangeVault } from '../src/main/trellis-exchange-vault.js'; // CHANGE
 import { createExchangeArchive } from '../src/main/trellis-exchange-archive.js'; // CHANGE
 import { createCoordinatorController } from '../src/main/trellis-coordinator-controller.js'; // CHANGE
-import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { loopbackPeer, cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 test('native replica restarts, decrypts archived keys and adopts an acknowledged exact-position handoff', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 240000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-vault-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(), peers = []; // CHANGE
     t.after(async () => { for (const peer of peers) peer.controller?.cancel(); await Promise.all(peers.map(peer => peer.store?.flush())); await cleanupRuntimeServices(peers.map(peer => peer.daemon), root); }); // CHANGE
     for (const name of ['owner', 'successor']) { // CHANGE
         const profile = path.join(root, name, 'profile'); let apiBase; // CHANGE
-        const daemon = createSyncthingService({ profilePath: profile, userDataPath: profile, documentsPath: path.join(root, name, 'documents'), fetch: (url, options) => { apiBase = new URL(url).origin; return fetch(url, options); }, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] }); // CHANGE
+        const daemon = createSyncthingService({ profilePath: profile, userDataPath: profile, documentsPath: path.join(root, name, 'documents'), fetch: (url, options) => { apiBase = new URL(url).origin; return fetch(url, options); }, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses) }); // CHANGE
         const peer = { name, daemon, profile, directory: path.join(root, name, 'replica') }; peers.push(peer); // CHANGE
         try { await runtimeOperation('start vault ' + name, () => daemon.start()); } // CHANGE
         catch (error) { t.diagnostic('VAULT_START_STATE: ' + JSON.stringify({ name, state: daemon.backgroundStatus(), apiBase, knownDevices: addresses.size })); throw error; } // CHANGE: retain the original bound and expose public readiness state after failure.

@@ -1,0 +1,2227 @@
+{
+  "asOf": "2026-12-15T18:40:44.420Z",
+  "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+  "source": {
+    "frozen": "2026-12-15T03:05:38.373Z",
+    "fileCount": 6407,
+    "manifest": "cbef6398430b51101d1fe3e6911674db34ab804dd0a84416ed87d80081225ab4",
+    "changes": {
+      "scripts/qualify-membership.mjs": "4847f09f280e7b7976bddb9032eec8ab724d6eb613e1f33e7991306e2f5e10ac",
+      "src/main/electron.js": "64b49a464501c9d1666063761e8aeef9d567886700366446d72cdc00b1ed5ec9",
+      "src/main/trellis-map-manager.js": "d20dc9002fc79ba5625314e070bb69243fefd849737cb934c40a707e0c06c980",
+      "src/main/trellis-metadata-channels.js": "6d7937a4337788209a0825a0166cea974d31271f069fdd8e7f7984f3a4d4bf79",
+      "src/main/trellis-project-registry.js": "e4ab8a84a071dc08e881f279b803066a2146010ce2469c01a2d2466432a9b547",
+      "src/main/trellis-syncthing-service.js": "8afc3d61d49fd6df7cda4c73ee43f03857d684fe148fbbbac653106bd7ce385a",
+      "test/helpers/geographic-peers.mjs": "3174e11b3c4a0b0a95b2ba0513549e2b9e17cf91cd98cc301a38143709fcd32f",
+      "test/trellis-close-renderer.test.cjs": "071134e6dd183778b05ddafcd3947f0ee160a4366c78cb7928ca1c29946d32d5",
+      "test/trellis-garden-communities-runtime.test.mjs": "2da5a8bb3ae374bc15534ce31ae48bc4445d988038eba3f7fef656e658691622",
+      "src/main/trellis-project-revocations.js": "6185fa2d51cb2e1c7e61f8fdb5bedd34e31bbd28f83222912cfa925604499765",
+      "test/trellis-project-revocations.test.mjs": "b09aecf820b1ed2dbd42bb3430f9f16910418295840809f9464b8304180bf94e",
+      "test/trellis-metadata-channels.test.mjs": "09cc63314fc4bdad55776c627bbf878a392c2d241acdad291e9650d44af682e0",
+      "docs/membership-and-map-recovery.md": "43b21b7909d3422ac3ee8eb72e010af880da240eb6e2d1a592cb887b1c89e075"
+    },
+    "capacityRunner": "97b019e9da05f73abf0a304fc6f9623aa83b6c7d1d614e4ca107d314185754f7"
+  },
+  "tests": [
+    {
+      "file": "expanded-native-20261214-220658.tap",
+      "ended": "2026-12-15T03:12:12.265Z",
+      "tests": 486,
+      "pass": 486,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 313792.5333,
+      "digest": "f1eccc856cd6d97877877ecf5396a4a5adc28be046634d4e0478ada1e543d526"
+    },
+    {
+      "file": "peer-20261215-102610.tap",
+      "ended": "2026-12-15T15:31:18.654Z",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 308292.312,
+      "digest": "6aba5daba129a1572c47d22205df63cf249e94bac428179d8b0c6354bed785f3"
+    },
+    {
+      "file": "recheck-20261215-130354.tap",
+      "ended": "2026-12-15T18:10:51.280Z",
+      "tests": 126,
+      "pass": 125,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 416585.0938,
+      "digest": "78c30e481e4db66da3cab11cd3d803d68f5296d9676e537480e665e38a58abab"
+    },
+    {
+      "file": "redo-tray-20261215-132018.tap",
+      "ended": "2026-12-15T18:20:28.841Z",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 10326.1349,
+      "digest": "4c36ea1aa89b7515c0ebb16689a568e83aedf0d7eaeac553ffb4b5ea6ed4f77a"
+    }
+  ],
+  "attempts": [
+    {
+      "version": "pre-drain",
+      "started": "2026-12-15T00:37:12.967Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "recordHash": "80333eb5b0c64fa8e7fcc5c240c36fe0be8d2243585faa24cbc472f84461c930",
+      "checks": [
+        {
+          "name": "geographic",
+          "attempt": 1,
+          "started": "2026-12-15T00:37:13.630Z",
+          "durationMs": 33230,
+          "passed": true,
+          "exit": 0,
+          "digest": "911d5abc31b3c473b7db9bc1ce7576246d3fff06ab1ca8d394d0546c37124dae",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 2,
+          "started": "2026-12-15T00:37:46.863Z",
+          "durationMs": 27157,
+          "passed": true,
+          "exit": 0,
+          "digest": "625fa5dd64c4d8e5fbbc43e11778d79ece8c519c1ea1b1a77a92cc111703809e",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 3,
+          "started": "2026-12-15T00:38:14.021Z",
+          "durationMs": 30614,
+          "passed": true,
+          "exit": 0,
+          "digest": "9a271a2f28008be765c8fd5617e7334916c7f0d7902104c074e006d91859e028",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 4,
+          "started": "2026-12-15T00:38:44.637Z",
+          "durationMs": 36957,
+          "passed": true,
+          "exit": 0,
+          "digest": "47649d00073cfd8bd3b4b5e9c07bd0404f2a105a6917841cefdaf6a2b3b889d1",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 5,
+          "started": "2026-12-15T00:39:21.595Z",
+          "durationMs": 28506,
+          "passed": true,
+          "exit": 0,
+          "digest": "1c0103aaa861a247d4bf0d01100911e3a5c98cae20c4be8f044ea6ef89962292",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 6,
+          "started": "2026-12-15T00:39:50.102Z",
+          "durationMs": 30215,
+          "passed": false,
+          "exit": 0,
+          "digest": "2cfc81f9947281906d07b99ca6d82046f090d0a32860f4f3225bd7de18eba5ea",
+          "clean": true,
+          "failure": {
+            "errors": [
+              "Error occurred in handler",
+              "verification was canceled"
+            ],
+            "lastStage": "local viewport restoration",
+            "tail": [
+              {
+                "id": 30,
+                "time": 1797295217849,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "id": 31,
+                "time": 1797295217907,
+                "phase": "storage",
+                "generation": 1
+              },
+              {
+                "id": 32,
+                "time": 1797295218749,
+                "phase": "storage",
+                "generation": 1
+              },
+              {
+                "id": 33,
+                "time": 1797295219354,
+                "phase": "storage",
+                "generation": 1
+              },
+              {
+                "time": 1797295219466,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 94
+              },
+              {
+                "id": 34,
+                "time": 1797295219496,
+                "phase": "shutdown-request"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "first freeze",
+      "started": "2026-12-15T00:44:51.427Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "ede14b460a52dd7364a2aa2fb5024c04e30aaf6ee026b26eeda6e2f60f64cb68",
+      "recordHash": "353ad9397f6b8f31dad64b38399d488708b0b55dc64d63a6b55c63762aa7c471",
+      "checks": [
+        {
+          "name": "geographic",
+          "attempt": 1,
+          "started": "2026-12-15T00:44:52.636Z",
+          "durationMs": 36739,
+          "passed": true,
+          "exit": 0,
+          "digest": "5c02781e9977bd643e5c7942153f74d0f4af6dd604df1b97ba80eab1b5505f08",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 2,
+          "started": "2026-12-15T00:45:29.377Z",
+          "durationMs": 26818,
+          "passed": true,
+          "exit": 0,
+          "digest": "b6f7b56ec1ce7d10321347cd779b891f65d06e7b90f4519bdaf84b8524c8a403",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 3,
+          "started": "2026-12-15T00:45:56.196Z",
+          "durationMs": 30711,
+          "passed": true,
+          "exit": 0,
+          "digest": "364deb920d4d476abe3a728edb5a5ac412aff27437f4f6f935241ab8834ecc1c",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 4,
+          "started": "2026-12-15T00:46:26.909Z",
+          "durationMs": 25340,
+          "passed": true,
+          "exit": 0,
+          "digest": "085a7bbc6bcbadc9a34d85f445e1c78bef9629d41b09e66c1a82a7cabea8df72",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 5,
+          "started": "2026-12-15T00:46:52.250Z",
+          "durationMs": 29371,
+          "passed": true,
+          "exit": 0,
+          "digest": "5576bfdb4687db45c5f254aa4c7b5bc7219e664b17b27e24f15275393babd30e",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 6,
+          "started": "2026-12-15T00:47:21.622Z",
+          "durationMs": 24354,
+          "passed": true,
+          "exit": 0,
+          "digest": "f626aed67c2b16bff65f0641d9af366b8510693eb565c243e9159bb4ef5e5eb2",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 7,
+          "started": "2026-12-15T00:47:45.977Z",
+          "durationMs": 27062,
+          "passed": true,
+          "exit": 0,
+          "digest": "ee0837b2df97836f8b436d3e0751d09a63a966d688401200e1b8c33419a21b11",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 8,
+          "started": "2026-12-15T00:48:13.040Z",
+          "durationMs": 29409,
+          "passed": true,
+          "exit": 0,
+          "digest": "325e394913fa27ffc9ba41e277050dc8cef6ff4d359bf111837baa26fdcd70f1",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 9,
+          "started": "2026-12-15T00:48:42.450Z",
+          "durationMs": 25272,
+          "passed": true,
+          "exit": 0,
+          "digest": "468edea62ac7e841a85031c19646f862f9a5b9e8b4d6022dd66a5b54a065e431",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 10,
+          "started": "2026-12-15T00:49:07.723Z",
+          "durationMs": 25683,
+          "passed": true,
+          "exit": 0,
+          "digest": "f860da5ac122a212e6b6b93fd7aa842d3f3bebd1cfc64d5205b0ef101f865228",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 11,
+          "started": "2026-12-15T00:49:33.408Z",
+          "durationMs": 27134,
+          "passed": true,
+          "exit": 0,
+          "digest": "8a222229555c7e0cb63731dcb239b7ec649d735f00e32e04e2c5e134ecd730cb",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 12,
+          "started": "2026-12-15T00:50:00.543Z",
+          "durationMs": 29931,
+          "passed": true,
+          "exit": 0,
+          "digest": "f96542584cd9d1457b26541a709cc4c6050425a5d6b93630381ac44434d61c68",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 13,
+          "started": "2026-12-15T00:50:30.476Z",
+          "durationMs": 28172,
+          "passed": true,
+          "exit": 0,
+          "digest": "0b39cf920b8b245a45b80fa636c0f636dedaaa8fb38d81303426ced40e5f568f",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 14,
+          "started": "2026-12-15T00:50:58.649Z",
+          "durationMs": 27182,
+          "passed": true,
+          "exit": 0,
+          "digest": "2b5f6a3e3fd698bf5b4b27f26b7b70b8a584801d5783671a999d5d2679935ddd",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 15,
+          "started": "2026-12-15T00:51:25.832Z",
+          "durationMs": 28928,
+          "passed": true,
+          "exit": 0,
+          "digest": "099c53baef2abc72bea228732e80c4eaa82a2681f9a8cf5ba87ead94c81712ed",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 16,
+          "started": "2026-12-15T00:51:54.761Z",
+          "durationMs": 36776,
+          "passed": true,
+          "exit": 0,
+          "digest": "0ab09c8963a18e9b909d6cec6ddf278195b354e04a0f679107cd7037ff0b8e1f",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 17,
+          "started": "2026-12-15T00:52:31.538Z",
+          "durationMs": 32699,
+          "passed": true,
+          "exit": 0,
+          "digest": "8bdb9a889e126970e4d8149a176b62f28a00b17eb69a0ed03a9830f141967a2a",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 18,
+          "started": "2026-12-15T00:53:04.238Z",
+          "durationMs": 29391,
+          "passed": true,
+          "exit": 0,
+          "digest": "6ad410a91c968cfcc90535d41e700e44918b0bb6de985fdc7ea7da15c781a65f",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 19,
+          "started": "2026-12-15T00:53:33.631Z",
+          "durationMs": 28189,
+          "passed": true,
+          "exit": 0,
+          "digest": "49c3a9bb7691107f3a31e1fe73c0de3738f86a053b2344553cf4c8ab005da2cc",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 20,
+          "started": "2026-12-15T00:54:01.823Z",
+          "durationMs": 69104,
+          "passed": true,
+          "exit": 0,
+          "digest": "438778c7700d2de93040f87579f92c1fb877c115ba1b8b21f5f35ea90f973bdf",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 1,
+          "started": "2026-12-15T00:55:10.930Z",
+          "durationMs": 152293,
+          "passed": true,
+          "exit": 0,
+          "digest": "8fe00128bf9491d12224349c9abf41d4f572f8f3f375c4334fba6e31c0cbede0",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 2,
+          "started": "2026-12-15T00:57:43.226Z",
+          "durationMs": 120058,
+          "passed": true,
+          "exit": 0,
+          "digest": "a096f28c61d6d03c9f18ab044da6c2694da88a83960103668c8f8796997cd81b",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 3,
+          "started": "2026-12-15T00:59:43.285Z",
+          "durationMs": 160356,
+          "passed": true,
+          "exit": 0,
+          "digest": "a0f7ed0094d5710d9a744e82463bb21a1965b88dcf672921ab7b592feccffb35",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 4,
+          "started": "2026-12-15T01:02:23.643Z",
+          "durationMs": 168252,
+          "passed": true,
+          "exit": 0,
+          "digest": "5347993640871bf3de1baed0c289df54b2663b120446859d97da8b4e9f781501",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 5,
+          "started": "2026-12-15T01:05:11.896Z",
+          "durationMs": 120302,
+          "passed": true,
+          "exit": 0,
+          "digest": "d6e061752c30923ab936217522def4a46174133820313552c32bec988ee986c6",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 6,
+          "started": "2026-12-15T01:07:12.201Z",
+          "durationMs": 108158,
+          "passed": true,
+          "exit": 0,
+          "digest": "88724f286084809f29caf0e472bfab4895efe72fec927e526cce7bb71c970622",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 7,
+          "started": "2026-12-15T01:09:00.361Z",
+          "durationMs": 184822,
+          "passed": true,
+          "exit": 0,
+          "digest": "4f382ae2db93fd1160dd32b33427513f020b348f0a37262844e48578c8092ed7",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 8,
+          "started": "2026-12-15T01:12:05.186Z",
+          "durationMs": 349577,
+          "passed": true,
+          "exit": 0,
+          "digest": "1e56741003b194ec2c33d25cc19b45b0c5fe94395fd4c1e7c07fd8e074ee7f0e",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 9,
+          "started": "2026-12-15T01:17:54.770Z",
+          "durationMs": 184517,
+          "passed": true,
+          "exit": 0,
+          "digest": "77818ba0bcac32baadc77ddba438cfc570387e8dfcfe27a66945f6f125980e1a",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 10,
+          "started": "2026-12-15T01:20:59.290Z",
+          "durationMs": 115672,
+          "passed": true,
+          "exit": 0,
+          "digest": "ef5b0eb084454e35546819f3ccfb8b99fe839881879d96601b370423be002ccd",
+          "clean": true
+        },
+        {
+          "name": "peers",
+          "attempt": 1,
+          "started": "2026-12-15T01:22:54.966Z",
+          "durationMs": 252393,
+          "passed": false,
+          "exit": 1,
+          "digest": "8e874dc2592fa4785b5d675e23b046d813ff9acf4020d24b8e2398334ffba471",
+          "phasesPassed": 14,
+          "cleanServices": 6,
+          "failure": {
+            "errors": [],
+            "lastStage": "republished approximate pin",
+            "tail": [
+              {
+                "time": 1797297832896,
+                "phase": "directory-pending"
+              },
+              {
+                "time": 1797297849641,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298024175,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298024175,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298024177,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298024178,
+                "phase": "cancel",
+                "generation": 1,
+                "operation": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "first freeze",
+      "started": "2026-12-15T01:30:03.177Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "ede14b460a52dd7364a2aa2fb5024c04e30aaf6ee026b26eeda6e2f60f64cb68",
+      "recordHash": "9747673873019cecb29bfcff6eeaa0727fee5d50df8a606d1fae8ee432d3bb99",
+      "checks": [
+        {
+          "name": "peers",
+          "attempt": 1,
+          "started": "2026-12-15T01:30:07.271Z",
+          "durationMs": 270349,
+          "passed": false,
+          "exit": 1,
+          "digest": "9b9f65fabc6ae2f778f4ed6e3119b5a08c50b2b77c36800fd6425b284821c0dd",
+          "phasesPassed": 10,
+          "cleanServices": 6,
+          "failure": {
+            "errors": [],
+            "lastStage": "reader receives exact consent",
+            "tail": [
+              {
+                "time": 1797298245620,
+                "phase": "directory-pending"
+              },
+              {
+                "time": 1797298353393,
+                "phase": "directory-pending"
+              },
+              {
+                "time": 1797298477025,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298477025,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298477027,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298477027,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "first freeze",
+      "started": "2026-12-15T01:37:16.356Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "ede14b460a52dd7364a2aa2fb5024c04e30aaf6ee026b26eeda6e2f60f64cb68",
+      "recordHash": "03be43e10672940662e8b5a30ca57fc00a5e7c4f8a0b285397c2e2e3794dce08",
+      "checks": [
+        {
+          "name": "peers",
+          "attempt": 1,
+          "started": "2026-12-15T01:37:20.997Z",
+          "durationMs": 236196,
+          "passed": false,
+          "exit": 1,
+          "digest": "7fea8506df2180de5676972bdfa0038dd533e4d606714c5119e9cf67fe374f95",
+          "phasesPassed": 33,
+          "cleanServices": 3,
+          "failure": {
+            "errors": [],
+            "lastStage": "complete accepted community evidence",
+            "tail": [
+              {
+                "time": 1797298798903,
+                "phase": "directory-pending"
+              },
+              {
+                "time": 1797298835221,
+                "phase": "cancel",
+                "generation": 2,
+                "operation": 0
+              },
+              {
+                "time": 1797298848229,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797298848229,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 1215
+              },
+              {
+                "time": 1797298848231,
+                "phase": "cancel",
+                "generation": 1,
+                "operation": 0
+              },
+              {
+                "time": 1797298848232,
+                "phase": "cancel",
+                "generation": 3,
+                "operation": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "first freeze",
+      "started": "2026-12-15T02:58:25.716Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "ede14b460a52dd7364a2aa2fb5024c04e30aaf6ee026b26eeda6e2f60f64cb68",
+      "recordHash": "91c210dc5ee2702b2ff482e41f658cc8853d0a328e3742191009760fcfefe63d",
+      "checks": [
+        {
+          "name": "peers",
+          "attempt": 1,
+          "started": "2026-12-15T02:58:44.793Z",
+          "durationMs": 212269,
+          "passed": false,
+          "exit": 1,
+          "digest": "94f9fb6b09c3f534d5b1ab2e423680b7258aff3d88e64159e6a1d858c34c28e9",
+          "phasesPassed": 16,
+          "cleanServices": 6,
+          "failure": {
+            "errors": [],
+            "lastStage": "detach clears publication",
+            "tail": [
+              {
+                "time": 1797303585610,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797303600272,
+                "phase": "cancel",
+                "generation": 1,
+                "operation": 0
+              },
+              {
+                "time": 1797303727705,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797303727706,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797303727709,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "time": 1797303727710,
+                "phase": "cancel",
+                "generation": 2,
+                "operation": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "qualification",
+      "started": "2026-12-15T03:15:04.617Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "cbef6398430b51101d1fe3e6911674db34ab804dd0a84416ed87d80081225ab4",
+      "recordHash": "49c0700e90fbc1240fd49fc56575684c094d7594553241fc03ba1d0fe0b809de",
+      "checks": [
+        {
+          "name": "geographic",
+          "attempt": 1,
+          "started": "2026-12-15T03:15:27.640Z",
+          "durationMs": 113258,
+          "passed": true,
+          "exit": 0,
+          "digest": "4c9b88a7f3c8ab7de8f698bebfad2d5c589d8b99ec62cee6948f1e06157f9cf1",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 2,
+          "started": "2026-12-15T03:17:20.901Z",
+          "durationMs": 66327,
+          "passed": false,
+          "exit": 0,
+          "digest": "5c894e4efc3f7ad5e461cf4f3d04e2fd82bbf3c6066412137258cfc50a831564",
+          "clean": true,
+          "failure": {
+            "errors": [
+              "Renderer:"
+            ],
+            "lastStage": "local viewport restoration",
+            "tail": [
+              {
+                "id": 35,
+                "time": 1797304706130,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "time": 1797304706342,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 124
+              },
+              {
+                "id": 36,
+                "time": 1797304706348,
+                "phase": "shutdown-request"
+              },
+              {
+                "id": 37,
+                "time": 1797304706348,
+                "phase": "shutdown-request"
+              },
+              {
+                "id": 38,
+                "time": 1797304706349,
+                "phase": "shutdown-request"
+              },
+              {
+                "id": 39,
+                "time": 1797304706351,
+                "phase": "shutdown-request"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "qualification",
+      "started": "2026-12-15T08:40:40.131Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "cbef6398430b51101d1fe3e6911674db34ab804dd0a84416ed87d80081225ab4",
+      "recordHash": "e1ab76199dda332db2c6109417e564850c4e43f2eb8f8e286e663515d2515a18",
+      "checks": [
+        {
+          "name": "geographic",
+          "attempt": 1,
+          "started": "2026-12-15T08:40:46.257Z",
+          "durationMs": 23450942,
+          "passed": false,
+          "exit": 1,
+          "digest": "cbdb20fc17308990dc68323c7ae453289e4a926e2e131514ca6ed22a8811de46",
+          "clean": false,
+          "failure": {
+            "errors": [
+              "timed out"
+            ],
+            "lastStage": "authenticated splash status",
+            "tail": [
+              {
+                "id": 3,
+                "time": 1797324073553,
+                "phase": "identity",
+                "generation": 1
+              },
+              {
+                "time": 1797347490281,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "id": 4,
+                "time": 1797347490419,
+                "phase": "shutdown-request"
+              },
+              {
+                "id": 5,
+                "time": 1797347490420,
+                "phase": "shutdown-request"
+              },
+              {
+                "id": 6,
+                "time": 1797347490421,
+                "phase": "shutdown-request"
+              },
+              {
+                "id": 7,
+                "time": 1797347490443,
+                "phase": "shutdown-request"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "qualification",
+      "started": "2026-12-15T15:12:51.204Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "cbef6398430b51101d1fe3e6911674db34ab804dd0a84416ed87d80081225ab4",
+      "recordHash": "5fa0a36109d86bbcc0a6179bfa3d578870bee39832f0adc15a0fc8c16450a833",
+      "checks": [
+        {
+          "name": "geographic",
+          "attempt": 1,
+          "started": "2026-12-15T15:13:24.216Z",
+          "durationMs": 79746,
+          "passed": true,
+          "exit": 0,
+          "digest": "faa1a209e8354a7f60937b2b605aea83ec9a1515d09409757b71cfe298fbe45e",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 2,
+          "started": "2026-12-15T15:14:43.964Z",
+          "durationMs": 45229,
+          "passed": true,
+          "exit": 0,
+          "digest": "b6ad0638a09d3626198a307b0cfbe4ef8c95a0a1fc3c08574ab52d66718d1917",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 3,
+          "started": "2026-12-15T15:15:29.194Z",
+          "durationMs": 41526,
+          "passed": true,
+          "exit": 0,
+          "digest": "7aef8d5857bafdb811449a251c6a5cb52512ddfb04b4c359dc126edd7faed9df",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 4,
+          "started": "2026-12-15T15:16:10.721Z",
+          "durationMs": 40971,
+          "passed": true,
+          "exit": 0,
+          "digest": "e70498928bf43e5a8149031fbeae5c69d32c6eb4eb7607f3aac22d5d006ba488",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 5,
+          "started": "2026-12-15T15:16:51.693Z",
+          "durationMs": 44643,
+          "passed": true,
+          "exit": 0,
+          "digest": "24c72a09bae6193515c88bbbedd378cf899e95157d196c0b705c6706315962d2",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 6,
+          "started": "2026-12-15T15:17:36.338Z",
+          "durationMs": 56693,
+          "passed": true,
+          "exit": 0,
+          "digest": "5fe4ecfe5b9acb29a3103804edd70759663a48953e20626267e782cfa794ecb8",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 7,
+          "started": "2026-12-15T15:18:33.032Z",
+          "durationMs": 56192,
+          "passed": true,
+          "exit": 0,
+          "digest": "66c6e2399118dcc4c54c9168640bd4d02eb8af46e3bfe3daf839d9c57b7a5688",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 8,
+          "started": "2026-12-15T15:19:29.226Z",
+          "durationMs": 62397,
+          "passed": true,
+          "exit": 0,
+          "digest": "d8e366f2b19d1ec1ee98b15f71031924fd0cc7cdea8b45ad15815b6682cf28f7",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 9,
+          "started": "2026-12-15T15:20:31.626Z",
+          "durationMs": 89601,
+          "passed": true,
+          "exit": 0,
+          "digest": "e116b46123de4c7724b2b8cd1b6beba4906180dbdca7c9647831cb894d9c4616",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 10,
+          "started": "2026-12-15T15:22:01.229Z",
+          "durationMs": 208245,
+          "passed": false,
+          "exit": 1,
+          "digest": "524dfd0cf454eff462fefb575ccf192ecfda7863a6573689dd21abbcf961fc4d",
+          "clean": false,
+          "failure": {
+            "errors": [
+              "Timed out"
+            ],
+            "lastStage": "field fixture starter settings",
+            "tail": [
+              {
+                "id": 23,
+                "time": 1797348315053,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "id": 24,
+                "time": 1797348320058,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "id": 25,
+                "time": 1797348325075,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "time": 1797348328481,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              },
+              {
+                "id": 26,
+                "time": 1797348329211,
+                "phase": "shutdown-request"
+              },
+              {
+                "id": 27,
+                "time": 1797348329213,
+                "phase": "shutdown-request"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "qualification",
+      "started": "2026-12-15T15:31:29.723Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "cbef6398430b51101d1fe3e6911674db34ab804dd0a84416ed87d80081225ab4",
+      "recordHash": "cd27d9c7a51994ff355235ca5c6cb5ac92f68519d557275176a9d0ee91b5baa6",
+      "checks": [
+        {
+          "name": "geographic",
+          "attempt": 1,
+          "started": "2026-12-15T15:31:33.748Z",
+          "durationMs": 50289,
+          "passed": true,
+          "exit": 0,
+          "digest": "f2f5acf83989dc76095eef02758ac45f57f712b3a43d3347d3eebe68301d082d",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 2,
+          "started": "2026-12-15T15:32:24.039Z",
+          "durationMs": 41478,
+          "passed": true,
+          "exit": 0,
+          "digest": "f848da29a848dbf5d72d51476229011cf97185e6854ed5a63bfea80694800b6d",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 3,
+          "started": "2026-12-15T15:33:05.518Z",
+          "durationMs": 42818,
+          "passed": true,
+          "exit": 0,
+          "digest": "db9b61ab5447385079ad9523cbf50d1237591f1dbed82474c2f6b01f7f93ec58",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 4,
+          "started": "2026-12-15T15:33:48.337Z",
+          "durationMs": 42920,
+          "passed": true,
+          "exit": 0,
+          "digest": "446a32335d02c51d384524f6d5df6a68d054e78c963a40e860099f09db91266d",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 5,
+          "started": "2026-12-15T15:34:31.258Z",
+          "durationMs": 40131,
+          "passed": true,
+          "exit": 0,
+          "digest": "1edd906214dea6837d9161fa0419d292e45f40193eb28f8f957fae1f60b9d5b3",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 6,
+          "started": "2026-12-15T15:35:11.390Z",
+          "durationMs": 38314,
+          "passed": true,
+          "exit": 0,
+          "digest": "ae557768ec2b21dc89590e5072f9626b57140a7242c67c2d1bf0cc0627f9ae7e",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 7,
+          "started": "2026-12-15T15:35:49.705Z",
+          "durationMs": 38022,
+          "passed": true,
+          "exit": 0,
+          "digest": "28b0d057671f55a3aaca4a01ced4e2aaa7653aeec159db29d1498627a12e0918",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 8,
+          "started": "2026-12-15T15:36:27.728Z",
+          "durationMs": 43376,
+          "passed": true,
+          "exit": 0,
+          "digest": "8f4f4a5457a5bc3d111f0834d12b35a418ce09f27a086d8d31a1828aec015a3d",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 9,
+          "started": "2026-12-15T15:37:11.105Z",
+          "durationMs": 45258,
+          "passed": true,
+          "exit": 0,
+          "digest": "01329ce39ea4c4665b652310200d9dfc757873b0c060940597d58e636b0cfd7f",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 10,
+          "started": "2026-12-15T15:37:56.365Z",
+          "durationMs": 37247,
+          "passed": true,
+          "exit": 0,
+          "digest": "d951fbeceaa98413ff4100bb53c21d715ae181714b4d30d582ba813a6e264486",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 11,
+          "started": "2026-12-15T15:38:33.613Z",
+          "durationMs": 80485,
+          "passed": true,
+          "exit": 0,
+          "digest": "43f1e701757dfc68a308aa380c7b809d3a4ffdc02f11d2628249d2db6336eb16",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 12,
+          "started": "2026-12-15T15:39:54.100Z",
+          "durationMs": 127074,
+          "passed": false,
+          "exit": 1,
+          "digest": "6085feea187504c0b1d56e08d25f5c6d97db9632d21cadd4eb3b36a59fa7642d",
+          "clean": false,
+          "failure": {
+            "errors": [],
+            "lastStage": "authenticated splash status",
+            "tail": [
+              {
+                "id": 1,
+                "time": 1797349199968,
+                "phase": "context",
+                "document": 0
+              },
+              {
+                "id": 2,
+                "time": 1797349283135,
+                "phase": "identity",
+                "generation": 1
+              },
+              {
+                "id": 3,
+                "time": 1797349283281,
+                "phase": "identity",
+                "generation": 1
+              },
+              {
+                "time": 1797349304699,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "qualification",
+      "started": "2026-12-15T15:43:39.917Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "cbef6398430b51101d1fe3e6911674db34ab804dd0a84416ed87d80081225ab4",
+      "recordHash": "5cc8764c54223edabf50cd52083ac1496a1e1578f9d869fdc29755a8c4bd362c",
+      "checks": [
+        {
+          "name": "geographic",
+          "attempt": 1,
+          "started": "2026-12-15T15:48:57.452Z",
+          "durationMs": 37588,
+          "passed": true,
+          "exit": 0,
+          "digest": "5b6ae0c3570de0fcf1c86448d01168c9b274e3fd3bd42ba891d39cbd05a2145b",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 2,
+          "started": "2026-12-15T15:49:55.090Z",
+          "durationMs": 37847,
+          "passed": true,
+          "exit": 0,
+          "digest": "e0aad30ba5dc476b7ee3fceaf4b3010b3f2f4062ba27a85147588f2898685d7d",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 3,
+          "started": "2026-12-15T15:50:58.014Z",
+          "durationMs": 38703,
+          "passed": true,
+          "exit": 0,
+          "digest": "78ee0abf403f8e10148858e399ca2a4253fdd7ca3394de74dc9975ab6b7bb046",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 4,
+          "started": "2026-12-15T15:51:51.754Z",
+          "durationMs": 45680,
+          "passed": true,
+          "exit": 0,
+          "digest": "20339a52fa1c5ab95a3d3ee6872b10e695f9bcfffe4441d3ba035ce424b6042d",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 5,
+          "started": "2026-12-15T15:52:52.461Z",
+          "durationMs": 37554,
+          "passed": true,
+          "exit": 0,
+          "digest": "c00b4d9c0f93397eed13359e269ecb0977b3847867a60303773cd2e8be6b0549",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 6,
+          "started": "2026-12-15T15:53:35.032Z",
+          "durationMs": 37690,
+          "passed": true,
+          "exit": 0,
+          "digest": "39b605072207c184abf9269c77023e728133b4a6163c520f34ed0b05b5aa0f67",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 7,
+          "started": "2026-12-15T15:54:17.738Z",
+          "durationMs": 37759,
+          "passed": true,
+          "exit": 0,
+          "digest": "fa00a7ac9535301a288df663f9dda6dcfe34364012e4b699419ca7b203975ddf",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 8,
+          "started": "2026-12-15T15:55:00.503Z",
+          "durationMs": 35594,
+          "passed": true,
+          "exit": 0,
+          "digest": "3acb99d1c3beef1f8ac051ed0ecad73292c65bf91cb22f18cec79a11695bb6ce",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 9,
+          "started": "2026-12-15T15:55:41.103Z",
+          "durationMs": 36617,
+          "passed": true,
+          "exit": 0,
+          "digest": "9566eb39f995568015e66db9e31c8698524260cf73594aacb3ef3df7a206715a",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 10,
+          "started": "2026-12-15T15:56:22.725Z",
+          "durationMs": 36083,
+          "passed": true,
+          "exit": 0,
+          "digest": "99e06cbf65568aeadf560e3394e0938c0b9ced1bd16fb42a392ca70fa065c8b1",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 11,
+          "started": "2026-12-15T15:57:03.817Z",
+          "durationMs": 36597,
+          "passed": true,
+          "exit": 0,
+          "digest": "7d105ec083f906a97fbd1a6f96127946b955cda61d2f78d9d08e6f1b7efc0a3d",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 12,
+          "started": "2026-12-15T15:57:45.418Z",
+          "durationMs": 34182,
+          "passed": true,
+          "exit": 0,
+          "digest": "309555ae433e99cf60da327c55f94d594aa1580a0c4938cf55ada3d2a7449a65",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 13,
+          "started": "2026-12-15T15:58:24.610Z",
+          "durationMs": 71627,
+          "passed": true,
+          "exit": 0,
+          "digest": "0cf3f535b36d486234bc84f6e2586020ed7f23585b3e7fb3813a9ef2d6742648",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 14,
+          "started": "2026-12-15T15:59:41.250Z",
+          "durationMs": 70437,
+          "passed": true,
+          "exit": 0,
+          "digest": "b8a825e0a74804e174ba81e4a4ec6373f270849ca906940e182b73134b8fd095",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 15,
+          "started": "2026-12-15T16:00:56.712Z",
+          "durationMs": 71246,
+          "passed": true,
+          "exit": 0,
+          "digest": "76b109df5d0cefefcff9b4293e9da7fdfe519c5cb81f26a13d0944aea379aa57",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 16,
+          "started": "2026-12-15T16:02:12.963Z",
+          "durationMs": 70299,
+          "passed": true,
+          "exit": 0,
+          "digest": "f393cbeb5417f20318721350a44c14fe1dba5f9a99dca6b24b940733dcaa6569",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 17,
+          "started": "2026-12-15T16:03:38.293Z",
+          "durationMs": 74482,
+          "passed": true,
+          "exit": 0,
+          "digest": "94e40cf93a73bd965db84f0ee77ed7c309624c61269b0f2bbb096fd25d1262d3",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 18,
+          "started": "2026-12-15T16:04:57.786Z",
+          "durationMs": 75959,
+          "passed": true,
+          "exit": 0,
+          "digest": "adcc7b067ec42b8f3a2de384a769af7404b74fe51817c34aff31dd8254f281e9",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 19,
+          "started": "2026-12-15T16:06:18.763Z",
+          "durationMs": 74685,
+          "passed": true,
+          "exit": 0,
+          "digest": "cc7b6c6792e1d6baf4ca38b3ceae050300b4eea3b98a06252bdfe4b3566ead95",
+          "clean": true
+        },
+        {
+          "name": "geographic",
+          "attempt": 20,
+          "started": "2026-12-15T16:07:43.477Z",
+          "durationMs": 74467,
+          "passed": true,
+          "exit": 0,
+          "digest": "86a90d1bed7ed9665e3eb88532d3f06176c58a07edb8614927612c91b930716e",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 1,
+          "started": "2026-12-15T16:09:02.955Z",
+          "durationMs": 295631,
+          "passed": true,
+          "exit": 0,
+          "digest": "9009fb46543c667c865c58d10cbf475d3ce7fee93f8255884b9185be3be60526",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 2,
+          "started": "2026-12-15T16:14:03.606Z",
+          "durationMs": 295778,
+          "passed": true,
+          "exit": 0,
+          "digest": "bf8ee310ccfa2a6ed96d92884295e3cb59ea80051e2afdaa61f1bb171e6742dc",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 3,
+          "started": "2026-12-15T16:19:04.407Z",
+          "durationMs": 196746,
+          "passed": false,
+          "exit": 1,
+          "digest": "5f8f7759ed2b8d66164ef27a4b2aac3a24bdf42a3df215dd37e97f841f9d6341",
+          "clean": false,
+          "failure": {
+            "errors": [
+              "Timed out"
+            ],
+            "lastStage": "field fixture starter settings",
+            "tail": [
+              {
+                "id": 38,
+                "time": 1797351716727,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "id": 39,
+                "time": 1797351721731,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "id": 40,
+                "time": 1797351726739,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "id": 41,
+                "time": 1797351731744,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "id": 42,
+                "time": 1797351736735,
+                "phase": "context",
+                "document": 2
+              },
+              {
+                "time": 1797351739134,
+                "phase": "cancel",
+                "generation": 0,
+                "operation": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "version": "qualification",
+      "started": "2026-12-15T16:24:05.272Z",
+      "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+      "sourceManifest": "cbef6398430b51101d1fe3e6911674db34ab804dd0a84416ed87d80081225ab4",
+      "recordHash": "4707914051004fd3a6c1bd94ecffbe16343860b16d110fc9057cc17f80e2adf5",
+      "checks": [
+        {
+          "name": "field",
+          "attempt": 1,
+          "started": "2026-12-15T16:24:13.784Z",
+          "durationMs": 279838,
+          "passed": true,
+          "exit": 0,
+          "digest": "6267c54de3e506a3d0bbbd7c40aa5270b527763c4da56d79f98946d9275a4097",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 2,
+          "started": "2026-12-15T16:28:58.634Z",
+          "durationMs": 297668,
+          "passed": true,
+          "exit": 0,
+          "digest": "d5c0e23e8bbbd1fdfb8d73457778bfe11420b7ffb5b3434cb6d2da318ac35948",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 3,
+          "started": "2026-12-15T16:34:01.312Z",
+          "durationMs": 440362,
+          "passed": true,
+          "exit": 0,
+          "digest": "947f0fc8a6e0311df9941767941ea3800dec06403065d1bda7a40b8afdc41610",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 4,
+          "started": "2026-12-15T16:41:41.788Z",
+          "durationMs": 278718,
+          "passed": true,
+          "exit": 0,
+          "digest": "c48621775caac1fa16370fe1650109c51b7166b3287b097cd8bc25a8071c8c2c",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 5,
+          "started": "2026-12-15T16:46:50.647Z",
+          "durationMs": 107652,
+          "passed": true,
+          "exit": 0,
+          "digest": "7e813a3685b64d875f461b0231275d0c39d7a38f69dba6815bd12365d59f9deb",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 6,
+          "started": "2026-12-15T16:48:43.314Z",
+          "durationMs": 92276,
+          "passed": true,
+          "exit": 0,
+          "digest": "325a81913973d489c22582061ddefb06eb154f1eb24fe891566201762ce243ad",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 7,
+          "started": "2026-12-15T16:50:20.597Z",
+          "durationMs": 119452,
+          "passed": true,
+          "exit": 0,
+          "digest": "3a9df36419645e47ea317434466c43e9ddabb7df9b4be1a497938328c3f3f14e",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 8,
+          "started": "2026-12-15T16:52:30.083Z",
+          "durationMs": 110046,
+          "passed": true,
+          "exit": 0,
+          "digest": "f3f63125503ed831c1b7b64887b2aa69198eb140cc1f733d39f46f0c0e2e2f1f",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 9,
+          "started": "2026-12-15T16:54:25.148Z",
+          "durationMs": 98052,
+          "passed": true,
+          "exit": 0,
+          "digest": "4cddb38acd158ae570161d88dbc1b19b4f5f4644beab8d061fe4aba12fa17c4b",
+          "clean": true
+        },
+        {
+          "name": "field",
+          "attempt": 10,
+          "started": "2026-12-15T16:56:08.214Z",
+          "durationMs": 88877,
+          "passed": true,
+          "exit": 0,
+          "digest": "a18872f3697a784ee9f2fb4c7a8fbb3be2e4e62c259b315d4eb45f716cae90f8",
+          "clean": true
+        },
+        {
+          "name": "peers",
+          "attempt": 1,
+          "started": "2026-12-15T16:57:42.099Z",
+          "durationMs": 185619,
+          "passed": true,
+          "exit": 0,
+          "digest": "f19b8e30cf141ac0188eadc6b3e3f30255f514e7d342e77e82172d02ccf49927",
+          "phasesPassed": 34,
+          "cleanServices": 6
+        },
+        {
+          "name": "peers",
+          "attempt": 2,
+          "started": "2026-12-15T17:00:52.725Z",
+          "durationMs": 171308,
+          "passed": true,
+          "exit": 0,
+          "digest": "22d9f8e9121b56e0b349b052139d114aef61985efad6fab9cb55f57241652bc6",
+          "phasesPassed": 34,
+          "cleanServices": 6
+        },
+        {
+          "name": "peers",
+          "attempt": 3,
+          "started": "2026-12-15T17:03:49.041Z",
+          "durationMs": 200689,
+          "passed": true,
+          "exit": 0,
+          "digest": "7b9c0868f63a52a5791340ef3e8dcf657c56c923ef45e02e812ae22a40f65577",
+          "phasesPassed": 34,
+          "cleanServices": 6
+        }
+      ]
+    }
+  ],
+  "regression": {
+    "generatedAt": "2026-12-15T18:03:42.010Z",
+    "node": "v24.24.0",
+    "counts": {
+      "tests": 6404,
+      "passed": 6314,
+      "failed": 50,
+      "cancelled": 0,
+      "skipped": 40,
+      "todo": 0,
+      "suites": 0
+    },
+    "durationMs": 3389078.411,
+    "reportHash": "9738f578a4cb04821fa82e052a3957f1fa29bb2460939da24ba0be0af91f1d58",
+    "replay": [
+      {
+        "file": "test/trellis-references-ui.test.mjs",
+        "at": "2026-12-15T18:11:35.242Z",
+        "ms": 16412,
+        "results": [
+          {
+            "line": "52",
+            "onBase": "failed"
+          },
+          {
+            "line": "657",
+            "onBase": "failed"
+          },
+          {
+            "line": "675",
+            "onBase": "failed"
+          },
+          {
+            "line": "675",
+            "onBase": "failed"
+          },
+          {
+            "line": "733",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-ui-cleanup.test.cjs",
+        "at": "2026-12-15T18:11:51.661Z",
+        "ms": 1017,
+        "results": [
+          {
+            "line": "613",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/scheduler-managed-editing.test.cjs",
+        "at": "2026-12-15T18:11:52.678Z",
+        "ms": 18689,
+        "results": [
+          {
+            "line": "18",
+            "onBase": "failed"
+          },
+          {
+            "line": "18",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/fold-controls-pointer-electron.test.cjs",
+        "at": "2026-12-15T18:12:11.367Z",
+        "ms": 16738,
+        "results": [
+          {
+            "line": "7",
+            "onBase": "failed"
+          },
+          {
+            "line": "7",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/fold-controls-production-electron.test.cjs",
+        "at": "2026-12-15T18:12:28.105Z",
+        "ms": 6515,
+        "results": [
+          {
+            "line": "3",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/garden-editor-recovery-electron.test.cjs",
+        "at": "2026-12-15T18:12:34.620Z",
+        "ms": 5369,
+        "results": [
+          {
+            "line": "6",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/garden-invite-delivery-electron.test.cjs",
+        "at": "2026-12-15T18:12:39.989Z",
+        "ms": 4831,
+        "results": [
+          {
+            "line": "15",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/garden-settings-focus-electron.test.cjs",
+        "at": "2026-12-15T18:12:44.821Z",
+        "ms": 36450,
+        "results": [
+          {
+            "line": "6",
+            "onBase": "failed"
+          },
+          {
+            "line": "6",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/garden-structures-electron.test.cjs",
+        "at": "2026-12-15T18:13:21.271Z",
+        "ms": 89344,
+        "results": [
+          {
+            "line": "5",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/link-highlights-electron.test.cjs",
+        "at": "2026-12-15T18:14:50.616Z",
+        "ms": 4640,
+        "results": [
+          {
+            "line": "5",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/module-creation-electron.test.cjs",
+        "at": "2026-12-15T18:14:55.257Z",
+        "ms": 4864,
+        "results": [
+          {
+            "line": "3",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/narration-electron.test.cjs",
+        "at": "2026-12-15T18:15:00.121Z",
+        "ms": 4070,
+        "results": [
+          {
+            "line": "15",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/object-details-electron.test.cjs",
+        "at": "2026-12-15T18:15:04.191Z",
+        "ms": 13487,
+        "results": [
+          {
+            "line": "6",
+            "onBase": "failed"
+          },
+          {
+            "line": "22",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/planting-image-cache-electron.test.cjs",
+        "at": "2026-12-15T18:15:17.679Z",
+        "ms": 17727,
+        "results": [
+          {
+            "line": "9",
+            "onBase": "failed"
+          },
+          {
+            "line": "9",
+            "onBase": "failed"
+          },
+          {
+            "line": "9",
+            "onBase": "failed"
+          },
+          {
+            "line": "9",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/scheduler-summary-electron.test.cjs",
+        "at": "2026-12-15T18:15:35.407Z",
+        "ms": 5132,
+        "results": [
+          {
+            "line": "6",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/scheduler-viewport-electron.test.cjs",
+        "at": "2026-12-15T18:15:40.540Z",
+        "ms": 4594,
+        "results": [
+          {
+            "line": "5",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-collaboration-electron.test.cjs",
+        "at": "2026-12-15T18:15:45.134Z",
+        "ms": 2285,
+        "results": [
+          {
+            "line": "6",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-file-opening.test.cjs",
+        "at": "2026-12-15T18:15:47.420Z",
+        "ms": 10009,
+        "results": [
+          {
+            "line": "32",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-first-open-electron.test.cjs",
+        "at": "2026-12-15T18:15:57.429Z",
+        "ms": 46811,
+        "results": [
+          {
+            "line": "5",
+            "onBase": "passed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-identity-gate.test.cjs",
+        "at": "2026-12-15T18:16:44.240Z",
+        "ms": 1948,
+        "results": [
+          {
+            "line": "167",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-inventories-electron.test.cjs",
+        "at": "2026-12-15T18:16:46.189Z",
+        "ms": 3843,
+        "results": [
+          {
+            "line": "11",
+            "onBase": "failed"
+          },
+          {
+            "line": "18",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-library-layout-electron.test.cjs",
+        "at": "2026-12-15T18:16:50.033Z",
+        "ms": 16329,
+        "results": [
+          {
+            "line": "3",
+            "onBase": "passed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-lifecycle-electron.test.cjs",
+        "at": "2026-12-15T18:17:06.362Z",
+        "ms": 18208,
+        "results": [
+          {
+            "line": "68",
+            "onBase": "failed"
+          },
+          {
+            "line": "73",
+            "onBase": "failed"
+          },
+          {
+            "line": "78",
+            "onBase": "failed"
+          },
+          {
+            "line": "86",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-live-preferences-electron.test.cjs",
+        "at": "2026-12-15T18:17:24.570Z",
+        "ms": 5016,
+        "results": [
+          {
+            "line": "4",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-personal-profile-electron.test.cjs",
+        "at": "2026-12-15T18:17:29.586Z",
+        "ms": 12173,
+        "results": [
+          {
+            "line": "8",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-popup-electron.test.cjs",
+        "at": "2026-12-15T18:17:41.760Z",
+        "ms": 33399,
+        "results": [
+          {
+            "line": "2",
+            "onBase": "passed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-tray-electron.test.cjs",
+        "at": "2026-12-15T18:18:15.160Z",
+        "ms": 61111,
+        "results": [
+          {
+            "line": "5",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-garden-communities.test.mjs",
+        "at": "2026-12-15T18:19:16.272Z",
+        "ms": 47622,
+        "results": [
+          {
+            "line": "712",
+            "onBase": "passed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-phase5-recovery.test.mjs",
+        "at": "2026-12-15T18:20:03.894Z",
+        "ms": 13996,
+        "results": [
+          {
+            "line": "52",
+            "onBase": "failed"
+          },
+          {
+            "line": "79",
+            "onBase": "failed"
+          }
+        ]
+      },
+      {
+        "file": "test/trellis-proof-native.test.mjs",
+        "at": "2026-12-15T18:20:17.891Z",
+        "ms": 438,
+        "results": [
+          {
+            "line": "1",
+            "onBase": "failed",
+            "reason": "Contract revision 6 compared with a hard-coded 5 at module load"
+          }
+        ]
+      }
+    ],
+    "rechecks": [
+      [
+        {
+          "at": "2026-12-15T18:20:36.798Z",
+          "file": "test/trellis-first-open-electron.test.cjs",
+          "ms": 46888,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:21:23.692Z",
+          "file": "test/trellis-library-layout-electron.test.cjs",
+          "ms": 15833,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:21:39.525Z",
+          "file": "test/trellis-popup-electron.test.cjs",
+          "ms": 32976,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:22:12.502Z",
+          "file": "test/trellis-garden-communities.test.mjs",
+          "ms": 54338,
+          "passed": true
+        }
+      ],
+      [
+        {
+          "at": "2026-12-15T18:23:19.388Z",
+          "file": "test/trellis-first-open-electron.test.cjs",
+          "ms": 46616,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:24:06.010Z",
+          "file": "test/trellis-library-layout-electron.test.cjs",
+          "ms": 15321,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:24:21.331Z",
+          "file": "test/trellis-popup-electron.test.cjs",
+          "ms": 33615,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:24:54.946Z",
+          "file": "test/trellis-garden-communities.test.mjs",
+          "ms": 53221,
+          "passed": true
+        }
+      ],
+      [
+        {
+          "at": "2026-12-15T18:25:48.360Z",
+          "file": "test/trellis-first-open-electron.test.cjs",
+          "ms": 46726,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:26:35.091Z",
+          "file": "test/trellis-library-layout-electron.test.cjs",
+          "ms": 15496,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:26:50.588Z",
+          "file": "test/trellis-popup-electron.test.cjs",
+          "ms": 33736,
+          "passed": true
+        },
+        {
+          "at": "2026-12-15T18:27:24.324Z",
+          "file": "test/trellis-garden-communities.test.mjs",
+          "ms": 62984,
+          "passed": true
+        }
+      ]
+    ],
+    "environment": [
+      "Two release workflow checks needed repository-level workflow files outside the desktop snapshot",
+      "Two icon checks needed a Python interpreter with Pillow"
+    ],
+    "fixtureRechecks": [
+      "Garden warmth label and 100-unit scale",
+      "Quickstart visibility with no open file",
+      "Scheduler task and planting permissions",
+      "Tray shutdown dependencies including the loading window registry"
+    ],
+    "fixtureDigests": {
+      "membership-scheduler-managed-editing.cjs": "8490a1848ec385a21369cd0f029b6c6589f826ced53c6b816db4a78d31263b4c",
+      "membership-tray.cjs": "23c7a291aef72c3c9cc6062ee74b65aa5f2e7a065e79ca6b6006f1e1ed6aff0c",
+      "membership-trellis-references-ui.mjs": "72f5acd223ff980b4a681aa8bba771d4e1d2721620ff739393ab9e2cd6b6015a",
+      "membership-trellis-ui-cleanup.cjs": "0be7ec13e12b02152c6e403d7181cb2373453cdba92c159b9a669df7bb6c070f",
+      "helpers/membership-tray.cjs": "ec3c824a49e2a88d02392244d8fdd5eddd7267630fb07a0806a790472d7f5ef3"
+    }
+  },
+  "qualified": {
+    "geographic": {
+      "start": "2026-12-15T15:48:57.452Z",
+      "passes": 20,
+      "durationMs": 1035096
+    },
+    "field": {
+      "start": "2026-12-15T16:24:13.784Z",
+      "passes": 10,
+      "durationMs": 1912941
+    },
+    "peers": {
+      "start": "2026-12-15T16:57:42.099Z",
+      "passes": 3,
+      "durationMs": 557616
+    }
+  },
+  "peerPhases": [
+    "Recipient receives project",
+    "Recipient imports verified project",
+    "Recipient receives project",
+    "Recipient imports verified project",
+    "private project has no published location",
+    "complete accepted community evidence",
+    "reader receives rounded publication",
+    "complete accepted community evidence",
+    "approved move preserves precision",
+    "complete accepted community evidence",
+    "reader receives exact consent",
+    "complete accepted community evidence",
+    "withdrawal replaces retained offline pin",
+    "complete accepted community evidence",
+    "republished approximate pin",
+    "complete accepted community evidence",
+    "detach clears publication",
+    "project acknowledges detachment",
+    "rejoining needs fresh consent",
+    "complete accepted community evidence",
+    "fresh owner grant after rejoining",
+    "complete accepted community evidence",
+    "administrator receives the exact grant",
+    "administrator has verified native map access",
+    "administrator caches authorised imagery",
+    "publication successor accepts coordinator position",
+    "successor signs withdrawal",
+    "administrator withdrawal",
+    "complete accepted community evidence",
+    "publication successor accepts coordinator position",
+    "revoked administrator loses private maps",
+    "remaining community member receives new preview",
+    "complete accepted community evidence",
+    "community departure clears directory access"
+  ],
+  "integrity": {
+    "revision": "6a555ca757975bfd8ba6cf07a63d3263f856032a",
+    "at": "2026-12-15T18:36:06.539Z",
+    "checked": 11074,
+    "unpacked": 199,
+    "original": 5510,
+    "asar": "fdb52facf84a42d3238e4e247513ed63dbfe0ea7c9cecee4b222b4dda3eef83c",
+    "artifacts": {
+      "TrellisOS-2.7.0-windows-installer.exe": {
+        "size": 244274790,
+        "sha256": "ecbecd393dae479eb50f0f5fb9da4b408355935a26a1adfb148b57ed6347de8d"
+      },
+      "TrellisOS-2.7.0.msi": {
+        "size": 728690688,
+        "sha256": "c678c5b581fd8a3dc50d50e687c76746d8f2563c3382305f8f8027c3e6de11df"
+      }
+    }
+  },
+  "packaged": [
+    {
+      "started": 1797359780408,
+      "elapsed": 80560,
+      "packagedHarness": true,
+      "exe": "Trellis Studio.exe",
+      "productionHash": "fdb52facf84a42d3238e4e247513ed63dbfe0ea7c9cecee4b222b4dda3eef83c",
+      "stages": [
+        "SMOKE_STAGE: initial window creation",
+        "SMOKE_STAGE: home scripts",
+        "SMOKE_STAGE: initial login surface",
+        "SMOKE_STAGE: onboarding return action",
+        "SMOKE_STAGE: authenticated editor callback",
+        "SMOKE_STAGE: initial file load",
+        "SMOKE_STAGE: authenticated splash status",
+        "SMOKE_STAGE: field fixture starter settings",
+        "SMOKE_STAGE: starter membership and coordinator",
+        "SMOKE_STAGE: field fixture starter saved",
+        "SMOKE_STAGE: renderer readiness",
+        "SMOKE_STAGE: geographic controller",
+        "SMOKE_STAGE: saved geographic membership",
+        "SMOKE_STAGE: geographic edit activation",
+        "SMOKE_STAGE: native toolbar zoom",
+        "SMOKE_STAGE: shared geographic selection",
+        "SMOKE_STAGE: local viewport restoration"
+      ],
+      "errors": [],
+      "exit": 0,
+      "passed": true
+    }
+  ],
+  "installerPayloads": {
+    "checked": "2026-12-15T18:38:49.345Z",
+    "nsis": "fdb52facf84a42d3238e4e247513ed63dbfe0ea7c9cecee4b222b4dda3eef83c",
+    "msi": "fdb52facf84a42d3238e4e247513ed63dbfe0ea7c9cecee4b222b4dda3eef83c"
+  },
+  "authenticode": {
+    "exe": "NotSigned",
+    "msi": "NotSigned"
+  },
+  "remainingOwnedProcesses": 0,
+  "activeCheckoutSpotCheck": {
+    "asOf": "2026-12-15T18:40:44.420Z",
+    "passed": 52,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "durationMs": 10922.6419,
+    "files": {
+      "src/main/trellis-project-revocations.js": "6185fa2d51cb2e1c7e61f8fdb5bedd34e31bbd28f83222912cfa925604499765",
+      "src/main/trellis-metadata-channels.js": "6d7937a4337788209a0825a0166cea974d31271f069fdd8e7f7984f3a4d4bf79",
+      "src/main/trellis-syncthing-service.js": "8afc3d61d49fd6df7cda4c73ee43f03857d684fe148fbbbac653106bd7ce385a",
+      "src/main/electron.js": "4f4690f832cb445b390043a6321d8cf1b12543c26b9454a4392bce259ea8a216",
+      "src/main/trellis-map-manager.js": "b1c4fe662e45ac2d6dfba5f7c11808728747e2dab349f6c50f33016bd0414285",
+      "test/trellis-project-revocations.test.mjs": "b09aecf820b1ed2dbd42bb3430f9f16910418295840809f9464b8304180bf94e",
+      "test/trellis-metadata-channels.test.mjs": "09cc63314fc4bdad55776c627bbf878a392c2d241acdad291e9650d44af682e0",
+      "test/trellis-close-renderer.test.cjs": "071134e6dd183778b05ddafcd3947f0ee160a4366c78cb7928ca1c29946d32d5"
+    }
+  }
+}

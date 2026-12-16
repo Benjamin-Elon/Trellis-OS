@@ -329,6 +329,7 @@
     } // NEW
     const result = { // NEW
       store: data.store || {}, // NEW
+      plotAccess: data.plotAccess !== false,
       cells, // NEW
       memberships: data.memberships || null, // NEW
       provisionalUsers: data.provisionalUsers || [] // NEW
@@ -522,6 +523,187 @@
       return equal(withoutInviteGrants(effect.before), withoutInviteGrants(effect.after)); // CHANGE
     }); // CHANGE
   } // CHANGE
+  // A garden stores beds and plantings as siblings. Only accepted grants on a
+  // physical bed confer cultivation rights. Never infer a grant from authorship.
+  const PLOT = 'trellis_planting_bed';
+  const plotIndexes = new WeakMap();
+  function plotIndex(state) {
+    let index = plotIndexes.get(state);
+    if (index) return index;
+    index = { beds: new Map(), tiles: new Map(), resolved: new Map() };
+    for (const cell of Object.values(state.cells)) {
+      const map = type(cell, 'bed') ? index.beds : type(cell, 'tile') ? index.tiles : null;
+      if (map) {
+        if (!map.has(cell.parent)) map.set(cell.parent, []);
+        map.get(cell.parent).push(cell);
+      }
+    }
+    plotIndexes.set(state, index);
+    return index;
+  }
+  function bedGrant(policy, actor, bed) {
+    if (!bed || !type(bed, 'bed') || !wholeGarden(policy.cells[bed.parent]) || policy.plotAccess === false) return false;
+    const teams = policy.memberships?.[actor] || [];
+    return grants(bed).some(g => preset(g.preset) === 'gardener' &&
+      (g.subjectType === 'team' ? teams.includes(g.teamId) : g.userId === actor));
+  }
+  // Renderer facts contain mxGeometry JSON, coordinator facts normalized XML.
+  function frame(cell) {
+    const g = typeof cell?.geometry === 'string' ? parse(cell.geometry, null) : cell?.geometry?.attributes || cell?.geometry;
+    if (!g || g.relative === true || g.relative === '1') return null;
+    const x = Number(g.x ?? 0), y = Number(g.y ?? 0), w = Number(g.width), h = Number(g.height);
+    const angle = Number(/(?:^|;)rotation=([^;]+)/.exec(cell.style || '')?.[1] || 0) * Math.PI / 180;
+    if (![x,y,w,h,angle].every(Number.isFinite) || w <= 0 || h <= 0) return null;
+    return { x, y, w, h, cx: x+w/2, cy: y+h/2, cos: Math.cos(angle), sin: Math.sin(angle) };
+  }
+  function contains(b, x, y) {
+    const dx = x-b.cx, dy = y-b.cy;
+    return Math.abs(dx*b.cos+dy*b.sin) <= b.w/2+1e-6 && Math.abs(dy*b.cos-dx*b.sin) <= b.h/2+1e-6;
+  }
+  function plantingBed(state, group, ignoreLink = false) {
+    if (!type(group, 'planting')) return null;
+    const cache = plotIndex(state).resolved;
+    if (!cache.has(group.key)) cache.set(group.key, resolveFootprint(state, group));
+    const bed = cache.get(group.key);
+    return ignoreLink || !group.attributes[PLOT] || group.attributes[PLOT] === bed?.key ? bed : null;
+  }
+  function resolveFootprint(state, group) {
+    const index = plotIndex(state), beds = index.beds.get(group.parent);
+    if (!beds?.length || !wholeGarden(state.cells[group.parent])) return null;
+    const g = frame(group);
+    if (!g) return null;
+    const points = [];
+    for (const tile of index.tiles.get(group.key) || []) {
+      const t = frame(tile);
+      if (!t) return null;
+      const dx = t.cx-g.w/2, dy = t.cy-g.h/2;
+      // Tiles are stored in visual coordinates, already rotated around the group.
+      if (Math.abs(dx*g.cos+dy*g.sin) > g.w/2+1e-6 || Math.abs(dy*g.cos-dx*g.sin) > g.h/2+1e-6) return null;
+      points.push([g.x+t.cx, g.y+t.cy]);
+    }
+    if (!points.length) {
+      // Dense plantings can persist as a single summary. Use the authored
+      // planting frame, excluding the tiler's label, padding and permitted
+      // circle overhang. Manual tiles are saved in unrotated local space.
+      const a = group.attributes;
+      let inset = 0, band = 0;
+      if (a.lod_collapsed === '1') {
+        const font = Math.max(10, Math.min(18, Math.round(12 * Math.sqrt(g.w*g.h) / 240)));
+        band = Math.ceil(font * 1.25 + 6);
+        const diameter = Number(a.veg_diameter_cm || 0), percent = Number(a.allowed_overhang_pct || 30);
+        if (!(diameter >= 0 && percent >= 0 && percent <= 50)) return null;
+        inset = 4 + diameter * percent / 100;
+        if (2*inset >= g.w || 2*inset+band >= g.h) return null;
+      }
+      function addLocal(dx,dy) {
+        points.push([g.cx+dx*g.cos-dy*g.sin, g.cy+dx*g.sin+dy*g.cos]);
+      }
+      for (const dx of [inset-g.w/2,g.w/2-inset]) for (const dy of [inset+band-g.h/2,g.h/2-inset]) addLocal(dx,dy);
+      if (a.lod_collapsed === '1' && a.lod_layout_snapshot_v1) {
+        let layout;
+        try { layout = JSON.parse(a.lod_layout_snapshot_v1); } catch (_) { return null; }
+        if (layout?.v !== 1 || !Array.isArray(layout.tiles)) return null;
+        for (const tile of layout.tiles) {
+          if (![tile?.x,tile?.y,tile?.w,tile?.h].every(Number.isFinite)) return null;
+          addLocal(tile.x + (tile.w-g.w)/2, tile.y + (tile.h-g.h)/2);
+        }
+      }
+    }
+    let match = null;
+    for (const bed of beds) {
+      const b = frame(bed);
+      if (!b || bed.pageId !== group.pageId) continue;
+      const inside = points.filter(([x,y]) => contains(b,x,y)).length;
+      if (!inside) continue;
+      if (inside !== points.length || match) return null;
+      match = bed;
+    }
+    return match;
+  }
+  function assigned(policy, actor, bed) {
+    const accepted = bed && policy.cells[bed.key];
+    return accepted && accepted.parent === bed.parent && bedGrant(policy, actor, accepted) &&
+      equal(frame(accepted),frame(bed));
+  }
+  function boardGarden(state, board) {
+    const parent = state.cells[board?.parent];
+    if (wholeGarden(parent)) return parent;
+    if (!flag(parent, 'task_module')) return null;
+    const garden = related(state, parent, parent.attributes.trellis_garden_module_id);
+    return wholeGarden(garden) && garden.attributes.trellis_task_module_id === parent.id ? garden : null;
+  }
+  function plotTask(policy, actor, state, card) {
+    if (!type(card, 'task') || card.edge || !card.vertex || card.source || card.target) return false;
+    const lane = state.cells[card.parent], board = lane && state.cells[lane.parent];
+    if (!lane?.attributes.lane_key || !type(board, 'board') || !policy.cells[lane.key]?.attributes.lane_key ||
+        !type(policy.cells[board.key], 'board') || !['KANBAN_BOARD','MAIN_KANBAN_BOARD'].includes(board.attributes.board_key)) return false;
+    const garden = boardGarden(policy, policy.cells[board.key]);
+    if (!garden || policy.cells[lane.key].parent !== board.key || board.parent !== policy.cells[board.key].parent) return false;
+    const sources = links(card);
+    return sources.length > 0 && sources.every(id => {
+      const source = related(state, card, id);
+      if (!source || source.parent !== garden.key) return false;
+      if (type(source, 'bed')) return assigned(policy, actor, source);
+      return links(source).includes(card.id) && assigned(policy, actor, plantingBed(state, source));
+    });
+  }
+  function plotAccess(policy, actor, state, cell) {
+    if (!cell || !policy.store.users?.some(member => member.id === actor && !member.disabled)) return false;
+    if (type(cell, 'task')) return plotTask(policy, actor, state, cell);
+    const group = nearest(state, cell.key, 'planting');
+    return !!group && (cell === group || cell.parent === group.key && (type(cell,'tile') || type(cell,'summary'))) &&
+      !!assigned(policy, actor, plantingBed(state, group));
+  }
+  // Evaluate both sides against current grants. A proposed link, ownership stamp
+  // or parent edit cannot acquire an existing object for a new plot.
+  function plotChange(context, old, next) {
+    const { policy, before, after, actor, can } = context;
+    const item = old || next, accepted = policy.cells[item.key];
+    const prior = old && nearest(before, old.key, 'planting');
+    const proposed = next && nearest(after, next.key, 'planting');
+    const group = prior || proposed;
+    if (group) {
+      const parent = group.parent;
+      if (!wholeGarden(policy.cells[parent])) return true;
+      const independent = can('manageContent', parent) ||
+        can('createPlanting', parent) && (!prior || prior.attributes[OWNER] === actor);
+      if (independent) return true;
+      if (!group.attributes[PLOT] && !plotIndex(policy).beds.get(parent)?.length) return true;
+      if (prior && !plotAccess(policy,actor,before,old) || proposed && !plotAccess(policy,actor,after,next)) return false;
+      if (accepted && !plotAccess(policy,actor,policy,accepted)) return false;
+      if (next && (!proposed || !next.vertex || next.edge || next.source || next.target || type(next,'module') ||
+          type(next,'bed') || type(next,'task') || type(next,'board') || type(next,'role_card'))) return false;
+      // Undo of an older group's first edit may restore its original unlinked
+      // value. Both geometric placements have already passed authorization.
+      if (!prior && proposed && proposed === next && !proposed.attributes[PLOT]) return false;
+      if (next && next === proposed) {
+        const sourceId = next.attributes.derived_source_group_id;
+        if (sourceId && !plotAccess(policy,actor,after,related(after,next,sourceId))) return false;
+        for (const id of links(old)) {
+          const source = related(before,old,id);
+          if (!links(next).includes(id) && type(source,'task') && !plotTask(policy,actor,before,source)) return false;
+        }
+        for (const id of links(next)) {
+          if (old && links(old).includes(id)) continue;
+          const target = related(after,next,id);
+          if (!target || !plotAccess(policy,actor,after,target) || acceptedTargetDenied(target)) return false;
+        }
+      }
+    }
+    function acceptedTargetDenied(target) {
+      return policy.cells[target.key] && !plotAccess(policy,actor,policy,policy.cells[target.key]);
+    }
+    if (type(item,'task') && !can('manageContent',item.parent)) {
+      const was = old && plotTask(policy,actor,before,old), now = next && plotTask(policy,actor,after,next);
+      if (was || now || accepted && plotTask(policy,actor,policy,accepted)) {
+        if (old && !was || next && !now || accepted && acceptedTargetDenied(accepted)) return false;
+        if (old && next && before.cells[old.parent]?.parent !== after.cells[next.parent]?.parent) return false;
+        if (next && (type(next,'module') || type(next,'board') || type(next,'bed') || type(next,'role_card') ||
+            type(next,'planting') || next.attributes.lane_key || next.attributes[OWNER])) return false;
+      }
+    }
+    return true;
+  }
   function ownTask(snapshot, actor, cell) { // NEW
     const plantings = links(cell).map(id => related(snapshot, cell, id)).filter(candidate => type(candidate, 'planting') && links(candidate).includes(cell.id)); // NEW
     return plantings.some(planting => planting.attributes[OWNER] === actor) || !plantings.length && cell.attributes.createdByUserId === actor; // NEW
@@ -552,6 +734,18 @@
       if (action === 'manageAccess' || action === 'manageScopeGrants') return decision((action !== 'manageScopeGrants' || !cell.layer && (type(cell, 'module') || type(cell, 'board') || type(cell, 'bed'))) && (account.admin || owns(snapshot, key, actor, true) || has('manage_access'))); // NEW
       if (action === 'delete' && type(cell, 'module')) return decision(account.admin || cell.attributes[OWNER] === actor); // NEW
       if (account.admin) return decision(true); // NEW
+      if (['managePlanting','edit','move','delete','moveTask','editTaskDetails'].includes(action)) {
+        const group = nearest(snapshot, key, 'planting');
+        if (group && (group.attributes[PLOT] || plotIndex(snapshot).beds.has(group.parent))) {
+          // A creator stamp cannot keep an expired plot assignment alive.
+          if (owns(snapshot, group.parent, actor) || has('manage_scope_content') ||
+              has('manage_own_plantings') && group.attributes[OWNER] === actor) return decision(true);
+          if (!plantingBed(snapshot, group))
+            return decision(false, 'Ask an organizer to confirm which bed contains this planting.');
+          return decision(plotAccess(snapshot, actor, snapshot, cell));
+        }
+        if (type(cell,'task') && action !== 'managePlanting' && plotTask(snapshot, actor, snapshot, cell)) return decision(true);
+      }
       if (action === 'createPlanting') return decision(owns(snapshot, key, actor) || has('create_plantings')); // NEW
       if (action === 'managePlanting') { // NEW
         const planting = nearest(snapshot, key, 'planting'); // NEW
@@ -580,6 +774,15 @@
     if (!account) return 0; // NEW
     if (account.admin) return 4; // NEW
     if (key === '*') return 0; // NEW
+    const target = snapshot.cells[key];
+    if (type(target,'planting') && (target.attributes[PLOT] || plotIndex(snapshot).beds.has(target.parent)) &&
+        !authorize(snapshot,actor,'managePlanting',key,at).allowed) return 0;
+    if (target && (type(target,'planting') || type(target,'task')) && plotAccess(snapshot,actor,snapshot,target)) return 1;
+    // Shared parents are reserved for inserts. Holding a container does not grant content access.
+    const board = target && (type(target,'board') ? target : target.attributes.lane_key && snapshot.cells[target.parent]);
+    const garden = wholeGarden(target) ? target : board && boardGarden(snapshot,board);
+    if (garden && !owns(snapshot,key,actor) && !directCapabilities(snapshot,actor,key).length &&
+        plotIndex(snapshot).beds.get(garden.key)?.some(bed => bedGrant(snapshot,actor,bed))) return 1;
     if (owns(snapshot, key, actor)) return 3; // NEW
     const caps = directCapabilities(snapshot, actor, key); // NEW
     if (caps.includes('manage_scope_content')) return 2; // NEW
@@ -680,7 +883,10 @@
       creating.add(key); // NEW
       const parent = before.cells[cell.parent], // NEW
         container = after.cells[cell.parent]; // NEW
-      const permitted = parent ? can(type(cell, 'planting') ? 'createPlanting' : 'add', parent.key) : container ? createAllowed(container.key) : !before.store.usersEnabled || !!account?.admin; // NEW
+      const permitted = parent ? can(type(cell, 'planting') ? 'createPlanting' : 'add', parent.key) ||
+        (type(cell,'planting') || type(cell,'task')) && plotAccess(policy,actor,after,cell)
+        : container ? (!type(container,'task') || account?.admin || can('add',container.parent)) && createAllowed(container.key)
+          : !before.store.usersEnabled || !!account?.admin;
       creating.delete(key); // NEW
       if (permitted) created.add(key); // NEW
       return permitted; // NEW
@@ -696,7 +902,7 @@
     } // NEW
     const derivedPlanting = planting => { // NEW
       const garden = planting && nearest(before, planting.key, 'garden_module'); // NEW
-      return !!garden && presentationGardens.has(garden.key); // NEW
+      return !!garden && presentationGardens.has(garden.key) && (!plotIndex(policy).beds.get(garden.key)?.some(bed => bedGrant(policy,actor,bed)) || can('managePlanting', planting.key));
     }; // NEW
     const invitation = setup && (policy.store.invites || []).find(invite => invite.pendingUserId === actor && invite.status === 'pending' && invite.expiresAt > at); // NEW
     const invitedScope = id => !!invitation && (invitation.scopeCellIds || []).includes(id); // NEW
@@ -831,6 +1037,8 @@
     if (!options.legacyInventoryAuthority && !old && next && inventoryFields.length && (!flag(next, 'garden_module') || next.attributes[OWNER] !== actor)) return decision(false, 'Only the garden owner may initialize inventory.'); // CHANGE
     if (!policy.store.usersEnabled) return decision(options.legacyInventoryAuthority || !inventoryFields.some(name => name !== 'trellis_seeds_json' || options.seedChangeAllowed?.(old, next, [name]) !== true), 'Choose an active garden owner before editing inventory.'); // CHANGE
     if (!account && !setup) return decision(false, 'Log in as an active project user.'); // NEW
+    if (!account?.admin && !context.cancellations.has(key) && !plotChange(context, old, next))
+      return decision(false, 'This change needs access to every affected bed. Ask an organizer to review the plot boundaries and task links.');
     if (!old) { // NEW
       if (!account?.admin && ['plant_circle_max_per_planting', 'plant_circle_max_total'].some(name => cell.attributes[name] != null && cell.attributes[name] !== (name === 'plant_circle_max_per_planting' ? '200' : '1000'))) return decision(false, 'New gardens may initialize only factory circle limits.'); // NEW
       const planting = nearest(after, key, 'planting'), // NEW
@@ -901,6 +1109,9 @@
     const generatedStructure = ['parent', 'source', 'target', 'collapsed', 'visible', 'order', 'vertex', 'edge', 'root', 'layer', 'model', 'modelContent', 'valueContent'].every(name => equal(old[name], next[name])); // NEW: generated presentation cannot alter relationships, object types or hidden payloads.
     if ((type(old, 'tile') || type(old, 'summary')) && planting && old.parent === planting.key && generatedStructure && derivedPlanting(planting)) return decision(true); // CHANGE: only direct generated children may receive derived value/style/geometry changes.
     if (!structure && (navigationCleanup || derived)) return decision(true); // NEW
+    if (type(old, 'task') && plotTask(policy,actor,policy,old) && plotTask(policy,actor,after,next) &&
+        content.every(name => TASK_DETAILS.has(name) || TASK_WORKFLOW.has(name) ||
+          ['linkedTo','badge','badges_html','base_start','base_end','task_assignee_role_ids_json'].includes(name))) return decision(true);
     if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name)) && can('moveTask', key)) return decision(true); // NEW: completion and reopening use the existing task-movement permission.
     if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name) && can('moveTask', key) || TASK_DETAILS.has(name) && can('editTaskDetails', key))) return decision(true); // NEW: quantity corrections and completion may share one save; each field still requires its existing permission.
     if (content.length && !(content.every(name => name === 'trellis_comments_json') && can('reportObservation', key) || (type(old, 'task') ? content.every(name => TASK_DETAILS.has(name)) && can('editTaskDetails', key) || can('manageContent', key) : planting ? can('managePlanting', key) : can('edit', key)))) return decision(false, 'You cannot change this object content.'); // NEW
@@ -996,6 +1207,7 @@
       } // NEW
       if (plantingAction) { // CHANGE: validateObjectChange above binds a new garden to its authenticated creator.
         if (plantingCreation && !policy.cells[pendingAncestry[pendingAncestry.length - 1]?.parent]) return decision(false); // NEW: detached gardens lack an accepted insertion point.
+        if (plantingManagement && plotAccess(policy,actor,after,after.cells[key])) return decision(true);
         const projected = snapshot({ ...policy, cells: [...Object.values(policy.cells), ...pendingAncestry] }); // CHANGE: accepted accounts, memberships and existing ancestry remain authoritative.
         return plantingCreation || nearest(projected, key, 'planting') ? authorize(projected, actor, action, key, at) : decision(false); // CHANGE: apply the saved object's normal policy.
       } // CHANGE
@@ -1009,8 +1221,9 @@
     snapshot, // NEW
     authorize, // NEW
     authorizePendingCreation, // NEW
+    PLOT, plantingBed, bedGrant, plotAccess, boardGarden,
     effectiveCapabilities, // NEW
-    accessSources, workAccess, reactivationReview, // NEW
+    accessSources, membershipAccess, workAccess, reactivationReview, // NEW
     directCapabilities, // NEW
     COORDINATE, grantCapabilities, wholeGarden, coordinatingGrant, coordinationGrantees, canManageCoordination, companionGrants, invitationOptions, canManageInvitation, validatePendingInvitation, invitationCleanupAllowed, // CHANGE
     activeTeams, // NEW

@@ -8,7 +8,7 @@
     }
 
     section('settings', 'Garden settings', 'Garden', [
-        ["The Garden tab sets this garden’s identity and defaults; the Project tab sets the shared growing location. Choose a template whose reference definitions suit this garden.", '[data-trellis-quickstart="settings-name"]'], // CHANGE: explain decisions and consequences.
+        ["Name this garden and choose its defaults. Use Edit in Explore to position its pin, then Use this location to return. OK saves the new position. The Project tab sets the shared growing location.", '[data-trellis-quickstart="settings-name"]'],
         ["Default bed sizes apply to beds added later. Edit existing bed and garden dimensions on the canvas.", '[data-trellis-quickstart="settings-units"]'], // CHANGE: explain decisions and consequences.
         ["OK saves pending Garden and Project settings together. Save City stores a city record separately, so cancelling Settings does not undo that city save.", '[data-trellis-quickstart="settings-save"]'] // CHANGE: explain decisions and consequences.
     ]);
@@ -109,13 +109,13 @@
         ["Follow the shown recovery action if a computer is offline. Check pending changes before retrying."] // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
     ]);
     section('exchange-overview', 'Request seeds', 'Projects', [
-        ["Choose a seed listing in the intended community and review its crop, quantity and terms before requesting seeds. Managing a garden’s listings requires owner authority."], // CHANGE: explain decisions and consequences.
-        ["A request starts an agreement workflow. Review accepted quantities and the next action in My agreements rather than assuming submission is an accepted trade."], // CHANGE: explain decisions and consequences.
+        ["Open Seeds and choose Find seeds. Choose your community and check the crop, quantity and terms before requesting seeds."],
+        ["The grower must accept your request. Check My exchanges for the agreed quantities and your next step."],
         ["Activity separates Your action needed from Waiting on others. Record handover or receipt only after it happens; an unread badge does not confirm an agreement operation."] // CHANGE: explain decisions and consequences.
     ]);
     section('csa-overview', 'CSA subscriptions', 'Projects', [
         ["Before enrolling, compare pickup dates, prices and collection arrangements with the subscription you need."], // CHANGE: explain decisions and consequences.
-        ["My subscriptions tracks your enrollment and pickup calendar; Manage seasons is for producers. A pending enrollment awaits acceptance."], // CHANGE: explain decisions and consequences.
+        ["In Farm shares, open My subscriptions for upcoming pickups and requests awaiting approval. Producers can open Manage farm shares to review requests and confirm pickups."],
         ["Open the intended pickup and check its status before recording collection or sending a private message. Activity shows whether the next action belongs to you or someone else."] // CHANGE: explain decisions and consequences.
     ]);
 
@@ -141,8 +141,8 @@
     ]);
     section('exchange', 'Seed trading', 'Management', [
         ["Only the current garden owner can trade for that garden. Public browsing and seed requests remain separate from owner listing controls."], // CHANGE: explain decisions and consequences.
-        ["Publishing exposes public terms and offered quantity. Review source stock and the preview before making that offer."], // CHANGE: explain decisions and consequences.
-        ["My agreements shows terms and the next required action. Check accepted quantities before approval; Activity distinguishes your action from waiting on others."], // CHANGE: explain decisions and consequences.
+        ["Choose Offer seeds or Ask for seeds. Check your garden and stock, then review the community and public listing preview before publishing."],
+        ["My exchanges shows terms and the next required action. Check quantities before approval. Open Activity to see who needs to act."],
         ["Record handover and receipt only after they happen. Use amendment or cancellation when terms change, and inspect pending status before submitting again."] // CHANGE: explain decisions and consequences.
     ]);
     section('csa', 'CSA management', 'Management', [
@@ -188,7 +188,7 @@
         'community-create': [['community-identity', 'community-name', 'community-description', 'community-location'], ['community-project', 'community-garden', 'community-newName', 'projects-image', 'community-gardenDescription', 'community-submit', 'community-status']], // CHANGE
         'community-admit': [['community-admission', 'community-garden', 'community-newName', 'projects-image', 'community-gardenDescription', 'community-submit', 'community-status']], // CHANGE
         'join-request': [['join-person', 'join-details', 'join-name'], ['join-submit', 'join-sender', 'join-request']], // NEW
-        'join-waiting': [['join-approval', 'join-reply-text', 'join-reply'], ['join-email-reply', 'join-reply-sender', 'join-email']] // NEW
+        'join-waiting': [['join-approval', 'join-progress']] // NEW
     }); // NEW
     const planGroups = Object.freeze(['year-crops', 'growing', 'harvest', 'crop-packages', 'demand-setup', 'demand-values', 'review', 'save']); // NEW
     /** Essential groups refer to explicitly registered native controls, never translated button labels. */ // NEW
@@ -231,16 +231,16 @@
     const taskPolicies = { // NEW
         settings: { 'settings-source': 'fields', 'settings-identity': 'fields', 'settings-location': 'fields', 'settings-dimensions': 'fields', 'settings-save': 'action:settings-saved' }, // NEW
         plan: { 'year-crops': 'action:crops-applied', growing: 'fields', harvest: 'fields', 'crop-packages': 'fields', 'demand-setup': 'action:demand-added', 'demand-values': 'fields', review: 'inspect', save: 'action:plan-committed' }, // NEW
-        allocation: { 'allocation-selection': 'fields', 'allocation-setup': 'fields', 'allocation-commit': 'action:planting-created' }, // NEW
+        allocation: { 'allocation-selection': 'fields', 'allocation-setup': 'inspect', 'allocation-commit': 'action:planting-created' }, // NEW
         irrigation: { 'irrigation-source': 'inspect', 'irrigation-bed': 'inspect', 'irrigation-connect': 'action:irrigation-connected' }, // NEW
-        scheduler: { 'schedule-identity': 'fields', 'schedule-timing': 'fields', 'schedule-tasks-review': 'fields', 'schedule-preview': 'action:schedule-previewed', 'schedule-commit': 'action:schedule-saved' }, // NEW
+        scheduler: { 'schedule-identity': 'fields', 'schedule-timing': 'fields', 'schedule-tasks-review': 'inspect', 'schedule-preview': 'action:schedule-previewed', 'schedule-commit': 'action:schedule-saved' }, // NEW
         'irrigation-source': { 'irrigation-source': 'inspect' }, 'irrigation-bed': { 'irrigation-bed': 'inspect', 'irrigation-connect': 'action:irrigation-connected' }, // NEW
-        'crop-picker': { selection: 'fields', apply: 'action:crops-applied' }, 'package-picker': { selection: 'fields', apply: 'action:packages-applied' }, // NEW
+        'crop-picker': { selection: 'inspect', apply: 'action:crops-applied' }, 'package-picker': { selection: 'inspect', apply: 'action:packages-applied' }, // NEW
         'seed-listing': { source: 'fields', details: 'fields', terms: 'fields', publish: 'action:listing-published' }, // NEW
         'csa-publication': { source: 'inspect', details: 'fields', prices: 'fields', publish: 'action:season-published' }, // NEW
         inventory: { workspace: 'inspect', stock: 'fields', save: 'action:inventory-saved' }, // NEW
         recipes: { choose: 'inspect', definition: 'fields', save: 'action:recipe-saved' }, equipment: { choose: 'inspect', rules: 'fields', save: 'action:equipment-saved' }, // NEW
-        succession: { bed: 'inspect', windows: 'explanation', edit: 'inspect' }, // NEW
+        succession: { bed: 'explanation', windows: 'explanation', edit: 'inspect' }, // NEW
         'manual-succession': { source: 'inspect', schedule: 'action:schedule-saved', navigate: 'inspect' }, // NEW
         'planting-overlay': { views: 'inspect', spacing: 'explanation', turnover: 'explanation' } // NEW
     }; // NEW
@@ -252,9 +252,9 @@
     const formPolicies = { // NEW
         'source-create': { 'source-create-details': 'fields', 'source-create-supply': 'action:source-saved' }, 'source-edit': { 'source-edit-details': 'fields', 'source-edit-supply': 'action:source-saved' }, // NEW
         'bed-setup': { 'bed-layout': 'fields', 'bed-supply': 'fields', 'bed-repairs': 'fields' }, // NEW
-        'share-invite': { 'share-recipient': 'inspect', 'share-access': 'action:invitation-delivered' }, // NEW
+        'share-invite': { 'share-recipient': 'fields', 'share-access': 'action:invitation-delivered' }, // NEW
         'community-create': { 'community-identity': 'fields', 'community-project': 'action:community-submitted' }, 'community-admit': { 'community-admission': 'action:community-submitted' }, // NEW
-        'join-request': { 'join-person': 'fields', 'join-submit': 'action:join-submitted' }, 'join-waiting': { 'join-approval': 'explanation', 'join-email-reply': 'explanation' } // NEW
+        'join-request': { 'join-person': 'explanation', 'join-submit': 'action:join-submitted' }, 'join-waiting': { 'join-approval': 'explanation' } // NEW
     }; // NEW
     function completionFor(section, group, form) { // NEW
         const policy = formPolicies[form]?.[group] || taskPolicies[section]?.[group] || 'explanation'; // NEW

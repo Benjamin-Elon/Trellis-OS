@@ -3,7 +3,7 @@ const crypto = require('node:crypto'); // CHANGE
 const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const os = require('node:os'); // NEW
-const { spawnSync } = require('node:child_process'); // NEW
+const { runElectronFixture } = require('../test/helpers/electron-shutdown.cjs'); // NEW
 const { captureSources, verifySources } = require('../test/helpers/responsiveness-sources.cjs'); // NEW
 const { verifyRuntime, verifyWorkload, verifyQualification } = require('./check-coordinator-qualification.cjs'); // CHANGE
 
@@ -28,7 +28,7 @@ function verifyResumePolicy(prior, mode) { // NEW
     if (JSON.stringify(prior.protocols) !== '[6]') throw Error('Resume requires protocol 6 qualification evidence.'); // CHANGE
     if (!['real', 'split'].includes(mode) || prior.autosaveTimingMode !== mode || !Array.isArray(prior.runs) || prior.runs.some(run => run.autosaveTimingMode !== mode)) throw Error('Resume requires the same autosave timing policy.'); // CHANGE
 } // NEW
-function main(args = process.argv.slice(2)) { // NEW
+async function main(args = process.argv.slice(2)) { // NEW
     const project = path.resolve(__dirname, '..'), options = parseOptions(args); // CHANGE
     const prior = options.resume ? JSON.parse(fs.readFileSync(path.resolve(options.resume), 'utf8')) : null; // CHANGE
     if (prior) verifyResumePolicy(prior, options.autosaveTimingMode); // NEW: reject before creating any campaign files.
@@ -54,7 +54,7 @@ function main(args = process.argv.slice(2)) { // NEW
         const env = { ...process.env, TRELLIS_SAVE_PROJECT: project, TRELLIS_SAVE_SOURCE_ROOT: sourceRoot, TRELLIS_SAVE_OUTPUT: campaign, TRELLIS_SAVE_REPORT: resultFile }; // CHANGE
         delete env.ELECTRON_RUN_AS_NODE; // CHANGE
         let child; // CHANGE
-        try { child = spawnSync(require('electron'), [path.join(sourceRoot, 'helpers', 'garden-save-performance-electron.cjs'), '--mode=shared', '--edits=' + edits, '--protocol=' + gardenProtocol, '--autosave-timing=' + options.autosaveTimingMode], { cwd: project, env, windowsHide: true, stdio: ['ignore', log, log], timeout: 46 * 60 * 1000 }); } finally { fs.closeSync(log); } // CHANGE
+        try { child = await runElectronFixture([path.join(sourceRoot, 'helpers', 'garden-save-performance-electron.cjs'), '--mode=shared', '--edits=' + edits, '--protocol=' + gardenProtocol, '--autosave-timing=' + options.autosaveTimingMode], { cwd: project, env, stdio: ['ignore', log, log], timeout: 46 * 60 * 1000 }); } finally { fs.closeSync(log); } // CHANGE
         const result = fs.existsSync(resultFile) ? JSON.parse(fs.readFileSync(resultFile, 'utf8')) : { complete: false, accepted: false, error: 'Native result unavailable.' }; // CHANGE
         if (child.error) { result.complete = false; result.accepted = false; result.launchError = child.error.message; } // CHANGE
         try { verifySources(sourceRoot); verifyRuntime(project, sourceRoot); } catch (error) { result.complete = false; result.accepted = false; result.sourceError = error.message; } // CHANGE: concurrent edits invalidate the candidate before the next workload.
@@ -77,5 +77,5 @@ function main(args = process.argv.slice(2)) { // NEW
     summary.accepted = summary.complete && summary.runs.every(run => run.qualified); // CHANGE
     persist(); if (summary.accepted) { try { verifyQualification(project, reportPath); } catch (error) { summary.accepted = false; summary.error = error.message; persist(); process.exitCode = 1; return; } } console.log('Report:', reportPath); process.exitCode = summary.complete && summary.runs.every(run => run.passed ?? run.qualified) ? 0 : 1; // CHANGE: only a complete passing qualification exits successfully.
 } // NEW
-if (require.main === module) main(); // NEW
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; }); // NEW
 module.exports = { parseOptions, verifyResumePolicy }; // NEW

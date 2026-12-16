@@ -57,6 +57,7 @@ function mountBedCheck() { // CHANGE
     const root = document.querySelector('.usl-scheduler-dialog'), trigger = root.querySelector('[data-scheduler-bed-context]'); // CHANGE
     root.querySelector('[data-scheduler-bed-popover]')?.remove(); trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls'); // CHANGE
     const allocationDraftContext = null; let scheduleWarningPopoverId = 0, editedBed = false; // CHANGE
+    const graph = { isEnabled: () => true, isCellLocked: () => false }; // The standalone bed button checks editor permissions.
     window.TrellisGardenBeds = { showConditionEditorDialog() {} }; // CHANGE
     const runUiAsync = (_title, action) => action(), openSchedulerBedEditor = () => { editedBed = true; bedPopover.close(); }; // CHANGE
     const bedPopover = mountSchedulerBedPopover(root, trigger, { canOpen: () => !document.querySelector('.trellis-bed-conditions-editor'), readDetails: () => ({ bedCell: trigger, bedName: trigger.textContent, conditions: [] }), onOpen() {}, createPopup: createBedPopover }); // CHANGE

@@ -95,7 +95,7 @@ test('history uses only the selected complete years, including January boundarie
 });
 test('NASA calculations match the Python seeder using the same fixture', () => {
     const payload = monthlyPayload(), result = summarizeMonthly(payload, window, today.toISOString(), city.timezone);
-    const python = spawnSync('python', ['-c', 'import json,sys; from scripts.trellis_seed.weather import summarize_city_monthly_weather; d=json.load(sys.stdin); row,rows,_=summarize_city_monthly_weather("Vancouver",d["city"],d["payload"],5); print(json.dumps({"city":row,"rows":rows}))'], { cwd: new URL('..', import.meta.url), input: JSON.stringify({ city, payload }), encoding: 'utf8' });
+    const python = spawnSync(process.env.PYTHON || 'python', ['-c', 'import json,sys; from scripts.trellis_seed.weather import summarize_city_monthly_weather; d=json.load(sys.stdin); row,rows,_=summarize_city_monthly_weather("Vancouver",d["city"],d["payload"],5); print(json.dumps({"city":row,"rows":rows}))'], { cwd: new URL('..', import.meta.url), input: JSON.stringify({ city, payload }), encoding: 'utf8' });
     assert.equal(python.status, 0, python.stderr); const expected = JSON.parse(python.stdout);
     for (const [key, value] of Object.entries(result.fields)) assert.equal(value, expected.city[key], key);
     assert.equal(result.rows.length, 36);

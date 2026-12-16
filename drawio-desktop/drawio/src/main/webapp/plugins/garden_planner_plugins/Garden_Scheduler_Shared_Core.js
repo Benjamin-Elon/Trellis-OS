@@ -937,15 +937,18 @@
     /** Calculate stage growth and calendar progress toward readiness without changing saved schedules or geometry. */ // CHANGE
     function calculatePlantGrowthState(attributes = {}, context = {}, todayISO) { // NEW
         const today = growthDay(todayISO), start = growthDay(attributes.sow_date); // NEW
-        let overallPercentage = null, daysUntilCompletion = null; // CHANGE: unavailable schedules cannot claim readiness or a completion countdown.
+        let overallPercentage = null, readinessFraction = null, daysUntilCompletion = null; // CHANGE: unavailable schedules cannot claim readiness or a completion countdown.
         const state = (stage, progress, basis, reason = '', areaProgress = progress) => ({ // NEW
             stage, percentage: progress == null ? null : Math.min(99, Math.round(progress * 100)), // NEW: active stages never claim completion before their boundary.
-            overallPercentage, daysUntilCompletion, areaRatio: areaProgress == null ? 1 : 0.01 + 0.99 * areaProgress, basis, reason, todayISO // CHANGE
+            overallPercentage, readinessFraction, daysUntilCompletion, areaRatio: areaProgress == null ? 1 : 0.01 + 0.99 * areaProgress, basis, reason, todayISO // CHANGE
         }); // NEW
         const unavailable = reason => state('unavailable', null, 'unavailable', reason); // NEW
         const fraction = (from, to) => Math.max(0, Math.min(1, (today - from) / (to - from))); // NEW
         /** Calendar readiness never resets at stage boundaries or rounds up before its endpoint. */ // CHANGE
-        const readinessPercentage = (from, to) => today < from ? 0 : today >= to ? 100 : Math.min(99, Math.round(fraction(from, to) * 100)); // CHANGE
+        const readinessPercentage = (from, to) => {
+            readinessFraction = today < from ? 0 : today >= to ? 1 : fraction(from, to);
+            return today >= to ? 100 : Math.min(99, Math.round(readinessFraction * 100));
+        }; // CHANGE
         if (today == null) return unavailable('Current date is invalid.'); // NEW
         const perennial = String(attributes.perennial) === '1' || !!attributes.lifespan_start; // NEW
         if (perennial) { // NEW

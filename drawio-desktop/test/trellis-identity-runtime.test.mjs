@@ -12,7 +12,7 @@ import { createSyncthingService } from '../src/main/trellis-syncthing-service.js
 import { createIdentityService } from '../src/main/trellis-identity-service.js';
 import { createGardenLibraryService } from '../src/main/trellis-garden-library-service.js';
 import '../drawio/src/main/webapp/js/trellis-field-protocol.js'; // NEW
-import { cleanupRuntimeServices, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { loopbackPeer, cleanupRuntimeServices, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 test('real paired desktops download a garden and resume an interrupted signed field package', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 240000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-identity-runtime-')), addresses = new Map(), all = [];
@@ -20,7 +20,7 @@ test('real paired desktops download a garden and resume an interrupted signed fi
         const base = path.join(root, name), services = new Map();
         const transportFactory = async (identityId, profileRoot) => {
             if (!services.has(identityId)) {
-                const service = createSyncthingService({ userDataPath: profileRoot, profilePath: path.join(profileRoot, 'transport'), documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'], fetch: async (url, input) => { // CHANGE
+                const service = createSyncthingService({ userDataPath: profileRoot, profilePath: path.join(profileRoot, 'transport'), documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), ...loopbackPeer(addresses), fetch: async (url, input) => { // CHANGE
                     if (input.method === 'PUT' && new URL(url).pathname === '/rest/config') { // NEW
                         const config = JSON.parse(input.body); Object.assign(config.options, { maxSendKbps: 128, maxRecvKbps: 128, limitBandwidthInLan: true }); input = { ...input, body: JSON.stringify(config) }; // NEW: keep a large loopback transfer observable before its atomic rename.
                     } // NEW

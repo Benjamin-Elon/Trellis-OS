@@ -4,5 +4,6 @@ FROM ${RUNTIME_IMAGE}
 WORKDIR /opt/trellis-hosted-pilot
 COPY . .
 USER root
+RUN ln -s /var/lib/trellis-qualification /opt/trellis-hosted-pilot/.test-artifacts
 RUN mkdir /var/lib/trellis-peer /var/lib/trellis-qualification && chown 10001:10001 /var/lib/trellis-peer /var/lib/trellis-qualification && chmod 700 /var/lib/trellis-peer /var/lib/trellis-qualification
 USER trellis

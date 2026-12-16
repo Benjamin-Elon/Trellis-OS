@@ -66,7 +66,10 @@ export async function signedMetadata(state, records, installed = {}) {
         const author = trust.devices.find(device => device.id === data.author);
         if (!author || !await protocol.verify(value, author.publicKey)) throw Error('Invalid identity metadata signature.');
         if (field === 'profile') globalThis.TrellisPersonalProfile.normalize(data.profile);
-        if (field === 'license') globalThis.TrellisPersonalLicense.licenseRecord(data.license);
+        if (field === 'license') {
+            if (globalThis.TrellisPersonalLicense.superseded(data.license)) continue;
+            globalThis.TrellisPersonalLicense.licenseRecord(data.license);
+        }
         if (field === 'homeCity' && (!data.city?.cityId || !data.city.name || !Number.isFinite(data.city.latitude) ||
             Math.abs(data.city.latitude) > 90 || !Number.isFinite(data.city.longitude) || Math.abs(data.city.longitude) > 180)) throw Error('Invalid signed home city.'); // CHANGE
         update[field] = value;
@@ -129,22 +132,135 @@ export function cityPicker({ cities, node, field }) {
     return { search, select, chosen: () => cities.find(item => item.cityId === select.value) };
 }
 
-/** Terms and the authored oath are bundled offline; another identity's acceptance is never inherited. */ // NEW
-export async function renderIdentityCreation({ main, node, button, field, create, cancel, active = () => true }) { // CHANGE
-    const [cities, terms] = await Promise.all([fetch('cities.json').then(response => { if (!response.ok) throw Error('The city catalog is unavailable in this build.'); return response.json(); }), fetch('TERMS.txt').then(response => response.text())]);
-    if (!active()) return; main.replaceChildren(node('h2', 'Create your Trellis identity'), button('Back', cancel)); // CHANGE
-    const username = field('Username'), name = field('Display name'), password = field('Password', 'password'), confirm = field('Confirm password', 'password'), email = field('Email', 'email'), signature = field('Signature'), { search, select } = cityPicker({ cities, node, field }); // CHANGE
-    password.input.autocomplete = 'new-password'; confirm.input.autocomplete = 'new-password';
-    let heard = false, creating = false;
-    const termsPanel = node('details'); termsPanel.append(node('summary', 'Personal terms'), node('pre', terms));
-    const audio = node('audio'); audio.controls = true; audio.src = 'oath.mp3'; audio.addEventListener('ended', () => { heard = true; });
-    const affirmation = field('I have read the personal terms and listened to the oath.', 'checkbox'), notice = node('p'); notice.setAttribute('role', 'status');
-    main.append(username.wrap, name.wrap, password.wrap, confirm.wrap, search.wrap, select, termsPanel, node('h3', 'The Grand Oath of Paying Attention'), node('p', globalThis.TrellisNarrationCatalog.text('oath')), audio, button('Audio unavailable: I have read the oath', () => { heard = true; notice.textContent = 'Manual audio override recorded. Complete the signature and affirmation.'; }), email.wrap, signature.wrap, affirmation.wrap, notice, button('Create identity', async () => {
+async function loadTerms() {
+    const response = await fetch('TERMS.txt');
+    if (!response.ok) throw Error('The license is unavailable in this build.');
+    const terms = await response.text();
+    if (!terms.startsWith('# TrellisOS Source-Available License')) throw Error('The bundled license is invalid.');
+    return terms;
+}
+
+export async function reviewLicense(options) {
+    const terms = await loadTerms();
+    const { account, active, onError } = options;
+    if (!active()) return;
+    globalThis.TrellisPersonalLicense.showReview(document, terms, account.license.payload.license, () => {
+        if (active()) renewLicense(options).catch(onError);
+    });
+}
+
+/** The same offline agreement is used at account creation and renewal. */
+async function acceptanceFields({ node, field, button, previous }) {
+    const terms = await loadTerms(), policy = globalThis.TrellisPersonalLicense;
+    const name = field('Name'), email = field('Email', 'email'), signature = field('Signature');
+    for (const [key, control] of Object.entries({ name, email, signature })) {
+        control.input.value = previous?.[key] || '';
+        control.input.maxLength = 1000;
+        control.input.required = true;
+    }
+    const declaration = policy.declarationForm(document);
+    let completed = false;
+    const audio = node('audio'), playback = node('p');
+    playback.setAttribute('role', 'status');
+    audio.src = 'oath.mp3';
+    function finish(message) {
+        completed = true;
+        playback.textContent = message;
+    }
+    audio.addEventListener('ended', () => finish('Oath heard.'));
+    const listen = button('Listen to the oath', async () => {
+        try {
+            await audio.play();
+            playback.textContent = 'Reading the oath aloud…';
+        } catch {
+            if (!completed) playback.textContent = 'Audio unavailable. Read the oath above or try listening again.';
+        }
+    });
+    function stop() { if (!audio.paused) audio.pause(); }
+    const readOath = button('I have read the oath', () => {
+        stop();
+        finish('Oath read.');
+    });
+    const affirmation = field(policy.affirmation, 'checkbox');
+    affirmation.wrap.className = 'trellis-license-affirmation';
+    affirmation.wrap.prepend(affirmation.input);
+    const notice = node('p');
+    notice.setAttribute('role', 'alert');
+    const controls = [policy.overview(document, terms), declaration.wrap, node('h3', 'The Grand Oath of Paying Attention'),
+        node('p', globalThis.TrellisNarrationCatalog.text('oath')), audio, listen, readOath, playback,
+        node('p', 'Your name, email, signature and declaration are saved with your identity and synced across your connected devices.'),
+        name.wrap, email.wrap, signature.wrap, affirmation.wrap, notice];
+    function read() {
+        if (declaration.error()) throw Error(declaration.error());
+        if (!completed || !affirmation.input.checked) throw Error('Read or listen to the oath and confirm your declaration before continuing.');
+        stop();
+        return policy.licenseRecord({ version: '3', termsVersion: policy.termsVersion, declaration: declaration.selected(),
+            name: name.input.value, email: email.input.value, signature: signature.input.value, oathCompletedAt: new Date().toISOString() });
+    }
+    return { controls, read, notice, stop };
+}
+
+/** Check signed metadata before unlocking. A previous version can never satisfy this gate. */
+export async function hasCurrentLicense(state, account) {
+    const value = account.license;
+    if (!value) return false;
+    const relative = 'licenses/' + value.payload.id + '.json';
+    return !!(await signedMetadata(state, [{ relative, value }], {})).license;
+}
+
+/** Keep credentials out of the active session until a new signed declaration is stored. */
+export async function renewLicense({ account, state, privateKey, db, active, ...ui }) {
+    const form = await acceptanceFields({ ...ui, previous: account.license?.payload.license });
+    if (!active()) return false;
+    const dialog = ui.node('dialog');
+    dialog.className = 'trellis-terms-renewal';
+    let saving = false;
+    return new Promise(resolve => {
+        const submit = ui.button('Accept and continue', async () => {
+            if (saving || !active()) return;
+            saving = true;
+            try {
+                const license = form.read(), id = crypto.randomUUID();
+                const value = await protocol.sign({ schema: 1, kind: 'license-acceptance', id, identityId: account.identityId,
+                    author: account.deviceId, identityHeads: state.heads, time: Math.max(Date.now(), (account.license?.payload.time || 0) + 1), license }, privateKey);
+                if (!active()) return dialog.close();
+                const record = { relative: 'licenses/' + id + '.json', value };
+                const next = { ...account, license: value, bootstrapRecords: [...(account.bootstrapRecords || []), record] };
+                await db.put('account:' + account.identityId, next);
+                Object.assign(account, next);
+                dialog.close('accepted');
+            } catch (error) { form.notice.textContent = error.message; }
+            finally { saving = false; }
+        });
+        dialog.append(ui.node('h2', 'License & Permissions'), ...form.controls, submit,
+            ui.button('Cancel', () => { if (!saving) dialog.close(); }));
+        dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+        dialog.addEventListener('close', () => { form.stop(); dialog.remove(); resolve(dialog.returnValue === 'accepted' && active()); }, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+
+export async function renderIdentityCreation({ main, node, button, field, create, cancel, active = () => true }) {
+    const [cities, form] = await Promise.all([fetch('cities.json').then(response => {
+        if (!response.ok) throw Error('The city catalog is unavailable in this build.');
+        return response.json();
+    }), acceptanceFields({ node, button, field })]);
+    if (!active()) return;
+    main.replaceChildren(node('h2', 'Create your Trellis identity'), button('Back', () => { form.stop(); cancel(); }));
+    const username = field('Username'), password = field('Password', 'password'), confirm = field('Confirm password', 'password');
+    const { search, select } = cityPicker({ cities, node, field });
+    password.input.autocomplete = 'new-password';
+    confirm.input.autocomplete = 'new-password';
+    let creating = false;
+    main.append(username.wrap, password.wrap, confirm.wrap, search.wrap, select, ...form.controls, button('Accept and continue', async () => {
         if (creating) return;
-        if (!heard || !affirmation.input.checked) throw Error('Read the terms, complete the oath, and affirm before continuing.');
         if (password.input.value !== confirm.input.value) throw Error('Passwords do not match.');
+        const license = form.read();
         creating = true;
-        try { await create({ username: username.input.value, displayName: name.input.value, password: password.input.value, homeCityId: select.value, license: { version: '3', termsVersion: '2', name: name.input.value, email: email.input.value, signature: signature.input.value, oathCompletedAt: new Date().toISOString() } }, cities); password.input.value = confirm.input.value = ''; } // CHANGE
-        finally { creating = false; }
+        try {
+            await create({ username: username.input.value, displayName: license.name, password: password.input.value, homeCityId: select.value, license }, cities);
+            password.input.value = confirm.input.value = '';
+        } finally { creating = false; }
     }));
-} // NEW
+}

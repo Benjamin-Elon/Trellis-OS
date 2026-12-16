@@ -19,6 +19,7 @@
         const cancel = () => { generation++; if (frame != null) { if (window.cancelAnimationFrame) window.cancelAnimationFrame(frame); else window.clearTimeout(frame); } frame = null; };
         function apply(value) {
             const offsetX = value.scale * value.x - value.left, offsetY = value.scale * value.y - value.top; // CHANGE: preserve the requested screen origin across draw.io's canvas normalization.
+            if (graph.__trellisGeographic?.applySchedulingView?.(value.scale, offsetX, offsetY)) return; // Keep projected garden and basemap aligned.
             graph.view.scaleAndTranslate(value.scale, value.x, value.y);
             graph.container.scrollLeft = graph.view.scale * graph.view.translate.x - offsetX; // CHANGE: validation may replace the requested translation when zoom changes page padding.
             graph.container.scrollTop = graph.view.scale * graph.view.translate.y - offsetY; // CHANGE
@@ -40,22 +41,74 @@
         return { move, cancel, apply };
     }
 
-    /** Expose only viewport mathematics for deterministic geometry tests. */ // NEW
-    /** Keep the full plot until the editor reaches its minimum. Fitting and placement share this calculation. */ // CHANGE
-    function columnWidth(width, stacked) { // CHANGE
-        const available = width - 2 * MARGIN; // CHANGE
-        return Math.min(MAX_COLUMN, stacked ? available : Math.max(MIN_COLUMN, available - GAP - MAX_OCCUPANCY)); // CHANGE
-    } // CHANGE
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+    const midpoint = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    function union(a, b) {
+        const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+        return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+    }
 
-    function fitViewport(bounds, width, height, occupancyHeight, stacked, side, panelHeight, initial, top = MARGIN) { // CHANGE
-        const reserve = stacked ? 0 : columnWidth(width, stacked) + GAP; // CHANGE
-        const bedHeight = Math.max(32, height - top - MARGIN - occupancyHeight - GAP - (stacked ? panelHeight + GAP : 0));
-        const scale = Math.max(.005, Math.min((width - 2 * MARGIN - reserve) / Math.max(1, bounds.width), bedHeight / Math.max(1, bounds.height)));
-        const centerX = stacked ? width / 2 : side === 'left' ? (width + reserve) / 2 : (width - reserve) / 2;
-        const centerY = top + occupancyHeight + GAP + (stacked ? panelHeight + GAP : 0) + bedHeight / 2;
-        const offsetX = centerX - (bounds.x + bounds.width / 2) * scale, offsetY = centerY - (bounds.y + bounds.height / 2) * scale;
+    // CSS pixels relative to the visible graph. Neither scroll nor graph transforms enter panel layout.
+    function workspaceLayout(width, height, top, side, contentHeight, popoverSide = null) {
+        const inner = Math.max(1, width - 2 * MARGIN), available = Math.max(1, height - top - MARGIN);
+        const stacked = inner < 2 * MIN_COLUMN + GAP;
+        const column = stacked ? inner : clamp(inner - GAP - MAX_OCCUPANCY, MIN_COLUMN, MAX_COLUMN);
+        const columnHeight = stacked ? Math.max(130, Math.floor(available * .4)) : available;
+        const cap = Math.floor(available * (stacked ? .22 : .32));
+        const occupancy = {
+            x: MARGIN + (!stacked && side === 'left' ? column + GAP : 0), y: top,
+            width: stacked ? inner : inner - column - GAP, height: Math.min(contentHeight, Math.max(112, cap))
+        };
+        const scheduler = {
+            x: stacked || side === 'left' ? MARGIN : width - MARGIN - column,
+            y: stacked ? top + occupancy.height + GAP : top, width: column, height: columnHeight
+        };
+        const y = (stacked ? scheduler.y + scheduler.height : top + occupancy.height) + GAP;
+        const preview = { x: occupancy.x, y, width: occupancy.width, height: Math.max(1, height - y - MARGIN) };
+        // Only the top row splits. Keep the fitted garden and the form stable across open/close.
+        const gap = 8, popupWidth = 300;
+        const split = stacked && popoverSide && inner >= MIN_COLUMN + gap + popupWidth;
+        const popover = { x: occupancy.x, y: occupancy.y + occupancy.height + gap, width: occupancy.width, side: null };
+        if (split) {
+            occupancy.width -= popupWidth + gap;
+            if (popoverSide === 'left') occupancy.x += popupWidth + gap;
+            else popover.x += occupancy.width + gap;
+            popover.width = popupWidth;
+            popover.y = top;
+            popover.side = popoverSide;
+        }
+        return { stacked, scheduler, occupancy, preview, popover };
+    }
+
+    // Off-centre subjects need room for the longer half of the bed on either side.
+    function focusedView(bounds, focus, preview, relative = 1, pan = {}, maxScale = 160) {
+        const center = midpoint(preview);
+        function extent(axis, size) {
+            const before = focus[axis] - bounds[axis];
+            return Math.max(1, 2 * Math.max(before, bounds[size] - before));
+        }
+        const fit = Math.min(maxScale, preview.width / extent('x', 'width'), preview.height / extent('y', 'height'));
+        const scale = clamp(fit * relative, fit, maxScale);
+        function range(axis, size) {
+            const start = center[axis] + (bounds[axis] - focus[axis]) * scale - preview[axis];
+            const end = start + bounds[size] * scale - preview[size];
+            // Allow inspection as soon as either edge is clipped, including asymmetric beds.
+            return { min: Math.min(0, -end), max: Math.max(0, -start) };
+        }
+        const x = range('x', 'width'), y = range('y', 'height');
+        const dx = clamp(pan.x || 0, x.min, x.max), dy = clamp(pan.y || 0, y.min, y.max);
+        return { fit, scale, relative: scale / fit, pan: { x: dx, y: dy }, limits: { x, y },
+            offsetX: center.x + dx - focus.x * scale, offsetY: center.y + dy - focus.y * scale };
+    }
+
+    function cameraTarget({ scale, offsetX, offsetY }, initial) {
         const x = Math.max(initial.x, offsetX / scale), y = Math.max(initial.y, offsetY / scale);
         return { scale, x, y, left: Math.max(0, x * scale - offsetX), top: Math.max(0, y * scale - offsetY) };
+    }
+
+    function fitViewport(bounds, width, height, occupancyHeight, stacked, side, panelHeight, initial, top = MARGIN) {
+        const { preview } = workspaceLayout(width, height, top, side, occupancyHeight);
+        return cameraTarget(focusedView(bounds, midpoint(bounds), preview), initial);
     }
 
     /** Four hit targets flank the true time span without altering its dates or colliding on short bars. */ // CHANGE
@@ -148,16 +201,38 @@
             if (choice === 'save') { state.resolvingDraft = true; try { await editor.bridge.save(); return current(state) && !state.editor; } finally { state.resolvingDraft = false; } } // CHANGE: keep the interaction owner until a pending navigation or native history action can run.
             return false;
         }
-        async function navigate(state, action) { if (!await resolveDraft(state) || !current(state)) return false; if (state.editing && !state.editor && !state.loading) leaveEditor(state, false); await action(); return true; } // CHANGE
+        async function navigate(state, action) {
+            if (!await resolveDraft(state) || !current(state)) return false;
+            // A queued target or history action must start at the browsing camera.
+            if (state.editing && !state.editor && !state.loading) leaveEditor(state, !state.savedTarget, !action);
+            await action?.();
+            return true;
+        }
 
         /** Release editing without removing the shared Occupancy surface or losing a queued action. */ // CHANGE
-        function leaveEditor(state, restore) { // CHANGE
-            if (!current(state)) return; const entry = state.entry; operation++; camera.cancel(); state.loading = false; closeEditor(state); state.editing = false; // CHANGE
-            state.revealPending = false; state.revealing = false; state.preserveViewport = true; // CHANGE: returning to browsing must not override Save/Cancel's camera contract.
-            if (restore && state.entryYear) state.year = state.entryYear; // CHANGE
-            root.Trellis?.interactionModes?.release(MODE, state.ownerId, 'closed'); state.notice.textContent = ''; renderOccupancy(state); emitMode(); // CHANGE
-            if (restore && entry) camera.move(entry); // CHANGE
-        } // CHANGE
+        function leaveEditor(state, discard, animate = true) {
+            if (!current(state) || !state.editing) return;
+            operation++; camera.cancel(); state.loading = false;
+            closeEditor(state); unmountWorkspace(state); state.editing = false;
+            state.revealPending = state.revealing = false; state.preserveViewport = true;
+            const saved = state.savedTarget && model.contains(state.savedTarget);
+            if (discard && !saved) state.year = state.entryYear;
+            const selection = saved ? [state.savedTarget] : state.entrySelection.filter(cell => model.contains(cell));
+            state.selecting = true;
+            try {
+                graph.setSelectionCells(selection);
+                const context = selection.length && navigator()?.getSchedulingOccupancy?.(selection[0]);
+                if (context?.target && context.bounds) {
+                    state.target = context.target; state.context = context; state.selectedId = context.selectedId;
+                }
+            } finally { state.selecting = false; }
+            root.Trellis?.interactionModes?.release(MODE, state.ownerId, 'closed');
+            state.notice.textContent = ''; renderOccupancy(state); emitMode();
+            if (state.entry) {
+                if (animate) { state.returning = true; camera.move(state.entry, () => { state.returning = false; }); }
+                else camera.apply(state.entry);
+            }
+        }
 
         /** Detach only this editor and preview owner. Saved plantings and earlier history entries are retained. */ // NEW
         function closeEditor(state) {
@@ -169,19 +244,44 @@
             if (current(state)) { renderOccupancy(state); position(state); }
         }
 
-        /** Full row context is visible while hovering, focusing, or selecting; actions never depend on hover alone. */ // NEW
+        /** Keep the live year field mounted across plot updates so typing and native undo survive. */
+        function renderOccupancyHeader(state) {
+            const bridge = state.editor?.bridge;
+            if (bridge && state.head?.contains(bridge.yearInput)) {
+                while (state.head.nextSibling) state.head.nextSibling.remove();
+                return;
+            }
+            const head = state.head = node('div', 'trellis-scheduling-occupancy-head');
+            const year = node('div', 'trellis-scheduling-year');
+            const input = bridge?.yearInput || node('input');
+            input.type = 'number'; input.min = '1900'; input.max = '3000';
+            function setYear(value) {
+                if (!Number.isInteger(value) || value < 1900 || value > 3000) {
+                    input.value = state.year;
+                    return;
+                }
+                if (bridge) return bridge.changeYear(value);
+                return navigate(state, () => { state.year = value; renderOccupancy(state); });
+            }
+            if (!bridge) {
+                input.value = state.year;
+                input.setAttribute('aria-label', 'Scheduling season year');
+                input.addEventListener('change', () => { void Promise.resolve(setYear(Number(input.value))).catch(report); });
+            }
+            year.append(button('‹', () => setYear(Number(input.value) - 1), 'neutral', 'Previous season'),
+                input, button('›', () => setYear(Number(input.value) + 1), 'neutral', 'Next season'));
+            head.append(node('strong', '', state.context.scope === 'bed' ? 'Occupancy' : 'Occupancy · planting cluster'), year);
+            state.occupancy.replaceChildren(head);
+            state.occupancy.dataset.occupancyNavigator = '1';
+        }
+
         function renderOccupancy(state, reveal = false) { // CHANGE
             if (!current(state)) return;
             if (reveal && !state.editing) { state.preserveViewport = false; if (!state.manuallyMoved) state.revealPending = true; } // CHANGE: authored content can grow the card without changing selection.
             const focused = document.activeElement?.dataset?.schedulingFocus, scroll = state.rows?.scrollTop || 0;
-            const timeline = state.editor?.bridge.timeline; timeline?.remove(); state.occupancy.replaceChildren();
-            const head = node('div', 'trellis-scheduling-occupancy-head'), year = node('div', 'trellis-scheduling-year'); state.occupancy.dataset.occupancyNavigator = '1'; // CHANGE
-            root.TrellisQuickstartCatalog?.bindSurface(state.occupancy, 'succession', { objectId: state.target.id }); // CHANGE
-            head.append(node('strong', '', state.context.scope === 'bed' ? 'Occupancy' : 'Occupancy · planting cluster'));
-            const changeYear = delta => navigate(state, () => { state.year += delta; renderOccupancy(state); }); // CHANGE: browsing years does not move the camera.
-            const input = node('input'); input.type = 'number'; input.min = '1900'; input.max = '3000'; input.value = state.year; input.setAttribute('aria-label', 'Scheduling season year');
-            input.addEventListener('change', () => { const value = Number(input.value); if (Number.isInteger(value) && value >= 1900 && value <= 3000) void navigate(state, () => { state.year = value; renderOccupancy(state); }).then(changed => { if (!changed && current(state)) input.value = state.year; }).catch(report); else input.value = state.year; }); // CHANGE: year browsing never moves the camera.
-            year.append(button('‹', () => changeYear(-1), 'neutral', 'Previous season'), input, button('›', () => changeYear(1), 'neutral', 'Next season')); head.appendChild(year); state.occupancy.appendChild(head);
+            const timeline = state.editor?.bridge.timeline;
+            renderOccupancyHeader(state);
+            root.TrellisQuickstartCatalog?.bindSurface(state.occupancy, 'succession', { objectId: state.target.id });
             const bounds = axisBounds(state), start = day(bounds.startISO), span = Math.max(86400000, day(bounds.endISO) - start);
             const percent = value => Math.max(0, Math.min(100, (day(value) - start) / span * 100));
             const axis = node('div', 'trellis-scheduling-row trellis-scheduling-axis'); axis.dataset.occupancyNavigatorAxis = '1'; axis.append(node('span', '', 'Planting')); // CHANGE
@@ -204,6 +304,7 @@
                 if (item.cellId === state.selectedId || item.draft) row.classList.add('selected');
                 const select = () => !row.isConnected || item.draft || item.cellId === state.selectedId ? undefined : navigate(state, () => selectPlanting(state, item.cellId)); // CHANGE: selecting the active preview is not a draft handoff.
                 const label = node('div', 'trellis-scheduling-label'), crop = button(item.cropName || item.label || 'Planting', select, 'neutral'); // CHANGE
+                root.TrellisCropArt?.thumbnail(crop, item.cropName, root.TrellisCropArt.forPlant?.(graph, item.plantId, graph.getModel().getCell(item.cellId)));
                 crop.dataset.schedulingFocus = item.cellId + ':select'; label.appendChild(crop);
                 row.addEventListener('keydown', event => { if (event.target === row && ['Enter', ' '].includes(event.key)) { event.preventDefault(); crop.click(); } }); row.addEventListener('click', event => { if (!event.target.closest('button,input,select')) crop.click(); }); // CHANGE: preserve row selection without nesting interactive buttons.
                 if (item.varietyName) label.appendChild(node('span', 'trellis-scheduling-secondary', item.varietyName));
@@ -224,6 +325,7 @@
                     for (const [action, text, name] of [['before', '+', 'Add turnover before'], ['edit', '✎', 'Edit planting'], ['companion', '+', 'Add companion'], ['after', '+', 'Add turnover after']]) {
                         const value = button(text, () => edit(state, action, item.cellId), action === 'edit' ? 'open' : 'add', name + ' ' + (item.cropName || item.label));
                         value.dataset.schedulingAction = action; value.dataset.schedulingFocus = item.cellId + ':' + action; value.title = name;
+                        if (action === 'after') value.setAttribute('data-trellis-quickstart', 'planting-add-turnover');
                         const access = schedulingAccess(model.getCell(item.cellId)); value.disabled = !access.allowed; if (!access.allowed) value.title = access.reason; // CHANGE
                         if (access.allowed && (action === 'before' && !Number.isFinite(day(item.startISO)) || action === 'after' && !Number.isFinite(day(item.endISO)) || action === 'companion' && !dated)) { value.disabled = true; value.title = 'Set the source occupancy dates first.'; } // CHANGE
                         actions.appendChild(value);
@@ -236,7 +338,8 @@
             }
             if (!rows.children.length) { const empty = node('div', 'trellis-scheduling-empty'), add = button('Schedule Planting', () => edit(state, 'new'), 'add'), access = schedulingAccess(state.context.bed || state.target, !!state.context.bed); add.disabled = !access.allowed; add.title = access.reason; empty.append(node('div', '', 'No plantings in this season'), add); rows.appendChild(empty); } // CHANGE: this is the only generic scheduling entry point.
             state.occupancy.appendChild(rows); rows.scrollTop = scroll;
-            const active = rows.querySelector('[data-planting-id].selected'); if (state.editor && active) { const box = active.getBoundingClientRect(), viewport = rows.getBoundingClientRect(); if (box.bottom > viewport.bottom) rows.scrollTop += box.bottom - viewport.bottom; } // CHANGE: expanded milestones remain reachable without scrolling the canvas.
+            state.scrollActive = true;
+            if (state.editor) state.occupancy.appendChild(state.editor.bridge.dateNotice);
             state.occupancy.appendChild(state.notice); // CHANGE: status/errors stay inside the overlay instead of a viewport strip.
             if (state.todayPercent != null) { state.today = node('div', 'trellis-scheduling-today'); state.today.dataset.occupancyToday = '1'; state.today.appendChild(node('span', '', 'Today')); state.occupancy.appendChild(state.today); } else state.today = null; // CHANGE
             if (focused) [...state.occupancy.querySelectorAll('[data-scheduling-focus]')].find(value => value.dataset.schedulingFocus === focused)?.focus({ preventScroll: true });
@@ -245,8 +348,12 @@
         function selectPlanting(state, id) {
             const cell = model.getCell(id); if (!cell) return;
             if (!state.editing) { state.manuallyMoved = false; state.preserveViewport = false; state.revealPending = true; } // CHANGE
+            const quickstart = graph.__trellisQuickstart, inspection = quickstart?.captureTask?.('inspect:edit', state.occupancy);
             state.selectedId = id; state.selecting = true; try { graph.setSelectionCell(cell); } finally { state.selecting = false; }
-            const quickstart = graph.__trellisQuickstart; quickstart?.recordPlantingAction?.('occupancy-select', quickstart.capture?.(), { plantingId: id }); // CHANGE: preserve native Occupancy guide evidence.
+            if (graph.getSelectionCell() === cell) {
+                quickstart?.completeTask?.(inspection);
+                quickstart?.recordPlantingAction?.('occupancy-select', quickstart.capture?.(), { plantingId: id });
+            }
             renderOccupancy(state);
         }
 
@@ -308,45 +415,84 @@
             camera.move({ ...initial, y: initial.y + delta / initial.scale }, () => { state.revealing = false; if (current(state)) { position(state); if (state.revealPending) schedulePosition(); } }); // CHANGE
         } // CHANGE
 
-        /** Browsing follows the bed. Editing keeps both headers visible during graph navigation. */ // CHANGE
+        function place(element, rect) {
+            Object.assign(element.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.width + 'px', height: rect.height + 'px' });
+        }
+
         function position(state) {
             if (!current(state)) return;
             const container = graph.container, width = container.clientWidth || window.innerWidth, height = container.clientHeight || window.innerHeight;
-            state.host.style.left = container.scrollLeft + 'px'; state.host.style.top = container.scrollTop + 'px'; state.host.style.width = width + 'px'; state.host.style.height = height + 'px';
-            const box = state.context.bounds, scale = graph.view.scale, x = (box.x + graph.view.translate.x) * scale - container.scrollLeft; // CHANGE
-            const stacked = state.stacked = width < 2 * MIN_COLUMN + GAP + 2 * MARGIN; // CHANGE
-            const panelWidth = columnWidth(width, stacked), beside = state.editing && !stacked; // CHANGE
-            const top = state.editorTop = state.editing ? editorTop(state) : MARGIN; // CHANGE
-            const availableHeight = height - top - MARGIN; // CHANGE
-            const panelHeight = state.panelHeight = Math.max(130, Math.min(stacked ? availableHeight * .4 : availableHeight, 720)); // CHANGE
-            const plotWidth = Math.min(MAX_OCCUPANCY, Math.max(160, width - 2 * MARGIN - (beside ? panelWidth + GAP : 0))); // CHANGE
-            state.occupancy.style.width = plotWidth + 'px'; // CHANGE
-            const rowLimit = Math.max(64, Math.min(260, availableHeight * (stacked ? .22 : .32))); // CHANGE
-            state.rows.style.maxHeight = rowLimit + 'px'; // CHANGE
-            positionPlot(state); // CHANGE: resolve scroll gutters and annotations before measuring the card.
-            const occupancyHeight = state.occupancy.offsetHeight || 100;
-            const clearance = clearanceBounds(state); // CHANGE
-            state.fitBounds = { ...box, y: (clearance.nativeTop + container.scrollTop) / scale - graph.view.translate.y, height: (clearance.nativeBottom - clearance.nativeTop) / scale }; // CHANGE: fitting includes the rendered header and parent content offsets.
-            state.occupancyReserve = occupancyHeight + Math.max(0, rowLimit - state.rows.offsetHeight); // CHANGE
-            const center = x + box.width * scale / 2, leftSide = state.side === 'left'; // CHANGE
-            const leftLimit = beside && leftSide ? MARGIN + panelWidth + GAP : 8; // CHANGE
-            const rightLimit = width - plotWidth - (beside && !leftSide ? MARGIN + panelWidth + GAP : 8); // CHANGE
-            const occupancyLeft = Math.max(leftLimit, Math.min(rightLimit, center - plotWidth / 2)); // CHANGE
-            state.occupancy.style.left = occupancyLeft + 'px'; // CHANGE
-            state.occupancy.style.top = Math.min(state.editing ? top : Infinity, clearance.top - occupancyHeight - GAP) + 'px'; // CHANGE: viewport clamping must never push Occupancy onto the bed or planting panel.
-            if (state.editor?.column) {
-                const column = state.editor.column; column.style.width = panelWidth + 'px'; column.style.height = panelHeight + 'px'; // CHANGE
-                const besideLeft = Math.min(x, occupancyLeft) - panelWidth - GAP; // CHANGE
-                const besideRight = Math.max(x + box.width * scale, occupancyLeft + plotWidth) + GAP; // CHANGE
-                const preferred = stacked ? center - panelWidth / 2 : leftSide ? besideLeft : besideRight; // CHANGE
-                column.style.left = Math.max(MARGIN, Math.min(width - MARGIN - panelWidth, preferred)) + 'px'; // CHANGE
-                column.style.top = (stacked ? top + occupancyHeight + GAP : top) + 'px'; // CHANGE
+            if (state.workspace) return positionWorkspace(state, width, height);
+            place(state.host, { x: container.scrollLeft, y: container.scrollTop, width, height });
+            const box = state.context.bounds, scale = graph.view.scale;
+            const center = (box.x + box.width / 2 + graph.view.translate.x) * scale - container.scrollLeft;
+            const plotWidth = Math.min(MAX_OCCUPANCY, Math.max(160, width - 2 * MARGIN));
+            state.occupancy.style.width = plotWidth + 'px';
+            state.rows.style.maxHeight = clamp((height - 2 * MARGIN) * (width < 824 ? .22 : .32), 64, 260) + 'px';
+            positionPlot(state);
+            state.occupancy.style.left = clamp(center - plotWidth / 2, 8, width - plotWidth - 8) + 'px';
+            state.occupancy.style.top = clearanceBounds(state).top - (state.occupancy.offsetHeight || 100) - GAP + 'px';
+        }
+
+        function positionWorkspace(state, width, height) {
+            const c = graph.container, origin = c.getBoundingClientRect(), top = editorTop(state);
+            place(state.host, { x: origin.left + c.clientLeft, y: origin.top + c.clientTop, width, height });
+            state.shield.style.top = top + 'px';
+            const key = [width, height, top, state.side].join('/');
+            const measure = state.measureKey !== key || !state.cardHeight;
+            if (measure) {
+                const cap = workspaceLayout(width, height, top, state.side, Infinity).occupancy;
+                state.occupancy.style.width = cap.width + 'px';
+                state.occupancy.style.height = 'auto';
+                state.rows.style.maxHeight = '';
+                state.cardHeight = Math.min(cap.height, state.occupancy.offsetHeight || cap.height);
+                state.measureKey = key;
             }
+            const layout = state.workspace = workspaceLayout(width, height, top, state.side, state.cardHeight, state.editor?.popover?.side);
+            place(state.occupancy, layout.occupancy);
+            place(state.editor?.column || state.placeholder, layout.scheduler);
+            if (state.editor) state.editor.side.hidden = layout.stacked;
+            // A stacked layout keeps the preferred side for the next wide viewport.
+            state.stacked = layout.stacked;
+            positionPlot(state);
+            if (state.scrollActive || measure) {
+                const active = (state.rows.querySelector('.trellis-scheduling-expanded') || state.rows.querySelector('[data-planting-id].selected'))?.getBoundingClientRect();
+                const rows = state.rows.getBoundingClientRect();
+                if (active && active.bottom > rows.bottom) state.rows.scrollTop += active.bottom - rows.bottom;
+                else if (active && active.top < rows.top) state.rows.scrollTop += active.top - rows.top;
+                state.scrollActive = false;
+            }
+            positionTimelinePopover(state);
+            if (measure && state.focus && !state.loading) frameSubject(state, false);
+        }
+
+        function positionTimelinePopover(state) {
+            const active = state.editor?.popover;
+            if (!active) return;
+            const { popup, anchor } = active, slot = state.workspace.popover;
+            const host = state.host.getBoundingClientRect(), marker = anchor?.getBoundingClientRect();
+            const center = marker?.width ? marker.left + marker.width / 2 - host.left : slot.x + slot.width / 2;
+            if (slot.side) popup.dataset.timelineSide = slot.side;
+            else delete popup.dataset.timelineSide;
+            popup.style.maxWidth = Math.min(slot.width, popup.classList.contains('usl-lifecycle-marker-tooltip') ? 220 : Infinity) + 'px';
+            popup.style.maxHeight = Math.max(0, Math.min(host.bottom, window.innerHeight) - host.top - slot.y - 8) + 'px';
+            const width = popup.offsetWidth;
+            popup.style.left = clamp(center - width / 2, slot.x, slot.x + slot.width - width) + 'px';
+            popup.style.top = slot.y + 'px';
         }
 
         /** Use one plot coordinate system for action anchors and the single Today line. */ // CHANGE
         function positionPlot(state) { // CHANGE
             state.axisTicks.parentElement.style.paddingRight = Math.max(0, state.rows.offsetWidth - state.rows.clientWidth) + 'px'; // CHANGE: the shared scale reserves the same scrollbar gutter as its rows.
+            // Thin captions without changing the shared time scale on narrow plots.
+            if (state.workspace && state.axisTicks.clientWidth) {
+                let next = -Infinity;
+                for (const tick of state.axisTicks.children) {
+                    const rect = tick.getBoundingClientRect();
+                    tick.style.visibility = rect.left < next ? 'hidden' : '';
+                    if (rect.left >= next) next = rect.right + 8;
+                }
+            }
             state.editor?.bridge.layoutTimeline?.(); // CHANGE: native milestone collision offsets follow the shared plot after resize and browser zoom.
             for (const track of state.rows.querySelectorAll('.trellis-scheduling-track')) { // CHANGE
                 for (const label of track.querySelectorAll('[data-scheduler-boundary-percent]')) { const width = track.clientWidth, textWidth = label.offsetWidth; if (width) { label.style.left = Math.max(0, Math.min(width - textWidth, width * Number(label.dataset.schedulerBoundaryPercent) / 100 - textWidth / 2)) + 'px'; label.style.transform = 'none'; } } // CHANGE
@@ -357,15 +503,196 @@
             state.today.style.left = (axis.left - panel.left + width * state.todayPercent / 100) + 'px'; state.today.style.top = (axis.top - panel.top + 14) + 'px'; state.today.style.height = Math.max(20, rows.bottom - axis.top - 14) + 'px'; // CHANGE
             state.today.firstChild.style.transform = state.todayPercent < 8 ? 'none' : state.todayPercent > 92 ? 'translateX(-100%)' : 'translateX(-50%)'; // CHANGE
         } // CHANGE
-        function fit(state) {
-            if (!current(state)) return; position(state);
-            state.revealing = false; state.revealPending = false; // CHANGE: the editing fit supersedes any browsing pan.
-            const container = graph.container;
-            const target = fitViewport(state.fitBounds, container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight, state.occupancyReserve, state.stacked, state.side, state.panelHeight, captureViewport(graph), state.editorTop); // CHANGE
-            state.manuallyMoved = false; camera.move(target, () => { if (current(state)) { state.fitted = captureViewport(graph); position(state); } });
+        // Rendered coordinates include parent offsets and the current local planting displacement.
+        function footprint(cell) {
+            const v = cell && graph.view.getState(cell), { scale, translate } = graph.view;
+            if (!v) return null;
+            const angle = (Number(v.style?.rotation) || 0) * Math.PI / 180;
+            const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+            const width = (v.width * cos + v.height * sin) / scale, height = (v.height * cos + v.width * sin) / scale;
+            return { x: v.getCenterX() / scale - translate.x - width / 2, y: v.getCenterY() / scale - translate.y - height / 2, width, height };
         }
+
+        function subject(state) {
+            const { bed, cells } = state.context;
+            const shapes = (bed ? [bed] : cells).map(footprint).filter(Boolean);
+            const base = shapes.length ? shapes.reduce(union) : state.context.bounds;
+            const source = bed && footprint(state.source);
+            let bounds = source ? union(base, source) : base, focus = midpoint(source || base);
+            if (state.spacing && state.layout?.rows?.length) {
+                const rects = state.layout.rows.map(row => {
+                    const rect = row.groupPreview?.rect || row.rect;
+                    if (!rect) return null;
+                    const anchor = model.getCell(row.anchorCellId || row.cellId) || state.source || bed;
+                    const view = anchor && graph.view.getState(anchor);
+                    let x = rect.x, y = rect.y;
+                    if (view) {
+                        x += view.x / graph.view.scale - graph.view.translate.x;
+                        y += view.y / graph.view.scale - graph.view.translate.y;
+                        for (let cell = anchor; cell; cell = model.getParent(cell)) {
+                            const g = model.getGeometry(cell); x -= g?.x || 0; y -= g?.y || 0;
+                        }
+                    }
+                    return { ...rect, x, y };
+                }).filter(Boolean);
+                if (rects.length) { bounds = rects.reduce(union); focus = midpoint(bounds); }
+            } else {
+                for (const cell of bed ? [bed] : cells) {
+                    const text = graph.view.getState(cell)?.text, label = text?.boundingBox;
+                    if (!label?.height || !text.node?.isConnected || window.getComputedStyle(text.node).visibility === 'hidden') continue;
+                    const { scale, translate } = graph.view;
+                    bounds = union(bounds, { x: label.x / scale - translate.x, y: label.y / scale - translate.y, width: label.width / scale, height: label.height / scale });
+                }
+            }
+            return { bounds, focus };
+        }
+
+        function frameSubject(state, animate, relative = state.focus?.relative || 1, pan = {}) {
+            if (!current(state) || !state.workspace) return;
+            const { bounds, focus } = state.subject;
+            const next = state.focus = focusedView(bounds, focus, state.workspace.preview, relative, pan, graph.__trellisGeographic?.schedulingMaxScale?.());
+            state.shield.style.cursor = Object.values(next.limits).some(range => range.max - range.min > .01) ? 'grab' : 'default';
+            const target = cameraTarget(next, captureViewport(graph));
+            state.fitted = null;
+            const done = () => {
+                if (current(state) && state.focus === next) state.fitted = captureViewport(graph);
+            };
+            if (animate) camera.move(target, done);
+            else { camera.cancel(); camera.apply(target); done(); }
+        }
+
+        function fit(state, reset = true) {
+            if (!current(state) || !state.workspace) return;
+            position(state);
+            state.subject = subject(state);
+            frameSubject(state, true, reset ? 1 : state.focus?.relative);
+        }
+
+        function installNavigation(state) {
+            const shield = state.shield, pointers = new Map(), cleanup = [];
+            function on(element, name, handler, options) {
+                element.addEventListener(name, handler, options);
+                cleanup.push(() => element.removeEventListener(name, handler, options));
+            }
+            const stop = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+            function zoom(factor) {
+                if (!state.focus || state.cancelChoice || !Number.isFinite(factor)) return;
+                frameSubject(state, false, state.focus.relative * Math.max(0, factor));
+            }
+            function pan(x, y) {
+                const view = state.focus;
+                if (!view || state.cancelChoice) return;
+                const dx = clamp(view.pan.x + x, view.limits.x.min, view.limits.x.max);
+                const dy = clamp(view.pan.y + y, view.limits.y.min, view.limits.y.max);
+                if (dx !== view.pan.x || dy !== view.pan.y) frameSubject(state, false, view.relative, { x: dx, y: dy });
+            }
+            function wheel(event) {
+                stop(event);
+                const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? state.workspace.preview.height : 1;
+                if (event.shiftKey || (!event.ctrlKey && !event.altKey && event.deltaX)) {
+                    pan(-(event.deltaX || event.deltaY) * units, event.deltaX ? -event.deltaY * units : 0);
+                } else zoom(2 ** clamp(-event.deltaY * units / 300, -1, 1));
+            }
+            function distance() {
+                const [a,b] = pointers.values();
+                return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+            }
+            on(shield, 'pointerdown', event => {
+                stop(event); shield.focus({ preventScroll: true });
+                if (pointers.size >= 2) return;
+                shield.setPointerCapture(event.pointerId); pointers.set(event.pointerId, event);
+            });
+            on(shield, 'pointermove', event => {
+                const previous = pointers.get(event.pointerId);
+                if (!previous) return;
+                stop(event);
+                const span = pointers.size === 2 && distance();
+                pointers.set(event.pointerId, event);
+                if (span) zoom(distance() / span);
+                else pan(event.clientX - previous.clientX, event.clientY - previous.clientY);
+            });
+            for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) on(shield, name, event => pointers.delete(event.pointerId));
+            on(window, 'blur', () => pointers.clear());
+            on(shield, 'contextmenu', stop);
+            on(shield, 'wheel', wheel, { passive: false });
+            const step = graph.zoomFactor || 1.2;
+            on(document, 'keydown', event => {
+                if (state.cancelChoice || event.defaultPrevented || event.target.closest?.('input,textarea,select,[contenteditable=true],button,[role=dialog]')) return;
+                if (![shield, state.editor?.column, graph.container, document.body, document.documentElement].includes(event.target)) return;
+                const move = { ArrowLeft: [40,0], ArrowRight: [-40,0], ArrowUp: [0,40], ArrowDown: [0,-40] }[event.key];
+                if (move) pan(...move);
+                else if (event.key === '+' || event.key === '=') zoom(step);
+                else if (event.key === '-') zoom(1 / step);
+                else if (event.key === '0' || event.key === 'Home') fit(state);
+                else return;
+                stop(event);
+            }, true);
+            // Toolbar, editor shortcuts and geographic camera commands have separate entry points.
+            function route(owner, name, handler) {
+                const original = owner[name], own = Object.hasOwn(owner, name);
+                if (typeof original !== 'function') return;
+                owner[name] = handler;
+                cleanup.push(() => {
+                    if (owner[name] !== handler) return;
+                    if (own) owner[name] = original; else delete owner[name];
+                });
+            }
+            route(graph, 'zoom', zoom);
+            route(graph, 'zoomIn', () => zoom(step));
+            route(graph, 'zoomOut', () => zoom(1 / step));
+            route(graph, 'zoomTo', scale => zoom(scale / state.focus?.scale));
+            route(graph, 'lazyZoom', (inward, ignore, delay, factor) => zoom((factor || step) ** (inward ? 1 : -1)));
+            for (const name of ['zoomActual','fit','fitPages','fitWindow','center','centerCell']) route(graph, name, () => fit(state));
+            for (const name of ['zoomIn','zoomOut']) {
+                const action = ui.actions?.get(name);
+                if (action) route(action, 'funct', () => zoom(name === 'zoomIn' ? step : 1 / step));
+            }
+            route(ui, 'fitDiagramToWindow', () => fit(state));
+            on(graph.container, 'scroll', event => {
+                if (event.target !== graph.container || !state.fitted) return;
+                const { scrollLeft, scrollTop } = graph.container;
+                const dx = state.fitted.left - scrollLeft, dy = state.fitted.top - scrollTop;
+                if (!dx && !dy) return;
+                graph.container.scrollLeft = state.fitted.left; graph.container.scrollTop = state.fitted.top;
+                pan(dx, dy);
+            });
+            return () => { pointers.clear(); cleanup.reverse().forEach(remove => remove()); };
+        }
+
+        function mountWorkspace(state) {
+            state.revealPending = state.revealing = false;
+            state.focus = state.fitted = state.measureKey = null;
+            state.spacing = false;
+            state.workspace = {};
+            state.host.classList.add('trellis-scheduling-docked');
+            document.body.appendChild(state.host);
+            state.shield = node('div', 'trellis-scheduling-preview');
+            state.shield.tabIndex = 0;
+            state.shield.setAttribute('role', 'region');
+            state.shield.setAttribute('aria-label', 'Garden preview. Use plus and minus to zoom, arrow keys to inspect and Home to reset.');
+            state.placeholder = node('div', 'trellis-scheduling-column trellis-scheduling-loading', 'Planting Scheduler');
+            state.host.prepend(state.shield, state.placeholder);
+            graph.container.classList.add('trellis-scheduling-active');
+            graph.__trellisOverlayVisibility?.setScheduling?.(true);
+            state.removeNavigation = installNavigation(state);
+            position(state);
+        }
+
+        function unmountWorkspace(state) {
+            if (!state.workspace) return;
+            state.removeNavigation?.(); state.removeNavigation = null;
+            window.clearTimeout(state.spacingTimer);
+            graph.__trellisOverlayVisibility?.setScheduling?.(false);
+            graph.container.classList.remove('trellis-scheduling-active');
+            state.shield?.remove(); state.placeholder?.remove();
+            state.host.classList.remove('trellis-scheduling-docked');
+            state.occupancy.style.height = '';
+            state.workspace = state.focus = null;
+            if (!state.closed) graph.container.appendChild(state.host);
+        }
+
         function schedulePosition() {
-            if (!session || viewFrame != null) return;
+            if (!session || viewFrame != null) return; // One queued layout per graph.
             const request = callback => window.requestAnimationFrame ? window.requestAnimationFrame(callback) : window.setTimeout(callback, 16); // CHANGE
             viewFrame = request(() => { viewFrame = request(() => { // CHANGE: planting overlays finish their own coalesced layout before measurement.
                 viewFrame = null; const state = session; if (!state) return; position(state); // CHANGE
@@ -377,6 +704,13 @@
         function previewLayout(state, preview) {
             if (!current(state) || !preview) return;
             state.layout = preview;
+            if (state.spacing) {
+                window.clearTimeout(state.spacingTimer);
+                state.spacingTimer = window.setTimeout(() => {
+                    if (!current(state) || !state.workspace || !state.spacing) return;
+                    if (JSON.stringify(subject(state)) !== JSON.stringify(state.subject)) fit(state, false);
+                }, 220);
+            }
             graph.__trellisPlantingSpacingEditor?.preview(preview, state.ownerId); // CHANGE: the existing renderer projects model coordinates and replaces the real shapes exactly once.
         }
         function incompatibilitySignature(state, items, relationships) {
@@ -390,32 +724,80 @@
             const value = {
                 get mounted() { return valid() && !!state.editor; },
                 occupancy: () => state.context,
-                axisBounds: update => { if (update) { state.preview = { ...state.preview, ...update }; if (Number.isInteger(update.seasonYear)) state.year = update.seasonYear; } return axisBounds(state); }, // CHANGE: calculate the native timeline against the newest draft window.
+                // Measuring a popover preview must not change the draft used by Cancel, Save or recovery.
+                axisBounds: update => axisBounds({
+                    context: state.context,
+                    year: update?.seasonYear ?? state.year,
+                    preview: update || state.preview
+                }),
                 bind: config => { bridge = config; },
+                showTimelinePopover(popup, anchor, interactive) {
+                    if (!valid() || !state.editor) return;
+                    const previous = state.editor.popover;
+                    if (previous?.anchor !== anchor) previous?.anchor?.removeAttribute('data-timeline-active');
+                    if (interactive) anchor?.setAttribute('data-timeline-active', '');
+                    if (previous?.popup === popup) {
+                        // Reacquire replaced markers without making the editor jump sides as dates change.
+                        previous.anchor = anchor;
+                        positionTimelinePopover(state);
+                        return;
+                    }
+                    const axis = state.axisTicks.getBoundingClientRect(), marker = anchor?.getBoundingClientRect();
+                    const leftHalf = !marker || marker.left + marker.width / 2 <= axis.left + axis.width / 2;
+                    state.editor.popover = { popup, anchor, side: interactive ? (leftHalf ? 'right' : 'left') : null };
+                    position(state);
+                },
+                hideTimelinePopover(popup) {
+                    if (!valid() || state.editor?.popover?.popup !== popup) return;
+                    state.editor.popover.anchor?.removeAttribute('data-timeline-active');
+                    state.editor.popover = null;
+                    if (state.workspace.popover.side) position(state);
+                },
                 present(editorRoot, _width, _height, _modal, _closable, cleanup) {
                     if (!valid()) { cleanup(); return false; }
                     const column = node('div', 'trellis-scheduling-column'); column.setAttribute('aria-label', 'Planting scheduler');
                     while (editorRoot.firstChild) column.appendChild(editorRoot.firstChild);
                     editorRoot.append(column, state.occupancy); editorRoot.classList.add('trellis-scheduling-editor-owner'); editorRoot.removeAttribute('style');
                     state.host.appendChild(editorRoot); column.setAttribute('inert', ''); bridge.timeline.setAttribute('inert', ''); state.editor = { bridge, column, cleanup, creating: action !== 'edit', committed: false }; // CHANGE: the inline loading Cancel remains usable during initialization.
+                    state.placeholder.remove();
+                    column.tabIndex = -1;
+                    const title = column.querySelector('.usl-scheduler-header');
+                    const bedName = state.context.bed?.getAttribute?.('label');
+                    if (title && bedName) {
+                        const name = node('div', 'trellis-scheduling-bed-name', bedName);
+                        name.title = bedName; title.after(name);
+                    }
                     const reset = button('⛶', () => fit(state), 'open', 'Reset scheduling view'); reset.title = 'Fit the bed and scheduling overlays'; reset.classList.add('trellis-scheduling-side'); column.querySelector('.usl-scheduler-header')?.appendChild(reset); // CHANGE
-                    const side = button(state.side === 'left' ? '→' : '←', () => { state.side = state.side === 'left' ? 'right' : 'left'; side.textContent = state.side === 'left' ? '→' : '←'; position(state); fit(state); }, 'open', 'Move scheduler to the other side'); side.classList.add('trellis-scheduling-side'); column.querySelector('.usl-scheduler-header')?.appendChild(side);
-                    state.editor.baseline = JSON.stringify(bridge.capture()); renderOccupancy(state); position(state); return true;
+                    const side = button(state.side === 'left' ? '→' : '←', () => { state.side = state.side === 'left' ? 'right' : 'left'; side.textContent = state.side === 'left' ? '→' : '←'; position(state); }, 'open', 'Move scheduler to the other side'); state.editor.side = side; side.classList.add('trellis-scheduling-mirror'); column.querySelector('.usl-scheduler-header')?.appendChild(side);
+                    state.editor.baseline = JSON.stringify(bridge.capture()); renderOccupancy(state); position(state);
+                    state.head.setAttribute('inert', '');
+                    return true;
                 },
                 publish(preview) {
                     if (!valid()) return;
                     const previousYear = state.year; state.preview = preview; if (Number.isInteger(preview.seasonYear)) state.year = preview.seasonYear;
                     renderOccupancy(state); if (previousYear !== state.year && value.mounted) position(state);
                 },
+                spacingTab: active => {
+                    if (!valid() || state.spacing === active) return;
+                    state.spacing = active;
+                    if (!state.loading) fit(state, false);
+                },
                 previewLayout: preview => { if (valid()) previewLayout(state, preview); },
-                saved: target => { if (valid() && state.editor) { state.editor.committed = true; state.editor.creating = false; state.editor.baseline = JSON.stringify(state.editor.bridge.capture()); state.selectedId = cellId(target); state.context = contextFor(state.target); } }, // CHANGE: a retained defaults retry has a committed planting and a fresh draft baseline.
-                close: reason => { if (valid()) { if (state.resolvingDraft) closeEditor(state); else leaveEditor(state, reason !== 'save'); } }, // CHANGE: Save retains the camera; Cancel restores the per-editor entry view.
-                freeze: () => { if (valid() && state.editor) { state.editor.column.setAttribute('inert', ''); graph.__trellisPlantingSpacingEditor?.clear(state.ownerId); state.notice.textContent = 'Editing access changed. Your draft is retained by the recovery controls.'; } }, // CHANGE
-                async confirmOverlap(items, relationships, isCurrent) {
+                saved: target => { if (valid() && state.editor) { state.savedTarget = target; state.editor.committed = true; state.editor.creating = false; state.editor.baseline = JSON.stringify(state.editor.bridge.capture()); state.selectedId = cellId(target); state.context = contextFor(state.target); } }, // CHANGE: a retained defaults retry has a committed planting and a fresh draft baseline.
+                close: reason => { if (valid()) { if (state.resolvingDraft) closeEditor(state); else leaveEditor(state, reason !== 'save'); } },
+                lockYear(locked) {
+                    if (valid() && state.editor) state.head.toggleAttribute('inert', locked || state.loading || bridge.frozen());
+                },
+                freeze: () => { if (valid() && state.editor) { state.head.setAttribute('inert', ''); state.editor.column.setAttribute('inert', ''); graph.__trellisPlantingSpacingEditor?.clear(state.ownerId); state.notice.textContent = 'Editing access changed. Your draft is retained by the recovery controls.'; } }, // CHANGE
+                async confirmOverlap(items, relationships, isCurrent, turnoverWarning = '') {
                     if (state.preview) { state.preview.relationships = relationships; renderOccupancy(state); } // CHANGE: the confirmation and row badges use the same freshly loaded relationships.
                     const signature = incompatibilitySignature(state, items, relationships);
                     const names = items.filter(item => Number(relationships.get(String(item.plantId))?.rating) < 0).map(item => item.cropName || item.label || 'Planting').join(', ');
-                    const result = await choose(state, 'Save with incompatible overlap?', `${state.preview?.label || 'This planting'} overlaps ${names}. The overlap is marked in Occupancy. Save this planting with the overlap?`, [['keep', 'Keep editing'], ['confirm', 'Save with overlap']]);
+                    const title = names ? 'Save with incompatible overlap?' : 'Save with turnover overlap?';
+                    const details = [turnoverWarning, names ? (state.preview?.label || 'This planting') + ' overlaps ' + names + '.' : '',
+                        'The overlap is marked in Occupancy. Save this planting with the overlap?'].filter(Boolean).join(' ');
+                    const result = await choose(state, title, details, [['keep', 'Keep editing'], ['confirm', 'Save with overlap']]);
                     if (result !== 'confirm' || !valid() || !isCurrent()) return false;
                     state.acknowledgement = signature; return true;
                 },
@@ -432,20 +814,51 @@
                 if (id && !model.getCell(id)) throw new Error('This planting is no longer available.'); // CHANGE
                 const newBedTarget = action === 'new' && state.context.bed; // NEW
                 const access = schedulingAccess(newBedTarget || source, !!newBedTarget); if (!access.allowed) throw new Error(access.reason); // CHANGE
-                state.entry = captureViewport(graph); state.entryYear = state.year; state.editing = true; // CHANGE
-                if (action !== 'new' && source) { state.selectedId = cellId(source); state.selecting = true; try { graph.setSelectionCell(source); } finally { state.selecting = false; } } // CHANGE: the editor and graph selection refer to the same crop.
+                camera.cancel();
+                if (state.returning) { camera.apply(state.entry); state.returning = false; }
+                state.entry = captureViewport(graph); state.entryYear = state.year;
+                state.entrySelection = graph.getSelectionCells().slice();
+                state.source = action === 'new' ? null : source;
+                state.savedTarget = null; state.editing = true;
                 const modes = root.Trellis?.interactionModes, hooks = { beforeClose: () => resolveDraft(state), close: () => { if (current(state) && state.editing) leaveEditor(state, true); } }; // CHANGE
                 if (modes && !await (modes.requestAsync ? modes.requestAsync(MODE, state.ownerId, hooks) : modes.request(MODE, state.ownerId, hooks))) { state.editing = false; return; } // CHANGE
-                if (!current(state) || model.getCell(state.target.id) !== state.target || !recoveryIsCurrent()) { modes?.release(MODE, state.ownerId, 'retired'); return; } // CHANGE
-                const token = ++operation; state.loading = true; state.notice.setAttribute('role', 'status'); state.notice.replaceChildren(node('span', '', 'Loading scheduler… '), button('Cancel', () => leaveEditor(state, true), 'close', 'Cancel scheduler loading')); emitMode(); fit(state); // CHANGE
-                const reference = state.context.items.find(item => item.cellId === cellId(source)), boundary = action === 'before' ? reference?.startISO : action === 'after' ? reference?.endISO : null; // CHANGE
-                const host = presentation(state, token, action), options = { presentation: host, year: Number.isFinite(day(boundary)) ? Number(boundary.slice(0, 4)) : action === 'edit' ? Number(source?.getAttribute?.('season_start_year')) || state.year : state.year, recoveryIsCurrent: () => current(state) && operation === token && recoveryIsCurrent() }; // CHANGE
-                try { // CHANGE
+                if (!current(state) || model.getCell(state.target.id) !== state.target || !recoveryIsCurrent()) {
+                    state.editing = false; modes?.release(MODE, state.ownerId, 'retired'); return;
+                } // CHANGE
+                if (action !== 'new' && source) {
+                    state.selectedId = cellId(source); state.selecting = true;
+                    try { graph.setSelectionCell(source); } finally { state.selecting = false; }
+                }
+                const token = ++operation;
+                state.loading = true;
+                try {
+                    mountWorkspace(state);
+                    state.notice.setAttribute('role', 'status');
+                    state.notice.replaceChildren(node('span', '', 'Loading scheduler… '),
+                        button('Cancel', () => leaveEditor(state, true), 'close', 'Cancel scheduler loading'));
+                    emitMode();
+                    const reference = state.context.items.find(item => item.cellId === cellId(source));
+                    const boundary = action === 'before' ? reference?.startISO : action === 'after' ? reference?.endISO : null;
+                    const options = {
+                        presentation: presentation(state, token, action),
+                        year: Number.isFinite(day(boundary)) ? Number(boundary.slice(0, 4)) : action === 'edit' ? Number(source?.getAttribute?.('season_start_year')) || state.year : state.year,
+                        recoveryIsCurrent: () => current(state) && operation === token && recoveryIsCurrent()
+                    };
                     if (action === 'edit') await api().openScheduleDialog(ui, source, options); // CHANGE
                     else if (action === 'new' && state.context.bed) await api().openBedScheduleDialog(ui, state.context.bed, options); // CHANGE
                     else { if (!source) throw new Error('A bed or existing planting footprint is required.'); await api().openDerivedScheduleDialog(ui, source, { ...options, mode: action === 'companion' ? 'companion' : action === 'new' ? 'planting' : 'turnover', direction: action === 'before' ? 'before' : 'after' }); } // CHANGE
-                    if (current(state) && operation === token) { state.loading = false; if (state.editor) { state.editor.column.removeAttribute('inert'); state.editor.bridge.timeline.removeAttribute('inert'); state.editor.baseline = JSON.stringify(state.editor.bridge.capture()); } state.notice.textContent = ''; position(state); } // CHANGE
-                } catch (error) { if (current(state) && operation === token) { leaveEditor(state, false); report(error); } } // CHANGE
+                    if (current(state) && operation === token) {
+                        if (!state.editor) { leaveEditor(state, true); return; }
+                        const { column, bridge } = state.editor;
+                        state.head.removeAttribute('inert'); column.removeAttribute('inert'); bridge.timeline.removeAttribute('inert');
+                        state.editor.baseline = JSON.stringify(bridge.capture());
+                        state.notice.textContent = ''; state.measureKey = null;
+                        position(state); state.loading = false;
+                        fit(state);
+                        bridge.ready();
+                        if (!state.host.contains(document.activeElement)) column.focus({ preventScroll: true });
+                    }
+                } catch (error) { if (current(state) && operation === token) { leaveEditor(state, true); report(error); } }
             }); // CHANGE
         } // CHANGE
 
@@ -474,7 +887,7 @@
             if (disposed) throw new Error('The canvas scheduler has been disposed.'); // CHANGE
             if (options.recoveryIsCurrent && !options.recoveryIsCurrent()) return null; // CHANGE
             const context = contextFor(target || graph.getSelectionCell()); // CHANGE
-            if (session && options.recoveryIsCurrent && session.editor?.bridge.frozen()) leaveEditor(session, false); // CHANGE
+            if (session && options.recoveryIsCurrent && session.editor?.bridge.frozen()) leaveEditor(session, true, false); // CHANGE
             if (session && !await navigate(session, () => switchTarget(session, context, options))) return session; // CHANGE
             const state = session || show(target || graph.getSelectionCell(), options); if (!state) return null; // CHANGE
             await edit(state, options.action || 'new', cellId(target), options.recoveryIsCurrent); return current(state) ? state : null; // CHANGE
@@ -485,13 +898,17 @@
             const style = node('style'); style.textContent = styles(); state.host.appendChild(style);
             state.occupancy = node('div', 'trellis-scheduling-occupancy'); state.occupancy.setAttribute('aria-label', 'Planting occupancy'); state.host.appendChild(state.occupancy);
             state.notice = node('div', 'trellis-scheduling-notice'); state.notice.setAttribute('role', 'status'); state.notice.setAttribute('aria-live', 'polite'); state.notice.textContent = state.context.bed ? '' : 'No bed conditions recorded. Using this planting cluster; bed capacity is unavailable.'; // CHANGE
-            for (const name of ['pointerdown', 'mousedown', 'dblclick']) state.host.addEventListener(name, event => { if (event.target.closest('button,input,select,textarea,.trellis-scheduling-column,.trellis-scheduling-occupancy,.trellis-scheduling-choice')) event.stopPropagation(); });
+            // Only interactive descendants receive events here, including the confirmation backdrop.
+            // Keep native focus, scrolling and control activation intact inside the scheduler.
+            for (const name of ['pointerdown', 'mousedown', 'touchstart', 'click', 'dblclick', 'wheel']) {
+                state.host.addEventListener(name, event => event.stopPropagation());
+            }
             graph.container.appendChild(state.host);
             if (window.ResizeObserver) { // CHANGE
                 state.resizeObserver = new window.ResizeObserver(entries => { // CHANGE
                     if (!current(state)) return; // CHANGE
                     if (!state.editing && !state.manuallyMoved && !state.preserveViewport && !state.revealing && entries.some(entry => state.observedPanels?.has(entry.target))) state.revealPending = true; // CHANGE
-                    if (state.editing && entries.some(entry => entry.target === state.toolbar) && state.editorTop !== editorTop(state)) resizeWorkspace(); // CHANGE
+                    if (state.workspace && entries.some(entry => entry.target === state.toolbar || entry.target === graph.container)) position(state); // CHANGE
                     else schedulePosition(); // CHANGE
                 }); // CHANGE
                 state.resizeObserver.observe(state.occupancy); state.resizeObserver.observe(graph.container); // CHANGE
@@ -506,7 +923,7 @@
         }
         function finish(state, restore) { // CHANGE
             if (session !== state) return; const entry = state.entry, canRestore = restore && state.editing && model.getRoot() === state.modelRoot && page() === state.page; // CHANGE
-            operation++; state.cancelChoice?.(); state.closed = true; state.resizeObserver?.disconnect(); state.panelObserver?.disconnect(); closeEditor(state); state.editing = false; session = null; state.host.remove(); camera.cancel(); // CHANGE
+            operation++; state.cancelChoice?.(); state.closed = true; state.resizeObserver?.disconnect(); state.panelObserver?.disconnect(); closeEditor(state); unmountWorkspace(state); state.editing = false; session = null; state.host.remove(); camera.cancel(); // CHANGE
             root.Trellis?.interactionModes?.release(MODE, state.ownerId, 'closed'); emitMode(); if (canRestore && entry) camera.move(entry); // CHANGE
         } // CHANGE
         async function history(state, direction, event) { // CHANGE: repeats must not resolve a draft or confirm a skip.
@@ -542,7 +959,12 @@
         listen(graph.getSelectionModel(), 'change', () => {
             const state = session; if (!state || state.selecting || state.editor?.bridge.busy?.()) return; if (!state.editing) { show(graph.getSelectionCell()); return; } // CHANGE // CHANGE: selection of a newly saved cluster member cannot trigger an unsaved-draft prompt inside Save.
             let context; try { context = contextFor(graph.getSelectionCell()); } catch (_) { return; }
-            if (cellId(context.target) !== cellId(state.target)) void navigate(state, () => switchTarget(state, context)).then(() => { if (current(state) && cellId(state.target) !== cellId(context.target)) { state.selecting = true; try { graph.setSelectionCell(model.getCell(state.selectedId) || state.target); } finally { state.selecting = false; } } }).catch(report); // CHANGE: Keep editing restores the selection belonging to the retained workspace.
+            if (cellId(context.target) !== cellId(state.target)) void navigate(state, () => {
+                const target = model.getCell(context.selectedId) || context.target;
+                state.selecting = true;
+                try { graph.setSelectionCell(target); } finally { state.selecting = false; }
+                switchTarget(state, context);
+            }).then(() => { if (current(state) && cellId(state.target) !== cellId(context.target)) { state.selecting = true; try { graph.setSelectionCell(model.getCell(state.selectedId) || state.target); } finally { state.selecting = false; } } }).catch(report); // CHANGE: Keep editing restores the selection belonging to the retained workspace.
         });
         listen(model, 'change', () => {
             const state = session; if (!state) return;
@@ -553,22 +975,21 @@
         for (const event of ['scale', 'translate', 'scaleAndTranslate']) listen(graph.view, event, schedulePosition);
         for (const event of ['pan', 'refresh', 'trellisOverlayVisibilityChanged']) listen(graph, event, schedulePosition); // CHANGE: transient native pan and restored panels also change their painted bounds.
         listen(graph.container, 'scroll', schedulePosition, true);
-        const interrupt = event => { if (session && !event.target.closest('.trellis-scheduling-canvas')) { camera.cancel(); session.manuallyMoved = true; session.revealPending = false; session.revealing = false; } }; // CHANGE
+        const interrupt = event => { if (session && !session.editing && !event.target.closest('.trellis-scheduling-canvas')) { camera.cancel(); session.returning = false; session.manuallyMoved = true; session.revealPending = false; session.revealing = false; } }; // CHANGE
         listen(graph.container, 'pointerdown', interrupt, true); listen(graph.container, 'wheel', interrupt, true);
         function resizeWorkspace() { // CHANGE
             if (!session) return; // CHANGE
-            if (session.editing && !session.manuallyMoved) fit(session); else { // CHANGE
-                if (!session.editing) { session.manuallyMoved = false; session.preserveViewport = false; session.revealPending = true; } // CHANGE
-                position(session); schedulePosition(); // CHANGE
-            } // CHANGE
-        } // CHANGE
+            if (session.editing) { position(session); return; }
+            session.manuallyMoved = false; session.preserveViewport = false; session.revealPending = true;
+            position(session); schedulePosition();
+        }
         listen(window, 'resize', resizeWorkspace, true); // CHANGE
         listen(window, 'trellisUsersSessionChanged', () => { if (session && current(session)) renderOccupancy(session); }, true); // CHANGE
         listen(ui.editor, 'pageSelected', () => { if (session && !current(session)) finish(session, false); });
         listen(ui.editor, 'fileLoaded', () => { if (session && !current(session)) finish(session, false); });
         function dispose() { if (disposed) return; if (session) finish(session, false); disposed = true; camera.cancel(); removers.splice(0).reverse().forEach(remove => remove()); if (viewFrame != null) { if (window.cancelAnimationFrame) window.cancelAnimationFrame(viewFrame); else window.clearTimeout(viewFrame); } }
         const destroy = graph.destroy; if (destroy) graph.destroy = function () { dispose(); return destroy.apply(this, arguments); };
-        const controller = { open, show, close: () => session ? navigate(session, () => leaveEditor(session, true)) : Promise.resolve(), isActive: editing, getSession: () => session, dispose }; // CHANGE
+        const controller = { open, show, close: () => session ? navigate(session) : Promise.resolve(), isActive: editing, getSession: () => session, dispose }; // CHANGE
         graph.__trellisSchedulingMode = controller; return controller;
     }
 
@@ -576,28 +997,57 @@
     function styles() { return `
       .trellis-scheduling-canvas{position:absolute;z-index:10030;pointer-events:none;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#3d352c);overflow:hidden;background:transparent!important} /* CHANGE */
       .trellis-scheduling-occupancy,.trellis-scheduling-column{position:absolute;pointer-events:auto;background:var(--trellis-surface-base,#faf7f0);border:1px solid var(--trellis-surface-border,#dfd3c2);border-radius:6px;box-sizing:border-box;box-shadow:0 2px 8px #0002}
+      .trellis-scheduling-canvas.trellis-scheduling-docked{position:fixed}
+      .trellis-scheduling-active{scrollbar-width:none;overscroll-behavior:none}
+      .trellis-scheduling-active + .trellis-map-hud>:not(canvas):not(.trellis-map-credit){display:none!important}
+      .trellis-scheduling-preview{position:absolute;inset:0;pointer-events:auto;touch-action:none;outline-offset:-3px}
+      .trellis-scheduling-loading{padding:16px;font-weight:bold}
+      .trellis-scheduling-bed-name{padding:4px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+      .trellis-scheduling-mirror[hidden]{display:none!important}
+      .trellis-scheduling-docked .trellis-scheduling-occupancy{display:flex;flex-direction:column;overflow:auto}
+      .trellis-scheduling-docked .trellis-scheduling-occupancy>*{flex:none}
+      .trellis-scheduling-docked .trellis-scheduling-occupancy>.trellis-scheduling-rows{flex:1 1 auto;min-height:34px;overscroll-behavior:contain}
+      .trellis-scheduling-column>.usl-scheduler-header,.trellis-scheduling-column>.usl-scheduler-tabs,.trellis-scheduling-column>.usl-scheduler-footer{flex-shrink:0}
       .trellis-scheduling-occupancy{padding:9px;font:12px/1.35 Arial,sans-serif}.trellis-scheduling-occupancy-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;gap:8px}.trellis-scheduling-year{display:flex;align-items:center;gap:4px}.trellis-scheduling-year input{width:65px;min-width:0;background:var(--trellis-control-background,#fff);color:inherit;border:1px solid var(--trellis-control-border,#a78a6f);border-radius:3px;padding:3px} /* CHANGE */
       .trellis-scheduling-year button{padding:2px 5px!important;min-width:22px!important}.trellis-scheduling-row{display:grid;grid-template-columns:100px minmax(0,1fr);gap:4px 8px;border-top:1px solid var(--trellis-surface-border,#dfd3c2);padding:5px 0;align-items:center}.trellis-scheduling-label{min-width:0;overflow-wrap:anywhere}.trellis-scheduling-label>button{display:block;border:0!important;box-shadow:none!important;background:transparent!important;color:inherit!important;font-weight:700!important;text-align:left!important;padding:0!important;min-height:20px!important}.trellis-scheduling-row.selected>.trellis-scheduling-label{color:var(--trellis-blue,#06f)}
       .trellis-scheduling-secondary{display:block;font-size:11px;color:var(--trellis-surface-muted,#746654)}.trellis-scheduling-axis{font-size:11px;color:var(--trellis-surface-muted,#746654);border-top:0}.trellis-scheduling-ticks{position:relative;height:16px}.trellis-scheduling-ticks>span{position:absolute;transform:translateX(-15%)}
       .trellis-scheduling-track{position:relative;height:54px;background:repeating-linear-gradient(to right,transparent 0,transparent calc(16.666% - 1px),var(--trellis-surface-border,#eee) calc(16.666% - 1px),var(--trellis-surface-border,#eee) 16.666%)}.trellis-scheduling-bar{position:absolute!important;top:3px!important;height:17px!important;min-height:17px!important;padding:0!important;background:var(--trellis-green-soft,#dcebd8)!important;border:1px solid var(--trellis-green,#7b9b71)!important;border-radius:3px!important;box-shadow:none!important;min-width:3px!important}.trellis-scheduling-bar.draft{background:var(--trellis-blue-soft,#edf4ff)!important;border:1px dashed var(--trellis-blue,#06f)!important}.trellis-scheduling-bar.undated{background:transparent!important;border-style:dashed!important;font-size:11px!important;color:var(--trellis-surface-muted,#746654)!important}
-      .trellis-scheduling-overlap{position:absolute;top:4px;height:15px;pointer-events:none;background:repeating-linear-gradient(135deg,var(--trellis-warning,#aa762f) 0,var(--trellis-warning,#aa762f) 1px,var(--trellis-warning-soft,#fff0d0) 1px,var(--trellis-warning-soft,#fff0d0) 5px)}.trellis-scheduling-overlap-label{display:block;font-size:11px;color:var(--trellis-warning,#9d5a04)}.trellis-scheduling-row-actions{position:absolute;left:0;bottom:1px;display:flex;gap:4px;visibility:hidden}.trellis-scheduling-row:hover .trellis-scheduling-row-actions,.trellis-scheduling-row:focus-within .trellis-scheduling-row-actions,.trellis-scheduling-row.selected .trellis-scheduling-row-actions{visibility:visible}.trellis-scheduling-row-actions>button{font-size:12px!important;min-height:24px!important;min-width:26px!important;padding:2px 6px!important}
+      .trellis-scheduling-overlap{position:absolute;top:4px;height:15px;pointer-events:none;background:repeating-linear-gradient(135deg,var(--trellis-warning,#aa762f) 0,var(--trellis-warning,#aa762f) 1px,var(--trellis-warning-soft,#fff0d0) 1px,var(--trellis-warning-soft,#fff0d0) 5px)}.trellis-scheduling-overlap-label{display:block;font-size:11px;color:var(--trellis-warning,#9d5a04)}
       .trellis-scheduling-rows{overflow:auto;scrollbar-gutter:stable}.trellis-scheduling-expanded{grid-column:2;min-width:0}.trellis-scheduling-expanded>.usl-scheduler-section{margin:0!important;border:0!important;box-shadow:none!important;background:transparent!important}.trellis-scheduling-expanded .usl-scheduler-section-heading{display:none!important}.trellis-scheduling-occupancy-note,.trellis-scheduling-empty{font-size:11px;padding-top:6px;color:var(--trellis-surface-muted,#746654)} /* CHANGE */
-      .trellis-scheduling-editor-owner.usl-scheduler-dialog{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;pointer-events:none!important;background:transparent!important;border:0!important;box-shadow:none!important}.trellis-scheduling-column{display:flex;flex-direction:column;overflow:hidden}.trellis-scheduling-column .usl-scheduler-body{min-height:0;flex:1;overflow:auto}.trellis-scheduling-column .usl-scheduler-layout{display:block!important}.trellis-scheduling-column .usl-scheduler-main{display:block!important}.trellis-scheduling-column .usl-scheduler-summary{display:block!important}.trellis-scheduling-column [data-scheduler-summary-field]{min-width:0!important}.trellis-scheduling-column .usl-scheduler-row{display:flex!important;flex-wrap:wrap;gap:5px}.trellis-scheduling-column .usl-scheduler-row>label{width:100%!important}.trellis-scheduling-column .usl-scheduler-body>div{max-width:100%!important}.trellis-scheduling-column .usl-scheduler-section{min-width:0!important}.trellis-scheduling-side{margin-left:auto}.trellis-scheduling-column .usl-scheduler-header{display:flex;gap:6px;align-items:center}.trellis-scheduling-column .usl-scheduler-footer>div{flex-wrap:wrap!important;gap:6px!important}
+      .trellis-scheduling-editor-owner.usl-scheduler-dialog{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;pointer-events:none!important;background:transparent!important;border:0!important;box-shadow:none!important}.trellis-scheduling-column{display:flex;flex-direction:column;overflow:hidden}.trellis-scheduling-column .usl-scheduler-body{min-height:0;flex:1;overflow:auto}.trellis-scheduling-column .usl-scheduler-layout{display:block!important}.trellis-scheduling-column .usl-scheduler-main{display:block!important}.trellis-scheduling-column .usl-scheduler-row{display:flex!important;flex-wrap:wrap;gap:5px}.trellis-scheduling-column .usl-scheduler-row>label{width:100%!important}.trellis-scheduling-column .usl-scheduler-body>div{max-width:100%!important}.trellis-scheduling-column .usl-scheduler-section{min-width:0!important}.trellis-scheduling-side{margin-left:auto}.trellis-scheduling-column .usl-scheduler-header{display:flex;gap:6px;align-items:center}.trellis-scheduling-column .usl-scheduler-footer>div{flex-wrap:wrap!important;gap:6px!important}
       .trellis-scheduling-column{container-type:inline-size} /* CHANGE */
-      .usl-scheduler-context{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px 12px;align-items:start} /* CHANGE */
-      .usl-scheduler-context [data-scheduler-summary-field="feasibility"]{grid-column:1/-1} /* CHANGE */
-      .usl-scheduler-context [hidden]{display:none!important} /* CHANGE */
+      .trellis-scheduling-editor-owner [data-timeline-active][data-usl-lifecycle-marker]{background:var(--trellis-blue,#06f)!important;color:var(--trellis-surface-base,#fff)!important;border-color:var(--trellis-blue,#06f)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--trellis-blue,#06f) 22%,transparent)}
+      .trellis-scheduling-editor-owner .usl-scheduler-window-trigger[data-timeline-active]{outline:2px solid var(--trellis-blue,#06f);outline-offset:1px}
+      .trellis-scheduling-editor-owner>.usl-lifecycle-marker-tooltip{overflow:auto}
+      .trellis-scheduling-editor-owner .usl-scheduler-timing-popover[data-timeline-side]{width:300px;padding:9px 12px}
+      .trellis-scheduling-editor-owner [data-timeline-side] .usl-scheduler-timing-popover-header{margin-bottom:6px}
+      .trellis-scheduling-editor-owner [data-timeline-side] .usl-scheduler-timing-popover-header button{height:22px!important;min-height:22px!important}
+      .trellis-scheduling-editor-owner [data-timeline-side] :is(.usl-timing-stepper,.usl-scheduler-timing-default,.usl-scheduler-timing-details){margin:5px 0}
+      .trellis-scheduling-editor-owner [data-timeline-side] .usl-scheduler-timing-actions{margin-top:6px}
+      .trellis-scheduling-editor-owner [data-timeline-side] .usl-timing-repeated-caption{display:none}
+      .trellis-scheduling-column .usl-scheduler-body>.usl-canvas-schedule{padding:0!important}
+      .trellis-scheduling-column .usl-canvas-schedule .usl-scheduler-section:first-child{margin-top:0!important}
+      .trellis-scheduling-year input{box-sizing:border-box}
+      .trellis-scheduling-canvas .trellis-scheduling-notice[data-scheduler-date-notice]{color:var(--trellis-warning,#92400e);overflow-wrap:anywhere}
       .trellis-scheduling-editor-owner .usl-scheduler-timing-popover,.trellis-scheduling-editor-owner [data-scheduler-bed-popover],.trellis-scheduling-editor-owner [role=dialog]{pointer-events:auto!important}.trellis-scheduling-column .manual-link-spacing-overhang{white-space:normal!important} /* CHANGE: feedback is laid out inside Occupancy. */
       .trellis-scheduling-shade{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0004;z-index:30;pointer-events:auto;padding:20px}.trellis-scheduling-choice{background:var(--trellis-surface-base,#faf7f0);color:var(--trellis-surface-ink,#3d352c);border:1px solid var(--trellis-surface-border,#dfd3c2);border-radius:6px;padding:18px;max-width:420px;box-shadow:0 6px 24px #0003}.trellis-scheduling-choice-message{margin:12px 0;line-height:1.5;overflow-wrap:anywhere}.trellis-scheduling-choice-actions{display:flex;justify-content:flex-end;gap:7px;flex-wrap:wrap}
       .trellis-scheduling-track{height:34px}.trellis-scheduling-bar{top:50%!important;transform:translateY(-50%);height:22px!important} /* CHANGE */
       .trellis-scheduling-bar{min-width:0!important;border:0!important;box-shadow:inset 0 0 0 1px var(--trellis-green,#7b9b71)!important}.trellis-scheduling-bar.draft,.trellis-scheduling-bar.undated{box-shadow:none!important;outline:1px dashed var(--trellis-blue,#06f);outline-offset:-1px} /* CHANGE: outlines cannot enlarge a short occupancy interval. */
-      .trellis-scheduling-row-actions{inset:0;pointer-events:none}.trellis-scheduling-row-actions>button{position:absolute;top:50%;transform:translateY(-50%);height:26px;padding:0!important;pointer-events:auto} /* CHANGE */
-      .trellis-scheduling-row:focus-within .trellis-scheduling-row-actions,.trellis-scheduling-row:focus .trellis-scheduling-row-actions{visibility:visible} /* CHANGE */
+      .trellis-scheduling-row-actions{position:absolute;inset:0;display:flex;gap:4px;pointer-events:none;visibility:hidden}
+      .trellis-scheduling-row-actions>button{position:absolute;top:50%;transform:translateY(-50%);height:26px;font-size:12px!important;min-height:24px!important;min-width:26px!important;padding:0!important;pointer-events:auto}
+      /* A keyboard user can Tab from the bar into its actions even while the pointer rests on another row.
+         During that transfer the track keeps :focus-within while neither button has :focus-visible. */
+      .trellis-scheduling-docked .trellis-scheduling-row:is(:hover,:focus-within,.selected) .trellis-scheduling-row-actions,
+      .trellis-scheduling-row:is(:focus-visible,:has(:focus-visible)) .trellis-scheduling-row-actions,
+      .trellis-scheduling-track:focus-within:not(:has(button:focus-within)) .trellis-scheduling-row-actions,
+      .trellis-scheduling-rows:not(:has(:focus-visible)) > .trellis-scheduling-row:hover .trellis-scheduling-row-actions,
+      .trellis-scheduling-rows:not(:has(.trellis-scheduling-row:hover)) > .trellis-scheduling-row:focus-within .trellis-scheduling-row-actions,
+      .trellis-scheduling-rows:not(:has(.trellis-scheduling-row:is(:hover,:focus-within))) > .trellis-scheduling-row.selected .trellis-scheduling-row-actions{visibility:visible}
       .trellis-scheduling-track.trellis-scheduling-expanded{height:auto;min-height:58px;background:none;grid-column:2}.trellis-scheduling-expanded .usl-scheduler-section-body{padding:0!important}.trellis-scheduling-expanded [data-scheduler-timeline]{padding:0!important;margin:0!important} /* CHANGE */
       .trellis-scheduling-occupancy{position:absolute}.trellis-scheduling-ticks{height:30px}.trellis-scheduling-ticks>span{bottom:0} /* CHANGE */
       .trellis-scheduling-occupancy>.trellis-scheduling-today{position:absolute;border-left:1px dashed var(--trellis-blue,#06f);pointer-events:none;z-index:3}.trellis-scheduling-today>span{position:absolute;top:-14px;white-space:nowrap;font-size:11px;line-height:14px;color:var(--trellis-blue,#06f);background:var(--trellis-surface-base,#faf7f0)} /* CHANGE */
       .trellis-scheduling-canvas .trellis-scheduling-notice{position:static;pointer-events:auto;font-size:11px;text-align:left;padding:5px 0 0;background:transparent}.trellis-scheduling-notice:empty{display:none}.trellis-scheduling-empty{text-align:center;padding:14px 0}.trellis-scheduling-empty>button{margin-top:8px} /* CHANGE */
       @media(pointer:coarse){.trellis-scheduling-row-actions>button{min-width:44px!important;min-height:44px!important}.trellis-scheduling-track{height:74px}.trellis-scheduling-row-actions{visibility:visible}}
     `; }
-    root.TrellisSchedulerCanvas = { install, captureViewport, fitViewport, createCamera, layoutActions }; // NEW
+    root.TrellisSchedulerCanvas = { install, captureViewport, fitViewport, createCamera, layoutActions, workspaceLayout, focusedView, cameraTarget }; // NEW
 })(typeof window !== 'undefined' ? window : globalThis);

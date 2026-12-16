@@ -64,7 +64,7 @@ function readAlphaMargins(relativePaths) {
 		'print(json.dumps(result))',
 	].join('\n');
 	const absolutePaths = relativePaths.map((relativePath) => path.join(projectRoot, relativePath));
-	const result = spawnSync('python', ['-c', script, ...absolutePaths], { encoding: 'utf8' });
+	const result = spawnSync(process.env.PYTHON || 'python', ['-c', script, ...absolutePaths], { encoding: 'utf8' });
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	const margins = JSON.parse(result.stdout);
 	return Object.fromEntries(relativePaths.map((relativePath, index) => [relativePath, margins[absolutePaths[index]]]));

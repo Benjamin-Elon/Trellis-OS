@@ -92,3 +92,53 @@ for (const kind of ['invitation', 'connection']) { // NEW
         assert.equal(f.w.document.querySelector('input'), null); assert.doesNotMatch(f.w.document.body.textContent, /#private|complete link is selected/); // NEW
     }); // NEW
 } // NEW
+test('community profiles require review, honour private admission, and close on an identity change', async t => {
+    const { w, change, timers } = fixture(t);
+    const link = 'https://mysterylawns.org/communities/orchard';
+    const button = label => [...w.document.querySelectorAll('button')].find(node => node.textContent === label);
+    const profile = { id: 'directory-test', kind: 'community-directory', label: 'Orchard', username: 'Alice', admission: 'request', city: 'Victoria', description: '<img src=x>' };
+    let sent = 0;
+    w.TrellisIdentityGate = { ensure: async () => {} };
+    w.trellisInvitations = {
+        reviewCommunity: async () => ({ ...profile }),
+        joinCommunity: async input => {
+            assert.equal(input.link, link);
+            sent++;
+            return { ...profile, phase: 'pending' };
+        }
+    };
+    w.TrellisInvitations.pasteCommunity({});
+    w.document.querySelector('input').value = link;
+    button('Review community').click();
+    await tick();
+    assert.equal(sent, 0);
+    assert.match(w.document.querySelector('dialog').textContent, /Alice/);
+    assert.equal(w.document.querySelector('img'), null);
+    button('Send request').click();
+    await tick();
+    assert.equal(sent, 1);
+    assert.match(w.document.querySelector('dialog').textContent, /Waiting for community approval/);
+    button('Close').click();
+    for (const admission of ['invitation', 'approval']) {
+        profile.admission = admission;
+        await w.TrellisInvitations.open({}, link);
+        assert.match(w.document.querySelector('dialog').textContent, /private invitation/);
+        assert.equal(button('Send request') || button('Join community'), undefined);
+        button('Close').click();
+    }
+    profile.admission = 'open';
+    profile.phase = 'joined';
+    await w.TrellisInvitations.open({}, link);
+    assert.match(w.document.querySelector('dialog').textContent, /Community joined/);
+    assert.equal(timers.size, 0);
+    let viewed = false;
+    w.TrellisGardenHome = { showCommunities() { viewed = true; } };
+    button('View my communities').click();
+    assert.ok(viewed);
+    delete profile.phase;
+    await w.TrellisInvitations.open({}, 'trellis://community/orchard');
+    assert.ok(button('Join community'));
+    await change({ identityId: 'bob', generation: 2 });
+    assert.equal(w.document.querySelector('dialog'), null);
+    assert.equal(sent, 1);
+});

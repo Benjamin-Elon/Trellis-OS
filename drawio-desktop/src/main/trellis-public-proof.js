@@ -63,7 +63,9 @@ export function createPublicProofVerifier({ directory }) {
                 listed = listed && !!offer && offer.visible !== false && (offer.owner || offer.operator) === consent.publisherIdentityId && facts.member(consent.publisherIdentityId); // CHANGE
             }
             const publicEntry = { ...consent, listed, revision: Math.max(1, metadata.clock || consent.revision), ...(consent.type === 'community' ? { title: metadata.community.name, description: metadata.community.description, admission: metadata.community.admissionPolicy?.admission || 'approval' } : {}) };
-            return { entry: publicEntry, anchor: entry.genesisHash, bootstrap: { id: entry.id, genesisHash: entry.genesisHash }, route, position: selected.position };
+            // The directory clock orders withdrawals. Only publisher consent versions an inquiry.
+            return { entry: publicEntry, ...(consent.offerId ? { offerRevision: consent.revision } : {}),
+                anchor: entry.genesisHash, bootstrap: { id: entry.id, genesisHash: entry.genesisHash }, route, position: selected.position };
         });
     };
 } // NEW

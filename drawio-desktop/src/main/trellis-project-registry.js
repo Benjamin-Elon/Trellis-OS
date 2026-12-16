@@ -18,7 +18,7 @@ const indexFields = Object.freeze([ // NEW
 const registrationFields = Object.freeze([...indexFields, // NEW
     'createdAt', 'coordinatorPublicKey', 'genesisCoordinatorPublicKey', 'coordinatorEpoch', // NEW
     'coordinatorAncestryRef', 'pendingAuthority', 'genesisCoordinatorDeviceId', 'coordinatorAncestry', 'coordinatorHistory', 'members', 'retiredMembers', 'bootstrapMembers', 'membershipVersion', // NEW
-    'hostedOnly', 'hostedScope', 'hostingOffer', // NEW
+    'hostedOnly', 'hostedScope', 'hostingOffer', 'pendingRevocations',
     'joinInvite', 'joinMembershipVersion', 'backupOnly', 'backupEntry', 'backupApproval', 'backupConsent', 'backupDeclined', 'backupDetached', // NEW
     'communityGrantId', 'pendingGrantWorker', 'departureCommits', 'departureRequestId', 'pendingDeparture', 'retiredInviteIds' // NEW
 ]); // NEW

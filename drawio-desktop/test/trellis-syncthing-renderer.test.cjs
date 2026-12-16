@@ -1353,7 +1353,7 @@ test('invitation preparation shares the covering save, reports stages, and rejec
     const invite = { invite: { id: 'invite' }, code: 'code', emailDraft: { body: 'Hello' } }, stages = []; // NEW
     h.current.save(false, () => {}, assert.fail); await settle(); // NEW
     const preparation = h.sharing.prepareInvite(invite, { onProgress: stage => stages.push(stage) }); await settle(); // NEW
-    assert.equal(blocks, 0); release(); assert.match((await preparation).body, /https:\/\/trellis\.example\/invite#COMPLETE/); // CHANGE: mail carries the native invitation link.
+    assert.equal(blocks, 0); release(); assert.match((await preparation).link, /https:\/\/trellis\.example\/invite#COMPLETE/); // CHANGE: mail carries the native invitation link.
     assert.equal(writes, 1); assert.equal(blocks, 1); assert.ok(stages.includes('saving garden')); assert.ok(stages.includes('preparing invitation')); // NEW
     h.current.save = (_revision, success) => { h.ui.getCurrentFile = () => ({}); success(); }; // NEW
     await assert.rejects(h.sharing.prepareInvite(invite), /project changed/i); assert.equal(blocks, 1); // NEW
@@ -1374,6 +1374,30 @@ test('native save cancellation rejects invitation preparation without creating i
     h.window.trellisInvitations.createProject = async () => { blocks++; return { link: 'https://trellis.example/invite#unexpected' }; }; // CHANGE
     await assert.rejects(h.sharing.prepareInvite({ invite: { id: 'i' }, emailDraft: {} }), /Save cancelled/); assert.equal(blocks, 0); // NEW
 }); // NEW
+
+test('starter Retry obtains current permissions even after a successful readiness check was cached', async t => {
+    let revision = 1;
+    const h = harness(t, { explicitRefresh: true, configure({ bridge, ui }) {
+        ui.getCurrentFile().__trellisStarterSetup = {};
+        const action = bridge.collaborationAction;
+        bridge.collaborationAction = async input => {
+            const result = await action(input);
+            result.collaboration.policyRevision = revision;
+            result.collaboration.policy = { store: { usersEnabled: true, users: [{ id: 'alice', admin: true }] }, cells: [], teams: {} };
+            return result;
+        };
+    } });
+    const ready = await h.sharing.whenDocumentReady();
+    assert.equal(h.graph.__trellisSharedPolicy.policyRevision, 1);
+    const baselineApplications = h.calls.filter(call => call.apply).length;
+    revision = 2;
+    const retried = await h.sharing.whenDocumentReady({ retryStarter: true });
+    assert.equal(retried.file, ready.file);
+    assert.equal(retried.userId, ready.userId);
+    assert.equal(h.graph.__trellisSharedPolicy.policyRevision, 2);
+    assert.equal(h.calls.filter(call => call.collaboration?.kind === 'open-view').length, 1);
+    assert.equal(h.calls.filter(call => call.apply).length, baselineApplications);
+});
 
 /** The watcher must classify a newly opened managed file before dispatching its first self-write notification. */ // NEW
 test('early watcher events await coalesced readiness and Windows paths match the managed project', async t => { // NEW
@@ -1612,4 +1636,62 @@ test('graph disposal releases native subscriptions and collaboration ticks', asy
     assert.equal(subscriptions.size, 0); assert.ok(timers.every(timer => timer.cancelled)); // NEW
     const before = h.calls.length; for (const timer of timers) await timer.callback(); await settle(); // NEW
     assert.equal(h.calls.length, before, 'a queued tick cannot use a destroyed editor'); // NEW
+}); // NEW
+
+for (const phase of ['status', 'share-info', 'baseline']) test('retired refresh ignores a delayed ' + phase + ' response', async t => { // NEW
+    const background = {}, timers = []; let release, entered; const gate = new Promise(resolve => { release = resolve; }), started = new Promise(resolve => { entered = resolve; }); // NEW
+    const h = harness(t, { explicitRefresh: true, background, timers, activity: async () => ({ ok: true }), configure({ bridge, graph }) { // NEW
+        graph.destroy = () => {}; // NEW
+        const method = phase === 'status' ? 'getStatus' : phase === 'share-info' ? 'getSyncthingShareInfo' : 'collaborationAction'; // NEW
+        const original = bridge[method].bind(bridge); // NEW
+        bridge[method] = async (...args) => { if (phase === 'baseline' && args[0]?.kind !== 'open-view') return original(...args); entered(); await gate; return original(...args); }; // NEW
+    } }); // NEW
+    await started; h.graph.destroy(); const before = h.calls.length; release(); await settle(); await settle(); // NEW
+    assert.equal(h.calls.slice(before).some(call => call.apply), false, 'an obsolete refresh cannot apply remote XML'); // NEW
+    assert.equal(h.calls.slice(before).some(call => call.status), false, 'an obsolete refresh cannot update status'); // NEW
+    assert.equal(background.controllers.length, 0); assert.ok(timers.every(timer => timer.cancelled)); // NEW
+}); // NEW
+test('disposal rejects pending opening waiters before an old request returns', async t => { // NEW
+    let release, entered; const gate = new Promise(resolve => { release = resolve; }), started = new Promise(resolve => { entered = resolve; }); // NEW
+    const h = harness(t, { explicitRefresh: true, configure({ graph, bridge }) { graph.destroy = () => {}; const original = bridge.getStatus; bridge.getStatus = async () => { entered(); await gate; return original(); }; } }); // NEW
+    await started; let result = 'pending'; const opening = h.sharing.whenOpenReady().then(() => { result = 'ready'; }, () => { result = 'closed'; }); // NEW
+    await settle(); h.graph.destroy(); await settle(); assert.equal(result, 'closed'); release(); await opening; // NEW
+}); // NEW
+
+for (const phase of ['status', 'share-info', 'baseline']) test('retired refresh suppresses a rejected ' + phase + ' response', async t => { // NEW
+    let reject, entered; const gate = new Promise((_, no) => { reject = no; }), started = new Promise(resolve => { entered = resolve; }); // NEW
+    const h = harness(t, { explicitRefresh: true, configure({ bridge }) { const method = phase === 'status' ? 'getStatus' : phase === 'share-info' ? 'getSyncthingShareInfo' : 'collaborationAction', original = bridge[method].bind(bridge); bridge[method] = async (...args) => { if (phase === 'baseline' && args[0]?.kind !== 'open-view') return original(...args); entered(); return gate; }; } }); // NEW
+    await started; h.graph.destroy(); const before = h.calls.length; reject(Error('obsolete network failure')); await settle(); // NEW
+    assert.equal(h.calls.slice(before).some(call => call.apply || call.status), false); // NEW
+}); // NEW
+
+for (const phase of ['storage-refresh', 'entry-import']) test('retired history initialization stops after delayed ' + phase, async t => { // NEW
+    let release, entered, count = 0; const gate = new Promise(resolve => { release = resolve; }), started = new Promise(resolve => { entered = resolve; }); // NEW
+    const h = harness(t, { configure({ bridge, history }) { // NEW
+        bridge.importHistory = async () => ({ entries: [{ revision: { id: 'first' } }, { revision: { id: 'second' } }], errors: [{ reason: 'obsolete warning' }] }); // NEW
+        history.refreshStorage = async () => { if (phase === 'storage-refresh') { entered(); await gate; } }; // NEW
+        history.importShared = async () => { count++; if (phase === 'entry-import' && count === 1) { entered(); await gate; } }; // NEW
+    } }); // NEW
+    await started; h.graph.destroy(); const before = h.calls.length; release(); await settle(); // NEW
+    assert.equal(count, phase === 'entry-import' ? 1 : 0); assert.equal(h.calls.slice(before).some(call => call.status || call.baseline), false); // NEW
+}); // NEW
+
+test('disposal rejects opening readiness while login restoration is still pending', async t => { // NEW
+    let release; const gate = new Promise(resolve => { release = resolve; }); // NEW
+    const h = harness(t, { configure({ users }) { users.whenLoginRestored = () => gate; } }); await settle(); let result = 'pending'; // NEW
+    const opening = h.sharing.whenOpenReady().then(() => { result = 'ready'; }, () => { result = 'closed'; }); await settle(); h.graph.destroy(); await settle(); // NEW
+    assert.equal(result, 'closed'); release(); await opening; // NEW
+}); // NEW
+
+test('opening readiness binds the restored actor after ordinary login restoration', async t => { // NEW
+    let release, actor = null; const gate = new Promise(resolve => { release = resolve; }); // NEW
+    const h = harness(t, { localOnly: true, explicitRefresh: true, configure({ users }) { users.getCurrentUser = () => actor; users.whenLoginRestored = () => gate; } }); await settle(); let result = 'pending'; // NEW
+    const opening = h.sharing.whenOpenReady().then(() => { result = 'ready'; }, error => { result = error.message; }); await settle(); // NEW
+    actor = { id: 'alice' }; h.window.dispatchEvent(new h.window.Event('trellisUsersSessionChanged')); await settle(); release(); await opening; // NEW
+    assert.equal(result, 'ready'); // NEW
+}); // NEW
+
+test('map readiness cannot bind native context after sharing owner destruction', async t => { // NEW
+    let watches = 0; const h = harness(t, { configure({ ui }) { ui.watchFile = async () => { watches++; }; } }); await settle(); h.graph.destroy(); const before = watches, calls = h.calls.length; // NEW
+    assert.equal(await h.sharing.whenMapReady(), false); assert.equal(watches, before); assert.equal(h.calls.slice(calls).some(call => call.context), false); // NEW
 }); // NEW

@@ -1,3 +1,4 @@
+import electronFixtures from './helpers/electron-shutdown.cjs';
 /** End-to-end fallback uses the production renderer, real accepted-state queue, public identity proof and encrypted phone packets. */ // NEW
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
@@ -16,7 +17,7 @@ const I = globalThis.TrellisIdentityProtocol, F = globalThis.TrellisFieldDeliver
 const escape = value => JSON.stringify(value).replaceAll('"', '&quot;'); // NEW
 test('an unopened project delivers work and durably commits a phone edit with every personal desktop signed out', { timeout: 900000 }, async t => { // NEW
     // Each cold renderer keeps its 180-second production deadline; this multi-job scenario needs a separate aggregate budget. // CHANGE
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-field-processing-')), worker = createFieldWorker({ executable: process.env.TRELLIS_PACKAGED_FIELD_EXE || require('electron'), packaged: !!process.env.TRELLIS_PACKAGED_FIELD_EXE }); // CHANGE: run the same complete command scenario against a packaged candidate when supplied.
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-field-processing-')), worker = createFieldWorker({ spawnProcess: electronFixtures.fieldWorkerLauncher(t), executable: process.env.TRELLIS_PACKAGED_FIELD_EXE || require('electron'), packaged: !!process.env.TRELLIS_PACKAGED_FIELD_EXE }); // CHANGE: run the same complete command scenario against a packaged candidate when supplied.
     const render = worker.run; worker.run = async input => { try { return await render(input); } catch (error) { t.diagnostic(error.workerStack || error.stack); throw error; } }; // NEW: retain actionable fixture diagnostics without adding project contents to production logs.
     const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
     const desktop = await I.keyPair(), phone = await I.keyPair(), phoneExchange = await I.keyPair('ECDH'), processorExchange = await I.keyPair('ECDH'); // NEW

@@ -13,7 +13,7 @@ test('Member hub bridge exposes approved operations without native crypto or bac
     const bridge = bridges.get('trellisMemberHub'); assert.equal(bridge.poll, undefined); assert.equal(bridge.memberGrant, undefined); assert.equal(bridge.sourceChanged, undefined); assert.equal(bridge.onDiagnostic, undefined); // CHANGE: source invalidation and diagnostics remain main-process-only.
     assert.equal(bridges.get('trellisInventories').privateRoutes, undefined); assert.equal(bridges.get('trellisInventories').activityRow, undefined); // CHANGE: Activity-only discovery cannot be selected through renderer inventory IPC.
     assert.equal(bridges.get('trellisShare').exchangeRoutes, undefined); assert.equal(bridges.get('trellisShare').exchangeActivity, undefined); // CHANGE
-    for (const method of ['beginEdit', 'renewEdit', 'endEdit', 'directory', 'memberDetails', 'renameConversation', 'answerInquiry']) { // CHANGE
+    for (const method of ['beginEdit', 'renewEdit', 'endEdit', 'directory', 'memberDetails', 'renameConversation', 'answerInquiry', 'messageDraft']) {
         const pending = bridge[method]({ expectedIdentityId: 'alice', messageId: 'message', sessionId: 'session' }), request = messages.at(-1).value;
         assert.equal(request.method, method); assert.equal(request.payload.messageId, 'message');
         for (const receive of listeners.get('mainResp')) receive({}, { reqId: request.reqId, data: { state: 'accepted' } });

@@ -21,7 +21,7 @@ async function fixture(t, quietClock) { // CHANGE
     w.electron = { request(_input, done) { done({ mtimeMs: 1 }); } }; // CHANGE
     const info = { managed: true, protocolVersion: w.TrellisSyncContract.garden, shareId: 'private', diagramId, diagramPath: file.fileObject.path }; // CHANGE
     const activity = extra => ({ sessionId: 'local', actorUserId: users.getCurrentUser()?.id, observationRevision: ++activityRevision, holds: [...held.values()], presence, reservations: [], pendingChanges: published.length ? [{ sessionId: 'local', userId: users.getCurrentUser()?.id, online: true, saveState, targets: published }] : [], ...extra }); // CHANGE
-    const policy = () => { const snapshot = permissionSnapshot(inspectDiagram(acceptedXml)); return { store: snapshot.store, cells: Object.values(snapshot.cells), teams: {} }; }; // CHANGE
+    const policy = () => { const snapshot = permissionSnapshot(inspectDiagram(acceptedXml)); return { plotPolicy: 1, store: snapshot.store, cells: Object.values(snapshot.cells), teams: {} }; }; // CHANGE
     const contentState = () => ({ ...activity(), policyRevision: revision, policy: policy(), hash: 'accepted-' + revision }); // CHANGE
     const bridge = w.trellisShare = { // CHANGE
         async setContext() {}, async getStatus() { return { canvases: [{ ...info, state: 'upToDate' }] }; }, async getSyncthingShareInfo() { return info; }, onStatus(fn) { onStatus = fn; }, onActivity(fn) { onActivity = fn; }, // CHANGE

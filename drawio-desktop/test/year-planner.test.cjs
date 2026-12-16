@@ -611,7 +611,7 @@ test("DiagramPlanReader resolves legacy variety names and rejects malformed harv
 
     assert.equal(facts.actualPlantsByCropKey.get("pid:1|vid:10"), 5);
     assert.deepEqual(JSON.parse(JSON.stringify(facts.actualHarvestDateRangeByCropKey.get("pid:1|vid:10"))), {
-        start: "2026-06-03", end: "2026-07-12"
+        start: "2026-06-03", end: "2026-07-11"
     });
     assert.equal(facts.actualHarvestDateRangeByCropKey.has("pid:2|vid:"), false);
     assert.equal(facts.actualHarvestDateRangeByCropKey.has("pid:3|vid:"), false);
@@ -715,7 +715,7 @@ test("PlanRuntimeService derives actual harvest windows and returns calculation 
     const derived = runtime.derivedByCropId.get("crop_1");
 
     assert.equal(derived.harvestStart, "2025-09-03");
-    assert.equal(derived.harvestEnd, "2025-09-09");
+    assert.equal(derived.harvestEnd, "2025-09-08");
     assert.ok(derived.actualHarvestWeeklyKg.some(value => value > 0));
     assert.ok(runtime.warnings.some(warning => warning.includes("missing dates")));
 });
@@ -1796,3 +1796,52 @@ test('version-three saves remove obsolete line priorities without mutating the l
     const saved = api.PlanSchema.serializeForPersistence(plan); assert.equal(saved.version, 3); assert.equal(saved.demands[0].priority, undefined); assert.equal(line.priority, 'committed'); // NEW
     assert.equal(saved.channelPriorityLevels.self, 1); assert.equal(saved.channelPriorityLevels.csa, 2); assert.equal(saved.channelPriorityLevels['sales:farm_store'], 3); // NEW
 }); // NEW
+
+test('annual Scheduler dates prorate exactly once and release the end day across calendar years', async () => {
+    const { loadSchedulerHooks, makePlant, makeCity } = require('./helpers/garden-scheduler-harness.cjs');
+    const scheduler = loadSchedulerHooks(), shared = scheduler.sharedCore;
+    const methodId = 'direct_sow.field', methodCategoryId = 'direct_sow';
+    const behavior = shared.resolveMethodBehavior({ methodId, methodCategoryId });
+    const plant = makePlant(scheduler, { gdd_to_maturity: 30, days_maturity: 999, days_germ: 0 });
+    for (const [startISO, firstKg, secondKg] of [['2026-12-23', 8, 0], ['2026-12-27', 24/7, 32/7]]) {
+        const { api, root, addCell, TestCell: Cell } = createHarness();
+        const moduleCell = addCell(root, new Cell('module'));
+        const inputs = new shared.ScheduleInputs({ plant, city: makeCity(scheduler, 15), ...behavior,
+            policy: shared.PolicyFlags.fromResolvedBehavior(plant, behavior), startISO, seasonEndISO: '2027-12-31',
+            seasonStartYear: 2026, harvestWindowDays: 7, bedProfile: { sunExposure: 'unknown', windExposure: 'unknown' } });
+        const result = scheduler.computeScheduleResult(inputs);
+        assert.equal(result.harvestEndSemantics, 'exclusive');
+        const proposal = await scheduler.proposeLifecycle({ plant, city: inputs.city, methodId, methodCategoryId,
+            primaryDateISO: startISO, seasonStartYear: 2026, harvestWindowDays: 7, dailyClimate: inputs.derived().dailyClimate,
+            bedProfile: inputs.bedProfile, policy: inputs.policy });
+        assert.equal(proposal.ok, true);
+        const patch = proposal.attributePatch;
+        assert.equal(patch.harvest_end, result.rows[0].harvEnd);
+        const cell = addCell(moduleCell, new Cell('crop', { ...patch, tiler_group: '1', plant_id: '1', variety_id: '', plant_count: '8' }));
+        const reader = api.DiagramPlanReader, key = reader.getCropKeyFromTilerGroup(cell);
+        const rates = new Map([[key, 1]]);
+        for (const [year, expected] of [[2026, firstKg], [2027, secondKg]]) {
+            const weeks = api.PlanMath.buildWeekStartsForYearLocal(year, 1);
+            const series = reader.buildActualHarvestSeriesByCropKey(moduleCell, year, weeks, rates);
+            const facts = reader.readYearFacts(moduleCell, year, weeks, rates);
+            assert.equal(reader.harvestWindowOverlapsYear(cell, year), expected > 0);
+            assert.equal(facts.actualPlantsByCropKey.has(key), expected > 0);
+            for (const map of [series, facts.actualHarvestSeriesByCropKey]) {
+                const kg = (map.get(key) || []).reduce((sum, n) => sum + n, 0);
+                assert.ok(Math.abs(kg - expected) < 1e-9, year + ' expected ' + expected + ' kg, got ' + kg);
+            }
+            if (expected) {
+                assert.deepEqual(facts.actualHarvestSourceRowsByCropKey.get(key)[0].weeklyKg, series.get(key));
+                assert.equal(facts.actualHarvestDateRangeByCropKey.get(key).end, secondKg ? '2027-01-04' : '2026-12-31');
+            }
+        }
+    }
+});
+
+test('an empty annual harvest creates no extra day of supply and a leap day is counted once', () => {
+    const { api, TestCell: Cell } = createHarness();
+    const reader = api.DiagramPlanReader;
+    const empty = new Cell('empty', { tiler_group: '1', harvest_start: '2028-01-01', harvest_end: '2028-01-01' });
+    assert.equal(reader.harvestWindowOverlapsYear(empty, 2028), false);
+    assert.equal(api.PlanMath.lastHarvestDay('2028-02-29', '2028-03-01'), '2028-02-29');
+});

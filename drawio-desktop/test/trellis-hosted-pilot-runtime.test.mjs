@@ -15,12 +15,38 @@ import { createPublicCatalog } from '../src/main/trellis-public-catalog.js';
 import { createPublicProofVerifier, deliveryId } from '../src/main/trellis-public-proof.js';
 import { createExchangeHttpServer } from '../src/main/trellis-exchange-broker.js';
 
+// Use the same stable, local-only addresses across a daemon restart. The real
+// Syncthing peers still authenticate and replicate over independent sockets.
+function localPeers() {
+    const addresses = new Map();
+    return {
+        binaryRoot: path.resolve('vendor/syncthing'), setStartup: async () => {}, loopbackOnly: true,
+        deviceAddresses: id => addresses.get(id) || ['dynamic'],
+        onListening: ({ deviceId, port }) => addresses.set(deviceId, ['quic://127.0.0.1:' + port])
+    };
+}
+
+// A source poll can wait for a response from the worker. Keep both event
+// loops moving and drain both sides on failure before the next observation.
+async function advancePeers(pilot, source) {
+    const results = await Promise.allSettled([pilot.tick(), source.poll()]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
+    return results[0].value;
+}
+
+async function cleanupPilot(pilot, services, root, passed) {
+    const close = pilot.close().then(() => ({ ok: true, forced: false }));
+    // Even an unconfirmed hosted shutdown must leave no unowned source daemon.
+    await Promise.allSettled([close]);
+    await cleanupRuntimeServices(services, root, { retainProfile: !passed, priorStops: [{ label: 'hosted pilot', promise: close }] });
+}
+
 test('a subscribed standalone project replicates to a scoped hosted worker and survives coordinator shutdown', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 240000 }, async t => { // NEW
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-runtime-')), addresses = new Map(), workers = [], diagnostics = []; let workerOffset = 0; // NEW
-    const shared = { binaryRoot: path.resolve('vendor/syncthing'), setStartup: async () => {}, deviceAddresses: id => addresses.get(id) || ['dynamic'], onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), onCoordinationDiagnostic: event => diagnostics.push(event) }; // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-runtime-')), workers = [], diagnostics = []; let workerOffset = 0;
+    const shared = { ...localPeers(), onCoordinationDiagnostic: event => diagnostics.push(event) };
     const source = createSyncthingService({ ...shared, userDataPath: path.join(root, 'source-profile'), documentsPath: path.join(root, 'source-documents') }); // NEW
     const pilot = createHostedPilot({ root: path.join(root, 'pilot'), runtimeFactory: options => { const runtime = createSyncthingService({ ...options, ...shared, monotonic: () => performance.now() + workerOffset }); workers.push(runtime); return runtime; }, onDiagnostic: event => diagnostics.push(event) }); // NEW
-    let passed = false; t.after(async () => { await pilot.close(); await cleanupRuntimeServices([source, ...workers], root, { retainProfile: !passed }); }); // NEW
+    let passed = false; t.after(() => cleanupPilot(pilot, [source, ...workers], root, passed));
     await source.start(); const users = { usersEnabled: true, users: [{ id: 'alice', name: 'Alice', admin: true }], invites: [] }; // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="hosted-native" trellis_users_json="' + JSON.stringify(users).replaceAll('"', '&quot;') + '"><mxCell parent="0"/></object><object id="plot" label="Hosted pilot"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>'; // CHANGE
     const filename = path.join(root, 'Garden.drawio'); await fs.writeFile(filename, xml); source.setContext(1, { diagramPath: filename, diagramId: 'hosted-native', userId: 'alice' }); // NEW
@@ -30,8 +56,11 @@ test('a subscribed standalone project replicates to a scoped hosted worker and s
     const approved = await source.collaborationAction(1, { shareId: project.shareId, kind: 'coordination', operation: 'hosting', hosting, revision: 0, operationId: 'native-hosting-approval' }); assert.equal(approved.ok, true); // NEW
     const enrollment = await source.collaborationAction(1, { shareId: project.shareId, kind: 'coordination', operation: 'hosting-enrollment' }); await pilot.activate(enrollment.enrollment); // NEW
     let status; await waitForRuntime('hosted project verifies replicated consent and becomes ready', async () => { // NEW
-        await pilot.tick(); await source.poll(); status = await source.collaborationAction(1, { shareId: project.shareId, kind: 'coordination', operation: 'status' }); // NEW
-        return status.coordination.backups.some(candidate => candidate.source === 'hosted' && candidate.ready); // NEW
+        const [worker] = await advancePeers(pilot, source);
+        status = await source.collaborationAction(1, { shareId: project.shareId, kind: 'coordination', operation: 'status' });
+        const candidate = status.coordination.backups.find(item => item.source === 'hosted');
+        if (!candidate?.ready) throw Error(JSON.stringify({ synchronization: worker?.synchronization, reason: candidate?.reason, code: diagnostics.at(-1)?.code }));
+        return true;
     }, 90000, 30000); // NEW
     assert.equal((await workers.at(-1).hostedProjectStatus()).state, 'verified'); // NEW
     assert.equal(status.coordination.hosting.enabled, true); // NEW
@@ -39,11 +68,11 @@ test('a subscribed standalone project replicates to a scoped hosted worker and s
     await waitForRuntime('hosted worker accepts verified takeover after source stops', async () => { await pilot.tick(); const current = await workers.at(-1).hostedProjectStatus(); return current.coordinatorDeviceId === hosting.offer.payload.deviceId; }, 60000, 30000); // NEW
     const authority = await workers.at(-1).libraryDescriptor(project.shareId); assert.equal(authority.coordinatorDeviceId, hosting.offer.payload.deviceId); assert.equal(authority.members.some(member => member.deviceId === hosting.offer.payload.deviceId), false); // NEW
     await source.start(); // NEW
-    await waitForRuntime('returning administrator adopts hosted authority', async () => { await pilot.tick(); await source.poll(); return (await source.libraryDescriptor(project.shareId)).coordinatorDeviceId === hosting.offer.payload.deviceId; }, 60000, 30000); // NEW
+    await waitForRuntime('returning administrator adopts hosted authority', async () => { await advancePeers(pilot, source); return (await source.libraryDescriptor(project.shareId)).coordinatorDeviceId === hosting.offer.payload.deviceId; }, 60000, 30000);
     const baseXml = (await source.collaborationAction(1, { shareId: project.shareId, kind: 'get' })).xml, changed = baseXml.replace('Hosted pilot', 'Accepted through hosted coordination'); // NEW
     assert.notEqual(changed, baseXml); const save = { shareId: project.shareId, kind: 'save', proposalId: 'native-hosted-save', baseXml, xml: changed }; // NEW
     await waitForRuntime('hosted coordinator durably accepts an authorized remote save', async () => { // CHANGE
-        const hostedStatus = await pilot.tick(); await source.poll(); // NEW
+        const hostedStatus = await advancePeers(pilot, source);
         try { const result = await source.collaborationAction(1, save); if (result.ok === false) throw Object.assign(new Error(result.reason), { code: result.code }); return result.ok && (result.submissionStatus === 'accepted' || result.duplicate && result.acceptedPosition); } // NEW
         catch (error) { throw new Error(error.message + ' ' + JSON.stringify({ code: error.code, ref: error.ref, diagnostics: diagnostics.slice(-4), hosting: hostedStatus.map(item => ({ state: item.state, reason: item.reason })), worker: workers.at(-1).listStatus().map(item => ({ state: item.state, reason: item.reason })) }), { cause: error }); } // NEW
     }, 60000, 30000); // NEW
@@ -52,16 +81,16 @@ test('a subscribed standalone project replicates to a scoped hosted worker and s
 }); // NEW
 
 test('free hosted community coordination takes over without receiving its unsubscribed garden project', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: process.env.TRELLIS_HOSTED_USB === '1' ? 960000 : 240000 }, async t => { // CHANGE
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-community-')), addresses = new Map(), workers = []; let offset = 0, passed = false; // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-community-')), workers = []; let offset = 0, passed = false;
     const catalog = createPublicCatalog({ root: path.join(root, 'broker'), authorizePublication: createPublicProofVerifier({ directory: path.join(root, 'verification') }) }); // NEW
     const server = createExchangeHttpServer({ broker: {}, catalog });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
     const brokerUrl = 'http://127.0.0.1:' + server.address().port;
-    const shared = { binaryRoot: path.resolve('vendor/syncthing'), setStartup: async () => {}, deviceAddresses: id => addresses.get(id) || ['dynamic'], onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]) }; // NEW
+    const shared = localPeers();
     const sourceRoot = path.join(root, 'source'), source = createSyncthingService({ ...shared, userDataPath: sourceRoot, documentsPath: path.join(sourceRoot, 'documents') }); // NEW
     const pilot = createHostedPilot({ root: path.join(root, 'pilot'), brokerUrl, allowLoopback: true, runtimeFactory: options => { const runtime = createSyncthingService({ ...options, ...shared, monotonic: () => performance.now() + offset }); workers.push(runtime); return runtime; } }); // CHANGE
-    t.after(async () => { await pilot.close(); await cleanupRuntimeServices([source, ...workers], root, { retainProfile: !passed }); }); // NEW
+    t.after(() => cleanupPilot(pilot, [source, ...workers], root, passed));
     await source.start(); const users = { usersEnabled: true, users: [{ id: 'alice', portableIdentityId: 'identity', name: 'Alice', admin: true }], invites: [] }; // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="hosted-community" trellis_users_json="' + JSON.stringify(users).replaceAll('"', '&quot;') + '"><mxCell parent="0"/></object></root></mxGraphModel>', filename = path.join(root, 'Garden.drawio'); // NEW
     await fs.writeFile(filename, xml); source.setContext(1, { diagramPath: filename, diagramId: 'hosted-community', userId: 'alice' }); const project = await source.setupCanvas(1, { diagramPath: filename, diagramId: 'hosted-community', xml }); // NEW
@@ -85,15 +114,34 @@ test('free hosted community coordination takes over without receiving its unsubs
     await fs.mkdir(path.join(sender.directory, 'endpoints'), { recursive: true });
     await fs.writeFile(path.join(sender.directory, 'endpoints', identity.deviceId + '.json'), canonical(await source.communities.endpoint()));
     await pilot.activate({ ...request, hosting: accepted.state.coordination.hosting }); // NEW
-    await waitForRuntime('hosted directory receives scoped consent and source proofs', async () => { const status = await pilot.tick(); await source.poll(); return status[0]?.synchronization === 'verified'; }, 90000, 30000); // NEW
+    await waitForRuntime('hosted directory receives scoped consent and source proofs', async () => {
+        const [worker] = await advancePeers(pilot, source);
+        if (worker?.synchronization !== 'verified') throw Error('Worker synchronization ' + (worker?.synchronization || worker?.state || 'unavailable') + ' ' + (worker?.reason || ''));
+        return true;
+    }, 90000, 30000);
     assert.equal((await workers.at(-1).listCanvases()).length, 0, 'Free directory hosting must not receive a project canvas'); // NEW
     await waitForRuntime('hosted directory receives administrator endpoint', async () => { // NEW
-        await pilot.tick(); await source.poll();
+        await advancePeers(pilot, source);
         const replica = await workers.at(-1).communities.current({ entry, operation: 'memberContext' });
         return fs.stat(path.join(replica.directory, 'endpoints', identity.deviceId + '.json')).then(() => true, () => false);
     }, 60000, 30000);
-    await source.stop(); offset += 61000; // NEW
-    await waitForRuntime('hosted community directory takes over independently', async () => { await pilot.tick(); const status = await workers.at(-1).communities.current({ entry, operation: 'availability' }); return status.coordinatorDeviceId === hosting.offer.payload.deviceId && status.online; }, 60000, 30000); // NEW
+    // A replicated endpoint alone does not establish the worker's health clock.
+    // Select the verified incumbent before simulating its absence. Otherwise the
+    // first health tick can start the full takeover interval after the jump.
+    const availability = () => workers.at(-1).communities.current({ entry, operation: 'availability' });
+    const beforeStop = await availability();
+    assert.equal(beforeStop.coordinatorDeviceId, identity.deviceId, 'Worker must observe the source before takeover');
+    const stopped = await source.stop();
+    assert.equal(stopped.ok, true, 'Source shutdown must be confirmed before advancing the worker clock');
+    offset += 61000;
+    await waitForRuntime('hosted community directory takes over independently', async () => {
+        const [worker] = await pilot.tick();
+        if (worker?.synchronization !== 'verified') throw Error('Worker synchronization ' + (worker?.synchronization || worker?.state || 'unavailable'));
+        const status = await availability();
+        if (status.coordinatorDeviceId !== hosting.offer.payload.deviceId || !status.online)
+            throw Error(status.reason || 'The hosted worker has not acquired authority.');
+        return true;
+    }, 60000, 30000);
     const scopeId = deliveryId(entry.id, entry.genesisHash); // NEW
     await waitForRuntime('hosted worker registers the never-listed phone route', async () => {
         await pilot.tick();
@@ -164,8 +212,17 @@ test('free hosted community coordination takes over without receiving its unsubs
     await removeOtherPhone(removal);
     assert.equal((await db.get('account:' + account.identityId)).bootstrapRecords.at(-1).value.payload.kind, 'remove-device');
     await client.refreshPending();
+    assert.equal(Object.values((await client.view()).requests).some(job => job.operation === 'inquiry-inbox' && !job.acknowledged), false,
+        'Revocation must reach the hosted authority before the next background inbox read.');
     const refresh = Object.values((await client.view()).requests).find(job => job.operation === 'refresh-device' && !job.acknowledged);
     assert.equal((await finish(refresh.id)).state, 'admitted');
     assert.deepEqual((await approved()).map(device => device.identityDeviceId), [account.deviceId]);
-    assert.equal((await workers.at(-1).listCanvases()).length, 0); passed = true; // NEW
+    assert.equal((await workers.at(-1).listCanvases()).length, 0);
+    await source.start();
+    await waitForRuntime('returning community accepts the hosted transition before writing uptime', async () => {
+        await advancePeers(pilot, source);
+        const status = await source.communities.current({ entry, operation: 'coordinationStatus' });
+        return status.coordinatorDeviceId === hosting.offer.payload.deviceId;
+    }, 60000, 30000);
+    passed = true;
 }); // NEW

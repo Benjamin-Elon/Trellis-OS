@@ -1,6 +1,6 @@
 # Preference scope implementation
 
-This implements the nine groups in [the audit](preference-scope-audit.md). There are no migrations, legacy preference reads, adoption prompts, or compatibility adapters. Existing authored data remains authoritative. The approved implementation decision makes task visual sizing personal; it supersedes the earlier sizing recommendation in the audit. Opening a document does not migrate its attributes. <!-- NEW -->
+This implements the nine groups in [the audit](preference-scope-audit.md). There are no migrations, legacy preference reads, adoption prompts, or compatibility adapters. Existing authored data remains authoritative. Task board sizing and lane visibility are shared project settings. Existing personal layout records are ignored and left untouched. A missing shared value uses the standard default. Opening a document does not migrate its attributes. <!-- NEW -->
 
 ## Ownership and state contracts
 
@@ -13,7 +13,7 @@ General preferences refresh on identity and matching storage changes. Navigation
 | Group | Implementation |
 | --- | --- |
 | F01 — Garden year | A local garden-view controller supplies Dashboard, Planner/Allocate entry points, planting creation, Quickstart, tasks, and links. It defaults to the calendar year. Visibility is a query; authored visibility is preserved. Planting creation captures its authored season. The existing `yearFilterChanged` payload is retained. |
-| F02 — Task views | Mode, periods, lanes, paging, repeat disclosure, and visual dimensions use personal state. Lane widths, visibility, and period sizes have separate subjects. Schedule commands retain duration, work hours, dates, assignments, and ordering. The presentation journal covers direct/native value, parent, child, geometry, style, visibility, and label changes. Saves/clones use a complete, unpaged Full representation with expanded repeat series; authored schedule fields are retained while temporary labels and geometry are derived. Visual exports receive a separate projection. |
+| F02 — Task views | Full/Week mode, selected dates, lane paging, recurring-task expansion and search stay personal. The board stores lane visibility by mode, widths by lane, Full lane height and board height by week. Each card stores its own Full height, and task modules store their requested dimensions. Scheduled height comes from shared duration. Workflow, dates, assignments, ordering, breaks and working hours remain shared. Saves and clones use the complete unpaged Full arrangement. Visual exports use the current view. |
 | F03 — Portable identity | Night mode, links, and authorship display use authenticated portable identity across projects and Home. Authorship itself remains shared. |
 | F04 — Missing users | Planner disclosures, scheduler lifecycle filters, planting lanes, and irrigation categories now have explicit user scope. |
 | F05 — Missing context | Planner state, remembered boards, irrigation compact views, Roadmap views, and local folds include document/page and feature subjects. Remembered selections are validated. Roadmap scales, structure side-length annotations, and display fields use the common owner/context controller with separate addresses, and its generic document fallback is removed. Pending gestures, repairs, and owner-bound forms are fenced on context changes. |
@@ -73,7 +73,7 @@ The historical Node failures include missing isolated-fixture dependencies and o
 
 ## Native UI follow-up
 
-The dedicated follow-up ran serially after the full workflow with the updated dependencies. Settings and Year Planner passed; the latter exercises both local and managed projects. The task-card probe initially clicked outside its viewport after the renderer correctly laid out every lane. Its fixture now deliberately selects the personal TODO lane, and the native click/toggle/refresh/drag regression passes. The object-details/export file exceeded the three-minute follow-up limit; native PDF printing remains unverified, with an earlier full-run probe reporting `Printing failed`. <!-- NEW -->
+The dedicated follow-up ran serially after the full workflow with the updated dependencies. Settings and Year Planner passed; the latter exercises both local and managed projects. The task-card probe initially clicked outside its viewport after the renderer correctly laid out every lane. Its fixture now uses a board with the TODO lane visible, and the native click/toggle/refresh/drag regression passes. The object-details/export file exceeded the three-minute follow-up limit; native PDF printing remains unverified, with an earlier full-run probe reporting `Printing failed`. <!-- NEW -->
 
 | Native check | Result | Evidence |
 | --- | --- | --- |

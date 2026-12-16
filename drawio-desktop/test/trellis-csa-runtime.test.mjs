@@ -14,7 +14,7 @@ import { createExchangeVault } from '../src/main/trellis-exchange-vault.js'; // 
 import { createCoordinatorController } from '../src/main/trellis-coordinator-controller.js'; // NEW
 import { createCsaService } from '../src/main/trellis-csa-service.js';
 import { canonical, digest, signRecord } from '../src/main/trellis-share-protocol.js';
-import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs';
+import { loopbackPeer, cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs';
 
 test('native CSA owner and independent subscriber publish enroll message allocate collect close replace and restart', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 360000 }, async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-csa-native-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), services = [], addresses = new Map(), peers = {};
@@ -37,7 +37,7 @@ test('native CSA owner and independent subscriber publish enroll message allocat
         assert.equal(result.state, 'accepted', input.kind + ': ' + JSON.stringify(result)); return result; // CHANGE
     } // CHANGE
     for (const identityId of ['alice', 'bob', 'successor']) {
-        let apiBase; const profile = path.join(root, identityId), daemon = createSyncthingService({ fetch: (url, options) => { apiBase = new URL(url).origin; return fetch(url, options); }, profilePath: profile, userDataPath: profile, documentsPath: path.join(root, identityId, 'documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] });
+        let apiBase; const profile = path.join(root, identityId), daemon = createSyncthingService({ fetch: (url, options) => { apiBase = new URL(url).origin; return fetch(url, options); }, profilePath: profile, userDataPath: profile, documentsPath: path.join(root, identityId, 'documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses) });
         services.push(daemon); await runtimeOperation('start CSA ' + identityId, () => daemon.start());
         const { deviceId } = await daemon.getTransportIdentity(), keys = JSON.parse(await fs.readFile(path.join(profile, 'signing-key.json'), 'utf8'));
         const api = async endpoint => { const key = await fs.readFile(path.join(profile, 'api-key'), 'utf8'), response = await fetch(apiBase + '/rest/' + endpoint, { method: 'POST', headers: { 'X-API-Key': key } }); await response.text(); if (!response.ok) throw Error('Native metadata scan failed: ' + response.status); }; // NEW

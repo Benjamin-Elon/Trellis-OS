@@ -16,6 +16,7 @@ app.whenReady().then(async () => { // NEW
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8'));
         await run(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); await run(fs.readFileSync(path.join(webapp,'js/trellis-local-view.js'),'utf8')); // NEW: mirror the task presentation dependencies loaded by index.html. // NEW
+        await run(fs.readFileSync(path.join(webapp, 'js/trellis-edit-context.js'), 'utf8'));
         const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // NEW
         await run(cleanup.slice(0, cleanup.indexOf('\nDraw.loadPlugin'))); // NEW
         await run(` // NEW
@@ -24,13 +25,16 @@ app.whenReady().then(async () => { // NEW
             graph.isSpecialColor=()=>false;graph.getCompositeParent=cell=>cell; // NEW
             graph.convertValueToString=cell=>cell.getAttribute?.('label')||String(cell.value||''); // NEW
             window.api=Trellis.ui.installOverlayVisibility(graph); // NEW
-            window.Draw={loadPlugin:callback=>callback({editor:{graph,addListener(){}},actions:{get:()=>null,addAction:()=>({})}})}; // NEW
+            window.undoManager=new mxUndoManager();
+            graph.model.addListener(mxEvent.UNDO,(_,event)=>undoManager.undoableEditHappened(event.getProperty('edit')));
+            window.ui={editor:{graph,undoManager,addListener(){}},actions:{get:()=>null,addAction:()=>({})}};
+            window.Draw={loadPlugin:callback=>callback(ui)}; // NEW
             window.frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); // NEW
             window.xml=attrs=>{const node=mxUtils.createXmlDocument().createElement('object');for(const [key,value]of Object.entries(attrs))node.setAttribute(key,value);return node;}; // NEW
             void 0; // NEW
         `); // NEW
         await run(` // NEW
-            window.board=graph.insertVertex(null,'board',xml({board_key:'KANBAN_BOARD',task_view_mode:'FULL',label:'Tasks'}),100,100,700,500,'swimlane;startSize=28;'); // NEW
+            window.board=graph.insertVertex(null,'board',xml({board_key:'KANBAN_BOARD',task_visible_lane_keys_json:JSON.stringify({schemaVersion:1,FULL:['TODO'],WEEK:['WEEK_MON']}),label:'Tasks'}),100,100,700,500,'swimlane;startSize=28;'); // NEW
             window.lane=graph.insertVertex(board,'lane',xml({lane_key:'TODO',status:'TODO',label:'TODO'}),20,40,200,420,'swimlane;startSize=40;'); // NEW
             window.card=graph.insertVertex(lane,'task-a',xml({kanban_card:'1',title:'Water',label:'Water'}),20,60,160,80,'rounded=1;fillColor=#e5e7eb;'); // NEW
             window.other=graph.insertVertex(lane,'task-b',xml({kanban_card:'1',title:'Harvest',label:'Harvest'}),20,160,160,80,'rounded=1;fillColor=#e5e7eb;'); // NEW
@@ -38,7 +42,7 @@ app.whenReady().then(async () => { // NEW
             void 0; // NEW
         `); // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Task_Manager.js'), 'utf8'));
-        await run("graph.__trellisTaskManager.views.patch(board,{task_visible_lane_keys_json:JSON.stringify({schemaVersion:1,FULL:['TODO']})});graph.view.validate();void 0;"); // NEW: keep the test's deliberately selected personal lane inside its viewport. // NEW
+        await run('graph.view.validate();void 0;');
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Deep_Click_Through.js'), 'utf8')); // NEW
         await run(` // NEW
             window.panel=document.querySelector('.trellis-task-selected-card-actions'); // NEW
@@ -79,7 +83,34 @@ app.whenReady().then(async () => { // NEW
         const next = await run('point(other)'); // NEW
         mouse('mouseDown', next); mouse('mouseUp', next); await run('frames()'); // NEW
         assert.deepEqual(await run('snapshot()'), { selected: ['task-b'], display: 'flex' }); // NEW
-        assert.deepEqual(await run('errors'), []); // NEW
+        // Resize the displayed Monday card through Chromium, starting with an authored TODO parent.
+        await run(`
+            graph.view.setScale(1);
+            graph.clearSelection();
+            graph.__trellisTaskManager.views.patch(board,{task_view_mode:'WEEK', task_selected_week_start:'2026-11-22'});
+            Trellis.taskCommands.commitCardPatch(card,{workflow_state:'TODO',assigned_day:'2026-11-23',
+                start:'2026-11-23',end:'2026-11-23',schedule_duration_minutes:'60'},{reflow:true});
+            graph.setSelectionCell(card);
+            graph.view.validate();
+            undoManager.clear();
+            frames();
+        `);
+        const handle = await run(`(() => {
+            const box = graph.selectionCellsHandler.getHandler(card).sizers[6].node.getBoundingClientRect();
+            return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+        })()`);
+        assert.equal(await run("card.parent.getAttribute('lane_key')"), 'WEEK_MON');
+        const bottom = { ...handle, y: handle.y + 80 };
+        mouse('mouseMove', handle);
+        mouse('mouseDown', handle);
+        mouse('mouseMove', bottom);
+        await run('frames()');
+        mouse('mouseUp', bottom);
+        await run('frames()');
+        assert.deepEqual(await run('errors'), []);
+        assert.deepEqual(await run("[card.getAttribute('schedule_duration_minutes'),card.geometry.height,undoManager.history.length]"), ['120',160,1]);
+        assert.equal(await run("undoManager.undo();card.getAttribute('schedule_duration_minutes')"),'60');
+        assert.equal(await run("undoManager.redo();card.getAttribute('schedule_duration_minutes')"),'120'); // NEW
         console.log('Native task card selection, toggling, refresh and drag checks passed'); // NEW
     } finally { win.destroy(); } // NEW
     app.quit(); // NEW

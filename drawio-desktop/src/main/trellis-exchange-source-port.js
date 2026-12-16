@@ -161,8 +161,23 @@ export function createExchangeSourcePort({ agreement, directory, transport, loca
                 verifyExchangeCoordinatorEndpoint(own, origin); const nonce = makeId(), record = await provider.authority(nonce); // NEW
                 const authority = verifyExchangeAuthorityResponse(record, { anchor: source.anchor, nonce }); requireExchangeAuthorityProgress(await initial(source.anchor), authority.evidence, source.anchor); // NEW
                 await stageLocalRequest({ ownEvidence, operation: captured }, provider); // NEW
-                const result = captured.kind === 'authority' ? authority : await provider.operate(source.garden, captured); available(expected); // CHANGE
-                await publishProofs({ authority, result }, provider.proofRepository || proofRepository); await prepare({ authority, result }, source.anchor); select(source.anchor, authority.evidence); return result; // NEW: local source results preserve the same scoped dependency contract as encrypted replies.
+                available(expected);
+                select(source.anchor, authority.evidence);
+                const result = captured.kind === 'authority' ? authority : await provider.operate(source.garden, captured);
+                available(expected);
+                // A command can advance its own source while the agreement is processing other
+                // gardens. Bind the result to the post-command position just like a remote reply.
+                let current = authority;
+                if (captured.kind === 'command') {
+                    const challenge = makeId();
+                    current = verifyExchangeAuthorityResponse(await provider.authority(challenge), { anchor: source.anchor, nonce: challenge });
+                    requireExchangeAuthorityProgress(authority.evidence, current.evidence, source.anchor);
+                }
+                await publishProofs({ authority: current, result }, provider.proofRepository || proofRepository);
+                await prepare({ authority: current, result }, source.anchor);
+                available(expected);
+                select(source.anchor, current.evidence);
+                return result;
             } // NEW
             return deliver(source, captured, expected); // NEW
         }); queues.set(source.anchor.shareId, result.catch(() => {})); return result; // NEW

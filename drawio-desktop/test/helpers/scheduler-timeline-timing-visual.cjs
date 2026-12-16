@@ -38,9 +38,8 @@ function snapshot(dialog) { // CHANGE
 function measureTimingLayout(stage, hoverAbbr, taskIndex = null) { // CHANGE
     const popup = document.querySelector('[data-scheduler-timing-popover],[data-scheduler-window-popover]'); // CHANGE
     const confirmation = popup?.querySelector('[data-scheduler-timing-navigation]'); // CHANGE
-    const trigger = document.querySelector('[data-scheduler-timing-summary="' + stage + '"],[data-usl-lifecycle-stage="' + stage + '"]'); // CHANGE
-    const summaries = [...document.querySelectorAll('[data-scheduler-timing-summary]')]; // CHANGE
-    (trigger || summaries[0])?.scrollIntoView({ block: 'center' }); // CHANGE
+    const trigger = document.querySelector('[data-usl-lifecycle-stage="' + stage + '"]');
+    trigger?.scrollIntoView({ block: 'center' });
     const tracks = new Set([...document.querySelectorAll('[data-usl-lifecycle-marker]')].map(marker => marker.parentElement)); // CHANGE
     tracks.forEach(track => applyLifecycleTimelineMarkerOffsets(track)); // CHANGE
     if (hoverAbbr) { // CHANGE: activate production tooltip positioning after Chromium lays out the serialized dialog.
@@ -70,9 +69,9 @@ function measureTimingLayout(stage, hoverAbbr, taskIndex = null) { // CHANGE
         const field = editor.querySelector('input'), r = field.getBoundingClientRect(), viewport = body.getBoundingClientRect(); // CHANGE
         taskRevealed = body.scrollTop > 0 && document.activeElement === field && field.value === 'Pick harvest' && r.top >= viewport.top + body.clientTop + 7 && r.bottom <= viewport.top + body.clientTop + body.clientHeight - 7 && document.documentElement.scrollTop === outerScroll; // CHANGE
     } // CHANGE
-    return { overflow: document.body.scrollWidth > innerWidth + 1, summaryOverflow: summaries.some(el => el.scrollWidth > el.clientWidth + 1), count: summaries.length, // CHANGE
+    return { overflow: document.body.scrollWidth > innerWidth + 1,
         intervalFits: !intervalRect || intervalRect.left >= intervalTrack.left - 1 && intervalRect.right <= intervalTrack.right + 1 && intervalLabel.scrollWidth <= intervalLabel.clientWidth + 1, // CHANGE
-        intervalVisible: !!intervalRect, removedLinks: !document.querySelector('[data-scheduler-timing-summary="PRIMARY_DATE"],[data-scheduler-timing-summary="HARVEST_START"],[data-scheduler-timing-summary="HARVEST_END"]'), // CHANGE
+        intervalVisible: !!intervalRect, removedLinks: !document.querySelector('[data-scheduler-timing-summary], .usl-scheduler-nursery'),
         intervalAligned: !intervalRect || Math.abs(intervalRect.left - expectedLabelLeft) < 1, intervalPainted: !intervalFill || fillRect.width > 0 && fillRect.height === 8 && getComputedStyle(intervalFill).backgroundColor !== 'rgba(0, 0, 0, 0)', // CHANGE
         intervalOpacity: intervalFill ? Number(getComputedStyle(intervalFill).opacity) : null, intervalTextOpacity: intervalLabel ? Number(getComputedStyle(intervalLabel).opacity) : null, // CHANGE
         taskRevealed, // CHANGE
@@ -91,7 +90,7 @@ function measureTimingLayout(stage, hoverAbbr, taskIndex = null) { // CHANGE
 async function verifyTimingErrorGrowth(stage) { // CHANGE
     const popup = document.querySelector('[data-scheduler-timing-popover]'), error = popup?.querySelector('.usl-scheduler-timing-error'); // CHANGE
     if (!error) return null; // CHANGE
-    const container = document.querySelector('.usl-scheduler-dialog'), trigger = document.querySelector('[data-scheduler-timing-summary="' + stage + '"],[data-usl-lifecycle-stage="' + stage + '"]'); // CHANGE
+    const container = document.querySelector('.usl-scheduler-dialog'), trigger = document.querySelector('[data-usl-lifecycle-stage="' + stage + '"]');
     const state = { popup, trigger, anchor: document.querySelector('[data-usl-lifecycle-stage="' + stage + '"]') || trigger, placement: 'above-left' }; // CHANGE
     const reposition = () => positionSchedulerPopover(state, container), observer = new ResizeObserver(reposition); observer.observe(popup); observer.observe(container); // CHANGE
     const frame = () => new Promise(resolve => { setTimeout(resolve, 150); requestAnimationFrame(() => requestAnimationFrame(resolve)); }); // CHANGE
@@ -121,9 +120,9 @@ app.whenReady().then(async () => { // CHANGE
             await win.loadFile(file); // CHANGE
             const script = 'const tabsContainer=document.querySelector(".usl-scheduler-dialog");' + positionFunction + revealFunction + layoutFunction + applyFunction + tooltipFunction; // CHANGE
             const measurements = await win.webContents.executeJavaScript(script + '(' + measureTimingLayout.toString() + ')(' + JSON.stringify(stage) + ',' + JSON.stringify(hoverAbbr) + ',' + JSON.stringify(taskIndex) + ')'); // CHANGE
-            assert.equal(measurements.overflow, false, name + ' body fits'); assert.equal(measurements.summaryOverflow, false, name + ' summaries fit'); assert.equal(measurements.hiddenControls, true); // CHANGE
+            assert.equal(measurements.overflow, false, name + ' body fits'); assert.equal(measurements.hiddenControls, true);
             assert.equal(measurements.markerOverlap, false, name + ' markers remain clickable'); // CHANGE
-            assert.equal(measurements.intervalFits, true, name + ' interval label fits'); assert.equal(measurements.removedLinks, true, name + ' date and harvest summary links removed'); // CHANGE
+            assert.equal(measurements.intervalFits, true, name + ' interval label fits'); assert.equal(measurements.removedLinks, true, name + ' no duplicate timeline or timing links');
             assert.equal(measurements.intervalAligned, true, name + ' interval label follows the highlighted dates'); assert.equal(measurements.intervalPainted, true, name + ' interval rail is painted'); // CHANGE
             if (hoverAbbr === 'HS') assert.equal(measurements.intervalVisible, true, name + ' HS hover shows interval'); // CHANGE
             if (measurements.intervalVisible) { assert.equal(measurements.intervalOpacity, hoverAbbr === 'HS' ? 1 : 0.5, name + ' fill opacity follows HS emphasis'); assert.equal(measurements.intervalTextOpacity, 1, name + ' duration text stays opaque'); } // CHANGE
@@ -162,7 +161,8 @@ app.whenReady().then(async () => { // CHANGE
         await render(transplant, 'transplant-hover', null, 'T'); // CHANGE
         await render(transplant, 'transplant-hs-hover', null, 'HS'); // CHANGE: nursery duration remains measured from sowing.
         transplant.getDialog().querySelector('[data-usl-lifecycle-stage=SOW]').click(); await render(transplant, 'calculated-sow', 'SOW'); transplant.getDialog().querySelector('[aria-label="Close timing editor"]').click(); // CHANGE
-        transplant.getDialog().querySelector('[data-scheduler-timing-summary="TRANSPLANT"]').click(); // CHANGE
+        assert.equal(transplant.getDialog().querySelector('[data-scheduler-timing-summary], .usl-scheduler-nursery'), null);
+        transplant.getDialog().querySelector('[data-usl-lifecycle-stage=TRANSPLANT]').click();
         await waitFor(() => ![...transplant.getDialog().querySelectorAll('[data-scheduler-timing-popover] button')].find(button => button.textContent === 'Apply').disabled); await render(transplant, 'transplant-editor', 'TRANSPLANT'); // CHANGE
         const number = transplant.getDialog().querySelector('[data-scheduler-timing-popover] input[type=number]'); number.value = '3'; transplant.dispatch(number, 'input'); // CHANGE
         await waitFor(() => !transplant.getDialog().querySelector('.usl-scheduler-timing-error').hidden); await render(transplant, 'transplant-invalid', 'TRANSPLANT'); // CHANGE

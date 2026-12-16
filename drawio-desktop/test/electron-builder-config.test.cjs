@@ -141,16 +141,11 @@ test('Linux release tests install and use a virtual display with a private sessi
     assert.match(build, /--linux AppImage deb --x64 --publish never/); assert.doesNotMatch(build, /release-linux|--publish always/); // NEW
 }); // NEW
 
-test('release workflow arguments merge the Gmail client into the packaged app metadata', () => { // NEW
-    const { configureBuildCommand, createYargs, normalizeOptions } = require('electron-builder/out/builder'); // NEW
-    const workflow = fs.readFileSync(path.join(projectRoot, '../.github/workflows/release.yml'), 'utf8'); // NEW
-    const values = { TRELLIS_RELEASE_GOOGLE_CLIENT_ID: 'fixture.apps.googleusercontent.com', TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET: 'fixture-value' }; // NEW
-    const flags = [...workflow.matchAll(/metadata\+=\("(\S+)=\$(TRELLIS_RELEASE_GOOGLE_CLIENT_\w+)"\)/g)].map(([, flag, variable]) => flag + '=' + values[variable]); // NEW
-    assert.match(workflow, /matrix\.command \}\} "\$\{metadata\[@\]\}"/); // NEW
-    const parse = args => normalizeOptions(configureBuildCommand(createYargs()).parse(['--config', 'electron-builder-win.json', ...args])).config; // NEW
-    assert.equal(parse([]), 'electron-builder-win.json'); // NEW
-    assert.deepEqual(parse(flags), { extends: 'electron-builder-win.json', extraMetadata: { trellisGmailOAuth: { clientId: values.TRELLIS_RELEASE_GOOGLE_CLIENT_ID, clientSecret: values.TRELLIS_RELEASE_GOOGLE_CLIENT_SECRET } } }); // NEW
-}); // NEW
+test('release packaging never injects mail credentials', () => { // CHANGE
+    const workflow = fs.readFileSync(path.join(projectRoot, '../.github/workflows/release.yml'), 'utf8');
+    assert.doesNotMatch(workflow, /trellisGmailOAuth|GOOGLE_DESKTOP_CLIENT|SMTP_/);
+    assert.ok(workflow.includes('matrix.command'));
+});
 
 test('TrellisOS display names preserve existing launch and installer paths', () => { // CHANGE
     const metadata = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')); // CHANGE
@@ -169,3 +164,16 @@ test('TrellisOS display names preserve existing launch and installer paths', () 
         } // CHANGE
     } // CHANGE
 }); // CHANGE
+
+test('desktop packages include user guides and notices while excluding internal audit material', () => {
+    for (const file of getBuilderConfigNames()) {
+        const { files } = readBuilderConfig(file);
+        for (const name of ['LICENSE', 'LICENSES.md', 'PERMISSIONS.md', 'SERVICES.md', 'drawio/LICENSE', 'docs/garden-quickstart.md']) {
+            assert.ok(files.includes(name), file + ' must include ' + name);
+        }
+        for (const name of files.filter(item => typeof item === 'string' && item.startsWith('docs/'))) {
+            assert.match(name, /^docs\/(?:garden-quickstart|garden-projects-library|canvas-scheduling|task-recipes)\.md$/, file);
+            assert.ok(fs.existsSync(path.join(projectRoot, name)));
+        }
+    }
+});

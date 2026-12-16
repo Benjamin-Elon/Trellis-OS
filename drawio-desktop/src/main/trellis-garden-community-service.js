@@ -20,7 +20,7 @@ import { COMMUNITY_VERSION, COMMUNITY_PRESETS, communityHash, communityMapPrevie
 import { projectPeople } from './trellis-project-people.js'; // NEW
 import { cityRecord, nearestDistance } from './trellis-project-summary.js'; // CHANGE: community home cities use the shared coordinate normalization.
 import { atomicJson } from './trellis-project-trash.js'; // CHANGE: reuse flushed atomic JSON publication.
-import { communityDevices, projectAuthorityRecord } from './trellis-coordinator-policy.js'; // CHANGE
+import { communityDevices, communityDirectoryDevices, projectAuthorityRecord } from './trellis-coordinator-policy.js';
 import { verifyCommunityAuthority } from './trellis-community-current-state.js'; // CHANGE
 
 /** Only catalog coordinates may be used for a community or publisher's public location. */ // NEW
@@ -124,9 +124,17 @@ export function createGardenCommunityService({ identities, library, capabilities
         if (previous && (!verifyRecord(previous, endpoint.publicKey) || previous.payload.scope !== scope || previous.payload.authorDeviceId !== endpoint.deviceId)) throw new Error('Invalid private current-index position.'); // CHANGE
         const entries = new Map(previous?.payload.entries || []); if (value === null) entries.delete(id); else entries.set(id, value); // CHANGE
         if (entries.size > 100) throw new Error('Complete an active request before opening more than one hundred requests on this device.'); // CHANGE
-        if (previous && canonical(previous.payload.entries) === canonical([...entries])) { const publicPath = path.join(base, 'current', safeId(endpoint.deviceId) + '.json'); if (canonical(await read(publicPath)) !== canonical(previous)) await atomicJson(publicPath, previous); return; } // CHANGE: retry repairs a private write completed before advertisement.
-        const next = await daemon.communities.sign({ schema: COMMUNITY_VERSION, kind: 'community-current-index', scope, revision: (previous?.payload.revision || 0) + 1, entries: [...entries] }); // CHANGE
-        await atomicJson(filename, next); await atomicJson(path.join(base, 'current', safeId(endpoint.deviceId) + '.json'), next); // CHANGE: private intent precedes the replaceable signed advertisement.
+        const publicPath = path.join(base, 'current', safeId(endpoint.deviceId) + '.json');
+        let record = previous;
+        if (!previous || canonical(previous.payload.entries) !== canonical([...entries])) {
+            record = await daemon.communities.sign({ schema: COMMUNITY_VERSION, kind: 'community-current-index', scope, revision: (previous?.payload.revision || 0) + 1, entries: [...entries] });
+            await atomicJson(filename, record);
+        } else if (canonical(await read(publicPath)) === canonical(previous)) return;
+        await atomicJson(publicPath, record);
+        // Keep the authenticated write durable even if the best-effort scan fails.
+        if (daemon.announceMetadataIndex && path.basename(base) !== 'community-active-requests') {
+            void daemon.announceMetadataIndex(publicPath).catch(onDiagnostic);
+        }
     } // CHANGE
     async function currentIndex(identityId, base, scope, devices) { // CHANGE
         const daemon = await identities.transport(identityId), endpoint = (await daemon.communities.endpoint()).payload, result = []; // CHANGE
@@ -372,6 +380,14 @@ export function createGardenCommunityService({ identities, library, capabilities
     async function membership(input) { return run(async () => { // NEW
         const session = await own(), operation = input.operation || 'status', { entry, current } = await visible(session.identityId, input.communityId, ['policy', 'decide', 'remove', 'reinstate'].includes(operation)); // NEW
         const policy = communityAdmissionPolicy(current.community.admissionPolicy), admin = current.administrators.includes(session.identityId); // NEW
+        if (operation === 'review-mail') { // NEW: only live, authorized invitations may be mailed.
+            const row = current.communityInvitations?.[safeId(input.invitationId)];
+            if (!current.members.has(session.identityId) || entry.genesisHash !== input.genesisHash ||
+                !row || row.inviterIdentityId !== session.identityId || row.revoked || row.consumedBy ||
+                row.expiresAt <= Date.now() || (!admin && policy.inviters !== 'members'))
+                throw Error('This community invitation is no longer available.');
+            return { ok: true };
+        }
         if (operation === 'publication') { // NEW: the accepted command, rather than catalog transport, owns public consent.
             if (!input.offerId && !admin) throw Error('Only an administrator may publish the community preview.');
             const cities = input.listed ? (await library.cities?.())?.cities || [] : []; // CHANGE: never accept caller-specified coordinates.
@@ -408,8 +424,20 @@ export function createGardenCommunityService({ identities, library, capabilities
         verifyCommunityIdentity(identityProof); // NEW
         const request = await daemon.communities.sign({ version: 1, id: input.id || makeId(), kind: 'community-member-request', communityId: input.invitation.entry.id, communityAnchor: input.invitation.entry.genesisHash, identityProof, ...(input.invitation.invitationId ? { invitationId: input.invitation.invitationId, invitationSecret: input.invitation.invitationSecret } : {}) }); assertLogin(session); return request; // NEW
     }); } // NEW
+    async function directoryMembership({ id, anchor, identityId }) {
+        const session = await own();
+        if (session.identityId !== identityId) throw Error('Your identity changed.');
+        const entry = (await registrations(identityId)).find(row => row.id === id);
+        if (!entry) return false;
+        if (entry.genesisHash !== anchor) throw Error('This listing conflicts with a known community.');
+        const current = await state(identityId, entry);
+        assertLogin(session);
+        return !current.archived && current.members.has(identityId);
+    }
     async function installMembership(input) { return run(async () => { // NEW
-        const session = await own(); await register(session.identityId, input.entry); assertLogin(session); // NEW
+        const session = await own();
+        if (input.expectedIdentityId && input.expectedIdentityId !== session.identityId) throw Error('Your identity changed.');
+        await register(session.identityId, input.entry); assertLogin(session); // NEW
         const current = await state(session.identityId, input.entry), proof = await identities.publicAuthority(); assertLogin(session); observeMembership(session.identityId, input.entry, current); // CHANGE
         return { ok: true, state: current.members.has(session.identityId) && current.explicitMembers?.[session.identityId]?.genesisHash === proof.genesisHash && !current.archived ? 'joined' : 'waiting' }; // CHANGE: a claimed matching ID cannot install another identity's independent membership.
     }); } // NEW
@@ -479,8 +507,9 @@ export function createGardenCommunityService({ identities, library, capabilities
                     await publishGardenEvidence(identityId, entry, g.anchor, located, info.proof, [...current.gardens, ...(current.detachments || [])].some(garden => garden.anchor.shareId === g.anchor.shareId)); // CHANGE
                 } // NEW
                 current = await state(identityId, entry); // NEW
-                const devices = [...new Set(current.gardens.flatMap(g => current.evidence.get(g.anchor.shareId)?.payload.members.flatMap(m => m.devices.map(d => d.deviceId)) || []))]; // NEW
-                const bootstrapData = { communityId: entry.id, entry: { id: entry.id, genesis: entry.genesis, genesisHash: entry.genesisHash, anchor: entry.anchor }, directoryDevices: devices }; // CHANGE: garden files carry only trust and transport bootstrap, not copies of the directory journal.
+                const devices = communityDirectoryDevices(current);
+                const gardenDevices = new Set(current.gardens.flatMap(g => current.evidence.get(g.anchor.shareId)?.payload.members.flatMap(m => m.devices.map(d => d.deviceId)) || []));
+                const bootstrapData = { communityId: entry.id, entry: { id: entry.id, genesis: entry.genesis, genesisHash: entry.genesisHash, anchor: entry.anchor }, directoryDevices: devices.filter(id => gardenDevices.has(id)) };
                 const snapshotHash = communityHash(bootstrapData); // NEW
                 for (const g of current.gardens) { // NEW
                     const located = await library.communitySource(identityId, g.anchor.diagramId, verifiedCatalog); if (!located) continue; // CHANGE
@@ -1025,5 +1054,5 @@ export function createGardenCommunityService({ identities, library, capabilities
         result.complete = true; for (const entry of await registrations(identityId)) { try { const value = await daemon.communities.current({ entry, operation: 'journalContext' }); result.push({ ...value, name: value.state.community.name, daemon, entry, commit: intent => daemon.communities.current({ entry, operation: 'journalCommit', intent }) }); } catch (error) { result.complete = false; onDiagnostic(error); } } // NEW
         return result; // NEW
     } // NEW
-    return { assertDeviceRemoval, membership, deliverMembershipRequest, createMembershipRequest, installMembership, coordination, retainForProject, close() { for (const index of directoryIndexes.values()) index.close(); directoryIndexes.clear(); }, browse, image, journalContexts, memberContexts, exchangeDirectory, exchangeAvailability, exchangeOperation, publishExchange, listDirectoryReviews, resolveDirectoryReview, requestBackup, decideBackup, listBackups, list, create, update, addGarden, decideAdmission, detachGarden, describeGarden, setAdministrators, requestAccess, decideAccess, listRequests, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); } }; // CHANGE
+    return { assertDeviceRemoval, membership, deliverMembershipRequest, createMembershipRequest, directoryMembership, installMembership, coordination, retainForProject, close() { for (const index of directoryIndexes.values()) index.close(); directoryIndexes.clear(); }, browse, image, journalContexts, memberContexts, exchangeDirectory, exchangeAvailability, exchangeOperation, publishExchange, listDirectoryReviews, resolveDirectoryReview, requestBackup, decideBackup, listBackups, list, create, update, addGarden, decideAdmission, detachGarden, describeGarden, setAdministrators, requestAccess, decideAccess, listRequests, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); } }; // CHANGE
 } // NEW

@@ -8613,6 +8613,7 @@ Draw.loadPlugin(function (ui) {
         const form = document.createElement("div");
         form.className = "trellis-irrigation-source-form";
         form.dataset.quickstartForm = "source-create"; // NEW
+        form.__trellisQuickstartVisit = session;
         form.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;";
         const label = addTextField(form, "Label", draft.label); // CHANGE
         const connectorOptions = catalogConnectorOptions(session.moduleCell);
@@ -8634,7 +8635,7 @@ Draw.loadPlugin(function (ui) {
                 usableFlowGpm: finiteNumber(flow.value, 5),
                 staticPressurePsi: finiteNumber(pressure.value, 45)
             }, creationAnchorOrDefault(session)); scheduleHudGraphStateSync(session.moduleCell); return result; }); // CHANGE
-            graph.__trellisQuickstart?.completeTask?.(learning); // NEW
+            if (created?.assembly) graph.__trellisQuickstart?.completeTask?.(learning); // NEW
             clearCreationMode(session); // CHANGE
             selectCell(created.assembly, false);
             renderIrrigationMode(session);
@@ -8660,7 +8661,9 @@ Draw.loadPlugin(function (ui) {
             session.partDraftPartId = select.value || ""; // NEW
             const part = partById(readCatalog(session.moduleCell), select.value);
             if (!part) { session.message = "Choose a catalog part."; renderIrrigationMode(session); return; }
+            const learning = context && captureConnection(session);
             const result = runIrrigationEdit("addPart", function () { const applied = context && context.row && context.row.bedPort ? applyBedPortPartChoice(session, context.row, part) : (context ? applyConnectionPartChoice(session.moduleCell, context.row, part) : null); if (context) { if (applied && applied.cell) scheduleHudGraphStateSync(session.moduleCell); return applied; } const createdPart = createPartAssembly(session.moduleCell, part, creationAnchorOrDefault(session)); scheduleHudGraphStateSync(session.moduleCell); return { cell: createdPart.assembly, message: "" }; }); // CHANGE
+            if (result?.cell) completeConnection(session, learning);
             if (context && (!result || !result.cell)) { session.message = result && result.message || "Part could not be added at the selected connection."; renderIrrigationMode(session); return; }
             const created = { assembly: findAssemblyAncestor(result.cell) || result.cell };
             clearCreationMode(session); // CHANGE
@@ -9249,7 +9252,9 @@ Draw.loadPlugin(function (ui) {
     function applyConnectionDropdownSelection(session, row, partId) {
         const part = partById(readCatalog(session.moduleCell), partId);
         if (!part) return;
+        const learning = captureConnection(session);
         const result = runIrrigationEdit("connectionDropdown", function () { const applied = applyConnectionPartChoice(session.moduleCell, row, part); scheduleHudGraphStateSync(session.moduleCell); return applied; });
+        if (result?.cell) completeConnection(session, learning);
         session.message = result.message;
         if (result.cell) selectCell(result.cell, false);
         renderIrrigationMode(session);
@@ -9531,11 +9536,23 @@ Draw.loadPlugin(function (ui) {
         return sameOrderedConnectionPorts(stored, visual) ? stored : null;
     }
 
+    /** Only user-initiated edits that bring a new bed onto a source route count. */
+    function captureConnection(session) {
+        const token = graph.__trellisQuickstart?.captureTask?.('irrigation-connected');
+        return token && { token, beds: connectedBedIds(session.moduleCell) };
+    }
+    function completeConnection(session, learning) {
+        if (!learning) return;
+        for (const bed of connectedBedIds(session.moduleCell)) {
+            if (!learning.beds.has(bed)) { graph.__trellisQuickstart?.completeTask?.(learning.token); break; }
+        }
+    }
+
     function connectSelectedPorts(session, sourcePort, targetPort) {
-        const learning = graph.__trellisQuickstart?.captureTask?.('irrigation-connected'); // NEW
+        const learning = captureConnection(session);
         const result = runIrrigationEdit("connectSelectedPorts", function () { const connected = createAssemblyConnection(session.moduleCell, sourcePort, targetPort); scheduleHudGraphStateSync(session.moduleCell); return connected; });
         session.message = result.ok ? (result.mode === "merge" ? "Assemblies merged." : result.mode === "direct" ? "Direct link connected." : "Pipe Edge connected.") : result.reason;
-        if (result.ok && hasConnectedBed(session.moduleCell)) graph.__trellisQuickstart?.completeTask?.(learning); // NEW
+        if (result.ok) completeConnection(session, learning);
         if (result.ok) session.selectedPorts = [];
         if (result.ok) session.selectedBoundaries = [];
         renderIrrigationMode(session);
@@ -9683,6 +9700,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function flipAndConnectSelectedPorts(session, ports) {
+        const learning = captureConnection(session);
         const result = runIrrigationEdit("flipAndConnectSelectedPorts", function () {
             const plan = flipConnectPlanForPorts(session.moduleCell, ports);
             irrigationDebug("flipAndConnectSelectedPorts:plan", { ok: !!plan.ok, reason: plan.reason || "", mode: plan.mode || "", flipCell: debugCellSummary(plan.flipCell), source: plan.source ? debugPortSummary(session.moduleCell, plan.source) : null, target: plan.target ? debugPortSummary(session.moduleCell, plan.target) : null });
@@ -9699,6 +9717,7 @@ Draw.loadPlugin(function (ui) {
             scheduleHudGraphStateSync(session.moduleCell);
             return connected;
         });
+        if (result.ok) completeConnection(session, learning);
         session.message = result.ok ? (result.mode === "merge" ? "Fitting flipped and assemblies merged." : result.mode === "direct" ? "Fitting flipped and direct link connected." : "Fitting flipped and pipe edge connected.") : result.reason;
         if (result.ok) session.selectedPorts = [];
         if (result.ok) session.selectedBoundaries = [];
@@ -9759,6 +9778,7 @@ Draw.loadPlugin(function (ui) {
             else disconnectSelectedConnections(session, action.boundaries);
         });
         btn.classList.add('trellis-irrigation-inline-connection-action', 'trellis-irrigation-inline-connection-action-' + action.type); // CHANGE: retain shared semantic classes.
+        btn.dataset.quickstartSurface = 'irrigation'; btn.__trellisQuickstartVisit = session;
         btn.dataset.quickstartGarden = getCellId(session.moduleCell); window.TrellisQuickstartCatalog?.bindControls({ 'irrigation-connect': btn }); // NEW: semantic guide targets retain native behavior.
         btn.title = action.title;
         btn.style.cssText = inlineConnectionActionStyle(action.type);
@@ -9981,7 +10001,9 @@ Draw.loadPlugin(function (ui) {
         const catalog = readCatalog(session.moduleCell); // NEW
         const parts = suggestion.parts ? suggestion.parts.map(function (entry) { return { part: partById(catalog, entry.partId), flipped: !!entry.flipped }; }).filter(function (entry) { return !!entry.part; }) : (suggestion.partIds || []).map(function (partId) { return partById(catalog, partId); }).filter(Boolean); // CHANGE
         const plan = ConnectionChainPlanner.planBridge(session.moduleCell, sourcePort, targetPort, parts);
+        const learning = plan.ok && captureConnection(session);
         const result = plan.ok ? ConnectionChainPlanner.applyBridge(session.moduleCell, plan) : plan;
+        if (result?.ok) completeConnection(session, learning);
         const ok = !!(result && result.ok);
         if (!ok) session.message = result && result.reason || "Bridge connection could not be applied.";
         if (ok) { session.message = "Bridge connection applied."; session.selectedPorts = []; session.selectedBoundaries = []; session.bridgePorts = null; }
@@ -10346,6 +10368,7 @@ Draw.loadPlugin(function (ui) {
         const form = document.createElement("div");
         form.className = "trellis-irrigation-source-edit";
         form.dataset.quickstartForm = "source-edit"; // NEW
+        form.__trellisQuickstartVisit = session; form.dataset.quickstartObject = getCellId(cell);
         form.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0;";
         const connectorOptions = catalogConnectorOptions(session.moduleCell);
         const connector = addSelectField(form, "Connector", ensureOptionValue(connectorOptions.types, profile.connectorType || "barb"), profile.connectorType || "barb");
@@ -10449,6 +10472,7 @@ Draw.loadPlugin(function (ui) {
         const form = document.createElement("div");
         form.className = "trellis-irrigation-bed-inlet-form";
         form.dataset.quickstartForm = "bed-setup"; // NEW
+        form.__trellisQuickstartVisit = session; form.dataset.quickstartObject = getCellId(bedCell);
         form.style.cssText = "display:grid;grid-template-columns:" + (narrowTemplate ? "minmax(0,1fr)" : "minmax(0,1fr) minmax(0,1fr)") + ";gap:8px 10px;align-items:start;width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;"; // CHANGE
         const layoutColumn = document.createElement("div");
         layoutColumn.className = "trellis-irrigation-bed-template-layout-column";
@@ -10498,6 +10522,12 @@ Draw.loadPlugin(function (ui) {
         summary.setAttribute('data-trellis-quickstart', 'bed-summary'); // NEW
         /** Read the native validation result without committing a recipe or changing selection. */ // NEW
         form.__trellisQuickstartView = { // NEW
+            validateGroup(group) {
+                const validation = validateBedTemplateDraft(currentDraft());
+                if (validation.ok) return true;
+                const layout = ['orientation', 'rows', 'rowSpacing', 'spacing'].includes(validation.field);
+                return group !== 'bed-repairs' && group !== (layout ? 'bed-layout' : 'bed-supply');
+            },
             getRequiredFields() { // NEW
                 const validation = validateBedTemplateDraft(currentDraft()); // NEW
                 return validation.ok ? [] : [validation.field, validation.field === 'headerEndCapPart' ? 'outletPart' : null, 'summary'].filter(Boolean).map(field => 'bed-' + field); // CHANGE
@@ -11365,6 +11395,7 @@ Draw.loadPlugin(function (ui) {
 
     function appendIrrigationHudHeader(hud, session, titleContent, options) {
         hud.dataset.quickstartSurface = 'irrigation'; hud.dataset.quickstartGarden = getCellId(session.moduleCell); // NEW
+        hud.__trellisQuickstartVisit = session;
         const opts = options || {};
         const header = document.createElement("div");
         header.className = "trellis-irrigation-hud-header";
@@ -12177,11 +12208,24 @@ Draw.loadPlugin(function (ui) {
 
     /** A lesson is complete when committed wiring reaches a real bed in this garden. */ // NEW
     function hasConnectedBed(moduleCell) { // NEW
+        return connectedBedIds(moduleCell, true).size > 0;
+    }
+
+    function connectedBedIds(moduleCell, firstOnly = false) {
+        const beds = new Set();
         const reachesSource = route => route?.source && route.edges.length > 0 && [route.source, ...route.cells].every(cell => findGardenModuleAncestor(cell) === moduleCell); // NEW
         const isLocalBed = bed => isGardenBed(bed) && findGardenModuleAncestor(bed) === moduleCell; // NEW
-        const assemblies = collectDescendants(moduleCell, isBedAssembly); // NEW
-        if (assemblies.some(assembly => isLocalBed(bedCellForAssembly(moduleCell, assembly)) && reachesSource(routeAssemblyToSource(moduleCell, assembly)))) return true; // NEW
-        return collectHudEndpoints(moduleCell, "bed").some(endpoint => isLocalBed(findEndpointBed(endpoint)) && reachesSource(routeToSource(moduleCell, endpoint))); // NEW
+        for (const assembly of collectDescendants(moduleCell, isBedAssembly)) {
+            const bed = bedCellForAssembly(moduleCell, assembly);
+            if (isLocalBed(bed) && reachesSource(routeAssemblyToSource(moduleCell, assembly))) beds.add(getCellId(bed));
+            if (firstOnly && beds.size) return beds;
+        }
+        for (const endpoint of collectHudEndpoints(moduleCell, "bed")) {
+            const bed = findEndpointBed(endpoint);
+            if (isLocalBed(bed) && reachesSource(routeToSource(moduleCell, endpoint))) beds.add(getCellId(bed));
+            if (firstOnly && beds.size) break;
+        }
+        return beds;
     }
 
     function analysisIssue(severity, message, cell, code) { // NEW
@@ -12872,9 +12916,13 @@ Draw.loadPlugin(function (ui) {
 
     function refreshInactiveEntryOverlay() {
         if (irrigationDisposed) return; // CHANGE
-        removeHudNode(inactiveEntryOverlay);
-        inactiveEntryOverlay = null;
-        if (activeIrrigationMode) return;
+      removeHudNode(inactiveEntryOverlay);
+      inactiveEntryOverlay = null;
+      if (activeIrrigationMode) {
+        const hud = activeIrrigationMode.hud;
+        if (hud?.isConnected && hud.classList.contains("trellis-irrigation-module-hud")) keepHudBelowDashboard(hud);
+        return;
+      }
         const selected = graph.getSelectionCell && graph.getSelectionCell();
         if (!isInactiveIrrigationEntryTarget(selected)) return;
         const moduleCell = findGardenModuleAncestor(selected);
@@ -12904,6 +12952,26 @@ Draw.loadPlugin(function (ui) {
     }
 
     function positionHudForSelection(hud, selected, session) {
+      placeSelectionHud(hud, selected, session);
+      keepHudBelowDashboard(hud);
+    }
+
+    function keepHudBelowDashboard(hud) {
+      // At high garden zoom the canvas origin can scroll underneath the fixed dashboard.
+      const bar = document.querySelector?.(".trellis-garden-dashboard-toolbar-panel")?.getBoundingClientRect?.();
+      if (!bar?.height) return;
+      const box = hud.getBoundingClientRect?.();
+      if (!box?.height) return;
+      if (box.width + 20 <= window.innerWidth && hud.classList.contains("trellis-irrigation-module-hud")) {
+        const left = Math.max(10, Math.min(box.left, window.innerWidth - box.width - 10));
+        if (Math.abs(left - box.left) >= 1) hud.style.left = Math.round((parseFloat(hud.style.left) || 0) + left - box.left) + "px";
+      }
+      if (box.top < bar.bottom + 9 && bar.bottom + 10 + box.height <= window.innerHeight) {
+        hud.style.top = Math.round((parseFloat(hud.style.top) || 0) + bar.bottom + 10 - box.top) + "px";
+      }
+    }
+
+    function placeSelectionHud(hud, selected, session) {
         if (graph.__trellisOverlayVisibility?.isSuppressed()) return; // NEW: defer hidden HUD measurements.
         if (session && session.creationMode && session.creationModelPoint && !(session.creationMode === "part" && addPartPickerContext(session))) { // CHANGE
             positionHudBelowCreationPreview(hud, session); // CHANGE

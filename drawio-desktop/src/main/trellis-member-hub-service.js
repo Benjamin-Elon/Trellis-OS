@@ -1,6 +1,7 @@
 import { writeAtomic, writeImmutable } from './trellis-file-persistence.js'; // CHANGE
 import { createServiceWork } from './trellis-service-work.js'; // CHANGE
 import { readPhoto, storePhoto } from './trellis-message-photos.js'; // NEW
+import { createMessageDrafts } from './trellis-member-drafts.js';
 import { inquiryInbox, inquiryScope, inquiryOffer } from './trellis-offer-inquiries.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-content-policy.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW
@@ -238,7 +239,12 @@ export function createMemberHubService({ identities, library, communities, excha
         const available = inquiryOffer(parent.state, row.offerId, row.publisher)?.revision === row.revision;
         return { ...parent, ...scope, route: { kind: 'offer-inquiry', communityId: parent.entry.id, id },
             name: available ? 'Offer inquiry' : 'Offer inquiry · Offer changed or withdrawn',
-            commit: intent => parent.commit(intent, id) };
+            commit: async intent => {
+                // The directory coordinator returns the entire accepted community snapshot.
+                // Resolve the updated two-party archive before mirroring or issuing grants.
+                const accepted = await parent.commit(intent, id);
+                return inquiryScope(accepted.state, parent.entry.genesisHash, id, parent.directory);
+            } };
     }
     /** Re-resolve a registered group without scanning the user's entire library. */ // NEW
     async function refreshContext(identityId, saved) {
@@ -470,14 +476,22 @@ export function createMemberHubService({ identities, library, communities, excha
             const endpoint = await ctx.daemon.communities.endpoint();
             for (const row of inquiryInbox(ctx.state, captured.identityId, endpoint)) {
                 if (row.status !== 'pending' || row.publisher !== captured.identityId) continue;
-                const intro = await ctx.daemon.communities.open(row.introduction, row.introduction.payload.channelId);
+                const text = await introductionText(ctx, row);
                 current(captured);
-                if (typeof intro?.text !== 'string' || !intro.text.trim() || intro.text.length > 1000) continue;
                 rows.push({ id: row.id, requestId: row.requestId, kind: 'offer-inquiry', groupKey: saved.key,
-                    label: 'Offer inquiry', detail: intro.text, available: row.available, needsAction: true, at: saved.at });
+                    label: 'Offer inquiry', detail: text || 'Introduction unavailable.', readable: !!text,
+                    available: row.available, needsAction: true, at: saved.at });
             }
         }
         return rows;
+    }
+    // An unreadable introduction must still be dismissible and blockable.
+    async function introductionText(ctx, row) {
+        try {
+            const body = await ctx.daemon.communities.open(row.introduction, row.introduction.payload.channelId);
+            if (typeof body?.text === 'string' && body.text.trim() && body.text.length <= 1000) return body.text;
+        } catch { return null; }
+        return null;
     }
     /** Sign on the addressed publisher device. Peers deliver the decision to the active coordinator. */ // NEW
     async function answerInquiry(input) {
@@ -486,15 +500,17 @@ export function createMemberHubService({ identities, library, communities, excha
         const endpoint = await ctx.daemon.communities.endpoint();
         const row = inquiryInbox(ctx.state, captured.identityId, endpoint).find(item => item.id === input.id);
         if (!row || row.publisher !== captured.identityId || row.status !== 'pending' || row.requestId !== input.requestId ||
-            input.action === 'accept' && !row.available) throw failure('This inquiry changed. Refresh Messages.');
+            input.action === 'accept' && (!row.available || !await introductionText(ctx, row))) throw failure('This inquiry changed. Refresh Messages.');
+        current(captured);
         const decision = await ctx.daemon.communities.sign({ version: 1, kind: 'offer-inquiry', action: input.action, id: crypto.randomUUID(),
             requestId: row.requestId, communityId: ctx.entry.id, anchor: ctx.entry.genesisHash, publisher: row.publisher,
             requester: row.requester, offerId: row.offerId, endpoint });
         current(captured);
-        if (ctx.owner) await ctx.inquire(decision);
+        let state = 'queued';
+        if (ctx.owner) state = (await ctx.inquire(decision)).status;
         else await atomic(path.join(ctx.directory, 'inquiry-decisions', row.id + '.json'), decision);
         current(captured); changed();
-        return { state: ctx.owner ? 'accepted' : 'queued' };
+        return { state };
     }
 
     /** Accepted review notices are visible only to their original, currently authorized editor. */ // NEW
@@ -611,6 +627,20 @@ export function createMemberHubService({ identities, library, communities, excha
         current(captured); return { dataUrl };
     }
     /** The archive root and opaque cursor bind paging to the identity and membership snapshot. */ // NEW
+    const draft = createMessageDrafts({ directory: storageDirectory, protect, unprotect, wire: photoWire,
+        submitted: (id, revision) => owner(id).outbox[revision] || terminal(id, revision) });
+    async function messageDraft(input) {
+        const captured = await session(input);
+        return run(async () => {
+            const saved = await groupFor(captured, input.groupKey);
+            const audience = input.participants ?? null;
+            if (saved.archived || !saved.canSend || input.conversationId !== memberConversationId(saved.group, audience) ||
+                audience && !audience.includes(captured.identityId)) throw failure('Draft access requires a writable conversation.');
+            const result = await draft(captured.identityId, saved.key, input.conversationId, input.change, () => current(captured));
+            current(captured);
+            return result;
+        });
+    }
     async function conversation(input) { // NEW
         const captured = await session(input), saved = await groupFor(captured, input.groupKey), archive = createMemberMessageArchive({ directory: mirrorDirectory(captured.identityId, saved.key), writeImmutable: immutable });
         safeId(input.conversationId); let before;
@@ -700,6 +730,10 @@ export function createMemberHubService({ identities, library, communities, excha
             if (protocol === 2 && !contexts.get(cacheKey(captured.identityId, saved.key))?.available) throw failure('Reconnect to the coordinator before editing.', 'MEMBER_OFFLINE'); // CHANGE
             data.outbox[id] = { id, groupKey: saved.key, conversationId, messageId, participants, action, text, ...(photos?.length ? { photos } : {}), ...(references.length ? { references } : {}), name, expectedNameVersion: input.expectedNameVersion, authorizationHash, protocol, sessionId, windowId, expectedVersion: input.expectedVersion, membershipEpoch: saved.group.kind === 'community' ? author.membershipEpoch || 0 : device?.membershipEpoch || 0, deviceMembershipEpoch: device?.membershipEpoch || 0, state: 'queued', createdAt: now() }; // CHANGE
             current(captured); try { await persist(); } catch (error) { delete data.outbox[id]; throw error; } changed(); queueMicrotask(() => void poll()); // CHANGE: Send succeeds only after the submitted operation is durable.
+            if (action === 'send' && input.draftRevision === id) {
+                // A failed cleanup must never turn a committed send into a new submission.
+                await draft(captured.identityId, saved.key, conversationId, 'sweep', work.assertActive).catch(onError);
+            }
             return { operationId: id, messageId, state: 'queued' };
         });
     }
@@ -748,6 +782,7 @@ export function createMemberHubService({ identities, library, communities, excha
         const value = await summary({ expectedIdentityId: captured.identityId, refresh: true }); if (exchangeError) throw exchangeError; return value; // CHANGE
     } // CHANGE
     const api = { summary, inbox, members, directory, memberDetails, answerInquiry, renameConversation: input => submit(input, 'rename'), startConversation, conversation, send: input => submit(input, 'send'), edit: (input, windowId) => confirmedEdit(input, 'edit', windowId), beginEdit: (input, windowId) => confirmedEdit(input, 'begin-edit', windowId), renewEdit: (input, windowId) => confirmedEdit(input, 'renew-edit', windowId), endEdit: (input, windowId) => confirmedEdit(input, 'end-edit', windowId), remove: input => submit(input, 'delete'), markRead, setMuted, cancelQueued, operationStatus, notificationPreferences, poll, invalidate, sourceChanged: changed, refresh, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, stop: options => { stopped = true; return work.stop(options); } }; // CHANGE
+    api.messageDraft = messageDraft;
     for (const name of Object.keys(api)) if (!['onStatus', 'invalidate', 'sourceChanged', 'stop'].includes(name)) { const action = api[name]; api[name] = (...args) => work.track(() => action(...args)); } // CHANGE: exported reads can also publish keys, endpoints and archives.
     return api; // CHANGE
 } // NEW

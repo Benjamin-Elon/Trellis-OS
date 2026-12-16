@@ -10,8 +10,34 @@ function monitorOwnedShutdown(child, { requestStop, diagnostic = console.error, 
     const result = new Promise((yes, no) => { resolve = yes; reject = no; }); // NEW
     result.catch(() => {}); // NEW: callers may await teardown after an earlier startup failure; retain the rejection for them.
     function clear() { clearTimeout(forceTimer); clearTimeout(exitTimer); } // NEW
-    child.once('error', error => { closed = true; clear(); reject(error); }); // NEW
-    child.once('close', (code, signal) => { closed = true; clear(); resolve({ code, signal, forced, timedOut }); }); // NEW
+    let operationError;
+    function complete(code, signal) {
+        if (closed) return;
+        closed = true;
+        clear();
+        if (operationError) reject(operationError);
+        else resolve({ code, signal, forced, timedOut });
+    }
+    child.on('error', error => {
+        operationError ||= error;
+        if (!child.pid || !child.spawnfile) complete();
+        else void stop('child process error');
+    });
+    child.once('close', complete);
+    // With a locally disconnected IPC channel Node can omit 'close'. Require independent
+    // confirmation of native exit, IPC disconnection and both drained output streams.
+    if (child.connected) {
+        let disconnected = false, exited = false;
+        const check = () => {
+            if (exited && disconnected && (!child.stdout || child.stdout.closed) && (!child.stderr || child.stderr.closed)) {
+                complete(child.exitCode, child.signalCode);
+            }
+        };
+        child.once('disconnect', () => { disconnected = true; check(); });
+        child.once('exit', () => { exited = true; check(); });
+        child.stdout?.once('close', check);
+        child.stderr?.once('close', check);
+    }
     function stop(reason = 'teardown') { // NEW
         if (reason === 'deadline') timedOut = true; // NEW
         if (closed || requested) return result; // CHANGE: process exit can precede stdio closure; it must not disable the close deadline.
@@ -63,31 +89,155 @@ function approveDisposableDialog(options) { // NEW
 
 module.exports = { GRACEFUL_SHUTDOWN_MS, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS, monitorOwnedShutdown, createFixtureQuit }; // NEW
 
-/** Run a production fixture with isolated stop controls and retain controls if child closure is unconfirmed. */ // NEW
-async function runProductionFixture(helper, env, timeoutMs, args = []) { // CHANGE: share owned stop controls with fixtures that select a command-line scenario.
-    const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'); // NEW
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-fixture-run-')); // NEW
-    if (path.dirname(path.resolve(directory)) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('trellis-fixture-run-')) throw Error('Invalid fixture control directory.'); // NEW
-    const stopFile = path.join(directory, 'stop'), environment = { ...process.env, ...env, TRELLIS_FIXTURE_STOP_FILE: stopFile }; delete environment.ELECTRON_RUN_AS_NODE; // NEW
-    const started = performance.now(); let confirmedClose = false, readyMs = null, timeoutLatenessMs = null; // NEW
-    const child = require('node:child_process').spawn(require('electron'), [helper, ...args], { env: environment, windowsHide: true }); // NEW
-    let stdout = '', stderr = ''; child.stdout.on('data', data => { stdout += data; if (environment.TRELLIS_FIXTURE_LIVE_OUTPUT === '1') process.stdout.write(data); if (environment.TRELLIS_TEST_PROFILE === '1' && readyMs === null && stdout.includes('LIVE_PREFERENCES_READY')) readyMs = performance.now() - started; }); child.stderr.on('data', data => { stderr += data; if (environment.TRELLIS_FIXTURE_LIVE_OUTPUT === '1') process.stderr.write(data); }); // CHANGE: opt-in live output supports long foreground captures without altering ordinary fixtures.
-    const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(stopFile, '') }); // NEW
-    const deadline = performance.now() + timeoutMs; // NEW: measure lateness from timer registration, separately from process launch.
-    const timer = setTimeout(() => { timeoutLatenessMs = Math.max(0, performance.now() - deadline); void shutdown.stop('deadline'); }, timeoutMs); // CHANGE
-    try { // CHANGE: observe early process exit before awaiting any filesystem work.
-        if (environment.TRELLIS_FIXTURE_OWNER_FILE) await fs.writeFile(environment.TRELLIS_FIXTURE_OWNER_FILE, JSON.stringify({ pid: child.pid, helper, stopFile, controlDirectory: directory })); // NEW: allow cooperative cancellation of this exact owned foreground fixture.
-        const result = await shutdown.result; confirmedClose = true; return { ...result, stdout, stderr }; // CHANGE
-    } // NEW
-    catch (error) { // NEW: a rejected close observation must not discard the buffered failure evidence.
-        if (child.pid != null && !confirmedClose) { try { await shutdown.stop('fixture failure'); confirmedClose = true; } catch (stopError) { console.error('Fixture failure cleanup:', stopError.message); } } // NEW: ownership-record failures still request native Quit and await confirmed closure.
-        console.error('ELECTRON_FIXTURE_FAILURE:' + JSON.stringify({ helper: path.basename(helper), pid: child.pid, controlDirectory: directory })); // NEW
-        if (stdout) console.error(stdout); if (stderr) console.error(stderr); throw error; // NEW
-    } // NEW
-    finally { // CHANGE
-        clearTimeout(timer); // CHANGE
-        if (environment.TRELLIS_TEST_PROFILE === '1') console.log('FIXTURE_PROCESS_PROFILE:' + JSON.stringify({ helper: path.basename(helper), elapsedMs: performance.now() - started, productionReadyMs: readyMs, timeoutLatenessMs, confirmedClose })); // NEW
-        if (child.pid == null || confirmedClose) await fs.rm(directory, { recursive: true, force: true }); // CHANGE: an exit event alone cannot authorize deleting the controls.
-    } // CHANGE
-} // NEW
-module.exports.runProductionFixture = runProductionFixture; // NEW
+/** Start one isolated fixture. Interactive drivers may subscribe to child streams and supply a quit protocol. */
+function launchElectronFixture(argv, options = {}) {
+    const path = require('node:path'), fs = require('node:fs');
+    const { guardConsole, save, recordFailure, hasFailure, exitFailure } = require('./electron-fixture-log.cjs');
+    const { env = process.env, cwd = process.cwd(), timeout, signal, requestStop, live = env.TRELLIS_FIXTURE_LIVE_OUTPUT === '1',
+        executable = require('electron'), diagnostic = console.error, stdio, serialization, artifactRoot } = options;
+    const worker = options.fieldWorker === true, packaged = options.packaged === true;
+    const args = [...argv], index = args.findIndex(value => !value.startsWith('-'));
+    if (!worker && !packaged && index < 0) throw Error('Electron fixture requires a helper entry point');
+    const helper = packaged ? 'linux-package' : worker ? 'trellis-field-worker' : path.resolve(cwd, args[index]);
+    if (!worker && !packaged) args[index] = path.join(path.dirname(helper), 'electron-fixture-main.cjs');
+    const root = artifactRoot || path.join(cwd, '.test-artifacts', 'electron-runs');
+    fs.mkdirSync(root, { recursive: true });
+    const directory = fs.mkdtempSync(path.join(root, path.basename(helper, '.cjs') + '-'));
+    const started = Date.now(), lifecycle = { helper, started, parentPid: process.pid, events: [], confirmedClose: false };
+    const persist = () => save(directory, 'lifecycle.json', lifecycle);
+    persist();
+    save(directory, 'failure.json', { incomplete: true, stage: 'launch', message: 'No final fixture result. Check lifecycle.json for the last confirmed state.' });
+    const environment = { ...env, TRELLIS_FIXTURE_LOG_DIR: directory, TRELLIS_FIXTURE_ENTRY: helper,
+        TRELLIS_FIXTURE_LIFECYCLE: JSON.stringify(lifecycle) };
+    delete environment.ELECTRON_RUN_AS_NODE;
+    guardConsole();
+    const files = ['stdout.log', 'stderr.log'].map(name => path.join(directory, name));
+    for (const file of files) fs.writeFileSync(file, '', { mode: 0o600 });
+    const buffers = [[], []];
+    let child, timer, cancelled = false, ioError, readyMs = null, timeoutLatenessMs = null;
+    try {
+        child = require('node:child_process').spawn(executable, args, {
+            env: worker || packaged ? env : environment, cwd, windowsHide: true, serialization, detached: !!options.detached,
+            stdio: worker ? stdio : packaged ? ['ignore', 'pipe', 'pipe'] : [Array.isArray(stdio) ? stdio[0] : 'ignore', 'pipe', 'pipe', 'ipc']
+        });
+    } catch (error) {
+        recordFailure(error, 'spawn', {}, directory);
+        lifecycle.ended = Date.now(); persist();
+        throw error;
+    }
+    lifecycle.pid = child.pid;
+    persist();
+    function capture(data, i) {
+        const chunk = Buffer.from(data);
+        buffers[i].push(chunk);
+        try {
+            fs.appendFileSync(files[i], chunk);
+            const target = Array.isArray(stdio) ? stdio[i + 1] : null;
+            if (typeof target === 'number') fs.appendFileSync(target, chunk);
+            if (live || stdio === 'inherit') (i ? process.stderr : process.stdout).write(chunk);
+        } catch (error) { ioError ||= error; }
+        if (!i && env.TRELLIS_TEST_PROFILE === '1' && readyMs === null && Buffer.concat(buffers[0]).includes('LIVE_PREFERENCES_READY')) readyMs = Date.now() - started;
+    }
+    child.stdout?.on('data', data => capture(data, 0));
+    child.stderr.on('data', data => capture(data, 1));
+    const monitor = monitorOwnedShutdown(child, {
+        kill: options.kill,
+        diagnostic(message) {
+            lifecycle.events.push({ at: Date.now(), message });
+            persist();
+            try { diagnostic(message); } catch (error) { ioError ||= error; }
+        },
+        requestStop: () => worker ? child.disconnect() : requestStop ? requestStop(child) : new Promise((resolve, reject) => {
+            if (!child.connected) return resolve();
+            child.send({ trellisFixtureStop: 'parent requested shutdown' }, error => error ? reject(error) : resolve());
+        })
+    });
+    function cancel() { cancelled = true; void monitor.stop('cancelled'); }
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
+    if (timeout) {
+        const deadline = performance.now() + timeout;
+        timer = setTimeout(() => {
+            timeoutLatenessMs = Math.max(0, performance.now() - deadline);
+            void monitor.stop('deadline');
+        }, timeout);
+    }
+    const result = monitor.result.then(exit => {
+        Object.assign(lifecycle, exit, { confirmedClose: true, cancelled });
+        const [stdout, stderr] = buffers.map(chunks => Buffer.concat(chunks).toString());
+        const failed = exit.code !== 0 || exit.signal || exit.forced || exit.timedOut || cancelled || ioError ||
+            hasFailure(directory);
+        if (failed) {
+            const stage = stdout.match(/[A-Z_]+_STAGE:[^\r\n]*/g)?.at(-1) || 'exit';
+            const reason = cancelled ? 'Fixture cancelled' : exit.timedOut ? 'Fixture deadline exceeded' :
+                exit.forced ? 'Fixture required forced shutdown' : 'Electron exited ' + (exit.signal || exit.code);
+            recordFailure(ioError || exitFailure(reason, stderr), stage, { stderr: stderr.slice(-8192) }, directory);
+        }
+        const code = failed && exit.code === 0 ? 1 : exit.code;
+        return { ...exit, exit: { ...exit, code }, code, status: code, cancelled, stdout, stderr, error: ioError, directory: failed ? directory : undefined };
+    }, error => {
+        recordFailure(error, child.pid ? 'shutdown' : 'spawn', {}, directory);
+        throw error;
+    }).finally(() => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        lifecycle.ended = Date.now();
+        persist();
+        if (env.TRELLIS_TEST_PROFILE === '1') console.log('FIXTURE_PROCESS_PROFILE:' + JSON.stringify({
+            helper: path.basename(helper), elapsedMs: lifecycle.ended - started, productionReadyMs: readyMs,
+            timeoutLatenessMs, confirmedClose: lifecycle.confirmedClose
+        }));
+        if (lifecycle.confirmedClose && !hasFailure(directory) && !ioError && !cancelled &&
+            lifecycle.code === 0 && !lifecycle.timedOut && !lifecycle.forced && !lifecycle.signal) {
+            for (const file of [...files, path.join(directory, 'failure.json'), path.join(directory, 'lifecycle.json')]) fs.rmSync(file, { force: true });
+            fs.rmdirSync(directory);
+        } else {
+            try { diagnostic('Electron fixture evidence: ' + directory); } catch { /* The original failure wins. */ }
+        }
+    });
+    result.catch(() => {}); // An interactive driver may still be awaiting a readiness message.
+    return { child, result, directory, stop(reason) { void monitor.stop(reason); return result; } };
+}
+
+function runElectronFixture(argv, options) {
+    return launchElectronFixture(argv, options).result;
+}
+
+/** Existing production drivers use a stop file and optional external ownership record. */
+async function runProductionFixture(helper, env, timeoutMs, args = []) {
+    const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-fixture-run-'));
+    if (path.dirname(path.resolve(directory)) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('trellis-fixture-run-')) throw Error('Invalid fixture control directory.');
+    const stopFile = path.join(directory, 'stop'), environment = { ...process.env, ...env, TRELLIS_FIXTURE_STOP_FILE: stopFile };
+    let fixture, confirmedClose = false;
+    try {
+        fixture = launchElectronFixture([helper, ...args], { env: environment, timeout: timeoutMs, requestStop: () => fs.writeFile(stopFile, '') });
+        if (environment.TRELLIS_FIXTURE_OWNER_FILE) await fs.writeFile(environment.TRELLIS_FIXTURE_OWNER_FILE,
+            JSON.stringify({ pid: fixture.child.pid, helper, stopFile, controlDirectory: directory }));
+        const result = await fixture.result;
+        confirmedClose = true;
+        return result;
+    } catch (error) {
+        if (fixture?.child.pid != null) {
+            try { await fixture.stop('fixture failure'); confirmedClose = true; }
+            catch (stopError) { console.error('Fixture failure cleanup:', stopError.message); }
+        }
+        throw error;
+    } finally {
+        if (fixture?.child.pid == null || confirmedClose) await fs.rm(directory, { recursive: true, force: true });
+    }
+}
+// The production field worker owns its IPC protocol, process group and deadline.
+function fieldWorkerLauncher(t) {
+    const pending = [];
+    t.after(async () => {
+        const outcomes = await Promise.all(pending.map(fixture => fixture.stop()));
+        if (outcomes.some(result => result.forced || result.timedOut || result.error)) throw Error('Field worker cleanup failed');
+    });
+    return (executable, args, options) => {
+        const fixture = launchElectronFixture(args, { ...options, executable, fieldWorker: true });
+        pending.push(fixture);
+        return fixture.child;
+    };
+}
+Object.assign(module.exports, { launchElectronFixture, runElectronFixture, runProductionFixture, fieldWorkerLauncher });

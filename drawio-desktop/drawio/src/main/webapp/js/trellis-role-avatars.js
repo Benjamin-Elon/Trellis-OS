@@ -91,6 +91,7 @@
         const unsubscribe = root.trellisIdentity.onStatus?.(identityChanged); if (unsubscribe) removers.push(unsubscribe); // NEW
         function dispose() { if (disposed) return; disposed = true; revision++; known = false; avatar = null; roster.clear(); removers.forEach(remove => remove()); instances.delete(ui); if (graph.__trellisRoleAvatars === controller) delete graph.__trellisRoleAvatars; } // NEW
         graph.addListener?.(root.mxEvent?.DESTROY || 'destroy', dispose); // NEW
+        (ui.destroyFunctions ||= []).push(dispose);
         presentation = root.TrellisLocalView?.install(ui)?.registerPresentation('linked-personal-profiles', { always: true, restore() { // NEW
             if (disposed || !graph.__trellisModules?.applyRoleProfile) return; // NEW
             for (const entry of users.listRoleCards()) { const role = entry.cell || entry, result = resolve(role); if (result.linked) graph.__trellisModules.applyRoleProfile(role, result.profile, false, true); } // NEW

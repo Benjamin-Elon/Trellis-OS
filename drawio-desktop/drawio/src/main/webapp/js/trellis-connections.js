@@ -61,14 +61,16 @@
         async function drain() { // NEW
             if (draining) return; draining = true; // NEW
             try { // CHANGE
-                if (ui.dialog || document.querySelector('dialog[open]')) { retry(); return; } // NEW: native links cannot take ownership from a live confirmation or onboarding dialog.
-                const link = await root.trellisConnections.takeLink(); if (!link) return; // CHANGE
+                if ((ui.dialog && !document.querySelector('.trellis-projects-root, .trellis-splash-root')) ||
+                    ui.__trellisGardenHome?.confirmation || document.querySelector('dialog[open]')) { retry(); return; }
+                const link = await root.trellisConnections.takeLink({ communityOnly: !!ui.dialog });
+                if (!link) { if (link === false) retry(); return; }
                 const type = await root.trellisInvitations?.classify({ link }); // CHANGE
                 if (type && type.kind !== 'pairing') { await root.TrellisInvitations.open(ui, link); retry(); return; } // CHANGE
                 if (type?.direction !== 'request') await root.TrellisIdentityGate.ensure(ui); // CHANGE
                 const dialog = node('dialog'), host = node('section'), close = button('Close', () => dialog.close(), 'close'); dialog.classList.add('trellis-surfaces'); dialog.dataset.trellisSurface = 'canvas'; dialog.append(node('h2', 'Connect a device'), host, close); document.body.append(dialog); // CHANGE
                 const dispose = mount(host, { link }); dialog.addEventListener('close', () => { dispose(); dialog.remove(); retry(); }, { once: true }); dialog.showModal(); // CHANGE
-            } catch (error) { ui.handleError(error); } finally { draining = false; } // CHANGE
+            } catch (error) { ui.handleError(error); retry(); } finally { draining = false; } // CHANGE
         } // NEW
         root.addEventListener('unload', () => clearTimeout(timer), { once: true }); // NEW
         root.trellisConnections.onLink(() => void drain()); queueMicrotask(() => void drain()); // NEW

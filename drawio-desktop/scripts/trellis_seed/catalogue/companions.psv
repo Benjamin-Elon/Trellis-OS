@@ -1,0 +1,319 @@
+crop|partner|type|sources|guidance
+Carrot|Radish|space|umn,umd|Quick radishes use gaps between slow carrots. Pull them before the carrots need room to expand.
+Parsnip|Radish|space|ma|A few quick radishes mark slow parsnip rows for early weeding. Remove them while the parsnips are small.
+Carrot|Onion|pests|onion|In Finnish trials, carrots beside onion rows had slightly less carrot fly damage. The effect was small, so keep other controls in place.
+Lettuce|Carrot|space|lettuce|Organic field trials with crisp and smooth lettuces produced more combined food per area than separate beds. Leave space for roots to swell.
+Lettuce|Radish|space|lettuce|Organic field trials with crisp and smooth lettuces produced more combined food per area than separate beds. Leave space for roots to swell.
+Pea|Carrot|space|idaho|Use early peas to fill space while the later crop is small. Clear the peas before the later crop spreads.
+Pea|Cucumber|space|idaho|Use early peas to fill space while the later crop is small. Clear the peas before the later crop spreads.
+Pea|Zucchini|space|idaho|Use early peas to fill space while the later crop is small. Clear the peas before the later crop spreads.
+Pea|Winter Squash|space|idaho|Use early peas to fill space while the later crop is small. Clear the peas before the later crop spreads.
+Spinach|Carrot|space|idaho|Harvest the early spinach as the slower crop begins to fill the bed. The advantage depends on clearing the greens promptly.
+Spinach|Cucumber|space|idaho|Harvest the early spinach as the slower crop begins to fill the bed. The advantage depends on clearing the greens promptly.
+Spinach|Zucchini|space|idaho|Harvest the early spinach as the slower crop begins to fill the bed. The advantage depends on clearing the greens promptly.
+Spinach|Winter Squash|space|idaho|Harvest the early spinach as the slower crop begins to fill the bed. The advantage depends on clearing the greens promptly.
+Radish|Cucumber|space|idaho|Take a quick radish harvest in the open ground before the cucurbit canopy spreads.
+Radish|Zucchini|space|idaho|Take a quick radish harvest in the open ground before the cucurbit canopy spreads.
+Radish|Winter Squash|space|idaho|Take a quick radish harvest in the open ground before the cucurbit canopy spreads.
+Celery|Sweet Corn|shade|idaho|Celery can use the partially shaded edge of a corn block. Avoid the darkest part of a dense stand.
+Scallion|Cabbage|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Scallion|Sweet Corn|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Scallion|Brussels Sprouts|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Scallion|Broccoli|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Spinach|Cabbage|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Spinach|Sweet Corn|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Spinach|Brussels Sprouts|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Spinach|Broccoli|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Lettuce|Cabbage|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Lettuce|Sweet Corn|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Lettuce|Brussels Sprouts|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Lettuce|Broccoli|space|purdue|Harvest the short crop between wider rows while the larger plants are young. Clear it as their leaves spread.
+Radish|Brussels Sprouts|space|purdue|Use the open rows for a quick radish harvest. Pull roots before the taller crop fills its allotted space.
+Radish|Sweet Corn|space|purdue|Use the open rows for a quick radish harvest. Pull roots before the taller crop fills its allotted space.
+Radish|Broccoli|space|purdue|Use the open rows for a quick radish harvest. Pull roots before the taller crop fills its allotted space.
+Cabbage|Radish|caution|purdue,cabbage|Quick radishes can fit between young rows, but one trial found lower cabbage-equivalent yield. Avoid crowding if heads are the priority.
+Tomato|Spinach|space|umn|Let the greens approach harvest before setting out transplants. Clear greens as the summer canopy fills in.
+Tomato|Lettuce|space|umn|Let the greens approach harvest before setting out transplants. Clear greens as the summer canopy fills in.
+Sweet Pepper|Spinach|space|umn|Let the greens approach harvest before setting out transplants. Clear greens as the summer canopy fills in.
+Sweet Pepper|Lettuce|space|umn|Let the greens approach harvest before setting out transplants. Clear greens as the summer canopy fills in.
+Hot Pepper|Spinach|space|umn|Let the greens approach harvest before setting out transplants. Clear greens as the summer canopy fills in.
+Hot Pepper|Lettuce|space|umn|Let the greens approach harvest before setting out transplants. Clear greens as the summer canopy fills in.
+Sweet Pepper|Basil|space|umn,umd|Harvest basil from open space beside young peppers before the pepper canopy shades it heavily.
+Hot Pepper|Basil|space|umn,umd|Harvest basil from open space beside young peppers before the pepper canopy shades it heavily.
+Tomato|Basil|pests|umn,umd|Basil between tomato plants may reduce thrips in field and greenhouse plantings. Keep checking the tomatoes for damage.
+Tomato|Pea|support|umd|In a spring garden, early peas on the north side of tomato cages can shelter new tomato transplants from wind.
+Tomato|Onion|space|tomato|A Punjab farm study found higher combined production per area with mixed rows. Allow for the tomato canopy when placing onions.
+Sweet Pepper|Onion|space|nc,umd|Alternate rows to use space between upright pepper plants. Keep enough light on the onions while bulbs fill.
+Hot Pepper|Onion|space|nc,umd|Alternate rows to use space between upright pepper plants. Keep enough light on the onions while bulbs fill.
+Sweet Pepper|Hot Pepper|caution|pep|If saving seed, separate flowering varieties or isolate blossoms to avoid crossing. This season’s sweet peppers keep their flavor.
+Eggplant|Parsley|space|umd|Curly parsley can fill the edge below a taller eggplant canopy where it still gets light.
+Leek|Parsley|space|nc|Mix parsley with upright leeks in a row to use the gaps. Leave room for both crops to mature.
+Leek|Celery|caution|leek|A trial found more efficient land use overall, but the celery crop outcompeted leeks. Give leeks extra room if their yield matters.
+Leek|Celeriac|caution|leek|A trial found more efficient land use overall, but the celery crop outcompeted leeks. Give leeks extra room if their yield matters.
+Okra|Lettuce|shade|umd|Tall okra can shelter young lettuce from strong midsummer sun. Use the edge of the shade.
+Okra|Sweet Potato|space|umd|Let sweet potato vines cover the ground between widely spaced, upright okra plants.
+Okra|Cilantro|space|okra|A trial found that growing these greens between rows early in okra development added a harvest with little change in okra yield.
+Okra|Malabar Spinach|space|okra|A trial found that growing these greens between rows early in okra development added a harvest with little change in okra yield.
+Arugula|Endive|space|rocket|Sowing arugula when endive was transplanted made the best use of space in a Brazilian trial. Delaying the arugula reduced its yield.
+Cauliflower|Cilantro|space|cauli|In a field trial the leafy intercrop increased combined output per area, though cauliflower alone produced more cauliflower heads by weight.
+Cauliflower|Swiss Chard|space|cauli|In a field trial the leafy intercrop increased combined output per area, though cauliflower alone produced more cauliflower heads by weight.
+Cauliflower|Lettuce|space|cauli|In a field trial the leafy intercrop increased combined output per area, though cauliflower alone produced more cauliflower heads by weight.
+Cauliflower|Radish|caution|cauli|The two crops used land efficiently together, but the radish rows cut cauliflower yield substantially. Use separate beds if heads are the priority.
+Cauliflower|Kohlrabi|caution|cauli|The two brassicas competed in a field trial. Their combined harvest required slightly more land than separate plantings.
+Sweet Corn|Pole Bean|support|fl|In a Three Sisters planting, establish sturdy corn first. Let climbing beans use the stalks once they can bear the vines.
+Sweet Corn|Yardlong Bean|support|fl|In a Three Sisters planting, establish sturdy corn first. Let climbing beans use the stalks once they can bear the vines.
+Sweet Corn|Winter Squash|space|fl|In a Three Sisters bed, let a low, spreading variety cover soil around established corn to suppress weeds. Keep heavy vines off the stalks.
+Sweet Corn|Zucchini|space|fl|In a Three Sisters bed, let a low, spreading variety cover soil around established corn to suppress weeds. Keep heavy vines off the stalks.
+Sweet Corn|Watermelon|space|fl|In a Three Sisters bed, let a low, spreading variety cover soil around established corn to suppress weeds. Keep heavy vines off the stalks.
+Sweet Corn|Pumpkin|caution|fl|Climbing pumpkins can overload sweet corn stalks. Train heavy vines along the ground or onto independent support.
+Sweet Corn|Cowpea|nutrient|umn|Cowpea under corn can fix nitrogen as a living cover. Flowering cowpea can also support corn earworm predators. Keep the corn fertilized to its own needs.
+Bush Bean|Tomato|caution|tx|Tall neighbors can deprive bush beans of light. Put the tall row on the side that casts its shadow away from the beans.
+Bush Bean|Okra|caution|tx|Tall neighbors can deprive bush beans of light. Put the tall row on the side that casts its shadow away from the beans.
+Bush Bean|Sweet Corn|caution|tx|Tall neighbors can deprive bush beans of light. Put the tall row on the side that casts its shadow away from the beans.
+Potato|Tomato|caution|wv|Both crops can carry late blight. Use separate locations where blight is a concern and check both crops for symptoms.
+Blackberry|Raspberry|caution|tn|When adding new canes, keep them away from established or wild brambles that could carry disease.
+Brussels Sprouts|Sage|pests|umn|Greenhouse trials found fewer diamondback moths on Brussels sprouts grown beside this herb. Outdoor results may differ.
+Brussels Sprouts|Thyme|pests|umn|Greenhouse trials found fewer diamondback moths on Brussels sprouts grown beside this herb. Outdoor results may differ.
+Broccoli|Thyme|pests|umn|An Iowa trial found less caterpillar injury on broccoli with this neighbor. Continue checking for cabbage loopers and imported cabbageworms.
+Broccoli|Onion|pests|umn|An Iowa trial found less caterpillar injury on broccoli with this neighbor. Continue checking for cabbage loopers and imported cabbageworms.
+Cabbage|Onion|pests|umn|Onion reduced caterpillar damage to cabbage in an Iowa study. Monitor the heads throughout the season.
+Kale|Cilantro|pests|kale|In a kale trial the herb attracted more natural enemies of aphids. Check aphid numbers before assuming the crop is protected.
+Kale|Dill|pests|kale|In a kale trial the herb attracted more natural enemies of aphids. Check aphid numbers before assuming the crop is protected.
+Broccoli|Bok Choy|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Broccoli|Napa Cabbage|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Broccoli|Mustard Greens|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Cabbage|Bok Choy|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Cabbage|Napa Cabbage|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Cabbage|Mustard Greens|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Kale|Bok Choy|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Kale|Napa Cabbage|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Kale|Mustard Greens|pests|ct,umn|Only as a managed trap crop. The glossy leaves attract flea beetles away from waxier leaves. Inspect and manage the trap row or it may become a pest source.
+Strawberry|Garlic|pests|straw|Garlic interplanted with strawberries reduced two-spotted spider mites in trials. Continue inspecting leaves in warm weather.
+Cantaloupe|Zucchini|pollination|melon|In a semi-arid melon trial these flowering border crops shared bee visitors with melon. Allow bloom during melon flowering. Fruit set gains are uncertain.
+Cantaloupe|Basil|pollination|melon|In a semi-arid melon trial these flowering border crops shared bee visitors with melon. Allow bloom during melon flowering. Fruit set gains are uncertain.
+Cantaloupe|Cilantro|pollination|melon|Flowering cilantro in mixed borders supported a diverse pollinator community around melon fields. The trial did not establish a yield gain from cilantro alone.
+Basil|Parsley|moisture|herb|In containers these herbs benefit from a shared watering schedule that keeps roots consistently moist with good drainage.
+Basil|Cilantro|moisture|herb|In containers these herbs benefit from a shared watering schedule that keeps roots consistently moist with good drainage.
+Parsley|Cilantro|moisture|herb|Both herbs prefer steady root moisture, which makes shared containers easier to water.
+Rosemary|Thyme|moisture|herb,co|Use free-draining containers and let the surface dry between waterings. This combination suits a lighter watering schedule.
+Rosemary|Sage|moisture|herb,co|Use free-draining containers and let the surface dry between waterings. This combination suits a lighter watering schedule.
+Rosemary|Oregano|moisture|herb|Use free-draining containers and let the surface dry between waterings. This combination suits a lighter watering schedule.
+Thyme|Sage|moisture|herb,co|These herbs suit the same well-drained container with time to dry between waterings.
+Thyme|Oregano|moisture|herb|These herbs suit the same well-drained container with time to dry between waterings.
+Sage|Tarragon|space|co|Colorado State suggests this combination for a kitchen herb container. Allow space for each crown and provide good drainage.
+Thyme|Tarragon|space|co|Colorado State suggests this combination for a kitchen herb container. Allow space for each crown and provide good drainage.
+Parsley|Chives|moisture|co|These container herbs share a preference for regular moisture. Make sure the pot still drains well.
+Basil|Rosemary|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Basil|Thyme|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Basil|Oregano|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Parsley|Rosemary|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Parsley|Thyme|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Parsley|Oregano|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Cilantro|Rosemary|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Cilantro|Thyme|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Cilantro|Oregano|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Mint|Rosemary|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Mint|Thyme|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Mint|Oregano|caution|herb|In a shared pot the watering needs differ. Basil, parsley, cilantro and mint prefer steadier moisture than rosemary, thyme or oregano. Use separate watering zones.
+Chives|Sage|caution|co|Chives need more regular moisture than their Mediterranean neighbor. Keep separate pots if they would share one watering schedule.
+Chives|Rosemary|caution|co|Chives need more regular moisture than their Mediterranean neighbor. Keep separate pots if they would share one watering schedule.
+Chives|Thyme|caution|co|Chives need more regular moisture than their Mediterranean neighbor. Keep separate pots if they would share one watering schedule.
+Broad Bean|Garlic|space|faba|Paired rows used land well in a field trial. Each crop yielded less individually than in a full bed of its own.
+Chickpea|Onion|space|chick|A row trial found more combined production per area with chickpeas between allium rows. Results depended on cultivar and row count.
+Ginger|Taro|space|ginger|A rainfed Nagaland trial found an advantage in total land use with taro among ginger. Allow room for the taro canopy.
+Ginger|Sweet Corn|space|ginger|In rainfed Nagaland, sweet corn followed by mustard between ginger rows gave good combined returns. This result applies to the full sequence.
+Ginger|Mustard Greens|space|ginger|In rainfed Nagaland, sweet corn followed by mustard between ginger rows gave good combined returns. This result applies to the full sequence.
+Taro|Cowpea|space|taro|A single cowpea row between taro rows preserved more taro yield than the other intercrop arrangements tested in Manipur.
+Cassava|Peanut|space|cass|Across trials, this legume between cassava plants increased combined production per area, especially with low inputs.
+Cassava|Cowpea|space|cass|Across trials, this legume between cassava plants increased combined production per area, especially with low inputs.
+Cassava|Pigeon Pea|caution|cass|A review of field trials found that these two long-duration crops generally needed more land together for the same output. Watch for competition.
+Cassava|Onion|space|tnau|Use young cassava rows for an early onion harvest while there is still enough light and space.
+Turmeric|Cilantro|space|tnau|Cilantro can provide an early harvest between turmeric rows before the canopy closes.
+Banana|Cowpea|space|banana|In tropical banana plantings this legume can provide a second crop in open rows. Maintain light and water for both crops.
+Banana|Pigeon Pea|space|banana|In tropical banana plantings this legume can provide a second crop in open rows. Maintain light and water for both crops.
+Banana|Peanut|space|banana|Tamil Nadu guidance uses widely spaced bananas as the secondary crop in a peanut stand. Avoid shading the peanuts.
+Banana|Mustard Greens|pests|banana|Let mustard flower while banana plants are young to attract lady beetles that feed on aphids.
+Banana|Onion|space|tnau|Use sunny spaces between young banana plants for an early onion crop. Stop when the canopy closes.
+Pineapple|Papaya|space|papaya|In Bangladesh, adding a reduced stand of this crop to pineapple rows increased combined land efficiency. Each crop yielded less than a full stand alone.
+Pineapple|Taro|space|papaya|In Bangladesh, adding a reduced stand of this crop to pineapple rows increased combined land efficiency. Each crop yielded less than a full stand alone.
+Apple|Pea|growth|apple|Pea rows were associated with higher apple fruit set than bare orchard ground in a field trial. Keep the tree root zone clear.
+Apple|Cabbage|caution|apple,tnau|Cabbage can use young orchard alleys, but one apple trial recorded lower fruit set. Keep well away from tree roots and water separately.
+Apple|Strawberry|caution|apple|An orchard trial recorded lower apple fruit set with strawberries than with a clear orchard floor. Watch for competition around bearing trees.
+Apple|Potato|space|tnau|In young orchards, potatoes can use sunny alleys before tree canopies meet. Keep cultivation away from tree roots and irrigate separately.
+Pear|Potato|space|tnau|In young orchards, potatoes can use sunny alleys before tree canopies meet. Keep cultivation away from tree roots and irrigate separately.
+Pear|Cabbage|space|tnau|Use open alleys between young pear trees for cabbage, with separate irrigation and space around roots. Stop as the orchard fills in.
+Grape|Bitter Melon|space|tnau|Bitter melon can use temporary space on a young grape arbor. Remove it before established grapevines need the trellis.
+Mango|Papaya|space|tnau|Use papaya as a temporary filler in a young mango orchard. Provide separate irrigation and remove it as crowns expand.
+Mango|Pineapple|space|pine|In young mango alleys, pineapple with straw mulch made productive use of irrigation water in an orchard trial.
+Mango|Okra|space|mango|Tamil Nadu guidance uses this intercrop in open mango alleys for a second harvest. Keep the area around trunks clear.
+Mango|Cowpea|space|mango|Tamil Nadu guidance uses this intercrop in open mango alleys for a second harvest. Keep the area around trunks clear.
+Mango|Radish|space|mango|Tamil Nadu guidance uses this intercrop in open mango alleys for a second harvest. Keep the area around trunks clear.
+Lemon|Cauliflower|space|lemon|In irrigated young lemon rows, summer melon and winter cauliflower were part of a productive seasonal sequence in Haryana.
+Lemon|Cantaloupe|space|lemon|In irrigated young lemon rows, summer melon and winter cauliflower were part of a productive seasonal sequence in Haryana.
+Orange|Cowpea|space|orange|In a young rainfed Mosambi orange orchard, this alley crop added income while the trees were still small. Results depend on water supply.
+Orange|Peanut|space|orange|In a young rainfed Mosambi orange orchard, this alley crop added income while the trees were still small. Results depend on water supply.
+Orange|Okra|space|orange|In a young rainfed Mosambi orange orchard, this alley crop added income while the trees were still small. Results depend on water supply.
+Pomegranate|Radish|space|pom|In an arid Rajasthan trial, seasonal intercrops improved harvest per unit of water in a young orchard. Maintain separate space for tree roots.
+Pomegranate|Cowpea|space|pom|In an arid Rajasthan trial, seasonal intercrops improved harvest per unit of water in a young orchard. Maintain separate space for tree roots.
+Pomegranate|Onion|space|pom|In an arid Rajasthan trial, seasonal intercrops improved harvest per unit of water in a young orchard. Maintain separate space for tree roots.
+Collard Greens|Arugula|space|collard|In a Brazilian trial the shared bed increased overall land efficiency and maintained collard yield. Arugula yielded less than in a dedicated bed.
+Hot Pepper|Shallot|space|shallot|A rainy-season field trial found that adding red chili to shallots improved combined land use. The advantage depended on planting time and fertility.
+Banana|Lemongrass|caution|lemonGrass|Lemongrass competed more strongly than banana in a subtropical trial despite a combined land benefit. Give banana roots space and monitor vigor.
+Bottle Gourd|Vegetable Amaranth|space|gourd|A Bangladesh trial found a profitable extra harvest of red leaf amaranth in bottle gourd beds. Use an early red type before the vines spread.
+Beet|Swiss Chard|caution|beet|Both belong to the same species. Isolate flowering plants if saving true-to-type seed. Eating quality of the current crop is unaffected.
+Beet|Lettuce|space|beets|A Brazilian trial found a combined harvest advantage on green-manured beds. The effect depended on lettuce density and soil fertility.
+Artichoke|Garlic|space|art|An Egyptian trial found a land-use advantage for green garlic between globe artichokes under managed fertility. Harvest garlic young.
+Asparagus|Rhubarb|space|msu|Group these long-lived crops along a permanent garden edge to keep both clear of seasonal tilling. Leave each crown its full footprint.
+Edamame|Sweet Corn|space|corn|Two rows of edamame between sweet corn rows supported good corn growth in a cultivar trial. Keep enough light on the soybeans.
+Peach|Pea|growth|peach|A soybean then pea groundcover sequence improved peach yield in an orchard trial. The effect of peas alone was not tested.
+Passion Fruit|Bush Bean|space|passion|In the first year of trellised yellow passion fruit, a trial with Pérola common beans found room for a second harvest in the alleys. Use a low-growing type.
+Blueberry|Strawberry|caution|blue|Keep the ground between young blueberries clear while they establish strong roots. Give strawberries their own bed during this stage.
+Plum|Pea|caution|plum|In a Santa Rosa plum trial, peas close to the trunk yielded less in the shade. Peas farther out in the sunny alley performed much like an open crop.
+Avocado|Banana|space|avocado|Use temporary orchard space only while the companion stays below the avocado canopy. Avoid shade and manage irrigation separately.
+Avocado|Peach|space|avocado|Use temporary orchard space only while the companion stays below the avocado canopy. Avoid shade and manage irrigation separately.
+Avocado|Papaya|caution|avocado|Papaya can harbor mealybugs in avocado plantings. Monitor both crops if using the same orchard space.
+Yam|Cassava|caution|yam|In a Nigerian trial, white yam produced fewer tubers by weight with cassava than alone. Allow space and check soil fertility.
+Yam|Cowpea|space|yam|In a two-year Nigerian trial, white yam maintained a similar tuber yield alongside cowpea. Monitor soil organic matter.
+Currant|Tomato|space|mn|A Minnesota farm trial suggests determinate tomatoes can use open rows around young red currants. Control irrigation for the perennial crop and stop as canopies expand.
+Grape|Tomato|space|mn|A Minnesota farm trial suggests determinate tomatoes can use open rows during establishment. Control irrigation for the perennial crop and stop as canopies expand.
+Turnip|Napa Cabbage|caution|rapa|When saving seed, isolate flowering turnips from heading Chinese cabbage to prevent crossing. Harvesting roots and leaves together is fine.
+Cucumber|Water Spinach|space|aqua|In a row arrangement trial, double rows kept cucumber yields comparable to cucumbers alone. Single and alternating rows performed less well.
+Culantro|Lettuce|space|coentrao|In a winter trial in Cáceres, Brazil, culantro and lettuce grew well together in open beds. Try alternating rows. The trial used Eryngium foetidum.
+Fig|Strawberry|space|figfruit|A Brazilian greenhouse trial grew strawberries in substrate along fig rows. Combined productivity improved with most tested cultivars, except Ventana.
+Potato|Garlic|space|potgar|Interplanting garlic earned more than potatoes alone at two Ethiopian sites. The advantage per unit of land depended on planting density.
+Onion|Lettuce|space|allium|Lettuce between onion rows improved land use in organic field trials. Leave room for bulbs to expand.
+Strawberry|Lettuce|space|berries|A row trial produced an extra crop between strawberries without a significant change in berry yield. Use one intercrop at a time.
+Strawberry|Radish|space|berries|A row trial produced an extra crop between strawberries without a significant change in berry yield. Use one intercrop at a time.
+Strawberry|Onion|space|berries|A row trial produced an extra crop between strawberries without a significant change in berry yield. Use one intercrop at a time.
+Kale|Lettuce|space|leaf|Kale with lettuce gave the highest net receipts among mixtures in a Brazilian trial. Lettuce alone returned more per unit spent.
+Garlic|Cucumber|growth|green|Green garlic boosted cucumber shoot growth in pots of repeatedly cropped soil. The trial does not establish a fruit yield gain in garden beds.
+Cabbage|Beet|space|white|Growing beets with white cabbage improved land use without a significant loss of marketable cabbage in a field trial.
+Cabbage|Celery|caution|white|A white cabbage trial produced more combined output per area but fewer marketable heads by weight. Separate crops if cabbage yield is the priority.
+Cabbage|Leek|caution|white|A white cabbage trial produced more combined output per area but fewer marketable heads by weight. Separate crops if cabbage yield is the priority.
+Cabbage|Bush Bean|caution|white|A white cabbage trial produced more combined output per area but fewer marketable heads by weight. Separate crops if cabbage yield is the priority.
+Cabbage|Tomato|caution|white|A white cabbage trial produced more combined output per area but fewer marketable heads by weight. Separate crops if cabbage yield is the priority.
+Hot Pepper|Garlic|pests|chili|Chilies grown with garlic had fewer pests and higher green chili yields over two seasons. Check for pests locally.
+Carrot|Leek|caution|quebec|Early Québec trial results did not establish carrot fly control. Saleable leek yield fell one year. Monitor flies even in mixed rows.
+Broccoli|Swiss Chard|space|hill|Broccoli and chard made the best combined use of land among the mixtures tested in Jammu. Broccoli alone gave the most broccoli.
+Cucumber|Lettuce|space|vine|Vanda leaf lettuce used space well between greenhouse cucumbers. Dense vines shade lettuce, particularly types that need to form heads.
+Eggplant|Garlic|growth|aubergine|Overlapping garlic and eggplant crops helped eggplant yields in repeatedly planted soil. Remove green garlic early to limit competition.
+Carrot|Cilantro|space|carrotleaf|A Mymensingh trial found a combined land advantage but lighter carrot harvests, especially with two cilantro crops. Favor one cilantro harvest.
+Bush Bean|Lettuce|space|madaba|Lettuce yielded more beside bush beans across the row arrangements tested in a summer field trial in Madaba.
+Tomato|Cilantro|pests|borer|A Dehradun field trial found less tomato fruit borer damage with one intercrop row per two tomato rows. Continue checking fruit.
+Tomato|Carrot|pests|borer|A Dehradun field trial found less tomato fruit borer damage with one intercrop row per two tomato rows. Continue checking fruit.
+Tomatillo|Onion|traditional|la|The museum's planting cards suggest this pairing. Support spreading tomatillo stems to leave the shorter crop in light. No yield benefit is established.
+Tomatillo|Parsley|traditional|la|The museum's planting cards suggest this pairing. Support spreading tomatillo stems to leave the shorter crop in light. No yield benefit is established.
+Tomatillo|Basil|traditional|la|The museum's planting cards suggest this pairing. Support spreading tomatillo stems to leave the shorter crop in light. No yield benefit is established.
+Tomatillo|Carrot|traditional|la|The museum's planting cards suggest this pairing. Support spreading tomatillo stems to leave the shorter crop in light. No yield benefit is established.
+Tomatillo|Cabbage|traditional_caution|la|The planting cards suggest keeping these crops apart without reporting a measured loss. Treat separation as optional.
+Tomatillo|Potato|traditional_caution|la|The planting cards suggest keeping these crops apart without reporting a measured loss. Treat separation as optional.
+Tomatillo|Sweet Corn|traditional_caution|la|The planting cards suggest keeping these crops apart without reporting a measured loss. Treat separation as optional.
+Chayote|Pumpkin|traditional|mirliton|A garden guide suggests this pairing. Give chayote its own sturdy trellis and keep the vine clear of its neighbor. Yield effects are uncertain.
+Chayote|Sweet Corn|traditional|mirliton|A garden guide suggests this pairing. Give chayote its own sturdy trellis and keep the vine clear of its neighbor. Yield effects are uncertain.
+Chayote|Hot Pepper|traditional|mirliton|A garden guide suggests this pairing. Give chayote its own sturdy trellis and keep the vine clear of its neighbor. Yield effects are uncertain.
+Chayote|Sweet Pepper|traditional|mirliton|A garden guide suggests this pairing. Give chayote its own sturdy trellis and keep the vine clear of its neighbor. Yield effects are uncertain.
+Chayote|Celery|traditional_caution|mirliton|A garden guide suggests planting these away from chayote. No specific injury or separation distance is established.
+Chayote|Mint|traditional_caution|mirliton|A garden guide suggests planting these away from chayote. No specific injury or separation distance is established.
+Asparagus|Basil|traditional|attra|Traditional charts suggest sharing the bed. Keep the asparagus crown clear and allow room for the mature ferns. No yield gain is established.
+Asparagus|Parsley|traditional|attra|Traditional charts suggest sharing the bed. Keep the asparagus crown clear and allow room for the mature ferns. No yield gain is established.
+Asparagus|Tomato|traditional|attra|Traditional charts suggest sharing the bed. Keep the asparagus crown clear and allow room for the mature ferns. No yield gain is established.
+Bush Bean|Potato|traditional|attra|Traditional charts pair these crops with bush beans. Allow room for picking pods and compare yields with a separate row.
+Bush Bean|Cucumber|traditional|attra|Traditional charts pair these crops with bush beans. Allow room for picking pods and compare yields with a separate row.
+Bush Bean|Celery|traditional|attra|Traditional charts pair these crops with bush beans. Allow room for picking pods and compare yields with a separate row.
+Bush Bean|Strawberry|traditional|attra|Traditional charts pair these crops with bush beans. Allow room for picking pods and compare yields with a separate row.
+Bush Bean|Beet|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Carrot|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Cauliflower|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Celeriac|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Swiss Chard|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Eggplant|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Leek|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Parsnip|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Pea|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Radish|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Bush Bean|Rosemary|traditional|manatee|Listed as a bush bean companion. Keep space for the bean canopy and picking. The chart reports no measured benefit.
+Pole Bean|Carrot|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Cauliflower|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Swiss Chard|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Cucumber|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Eggplant|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Lettuce|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Pea|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Potato|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Rosemary|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Pole Bean|Strawberry|traditional|manatee|Listed as a pole bean companion. Place the trellis where it will leave enough light for the other crop. The benefit is uncertain.
+Beet|Onion|traditional|manatee|A traditional beet pairing. Leave space for roots to expand and compare the harvest with beets grown alone.
+Beet|Radish|traditional|manatee|A traditional beet pairing. Leave space for roots to expand and compare the harvest with beets grown alone.
+Beet|Sage|traditional|manatee|A traditional beet pairing. Leave space for roots to expand and compare the harvest with beets grown alone.
+Carrot|Rosemary|traditional|attra|Traditional herb partners for carrots. Keep herbs at the edge of the row. Continue checking for carrot pests.
+Carrot|Sage|traditional|attra|Traditional herb partners for carrots. Keep herbs at the edge of the row. Continue checking for carrot pests.
+Carrot|Brussels Sprouts|traditional|manatee|The chart pairs these with carrots. Allow light for young seedlings. A benefit to root growth is unconfirmed.
+Carrot|Cabbage|traditional|manatee|The chart pairs these with carrots. Allow light for young seedlings. A benefit to root growth is unconfirmed.
+Carrot|Chives|traditional|manatee|The chart pairs these with carrots. Allow light for young seedlings. A benefit to root growth is unconfirmed.
+Tomato|Celery|traditional|ucchart|A traditional tomato pairing. Allow air and light around both plants. The chart gives no measured yield advantage.
+Tomato|Parsley|traditional|ucchart|A traditional tomato pairing. Allow air and light around both plants. The chart gives no measured yield advantage.
+Tomato|Cucumber|traditional|ucchart|A traditional tomato pairing. Allow air and light around both plants. The chart gives no measured yield advantage.
+Sweet Corn|Pea|traditional|attra|The chart lists corn as a companion. Keep a block of corn for pollination and check how much shade the other crop receives.
+Sweet Corn|Cucumber|traditional|attra|The chart lists corn as a companion. Keep a block of corn for pollination and check how much shade the other crop receives.
+Sweet Corn|Beet|traditional|manatee|A traditional corn pairing. Try the sunny edge of a corn block and watch for shading. No harvest gain is established.
+Sweet Corn|Cantaloupe|traditional|manatee|A traditional corn pairing. Try the sunny edge of a corn block and watch for shading. No harvest gain is established.
+Sweet Corn|Parsley|traditional|manatee|A traditional corn pairing. Try the sunny edge of a corn block and watch for shading. No harvest gain is established.
+Sweet Corn|Potato|traditional|manatee|The chart suggests early potatoes alongside corn. Leave room to dig without disturbing corn roots. The benefit is uncertain.
+Cucumber|Eggplant|traditional|manatee|Listed as a cucumber companion. Guide vines away from the neighboring crop. A benefit is unconfirmed.
+Cucumber|Onion|traditional|manatee|Listed as a cucumber companion. Guide vines away from the neighboring crop. A benefit is unconfirmed.
+Eggplant|Pea|traditional|manatee|Listed as an eggplant companion. Try a small mixed row where the growing seasons overlap. No yield effect is given.
+Eggplant|Spinach|traditional|manatee|Listed as an eggplant companion. Try a small mixed row where the growing seasons overlap. No yield effect is given.
+Lettuce|Garlic|traditional|manatee|A traditional lettuce pairing. Allow room for garlic bulbs and compare with a separate lettuce row.
+Onion|Celery|traditional|manatee|A chart suggests planting these with onions. Leave space around developing bulbs. The chart gives no measured benefit.
+Onion|Parsnip|traditional|manatee|A chart suggests planting these with onions. Leave space around developing bulbs. The chart gives no measured benefit.
+Onion|Spinach|traditional|manatee|A chart suggests planting these with onions. Leave space around developing bulbs. The chart gives no measured benefit.
+Onion|Turnip|traditional|manatee|A chart suggests planting these with onions. Leave space around developing bulbs. The chart gives no measured benefit.
+Pea|Radish|traditional|ucchart|Traditional partners for garden peas. Allow room to lift roots clear of the pea supports. Yield effects are uncertain.
+Pea|Turnip|traditional|ucchart|Traditional partners for garden peas. Allow room to lift roots clear of the pea supports. Yield effects are uncertain.
+Pea|Celery|traditional|manatee|Listed as a pea companion. Try a short row if growing seasons overlap and keep supports clear of the other crop. Benefits are uncertain.
+Pea|Parsley|traditional|manatee|Listed as a pea companion. Try a short row if growing seasons overlap and keep supports clear of the other crop. Benefits are uncertain.
+Pea|Spinach|traditional|manatee|Listed as a pea companion. Try a short row if growing seasons overlap and keep supports clear of the other crop. Benefits are uncertain.
+Pea|Strawberry|traditional|manatee|Listed as a pea companion. Try a short row if growing seasons overlap and keep supports clear of the other crop. Benefits are uncertain.
+Pea|Sweet Potato|traditional|manatee|Listed as a pea companion. Try a short row if growing seasons overlap and keep supports clear of the other crop. Benefits are uncertain.
+Potato|Carrot|traditional|manatee|The chart pairs these with potatoes. Allow room for hilling and lifting tubers. No yield benefit is established.
+Potato|Onion|traditional|manatee|The chart pairs these with potatoes. Allow room for hilling and lifting tubers. No yield benefit is established.
+Radish|Spinach|traditional|manatee|A traditional mixed row. Leave space to pull radishes clear of the spinach. No trial result is given.
+Spinach|Celeriac|traditional|manatee|The chart suggests spinach as a neighbor. Allow light for spinach while the larger crop develops. No trial result is given.
+Spinach|Celery|traditional|manatee|The chart suggests spinach as a neighbor. Allow light for spinach while the larger crop develops. No trial result is given.
+Spinach|Cauliflower|traditional|manatee|The chart suggests spinach as a neighbor. Allow light for spinach while the larger crop develops. No trial result is given.
+Spinach|Broad Bean|traditional|ucchart|Traditional charts pair these with spinach. Check light at leaf level as the canopy fills. Benefits are uncertain.
+Spinach|Strawberry|traditional|ucchart|Traditional charts pair these with spinach. Check light at leaf level as the canopy fills. Benefits are uncertain.
+Tomato|Chives|traditional|manatee|The herb is listed as a tomato companion. Try a pot at the bed edge and keep monitoring tomato pests.
+Tomato|Mint|traditional|manatee|The herb is listed as a tomato companion. Try a pot at the bed edge and keep monitoring tomato pests.
+Garlic|Raspberry|traditional|manatee|The herb chart suggests garlic near raspberries for pest deterrence. Check canes for pests even when garlic is present.
+Cabbage|Rosemary|traditional|manatee|Traditional herb partner for cabbage. Pest deterrence is uncertain, so check leaves for caterpillars.
+Cabbage|Sage|traditional|manatee|Traditional herb partner for cabbage. Pest deterrence is uncertain, so check leaves for caterpillars.
+Cabbage|Thyme|traditional|manatee|Traditional herb partner for cabbage. Pest deterrence is uncertain, so check leaves for caterpillars.
+Cabbage|Mint|traditional|manatee|Traditional herb partner for cabbage. Pest deterrence is uncertain, so check leaves for caterpillars.
+Pole Bean|Beet|traditional_caution|attra|Traditional charts suggest separate rows for pole beans and this crop. They give no measured loss or required distance.
+Pole Bean|Kohlrabi|traditional_caution|attra|Traditional charts suggest separate rows for pole beans and this crop. They give no measured loss or required distance.
+Pole Bean|Onion|traditional_caution|attra|Traditional charts suggest separate rows for pole beans and this crop. They give no measured loss or required distance.
+Bush Bean|Basil|traditional_caution|manatee|The chart advises against pairing these with bush beans. No specific injury is established. Separate rows are optional.
+Bush Bean|Kohlrabi|traditional_caution|manatee|The chart advises against pairing these with bush beans. No specific injury is established. Separate rows are optional.
+Bush Bean|Onion|traditional_caution|manatee|The chart advises against pairing these with bush beans. No specific injury is established. Separate rows are optional.
+Pole Bean|Basil|traditional_caution|manatee|The chart advises against this pole bean pairing without quantifying harm. Check trellis shade if growing together.
+Pole Bean|Cabbage|traditional_caution|manatee|The chart advises against this pole bean pairing without quantifying harm. Check trellis shade if growing together.
+Pole Bean|Tomato|traditional_caution|manatee|The chart advises against this pole bean pairing without quantifying harm. Check trellis shade if growing together.
+Carrot|Celery|traditional_caution|manatee|The chart suggests keeping these away from carrots. No measured effect on carrot growth is given.
+Carrot|Parsnip|traditional_caution|manatee|The chart suggests keeping these away from carrots. No measured effect on carrot growth is given.
+Carrot|Dill|traditional_caution|attra|Traditional charts suggest growing dill separately from carrots. They do not establish a yield penalty or a minimum distance.
+Celery|Parsley|traditional_caution|manatee|The chart suggests growing these apart from celery. A specific harmful effect is unconfirmed.
+Celery|Parsnip|traditional_caution|manatee|The chart suggests growing these apart from celery. A specific harmful effect is unconfirmed.
+Sweet Corn|Tomato|traditional_caution|ucchart|Traditional charts suggest separate plantings of corn and tomatoes. The chart gives no measured loss or required distance.
+Cucumber|Sage|traditional_caution|manatee|The chart advises keeping sage away from cucumber. No measured penalty is given.
+Onion|Asparagus|traditional_caution|manatee|The chart advises separating onions from this crop. A harmful interaction is unconfirmed.
+Onion|Sage|traditional_caution|manatee|The chart advises separating onions from this crop. A harmful interaction is unconfirmed.
+Onion|Pea|traditional_caution|ucchart|Traditional charts suggest growing garden peas separately from onions. No yield penalty is quantified.
+Potato|Pumpkin|traditional_caution|ucchart|The traditional chart suggests separating these crops from potatoes. It gives no measured loss or minimum distance.
+Potato|Turnip|traditional_caution|ucchart|The traditional chart suggests separating these crops from potatoes. It gives no measured loss or minimum distance.
+Potato|Cucumber|traditional_caution|ucchart|The traditional chart suggests separating these crops from potatoes. It gives no measured loss or minimum distance.
+Potato|Kohlrabi|traditional_caution|manatee|The chart advises planting these apart from potatoes. It gives no trial result or required distance.
+Potato|Rutabaga|traditional_caution|manatee|The chart advises planting these apart from potatoes. It gives no trial result or required distance.
+Potato|Strawberry|traditional_caution|manatee|The chart advises planting these apart from potatoes. It gives no trial result or required distance.
+Strawberry|Cabbage|traditional_caution|ucchart|Traditional charts advise against this pairing. No yield penalty is quantified. Leave light for strawberry plants if sharing a bed.
+Tomato|Dill|traditional_caution|manatee|The chart advises against dill beside tomatoes. A specific injury is unconfirmed.

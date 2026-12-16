@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createApiKeyStore } from './trellis-api-key-store.js'; // NEW
 import { cityRecord } from './trellis-project-summary.js'; // NEW: reuse catalog normalization for mandatory home cities.
-import { licenseRecord } from './trellis-license.js'; // NEW: license acceptance belongs to the identity, not browser storage.
+import { licenseRecord, superseded } from './trellis-license.js'; // NEW: license acceptance belongs to the identity, not browser storage.
 import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: one validator for private profiles and shared snapshots.
 import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW: the same Web Crypto module is bundled on Android.
 const protocol = globalThis.TrellisIdentityProtocol;
@@ -141,12 +141,12 @@ export function createIdentityService(options) {
         function collect(eventId) { const event = byId.get(eventId); if (!event) throw new Error('Identity license history is incomplete. Try again after synchronization.'); if (lineage.has(eventId)) return; lineage.set(eventId, event); for (const parent of event.payload.parents) collect(parent); } // NEW
         data.identityHeads.forEach(collect); const trust = await protocol.reduceEvents([...lineage.values()], current.identityId), device = trust.devices.find(item => item.id === data.author); // NEW
         if (!device || !await protocol.verify(record, device.publicKey)) throw new Error('Identity license signature is invalid.'); // NEW
-        return licenseRecord(data.license); // NEW
+        return superseded(data.license) ? null : licenseRecord(data.license); // NEW
     } // NEW
     /** Missing acceptance is a migration state; unreadable or forged metadata fails closed. */ // NEW
     async function readLicense(current) { // NEW
         const directory = path.join(metadataRoot(current.identityId), 'licenses'), names = await listBounded(directory).catch(error => { if (error.code === 'ENOENT') return []; throw error; }), records = [], budget = { used: 0, maximum: LIMITS.replay }; // NEW
-        for (const name of names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name))) { const record = await json(path.join(directory, name), budget); await verifyLicense(record, current); records.push(record); } // NEW
+        for (const name of names.filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name))) { const record = await json(path.join(directory, name), budget); if (await verifyLicense(record, current)) records.push(record); } // NEW
         return records.sort((a, b) => a.payload.time - b.payload.time || a.payload.id.localeCompare(b.payload.id)).at(-1) || null; // NEW
     } // NEW
     /** Verify profile signatures against membership at their signed heads, as for licensing. */ // NEW

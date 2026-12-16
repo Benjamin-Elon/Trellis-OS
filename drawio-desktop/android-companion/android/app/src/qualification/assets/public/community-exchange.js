@@ -10,7 +10,11 @@ window.usbStage = 'storage';
     const bridge = window.Capacitor.registerPlugin ? window.Capacitor.registerPlugin('TrellisSync') : window.Capacitor.Plugins.TrellisSync;
     const nativeCall = async (method, input = {}) => {
         try { return await bridge[method](input); }
-        catch (error) { window.usbStage += ' ' + method; throw error; }
+        catch (error) {
+            const category = /Trust anchor|certificate|certpath|SSL|handshake|hostname|connection refused|failed to connect|socket|timed out|network is unreachable|invalid community operation|waiting for wi-fi|service is unavailable/i.exec(error.message)?.[0];
+            window.usbStage += ' ' + method + (category ? ' ' + category : '');
+            throw error;
+        }
     };
     const passphrase = 'test recovery ' + window.usbChallenge; // NEW: disposable test credential derived only in the qualification variant.
     if (window.usbBackup) {
@@ -37,7 +41,7 @@ window.usbStage = 'storage';
     window.usbStage = 'identity';
     const account = await createPhoneIdentity({ db, nativeCall,
         input: { username: 'USB ' + crypto.randomUUID(), displayName: 'USB test', password, homeCityId: 'test-home',
-            license: { version: '3', termsVersion: '2', name: 'USB test', email: 'usb@example.test', signature: 'USB test', oathCompletedAt: new Date().toISOString() } },
+            license: { version: '3', termsVersion: '3', declaration: 'ordinary', name: 'USB test', email: 'usb@example.test', signature: 'USB test', oathCompletedAt: new Date().toISOString() } },
         cities: [{ cityId: 'test-home', name: 'Test home', latitude: 0, longitude: 0 }]
     });
     window.usbStage = 'unlock';

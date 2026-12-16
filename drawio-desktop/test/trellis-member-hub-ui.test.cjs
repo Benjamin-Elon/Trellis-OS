@@ -255,6 +255,48 @@ test('outside gestures close either mode without swallowing clean actions, owned
     f.anchor.click(); await settle(); assert.equal(f.controller.getState().visible, true); gesture(f, f.anchor); await settle(); assert.equal(f.controller.getState().visible, false); f.anchor.click(); await settle(); assert.equal(f.controller.getState().visible, true); // CHANGE
 }); // CHANGE
 
+test('desktop photo drafts persist across composer instances, remove and discard, then send the stored revision', async t => {
+    let saved = null, revision = 0;
+    const photo = { dataUrl: 'data:image/jpeg;base64,AAAA', thumbnail: 'data:image/jpeg;base64,BBBB' };
+    async function open() {
+        const f = fixture(t);
+        f.w.trellisMemberHub.messageDraft = async ({ change, expectedIdentityId }) => {
+            assert.equal(expectedIdentityId, 'alex');
+            if (!change) return saved;
+            assert.equal(change.expected, saved?.revision ?? null);
+            const photos = change.photos ?? saved?.photos ?? [];
+            saved = change.text || photos.length ? { text: change.text, photos, revision: 'draft-' + ++revision } : null;
+            return { revision: saved?.revision ?? null };
+        };
+        f.w.TrellisObservationPhotos = { normalize: async () => photo };
+        await settle(); await ownConversation(f);
+        return f;
+    }
+    async function add(f) {
+        const picker = f.w.document.querySelector('.trellis-member-composer input[type=file]');
+        Object.defineProperty(picker, 'files', { value: [{}], configurable: true });
+        picker.dispatchEvent(new f.w.Event('change')); await settle();
+    }
+    const first = await open();
+    await add(first);
+    const kept = first.controller.hide(); decide(first, 'Keep draft'); assert.ok(await kept);
+    assert.equal(saved.photos[0].dataUrl, photo.dataUrl);
+    const second = await open();
+    assert.equal(second.w.document.querySelector('.trellis-member-composer img').src, photo.thumbnail);
+    second.click('Remove photo'); await settle(); assert.equal(saved, null);
+    await add(second);
+    const discard = second.controller.hide(); decide(second, 'Discard'); assert.ok(await discard);
+    assert.equal(saved, null);
+    const last = await open(); await add(last);
+    type(last, composer(last), 'First'); type(last, composer(last), 'Last');
+    let sent;
+    last.w.trellisMemberHub.send = async args => { sent = args; saved = null; return { state: 'queued' }; };
+    last.click('Send'); await settle();
+    assert.equal(sent.text, 'Last'); assert.equal(sent.operationId, 'draft-' + revision);
+    assert.equal(sent.photos[0].dataUrl, photo.dataUrl);
+    assert.equal(composer(last).value, ''); assert.equal(last.w.document.querySelector('.trellis-member-composer img'), null);
+});
+
 test('message exit decisions protect both drafts, contain focus, and acknowledge only retained text', async t => { // CHANGE
     const f = fixture(t); await settle(); await ownConversation(f); type(f, composer(f), 'Unsent draft'); editRow(f, 'own-one'); await settle(); type(f, inline(f), 'Unfinished correction'); inline(f).focus(); inline(f).setSelectionRange(2, 6); // CHANGE
     const hiding = f.controller.hide(), prompt = f.w.document.querySelector('.trellis-member-exit-prompt'); assert.ok(prompt); assert.equal(f.w.document.activeElement.textContent, 'Continue editing'); assertButtonContract(prompt); // CHANGE

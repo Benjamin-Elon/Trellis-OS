@@ -1102,7 +1102,7 @@ Draw.loadPlugin(function (ui) {
             const kgPerPlant = Number(candidate && candidate.kgPerPlant);
             const plantCount = Math.max(0, Math.trunc(Number(candidate && candidate.plantCount) || 0));
             if (plantCount <= 0 || !Number.isFinite(kgPerPlant) || kgPerPlant <= 0) return series;
-            PlanMath.addTotalKgAcrossWindowProrated(series, weeks, candidate.harvestStart, candidate.harvestEnd, plantCount * kgPerPlant, Number(plan.year));
+            PlanMath.addTotalKgAcrossWindowProrated(series, weeks, candidate.harvestStart, PlanMath.lastHarvestDay(candidate.harvestStart, candidate.harvestEnd), plantCount * kgPerPlant, Number(plan.year));
             return series;
         }
 
@@ -1119,7 +1119,7 @@ Draw.loadPlugin(function (ui) {
             crop.__actualHarvestWeeklyKg = addSeries.map((value, index) => Math.max(0, Number(value) || 0) + Math.max(0, Number(existingSeries[index]) || 0));
             PlanSchema.setCropHarvestWindowSource(crop, "actual_harvest"); // CHANGE: simulated candidate supply behaves like an actual harvest source.
             if (PlanMath.hasYmd(candidate.harvestStart)) crop.harvestStart = candidate.harvestStart;
-            if (PlanMath.hasYmd(candidate.harvestEnd)) crop.harvestEnd = candidate.harvestEnd;
+            if (PlanMath.hasYmd(candidate.harvestEnd)) crop.harvestEnd = PlanMath.lastHarvestDay(candidate.harvestStart, candidate.harvestEnd);
             const coverage = computeYearCoverage({ plan: nextPlan, year: base.year });
             return {
                 base,
@@ -1138,7 +1138,7 @@ Draw.loadPlugin(function (ui) {
             const arrays = coverage.weekly && coverage.weekly.perCrop && coverage.weekly.perCrop.get(String(crop.id));
             const weeks = coverage.weekStarts || [];
             const shelfWeeks = Math.max(0, Math.ceil(Math.max(0, Number(candidate.shelfLifeDays ?? crop.shelfLifeDays) || 0) / 7));
-            const range = PlanMath.weekRangeForWindowClamped(weeks, candidate.harvestStart, candidate.harvestEnd);
+            const range = PlanMath.weekRangeForWindowClamped(weeks, candidate.harvestStart, PlanMath.lastHarvestDay(candidate.harvestStart, candidate.harvestEnd));
             if (!range) return { plantCount: 0, reachableShortKg: 0, reason: "no_reachable_horizon" };
             let reachableShortKg = 0;
             const end = Math.min(weeks.length - 1, range.b + shelfWeeks);
@@ -2404,7 +2404,7 @@ Draw.loadPlugin(function (ui) {
             card.dataset.quickstartSession = Env.uid('quickstart-plan'); // NEW: distinguish replacement planners for the same garden/year.
             /** View-only Quickstart access: reveal existing controls without changing the selected crop or any plan values. */ // NEW
             card.__trellisQuickstartView = { // NEW
-                isStepApplicable: group => group !== 'crop-packages' || (plan.crops || []).some(crop => (crop.packages || []).length), // NEW: weight-only routes need no package-definition exercise.
+                isStepApplicable: group => group !== 'crop-packages' || !!plan.crops?.find(crop => String(crop.id) === card.dataset.quickstartCrop)?.packages?.length,
                 /** Reuse native diagnostics for the focused record; unrelated rows cannot block its field credit. */ // NEW
                 validateGroup(group, context) { // NEW
                     if (group === 'demand-values' || group === 'demand-setup') { // NEW
@@ -4930,8 +4930,10 @@ Draw.loadPlugin(function (ui) {
                     const removeCount = removedRowIds.size;
                     status.textContent = hasPendingChanges() ? `Add ${addCount}, remove ${removeCount}` : "No pending changes";
                     if (!editBlocked) warning.textContent = "";
+                const selected = apply.disabled && hasPendingChanges() ? graph.__trellisQuickstart?.captureTask?.('inspect:selection', dialog) : null;
                     apply.disabled = !hasPendingChanges();
                     apply.title = apply.disabled ? "Stage a package addition or removal before applying." : "Apply the staged package additions and removals to the plan."; // CHANGE
+                if (selected) graph.__trellisQuickstart.completeTask(selected);
                 }
 
                 function closePicker(force) {
@@ -8287,8 +8289,10 @@ Draw.loadPlugin(function (ui) {
                     renderIncludedPane(entries, includedText); // CHANGE
                     status.textContent = hasPendingChanges() ? `Add ${formatCropPickerCount(addedLeafIds.size, "entry")}, remove ${formatCropPickerCount(removedCropIds.size, "entry")}` : "No pending changes"; // CHANGE
                     warning.textContent = ""; // CHANGE
+                const selected = apply.disabled && hasPendingChanges() ? graph.__trellisQuickstart?.captureTask?.('inspect:selection', dialog) : null;
                     apply.disabled = !hasPendingChanges(); // CHANGE
                     apply.title = apply.disabled ? "Stage a crop addition or removal before applying." : "Apply the staged crop additions and removals to the plan."; // CHANGE
+                if (selected) graph.__trellisQuickstart.completeTask(selected);
                 } // CHANGE
 
                 function closePicker(force) { // CHANGE

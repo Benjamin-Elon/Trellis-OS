@@ -288,9 +288,11 @@ test('desktop startup migrates saved profiles to object details once and loads i
         '.drawio-config': storedConfig({ plugins: ['plugins/custom.js'], autosave: true }), // NEW
         '.trellisSyncthingDefault.v1': '1' // NEW
     } }); // NEW
-    const requests = [], context = { App: { initPluginCallback() {}, inventoryPluginId() { return null; } }, mxSettings, localStorage, urlParams: {}, EditorUi: {}, document: { getElementsByTagName: () => [] }, mxmeta() {}, origAppMain() {}, mxscript: url => requests.push(url), requestSync: async () => null }; // NEW
+    const requests = [], context = { App: { initPluginCallback() {}, pluginsLoaded: {}, embedModePluginsCount: 0 }, PLUGINS_BASE_PATH: ".", window: { console }, mxSettings, localStorage, urlParams: {}, EditorUi: { debug() {} }, document: { getElementsByTagName: () => [] }, mxmeta() {}, origAppMain() {}, mxscript: url => requests.push(url), requestSync: async () => null }; // NEW
     mxSettings.getDraftSaveDelay = () => null; // NEW
-    for (const field of ['pluginRegistry', 'publicPlugin']) vm.runInNewContext(runtimeAssignment(readProjectFile(appBundlePath), field), context); // NEW
+    const bundle = readProjectFile(appBundlePath);
+    for (const field of ['pluginRegistry', 'publicPlugin', 'normalizePlantingPluginPath', 'loadPlugins']) vm.runInNewContext(runtimeAssignment(bundle, field), context);
+    context.App.loadInventoryPlugin = id => requests.push('./' + context.App.pluginRegistry[id]); // NEW
     vm.runInNewContext(runtimeAssignment(source, 'main'), context); // NEW
     const details = 'plugins/garden_planner_plugins/Trellis_Object_Details.js'; // NEW
     await context.App.main(); // NEW
@@ -306,10 +308,59 @@ test('desktop startup migrates saved profiles to object details once and loads i
     await context.App.main(); // NEW
     assert.equal(requests.some(url => url.endsWith('Trellis_Object_Details.js')), false, 'a later deliberate removal is preserved'); // NEW
     assert.equal(requests.some(url => url.endsWith('Garden_Structures.js')), false); // NEW
+    assert.equal(requests.some(url => url.endsWith('Garden_Quickstart.js')), false, 'preserve intentional Quickstart removal');
+    mxSettings.setPlugins(['plugins/custom.js', 'gardenQuickstart', 'plugins/old/Garden_Quickstart.js?v=1', './plugins/garden_planner_plugins/Garden_Quickstart.js']);
+    requests.length = 0; context.App.pluginsLoaded = {}; await context.App.main();
+    assert.deepEqual(requests.filter(url => /Quickstart/i.test(url)), ['./plugins/garden_planner_plugins/Garden_Quickstart.js']);
+    assert.ok(requests.includes('./plugins/custom.js'));
     localStorage.removeItem('.trellisObjectDetailsDefault.v1'); mxSettings.setPlugins(['./' + details]); // NEW
     await context.App.main(); // NEW
     assert.equal(mxSettings.getPlugins().length, 1, 'already enabled profiles are not duplicated'); // NEW
 }); // NEW
+
+for (const filePath of [appPath, appBundlePath, integrateBundlePath]) {
+    test(path.basename(filePath) + ' desktop loads saved selections once with valid local URLs', async () => {
+        const source = readProjectFile(filePath);
+        const desktop = readProjectFile(path.join(path.dirname(appPath), 'ElectronApp.js'));
+        const { mxSettings, localStorage } = loadSettings({});
+        const requests = [], external = [], dev = filePath === appPath;
+        const context = {
+            App: { pluginsLoaded: {}, embedModePluginsCount: 0, initPluginCallback() {} },
+            PLUGINS_BASE_PATH: '.', mxSettings, localStorage, window: { console }, EditorUi: { debug() {} },
+            urlParams: dev ? { dev: '1' } : {}, document: { getElementsByTagName: () => [] }, mxmeta() {},
+            mxscript(url, done) { requests.push(url); done?.(); },
+            async requestSync(msg) { external.push(msg.plugin); return null; },
+            origAppMain() { assert.equal(context.App.desktopPluginsHandled, true); }
+        };
+        if (dev) context.window.drawDevUrl = context.drawDevUrl = '';
+        mxSettings.getDraftSaveDelay = () => null;
+        for (const field of ['pluginRegistry', 'publicPlugin', 'trellisDefaultPlugins', 'normalizePlantingPluginPath',
+            'loadRoadmapPlugin', 'loadInventoryPlugin', 'loadPlugins']) {
+            vm.runInNewContext(runtimeAssignment(source, field), context);
+        }
+        vm.runInNewContext(runtimeAssignment(desktop, 'main'), context);
+        assert.match(source, /if \(!App\.desktopPluginsHandled\) App\.loadPlugins\(App\.trellisDefaultPlugins\)/);
+        // Already-present domain modules isolate the desktop pass from async dependency loading.
+        for (const name of ['AllocationCore', 'SeedsCore', 'ProcurementCore', 'Procurement', 'OwnerWorkspaceCore',
+            'OwnerWorkspace', 'ExchangeCore', 'PlannerCore']) context.window['Trellis' + name] = {};
+        await context.App.main();
+        for (const script of trellisDefaultPluginPaths) assert.equal(requests.filter(url => url === './' + script).length, 1, script);
+        assert.equal(new Set(requests).size, requests.length);
+        for (const url of requests) {
+            assert.match(url, /^\.\/plugins\//);
+            assert.ok(fs.existsSync(path.resolve(path.dirname(appPath), '../..', url)), url);
+        }
+        context.App.loadPlugins(context.App.trellisDefaultPlugins);
+        assert.equal(new Set(requests).size, requests.length);
+        requests.length = 0;
+        context.App.pluginsLoaded = {};
+        mxSettings.setPlugins(['plantTiler', 'plantingGroup', '/plugins/garden_planner_plugins/Plant_Tiler.js',
+            './plugins/garden_planner_plugins/Planting_Group.js', 'gardenTasks', '../bad.js', 'outside.js']);
+        await context.App.main();
+        assert.deepEqual(requests, ['./plugins/garden_planner_plugins/Planting_Group.js', './plugins/garden_planner_plugins/Garden_Task_Manager.js']);
+        assert.deepEqual(external, dev ? [] : ['outside.js']);
+    });
+}
 
 for (const filePath of [appPath, appBundlePath, integrateBundlePath]) { // NEW
     test(path.basename(filePath) + ' actual registry, public list, and defaults register Roadmap dependencies', () => { // NEW

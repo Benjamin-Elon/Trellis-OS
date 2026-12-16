@@ -48,6 +48,29 @@ async function fixture(t, options = {}) { // CHANGE
     return { root, identities, library, logs, services, legacyService, makeTransport }; // CHANGE
 }
 
+test('only a map listing returns authorized local garden points and revocation removes them', async t=>{
+    const f=await fixture(t), garden=await f.library.create({fullImage:imageFixtures.fullImage,name:'Mapped garden'});
+    const daemon=await f.identities.transport(f.identities.session().identityId);
+    const state=inspectDiagram(await fs.readFile(garden.path,'utf8')),doc=state.document.pages[0].doc;
+    for(const name of ['Herbs','Unplaced']) {
+        const node=doc.createElement('object');
+        node.setAttribute('id',name);node.setAttribute('garden_module','1');node.setAttribute('label',name);
+        node.setAttribute('private_note','hidden');
+        if(name==='Herbs') node.setAttribute('trellis_geographic_anchor',JSON.stringify({v:1,lat:42,lng:-73,bearing:34}));
+        const cell=doc.createElement('mxCell');cell.setAttribute('parent','1');cell.setAttribute('vertex','1');
+        node.appendChild(cell);doc.getElementsByTagName('root')[0].appendChild(node);
+    }
+    await fs.writeFile(garden.path,state.document.serialize());
+    const list=async()=> (await f.library.list({scope:'map'})).gardens;
+    assert.deepEqual((await list())[0].mapGardens,[{name:'Herbs',lat:42,lng:-73}]);
+    assert.equal((await f.library.list()).gardens[0].mapGardens,undefined);
+    const original=daemon.listCanvases;
+    daemon.listCanvases=async()=> (await original()).map(row=>({...row,pending:true}));
+    assert.equal((await list())[0].mapGardens,undefined);
+    daemon.listCanvases=async()=> (await original()).map(row=>({...row,revoked:true}));
+    assert.deepEqual(await list(),[]);
+});
+
 test('library previews read saved visual cells without preparing projects or exposing private metadata', async t => { // NEW
     const f = await fixture(t), garden = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Preview garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const state = inspectDiagram(await fs.readFile(garden.path, 'utf8')), doc = state.document.pages[0].doc, root = doc.getElementsByTagName('root')[0]; // NEW
@@ -207,18 +230,32 @@ async function saveProject(f, created, xml) { // NEW
 } // NEW
 
 /** Opt-in real-service benchmark; count expensive work as well as elapsed time. */ // NEW
+// Current history uses per-epoch files and bounded reads via fs.open. Keep legacy records visible too.
+function observeJournalReads(t, onRead) {
+    for (const method of ['open', 'readFile']) {
+        const original = fs[method];
+        t.mock.method(fs, method, function (file, ...args) {
+            if (/[\\/]collaboration-v\d+[\\/](?:epochs|records)[\\/]/.test(String(file))) onRead(file);
+            return original.call(this, file, ...args);
+        });
+    }
+}
+
 test('dialog listing benchmark reports cold warm and long-history work', { skip: !process.env.TRELLIS_DIALOG_BENCHMARK }, async t => { // NEW
     const f = await fixture(t), created = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Benchmark garden' }), daemon = await f.identities.transport(f.identities.session().identityId); // NEW
     const counts = { reads: 0, writes: 0, historyReads: 0, registryScans: 0, naming: 0, verification: 0, namingMs: 0, verificationMs: 0 }; // NEW
     for (const [object, key, counter] of [[fs, 'readFile', 'reads'], [fs, 'writeFile', 'writes'], [daemon, 'listCanvases', 'registryScans'], [daemon, 'setProjectNaming', 'naming'], [f.identities, 'state', 'verification']]) { // NEW
         const original = object[key]; t.mock.method(object, key, async function(...args) { // NEW
-            counts[counter]++; if (key === 'readFile' && String(args[0]).replaceAll('\\', '/').includes('/collaboration-v3/records/')) counts.historyReads++; // CHANGE
+            counts[counter]++;
             const start = performance.now(); try { return await original.apply(this, args); } finally { if (counter === 'naming' || counter === 'verification') counts[counter + 'Ms'] += performance.now() - start; } // NEW
         }); // NEW
     } // NEW
+    observeJournalReads(t, () => counts.historyReads++);
     async function measure(label) { // NEW
         for (const key of Object.keys(counts)) counts[key] = 0; const start = performance.now(); const result = await f.library.list(); // NEW
         t.diagnostic(JSON.stringify({ label, milliseconds: +(performance.now() - start).toFixed(1), gardens: result.gardens.length, ...counts })); // NEW
+        assert.equal(result.gardens.length, 1);
+        assert.equal(counts.historyReads, 0, label);
     } // NEW
     await measure('cold'); await measure('warm'); // NEW
     for (let i = 0; i < 20; i++) await f.library.rename({ diagramId: created.entry.diagramId, name: 'History ' + i }); // NEW
@@ -227,10 +264,10 @@ test('dialog listing benchmark reports cold warm and long-history work', { skip:
 
 test('listing batches trust and registry reads without journal replay or filesystem writes', async t => { // NEW
     const f = await fixture(t), first = await f.library.create({ fullImage: imageFixtures.fullImage, name: 'One' }); await f.library.create({ fullImage: imageFixtures.fullImage, name: 'Two' }); // NEW
-    const daemon = await f.identities.transport(f.identities.session().identityId), list = daemon.listCanvases, state = f.identities.state, read = fs.readFile; let scans = 0, trust = 0, journals = 0; // NEW
+    const daemon = await f.identities.transport(f.identities.session().identityId), list = daemon.listCanvases, state = f.identities.state; let scans = 0, trust = 0, journals = 0;
     t.mock.method(daemon, 'listCanvases', async (...args) => { scans++; return list(...args); }); // NEW
     t.mock.method(f.identities, 'state', async (...args) => { trust++; return state(...args); }); // NEW
-    t.mock.method(fs, 'readFile', async (...args) => { if (String(args[0]).includes('collaboration-v3')) journals++; return read(...args); }); // NEW
+    observeJournalReads(t, () => journals++);
     for (const [object, key] of [[daemon, 'setProjectNaming'], [fs, 'writeFile'], [fs, 'rename']]) t.mock.method(object, key, () => { throw new Error('Listing performed maintenance: ' + key); }); // NEW
     const result = await f.library.list(); assert.equal(result.gardens.length, 2); assert.ok(result.gardens.find(garden => garden.diagramId === first.entry.diagramId).canRename); // NEW
     assert.equal(scans, 1); assert.equal(trust, 1); assert.equal(journals, 0); t.mock.restoreAll(); // NEW

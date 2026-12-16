@@ -706,6 +706,38 @@ test("createModuleAtPoint creates garden module with settings-needed event", asy
     assert.equal(settingsEvents[0].getProperty("focusAfterSettingsClose"), true); // NEW
 });
 
+test("deferred module maintenance skips nested additions and still adopts a pasted root cell", async t => {
+    const harness = makeHarness();
+    t.after(() => harness.dom.window.close());
+    const garden = makeModuleReady(harness.graph.__trellisModules.createModuleAtPoint({ x: 0, y: 0 }, "garden"), 320, 220, 20);
+    const child = makeCell(harness, {}, new TestGeometry(40, 50, 20, 20));
+    harness.model.add(garden, child);
+    await waitForTimers();
+    const count = harness.model.topLevelUpdateCount;
+    harness.graph.fireEvent(makeEventObject("cellsAdded", ["cells", [child]]));
+    await waitForTimers();
+    assert.equal(harness.model.topLevelUpdateCount, count);
+    const pasted = makeCell(harness, {}, new TestGeometry(90, 90, 20, 20));
+    harness.model.add(harness.root, pasted);
+    harness.graph.fireEvent(makeEventObject("cellsAdded", ["cells", [child, pasted]]));
+    await waitForTimers();
+    assert.equal(harness.model.getParent(pasted), garden);
+    assert.equal(harness.model.getParent(child), garden);
+    assert.equal(harness.model.topLevelUpdateCount, count + 1);
+});
+
+test("a new garden still needs its own setup when the project already has a city and display units", async t => {
+    const harness = makeHarness();
+    t.after(() => harness.dom.window.close());
+    harness.dom.window.TrellisProjectLocation = { read: () => ({ city: { city_name: "Buenos Aires" } }) };
+    const garden = harness.graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, "garden");
+    assert.equal(garden.getAttribute("trellis_reference_pending"), "1");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const requests = harness.firedEvents.filter(event => event.name === "usl:gardenModuleNeedsSettings");
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].getProperty("cell"), garden);
+});
+
 test("createModuleAtPoint creates garden neighbor modules including roadmap when available", () => { // NEW
     const harness = makeHarness(); // NEW
     const ensuredRoadmaps = installRoadmapCreationStub(harness); // NEW
@@ -1564,6 +1596,8 @@ test("empty canvas click renders root module overlay buttons", () => {
 
 test("overlay buttons create the selected module type at stored click point and hide", async () => {
     const harness = makeHarness();
+    // Settings owns the wizard. Model its accepted result in this isolated module fixture.
+    harness.graph.__trellisSettings = { createGarden: point => harness.graph.__trellisModules.createModuleAtPoint(point, 'garden') };
     fireGraphClick(harness, { clientX: 130, clientY: 160, graphX: 210, graphY: 240 });
     overlayButtons(harness.document).find(button => button.textContent === "Create a new garden").dispatchEvent(new harness.dom.window.MouseEvent("click", { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 5));
@@ -1653,6 +1687,29 @@ test("selecting team sections and role cards renders permissions in their overla
     buttons = visibleRoleOverlayButtonTexts(harness.document); // CHANGE
     assert.deepEqual(buttons, ["Set Permissions"]); // CHANGE
     assert.match(roleOverlay(harness.document).querySelector(".trellis-team-module-label-controls").textContent, /Role:/);
+});
+
+test('team menus preserve the exact role or mixed selection without touching canvas layout', () => {
+    const h = makeHarness(), api = h.graph.__trellisModules;
+    const module = api.createModuleAtPoint({ x: 50, y: 60 }, 'team');
+    const team = api.createTeamSection(module, 'Propagation');
+    const role = api.addRoleCardToTeamModule(module, 140, 160);
+    const before = JSON.stringify([module.geometry, team.geometry, role.geometry]);
+    let targets;
+    h.dom.window.Trellis = {users:{openTeamPermissionMode(cell, selected) { assert.equal(cell, module); targets = selected; }, openTeamWorkspace() {}}};
+    h.graph.setSelectionCell(team);
+    assert.ok(visibleRoleOverlayButtonTexts(h.document).includes('Manage Members'));
+    h.graph.setSelectionCell(role.children[0]);
+    roleOverlayButton(h.document,'Set Permissions').click();
+    assert.equal(targets[0],role);
+    h.graph.setSelectionCells([team,role]);
+    assert.ok(visibleRoleOverlayButtonTexts(h.document).includes('View Tasks'));
+    const evt = makeMouseEvent(h.dom.window, 'mouseup', { clientX: 60, clientY: 70, graphX: 60, graphY: 70 });
+    menuItemsFor(h, role, evt).find(item => item.label === 'Set Permissions').funct();
+    assert.equal(targets.length,2);
+    assert.equal(targets[0],team);
+    assert.equal(targets[1],role);
+    assert.equal(JSON.stringify([module.geometry, team.geometry, role.geometry]),before);
 });
 
 test("team sections lazily migrate direct role cards into Unassigned", () => {
@@ -2225,7 +2282,7 @@ test("clicking the already-selected team section hides team overlay without reop
     assert.deepEqual(visibleRoleOverlayButtonTexts(harness.document), ["Add New Role", "Set Permissions"]); // NEW
 });
 
-test("role overlay hides on Escape, outside gesture, model change, and view change", () => {
+test("role overlay dismisses on Escape, outside gesture and model change but follows zoom and pan", () => {
     const harness = makeHarness();
     const team = harness.graph.__trellisModules.createModuleAtPoint({ x: 50, y: 60 }, "team");
     const overlay = roleOverlay(harness.document);
@@ -2243,11 +2300,11 @@ test("role overlay hides on Escape, outside gesture, model change, and view chan
     harness.graph.setSelectionCell(team);
     assert.equal(overlay.style.display, "flex");
     fireMappedListeners(harness.viewListeners, "scale");
-    assert.equal(overlay.style.display, "none");
+    assert.equal(overlay.style.display, "flex");
     harness.graph.setSelectionCell(team);
     assert.equal(overlay.style.display, "flex");
     fireMappedListeners(harness.viewListeners, "translate");
-    assert.equal(overlay.style.display, "none");
+    assert.equal(overlay.style.display, "flex");
 });
 
 test("new role cards use v2 compact roster profile geometry", () => {

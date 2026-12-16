@@ -1,163 +1,79 @@
-/** Store one protected Gmail connection per identity and send only reviewed, authorized invitations. */ // NEW
-import fs from 'node:fs/promises'; // NEW
-import path from 'node:path'; // NEW
-import { randomUUID } from 'node:crypto'; // NEW
-import { readJson } from './trellis-input-policy.js'; // NEW
-import { parseGardenInvitation } from './trellis-garden-join-service.js'; // NEW
-import { isMailAddress } from './trellis-gmail.js'; // NEW
+/** CHANGE: native-only review snapshots. The renderer submits an operation ID, never a message or capability. */
+import crypto from 'node:crypto';
+import { address, binding, invitationMessage, post } from './trellis-mail-protocol.js';
 
-const subject = 'Trellis garden project invite'; // NEW
-
-/** Compose from the accepted project invitation and the verified Gmail account. */ // NEW
-function compose(block, from, releasesUrl, link) { // CHANGE
-    const invite = parseGardenInvitation(block); // NEW
-    if (!isMailAddress(invite.email)) throw new Error('The saved invitation needs a valid recipient email address.'); // NEW
-    if (typeof link !== 'string' || !link) throw Error('Automatic invitation delivery is unavailable. Configure the connection service.'); // CHANGE
-    return { from, to: invite.email, subject, body: ['You have been invited to collaborate on a Trellis garden project.', '', 'Open this invitation link in Trellis and review it using your own identity:', link, '', 'Your access request and approval are delivered automatically. Keep Trellis running while waiting for approval and download.', '', 'If you need Trellis, install it and then reopen the invitation link:', releasesUrl].join('\n'), block, link }; // NEW
-} // NEW
-
-export function createInviteMail({ identities, gmail, clientId, protect, unprotect, requireProtection, currentProject, readSavedInvite, releasesUrl, createLink }) { // CHANGE
-    const previews = new Map(), operations = new Map(), reconnect = new Set(); // NEW
-    const enabled = !!gmail; // NEW
-
-    function connectionPath(session) { return path.join(identities.identityRoot(session.identityId), 'gmail.json'); } // NEW
-    function checkSession(session) { // NEW
-        const active = identities.session(); // NEW
-        if (active?.identityId !== session.identityId || active.generation !== session.generation) throw new Error('Your Trellis identity changed. Review the invitation again.'); // NEW
-    } // NEW
-    async function capture(generation) { // NEW
-        const session = identities.session(); // NEW
-        if (!enabled || !session || session.generation !== generation) throw new Error('Sign in to your Trellis identity and reopen invitation delivery.'); // NEW
-        await identities.requireSession(); checkSession(session); // NEW
-        return session; // NEW
-    } // NEW
-    async function readConnection(session) { // NEW
-        try { // NEW
-            const envelope = await readJson(connectionPath(session), 32768); // NEW
-            const saved = JSON.parse(await unprotect(envelope.encrypted)); // NEW
-            if (saved.identityId !== session.identityId || !saved.id || !saved.refreshToken || !isMailAddress(saved.email)) throw new Error(); // NEW
-            return saved; // NEW
-        } catch (error) { // NEW
-            if (error.code === 'ENOENT') return null; // NEW
-            throw new Error('The saved Gmail connection could not be unlocked. Reconnect or disconnect Gmail.'); // NEW
-        } // NEW
-    } // NEW
-    async function saveConnection(session, connection, signal) { // NEW
-        const destination = connectionPath(session), temporary = destination + '.' + randomUUID() + '.tmp'; // NEW
-        const encrypted = await protect(JSON.stringify(connection)); // NEW
-        try { // NEW
-            await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 }); // NEW
-            await fs.writeFile(temporary, JSON.stringify({ encrypted }), { flag: 'wx', mode: 0o600, flush: true }); // NEW
-            checkSession(session); signal.throwIfAborted(); // NEW
-            await fs.rename(temporary, destination); // NEW
-        } finally { await fs.rm(temporary, { force: true }).catch(() => {}); } // NEW
-    } // NEW
-    /** Serialize sends and connection changes for the same identity without blocking other identities. */ // NEW
-    async function exclusive(session, owner, action) { // NEW
-        const key = session.identityId; // NEW
-        if (operations.has(key)) throw new Error('Gmail is already processing a request. Wait for it to finish.'); // NEW
-        const controller = new AbortController(); // NEW
-        operations.set(key, { owner, controller }); // NEW
-        try { return await action(controller.signal); } finally { operations.delete(key); } // NEW
-    } // NEW
-    async function status() { // NEW
-        if (!enabled) return { enabled, state: 'unavailable' }; // NEW
-        const session = identities.session(); // NEW
-        if (!session) return { enabled, state: 'locked' }; // NEW
-        const generation = session.generation; // NEW
-        try { requireProtection(); } catch (_) { return { enabled, generation, state: 'unavailable' }; } // NEW
-        let connection; // NEW
-        try { connection = await readConnection(session); } catch (_) { checkSession(session); return { enabled, generation, state: 'reconnect' }; } // NEW
-        checkSession(session); // NEW
-        if (!connection) return { enabled, generation, state: 'disconnected' }; // NEW
-        return { enabled, generation, state: connection.clientId !== clientId || reconnect.has(connection.id) ? 'reconnect' : 'connected', email: connection.email }; // NEW
-    } // NEW
-    async function connect(owner, input) { // CHANGE
-        const { generation } = input; // NEW
-        const session = await capture(generation), project = currentProject(owner); // CHANGE
-        requireProtection(); // NEW
-        return exclusive(session, owner, async signal => { // NEW
-            await verifyInvitation(owner, input, session, project, signal); // NEW: only an eligible saved invitation can open Gmail consent.
-            const account = await gmail.connect(signal); // NEW
-            await identities.requireSession(); // CHANGE
-            await verifyInvitation(owner, input, session, project, signal); // NEW: consent may outlive an invitation or a project change.
-            const previous = await readConnection(session).catch(() => null); // NEW
-            const connection = { ...account, clientId, identityId: session.identityId, id: randomUUID() }; // NEW
-            await saveConnection(session, connection, signal); // NEW
-            reconnect.delete(previous?.id); // NEW
-            checkSession(session); signal.throwIfAborted(); // NEW
-            return { enabled, generation, state: 'connected', email: account.email }; // NEW
-        }); // NEW
-    } // NEW
-    async function disconnect(owner, { generation }) { // NEW
-        const session = await capture(generation); // NEW
-        return exclusive(session, owner, async () => { // NEW
-            const connection = await readConnection(session).catch(() => null); // NEW
-            checkSession(session); // NEW
-            await fs.rm(connectionPath(session), { force: true }); // NEW
-            reconnect.delete(connection?.id); // NEW
-            const revoked = connection ? await gmail.revoke(connection.refreshToken) : false; // NEW
-            checkSession(session); // NEW
-            return { enabled, generation, state: 'disconnected', revoked }; // NEW
-        }); // NEW
-    } // NEW
-    function checkProject(owner, project) { // NEW
-        if (!project || currentProject(owner) !== project) throw new Error('The active garden project changed. Review the invitation again.'); // NEW
-    } // NEW
-    /** Read the saved block under the same project and identity on both sides of asynchronous work. */ // NEW
-    async function verifyInvitation(owner, { shareId, inviteId, code }, session, project, signal) { // NEW
-        checkSession(session); checkProject(owner, project); signal.throwIfAborted(); // NEW
-        if (typeof code !== 'string' || !code || code.length > 256) throw new Error('A saved invitation code is required.'); // NEW
-        const block = await readSavedInvite(owner, { shareId, inviteId, code }, session); // NEW
-        checkSession(session); checkProject(owner, project); signal.throwIfAborted(); // NEW
-        return block; // NEW
-    } // NEW
-    async function prepare(owner, { generation, shareId, inviteId, code }) { // NEW
-        const session = await capture(generation), project = currentProject(owner); // NEW
-        requireProtection(); // CHANGE
-        return exclusive(session, owner, async signal => { // NEW
-            const invite = { shareId, inviteId, code }; // NEW
-            const block = await verifyInvitation(owner, invite, session, project, signal); // CHANGE
-            const connection = await readConnection(session).catch(() => null); // CHANGE: a locked or damaged connection can still be reauthorized.
-            checkSession(session); checkProject(owner, project); signal.throwIfAborted(); // NEW
-            if (!connection || connection.clientId !== clientId || reconnect.has(connection.id)) return null; // NEW: authorize the invitation even before Gmail is connected.
-            const link = await createLink?.(owner, invite); checkSession(session); checkProject(owner, project); signal.throwIfAborted(); // NEW
-            const message = compose(block, connection.email, releasesUrl, link), id = randomUUID(); // CHANGE
-            previews.set(owner, { id, project, invite, connectionId: connection.id, generation, message }); // NEW
-            const { block: _attachmentContents, ...review } = message; // NEW
-            return { id, ...review }; // NEW
-        }); // NEW
-    } // NEW
-    async function send(owner, { generation, id }) { // NEW
-        const session = await capture(generation); // NEW
-        const preview = previews.get(owner); // NEW
-        if (!preview || preview.generation !== generation || preview.id !== id) throw new Error('Review the invitation before sending it.'); // NEW
-        return exclusive(session, owner, async signal => { // NEW
-            checkProject(owner, preview.project); requireProtection(); // NEW
-            const connection = await readConnection(session); // NEW
-            if (!connection || connection.id !== preview.connectionId || reconnect.has(connection.id)) throw new Error('The Gmail connection changed. Review the invitation again.'); // NEW
-            let token; // NEW
-            try { token = await gmail.refresh(connection.refreshToken, signal); } catch (error) { // NEW
-                if (error.code !== 'GMAIL_RECONNECT') throw error; // NEW
-                reconnect.add(connection.id); return { state: 'reconnect' }; // NEW
-            } // NEW
-            await identities.requireSession(); checkSession(session); signal.throwIfAborted(); // NEW: revalidate the active identity after the provider round trip.
-            const invite = parseGardenInvitation(await verifyInvitation(owner, preview.invite, session, preview.project, signal)); // CHANGE
-            const reviewed = parseGardenInvitation(preview.message.block); // NEW
-            if (invite.email !== reviewed.email || invite.code !== reviewed.code || invite.expiresAt !== reviewed.expiresAt || invite.membershipVersion !== reviewed.membershipVersion) throw new Error('The saved invitation changed. Review it again before sending.'); // NEW
-            checkSession(session); checkProject(owner, preview.project); signal.throwIfAborted(); // NEW
-            if (previews.get(owner) !== preview) throw new Error('Review the current invitation before sending it.'); // NEW
-            const result = await gmail.send(token, preview.message); // NEW
-            if (result.state === 'reconnect') reconnect.add(connection.id); // NEW
-            if (previews.get(owner) === preview) previews.delete(owner); // NEW: an uncertain or accepted send requires a fresh review before sending again.
-            return result; // NEW
-        }); // NEW
-    } // NEW
-    /** Forget a closed delivery view and abort any operation that has not submitted mail. */ // NEW
-    function clear(owner) { // NEW
-        if (owner === undefined) previews.clear(); else previews.delete(owner); // NEW
-        for (const operation of operations.values()) if (owner === undefined || operation.owner === owner) operation.controller.abort(new Error('Gmail operation canceled.')); // NEW
-    } // NEW
-    identities.onChange(() => clear()); // NEW
-    return { status, connect, disconnect, prepare, send, clear }; // NEW
-} // NEW
+export function createInviteMail({ identities, baseUrl, reviewMail, allowLoopback = false }) {
+    const reviews = new Map();
+    const origin = baseUrl && globalThis.TrellisExchangeProtocol.origin(baseUrl, allowLoopback);
+    function assertOwner(session) {
+        const current = identities.session();
+        if (!session || current?.identityId !== session.identityId || current.generation !== session.generation)
+            throw Error('Your identity changed. Reopen the invitation.');
+    }
+    async function call(session, action, input = {}, beforeSend = () => {}) {
+        if (!origin) throw Error('Invitation email is unavailable. Use the link or QR code.');
+        assertOwner(session);
+        await identities.requireReadySession();
+        const identityProof = await identities.publicAuthority();
+        const transport = await identities.transport(session.identityId);
+        assertOwner(session);
+        const record = await transport.communities.sign({ kind: 'invitation-mail', version: 1, at: Date.now(), action, input, identityProof });
+        assertOwner(session);
+        beforeSend();
+        const result = await post(origin + '/v1/mail/request', record);
+        assertOwner(session);
+        return result;
+    }
+    function clear(owner, input) {
+        for (const [id, item] of reviews) if ((owner == null || owner === item.owner) && (!input?.operationId || input.operationId === id))
+            reviews.delete(id);
+    }
+    async function prepare(owner, { id, to, version, session }) {
+        assertOwner(session);
+        const sender = await call(session, 'status');
+        if (!sender.email || version !== sender.version || sender.paused) throw Error('Check your verified email and review again.');
+        const invite = await reviewMail(id, owner, session);
+        assertOwner(session);
+        const { link, kind } = invite;
+        const message = invitationMessage({ from: sender.from, replyTo: sender.email, to: invite.to || to, link, kind });
+        const operationId = crypto.randomUUID();
+        for (const [key, item] of reviews) if (item.until < Date.now()) reviews.delete(key);
+        if (reviews.size >= 128) throw Error('Close unused invitation reviews before continuing.');
+        reviews.set(operationId, { owner, session, id, until: Date.now() + 10 * 60000,
+            review: { operationId, version, link, kind, message } });
+        return { ...message, operationId };
+    }
+    async function send(owner, { operationId }) {
+        const item = reviews.get(operationId);
+        function valid() {
+            if (!item || item.owner !== owner || item !== reviews.get(operationId) || item.until <= Date.now())
+                throw Error('Review this invitation again.');
+            assertOwner(item.session);
+        }
+        valid();
+        if (item.pending) throw Error('This delivery is already being processed.');
+        item.pending = true;
+        try {
+            const { session, review, id } = item;
+            const proof = await identities.publicAuthority();
+            valid();
+            const invite = await reviewMail(id, owner, session, binding(proof, review));
+            if (invite.link !== review.link || invite.kind !== review.kind || invite.to && invite.to !== review.message.to)
+                throw Error('The invitation changed. Review again.');
+            const result = await call(session, 'send', { review, token: invite.token }, valid);
+            clear(owner, { operationId });
+            return result;
+        } finally { item.pending = false; }
+    }
+    return {
+        async status() {
+            const session = identities.session(), result = await call(session, 'status');
+            const { profile } = await identities.getProfile(session);
+            assertOwner(session);
+            return { ...result, session: { identityId: session.identityId, generation: session.generation }, suggestion: profile?.email || '' };
+        },
+        begin: (_, { email, session }) => call(session, 'begin', { email: address(email) }),
+        confirm: (_, { challengeId, code, session }) => call(session, 'confirm', { challengeId, code }),
+        prepare, send, clear
+    };
+}

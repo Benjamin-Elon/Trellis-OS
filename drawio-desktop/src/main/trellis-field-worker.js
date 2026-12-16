@@ -34,7 +34,8 @@ export function createFieldWorker({ executable, packaged = false, entry = fileUR
         try { // NEW
             profile = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-field-worker-')); env.TRELLIS_FIELD_WORKER_PROFILE = profile; // NEW
             if (stopping) throw Error('Field processing stopped before launch.'); // NEW
-            child = spawnProcess(executable, packaged ? ['--trellis-field-worker'] : [entry], { env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced' }); // CHANGE: installed applications use their normal ASAR entry point with production fuses intact.
+            // The host and Electron can use different V8 wire versions. Field jobs carry JSON data, including base64 assets.
+            child = spawnProcess(executable, packaged ? ['--trellis-field-worker'] : [entry], { env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'json' }); // CHANGE: installed applications use their normal ASAR entry point with production fuses intact.
         } catch (error) { if (profile) await fs.rm(profile, { recursive: true, force: true }); active = null; task.reject(error); void next(); return; } // NEW
         active = child; let result, failure, received = false; // NEW
         const terminate = () => { // NEW

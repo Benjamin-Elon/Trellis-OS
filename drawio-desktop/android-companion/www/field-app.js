@@ -8,7 +8,7 @@ import { navigationState, ROOT_DESTINATIONS, WORK_DESTINATIONS } from './field-n
 import { createCommunityClient } from './field-community.js'; // NEW
 import { createCommunityUI } from './field-community-ui.js'; // NEW
 import { recoveryControls, recoveryService, restorePhone, reconcileRecovery } from './field-recovery.js'; // CHANGE
-import { createPhoneIdentity, phonePairRequest, renderIdentityCreation, signedMetadata, savePhoneProfile, cityPicker, removeOtherPhone } from './field-identity.js'; // CHANGE
+import { createPhoneIdentity, phonePairRequest, renderIdentityCreation, hasCurrentLicense, renewLicense, reviewLicense, signedMetadata, savePhoneProfile, cityPicker, removeOtherPhone } from './field-identity.js'; // CHANGE
 const p = globalThis.TrellisFieldProtocol, identity = globalThis.TrellisIdentityProtocol;
 const native = globalThis.Capacitor?.registerPlugin ? globalThis.Capacitor.registerPlugin('TrellisSync') : globalThis.Capacitor?.Plugins?.TrellisSync;
 const db = await openStore();
@@ -50,6 +50,13 @@ async function login(password) { // CHANGE
     try { // NEW
         const privateKey = await identity.open(installed.vault, vaultKey, installed.identityId + ':' + installed.deviceId); // CHANGE
         if (account !== installed || generation !== authenticationGeneration) throw Error('The selected identity changed.'); // NEW
+        const active = () => account === installed && generation === authenticationGeneration;
+        if (!await hasCurrentLicense(reduced, installed)) {
+            if (!await renewLicense({ account: installed, state: reduced, privateKey, db, active, node, button, field })) {
+                throw Error('Accept the current TrellisOS terms to log in.');
+            }
+        }
+        if (!active()) throw Error('The selected identity changed.');
         const fieldPrivateKey = installed.fieldVault && await identity.open(installed.fieldVault, vaultKey, installed.identityId + ':field:' + installed.deviceId); // CHANGE
         const remembered = await nativeCall('protectPending', { text: JSON.stringify({ identityId: installed.identityId, deviceId: installed.deviceId, passwordHeads: heads, vaultKey: identity.b64(vaultKey) }) });
         if (account !== installed || generation !== authenticationGeneration) throw Error('The selected identity changed.');
@@ -356,6 +363,14 @@ function renderSettings() {
     if (account.recoveryWarning) main.append(node('p', account.recoveryWarning)); // NEW
     main.append(node('h3', account.profile?.payload.profile.displayName || 'Personal information'),
         node('p', account.homeCity?.payload.city.name || 'Home city unavailable'), button('Edit profile', editProfile),
+        button('License & Permissions', async () => {
+            const credentials = unlocked;
+            const active = () => !!credentials && profileOpen && account === installed && unlocked === credentials;
+            const state = await identity.reduceEvents(installed.events, installed.identityId);
+            if (!active()) return;
+            await reviewLicense({ account: installed, state, privateKey: credentials.privateKey, db, active, node, button, field,
+                onError: error => { if (active()) status.textContent = error.message; } });
+        }),
         node('h3', 'Devices & sync'), devices);
     void identity.reduceEvents(installed.events, installed.identityId).then(state => {
         if (account !== installed || !profileOpen || !devices.isConnected) return;
@@ -408,6 +423,7 @@ function clearSession() { // CHANGE
     authenticationGeneration++; workUI.reset(); communityUI.reset(); communityClient.reset();
     showAttention(0); // NEW
     document.querySelector('dialog[data-message-editor]')?.close();
+    document.querySelector('dialog.trellis-terms-review, dialog.trellis-terms-renewal')?.close();
     if (notifications) void notifications.clear().catch(() => {}); // NEW
     unlocked?.vaultKey?.fill(0);
     if (unlocked) { unlocked.privateKey = null; unlocked.fieldPrivateKey = null; }

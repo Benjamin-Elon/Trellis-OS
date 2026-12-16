@@ -61,11 +61,19 @@ Preferences already explains immediate saving and personal reference city; profi
 
 ## Integration and compatibility <!-- CHANGE -->
 
-`standalone` defaults to true. Only `crop-picker`, `package-picker`, `share-delivery` and `sync-device` remain as non-standalone definitions, supporting automatic ownership within an active parent guide. Browser presentation, explicit/automatic launchers and direct named opens require standalone eligibility. Invalid or internal named requests leave the current interaction unchanged. The Projects library has no Help button. Help/Extras → Quickstart is offered only with an open project, rechecked when the menu opens. Unnamed no-project requests also preserve the current interaction; retained named contextual guides remain available without a project. Retired workflow owners retain finish-or-close instructions without a Guide this workflow action. <!-- CHANGE -->
+`standalone` defaults to true. Crop and package pickers, invitation delivery and device pairing borrow their parent guide. Direct named requests for those internal topics leave the current interaction unchanged. Help → Quickstart resolves the active form or its owning session, then falls back to Browse help with or without an open project.
 
-Native ownership markers remain valid even for retired topics: they preserve nested-form boundaries and prevent unrelated fallback launchers. Reused hosts retire stale launchers, and rebuilt supported headers receive exactly one current accessible launcher. Context changes retain existing recovery/focus behavior. <!-- CHANGE -->
+Native ownership markers identify the active workflow. Rebuilding a heading never adds a help button. The dashboard resolves Team and Tasks dynamically. A dashboard without an active topic lets the native workflow underneath it receive help. An irrigation HUD can transfer ownership only within the same live session and record.
 
-Creator/invitee stage identifiers, ordering, completion evidence and acknowledgements are unchanged. The creator’s `layout` stage retains its journey-only prompts, bed completion and allocation’s Guide layout link even though the contextual definition is retired. The dashboard rechecks its help launcher during existing toolbar refreshes, preserving Team and Task help while Garden and Roadmap offer no standalone guide. Contextual review cannot grant journey credit. Obsolete contextual records are ignored; retained groups use existing recovery to an applicable group. No storage migration or preference reset is introduced. <!-- CHANGE -->
+The full walkthrough and contextual guidance use the same form policies. Progress is personal to the identity on this device. A stored completion is reconsidered when a role, form or route exposes an unlearned task. Changing a tab preserves a pending operation. Changing the identity, native visit or record invalidates it.
+
+## Native evidence
+
+- Planner tracks the selected crop, current demand route and actual Apply result. Allocation accepts a confirmed bed selection and a committed planting.
+- Irrigation compares connected beds before and after a user operation. A pre-existing connection cannot satisfy an unrelated edit.
+- Settings uses the native city picker and dimension parser. Scheduler review uses the confirmed Tasks tab transition. Preview and Save have independent success signals.
+- Inventory obtains the guide independently of its storage adapter. CSA source inspection requires a successful preview for the same garden and year.
+- Project invitation review follows the native dialog. Waiting, rejection and failed operations earn no acceptance credit. Native Occupancy selection and overlay activation retain separate evidence for the full succession exercise.
 
 Displayed/spoken text uses the existing exact-text catalogs. Normal narration generation reuses identical recordings, adds missing recordings and retains historical assets. No audio cleanup or voice change is part of this work. <!-- CHANGE -->
 

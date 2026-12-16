@@ -29,7 +29,7 @@ export function createExchangeVault({ canvas, transport, writeImmutable }) { // 
     /** Prepare inside the garden owner's existing queue; its original signed proposal owns crash retries. */ // NEW
     async function prepare(state, recipients, requestHash) { // NEW
         if (!Array.isArray(recipients) || !recipients.length || new Set(recipients.map(endpoint => endpoint?.payload?.deviceId)).size !== recipients.length) fail('Choose current eligible coordinator encryption endpoints.'); // NEW
-        const eligible = coordinatorCandidates(canvas, state.xml, state.backupConsents || []), own = await transport.endpoint(); // NEW
+        const eligible = coordinatorCandidates(canvas, state.xml, state.backupConsents || [], state), own = await transport.endpoint(); // NEW
         if (own.payload.deviceId !== canvas.coordinatorDeviceId || own.payload.publicKey !== canvas.coordinatorPublicKey || !recipients.some(endpoint => endpointKey(endpoint) === endpointKey(own))) fail('Only the current coordinator prepares its project Exchange vault.'); // NEW
         for (const endpoint of recipients) if (endpoint?.payload?.kind !== 'community-endpoint' || !eligible.some(candidate => candidate.deviceId === endpoint.payload.deviceId && candidate.publicKey === endpoint.payload.publicKey) || !verifyRecord(endpoint, endpoint.payload.publicKey)) fail('Invalid or ineligible Exchange coordinator encryption endpoint.'); // CHANGE
         const prior = state.exchangeVault, previous = prior ? await load(state) : null; // NEW

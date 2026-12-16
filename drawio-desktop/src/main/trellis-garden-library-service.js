@@ -1,4 +1,5 @@
 import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
+import '../../drawio/src/main/webapp/js/trellis-spatial.js';
 import { saveCache } from './trellis-save-cache.js'; // NEW
 import { REVISION, listBounded, readJson as readBoundedJson, readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Identity-scoped catalog orchestration over the existing managed-canvas service. // NEW */
@@ -29,7 +30,7 @@ const escape = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quo
 async function readJson(filename, budget) { return await readBoundedJson(filename, LIMITS.metadata, budget) /* CHANGE: bound received JSON before parsing. */; }
 async function writeJson(filename, value) { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(value), { flag: 'wx', mode: 0o600 }); }
 
-export function createGardenLibraryService({ identities, legacyService, listLegacyLocalCanvases = async () => [], listCities = async () => [], getLocalFolder = () => '', getTrashRoot = () => path.join(getLocalFolder(), '.trellis-trash'), beforeRetire, setLocalFolder, validateLocalPath = async () => {}, validateStandalonePath = validateLocalPath, onCreationTiming }) { // CHANGE
+export function createGardenLibraryService({ identities, legacyService, initializeMaps, listLegacyLocalCanvases = async () => [], listCities = async () => [], getLocalFolder = () => '', getTrashRoot = () => path.join(getLocalFolder(), '.trellis-trash'), beforeRetire, setLocalFolder, validateLocalPath = async () => {}, validateStandalonePath = validateLocalPath, onCreationTiming }) { // CHANGE
     const privatePath = identityId => path.join(identities.identityRoot(identityId), 'local-gardens');
     const catalogPath = identityId => path.join(identities.metadataRoot(identityId), 'catalog');
     const own = () => { const session = identities.session(); if (!session) throw new Error('Log in to Garden library first.'); return session; };
@@ -138,6 +139,20 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         } // NEW
         gardens.sort((a, b) => a.name.localeCompare(b.name)); return { ok: true, folder, gardens }; // NEW
     } // NEW
+    // Keep private map positions out of summaries, browsing caches and signed directory records.
+    function mapGardens(diagram,userId,identityId) {
+        const S=globalThis.TrellisSpatial,now=Date.now();
+        const members=(diagram.store.users||[]).filter(u=>u.portableIdentityId===identityId && !u.disabled && !u.pending);
+        if (members.length!==1 || members[0].id!==userId) return [];
+        return diagram.cells.flatMap(cell=>{
+            const node=cell.node;
+            if (!S.garden(node) || !hasCanvasAccess(diagram,userId,now,[cell])) return [];
+            const point=S.anchor(node.getAttribute(S.key));
+            if (!point) return [];
+            const name=node.getAttribute('garden_name')||node.getAttribute('label')||node.getAttribute('name')||'Garden';
+            return [{name:name.replace(/<[^>]*>/g,''),lat:point.lat,lng:point.lng}];
+        });
+    }
     async function list(input = {}) { // CHANGE: targeted mutation results reuse the same read-only path.
         const session = own();
         const current = await identities.state(session.identityId), errors = [], entries = await catalog(session.identityId, errors, current), daemon = await identities.transport(session.identityId); // CHANGE: Garden Projects lists current protocols without changing retained files or metadata.
@@ -197,6 +212,12 @@ export function createGardenLibraryService({ identities, legacyService, listLega
             const { members: privateMembers, ...publicSummary } = summary || {}; // NEW
             result.push({ ...entry, summary, people, classification, shared: classification === 'shared', starterPending: entry.starterPending === true, source: 'library', userCount: summary?.userCount ?? null, moduleCities: summary?.moduleCities || [], gardenModuleCount: summary?.gardenModuleCount ?? null, locationsComplete: summary?.locationsComplete === true, summaryUpdatedAt: summary?.updatedAt || null, metadataStale: stale, metadataError, distanceKm: nearestDistance(reference, summary?.moduleCities), seeds: local?.seeds ?? null, path: local?.path || null, folderPath: local?.folderPath || null, available: !!local?.available, state: local?.state || 'not-downloaded', reason: local?.reason || (!local?.available ? 'Download from another approved device.' : ''), keepOffline: !!source?.keepOffline }); // CHANGE
             result.at(-1).summary = summary ? publicSummary : null; result.at(-1).departing = !!source?.departing; // CHANGE
+            if (input.scope==='map' && diagram && !metadataError && local?.available && !local.localRemoved &&
+                !source?.departing && !local.revoked && !local.pending && !local.pendingTransport &&
+                !['pending','revoked'].includes(local.state) && summary?.accessible &&
+                summary.diagramId===entry.diagramId && verified?.accessible!==false) {
+                result.at(-1).mapGardens=mapGardens(diagram,entry.workerId,session.identityId);
+            }
             Object.assign(result.at(-1), projectNaming.inspect(session.identityId, entry, local, diagram, suffixes.get(entry.diagramId))); // CHANGE
         }
         if (identities.session()?.identityId !== session.identityId || identities.session()?.generation !== session.generation) throw new Error('The active identity changed while listing projects.'); // NEW
@@ -349,6 +370,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         const entry = { ...(await daemon.libraryDescriptor(managed.shareId)), name, projectName: name, workerId, shared: false, ownerIdentityId: session.identityId, starterPending: true, summary: projectSummary(namedXml, [], true) }; // CHANGE
         timing('descriptor:ready'); // NEW
         await publish(entry); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
+        await initializeMaps?.(session.identityId, diagramId);
         timing('catalog:ready'); // NEW
         return { ok: true, entry, path: managed.diagramPath };
     }
@@ -419,6 +441,7 @@ export function createGardenLibraryService({ identities, legacyService, listLega
         assertCurrent(); // NEW: a late reply cannot publish another identity's private copy into the new session.
         const copy = { ...(await daemon.libraryDescriptor(managed.shareId)), name: copyName, projectName: copyName, workerId: entry.workerId, shared: false, ownerIdentityId: session.identityId }; // CHANGE
         await publish(copy); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
+        await initializeMaps?.(session.identityId, diagramId);
         return { ok: true, entry: copy, path: managed.diagramPath };
     }
     async function download(input) {

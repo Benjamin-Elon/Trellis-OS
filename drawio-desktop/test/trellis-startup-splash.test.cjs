@@ -98,6 +98,7 @@ test('embed and lightbox startup bypass the minimum and retain upstream removal'
 test('markup credits both projects and source plus shipped bundles share the handoff', () => { // NEW
     const html = fs.readFileSync(path.join(webapp, 'index.html'), 'utf8'); // NEW
     assert.match(html, /With thanks to the creators and contributors of draw\.io and Syncthing\./); // NEW
+    assert.match(html,/draw\.io and Syncthing\.<\/p>[^\n]*\s*<p class="trellis-startup-credit">Satellite imagery from Copernicus Sentinel-2, processed by ESA WorldCover\.<\/p>/);
     const main = fs.readFileSync(path.join(webapp, 'js/main.js'), 'utf8'); assert.ok(main.indexOf('TrellisStartupSplash.init()') < main.indexOf("if (typeof AJS")); // NEW
     assert.equal(/<script\b[^>]*>\s*[^\s<]/.test(html), false, 'desktop CSP requires an external startup initializer'); // NEW
     for (const file of ['diagramly/EditorUi.js', 'app.min.js', 'integrate.min.js']) { // NEW

@@ -74,6 +74,8 @@ async function fixture(t, letter = 'A', options = {}) {
         if (endpoint === 'system/status') { if (statusGate) await statusGate; result = { myID: device(letter) }; } // CHANGE
         else if (endpoint === 'config') { // CHANGE
             if (opts.method === 'PUT') { // CHANGE
+                const rejected = options.rejectConfiguration?.();
+                if (rejected) return { ok: false, status: 500, text: async () => rejected };
                 if (configurationFail) throw new Error('Configuration cleanup failed'); // CHANGE
                 const next = JSON.parse(opts.body); await options.beforeApplyConfiguration?.(next); config = next; // CHANGE
             } else result = structuredClone(config); // CHANGE
@@ -86,6 +88,34 @@ async function fixture(t, letter = 'A', options = {}) {
     t.after(async () => { await service.stop(); histories.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }); // CHANGE: allow Windows to finish releasing closed activity-directory watches.
     return { service, histories, root, calls, connections, setConfigurationFail: value => { configurationFail = value; }, setConnectionsFail: value => { connectionsFail = value; }, config: () => config, spawnCount: () => spawnCount, userDataPath, crash: () => process.emit('exit', 1), setStatusGate: gate => { statusGate = gate; }, processes, setShutdown: (gate, exits = true, error = false) => { shutdownGate = gate; shutdownExits = exits; shutdownError = error; }, setKillExits: value => { killExits = value; } }; // CHANGE
 }
+test('Windows retries only a locked configuration rename and preserves the submitted configuration', async t => {
+    let attempts = 0;
+    const locked = 'rename temporary config.xml: The process cannot access the file because it is being used by another process.';
+    const f = await fixture(t, 'A', { rejectConfiguration: () => ++attempts <= 2 ? locked : null });
+    await f.service.start();
+    const writes = f.calls.filter(call => call.endpoint === 'config' && call.method === 'PUT');
+    // Metadata channels may submit a separate configuration once startup succeeds.
+    assert.deepEqual(writes.slice(0, 3).map(write => write.data), Array(3).fill(writes[0].data));
+    assert.deepEqual(f.config(), writes.at(-1).data);
+});
+
+test('a persistent configuration lock has a bounded retry budget', async t => {
+    let attempts = 0;
+    const f = await fixture(t, 'A', { rejectConfiguration: () => {
+        attempts++;
+        return 'rename temporary config.xml: The process cannot access the file because it is being used by another process.';
+    } });
+    await assert.rejects(f.service.start(), /Syncthing request failed \(500\)/);
+    assert.equal(attempts, 5);
+});
+
+test('a permanent configuration error is reported once without exposing the response body', async t => {
+    let attempts = 0;
+    const f = await fixture(t, 'A', { rejectConfiguration: () => { attempts++; return 'invalid configuration at private path'; } });
+    await assert.rejects(f.service.start(), error => /Syncthing request failed \(500\)/.test(error.message) && !error.message.includes('private path'));
+    assert.equal(attempts, 1);
+});
+
 async function setup(f, content = xml()) {
     const source = path.join(f.root, 'original.drawio');
     await fs.writeFile(source, content);
@@ -337,6 +367,29 @@ test('structurally corrupt registry files remain errors and are never overwritte
         assert.equal(f.spawnCount(), 0); assert.equal(await fs.readFile(filename, 'utf8'), bytes); // CHANGE
     } // CHANGE
 }); // CHANGE
+
+test('crop artwork follows the active garden and reopens offline for another member', async t => {
+    const f = await fixture(t), garden = await oldCanvas(f);
+    await f.service.initialize();
+    const context = { diagramPath: garden.diagramPath, diagramId: garden.diagramId, userId: 'admin', documentGeneration: 4 };
+    f.service.setContext(1, context);
+    const images = {};
+    for (const part of ['seedling', 'growing', 'harvest', 'thumbnail']) {
+        const bytes = await fs.readFile(new URL('../drawio/src/main/webapp/img/crops/basil-' + part + '.webp', import.meta.url));
+        images[part] = 'data:image/webp;base64,' + bytes.toString('base64');
+    }
+    const input = { diagramId: garden.diagramId, documentGeneration: 4, images };
+    await assert.rejects(f.service.storeCropArtwork(1, { ...input, documentGeneration: 3 }), /Reopen/);
+    await assert.rejects(f.service.storeCropArtwork(2, input), /Open/);
+    const paths = await f.service.storeCropArtwork(1, input);
+    f.service.forgetContext(1);
+    f.service.setContext(2, { ...context, userId: 'member', documentGeneration: 1 });
+    for (const [part, relativePath] of Object.entries(paths)) {
+        const asset = await f.service.readAsset(2, { shareId: garden.shareId, relativePath }, true);
+        assert.equal('data:image/webp;base64,' + asset.bytes.toString('base64'), images[part]);
+    }
+    assert.equal(f.spawnCount(), 0);
+});
 
 test('local-only assets are scoped to the watched document and directory aliases cannot escape its folder', async t => { // CHANGE
     const f = await fixture(t), old = await oldCanvas(f), assets = path.join(old.folderPath, 'assets'), relativePath = 'assets/0123456789abcdef.png'; // CHANGE
@@ -1117,3 +1170,15 @@ test('native renderer authors require their active identity binding and session 
     active = { identityId: 'identity-bob', generation: 3 }; context('bob'); await assert.rejects(f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' }), /identity changed/i); // CHANGE
     active = null; context('admin'); await assert.rejects(f.service.collaborationAction(1, { shareId: result.shareId, kind: 'get' }), /identity changed/i); // CHANGE
 }); // CHANGE
+
+test('project announcements include the verified community bootstrap and evidence only inside the garden', async () => {
+    const canvas = { shareId: 'garden', protocolVersion: 6, folderPath: path.resolve(os.tmpdir(), 'publication-garden') };
+    const scans = [];
+    const publication = createProjectPublication({
+        canvases: () => [canvas], available: () => true, hasRemoteReplica: () => true,
+        scan: async (_, name) => { scans.push(name); }
+    });
+    const folder = path.join(canvas.folderPath, '.trellis/garden-community');
+    await publication.announce(canvas, ['bootstrap.json', 'evidence.json', 'bootstrap-history/old.json', 'other.json', '../../../profile/evidence.json'].map(name => path.join(folder, name)));
+    assert.deepEqual(scans, ['.trellis/garden-community/bootstrap.json', '.trellis/garden-community/evidence.json']);
+});

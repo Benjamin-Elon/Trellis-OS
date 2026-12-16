@@ -114,7 +114,7 @@
     } // NEW
     /** Both entry points describe the same year-effective declaration and retained planning data. */ // NEW
     function confirmMode(ui, commercial, year, finish, immediate = false) { // NEW
-        const message = (commercial ? 'Enable commercial sales and CSA planning for ' + year + ' onward in every garden? Project use and its licence classification will become Commercial. This does not grant commercial approval; written approval is still required.' : 'Switch every garden to Non-commercial for ' + year + ' onward? Sales and CSA planning will be hidden and disabled. Saved data and individual enable settings are preserved for re-enabling Commercial. Existing CSA agreements can still be fulfilled and settled.') + (immediate ? ' This project setting applies immediately. Closing or discarding the Year Planner does not undo it.' : ' Choose OK in Settings to apply this change.'); // NEW
+        const message = (commercial ? 'Enable commercial sales and CSA planning for ' + year + ' onward in every garden? This changes the project’s commercial features.' : 'Switch every garden to Non-commercial for ' + year + ' onward? Sales and CSA planning will be hidden and disabled. Saved data and individual enable settings are preserved for re-enabling Commercial. Existing CSA agreements can still be fulfilled and settled.') + (immediate ? ' This project setting applies immediately. Closing or discarding the Year Planner does not undo it.' : ' Choose OK in Settings to apply this change.'); // NEW
         if (ui.confirm) ui.confirm(message, () => finish(true), () => finish(false)); else finish(root.confirm(message)); // NEW
     } // NEW
     /** Shared joined buttons keep accessible selection and theme styling identical in both surfaces. */ // NEW
@@ -163,22 +163,74 @@
         } // NEW
     } // NEW
     /** Settings owns the confirmed draft; switching never writes before the caller's OK transaction. */ // CHANGE
-    function settings(ui, row, creating) { // NEW
+    function projectDefaults(ui) {
+        return root.TrellisPreferences?.install(ui).bucket('new-project', [], { global: true });
+    }
+    function preferenceField(ui, onboarding = false) {
+        const label = document.createElement('label'), input = document.createElement('select');
+        label.append('Preferred project use ', input);
+        for (const [value, text] of [['personal','Personal'], ['commercial','Commercial']]) {
+            const option = document.createElement('option');
+            option.value = value; option.textContent = text; input.append(option);
+        }
+        const defaults = onboarding ? null : projectDefaults(ui);
+        function refresh() { input.value = defaults?.read('commercial', false) === true ? 'commercial' : 'personal'; }
+        refresh();
+        return { label, input, refresh, save: () => defaults?.patch({ commercial: input.value === 'commercial' }) };
+    }
+    function setupChoices(host, editable, change) {
+        const group = document.createElement('div');
+        group.className = 'trellis-setup-use';
+        group.setAttribute('role', 'radiogroup');
+        group.setAttribute('aria-label', 'Project use');
+        const name = 'project-use-' + root.crypto.randomUUID();
+        const choices = [
+            ['Personal', 'Grow for yourself, your household or your community.', ['Garden design', 'Crop planning', 'Household demand', 'Irrigation', 'Task management', 'Collaboration']],
+            ['Commercial', 'Grow produce for sale. Includes all Personal tools, plus', ['Sales planning', 'Revenue projections', 'Sales channels', 'CSA management']]
+        ];
+        const radios = choices.map(([title, description, features], index) => {
+            const card = document.createElement('label'), heading = document.createElement('strong');
+            const radio = document.createElement('input'), list = document.createElement('span');
+            radio.type = 'radio'; radio.name = name; radio.value = title.toLowerCase(); radio.disabled = !editable;
+            radio.setAttribute('aria-label', title);
+            radio.addEventListener('change', () => { if (radio.checked) change(index === 1); });
+            heading.append(radio, title);
+            list.textContent = features.map(feature => '✓ ' + feature).join('\n');
+            card.append(heading, description, list); group.append(card);
+            return radio;
+        });
+        host.append(group);
+        return { update(commercial) { radios[Number(commercial)].checked = true; } };
+    }
+    function settings(ui, row, creating, setupHost) {
         const initial = read(ui), editable = root.TrellisProjectLocation.canEdit(ui), year = currentYear(), organization = document.createElement('input'), notice = document.createElement('p'); // CHANGE
         let draft = initial?.version === 2 ? normalize(initial) : initialize(initial, year, !!creating), confirming = false; // NEW
         organization.setAttribute('aria-label', 'Project organisation (optional)'); organization.maxLength = 1000; organization.type = 'text'; organization.value = draft.organization; organization.disabled = !editable; // CHANGE
         organization.style.flex = '1'; organization.style.minWidth = '0'; notice.style.margin = '0'; // CHANGE
-        const toggle = createModeToggle(commercial => { // CHANGE
+        if (setupHost && !initial && projectDefaults(ui)?.read('commercial', false) === true)
+            draft = setMode(draft, true, year);
+        const toggle = setupHost ? setupChoices(setupHost, editable, commercial => {
+            if (editable && root.TrellisProjectLocation.canEdit(ui)) draft = setMode(draft, commercial, year);
+            update();
+        }) : createModeToggle(commercial => {
             if (!editable || confirming) return; confirming = true; update(); // CHANGE
             confirmMode(ui, commercial, year, accepted => { confirming = false; if (accepted && root.TrellisProjectLocation.canEdit(ui)) draft = setMode(draft, commercial, year); update(); }); // CHANGE
         }); // CHANGE
-        row('Project use:', toggle.element); row('Project organisation (optional):', organization); row('License guidance:', notice); // CHANGE
+        if (!setupHost) row('Project use:', toggle.element);
+        const orgRow = row('Project organisation (optional):', organization);
+        if (setupHost) { notice.className = 'trellis-settings-note'; setupHost.append(notice); }
+        else row('License guidance:', notice);
         function update() { // NEW
             const commercial = enabled(draft, year); toggle.update(commercial, !editable || confirming); // CHANGE
-            notice.textContent = (commercial ? 'Written approval is still required before commercial use of Trellis plugin files. This declaration does not grant approval. ' : 'Commercial features are off. ') + 'Applies to ' + year + ' and future years across every garden. Past years retain their previous mode. Each collaborator accepts the terms separately.' + (!editable ? ' Only a project administrator may change this mode.' : '') + (initial?.version !== 2 && !creating ? ' Mode initialization needs an administrator; existing feature availability remains until it is saved.' : '') + (ui.__trellisCommercialModeError ? ' ' + ui.__trellisCommercialModeError : ''); // CHANGE
+            if (setupHost) {
+                orgRow.wrap.hidden = !commercial;
+                notice.textContent = 'Applies to every garden in this project. You can change this later in Project Settings.';
+                return;
+            }
+            notice.textContent = (commercial ? 'Commercial features are on. See License & Permissions on Home for restricted uses. ' : 'Commercial features are off. ') + 'Applies to ' + year + ' and future years across every garden. Past years retain their previous mode. Each collaborator accepts the terms separately.' + (!editable ? ' Only a project administrator may change this mode.' : '') + (initial?.version !== 2 && !creating ? ' Mode initialization needs an administrator; existing feature availability remains until it is saved.' : '') + (ui.__trellisCommercialModeError ? ' ' + ui.__trellisCommercialModeError : ''); // CHANGE
         } // NEW
         update(); // NEW
-        const value = () => editable ? normalize({ ...draft, organization: organization.value }) : initial; // CHANGE
+        const value = () => editable ? normalize({ ...draft, organization: setupHost && !enabled(draft, year) ? draft.organization : organization.value }) : initial;
         function changed() { return JSON.stringify(value()) !== JSON.stringify(initial); } // NEW
         return { // NEW
             changed, // NEW
@@ -193,5 +245,5 @@
             apply() { if (changed()) write(ui, value()); } // NEW
         }; // NEW
     } // NEW
-    root.TrellisProjectLicense = Object.freeze({ ATTR, categories, normalize, fromCells, read, metadata, write, settings, createModeToggle, changeMode, currentYear, enabled, initialize, setMode, validateChange, summary, commercialEnabled, migrate, install }); // CHANGE
+    root.TrellisProjectLicense = Object.freeze({ ATTR, categories, normalize, fromCells, read, metadata, write, settings, preferenceField, projectDefaults, createModeToggle, changeMode, currentYear, enabled, initialize, setMode, validateChange, summary, commercialEnabled, migrate, install }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

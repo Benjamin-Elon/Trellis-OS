@@ -190,7 +190,7 @@
 
 	function updateCloseLabel(splashDialog, outerDialog) {
 		var closeButton = getDirectCloseButton(outerDialog != null ? outerDialog.container : null) || // CHANGE
-			(outerDialog != null ? outerDialog.trellisSplashExitButton : null); // NEW: retain the original control for Change license.
+			(outerDialog != null ? outerDialog.trellisSplashExitButton : null); // NEW: retain the original control for License & Permissions.
 
 		if (closeButton != null) {
 			var isComplete = splashDialog.isTrellisLicenseWizardComplete == null ||
@@ -835,24 +835,7 @@
 				var copy = heading.nextElementSibling;
 
 				if (copy != null && !copy.classList.contains('trellis-saved-license-copy')) {
-					var savedText = copy.textContent;
-					var signerMarker = '. Signed by ';
-					var signerIndex = savedText.indexOf(signerMarker);
 					addClass(copy, 'trellis-saved-license-copy');
-
-					if (signerIndex >= 0) {
-						copy.textContent = '';
-						var pathLine = container.ownerDocument.createElement('div');
-						var signerLine = container.ownerDocument.createElement('div');
-						var signerText = 'Signed by ' + savedText.substring(signerIndex + signerMarker.length);
-						if (/\.\.$/.test(signerText)) signerText = signerText.substring(0, signerText.length - 1);
-						pathLine.className = 'trellis-saved-license-path';
-						signerLine.className = 'trellis-saved-license-signer';
-						pathLine.textContent = savedText.substring(0, signerIndex + 1);
-						signerLine.textContent = signerText;
-						copy.appendChild(pathLine);
-						copy.appendChild(signerLine);
-					}
 				}
 
 				ensureSavedLicenseAvatar(sections[i]);
@@ -880,7 +863,7 @@
 				addClass(buttons[i], 'trellis-secondary-action');
 				addClass(buttons[i], 'trellis-button-open');
 				prependButtonIcon(buttons[i], 'open');
-			} else if (buttons[i].textContent.indexOf('Change license') >= 0) {
+			} else if (buttons[i].textContent.indexOf('License & Permissions') >= 0) {
 				addClass(buttons[i], 'trellis-change-license');
 				addClass(buttons[i], 'trellis-button-neutral');
 			}

@@ -26,10 +26,11 @@ app.whenReady().then(async () => { // NEW
     } // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); }); // NEW
     try { // NEW
-        const webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
+        const webapp = path.join(project, 'drawio/src/main/webapp');
+        const webRoot = require('node:url').pathToFileURL(webapp + path.sep).href;
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0;background:#eef3ef;overflow:hidden"><div id="graph" style="width:100%;height:100vh"></div></body>'); await win.loadFile(host); // CHANGE: native references require the secure file origin used by the application.
         win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); // CHANGE: focus hidden Chromium for native keyboard input.
-        await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
+        await run(`document.head.appendChild(document.createElement('base')).href=${JSON.stringify(webRoot)}; window.mxLoadResources=false;window.mxLoadStylesheets=false;`);
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8'));
         await run(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); await run(fs.readFileSync(path.join(webapp,'js/trellis-local-view.js'),'utf8')); // NEW: mirror the task presentation dependencies loaded by index.html. // NEW
         await run(String.raw`
@@ -37,6 +38,7 @@ app.whenReady().then(async () => { // NEW
             graph.convertValueToString=cell=>cell.value?.getAttribute?cell.value.getAttribute('label')||cell.value.getAttribute('title')||'':String(cell.value||'');
             window.historyManager=new mxUndoManager();graph.getModel().addListener(mxEvent.UNDO,(_sender,event)=>historyManager.undoableEditHappened(event.getProperty('edit')));
             const actions=new Map(); window.ui={editor:{graph,undoManager:historyManager,addListener(){},fireEvent(){}},actions:{addAction(id,fn){actions.set(id,{funct:fn});},get:id=>actions.get(id)},menus:{get(){return null;}},setStatus(){},handleError(error){throw error;}};
+            ui.editor.getGraphXml = () => new mxCodec().encode(graph.getModel());
             window.Draw={loadPlugin:callback=>callback(ui)};window.TrellisContextMenu={install(){},register(){}};window.alert=message=>{throw new Error(message);}; // CHANGE: report fixture failures without blocking on an invisible native alert.
             function cell(parent,id,attrs,x=0,y=0,w=180,h=80){const node=mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([key,value])=>node.setAttribute(key,value));return graph.insertVertex(parent,id,node,x,y,w,h,'');}
             window.garden=cell(null,'garden',{garden_module:'1',label:'Market garden',trellis_owner_user_id:'fixture-owner',trellis_reference_pending:'1'},20,20,1000,700); // CHANGE: initialize only a genuinely new garden.
@@ -46,19 +48,78 @@ app.whenReady().then(async () => { // NEW
             window.board=cell(taskModule,'board',{board_key:'MAIN_KANBAN_BOARD',task_view_mode:'FULL',label:'Garden tasks'},0,0,900,620);
             window.lane=cell(board,'lane',{lane_key:'TODO',status:'TODO'},0,0,200,500);
             window.card=cell(lane,'harvest-task',{kanban_card:'1',title:'Harvest tomatoes',task_type_id:'harvesting',task_quantity_basis:'plants',task_quantity_value:'20',workflow_state:'STAGED',linkedTo:'planting',scheduler_rule_id:'harvest',scheduler_task_key:'harvest::0',start:'2030-08-01',end:'2030-08-02',task_planning_override_json:'{}'},0,0,180,80);
-            source.value.setAttribute('linkedTo',card.id);
+            window.bedTask=cell(lane,'bed-task',{kanban_card:'1',title:'Prepare bed',task_type_id:'bed_preparation',task_quantity_basis:'m2',task_quantity_value:'1.2',workflow_state:'STAGED',linkedTo:'planting',task_planning_override_json:'{}'},0,110,180,80);
+            source.value.setAttribute('linkedTo',[card.id,bedTask.id].join(','));
             graph.__trellisModules={findExistingCompanionTask:target=>target===garden?taskModule:null};void 0;
         `); // NEW
         for (const name of ['Garden_Equipment.js', 'Garden_Task_Manager.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
         await initializeNativeGarden(win); // CHANGE: task types, tools and capabilities come from a real accepted native catalog.
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')) + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
-        await run(`const equipment=graph.__trellisEquipment, inventory=equipment.readEquipmentInventory(garden);inventory.forEach(item=>{if(item.status==='owned')item.skillLevelRequired='none';});equipment.writeEquipmentInventory(garden,inventory);equipment.openDialog(garden);[...document.querySelectorAll('.trellis-eq-table tbody tr')].find(row=>row.textContent.includes('Bypass Pruners')).click();void 0;`); // NEW
+        await run(`const equipment=graph.__trellisEquipment, inventory=equipment.readEquipmentInventory(garden);
+            inventory.forEach(item=>{
+                if(item.status==='owned') item.skillLevelRequired='none';
+                if(item.id==='eq_wheelbarrow' && !item.relevantTaskTypes.includes('bed_preparation')) item.relevantTaskTypes.push('bed_preparation');
+            });
+            equipment.writeEquipmentInventory(garden,inventory);equipment.openDialog(garden);[...document.querySelectorAll('.trellis-eq-table tbody tr')].find(row=>row.textContent.includes('Bypass Pruners')).click();void 0;`);
         const desktop = await run(`({tabs:document.querySelectorAll('.trellis-eq-editor-tab').length,maintenance:document.querySelector('[data-section="maintenance"]').open,tasks:document.querySelector('[data-section="plannedTasks"]').textContent})`); // NEW
         assert.equal(desktop.tabs, 0); assert.equal(desktop.maintenance, false); assert.match(desktop.tasks, /Harvest tomatoes/); // NEW
         await run(`const name=[...document.querySelectorAll('.trellis-eq-field')].find(field=>field.querySelector('label')?.textContent==='Name').querySelector('input');name.focus();name.select();void 0;`); // NEW
         await win.webContents.insertText('Precision pruners'); // NEW
         assert.equal(await run(`document.activeElement.value`), 'Precision pruners'); // NEW
-        await capture('equipment-desktop'); // NEW
+        // Native definition writes deliberately exclude stock. Enter it through the actual editor.
+        await run(`for(const [label,value] of Object.entries({'Quantity':'3','Storage location':'Potting shed',
+            'Last maintenance date':'2026-10-15','Maintenance Cost ($)':'8','Maintenance Time (hours)':'0.25','Replacement Cost ($)':'36'})){
+            const input=document.querySelector('input[aria-label="'+label+'"]');
+            input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
+        }void 0`);
+        assert.equal(await run("document.querySelector('.eq-stepper input').value"),'3');
+        assert.match(await run("document.querySelector('.eq-service').textContent"),/2027-10-15.*3 tools.*24\.00/);
+        await capture('equipment-desktop');
+        await run("document.querySelector('.trellis-eq-browse').click();void 0");
+        const art = await run(`(async()=>{
+            const images = [...document.querySelectorAll('.trellis-eq-preset img')];
+            await Promise.all(images.map(img=>img.decode()));
+            return [images.length,images.every(img=>img.naturalWidth===128 && img.width===64)];
+        })()`);
+        assert.deepEqual(art,[65,true]);
+        await run(`document.querySelector('[data-preset="eq_wheelbarrow"]').scrollIntoView({block:'center'});
+            document.querySelector('[data-preset="eq_wheelbarrow"]').click();
+            document.querySelector('.eq-choice input[value=owned]').click();void 0`);
+        async function checkPreviewFields() {
+            assert.equal(await run(`[...document.querySelectorAll('.eq-location input, .eq-preview-actions button')].every(el=>{
+                el.scrollIntoView({block:'nearest'});
+                const box=el.getBoundingClientRect();
+                return box.width>0 && el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+            })`),true);
+        }
+        await checkPreviewFields();
+        await capture('catalogue');
+        win.setSize(540,780); await delay(120);
+        await run("window.Trellis.ui.dialogTheme.setNightMode(true);document.querySelector('.eq-results-back').click();void 0");
+        await capture('catalogue-narrow-dark');
+        assert.equal(await run("((grid)=>grid.scrollWidth<=grid.clientWidth+1)(document.querySelector('.trellis-eq-catalogue-grid'))"),true);
+        await run("document.querySelector('[data-preset=eq_wheelbarrow]').click();void 0");
+        await checkPreviewFields();
+        await capture('library-detail-narrow');
+        win.setSize(390,740); await delay(120);
+        await checkPreviewFields();
+        assert.equal(await run("((p)=>p.scrollWidth<=p.clientWidth+1)(document.querySelector('.eq-preview'))"),true);
+        await run("document.querySelector('.eq-preview').scrollTop=0;void 0");
+        await capture('library-detail-compact');
+        await run("document.querySelector('.eq-results-back').click();void 0");
+        assert.equal(await run("((p)=>p.scrollWidth<=p.clientWidth+1)(document.querySelector('.eq-results'))"),true);
+        await capture('library-list-compact');
+        await run("window.Trellis.ui.dialogTheme.setNightMode(false);[...document.querySelectorAll('button')].find(b=>b.textContent==='Back to inventory').click();void 0");
+        win.setSize(1440,980); await delay(120);
+        await run(`document.querySelector('[data-section=maintenance]').open=true;
+            document.querySelector('.eq-service').scrollIntoView({block:'center'});void 0`);
+        await capture('maintenance');
+        await run(`document.querySelector('[data-section=maintenance]').open=false;
+            document.querySelector('[data-section=plannedTasks]').open=true;
+            window.Trellis.ui.dialogTheme.setNightMode(true);
+            document.querySelector('[data-section=plannedTasks]').scrollIntoView({block:'center'});void 0`);
+        await capture('planned-tasks-midnight');
+        await run("window.Trellis.ui.dialogTheme.setNightMode(false);void 0");
         await run(`document.querySelector('[data-section="taskTypes"]').open=true;const link=document.querySelector('[data-section="taskTypes"] input[value="pruning"]');link.focus();window.originalPruningLink=link.checked;void 0;`); // NEW
         win.webContents.focus(); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: ' ' }); win.webContents.sendInputEvent({ type: 'char', keyCode: ' ' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' }); await delay(100); // NEW
         assert.deepEqual(await run(`({focused:document.activeElement.value,checked:document.activeElement.checked})`), { focused: 'pruning', checked: !(await run(`originalPruningLink`)) }); // NEW
@@ -83,6 +144,7 @@ app.whenReady().then(async () => { // NEW
         await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Edit tool time rules').click();void 0;`); // CHANGE
         assert.equal(await run(`document.querySelector('[data-section="effects"]').open`), true); // CHANGE
         await run(`[...document.querySelectorAll('button')].find(button=>button.textContent==='Planning settings').click();document.querySelector('[data-planning-tab="taskTypes"]').click();void 0;`); // CHANGE
+        await run(`[...document.querySelectorAll('.trellis-eq-task-choice')].find(b=>b.textContent==='Bed Preparation').click();void 0;`);
         await run(`window.alert=message=>{window.lastEquipmentAlert=message;};window.savedTaskTypes=garden.value.getAttribute('task_type_registry_json');const rate=document.querySelector('[data-work-unit] input[type="number"]');rate.focus();rate.select();void 0;`); // CHANGE
         await win.webContents.insertText('1e'); // CHANGE
         assert.equal(await run(`document.querySelector('[data-work-unit] input[type="number"]').validity.badInput`), true); // CHANGE
@@ -121,12 +183,53 @@ app.whenReady().then(async () => { // NEW
         win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await delay(100); // NEW
         assert.equal(await run(`document.querySelector('${selector}').open`), true, 'Enter opens the native equipment disclosure'); // NEW
         await run(`for(const id of ['eq_bypass_pruners','eq_wheelbarrow']){const check=document.querySelector('${selector} input[value="'+id+'"]');check.click();}void 0;`); // NEW
-        await capture('task-tools'); // NEW
+        await capture('task-tools');
+        assert.ok(await run(`document.querySelectorAll('${selector} label img[width="28"]').length >= 2`));
         await run(`[...document.querySelectorAll('${selector} button')].find(button=>button.textContent==='Apply tools').click();void 0;`); await delay(150); // NEW
         const selected = await run(`({ids:JSON.parse(card.value.getAttribute('task_equipment_ids')),hours:Number(card.value.getAttribute('task_estimated_hours')),label:document.querySelector('${selector} summary').textContent,start:card.value.getAttribute('start'),end:card.value.getAttribute('end')})`); // NEW
         assert.deepEqual(selected.ids.sort(), ['eq_bypass_pruners', 'eq_wheelbarrow']); assert.ok(selected.hours > 0); assert.match(selected.label, /Selected tools/); // NEW
         assert.equal(selected.start, '2030-08-01'); assert.equal(selected.end, '2030-08-02'); // NEW
-        await capture('task-selected-tools'); // NEW
+        await capture('task-selected-tools');
+        assert.equal(await run(`document.querySelectorAll('${selector} summary img[width="20"]').length`),2);
+        await run(`graph.setSelectionCell(bedTask);graph.view.validate();void 0;`);
+        await delay(200);
+        const draft = await run(`(() => {
+            const tools = document.querySelector('${selector}');
+            tools.open = true;
+            for (const id of ['eq_shovel_round_point','eq_wheelbarrow']) tools.querySelector('input[value="'+id+'"]').click();
+            const before = bedTask.value, preview = tools.querySelector('.trellis-task-equipment-preview').textContent;
+            for (let i=0;i<3;i++) mxUtils.getXml(ui.editor.getGraphXml());
+            graph.view.validate();
+            return {preview, replaced: before !== bedTask.value};
+        })()`);
+        assert.equal(draft.replaced, true, 'native serialization exercises XML replacement');
+        await capture('bed-preparation-tools');
+        const ids = ['eq_shovel_round_point','eq_wheelbarrow'];
+        assert.deepEqual(await run(`(() => {
+            const tools = document.querySelector('${selector}');
+            return {open:tools.open, ids:[...tools.querySelectorAll('input:checked')].map(input=>input.value).sort(),
+                preview:tools.querySelector('.trellis-task-equipment-preview').textContent};
+        })()`), {open:true, ids, preview:draft.preview});
+        await run(`[...document.querySelectorAll('${selector} button')].find(button=>button.textContent==='Apply tools').click();void 0;`);
+        await capture('bed-preparation-saved');
+        const saved = await run(`(() => {
+            const read = cell => ({ids: JSON.parse(cell.getAttribute('task_equipment_ids', 'null'))?.sort(), hours:cell.getAttribute('task_estimated_hours')});
+            const label = document.querySelector('${selector} summary').textContent, current = read(bedTask);
+            historyManager.undo();
+            const undone = !bedTask.value.hasAttribute('task_equipment_ids') && !bedTask.value.hasAttribute('task_estimated_hours');
+            historyManager.redo();
+            const redone = read(bedTask);
+            const doc = mxUtils.parseXml(mxUtils.getXml(ui.editor.getGraphXml()));
+            const reopened = new mxCodec(doc).decode(doc.documentElement, new mxGraphModel());
+            return {label, current, undone, redone, reopened:read(reopened.getCell(bedTask.id))};
+        })()`);
+        assert.match(saved.label, /Selected tools/);
+        assert.deepEqual(saved.current.ids, ids);
+        assert.ok(Number(saved.current.hours) > 0);
+        assert.ok(draft.preview.includes('Estimated workload: ' + Math.round(Number(saved.current.hours)*60) + ' minutes'));
+        assert.equal(saved.undone, true);
+        assert.deepEqual(saved.redone, saved.current);
+        assert.deepEqual(saved.reopened, saved.current);
         console.log('EQUIPMENT_RESULT:' + JSON.stringify({ desktop, narrow, selected, screenshots: output })); // NEW
         win.destroy(); app.exit(0); // NEW
     } catch (error) { console.error(error.stack || error); try { await capture('failure'); } catch (_) {} win.destroy(); app.exit(1); } // NEW

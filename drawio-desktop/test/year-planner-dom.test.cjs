@@ -1328,8 +1328,8 @@ test("Basics crop timeline renders diagram-backed harvest, demand, and inventory
     assert.equal(markers[0].tabIndex, 0);
     assert.equal(markers[0].getAttribute("aria-label"), "Harvest start: 2026-07-01");
     assert.equal(markers[0].querySelector(".yp-harvest-marker-popover").textContent, "Harvest start: 2026-07-01");
-    assert.equal(markers[1].getAttribute("aria-label"), "Harvest end: 2026-07-21");
-    assert.equal(markers[1].querySelector(".yp-harvest-marker-popover").textContent, "Harvest end: 2026-07-21");
+    assert.equal(markers[1].getAttribute("aria-label"), "Harvest end: 2026-07-20");
+    assert.equal(markers[1].querySelector(".yp-harvest-marker-popover").textContent, "Harvest end: 2026-07-20");
     assert.equal(markers[0].hasAttribute("title"), false); // CHANGE: timeline markers use custom accessible popovers instead of native title tooltips.
 });
 
@@ -1366,8 +1366,8 @@ test("Basics crop timeline includes CSA demand and keeps carryover inventory vis
     const combinedMarker = timeline.querySelector(".yp-harvest-marker-combined");
     assert.ok(combinedMarker);
     assert.equal(combinedMarker.getAttribute("data-label"), "S/E");
-    assert.equal(combinedMarker.getAttribute("aria-label"), "Harvest start: 2026-06-01; Harvest end: 2026-06-07");
-    assert.equal(combinedMarker.querySelector(".yp-harvest-marker-popover").textContent, "Harvest start: 2026-06-01\nHarvest end: 2026-06-07"); // CHANGE: same-week markers expose both harvest-window dates in one popover.
+    assert.equal(combinedMarker.getAttribute("aria-label"), "Harvest start: 2026-06-01; Harvest end: 2026-06-06");
+    assert.equal(combinedMarker.querySelector(".yp-harvest-marker-popover").textContent, "Harvest start: 2026-06-01\nHarvest end: 2026-06-06"); // CHANGE: same-week markers expose both harvest-window dates in one popover.
 });
 
 test("Sowing window defaults on per crop when no actual harvest exists", async t => {

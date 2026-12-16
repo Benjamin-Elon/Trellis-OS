@@ -52,7 +52,7 @@ void (async () => { // NEW
     phases.scriptsMs = performance.now() - started; await evaluate('Draw.loadPlugin(ui=>window.startupUi=ui);true'); // NEW
     if (seed) { // CHANGE: measured launches observe controls without waiting for diagnostic plugin registration.
         await evaluate('Draw.loadPlugin(ui=>window.startupUi=ui);true'); await until('!!window.startupUi'); // CHANGE
-        await evaluate("localStorage.setItem('trellis.licenseWizard.v2',JSON.stringify({version:'2',path:'personal',contactGuidance:false,oathCompletedAt:'2026-01-01T00:00:00Z',name:'Startup fixture',signature:'Startup fixture',email:'fixture@example.test'}));startupUi.hideDialog();startupUi.showSplash(true);true"); // CHANGE
+        await evaluate("localStorage.setItem('trellis.licenseWizard.v3',JSON.stringify({version:'3',termsVersion:'3',declaration:'ordinary',path:'personal',contactGuidance:false,oathCompletedAt:'2026-01-01T00:00:00Z',name:'Startup fixture',signature:'Startup fixture',email:'fixture@example.test'}));startupUi.hideDialog();startupUi.showSplash(true);true"); // CHANGE
     } // NEW
     await until("(()=>{const image=document.querySelector('.trellis-splash-bg-image'),actions=document.querySelector('.trellis-splash-actions');return !!image?.complete&&image.naturalWidth>0&&!!actions&&actions.getBoundingClientRect().height>0&&[...actions.querySelectorAll('button')].every(button=>!button.disabled);})()"); // NEW
     if (seed) { // NEW
@@ -70,4 +70,4 @@ void (async () => { // NEW
     const maxRendererGapMs = await evaluate('startupBeats.maximum'); // NEW
     fs.writeFileSync(output + '.png', (await window.webContents.capturePage()).toPNG()); // NEW
     await finish(shellMs <= 5000 && trayMs <= 5000 && maxMainGapMs < 1000 && maxRendererGapMs < 1000 ? 0 : 1, { verificationMs, maxRendererGapMs, loggedIn: true }); // NEW
-})().catch(async error => { let state; try { state = await evaluate("({ready:document.readyState,splash:!!document.querySelector('.trellis-splash-root'),image:document.querySelector('.trellis-splash-bg-image')?.outerHTML,actions:document.querySelector('.trellis-splash-actions')?.outerHTML,license:!!localStorage.getItem('trellis.licenseWizard.v2')})"); } catch (_) {} await finish(1, { error: error.stack, state }); }); // CHANGE
+})().catch(async error => { let state; try { state = await evaluate("({ready:document.readyState,splash:!!document.querySelector('.trellis-splash-root'),image:document.querySelector('.trellis-splash-bg-image')?.outerHTML,actions:document.querySelector('.trellis-splash-actions')?.outerHTML,license:!!localStorage.getItem('trellis.licenseWizard.v3')})"); } catch (_) {} await finish(1, { error: error.stack, state }); }); // CHANGE

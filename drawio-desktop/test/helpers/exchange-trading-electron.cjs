@@ -30,22 +30,22 @@ app.whenReady().then(async () => { // CHANGE
             window.field=text=>[...document.querySelectorAll('label')].find(node=>node.querySelector('span')?.textContent===text)?.querySelector('select,input,textarea');void 0; // CHANGE
         `); // CHANGE
         for (const name of ['Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // CHANGE
-        await run('TrellisInventories.openExchange();void 0;'); await waitFor("!!field('Community')", 'community control'); // CHANGE
+        await run('TrellisInventories.openExchange({seeds:true});void 0;'); await waitFor("!!field('Community')", 'community control'); // CHANGE
         await run("field('Community').value='community';field('Community').dispatchEvent(new Event('change'));void 0;"); await waitFor("!!button('Offer: Basil · 12 seeds · North district')", 'public listing'); // CHANGE
-        await run("button('Offer: Basil · 12 seeds · North district').click();button('Prepare seed request').click();void 0;"); await waitFor("!!field('Receiving garden')", 'private request'); // CHANGE
+        await run("button('Offer: Basil · 12 seeds · North district').click();button('Request seeds').click();void 0;"); await waitFor("!!field('Receiving garden')", 'private request'); // CHANGE
         await run("field('Receiving garden').value='0';field('Receiving garden').dispatchEvent(new Event('change'));window.quantity=field('Receiving garden').closest('form').querySelector('input[type=number]');quantity.focus();quantity.select();void 0;"); // CHANGE
-        await win.webContents.insertText('7'); await run("quantity.dispatchEvent(new Event('input'));button('Submit exact request').click();void 0;"); // CHANGE
+        await win.webContents.insertText('7'); await run("quantity.dispatchEvent(new Event('input'));button('Send request').click();void 0;"); // CHANGE
         await waitFor('commands.length===1&&lookups.length===1', 'request exact lookup'); // CHANGE
         assert.equal(await run('document.activeElement===quantity'), true); assert.equal(await run('quantity.value'), '7'); assert.equal(await run("commands[0].data.offers[0].seeds"), 7); // CHANGE
-        assert.ok(await run("localStorage.getItem('trellis-exchange-seed-request-v1:alice')")); assert.equal(await run("button('Submit exact request').disabled"), true); // CHANGE
-        await run("outcome='unknown';button('Check request outcome').click();void 0;"); await waitFor("!button('Retry exact request').disabled", 'unchanged retry'); // CHANGE
-        await run("button('Retry exact request').click();void 0;"); await waitFor('commands.length===2&&lookups.length===3', 'retried exact request'); // CHANGE
+        assert.ok(await run("localStorage.getItem('trellis-exchange-seed-request-v1:alice')")); assert.equal(await run("button('Send request').disabled"), true); // CHANGE
+        await run("outcome='unknown';button('Check request status').click();void 0;"); await waitFor("!button('Retry request').disabled", 'unchanged retry'); // CHANGE
+        await run("button('Retry request').click();void 0;"); await waitFor('commands.length===2&&lookups.length===3', 'retried exact request'); // CHANGE
         assert.deepEqual(await run('commands[1]'), await run('commands[0]')); // CHANGE
-        await run("button('Close request form').click();outcome='pending';button('Open seed agreement · Kitchen garden').click();void 0;"); await waitFor("!!button('Record whole handover · line 1')", 'whole-line action'); // CHANGE
-        await run("window.message=field('Private message · Kitchen garden');message.value='Keep my pickup draft';message.focus();button('Record whole handover · line 1').click();void 0;"); // CHANGE
+        await run("button('Close request form').click();outcome='pending';button('Open seed agreement · Kitchen garden').click();void 0;"); await waitFor("!!button('I handed over 5 seeds')", 'whole-line action'); // CHANGE
+        await run("window.message=field('Private message · Kitchen garden');message.value='Keep my pickup draft';message.focus();button('I handed over 5 seeds').click();void 0;"); // CHANGE
         await waitFor('commands.length===3&&lookups.length===4', 'handover exact lookup'); assert.equal(await run('commands[2].kind'), 'trade.handover'); // CHANGE
         assert.ok(await run("localStorage.getItem('trellis-exchange-private-pending-v1:alice:trade:trade')")); assert.equal(await run('document.activeElement===message'), true); assert.equal(await run('message.value'), 'Keep my pickup draft'); // CHANGE
-        assert.equal(await run("button('Retry exact trade action').disabled"), true); assert.equal(await run("button('Record whole handover · line 1').disabled"), true); assert.equal(await run("document.getElementById('underlying').value"), 'Unsaved annual plan'); // CHANGE
+        assert.equal(await run("button('Retry exact trade action').disabled"), true); assert.equal(await run("button('I handed over 5 seeds').disabled"), true); assert.equal(await run("document.getElementById('underlying').value"), 'Unsaved annual plan'); // CHANGE
         await run("message.closest('article').scrollIntoView({block:'center'});void 0;"); await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // CHANGE
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
         fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'pending-trading.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // CHANGE
@@ -62,7 +62,7 @@ app.whenReady().then(async () => { // CHANGE
         `); // NEW
         await waitFor("!!button('Seed agreement · Kitchen garden')&&!!field('Community')", 'Activity row and workflow'); // NEW
         await run("button('Seed agreement · Kitchen garden').click();void 0;"); // NEW
-        await waitFor("readWrites.length===1&&document.activeElement===button('Record whole handover · line 1')", 'read acknowledgment and exact action focus'); // NEW
+        await waitFor("readWrites.length===1&&document.activeElement===button('I handed over 5 seeds')", 'read acknowledgment and exact action focus'); // NEW
         assert.equal(await run('readWrites[0].through'), 'signed-cutoff'); // NEW
         await run("window.message=field('Private message · Kitchen garden');message.value='Activity session draft';message.dispatchEvent(new Event('input'));button('Close').click();TrellisInventories.openExchange({activity:true});void 0;"); // NEW
         await waitFor("!!button('Seed agreement · Kitchen garden')&&!!field('Community')", 'reopened Activity'); // NEW

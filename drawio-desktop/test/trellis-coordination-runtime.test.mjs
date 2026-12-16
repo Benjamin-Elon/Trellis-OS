@@ -6,14 +6,15 @@ import os from 'node:os'; // NEW
 import path from 'node:path'; // NEW
 import { createSyncthingService } from '../src/main/trellis-syncthing-service.js'; // NEW
 import { signRecord, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // NEW
-import { cleanupRuntimeServices, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // NEW
+import { loopbackPeer, cleanupRuntimeServices, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // NEW
 
 test('three native peers honor uptime order, persist voluntary withdrawal, and replace a failed successor', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 420000 }, async t => { // NEW
     const diagnostics = [], lifecycle = [], priorStops = []; let latestStatus; // CHANGE
+    await fs.mkdir(path.resolve('.test-artifacts/coordination'), { recursive: true });
     const phase = label => fs.appendFile(path.resolve('.test-artifacts/coordination/runtime-phases.log'), Date.now() + ' ' + label + '\n'); // NEW: retain the last completed operation if a native call stalls.
     await phase('starting'); // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-coordination-runtime-')), addresses = new Map(), offsets = [0, 0, 0]; // NEW
-    const services = ['alice', 'bob', 'carla'].map((name, index) => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.resolve('vendor/syncthing'), monotonic: () => performance.now() + offsets[index], setStartup: async () => {}, onLifecycle: event => lifecycle.push({ service: name, ...event }), onCoordinationDiagnostic: value => diagnostics.push(value), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] })); // NEW
+    const services = ['alice', 'bob', 'carla'].map((name, index) => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.resolve('vendor/syncthing'), monotonic: () => performance.now() + offsets[index], setStartup: async () => {}, onLifecycle: event => lifecycle.push({ service: name, ...event }), onCoordinationDiagnostic: value => diagnostics.push(value), ...loopbackPeer(addresses) })); // NEW
     t.after(async () => { try { await cleanupRuntimeServices(services, root, { priorStops }); } finally { await fs.writeFile(path.resolve('.test-artifacts/coordination/runtime-lifecycle.json'), JSON.stringify(lifecycle, null, 2)); } }); // CHANGE
     const [alice, bob, carla] = services, ids = [], projectPaths = []; // NEW
     for (const service of services) { await phase('start peer ' + ids.length); await service.start(); await phase('started peer ' + ids.length); ids.push((await service.getTransportIdentity()).deviceId); } // NEW

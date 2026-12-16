@@ -81,6 +81,26 @@ export async function createExchangeBroker({ root, now = Date.now, maxExchanges 
             for (const message of value.messages) { if (message.sequence <= after) continue; if (message.sender !== recipient) { const size = Buffer.byteLength(JSON.stringify(message)); if (messages.length && bytes + size > maxMessageBytes) break; messages.push(message); bytes += size; } cursor = message.sequence; } // NEW
             return { version: 1, kind: value.kind, expiresAt: value.expiresAt, cursor, messages }; // CHANGE: bounded pages never advance past an undelivered message.
         }), // NEW
+        // NEW: A guest can check a scoped permit but cannot mint one. No address or link is stored.
+        mail: (id, capability, input) => run(async () => {
+            const value = await load(id), owner = role(value, capability) === 'owner';
+            if (value.kind === 'pairing' || !value.messages.some(m => m.id === 'invitation' && m.sender === 'owner'))
+                throw failure(403, 'A published invitation is required.');
+            if (input?.action === 'live' && !owner) return { kind: value.kind, expiresAt: value.expiresAt };
+            if (!/^[a-f0-9]{64}$/.test(input?.binding)) throw failure(400, 'Invalid mail review.');
+            const permits = (value.mailPermits || []).filter(item => item.until > now());
+            if (input.action === 'authorize' && owner) {
+                if (permits.length >= 32) throw failure(429, 'Too many pending reviews.');
+                const token = secret();
+                permits.push({ hash: hash(token), binding: input.binding, until: now() + 120000 });
+                await persist(file(id), { ...value, mailPermits: permits });
+                return { token };
+            }
+            if (input.action === 'check' && !owner && typeof input.token === 'string' &&
+                permits.some(item => item.hash === hash(input.token) && item.binding === input.binding))
+                return { kind: value.kind, expiresAt: value.expiresAt };
+            throw failure(403, 'Invitation authorization expired. Review again.');
+        }),
         revoke: (id, capability) => run(async () => { // NEW
             const value = await load(id); if (role(value, capability) !== 'owner') throw failure(403, 'Only the exchange owner may revoke it.'); // NEW
             await persist(file(id), { ...value, closed: true, messages: [], bytes: 0 }); return { ok: true }; // NEW
@@ -140,6 +160,10 @@ export function createExchangeHttpServer({ broker, catalog, recovery, maxBodyByt
                 const script = 'document.getElementById("open").href="trellis://connect"+location.hash;', scriptHash = crypto.createHash('sha256').update(script).digest('base64'), href = download.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); // NEW
                 response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; script-src 'sha256-" + scriptHash + "'; style-src 'none'; base-uri 'none'; frame-ancestors 'none'" }); // NEW
                 response.end('<!doctype html><meta charset="utf-8"><title>Connect with Trellis</title><h1>Connect with Trellis</h1><p>Open this connection in Trellis. If you need to install Trellis, return to this link afterward.</p><p><a id="open" href="trellis://connect">Open Trellis</a></p><p><a href="' + href + '">Install Trellis</a></p><script>' + script + '</script>'); return; // NEW
+            } // NEW
+            if (parts.length === 4 && parts[0] === 'v1' && parts[1] === 'exchanges' && parts[3] === 'mail' && request.method === 'POST') {
+                const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1];
+                return send(response, 200, await broker.mail(parts[2], token, await body(request)));
             } // NEW
             if (parts[0] !== 'v1' || parts[1] !== 'exchanges' || parts.length > 3) throw failure(404, 'Endpoint unavailable.'); // NEW
             const capability = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization || '')?.[1]; // NEW

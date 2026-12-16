@@ -1,3 +1,4 @@
+const enterDiagramView = require('./diagram-view.cjs');
 /** Run inside the existing isolated desktop fixture. Only synthetic crop inputs cross the test seam. */ // NEW
 const fs = require('node:fs');
 const path = require('node:path');
@@ -5,7 +6,7 @@ const assert = require('node:assert/strict');
 const { makeCity, makePlant, makeInputs } = require('./garden-scheduler-harness.cjs');
 
 /** Collect detached canonical facts at native publication, before deferred listeners or saves. */
-async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded) { // CHANGE
+async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded, enterDiagramView) { // CHANGE
     const sharing = Trellis.sharing, history = graph.__trellisSessionHistory, guard = TrellisSessionHistory;
     const file = smokeUi.getCurrentFile(), model = graph.model;
     const check = (condition, message) => { if (!condition) throw Error(message); };
@@ -21,6 +22,7 @@ async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded) 
     check(Trellis.users.isAdmin() && sharing.getInfo()?.managed && graph.__trellisProjectFormat === 2, 'Expected a managed admin project');
     graph.__trellisQuickstart?.setPreferences({ automatic: false, readAloud: false });
     graph.__trellisQuickstart?.close();
+    await enterDiagramView(graph);
     const starter = Object.values(model.cells).find(cell => cell.getAttribute?.('garden_module') === '1');
     const garden = starter || graph.__trellisModules.createModuleAtPoint({ x: 1000, y: 1000 }, 'garden');
     check(garden, 'The editor rejected the fixture garden before scheduling'); // NEW
@@ -157,7 +159,7 @@ module.exports = async function ({ run, project, until }) {
     try { await run(source + '\n;void 0;'); }
     finally { await run('Draw.loadPlugin=savedLoadPlugin;USL.scheduler=savedScheduler;delete window.__TRELLIS_PLANTING_SCHEDULER_TEST__;void 0'); }
     const titles = process.argv.includes('--single-task') ? ['Sow'] : ['Sow', 'Inspect'];
-    const changed = await run('(' + exerciseHistory + ')(' + [makeCity, makePlant, makeInputs, JSON.stringify(titles), process.argv.includes('--folded-neighbor')].join(',') + ').catch(error=>{console.log("CLUSTER_STAGE: history "+error.stack);throw error})'); // CHANGE
+    const changed = await run('(' + exerciseHistory + ')(' + [makeCity, makePlant, makeInputs, JSON.stringify(titles), process.argv.includes('--folded-neighbor'), enterDiagramView].join(',') + ').catch(error=>{console.log("CLUSTER_STAGE: history "+error.stack);throw error})'); // CHANGE
     assert.deepEqual(changed, []);
     console.log('HISTORY_REOPEN_OK');
 };

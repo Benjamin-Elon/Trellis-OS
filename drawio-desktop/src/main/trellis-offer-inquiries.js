@@ -73,11 +73,13 @@ export function decideInquiry(state, anchor, record) {
         validateIntro(p, id);
         next = { id, offerId: p.offerId, publisher: p.publisher, requester: p.requester, revision: offer.revision,
             requestId: p.id, binding, requesterEndpoint: p.endpoint, publisherEndpoint: p.publisherEndpoint, introduction: p.introduction };
+        if (!endpointsCurrent(state, next)) reject('Inquiry device was removed.');
     } else {
         if (old?.status !== 'pending' || p.requestId !== old.requestId) reject('This inquiry is no longer pending.');
         publisherDevice(state, old.publisher, p.endpoint);
         if (canonical(p.endpoint) !== canonical(old.publisherEndpoint)) reject('Use the addressed publisher device.');
         if (p.action === 'accept' && (!offer || offer.revision !== old.revision)) reject('This public offer changed or was withdrawn.');
+        if (p.action === 'accept' && !endpointsCurrent(state, old)) reject('Inquiry device was removed.');
         next = { ...old };
         if (p.action !== 'accept') delete next.introduction;
     }
@@ -87,13 +89,24 @@ export function decideInquiry(state, anchor, record) {
     return { state: { ...state, offerInquiryProtocol: 1, offerInquiries: { ...rows, [id]: next } }, receipt: accepted };
 }
 
+// Membership and inquiry access are independent, but a newer identity record
+// can revoke an addressed device even after its owner leaves the community.
+function endpointsCurrent(state, row) {
+    return [[row.requester, row.requesterEndpoint], [row.publisher, row.publisherEndpoint]].every(([id, endpoint]) => {
+        const approved = state.explicitMembers?.[id]?.devices;
+        return !approved || approved.some(device => device.deviceId === endpoint.payload.deviceId && device.publicKey === endpoint.payload.publicKey);
+    });
+}
+
 /** Do not include public identity histories or other people's requests in any participant response. */
 export function inquiryInbox(state, actor, endpoint) {
     const result = [];
+    if (state.archived) return result;
     for (const row of Object.values(state.offerInquiries || {})) {
         const requester = actor === row.requester, publisher = actor === row.publisher;
         if (!requester && !publisher) continue;
         if (canonical(endpoint) !== canonical(requester ? row.requesterEndpoint : row.publisherEndpoint)) continue;
+        if (!endpointsCurrent(state, row)) continue;
         const { id, requestId, status, offerId, introduction } = row;
         const offer = inquiryOffer(state, offerId, row.publisher);
         result.push({ id, requestId, status, offerId, requester: row.requester, publisher: row.publisher,
@@ -108,10 +121,9 @@ export function inquiryScope(state, anchor, thread, directory) {
     const row = state.offerInquiries?.[thread];
     if (!/^[a-f0-9]{64}$/.test(thread) || row?.status !== 'accepted' || row.id !== thread || state.archived) reject('Inquiry conversation unavailable.');
     const participants = [row.requester, row.publisher].sort();
+    if (!endpointsCurrent(state, row)) reject('Inquiry device was removed.');
     const members = [row.requesterEndpoint, row.publisherEndpoint].map((endpoint, index) => {
         const { deviceId, publicKey } = endpoint.payload, id = index ? row.publisher : row.requester;
-        const approved = state.explicitMembers?.[id]?.devices;
-        if (approved && !approved.some(device => device.deviceId === deviceId && device.publicKey === publicKey)) reject('Inquiry device was removed.');
         return { id, devices: [{ deviceId, publicKey, endpoint }] };
     });
     return { group: { kind: 'offer-inquiry', id: thread, anchor }, members, participants,

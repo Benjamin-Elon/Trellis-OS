@@ -90,6 +90,30 @@
     }
     function address(ui) { return documentLocation(ui)?.record.address || null; } // NEW
 
+    // A user-created city can have a high ID too. Only reuse actual NASA point lookups.
+    function weatherSource(location) {
+        const store = location?.references;
+        if (!store) return null;
+        for (const id of Object.values(store.manifests[store.current].heads)) {
+            const revision = store.revisions[id];
+            if (revision.kind === 'table:Cities' && revision.provenance?.source === 'nasa-power')
+                return revision.provenance;
+        }
+        return null;
+    }
+
+    function savedWeather(ui, cell, lat, lng) {
+        const records = [cell && gardenRecord(cell).climate, documentLocation(ui)?.record];
+        for (const record of records) {
+            if (!record) continue;
+            for (const [id, snapshot] of Object.entries(record.snapshots).reverse()) {
+                if (snapshot.city.latitude === lat && snapshot.city.longitude === lng && weatherSource(snapshot))
+                    return bind(snapshot.city, id, snapshot.references);
+            }
+        }
+        return null;
+    }
+
     /** Resolve a saved crop pointer in this document; absent snapshots are an actionable error. */ // NEW
     function validate(value, ui) { // NEW
         if (value?.snapshots) return validateRecord(value); // NEW
@@ -219,5 +243,5 @@
         return { kind: 'city', cityId: value.cityId.trim(), name: value.name.trim(), region: (value.region || '').trim(), country: value.country.trim() }; // CHANGE
     } // NEW
     function homeLabel(value) { const location = homeLocation(value); return [location.name, location.region, location.country].filter(Boolean).join(', '); } // NEW
-    root.TrellisProjectLocation = Object.freeze({ ATTR, CATALOG, GARDEN, address, gardenRecord, generated, cells, capture, validate, validateRecord, record, read, write, metadata, catalogMetadata, canEdit, forCrop, homeLocation, homeLabel, cityCatalog, readCatalog, prepareCatalog, includeCity, writeCatalog, sameClimate }); // CHANGE
+    root.TrellisProjectLocation = Object.freeze({ ATTR, CATALOG, GARDEN, address, gardenRecord, generated, weatherSource, savedWeather, cells, capture, validate, validateRecord, record, read, write, metadata, catalogMetadata, canEdit, forCrop, homeLocation, homeLabel, cityCatalog, readCatalog, prepareCatalog, includeCity, writeCatalog, sameClimate });
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

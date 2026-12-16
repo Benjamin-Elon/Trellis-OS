@@ -1,5 +1,5 @@
 import { readRegistrations } from './helpers/project-registry.mjs'; // NEW
-import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { loopbackPeer, cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 // NEW: Opt-in smoke test using the actual pinned binary, isolated from the user's profile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,17 +49,7 @@ test('a gardener recipe save reaches the coordinator and is verified by both Syn
     const services = ['owner', 'editor'].map(name => createSyncthingService({ // CHANGE
         capabilities: { peerProposals: true }, // CHANGE: exercise submission in a test project regardless of the release qualification state.
         userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot, // CHANGE
-        setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), // CHANGE
-        deviceAddresses: deviceId => addresses.get(deviceId), // CHANGE
-        fetch(url, options) { // CHANGE: keep this temporary transport on loopback.
-            if (url.endsWith('/rest/config') && options.method === 'PUT') {
-                const config = JSON.parse(options.body);
-                const listen = config.options.listenAddresses.find(address => address.startsWith('tcp://'));
-                Object.assign(config.options, { globalAnnounceEnabled: false, localAnnounceEnabled: false, relaysEnabled: false, natEnabled: false, listenAddresses: [listen.replace('0.0.0.0', '127.0.0.1')] });
-                options = { ...options, body: JSON.stringify(config) };
-            }
-            return globalThis.fetch(url, options);
-        } // CHANGE
+        setStartup: async () => {}, ...loopbackPeer(addresses)
     })); // CHANGE
     t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
     const [owner, editor] = services, diagramId = 'runtime-recipe-default', kind = 'task_recipe_library_json'; // CHANGE
@@ -137,7 +127,7 @@ test('mixed profiles disable preconfigured legacy folders and retain local files
 test('native peers preserve independent signed saves while the coordinator is offline and accept them after takeover', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 180000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-collaboration-mesh-')); // NEW
     const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(); // NEW
-    const services = ['coordinator', 'alice', 'bob'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('MESH_LIFECYCLE: ' + JSON.stringify({ peer: name, ...entry })), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] })); // CHANGE: retain per-peer exit phases without altering lifecycle semantics.
+    const services = ['coordinator', 'alice', 'bob'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('MESH_LIFECYCLE: ' + JSON.stringify({ peer: name, ...entry })), ...loopbackPeer(addresses) })); // CHANGE: retain per-peer exit phases without altering lifecycle semantics.
     const priorStops = []; t.after(() => cleanupRuntimeServices(services, root, { priorStops })); // CHANGE
     const [a, b, c] = services; for (const service of services) await service.start(); // NEW
     const users = ['admin', 'alice', 'bob'].map(id => ({ id, name: id, email: id + '@example.org', admin: true })); // NEW
@@ -168,7 +158,7 @@ test('native peers preserve independent signed saves while the coordinator is of
 /** Native transport must deliver departure receipts before severing the departing peer. */ // NEW
 test('gated project lifecycle hands coordination to a real connected peer and admits a later device', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 180000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-project-lifecycle-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(); // NEW
-    const services = ['owner', 'successor', 'later'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] })); // NEW
+    const services = ['owner', 'successor', 'later'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses) })); // NEW
     t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
     const [a, b, c] = services; await a.start(); await b.start(); await c.start(); // NEW
     const users = [{ id: 'owner', name: 'Owner', email: 'owner@example.test', admin: true, portableIdentityId: 'owner-identity' }, { id: 'successor', name: 'Successor', email: 'successor@example.test', admin: false, portableIdentityId: 'successor-identity' }]; // NEW

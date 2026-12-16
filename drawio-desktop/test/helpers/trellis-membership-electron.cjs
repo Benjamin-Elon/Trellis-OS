@@ -50,6 +50,16 @@ app.whenReady().then(async () => { // CHANGE
             window.role=make('role',a,{trellis_role_user_id:bob.id,trellis_role_garden_module_id:garden.id,trellis_role_team_module_id:people.id},'role_card=1;');
             await settle();if(preview()){clickReview('Apply change');await settle();}if(!graph.model.getCell('role'))throw Error('Initial role creation was not committed.');
             window.undo=editor.undoManager;undo.clear();window.baseline=xml();
+            const assert=require('node:assert/strict');
+            users.openTeamPermissionMode(people,[a,b]);
+            const chooseGrant=()=>document.querySelector('.trellis-team-permission-scope-row[data-scope-id="garden"] input[value="gardener"]').click();
+            const grantButton=label=>[...document.querySelectorAll('.trellis-team-grant-review button')].find(button=>button.textContent===label).click();
+            chooseGrant();assert.equal(xml(),baseline);grantButton('Cancel');assert.equal(undo.history.length,0);
+            chooseGrant();grantButton('Apply changes');await settle();
+            assert.equal(undo.history.length,1,'both team grants must commit in one undo step');
+            assert.equal(JSON.parse(garden.getAttribute('trellis_access_grants_json')).filter(g=>g.teamId&&g.preset==='gardener').length,2);
+            users.closeTeamPermissionMode();undo.undo();await settle();assert.equal(xml(),baseline);
+            undo.clear();
             void 0;
         `, true); // CHANGE
         await run(` // CHANGE
@@ -145,6 +155,25 @@ app.whenReady().then(async () => { // CHANGE
             input.remove();graph.container.focus();const graphCopy=new Event('copy',{bubbles:true,cancelable:true});graph.container.dispatchEvent(graphCopy);assert.equal(graphCopy.defaultPrevented,true);
             void 0;
         `, true); // CHANGE
+        await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8') + '\n;void 0;');
+        await run(`
+            const assert = require('node:assert/strict');
+            const section = graph.model.getCell('a'), member = graph.model.getCell('role');
+            const before = xml();
+            graph.setSelectionCell(section);
+            const overlay = document.querySelector('.trellis-team-role-overlay');
+            assert.ok(overlay.querySelector('[data-team-action=members]'));
+            assert.ok(document.querySelector('.trellis-team-summaries'));
+            graph.setSelectionCell(member);
+            [...overlay.querySelectorAll('button')].find(b => b.textContent === 'Set Permissions').click();
+            assert.ok(document.querySelector('.trellis-team-permission-subject-picker input:checked'));
+            users.closeTeamPermissionMode();
+            graph.setSelectionCell(section);
+            overlay.querySelector('[data-team-action=members]').click();
+            assert.ok(document.querySelector('.trellis-team-workspace'));
+            assert.equal(xml(),before,'opening team controls must preserve every saved field and coordinate');
+        `,true);
+
         console.log('Native membership safeguards passed'); win.destroy(); app.exit(0); // CHANGE
     } catch (error) { console.error(error.stack || error); win?.destroy(); app.exit(1); } // CHANGE
 }); // CHANGE

@@ -807,7 +807,7 @@ App.main = function(callback, createUi)
 			}
 			
 			App.initPluginCallback(); // NEW
-			App.loadPlugins(App.trellisDefaultPlugins); // CHANGE
+			if (!App.desktopPluginsHandled) App.loadPlugins(App.trellisDefaultPlugins); // CHANGE
 
 			// Loads plugins
 			if (urlParams['plugins'] != '0' && urlParams['offline'] != '1')
@@ -1419,7 +1419,7 @@ App.normalizePlantingPluginPath = function(value) { // CHANGE
     var canonical = App.pluginRegistry.plantingGroup; // CHANGE
     for (var i = 0, paths = [legacy, canonical]; i < paths.length; i++) { // CHANGE
         var script = paths[i]; // CHANGE
-        if (value === script || value === PLUGINS_BASE_PATH + script || value === '/' + script || value === './' + script) return PLUGINS_BASE_PATH + canonical; // CHANGE
+        if (value === script || value === PLUGINS_BASE_PATH + script || value === '/' + script || value === './' + script) return (PLUGINS_BASE_PATH === '.' ? './' : PLUGINS_BASE_PATH) + canonical; // CHANGE
     } // CHANGE
     return value; // CHANGE
 }; // CHANGE
@@ -1501,7 +1501,7 @@ App.loadPlugins = function(plugins, useInclude)
 				if (plugins[i] === 'gardenRoadmapCore' || plugins[i] === 'gardenRoadmaps') { App.loadRoadmapPlugin(plugins[i]); continue; } // NEW
 				if (App.pluginRegistry[plugins[i]] != null)
 				{
-					var url = PLUGINS_BASE_PATH + App.pluginRegistry[plugins[i]];
+					var url = (PLUGINS_BASE_PATH === '.' ? './' : PLUGINS_BASE_PATH) + App.pluginRegistry[plugins[i]];
 					
 					if (App.pluginsLoaded[url] == null)
 					{
@@ -1527,7 +1527,7 @@ App.loadPlugins = function(plugins, useInclude)
 							}
 							else
 							{
-								mxscript(drawDevUrl + url);
+								mxscript(drawDevUrl + url, null, null, null, App.desktopPluginsHandled);
 							}
 						}
 					}

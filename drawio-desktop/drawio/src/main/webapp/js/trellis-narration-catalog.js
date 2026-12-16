@@ -169,7 +169,7 @@
         "ifTheControlIsHiddenSelectThe": " If the control is hidden, select the garden module again. Close another open dialog or mode, then retry.", // NEW
         "thisControlIsDisabledCheckItsTooltip": " This control is disabled. Check its tooltip and finish the displayed prerequisites.", // NEW
         "reopenTheCurrentWorkflowThenChooseRetry": "Reopen the current workflow, then choose Retry to continue.", // NEW
-        "oath": "I solemnly affirm, with unnecessary ceremony and full awareness that this button did not appear by accident, that I have answered the Trellis license questions honestly, that I understand commercial use requires contacting the project owner, and that I will not pretend I missed this because the software was too polite." // NEW
+        "oath": "I solemnly affirm, with unnecessary ceremony and full awareness that this button did not appear by accident, that I have answered the Trellis license questions honestly, that I will obtain written permission whenever the license requires it, and that I will not pretend I missed this because the software was too polite." // NEW
     }, // NEW
     "intros": { // NEW
         "settings": "settingsIntro", "plan": "planIntro", "irrigation": "irrigationIntro", "allocation": "allocationIntro", // NEW

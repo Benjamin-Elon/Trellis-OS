@@ -64,3 +64,72 @@ test('fixture emergency exit cannot truncate the graceful window or return succe
     createFixtureQuit(app, {})(0); t.mock.timers.tick(GRACEFUL_SHUTDOWN_MS - 1); assert.deepEqual(exits, []); // NEW
     t.mock.timers.tick(1); assert.deepEqual(exits, [1]); // NEW
 }); // NEW
+
+const { guardOutput, recordFailure } = require('./helpers/electron-fixture-log.cjs');
+
+test('closed console sinks handle thrown and emitted EPIPE, leaving other errors visible', async () => {
+    const broken = Object.assign(Error('reader closed'), { code: 'EPIPE' });
+    for (const synchronous of [true, false]) {
+        const stream = new EventEmitter();
+        let writes = 0;
+        stream.write = () => { writes++; if (synchronous) throw broken; queueMicrotask(() => stream.emit('error', broken)); };
+        guardOutput(stream);
+        guardOutput(stream);
+        stream.write('original');
+        await Promise.resolve();
+        stream.write('cleanup');
+        assert.equal(writes, 1);
+        assert.throws(() => stream.emit('error', Error('disk full')), /disk full/);
+    }
+});
+
+test('a diagnostic write failure cannot interrupt cleanup', () => {
+    assert.equal(recordFailure(Error('original'), 'unit', {}, __filename), false);
+    const stream = new EventEmitter();
+    stream.write = () => { throw Error('disk full'); };
+    guardOutput(stream);
+    assert.throws(() => stream.write('original'), /disk full/);
+});
+
+test('Electron test entry points go through the supervised launcher', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const root = path.resolve(__dirname, '..'), violations = [];
+    for (const dir of ['test', 'scripts']) {
+        for (const relative of fs.readdirSync(path.join(root, dir), { recursive: true })) {
+            const name = dir + '/' + relative.replaceAll('\\', '/');
+            if (!/\.[cm]?js$/.test(name) || name === 'test/helpers/electron-shutdown.cjs') continue;
+            const source = fs.readFileSync(path.join(root, name), 'utf8');
+            const aliases = [...source.matchAll(/\b(\w+)\s*=\s*require\(\s*['"]electron['"]\s*\)/g)].map(match => match[1]);
+            const launches = source.matchAll(/\b(?:spawn|execFile)(?:Sync)?\s*\(\s*([^,\n]+)/g);
+            for (const [, target] of launches) {
+                if (/require\(\s*['"]electron['"]|^['"]electron(?:\.exe)?['"]/.test(target) ||
+                    aliases.includes(target.trim()) || (name.startsWith('test/helpers/') && target.trim() === 'process.execPath' && source.includes("require('electron')"))) {
+                    violations.push(name);
+                }
+            }
+        }
+    }
+    assert.deepEqual(violations, []);
+});
+
+test('incomplete evidence is replaced by the original exception only once', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const { save, hasFailure, exitFailure } = require('./helpers/electron-fixture-log.cjs');
+    const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-log-test-'));
+    const file = path.join(root, 'failure.json');
+    try {
+        assert.equal(save(root, 'failure.json', { incomplete: true }), true);
+        assert.equal(hasFailure(root), false);
+        const original = exitFailure('Electron exited 1', 'warning\nAssertionError [ERR_ASSERTION]: original\n    at sample:1');
+        assert.equal(recordFailure(original, 'sample', {}, root), true);
+        assert.equal(hasFailure(root), true);
+        assert.equal(recordFailure(Error('secondary error'), 'shutdown', {}, root), false);
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        assert.match(saved.message, /original/);
+        assert.match(saved.stack, /at sample:1/);
+        assert.equal(saved.stage, 'sample');
+    } finally {
+        fs.rmSync(file, { force: true });
+        fs.rmdirSync(root);
+    }
+});

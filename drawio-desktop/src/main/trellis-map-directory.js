@@ -14,6 +14,7 @@ function projectCommunity(entry, current, identityId, authorized) {
         const actor = proof.members.find(member => member.identityId === identityId);
         row.gardens.push({
             diagramId: garden.anchor.diagramId, name: proof.name || garden.name,
+            ...(actor && garden.description ? { description: garden.description } : {}),
             bindingGeneration: garden.bindingGeneration, joined: !!actor, canAdminister: !!actor?.admin,
             mapPreviews: (proof.mapPreviews || []).map(communityMapPreview)
         });

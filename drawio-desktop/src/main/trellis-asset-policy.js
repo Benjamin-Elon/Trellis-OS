@@ -1,8 +1,34 @@
 /** Verified bytes, window-bound image capabilities, and save-only attachments. */
+import fs from 'node:fs/promises';
+import { writeImmutable } from './trellis-file-persistence.js';
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { policy, LIMITS, readBounded, fail } from './trellis-input-policy.js'; // NEW
 import { parseXml } from './trellis-share-protocol.js'; // NEW
+/** Only the active project can receive the four small immutable crop images. */
+export async function writeCropAssets(folder, images, guard) {
+  const parts = ['seedling', 'growing', 'harvest', 'thumbnail'].map(role => {
+    const src = images?.[role];
+    if (typeof src !== 'string' || src.length > 90000 || !src.startsWith('data:image/webp;base64,')) throw Error('Invalid crop image.');
+    const bytes = Buffer.from(src.slice(src.indexOf(',') + 1), 'base64');
+    const info = policy.rasterInfo(bytes);
+    if (info.mime !== 'image/webp' || info.width !== 128 || info.height !== 128 || info.pixels !== 16384) throw Error('Expected one 128px WebP.');
+    const name = crypto.createHash('sha256').update(bytes).digest('hex').slice(0,16) + '.webp';
+    return { role, bytes, name };
+  });
+  guard();
+  const base = await fs.realpath(folder), dir = path.join(base, 'assets');
+  await fs.mkdir(dir, { recursive: true });
+  if ((await fs.realpath(dir)) !== dir) throw Error('Invalid garden asset directory.');
+  const references = {};
+  for (const {role, bytes, name} of parts) {
+    guard();
+    await writeImmutable(path.join(dir,name), bytes, { canonicalText: true, createParents: false, beforeCommit: guard });
+    references[role] = 'assets/' + name;
+  }
+  guard();
+  return references;
+}
 /** Read once and return the same bytes that were hashed and inspected. */
 export async function readVerifiedAsset(filename, image = false) { // NEW
   const name = path.basename(filename), maximum = image ? path.extname(name) === '.svg' ? LIMITS.svg : LIMITS.raster : LIMITS.attachment; // NEW

@@ -78,13 +78,49 @@ export function targetsForObject(index, key) { // NEW
     for (const id of sourceIds) { const source = index.get(objectKey(cell.pageId, id)); if (source) targets.add(logicalKey(index, source.key)); } // NEW
     return [...targets]; // NEW
 } // NEW
+// Fitting a task list can change the height of its lane, board and module.
+// Only the height may differ, and a task must actually enter or leave the
+// affected subtree. Independent resizes, moves and deletions stay structural.
+function fitsTaskList(before, after, a, b) {
+    if (!a || !b || a.parent !== b.parent) return false;
+    const board = cell => ['KANBAN_BOARD', 'MAIN_KANBAN_BOARD'].includes(cell?.node.getAttribute('board_key'));
+    const parent = before.get(objectKey(a.pageId, a.parent));
+    if (!board(a) && a.node.getAttribute('task_module') !== '1' &&
+        !(a.node.getAttribute('lane_key') && board(parent))) return false;
+    const oldGeo = a.model.getElementsByTagName('mxGeometry')[0], newGeo = b.model.getElementsByTagName('mxGeometry')[0];
+    if (!oldGeo || !newGeo || oldGeo.getAttribute('height') === newGeo.getAttribute('height')) return false;
+    const copy = b.node.cloneNode(true);
+    copy.getElementsByTagName('mxGeometry')[0].setAttribute('height', oldGeo.getAttribute('height'));
+    if (canonical(normalized(copy)) !== canonical(normalized(a.node))) return false;
+    const inContainer = (index, task) => {
+        let child = task;
+        for (let depth = 0; child && depth < 3; depth++) {
+            if (child.parent === a.id) return true;
+            child = index.get(objectKey(a.pageId, child.parent));
+        }
+        return false;
+    };
+    for (const index of [before, after]) for (const task of index.values()) {
+        if (task.pageId !== a.pageId || task.node.getAttribute('kanban_card') !== '1') continue;
+        const prev = before.get(task.key), next = after.get(task.key);
+        if (prev?.parent !== next?.parent && (inContainer(before, prev) || inContainer(after, next))) return true;
+    }
+    return false;
+}
 /** Structural changes reserve descendants, incident edges, and reciprocal links together. */ // NEW
-function structuralDependents(index, cell) { // NEW
+function structuralDependents(index, cell, fitted = null) {
     if (!cell) return []; // NEW
     const dependent = new Set([cell.id]); let expanded = true; // NEW
     while (expanded) { // NEW
         expanded = false; // NEW
-        for (const item of index.values()) if (item.pageId === cell.pageId && dependent.has(item.parent) && !dependent.has(item.id)) { dependent.add(item.id); expanded = true; } // NEW
+        for (const item of index.values()) if (item.pageId === cell.pageId && dependent.has(item.parent) && !dependent.has(item.id)) {
+            // Only unchanged, absolute-positioned cards are independent of the
+            // new height. Keep targets for changed tasks and their linked sources.
+            if (fitted?.get(item.key)?.hash === item.hash && item.node.getAttribute('kanban_card') === '1' &&
+                item.model.getElementsByTagName('mxGeometry')[0]?.getAttribute('relative') !== '1') continue;
+            dependent.add(item.id);
+            expanded = true;
+        }
     } // NEW
     return [...index.values()].filter(item => item.pageId === cell.pageId && (dependent.has(item.id) || dependent.has(item.model.getAttribute('source')) || dependent.has(item.model.getAttribute('target')) || String(item.node.getAttribute('linkedTo') || '').split(',').some(id => dependent.has(id.trim())))); // NEW
 } // NEW
@@ -97,7 +133,8 @@ export function targetsForChange(before, after, key, includeCreated = false) { /
     if (!a || !b || a.parent !== b.parent || serialize(a.model.getElementsByTagName('mxGeometry')[0] || a.model) !== serialize(b.model.getElementsByTagName('mxGeometry')[0] || b.model)) { // NEW
         if (a?.parent && before.get(objectKey(a.pageId, a.parent))?.model.getAttribute('vertex') === '1') targets.add(logicalKey(before, objectKey(a.pageId, a.parent))); // NEW
         if (b?.parent && after.get(objectKey(b.pageId, b.parent))?.model.getAttribute('vertex') === '1') targets.add(logicalKey(after, objectKey(b.pageId, b.parent))); // NEW
-        for (const item of structuralDependents(before, a)) for (const target of targetsForObject(before, item.key)) targets.add(target); // NEW
+        const fitted = fitsTaskList(before, after, a, b) ? after : null;
+        for (const item of structuralDependents(before, a, fitted)) for (const target of targetsForObject(before, item.key)) targets.add(target);
     } // NEW
     for (const item of [a, b].filter(Boolean)) for (const endpoint of ['source', 'target']) { // NEW
         const id = item.model.getAttribute(endpoint); if (id) targets.add(logicalKey(after.has(objectKey(item.pageId, id)) ? after : before, objectKey(item.pageId, id))); // NEW

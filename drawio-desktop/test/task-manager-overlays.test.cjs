@@ -125,12 +125,11 @@ function makeValue(document, attrs = {}) {
     return value;
 }
 
-const personalCells=new WeakMap(), personalFields=new Set(['task_view_mode','task_selected_day','task_selected_week_start','task_visible_lane_keys_json','task_page_anchor_card_id','repeat_expanded','task_full_card_height','task_day_lane_widths_json','task_non_day_lane_widths_json','task_full_lane_height','task_week_board_heights_json']); // NEW
+const personalCells=new WeakMap(), personalFields=new Set(['task_view_mode','task_selected_day','task_selected_week_start','task_page_anchor_card_id','repeat_expanded']);
 function personalField(cell,key,value,write=false) { // CHANGE
     const owner=personalCells.get(cell)?.(); if (!owner?.ui || !owner.window.TrellisPreferences || !personalFields.has(key)) return {handled:false}; // CHANGE
     const views=owner.ui.editor.graph.__trellisTaskManager?.views; if (views) { if (write) views.patch(cell,{[key]:value}); return {handled:true,value:views.read(cell)[key]}; } // CHANGE
     let board=cell; while (board.parent && !board.value?.getAttribute?.('board_key')) board=board.parent; const subjects=board.value?.getAttribute?.('board_key') && board!==cell ? [String(board.id),String(cell.id)] : [String(cell.id)]; const bucket=owner.window.TrellisPreferences.install(owner.ui).bucket('task-view',subjects,{cell,windowLocal:true}); // CHANGE
-    if (key.endsWith('_json')) { const source=value ? JSON.parse(value) : {}, patch={}; if (write) { if (key==='task_visible_lane_keys_json') { for (const mode of ['FULL','WEEK']) if (Array.isArray(source[mode])) for (const lane of owner.window.__fixtureTaskHooks.getTaskViewLaneKeys(mode)) patch[key+':'+JSON.stringify([mode,lane])]=source[mode].includes(lane); } else { const group=key==='task_week_board_heights_json' ? 'weeks' : 'widths'; for (const [id,size] of Object.entries(source[group] || source)) if (id!=='schemaVersion') patch[key+':'+JSON.stringify([group,id])]=size; } bucket.patch(patch); } return {handled:true,value}; } // CHANGE
     if (write) bucket.patch({[key]:value}); return {handled:true,value:bucket.read(key,null)}; // CHANGE
 } // CHANGE
 
@@ -902,6 +901,24 @@ function boardCellsUnder(cell) {
     return (cell.children || []).filter(child => attr(child, "board_key") === "KANBAN_BOARD" || attr(child, "board_key") === "MAIN_KANBAN_BOARD");
 }
 
+function assertBoardPalette(board) {
+    const lanes = new Map(board.children.map(lane => [attr(lane, "lane_key"), lane]));
+    const expected = {
+        UPCOMING_FUTURE: "#E5E7EB", UPCOMING_YEAR: "#DBEAFE", UPCOMING_MONTH: "#BFDBFE",
+        UPCOMING_WEEK: "#93C5FD", TODO_STAGED: "#60A5FA",
+        TODO: "#FCA5A5", DOING: "#FDE68A", DONE: "#86EFAC",
+        DONE_WEEK: "#A7F3C0", DONE_MONTH: "#BBF7D0", DONE_YEAR: "#DCFCE7", ARCHIVED: "#E5E7EB"
+    };
+    for (const day of ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]) expected["WEEK_" + day] = "#E0F2FE";
+    for (const [key, color] of Object.entries(expected)) {
+        const lane = lanes.get(key);
+        assert.ok(lane, key);
+        const style = lane.getStyle().split(";");
+        assert.ok(style.includes("fillColor=" + color), key + " header");
+        assert.ok(style.includes("strokeColor=" + color), key + " outline");
+    }
+}
+
 test("task manager fails closed instead of creating garden-contained boards without Modules API", () => {
     const h = makeHarness();
     const garden = new TestCell("standaloneGarden", makeValue(h.document, { garden_module: "1" }), new TestGeometry(0, 0, 500, 360), "shape=swimlane;");
@@ -1050,6 +1067,7 @@ test("task module overlay creates a main board when no task board exists", async
     assert.equal(boards.length, 1); // NEW
     assert.equal(attr(boards[0], "board_role"), "main"); // NEW
     assert.equal(attr(boards[0], "label"), "Main Board"); // NEW
+    assertBoardPalette(boards[0]);
     assert.equal(h.selectedCell, boards[0]); // NEW
     assert.equal(moduleResizeCalls.length, 1); // CHANGE
     assert.equal(moduleResizeCalls[0].cell, taskModule); // CHANGE
@@ -2021,27 +2039,24 @@ test("task manager day-lane vertical resize edits selected-week hours by moved e
     await nextTick();
 
     let previousGeometry = h.weekWedLane.geometry.clone();
-    h.graph.resizeCells([h.weekWedLane]);
-    h.weekWedLane.geometry.height += 80;
-    h.fireModelChange({ changes: [h.geometryChange(h.weekWedLane, previousGeometry)] });
+    previousGeometry.height += 80;
+    h.graph.resizeCells([h.weekWedLane], [previousGeometry]);
     await nextTick();
     assert.equal(selectedWeekOverrideDay(h, 3).startMinute, 1020);
     assert.equal(selectedWeekOverrideDay(h, 3).endMinute, 1200);
 
     previousGeometry = h.weekWedLane.geometry.clone();
-    h.graph.resizeCells([h.weekWedLane]);
-    h.weekWedLane.geometry.y -= 40;
-    h.weekWedLane.geometry.height += 40;
-    h.fireModelChange({ changes: [h.geometryChange(h.weekWedLane, previousGeometry)] });
+    previousGeometry.y -= 40;
+    previousGeometry.height += 40;
+    h.graph.resizeCells([h.weekWedLane], [previousGeometry]);
     await nextTick();
     assert.equal(selectedWeekOverrideDay(h, 3).startMinute, 990);
     assert.equal(selectedWeekOverrideDay(h, 3).endMinute, 1200);
 
     previousGeometry = h.weekWedLane.geometry.clone();
-    h.graph.resizeCells([h.weekWedLane]);
-    h.weekWedLane.geometry.y -= 40;
-    h.weekWedLane.geometry.height += 80;
-    h.fireModelChange({ changes: [h.geometryChange(h.weekWedLane, previousGeometry)] });
+    previousGeometry.y -= 40;
+    previousGeometry.height += 80;
+    h.graph.resizeCells([h.weekWedLane], [previousGeometry]);
     await nextTick();
     assert.equal(selectedWeekOverrideDay(h, 3).startMinute, 960);
     assert.equal(selectedWeekOverrideDay(h, 3).endMinute, 1230);
@@ -2053,9 +2068,8 @@ test("task manager shrinking day-lane hours keeps cards visible and marks overfl
     await nextTick();
 
     const previousGeometry = h.weekWedLane.geometry.clone();
-    h.graph.resizeCells([h.weekWedLane]);
-    h.weekWedLane.geometry.height -= 120;
-    h.fireModelChange({ changes: [h.geometryChange(h.weekWedLane, previousGeometry)] });
+    previousGeometry.height -= 120;
+    h.graph.resizeCells([h.weekWedLane], [previousGeometry]);
     await nextTick();
 
     assert.equal(selectedWeekOverrideDay(h, 3).endMinute, 1050);
@@ -2152,7 +2166,7 @@ test("task manager unchanged badge refresh skips label rewrites", async () => {
 
 test("task manager restores staged card style when week card is dragged back to staged", async () => {
     const h = makeHarness();
-    h.weekLaneCard.setStyle("whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#000000;customFlag=keep;");
+    h.weekLaneCard.setStyle("whiteSpace=wrap;html=1;fillColor=#86EFAC;strokeColor=#000000;customFlag=keep;");
     setAttr(h.weekLaneCard, "workflow_state", "DONE");
     setAttr(h.weekLaneCard, "completed", "2026-07-15");
     setAttr(h.weekLaneCard, "schedule_start_minute", "360");
@@ -2174,7 +2188,8 @@ test("task manager restores staged card style when week card is dragged back to 
     assert.equal(attr(h.weekLaneCard, "schedule_duration_minutes"), "120");
     assert.match(h.weekLaneCard.style, /fillColor=swimlane/);
     assert.match(h.weekLaneCard.style, /customFlag=keep/);
-    assert.doesNotMatch(h.weekLaneCard.style, /fillColor=#D5E8D4/);
+    assert.doesNotMatch(h.weekLaneCard.style, /fillColor=#86EFAC/);
+    assert.match(h.stagedLane.style, /fillColor=#60A5FA/);
     assert.doesNotMatch(h.weekLaneCard.style, /strokeColor=#000000/);
     assert.ok(counters.classification > 0);
     assert.ok(counters.lanes > 0);
@@ -2660,25 +2675,45 @@ test("task manager lane toggles keep at least one lane visible and expand legacy
     assert.equal(h.todoLane.visible, true);
 });
 
+test("saved task boards refresh old colors and retain the palette across views and hidden lanes", async () => {
+    const h = makeHarness({ beforeInstall({ stagedLane }) {
+        stagedLane.setStyle("swimlane;fillColor=#E5E7EB;strokeColor=#E5E7EB;");
+    } });
+    assertBoardPalette(h.board);
+    h.setState(h.board, { x: 10, y: 10, width: 900, height: 260 });
+    h.graph.setSelectionCell(h.board);
+    await nextTick();
+    const overlay = h.document.querySelector(".trellis-task-board-header-controls");
+    modeToggleButton(overlay).click();
+    await nextTick();
+    assert.equal(attr(h.board, "task_view_mode"), "FULL");
+    showLaneToggles(overlay);
+    await nextTick();
+    changeCheckbox(h.document, laneToggleInput(overlay, "TODO"), false);
+    await nextTick();
+    assert.equal(h.todoLane.visible, false);
+    assertBoardPalette(h.board);
+});
+
 test("task manager week day cards show workflow colors and time badge", async () => {
     const h = makeHarness();
     h.graph.setSelectionCell(h.weekWedLane);
     await nextTick();
 
-    assert.match(h.weekLaneCard.style, /fillColor=#F8CECC/);
+    assert.match(h.weekLaneCard.style, /fillColor=#FCA5A5/);
     assert.match(attr(h.weekLaneCard, "label"), /<b>Time:<\/b> 5:00 PM-6:00 PM/);
 
     setAttr(h.weekLaneCard, "workflow_state", "DOING");
     setAttr(h.board, "task_selected_day", "2026-07-12");
     h.graph.setSelectionCell(h.weekWedLane);
     await nextTick();
-    assert.match(h.weekLaneCard.style, /fillColor=#FFF2CC/);
+    assert.match(h.weekLaneCard.style, /fillColor=#FDE68A/);
 
     setAttr(h.weekLaneCard, "workflow_state", "DONE");
     setAttr(h.board, "task_selected_day", "2026-07-12");
     h.graph.setSelectionCell(h.weekWedLane);
     await nextTick();
-    assert.match(h.weekLaneCard.style, /fillColor=#D5E8D4/);
+    assert.match(h.weekLaneCard.style, /fillColor=#86EFAC/);
 });
 
 test("task manager adds break cards and derives stacked schedule attributes", async () => {
@@ -3375,7 +3410,7 @@ test("task manager keeps week schedule height separate from full-view card heigh
     assert.equal(h.weekLaneCard.geometry.height, 140);
 });
 
-test("task manager ignores legacy full-view geometry until a deliberate personal resize", async () => {
+test("task manager ignores legacy full-view geometry until a deliberate shared resize", async () => {
     const h = makeHarness();
     setAttr(h.board, "task_view_mode", "FULL");
     h.card1.geometry.height = 132;
@@ -4014,6 +4049,121 @@ function makeEquipmentTaskFixture() { // NEW
     return { ...h, garden, source, equipment }; // NEW
 } // NEW
 
+async function openToolDraft(acquire) {
+    const h = makeEquipmentTaskFixture(), card = h.card1;
+    card.value.removeAttribute('scheduler_rule_id');
+    if (acquire) h.graph.__trellisSharing = { registerEditor: () => ({
+        acquire: () => acquire(h), touch() {}, dispose() {}, complete() {}
+    }) };
+    h.setState(card, { x: 20, y: 30, width: 160, height: 80 });
+    h.graph.setSelectionCell(card);
+    await nextTick();
+    const panel = h.document.querySelector('.trellis-task-planning-controls');
+    const tools = panel.querySelector('.trellis-task-equipment-dropdown');
+    tools.open = true;
+    for (const id of ['pruners', 'cart']) changeCheckbox(h.document, tools.querySelector('input[value="'+id+'"]'), true);
+    return { ...h, card, panel, tools };
+}
+
+test('task planning keeps the tool draft across XML clones and presentation refreshes', async () => {
+    const h = await openToolDraft();
+    const preview = h.tools.querySelector('.trellis-task-equipment-preview').textContent;
+    for (const field of ['label', 'badge', 'badges_html', 'repeat_hidden', 'repeat_badge']) {
+        h.card.value = h.card.value.cloneNode(true);
+        h.card.value.setAttribute(field, '1');
+        h.fireViewEvent();
+        await nextTick();
+        assert.ok(h.tools.isConnected && h.tools.open);
+        assert.equal(h.tools.querySelectorAll('input:checked').length, 2);
+        assert.equal(h.tools.querySelector('.trellis-task-equipment-preview').textContent, preview);
+    }
+    buttonByText(h.tools, 'Apply tools').click();
+    await nextTick();
+    assert.deepEqual(JSON.parse(attr(h.card, 'task_equipment_ids')), ['pruners', 'cart']);
+    assert.match(h.panel.querySelector('summary').textContent, /Selected tools/);
+    for (const [button, expected] of [['No tools', '[]'], ['Use suggestions', null]]) {
+        h.card.value = h.card.value.cloneNode(true);
+        buttonByText(h.panel, button).click();
+        await nextTick();
+        assert.equal(attr(h.card, 'task_equipment_ids'), expected);
+    }
+    const amount = h.panel.querySelector('[aria-label="Job quantity"]');
+    amount.value = '12';
+    h.card.value = h.card.value.cloneNode(true);
+    buttonByText(h.panel, 'Save quantity').click();
+    await nextTick();
+    assert.equal(attr(h.card, 'task_quantity_value'), '12');
+    const type = h.panel.querySelector('[aria-label="Task type"]');
+    type.value = 'harvesting';
+    h.card.value = h.card.value.cloneNode(true);
+    type.dispatchEvent(new h.document.defaultView.Event('change', { bubbles: true }));
+    await nextTick();
+    assert.equal(attr(h.card, 'task_type_id'), 'harvesting');
+});
+
+test('task planning revalidates the draft after acquiring the editing hold', async () => {
+    for (const [change, warning] of [
+        [h => { h.card1.value = h.card1.value.cloneNode(true); }, null],
+        [h => setAttr(h.card1, 'task_quantity_value', '51'), /updated while you were editing/],
+        [h => h.graph.setSelectionCell(h.card2), /Select the original task/],
+        [h => { h.graph.__trellisUsers = { getCurrentUser: () => ({id:'other'}) }; }, /active user or document changed/],
+        [h => setAttr(h.card1, 'workflow_state', 'DONE'), /updated while you were editing/],
+        [h => { h.graph.__trellisUsers = { canEditTaskDetails: () => false }; }, /no longer have permission/],
+        [h => { const get = h.model.getCell; h.model.getCell = id => id === h.card1.id ? null : get(id); }, /no longer exists/],
+        [h => { const get = h.model.getCell; h.model.getCell = id => id === h.card1.id ? { ...h.card1 } : get(id); }, /updated while you were editing/]
+    ]) {
+        const h = await openToolDraft(change);
+        const status = h.panel.querySelector('[role=status]');
+        buttonByText(h.tools, 'Apply tools').click();
+        await nextTick();
+        if (warning) {
+            assert.match(status.textContent, warning);
+            assert.equal(attr(h.card, 'task_equipment_ids'), null);
+        } else assert.deepEqual(JSON.parse(attr(h.card, 'task_equipment_ids')), ['pruners', 'cart']);
+    }
+});
+
+test('task planning checks for concurrent edits again at the transaction boundary', async () => {
+    const h = await openToolDraft();
+    h.graph.__trellisEditContext = { run(_kind, _options, commit) {
+        setAttr(h.card, 'task_equipment_ids', '["cart"]');
+        return commit();
+    } };
+    buttonByText(h.tools, 'Apply tools').click();
+    await nextTick();
+    assert.match(h.panel.querySelector('[role=status]').textContent, /updated while you were editing/);
+    assert.equal(attr(h.card, 'task_equipment_ids'), '["cart"]');
+    h.graph.setSelectionCell(null);
+    await nextTick();
+    h.graph.setSelectionCell(h.card);
+    await nextTick();
+    assert.match(h.panel.querySelector('summary').textContent, /Selected tools: Cart/);
+    assert.doesNotMatch(h.panel.querySelector('[role=status]').textContent, /updated while you were editing/);
+});
+
+test('task planning series accepts clones but detects edits to the source and sibling occurrences', async () => {
+    for (const target of ['clones', 'source', 'sibling']) {
+        const h = makeEquipmentTaskFixture(), planning = h.window.USL.scheduler.taskPlanning;
+        const prepare = planning.prepareSeries;
+        planning.prepareSeries = async (...args) => {
+            const result = await prepare(...args);
+            if (target === 'source') setAttr(h.source, 'task_template_json', '{"rules":[]}');
+            if (target === 'sibling') setAttr(h.card2, 'task_quantity_value', '77');
+            if (target === 'clones') for (const cell of [h.source, h.card1, h.card2]) cell.value = cell.value.cloneNode(true);
+            return result;
+        };
+        const pending = h.graph.__trellisTaskManager.applyTaskPlanningChange(h.card1, {equipmentIds:['cart']}, 'series');
+        if (target === 'clones') {
+            await pending;
+            assert.equal(attr(h.card2, 'task_equipment_ids'), '["cart"]');
+        } else {
+            await assert.rejects(pending, /recurring series changed|updated while you were editing/);
+            assert.equal(attr(h.card1, 'task_equipment_ids'), null);
+            assert.equal(attr(h.card2, 'task_equipment_ids'), null);
+        }
+    }
+});
+
 test('task planning dropdowns save several tools, explicit no-tools and advisory suggestions without moving bookings', async () => { // NEW
     const h = makeEquipmentTaskFixture(), card = h.card1; // NEW
     const booked = { start: attr(card, 'start'), end: attr(card, 'end'), geometry: { ...card.geometry } }; // NEW
@@ -4171,6 +4321,37 @@ test('alert follow-up completion prompts once and resumes the ordinary task comm
 }); // NEW
 
 /** The real assignment picker keeps its DOM draft and uses the existing editor registry. */ // NEW
+test('Add team stages eligible roles, preserves individual assignees and reports unique open tasks', async t => {
+    const h = makeHarness({ popup: true });
+    t.after(() => h.window.close());
+    const roles = ['Ada','Sam','Ali'].map(name => addRoleFixture(h, { id: 'test-' + name, name, roleTitle:'Seed starting' }).role);
+    h.window.Trellis = h.window.Trellis || {};
+    h.window.Trellis.users = {
+        assignmentTeams: roster => [{ name: 'Propagation', ids: roster.filter(p => p.id !== roles[2].id).map(p => p.id) }],
+        taskAccessWarnings: items => items.flatMap(item => item.roles.includes(roles[0]) ? ['Check Ada'] : [])
+    };
+    setAttr(h.stagedCard, 'task_assignee_role_ids_json', JSON.stringify([roles[2].id]));
+    h.setState(h.stagedCard, { x: 30, y: 60, width: 120, height: 60 });
+    h.graph.setSelectionCell(h.stagedCard);
+    await nextTick();
+    buttonStartingWith(h.document.querySelector('.trellis-task-selected-card-actions'), 'Assign to').click();
+    const picker = h.document.querySelector('.trellis-task-assignee-picker');
+    buttonByText(picker,'Add team').click();
+    assert.match(picker.textContent,/Check Ada/);
+    assert.deepEqual(JSON.parse(attr(h.stagedCard,'task_assignee_role_ids_json')),[roles[2].id]);
+    buttonByText(picker, 'Apply').click();
+    await nextTick();
+    assert.deepEqual(JSON.parse(attr(h.stagedCard,'task_assignee_role_ids_json')).sort(),roles.map(r => r.id).sort());
+    const manager = h.graph.__trellisTaskManager;
+    setAttr(h.stagedCard,'assigned_day','2020-01-01');
+    const open = manager.teamWorkload(roles);
+    assert.equal(open.length,1);
+    assert.equal(open[0].overdue,true);
+    assert.equal(open[0].assignees.length,3);
+    setAttr(h.stagedCard,'workflow_state','DONE');
+    assert.equal(manager.teamWorkload(roles).length,0);
+});
+
 test('assignment popup retains hidden drafts, reuses Stay and commits or cancels through original commands', async t => { // NEW
     const h = makeHarness({ popup: true }); t.after(() => h.window.close()); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-editing-holds.js'), 'utf8'), { window: h.window }); // NEW

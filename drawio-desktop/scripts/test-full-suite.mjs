@@ -19,7 +19,7 @@ export async function sourceManifest(root = project) { // CHANGE: allow an isola
     const files = [...new Set([...stdout.split('\0'), ...generatedInputs, ...dependencyInputs].filter(name => name &&
         !/(?:^|\/)(?:node_modules|dist|\.gradle|\.tool-cache|\.test-artifacts|test-results)(?:\/|$)/.test(name) && // CHANGE
         (name.startsWith('build/') || !/(?:^|\/)build(?:\/|$)/.test(name)) && // CHANGE: root build contains tracked branding sources; nested build directories are generated.
-        /\.(?:[cm]?js|json|py|java|kt|gradle|xml|html|css|properties|toml|png|jpe?g|gif|webp|svg|ico|icns|woff2?|ttf|otf|csv|sql|drawio|txt|plist|sh|bat)$/.test(name)))].sort(); // CHANGE: audit fixture and branding bytes as well as code.
+        /\.(?:[cm]?js|json|py|java|kt|gradle|xml|html|css|properties|toml|png|jpe?g|gif|webp|svg|ico|icns|woff2?|ttf|otf|csv|sql|sqlite|lock|mp3|drawio|txt|plist|sh|bat)$/.test(name)))].sort(); // CHANGE: audit fixture and branding bytes as well as code.
     const entries = {}; // CHANGE
     for (const name of files) { try { entries[name] = crypto.createHash('sha256').update(await fs.readFile(path.join(root, name))).digest('hex'); } catch (error) { if (error.code !== 'ENOENT') throw error; entries[name] = 'missing'; } } // CHANGE
     return entries; // CHANGE

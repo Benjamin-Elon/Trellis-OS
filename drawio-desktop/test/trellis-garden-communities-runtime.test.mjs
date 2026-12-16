@@ -18,7 +18,7 @@ import { createInventoryService } from '../src/main/trellis-inventory-service.js
 import { referenceCore } from '../src/main/trellis-reference-database.js'; // NEW
 import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // NEW
 import { inspectDiagram, SYNC_PROTOCOL } from '../src/main/trellis-share-protocol.js'; // NEW
-import { cleanupRuntimeServices, runtimeOperation, waitForRuntime as eventually } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { loopbackPeer, cleanupRuntimeServices, runtimeOperation, waitForRuntime as eventually } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 import { fixtureProfile } from './helpers/fixture-profile.mjs'; // NEW: diagnostic-only disjoint setup and cleanup timing.
 
 const options = { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 600000 }; // CHANGE
@@ -36,11 +36,11 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
         finally { profile.mark('cleanup'); profile.finish(); } // NEW
     }); // CHANGE
     async function client(name) { // NEW
-        const base = path.join(root, name), transports = new Map(); // NEW
+        const base = path.join(root, name), transports = new Map(), hooks = {}; // NEW
         async function transportFactory(identityId, profileRoot) { // CHANGE
             if (fixtureClosed) throw new Error('The native fixture has already closed.'); // CHANGE
             if (!transports.has(identityId)) { // NEW
-                const service = createSyncthingService({ ...(geographic ? {getIdentitySession:()=>identities.session(),identityId} : {}), profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), canStart: () => !fixtureClosed, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onExchangeDiagnostic: error => console.log('NATIVE_EXCHANGE_FAILURE:', error.code, error.stack || error.message), onCoordinationDiagnostic: error => console.log('NATIVE_COORDINATION:', JSON.stringify(error)), onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: deviceId => addresses.get(deviceId) || ['dynamic'] }); // NEW
+                const service = createSyncthingService({ ...(geographic ? {onProjectRevoked:id=>hooks.revoke?.(id), getIdentitySession:()=>identities.session(),identityId} : {}), profilePath: path.join(profileRoot, 'transport'), userDataPath: profileRoot, documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), canStart: () => !fixtureClosed, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onExchangeDiagnostic: error => console.log('NATIVE_EXCHANGE_FAILURE:', error.code, error.stack || error.message), onCoordinationDiagnostic: error => console.log('NATIVE_COORDINATION:', JSON.stringify(error)), onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), ...loopbackPeer(addresses) }); // NEW
                 transports.set(identityId, service); services.push(service); // NEW
             } // NEW
             return transports.get(identityId); // NEW
@@ -80,7 +80,7 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
             return created; // CHANGE
         } // NEW
         const inventories = createInventoryService({ identities, library, communities }), exchange = createExchangeService({ identities, library, communities, inventories, coordinator: createExchangeCoordinator({ identities, communities, inventories }), rates: {} }); // NEW
-        return { identities, library, communities, identityId, daemon, edit, garden, inventories, exchange }; // CHANGE
+        return { identities, library, communities, identityId, daemon, edit, garden, inventories, exchange, hooks }; // CHANGE
     } // NEW
     const startClient = name => runtimeOperation('create ' + name, () => client(name)).catch(error => { retainProfile = true; throw error; }); // CHANGE
     const alice = await startClient('Alice'), bob = await startClient('Bob');
@@ -109,8 +109,13 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
             refresh.task = peer.communities.refresh(peer.identityId).catch(error => t.diagnostic('NATIVE_DIRECTORY_REFRESH: ' + error.message)).finally(() => { refresh.pending = false; }); // CHANGE
         } // CHANGE
     } // CHANGE
-    await eventually('Community discovery', async () => { // CHANGE
-        refreshDirectories(); return (await bob.communities.list()).communities.find(row => row.id === community.communityId)?.gardens.length === 2; // CHANGE
+    let lastDirectoryState;
+    await eventually('Community discovery', async () => {
+        refreshDirectories();
+        const directory = (await bob.communities.list()).communities.find(row => row.id === community.communityId);
+        const state = JSON.stringify({ registered: !!directory, gardenCount: directory?.gardens.length });
+        if (state !== lastDirectoryState) { console.log('NATIVE_DIRECTORY_DISCOVERY:', state); lastDirectoryState = state; }
+        return directory?.gardens.length === 2;
     }).catch(error => { retainProfile = true; throw error; }); // CHANGE
     const targetState = inspectDiagram(await fs.readFile(target.path, 'utf8')), pageId = targetState.document.pages[0].container?.getAttribute('id') || '', garden = { diagramId: target.entry.diagramId, pageId, gardenId: 'runtime-garden' }; // NEW
     const offeredKind = trading === 'partial' ? 'barter' : ['sale', 'barter'].includes(trading) ? trading : 'gift'; // CHANGE
@@ -457,24 +462,40 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
     await alice.daemon.start(); // NEW
     await eventually('Offline request delivery', async () => { refreshDirectories(); return (await alice.communities.listRequests()).requests.some(r => r.id === request.id && r.canDecide); }); // CHANGE: reuse coalesced maintenance so each observation only reads verified request delivery.
     await runtimeOperation('detach entry directory', () => alice.communities.detachGarden({ communityId: community.communityId, diagramId: entry.entry.diagramId })); // CHANGE
-    await eventually('Directory membership loss', async () => { await bob.daemon.poll(); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.length === 0; }); // CHANGE: retain this real delivery regression as a release blocker until the detached follower observes its final directory state.
+    // Observe signed state separately from maintenance. A slow refresh on one peer
+    // must not consume both peers' observation budget or block the other refresh.
+    await eventually('Directory membership loss', async () => {
+        refreshDirectories([bob]);
+        return (await bob.communities.list()).communities.length === 0;
+    });
     assert.equal((await bob.communities.listRequests()).requests[0].id, request.id); // NEW
     const incoming = (await alice.communities.listRequests()).requests.find(r => r.id === request.id); await runtimeOperation('approve private access', () => alice.communities.decideAccess({ requestId: request.id, approved: true, preset: 'visitor', scopes: incoming.scopes })); // CHANGE
-    await eventually('Private response after directory exit', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.listRequests()).requests.some(r => r.id === request.id && r.status === 'approved'); }); // NEW
+    await eventually('Private response after directory exit', async () => {
+        refreshDirectories();
+        return (await bob.communities.listRequests()).requests.some(row => row.id === request.id && row.status === 'approved');
+    });
     await eventually('Approved access publishes its library entry', async () => { // CHANGE: receipt arrival and local catalog publication are separate asynchronous boundaries.
-        await bob.communities.refresh(bob.identityId); return (await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId); // CHANGE
+        refreshDirectories([bob]);
+        return (await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId);
     }); // CHANGE: retain the unavailable/no-download assertions after the entry itself has arrived.
     assert.ok((await bob.library.list()).gardens.some(g => g.diagramId === target.entry.diagramId && !g.available)); assert.equal((await bob.daemon.listCanvases()).length, 1); // CHANGE
-    await eventually('Membership after approved access', async () => { await alice.communities.refresh(alice.identityId); await bob.communities.refresh(bob.identityId); return (await bob.communities.list()).communities.some(entry => entry.id === community.communityId); }); // CHANGE: the newly approved garden evidence arrives asynchronously after the private response.
+    await eventually('Membership after approved access', async () => {
+        refreshDirectories();
+        return (await bob.communities.list()).communities.some(entry => entry.id === community.communityId);
+    });
     } // NEW
     const backupTarget = await runtimeOperation('create native backup target', () => alice.garden('Native automatic backup', true)); // CHANGE
     await alice.communities.addGarden({ communityId: community.communityId, diagramId: backupTarget.entry.diagramId }); // CHANGE
     await runtimeOperation('transfer directory administration', () => alice.communities.setAdministrators({ communityId: community.communityId, identityIds: [bob.identityId] })); // CHANGE
-    const bobDevice = (await bob.daemon.getTransportIdentity()).deviceId; let backupCopy; // CHANGE
+    const bobDevice = (await bob.daemon.getTransportIdentity()).deviceId; let backupCopy, lastBackupState;
     await eventually('automatic native backup verified readiness', async () => { // CHANGE
         refreshDirectories(); // CHANGE: coalesce maintenance outside the bounded readiness observation; native background polls drive replication.
         const ready = (await bob.communities.listBackups({ communityId: community.communityId })).backups.find(row => row.shareId === backupTarget.entry.shareId); // CHANGE
-        backupCopy = (await bob.daemon.listCanvases()).find(row => row.shareId === backupTarget.entry.shareId); return ready?.automatic === true && ready.ready === true && backupCopy?.available; // CHANGE
+        backupCopy = (await bob.daemon.listCanvases()).find(row => row.shareId === backupTarget.entry.shareId);
+        const state = JSON.stringify({ offered: !!ready, automatic: ready?.automatic, enabled: ready?.enabled,
+            verified: ready?.ready, registered: !!backupCopy, available: backupCopy?.available });
+        if (state !== lastBackupState) { console.log('NATIVE_BACKUP_READINESS:', state); lastBackupState = state; }
+        return ready?.automatic === true && ready.ready === true && backupCopy?.available;
     }, 120000); // CHANGE
     const replica = inspectDiagram(await fs.readFile(backupCopy.path, 'utf8')); assert.equal(replica.store.users.some(user => user.portableIdentityId === bob.identityId), false, 'automatic backup does not create a personal garden account'); // CHANGE
     const authority = await alice.daemon.libraryDescriptor(backupTarget.entry.shareId); assert.equal(authority.members.some(row => row.deviceId === bobDevice), false); // CHANGE

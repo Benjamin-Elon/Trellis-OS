@@ -3715,17 +3715,27 @@ test('new task cards copy scheduler task type metadata', () => {
     assert.deepEqual({ ...taskHooks.buildSchedulerTaskMetadataAttributes({}) }, {});
 });
 
-test('task replacement bridge retains differential sync without scheduler task-edit callback', () => {
+test('task replacement bridge retains differential sync without scheduler task-edit callback', t => {
+    const { fixture } = require('./helpers/planting-independence.cjs');
+    const f = fixture(t);
+    const sow = f.original[1];
+    const tasks = f.original.map((card, index) => ({
+        scheduler_task_key: card.getAttribute('scheduler_task_key'),
+        title: ['Prep bed', 'Sow', 'Thin / check'][index] + ' - Brussels Sprouts',
+        startISO: '2026-10-19', endISO: '2026-10-20',
+        task_type_id: index === 1 ? 'direct_sowing' : 'general'
+    }));
+    f.window.USL.tasks.applySchedulerTaskReplacement({ mode: 'sync', targetGroupId: f.crop.id, tasks });
+    const cards = f.cards(f.crop);
+    assert.equal(cards.length, 3);
+    const updated = cards.find(card => card.id === sow.id);
+    assert.ok(updated, 'sync updates the existing card in place');
+    assert.equal(updated.getAttribute('start'), '2026-10-19');
+    assert.equal(updated.getAttribute('task_assignee_role_ids_json'), '["person"]');
+
     const schedulerSource = fs.readFileSync(schedulerPath, 'utf8');
     const taskManagerSource = fs.readFileSync(taskManagerPath, 'utf8');
-    const replacementStart = taskManagerSource.indexOf('function applySchedulerTaskReplacement(detail, opts)'); // NEW
-    const replacementBlock = taskManagerSource.slice(replacementStart, replacementStart + 1400); // NEW
-    assert.ok(replacementStart >= 0, 'expected task replacement bridge'); // NEW
     assert.match(schedulerSource, /mode:\s*options\.taskDispatchMode \|\| "replace"/);
-    assert.match(taskManagerSource, /replacement\.mode !== 'replace' && replacement\.mode !== 'sync'/);
-    assert.match(taskManagerSource, /applySchedulerTaskReplacement\(detail,\s*opts\)/);
-    assert.match(replacementBlock, /replacement\.mode === 'sync'.*applyDifferentialTaskSync/); // CHANGE
-    assert.match(taskManagerSource, /taskCommands\.applySchedulerTaskReplacement\(replacement\)/);
     assert.doesNotMatch(schedulerSource, /applyTaskAnchorDateEdit/);
     assert.doesNotMatch(taskManagerSource, /tryApplySchedulerAnchorDateEdit/);
 });
@@ -4132,20 +4142,72 @@ test('scheduler clears stale no-window warning after feasible crop recovery', ()
     assert.match(varietyListenerBlock, /await handleScheduleVarietyChange\(\);/); // CHANGE
 });
 
-test('scheduler crop picker suitability compares real today against the selected schedule year', () => {
-    const source = fs.readFileSync(schedulerPath, 'utf8');
-    const refreshStart = source.indexOf('async function refreshSchedulerCropPickerSuitability()');
-    const refreshEnd = source.indexOf('function scheduleCropPickerSuitabilityRefresh', refreshStart);
-    assert.ok(refreshStart >= 0 && refreshEnd > refreshStart, 'expected scheduler crop picker refresh function');
-    const refreshBody = source.slice(refreshStart, refreshEnd);
+function candidateFixture(t) {
+    const harness = require('./helpers/garden-scheduler-harness.cjs');
+    const hooks = harness.loadSchedulerHooks({ t, dbBridge: { query: async () => ({ rows: [] }) } });
+    return { hooks, makeCity: () => harness.makeCity(hooks), makePlant: patch => harness.makePlant(hooks, patch) };
+}
 
-    assert.match(refreshBody, /const pickerToday = new Date\(\); \/\/ CHANGE: crop dropdown suitability is anchored to real today, not the editable start field\./); // CHANGE: guard the real-date anchor.
-    assert.match(refreshBody, /primaryDateISO:\s*localTodayISO\(pickerToday\)/); // CHANGE: scoring date must not come from the start input.
-    assert.match(refreshBody, /seasonStartYear:\s*formState\.seasonStartYear/); // CHANGE: next-year schedules rank against next year's crop windows.
-    assert.doesNotMatch(refreshBody, /primaryDateISO:\s*startInput\.value\s*\|\|\s*displayPrimaryDateISO\(formState\.startISO\)/); // CHANGE: prevent start-field ordering regressions.
-    assert.doesNotMatch(refreshBody, /seasonStartYear:\s*pickerToday\.getFullYear\(\)/); // CHANGE: prevent real-year window regressions.
+test('scheduler crop suitability follows the requested operation and respects manually pinned dates', async t => {
+    const { hooks, makeCity, makePlant } = candidateFixture(t);
+    const city = makeCity(), source = { startISO: '2026-10-17', endISO: '2026-11-20' };
+    const plant = makePlant({ gdd_to_maturity: 383.75 });
+    const score = (mode, overrides = {}) => hooks.evaluateSchedulerCandidate(plant, { mode, city, source, ...overrides });
+    const before = await score('before');
+    assert.equal(before.endISO, source.startISO, before.reason);
+    assert.equal(before.gap, 0);
+    assert.equal((await score('after')).startISO, source.endISO);
+    const pinned = await score('before', { fixedISO: '2026-10-05' });
+    assert.equal(pinned.rankClass, 2);
+    assert.match(pinned.hint, /Overlaps by/);
+    for (const mode of ['new', 'edit']) {
+        const date = mode === 'new' ? '2029-05-10' : '2024-09-03';
+        assert.equal((await score(mode, { primaryDateISO: date })).startISO, date);
+    }
+    const companion = rating => score('companion', { metadata: { known: true, rating, recommendedStartOffsetDays: -7 } });
+    const positive = await companion(1), negative = await companion(-1);
+    assert.equal(positive.primaryISO, '2026-10-10');
+    assert.ok(hooks.compareCropPickerOptions({ score: positive, label: 'Z' }, { score: negative, label: 'A' }) < 0);
 });
 
+test('turnover search crosses year boundaries and honors crop-specific durations and nursery lead', async t => {
+    const { hooks, makeCity, makePlant } = candidateFixture(t);
+    const city = makeCity(), source = { startISO: '2026-01-10', endISO: '2026-02-25' };
+    const before = patch => hooks.evaluateSchedulerCandidate(makePlant(patch), { mode: 'before', city, source });
+    const short = await before({ harvest_window_days: 0 });
+    const long = await before({ harvest_window_days: 30 });
+    assert.equal(short.endISO, source.startISO, short.reason);
+    assert.equal(long.endISO, source.startISO);
+    assert.equal(Date.parse(short.startISO) - Date.parse(long.startISO), 30 * 86400000);
+    assert.ok(long.startISO.startsWith('2025-'));
+    const transplant = await before({ default_planting_method_category: 'transplant', default_planting_method: 'transplant.indoor', days_transplant: 7 });
+    assert.match(transplant.hint, /Transplant/);
+    assert.equal(transplant.endISO, source.startISO);
+    const perennial = await before({ annual: 0, perennial: 1, lifespan_years: 3 });
+    assert.equal(perennial.endISO, '2025-12-31');
+    const biennial = await before({ annual: 0, biennial: 1, lifespan_years: 2 });
+    assert.ok(biennial.endISO <= source.startISO, biennial.reason);
+    const invalid = await before({ gdd_to_maturity: null });
+    assert.equal(invalid.rankClass, 4);
+    assert.equal(invalid.primaryISO, undefined);
+});
+
+test('Before finds long cold-season schedules and keeps the smallest overlap when no date fits', async t => {
+    const { hooks, makePlant, makeCity: makeCityForOverlap } = candidateFixture(t);
+    const city = require('./helpers/garden-scheduler-harness.cjs').makeCity(hooks, 8);
+    const source = { startISO: '2026-02-05', endISO: '2026-06-01' };
+    const long = await hooks.evaluateSchedulerCandidate(makePlant({ gdd_to_maturity: 950, overwinter_ok: 1 }), { mode: 'before', city, source });
+    assert.equal(long.endISO, source.startISO, long.reason);
+    assert.ok(long.startISO < '2025-08-01');
+    // The first supported planning year leaves only eleven possible start dates.
+    const overlap = await hooks.evaluateSchedulerCandidate(makePlant(), {
+        mode: 'before', city: makeCityForOverlap(), source: { startISO: '1900-01-12', endISO: '1900-03-10' }
+    });
+    assert.equal(overlap.primaryISO, '1900-01-01');
+    assert.equal(overlap.gap, -26);
+    assert.equal(overlap.rankClass, 2);
+    assert.match(overlap.hint, /Overlaps by 26d/);
+});
 
 test('canonical task type and equipment series choices compile without changing occurrence identities or dates', async () => { // NEW
     const plant = makePlant({ plant_name: 'Carrot' }); // NEW

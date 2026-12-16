@@ -1,5 +1,7 @@
 # Crop generation in the plant editor
 
+See the [global catalogue and growing references](global-catalogue.md) for the 100 crops included with Trellis.
+
 Open **Add plant** or **Edit** from the scheduler's crop controls. The desktop
 plant editor includes a **Crop data generator** above the existing form. A
 signed-in profile needs an OpenAI key saved through **Settings → Advanced Settings → API keys…**. <!-- CHANGE -->
@@ -49,6 +51,16 @@ the current planting methods and the model drafts guidance only. Timing remains
 editable during review. Failed instruction generation preserves an existing
 template, or retains the deterministic schedule for a new crop. Instruction
 retries preserve edited scheduling values.
+
+## Botanical illustrations
+
+**Generate crop illustrations** starts checked for new crops and batches. On updates, leave it unchecked to keep the current images. One paid image request produces a transparent sheet per crop. Each retry costs another request. Review the four pictures, retry an individual image or discard the new set before saving. If generation fails, you can still save the crop.
+
+The desktop editor uses the profile's OpenAI key and sends only the crop name and botanical art instructions to the image endpoint. The four 128-pixel WebPs are stored as immutable managed garden assets at save time. Their references travel with the proposed plant revision. The normal owner review determines which revision is active. Asset files can arrive independently of approval. A missing image falls back to the original view.
+
+The [Electron pilot](crop-art-pilot.md) covers performance and art preparation. The [botanical reference sheet](crop-art-reference.png) shows the packaged crops on light and dark backgrounds. Each row of four depicts a seedling, growing plant, mature plant and harvested thumbnail. The shared generation prompt and model options are in `js/trellis-crop-art-v1.json`. The catalog is packaged with the desktop app and works offline.
+
+For the catalog seeder, install the current requirements and use the generation menu. The opt-out prompt appears before paid generation. Review the staged WebPs under the run's `illustrations` directory. Option 14 retries a set or a single image. Applying the run publishes complete image sets to the source catalog for the next build. Existing crop art is skipped by default.
 
 ## Save and permissions
 

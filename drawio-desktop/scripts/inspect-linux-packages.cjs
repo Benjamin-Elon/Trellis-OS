@@ -38,9 +38,12 @@ async function main() { // NEW
         } // NEW
         const archive = path.join(appRoot, 'resources/app.asar'), executable = path.join(appRoot, 'trellis-studio'); // NEW
         assertX64(executable); // NEW
+        require('./inspect-desktop-archive.cjs').inspectArchive(archive);
         const packaged = JSON.parse(asar.extractFile(archive, 'package.json')); assert.equal(packaged.version, metadata.version); // NEW
         const compared = ['src/main', 'drawio/src/main/webapp/js', 'drawio/src/main/webapp/plugins/garden_planner_plugins', 'drawio/src/main/webapp/styles'].reduce((sum, directory) => sum + compareTree(archive, directory), 0); // NEW
-        assertX64(path.join(appRoot, 'resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node')); // NEW
+        const sqlite = path.join(appRoot, 'resources/app.asar.unpacked/node_modules/better-sqlite3');
+        const rebuilt = path.join(sqlite, 'build/Release/better_sqlite3.node');
+        assertX64(fs.existsSync(rebuilt) ? rebuilt : path.join(sqlite, 'prebuilds/linux-x64.node'));
         const transport = path.join(appRoot, 'resources/syncthing/linux-x64'), manifest = JSON.parse(fs.readFileSync(path.join(transport, 'manifest.json'))); // NEW
         assert.equal(manifest.platform, 'linux'); assert.equal(manifest.arch, 'x64'); assert.equal(hash(path.join(transport, 'syncthing')), manifest.binarySha256); // NEW
         assertX64(path.join(transport, 'syncthing')); assert.match(execFileSync(path.join(transport, 'syncthing'), ['--version'], { encoding: 'utf8' }), new RegExp('v' + manifest.version.replaceAll('.', '\\.'))); // NEW

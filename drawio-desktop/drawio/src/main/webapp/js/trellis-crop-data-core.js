@@ -167,7 +167,7 @@
                 saved.push(plant);
             }
             context.guard(); check();
-            context.setProvenance?.({ source: 'crop-generator', crops: entries.map(entry => ({ plantName: entry.bundle.crop.row.plant_name, ...entry.bundle.provenance, warnings: entry.bundle.warnings })) });
+            context.setProvenance?.({ source: 'crop-generator', crops: entries.map(entry => ({ plantName: entry.bundle.crop.row.plant_name, ...entry.bundle.provenance, ...(entry.artwork ? { artwork: entry.artwork } : {}), warnings: entry.bundle.warnings })) });
             await bridge.exec(dbId, 'COMMIT;'); transaction = false;
             return saved;
         } catch (error) { if (transaction) await bridge.exec(dbId, 'ROLLBACK;').catch(() => {}); throw error; }

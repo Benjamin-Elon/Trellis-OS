@@ -56,7 +56,7 @@ function applyVault(previous, record, canvas, archiveChange) { // NEW
     if (archiveChange !== undefined || record.id !== 'coordinator-vault' || Object.keys(record).some(key => !fields.includes(key)) || !/^[a-f0-9]{64}$/.test(record.keyId) || !/^[a-f0-9]{64}$/.test(record.requestHash) || !Number.isSafeInteger(record.generation) || record.generation < 1 || !Number.isSafeInteger(record.revision) || record.revision < 1 || !record.preparedPosition || Object.keys(record.preparedPosition).some(key => !['epoch', 'sequence', 'hash'].includes(key))) throw new Error('Invalid encrypted Exchange coordinator vault.'); // NEW
     if (record.preparedPosition.epoch !== previous.epoch || record.preparedPosition.sequence !== previous.sequence || record.preparedPosition.hash !== previous.headHash) throw new Error('Exchange state changed while coordinator keys were being prepared.'); // NEW
     if (record.keyFormat !== undefined && record.keyFormat !== 2 || previous.exchangeVault?.keyFormat === 2 && record.keyFormat !== 2) throw new Error('Invalid Exchange key format.'); // CHANGE
-    const prior = previous.exchangeVault, candidates = coordinatorCandidates(canvas, previous.xml, previous.backupConsents || []); // NEW
+    const prior = previous.exchangeVault, candidates = coordinatorCandidates(canvas, previous.xml, previous.backupConsents || [], previous); // NEW
     if (record.previousDigest !== digest(canonical(prior || null)) || record.revision !== (prior?.revision || 0) + 1 || !Array.isArray(record.recipients) || !record.recipients.length) throw new Error('Exchange coordinator key history changed during preparation.'); // NEW
     const ids = record.recipients.map(endpoint => endpoint?.payload?.deviceId); // NEW
     if (new Set(ids).size !== ids.length || !ids.includes(canvas.coordinatorDeviceId) || ids.some((id, index) => index > 0 && ids[index - 1] >= id)) throw new Error('Exchange coordinator recipients must be distinct, sorted and include the incumbent.'); // NEW
@@ -101,7 +101,7 @@ export function applyExchangeRecord(previous, proposal, canvas) { // NEW
     } else if (record.route !== undefined) throw new Error('Only private channel registrations may carry contact routing.'); // NEW
     if (record.vaultKeyId !== undefined && !/^[a-f0-9]{64}$/.test(record.vaultKeyId) || previous.exchangeVault && record.vaultKeyId !== previous.exchangeVault.keyId) throw new Error('New Exchange heads require the current accepted encryption generation.'); // NEW
     if (previous.exchangeVault) { // NEW: authority changes fence new private content until excluded coordinator devices lose the active data key.
-        const eligible = coordinatorCandidates(canvas, previous.xml, previous.backupConsents || []); // NEW
+        const eligible = coordinatorCandidates(canvas, previous.xml, previous.backupConsents || [], previous); // NEW
         if (previous.exchangeVault.recipients.some(endpoint => !eligible.some(candidate => candidate.deviceId === endpoint.payload.deviceId && candidate.publicKey === endpoint.payload.publicKey))) throw new Error('Rotate Exchange coordinator keys before accepting new private content.'); // NEW
     } // NEW
     sourceCertificates(record, 'prepare'); sourceCertificates(record, 'release'); sourceCertificates(record, 'handover'); sourceCertificates(record, 'amendment'); sourceCertificates(record, 'settlement'); // CHANGE

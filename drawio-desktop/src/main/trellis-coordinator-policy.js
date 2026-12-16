@@ -92,6 +92,14 @@ export function communityDevices(state) { // CHANGE
     if (host) { if (members.has(host.deviceId)) throw new Error('Hosted identity conflicts with a member computer.'); members.set(host.deviceId, { ...host, userId: 'coordination' }); } // NEW
     return [...members.values()]; // CHANGE
 } // CHANGE
+
+/** Computers receiving the directory are distinct from the bootstrap addresses
+ * published inside garden files. Phones use the participant gateway. */
+export function communityDirectoryDevices(state) {
+    return communityDevices(state)
+        .filter(device => !device.mobile && (state.members.has(device.userId) || device.source === 'hosted'))
+        .map(device => device.deviceId);
+}
 /** Call response only after validating a response to a fresh challenge from the pinned coordinator. */ // NEW
 export function createCoordinatorHealth({ monotonic = () => performance.now() } = {}) { // NEW
     let coordinator = null, observedAt = monotonic(); // NEW

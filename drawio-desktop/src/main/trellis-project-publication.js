@@ -13,6 +13,7 @@ export function createProjectPublication({ canvases, available, hasRemoteReplica
     } // NEW
     function publishable(canvas, relative) { // NEW
         const community = canvas.protocolVersion === SYNC_PROTOCOL.community, version = community ? SYNC_PROTOCOL.community : SYNC_PROTOCOL.garden; // CHANGE
+        if (!community && (relative === '.trellis/garden-community/evidence.json' || relative === '.trellis/garden-community/bootstrap.json')) return true;
         const prefixes = community ? ['current-v' + version + '/', '.trellis/collaboration-v' + version + '/'] : ['.trellis/collaboration-v' + version + '/']; // CHANGE
         return relative.endsWith('.json') && prefixes.some(prefix => relative.startsWith(prefix)) || !community && archivePath(relative) || proofPath(relative); // CHANGE
     } // NEW

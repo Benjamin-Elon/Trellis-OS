@@ -1165,10 +1165,47 @@ test("team permission mode renders linked scopes and applies team radio grants",
     const radios = Array.from(row.querySelectorAll("input[type='radio']")).map(input => input.value);
     assert.deepEqual(radios, ["none", "visitor", "gardener", "coordinator"]);
     row.querySelector("input[value='coordinator']").click();
+    const review = harness.document.querySelector('.trellis-team-grant-review');
+    assert.ok(review);
+    assert.ok(!harness.module.getAttribute(users.attrs.accessGrants));
+    Array.from(review.querySelectorAll('button')).find(button => button.textContent === 'Apply changes').click();
     const stored = JSON.parse(harness.module.getAttribute(users.attrs.accessGrants));
     assert.equal(stored.some(grant => grant.subjectType === "team" && grant.teamId === "team-permission" && grant.preset === "coordinator"), true);
     users.closeTeamPermissionMode();
     assert.equal(harness.document.querySelector(".trellis-team-permission-overlay"), null);
+});
+
+test('role permissions distinguish direct from inherited access and reject stale reviews', () => {
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
+    identityFixture.seedProject(users, 'Alice');
+    const bob = identityFixture.addMember(users, 'Bob', false).user;
+    h.module.style = 'module=1';
+    const module = appendChild(h.layer, makeXmlCell(h.document, 'people', { label: 'People', team_module: '1' }));
+    linkCells(h.module, module);
+    const team = appendChild(module, makeTeamSectionCell(h, users, 'alpha', 'Propagation'));
+    const role = appendChild(team, new TestCell('role-bob', makeXmlCell(h.document, 'role-value', { label: 'Bob', [users.attrs.roleUser]: bob.id }).value, 'role_card=1;'));
+    assert.ok(users.setTeamScopeGrant(h.module, team, 'gardener').ok);
+    h.graph.setSelectionCell(team);
+    users.openTeamPermissionMode(module, [role]);
+    const row = () => h.document.querySelector('.trellis-team-permission-scope-row[data-scope-id="module"]');
+    const review = () => h.document.querySelector('.trellis-team-grant-review');
+    const click = name => Array.from(review().querySelectorAll('button')).find(button => button.textContent === name).click();
+    assert.match(row().textContent, /Gardener.*Propagation/);
+    assert.equal(row().querySelector('input[value=none]').checked, true);
+    row().querySelector('input[value=visitor]').click();
+    assert.match(review().textContent, /Unchanged/);
+    click('Cancel');
+    assert.equal(row().querySelector('input[value=none]').checked, true);
+    row().querySelector('input[value=coordinator]').click();
+    h.module.setAttribute('label', 'Different');
+    click('Apply changes');
+    assert.match(review().textContent, /project changed/);
+    click('Cancel');
+    assert.equal(row().querySelector('input[value=none]').checked, true);
+    users.closeTeamPermissionMode();
+    users.openTeamWorkspace(module, [role], 'members');
+    assert.match(h.document.querySelector('.trellis-team-workspace').textContent, /Propagation.*Primary/);
+    assert.deepEqual(Array.from(users.assignmentTeams([{cell:role,eligible:true,id:role.id}])[0].ids),[role.id]);
 });
 
 test("team permission mode exposes active state and dispatches lifecycle events", () => {
@@ -1212,7 +1249,7 @@ test("team permission mode seeds subjects from selected scope grants and expands
     const badge = harness.document.querySelector(".trellis-team-permission-badge[data-scope-id='module']");
     assert.ok(badge);
     assert.match(badge.textContent, /Module/);
-    assert.match(badge.textContent, /Access: Gardener/);
+    assert.match(badge.textContent, /Direct grant: Gardener/);
     assert.equal(badge.querySelector("input[type='radio']"), null);
 
     badge.click();
@@ -2217,6 +2254,25 @@ test("ordinary child cells cannot receive direct access grants", () => {
     assert.equal(child.getAttribute(users.attrs.accessGrants), null);
 });
 
+test("organizer access rows distinguish assigned beds from inherited garden rights", () => {
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
+    identityFixture.seedProject(users, "Alice");
+    h.module.style = "module=1";
+    h.module.setAttribute("garden_module", "1");
+    users.stampCreatedOwner(h.module);
+    const north = appendChild(h.module, makeXmlCell(h.document,"n",{garden_bed:"1",label:"North bed"}));
+    appendChild(h.module, makeXmlCell(h.document,"s",{garden_bed:"1",label:"South bed"}));
+    const bob = identityFixture.addMember(users,"Bob",false).user;
+    assert.ok(users.setScopeGrant(h.module,{userId:bob.id,preset:"gardener"}).ok);
+    assert.ok(users.setScopeGrant(north,{userId:bob.id,preset:"gardener"}).ok);
+    h.graph.setSelectionCell(north);
+    h.actions.trellisUsers.funct();
+    const text = accessRowByUserId(h.document,bob.id).textContent;
+    assert.match(text,/All plantings in North bed/);
+    assert.match(text,/Own plantings in South bed/);
+    assert.match(h.document.body.textContent,/Gardeners can manage all plantings and related tasks in this bed/);
+});
+
 test("direct named child grants remain distinguishable from inherited parent access", () => {
     const harness = loadUsersPlugin();
     const users = harness.context.window.Trellis.users;
@@ -2396,6 +2452,60 @@ test("rechecking garden access restores the archived role card without duplicati
     assert.equal(roleFieldText(restored, "role_title"), "Gardener");
     assert.equal(team.children.filter(child => String(child.style || "").includes("role_card=1")).length, 1);
     assert.equal(harness.moduleMarginCalls.filter(call => call.moduleCell === team).length, 2);
+});
+
+test('team roster reviews archival and restores the existing role without duplication', () => {
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
+    installGardenRoleModuleApi(h);
+    identityFixture.seedProject(users, 'Alice');
+    h.module.style = 'module=1';
+    h.module.setAttribute('garden_module','1');
+    users.stampCreatedOwner(h.module);
+    const bob = identityFixture.addMember(users,'Bob',false).user;
+    users.setScopeGrant(h.module,{userId:bob.id,preset:'gardener'});
+    const team = h.model.getCell(h.module.getAttribute(users.attrs.gardenTeamModule));
+    const role = users._test.getUserGardenRoleCard(bob.id,h.module).cell;
+    users.openTeamPermissionMode(team,[role]);
+    const button = (group, name) => Array.from(h.document.querySelectorAll(group + ' button')).find(btn => btn.textContent === name);
+    const review = '.trellis-team-grant-review';
+    h.document.querySelector('.trellis-team-permission-scope-row[data-scope-id="module"] input[value=none]').click();
+    assert.match(h.document.querySelector(review).textContent,/will be archived/);
+    assert.equal(role.getAttribute(users.attrs.roleUser),bob.id);
+    button(review,'Apply changes').click();
+    assert.equal(role.getAttribute(users.attrs.roleInactive),'1');
+    users.closeTeamPermissionMode();
+    users.openTeamWorkspace(team,null,'members');
+    button('.trellis-team-workspace','Restore as Gardener').click();
+    assert.match(h.document.querySelector(review).textContent,/will be restored/);
+    button(review,'Apply changes').click();
+    assert.equal(users._test.getUserGardenRoleCard(bob.id,h.module).cell,role);
+    assert.equal(role.getAttribute(users.attrs.roleInactive),null);
+});
+
+test('bulk permission review uses checked scopes and preserves search after applying', () => {
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
+    identityFixture.seedProject(users, 'Alice');
+    h.module.style = 'module=1';
+    const people = appendChild(h.layer,makeXmlCell(h.document,'people',{team_module:'1',label:'People'}));
+    linkCells(h.module,people);
+    const team = appendChild(people,makeTeamSectionCell(h,users,'crew','Crew'));
+    const beds = ['North','South'].map(name => appendChild(h.module,makeXmlCell(h.document,name,{garden_bed:'1',label:name+' bed'})));
+    users.openTeamPermissionMode(people,[team]);
+    const panel = h.document.querySelector('.trellis-team-permission-overlay');
+    const search = panel.querySelector('input[type=search]');
+    search.value = 'bed';
+    search.dispatchEvent(new h.document.defaultView.Event('input'));
+    for (const bed of beds) panel.querySelector('[data-scope-id="'+bed.id+'"] input[type=checkbox]').click();
+    const bulk = Array.from(panel.querySelectorAll('button')).find(btn=>btn.textContent==='Gardener');
+    assert.ok(bulk && !bulk.disabled);
+    bulk.click();
+    const review = h.document.querySelector('.trellis-team-grant-review');
+    assert.match(review.textContent,/North bed/);
+    assert.match(review.textContent,/South bed/);
+    Array.from(review.querySelectorAll('button')).find(btn=>btn.textContent==='Apply changes').click();
+    for (const bed of beds) assert.equal(JSON.parse(bed.getAttribute(users.attrs.accessGrants))[0].preset,'gardener');
+    assert.equal(panel.querySelector('input[type=search]').value,'bed');
+    assert.equal(h.module.getAttribute(users.attrs.accessGrants),null);
 });
 
 test("admin roster garden access view does not repair missing companion teams", () => {
@@ -2889,11 +2999,13 @@ function inviteDeliveryFixture(t, options = {}) { // NEW
     identityFixture.seedProject(users, 'Alice'); // NEW
     h.module.style = 'module=1'; users.stampCreatedOwner(h.module); // NEW
     const result = users.createPendingInvite({ email: 'grower@example.com', scopeCellIds: [h.module.id] }); // NEW
+    h.context.MutationObserver = win.MutationObserver;
+    vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js/trellis-invitations.js'), 'utf8'), h.context);
     const prepared = [], launches = [], copies = []; // NEW
     win.Trellis.sharing = { async prepareInvite(invite, progressOptions) { // CHANGE
         prepared.push(invite); // NEW
         if (options.prepare) return options.prepare(invite, progressOptions); // CHANGE
-        return { to: invite.emailDraft.to, subject: 'Jalapeño & herbs 🌱', body: 'First line\nSecond line\n\nTRELLIS INVITE\n' + invite.code + '\nEND INVITE' }; // NEW
+        return { id: 'mailbox', kind: 'project-invitation', link: 'https://example.test/connect#link', qr: 'data:image/png;base64,AAAA' };
     } }; // NEW
     win.trellisShare = { async openEmailDraft(draft) { launches.push(draft); return options.launch ? options.launch(draft) : { ok: true }; } }; // NEW
     Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { async writeText(value) { copies.push(value); if (options.copy) return options.copy(value); } } }); // NEW
@@ -2905,218 +3017,109 @@ function inviteDeliveryFixture(t, options = {}) { // NEW
     }; // NEW
 } // NEW
 
-test('Gmail delivery reviews the provider message and requires an explicit send after consent or uncertainty', async t => { // NEW
-    const h = inviteDeliveryFixture(t), submissions = [], payloads = []; // NEW
-    let account = 'disconnected', controlsCleared = 0; // NEW
-    const status = () => ({ enabled: true, generation: 1, state: account, email: 'owner@example.org' }); // NEW
-    h.win.Trellis.sharing.getInfo = () => ({ shareId: 'saved-share' }); // NEW
-    h.win.trellisInviteMail = { // NEW
-        status: async () => status(), connect: async () => { account = 'connected'; return status(); }, // NEW
-        prepare: async input => { payloads.push(input); return account === 'connected' ? { id: 'review-' + payloads.length, from: 'owner@example.org', to: h.result.emailDraft.to, subject: 'Garden invite', body: 'Complete message', attachment: 'Garden invitation.trellis-invite' } : null; }, // CHANGE
-        send: async input => { submissions.push(input); return { state: submissions.length === 1 ? 'unknown' : 'sent' }; }, // NEW
-        clear: async () => { controlsCleared++; } // NEW
-    }; // NEW
-    const wait = () => new Promise(setImmediate); // NEW
-    h.users.openInviteDelivery(h.result); await wait(); // NEW
-    assert.equal(h.launches.length, 0); assert.ok(h.button('Open email draft')); // NEW
-    h.button('Connect Gmail').click(); await wait(); // NEW
-    assert.equal(submissions.length, 0); // NEW
-    assert.match(h.preview().value, /From: owner@example.org\nTo: grower@example.com\nSubject: Garden invite\nAttachment: Garden invitation.trellis-invite\n\nComplete message/); // NEW
-    const send = h.button('Send invitation'); send.click(); send.click(); await wait(); // NEW
-    assert.equal(submissions.length, 1); assert.match(h.status(), /unknown.*Check Gmail Sent/); // NEW
-    h.button('Review invitation').click(); await wait(); // NEW
-    assert.equal(submissions.length, 1); assert.equal(payloads.length, 3); // CHANGE: the first check authorizes the invitation before consent.
-    for (const payload of payloads) { assert.equal(payload.shareId, 'saved-share'); assert.equal(payload.code, h.result.code); } // NEW
-    h.button('Send invitation').click(); await wait(); // NEW
-    assert.equal(submissions.length, 2); assert.match(h.status(), /submitted to Gmail for delivery/); // NEW
-    h.button('Done').click(); await wait(); assert.equal(controlsCleared, 1); // NEW
-    assert.equal(h.prepared.length, 1); assert.equal(h.launches.length, 0); // NEW
-}); // NEW
+const settleMail = () => new Promise(setImmediate);
+test('first email uses the profile suggestion, verifies separately and requires explicit review and Send', async t => {
+    const h = inviteDeliveryFixture(t), sent = [], verified = [];
+    h.win.trellisInviteMail = {
+        status: async () => ({ suggestion: 'first@example.org', deliveries: [] }),
+        begin: async input => { verified.push(input.email); return { challengeId: 'code' }; },
+        confirm: async input => { assert.equal(input.code, '123456'); return { email: 'verified@example.org', version: 'code' }; },
+        prepare: async ({ id }) => ({ operationId: id, from: 'trellis@example.org', replyTo: 'verified@example.org', to: h.result.emailDraft.to, subject: 'Invite', text: 'Visit the link' }),
+        send: async input => { sent.push(input.operationId); return { state: 'unconfirmed' }; },
+        clear: async () => {}
+    };
+    h.users.openInviteDelivery(h.result);
+    await settleMail();
+    const click = async label => { h.button(label).click(); await settleMail(); };
+    await click('Email invitation');
+    const email = h.delivery().querySelector('[type=email]');
+    assert.equal(email.value, 'first@example.org');
+    email.value = 'verified@example.org';
+    await click('Send code');
+    assert.deepEqual(verified, ['verified@example.org']);
+    h.delivery().querySelector('[aria-label="Verification code"]').value = '123456';
+    await click('Confirm email');
+    await click('Review invitation');
+    assert.match(h.delivery().querySelector('pre').textContent, /Reply-To: verified@example.org/);
+    assert.deepEqual(sent, []);
+    await click('Send invitation');
+    assert.deepEqual(sent, ['mailbox']);
+    assert.match(h.status(), /unconfirmed/);
+    assert.equal(h.prepared.length, 1);
+});
 
-test('the invitation reuses Garden Projects sign-in and retains its code after an unauthorized identity', async t => { // NEW
-    const h = inviteDeliveryFixture(t), checked = [], unlocks = []; // NEW
-    const identities = [{ id: 'wrong', username: 'Wrong account' }, { id: 'owner', username: 'Project owner' }]; // NEW
-    let session = null, notify, revalidations = 0, consentAttempts = 0, cleared = 0; // NEW
-    h.win.trellisIdentity = { // NEW
-        list: async () => ({ identities, session }), onStatus(listener) { notify = listener; return () => {}; }, // NEW
-        async unlock(input) { // NEW
-            unlocks.push(input); session = { identityId: input.identityId, generation: unlocks.length }; // NEW
-            void notify({ session }); return { session }; // NEW
-        } // NEW
-    }; // NEW
-    vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8'), h.context); // NEW
-    h.win.Trellis.sharing.getInfo = () => ({ shareId: 'saved-share' }); // NEW
-    h.win.Trellis.sharing.validateInvite = async invite => { assert.equal(invite, h.result); revalidations++; }; // NEW
-    h.win.trellisInviteMail = { // NEW
-        status: async () => session ? { enabled: true, generation: session.generation, state: 'disconnected' } : { enabled: true, state: 'locked' }, // NEW
-        prepare: async input => { checked.push(input); if (session.identityId !== 'owner') throw new Error('Log out in Garden Projects and sign in with the identity for this project.'); return null; }, // NEW
-        connect: async () => { consentAttempts++; throw new Error('Gmail connection was canceled or denied.'); }, // NEW
-        clear: async () => { cleared++; } // NEW
-    }; // NEW
-    const wait = () => new Promise(setImmediate); // NEW
-    h.users.openInviteDelivery(h.result); await wait(); // NEW
-    const dialog = h.delivery(), expectedDraft = h.preview().value; // NEW
-    async function signIn(id) { // NEW
-        const open = h.button('Sign in to use Gmail'); assert.equal(open.hidden, false); open.click(); await wait(); // NEW
-        dialog.querySelector('select').value = id; // NEW
-        dialog.querySelector('input[type=password]').value = 'test password'; // NEW
-        assert.equal(dialog.querySelector('input[type=checkbox]').checked, true); // NEW
-        h.button('Log in').click(); await wait(); // NEW
-    } // NEW
-    await signIn('wrong'); // NEW
-    assert.match(h.status(), /Log out in Garden Projects and sign in with the identity for this project/); // NEW
-    assert.equal(consentAttempts, 0); assert.equal(h.preview().value, expectedDraft); // NEW
-    session = null; await notify({ session }); // NEW
-    await signIn('owner'); // NEW
-    assert.equal(h.delivery(), dialog); assert.equal(revalidations, 2); // NEW
-    assert.deepEqual(unlocks.map(input => input.identityId), ['wrong', 'owner']); // NEW
-    assert.deepEqual(checked.map(input => input.code), [h.result.code, h.result.code]); // NEW
-    assert.equal(h.button('Connect Gmail').hidden, false); // NEW
-    h.button('Connect Gmail').click(); await wait(); // NEW
-    assert.match(h.status(), /canceled or denied/); assert.equal(h.preview().value, expectedDraft); // NEW
-    h.button('Done').click(); await wait(); // NEW
-    assert.equal(cleared, 1); assert.equal(h.prepared.length, 1); assert.equal(h.launches.length, 0); // NEW
-}); // NEW
+test('mail unavailable leaves copy and QR intact without opening an external email handler', async t => {
+    const h = inviteDeliveryFixture(t);
+    h.users.openInviteDelivery(h.result); await settleMail();
+    h.button('Email invitation').click(); await settleMail();
+    assert.match(h.status(), /unavailable/);
+    h.button('Show QR code').click(); await settleMail();
+    assert.equal(h.delivery().querySelector('img').hidden, false);
+    h.button('Copy link').click(); await settleMail();
+    assert.deepEqual(h.copies, ['https://example.test/connect#link']);
+    assert.equal(h.launches.length, 0);
+});
 
-test('retained invite delivery retries and copies one full Unicode message without changing the pending invite', async t => { // NEW
-    const h = inviteDeliveryFixture(t); // NEW
-    const before = JSON.stringify(h.users._test.readStore()); // NEW
-    assert.equal(h.users.openInviteDelivery(h.result).ok, true); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.ok(h.delivery()); // NEW
-    assert.match(h.status(), /Gmail delivery is unavailable in this build/); // CHANGE
-    assert.equal(h.prepared.length, 1); // NEW
-    assert.equal(h.launches.length, 0); // CHANGE: only an explicit draft click can open a mail handler.
-    assert.equal(h.preview().readOnly, true); // NEW
-    assert.match(h.delivery().querySelector('details').textContent, /Retry Email.*Copy Invitation/); // CHANGE: offer the existing manual fallback without browser setup mechanics.
-    assert.equal(h.delivery().querySelectorAll('details li').length, 3); // CHANGE
-    assert.match(h.delivery().querySelector('details').textContent, /send it from your email app/); // CHANGE: sending remains an explicit user action.
-    h.button('Open email draft').focus(); h.button('Open email draft').click(); // CHANGE
-    assert.equal(h.document.activeElement, h.preview()); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.match(h.status(), /Email request handed to your mail app/); // NEW
-    h.button('Open email draft').click(); await new Promise(setImmediate); // NEW
-    assert.equal(h.prepared.length, 1); // NEW
-    assert.equal(h.launches.length, 2); // NEW
-    assert.equal(h.launches[0], h.launches[1]); // NEW
-    h.button('Copy Invitation').focus(); h.button('Copy Invitation').click(); // NEW
-    assert.equal(h.document.activeElement, h.preview()); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.equal(h.copies[0], 'To: grower@example.com\nSubject: Jalapeño & herbs 🌱\n\nFirst line\nSecond line\n\nTRELLIS INVITE\n' + h.result.code + '\nEND INVITE'); // NEW
-    assert.equal(h.copies[0], h.preview().value); // NEW
-    assert.equal(JSON.stringify(h.users._test.readStore()), before); // NEW
-    h.button('Done').click(); // NEW
-    assert.equal(h.delivery(), null); // NEW
-    assert.equal(h.users.listPendingInvites()[0].id, h.result.invite.id); // NEW
-}); // NEW
+test('clipboard rejection selects just the invitation link and keeps editor shortcuts isolated', async t => {
+    const h = inviteDeliveryFixture(t, { copy: async () => { throw Error('denied'); } });
+    h.users.openInviteDelivery(h.result); await settleMail();
+    h.button('Copy link').click(); await settleMail();
+    const field = h.delivery().querySelector('input[readonly]');
+    assert.equal(h.document.activeElement, field);
+    assert.equal(field.value.slice(field.selectionStart, field.selectionEnd), 'https://example.test/connect#link');
+    let escaped = false;
+    h.document.addEventListener('keydown', () => { escaped = true; });
+    field.dispatchEvent(new h.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(escaped, false);
+    assert.equal(h.delivery(), null);
+});
 
-test('email result failures and rejections keep the prepared invitation available for retry', async t => { // NEW
-    let count = 0; // NEW
-    const h = inviteDeliveryFixture(t, { launch() { // NEW
-        count++; // NEW
-        if (count === 1) return { ok: false, reason: 'This invitation is too long for a Windows email link. Use Copy Invitation.' }; // CHANGE
-        if (count === 2) throw new Error('Launch rejected'); // NEW
-        return { ok: true }; // NEW
-    } }); // NEW
-    h.users.openInviteDelivery(h.result); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.equal(count, 0); h.button('Open email draft').click(); await new Promise(setImmediate); // NEW
-    assert.match(h.status(), /too long for a Windows email link/); // CHANGE
-    assert.equal(h.button('Copy Invitation').disabled, false); // NEW
-    h.button('Open email draft').click(); // CHANGE
-    await new Promise(setImmediate); // NEW
-    assert.match(h.status(), /Launch rejected/); // NEW
-    assert.match(h.preview().value, /END INVITE/); // NEW
-    h.button('Open email draft').click(); // CHANGE
-    await new Promise(setImmediate); // NEW
-    assert.match(h.status(), /Email request handed/); // NEW
-    assert.equal(h.prepared.length, 1); // NEW
-    assert.equal(h.users.listPendingInvites().length, 1); // NEW
-}); // NEW
+test('slow preparation has no premature sharing controls and retry keeps the original code', async t => {
+    let release;
+    const h = inviteDeliveryFixture(t, { prepare: async (_, options) => {
+        options.onProgress('saving garden');
+        if (h.prepared.length === 1) return new Promise(resolve => { release = resolve; });
+        return { id: 'mailbox', link: 'https://example.test/connect#link' };
+    } });
+    h.users.openInviteDelivery(h.result); await settleMail();
+    assert.match(h.status(), /saving garden/);
+    assert.equal(h.delivery().querySelector('[data-trellis-quickstart=share-delivery]'), null);
+    release(null); await settleMail();
+    h.button('Retry preparation').click(); await settleMail();
+    assert.equal(h.prepared[0].code, h.prepared[1].code);
+    assert.ok(h.button('Copy link'));
+});
 
-test('preparation failure never exposes partial invitation text and retry keeps the original code', async t => { // NEW
-    let count = 0, finish; // NEW
-    const h = inviteDeliveryFixture(t, { prepare(result) { // NEW
-        count++; // NEW
-        if (count === 1) throw new Error('Save failed'); // NEW
-        return new Promise(resolve => { finish = () => resolve({ ...result.emailDraft, body: 'FULL SETUP ' + result.code }); }); // NEW
-    } }); // NEW
-    h.users.openInviteDelivery(h.result); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.match(h.status(), /Save failed.*Retry preparation/); // CHANGE
-    assert.equal(h.preview().value, ''); // NEW
-    assert.equal(h.button('Copy Invitation').disabled, true); // NEW
-    assert.equal(h.launches.length, 0); // NEW
-    h.button('Retry preparation').click(); h.button('Retry preparation').click(); // CHANGE
-    assert.equal(h.button('Retry preparation').disabled, true); // CHANGE
-    assert.equal(h.button('Copy Invitation').disabled, true); // NEW
-    assert.equal(count, 2); // NEW
-    finish(); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.equal(h.prepared[0], h.result); assert.equal(h.prepared[1], h.result); // NEW
-    assert.match(h.preview().value, new RegExp('FULL SETUP ' + h.result.code)); // NEW
-    assert.equal(h.launches.length, 0); // CHANGE
-    assert.equal(h.users.listPendingInvites().length, 1); // NEW
-}); // NEW
+test('closing during preparation or review cannot launch mail or steal focus', async t => {
+    for (const stage of ['prepare', 'review']) {
+        let release;
+        const pause = () => new Promise(resolve => { release = resolve; });
+        const h = inviteDeliveryFixture(t, stage === 'prepare' ? { prepare: pause } : {});
+        h.win.trellisInviteMail = { status: async () => ({ email: 'sender@example.org', deliveries: [] }), prepare: pause, clear: async () => {} };
+        h.users.openInviteDelivery(h.result); await settleMail();
+        if (stage === 'review') {
+            h.button('Email invitation').click(); await settleMail();
+            h.button('Review invitation').click(); await settleMail();
+        }
+        h.button('Done').click();
+        const focus = h.document.activeElement;
+        release({ link: 'https://example.test/connect#link', operationId: 'id' }); await settleMail();
+        assert.equal(h.delivery(), null);
+        assert.equal(h.document.activeElement, focus);
+        assert.equal(h.users.listPendingInvites().length, 1);
+    }
+});
 
-test('clipboard failure selects complete text and preserves editor isolation and native input defaults', async t => { // NEW
-    const h = inviteDeliveryFixture(t, { copy() { throw new Error('Clipboard denied'); } }); // NEW
-    h.users.openInviteDelivery(h.result); // NEW
-    await new Promise(setImmediate); // NEW
-    let editorEvents = 0; // NEW
-    for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'dblclick', 'keydown', 'keypress', 'keyup']) { // NEW
-        h.document.addEventListener(type, evt => { editorEvents++; evt.preventDefault(); }); // NEW
-        const evt = new h.win.Event(type, { bubbles: true, cancelable: true }); // NEW
-        h.preview().dispatchEvent(evt); // NEW
-        assert.equal(evt.defaultPrevented, false, type); // NEW
-    } // NEW
-    h.button('Copy Invitation').click(); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.equal(editorEvents, 0); // NEW
-    assert.match(h.status(), /complete invitation is selected.*Ctrl\+C.*Command\+C/); // NEW
-    assert.equal(h.document.activeElement, h.preview()); // NEW
-    assert.equal(h.preview().selectionStart, 0); // NEW
-    assert.equal(h.preview().selectionEnd, h.preview().value.length); // NEW
-    assert.equal(h.button('Open email draft').disabled, false); // CHANGE
-    assert.equal(h.button('Copy Invitation').disabled, false); // NEW
-}); // NEW
-
-test('closing during preparation stops email launch and delayed focus without revoking the invite', async t => { // NEW
-    let finish; // NEW
-    const h = inviteDeliveryFixture(t, { prepare(result) { return new Promise(resolve => { finish = () => resolve({ ...result.emailDraft, body: 'FULL SETUP' }); }); } }); // NEW
-    h.users.openInviteDelivery(h.result); // NEW
-    const done = h.button('Done'); // NEW
-    done.dispatchEvent(new h.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // NEW
-    const outside = h.document.createElement('button'); h.document.body.appendChild(outside); outside.focus(); // NEW
-    finish(); h.flushTimers(); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.equal(h.delivery(), null); // NEW
-    assert.equal(h.launches.length, 0); // NEW
-    assert.equal(h.document.activeElement, outside); // NEW
-    assert.equal(h.users.listPendingInvites()[0].id, h.result.invite.id); // NEW
-}); // NEW
-
-test('closing during email launch or clipboard copy never reopens the view or steals focus', async t => { // NEW
-    let finishLaunch, failCopy; // NEW
-    const h = inviteDeliveryFixture(t, { launch() { return new Promise(resolve => { finishLaunch = () => resolve({ ok: true }); }); }, copy() { return new Promise((resolve, reject) => { failCopy = () => reject(new Error('Clipboard denied')); }); } }); // NEW
-    h.users.openInviteDelivery(h.result); // NEW
-    await new Promise(setImmediate); // NEW
-    h.button('Open email draft').click(); await new Promise(setImmediate); // NEW
-    assert.equal(h.button('Open email draft').disabled, true); // CHANGE
-    assert.equal(h.button('Copy Invitation').disabled, false); // CHANGE: prepared text stays available during a slow external launch. // NEW
-    h.button('Done').click(); // NEW
-    const outside = h.document.createElement('button'); h.document.body.appendChild(outside); outside.focus(); // NEW
-    finishLaunch(); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.equal(h.delivery(), null); assert.equal(h.document.activeElement, outside); // NEW
-    h.win.trellisShare.openEmailDraft = async () => ({ ok: true }); // NEW
-    h.users.openInviteDelivery(h.result); // NEW
-    await new Promise(setImmediate); // NEW
-    h.button('Copy Invitation').click(); await new Promise(setImmediate); h.button('Done').click(); outside.focus(); // CHANGE: close after asynchronous validation has entered clipboard copying.
-    failCopy(); // NEW
-    await new Promise(setImmediate); // NEW
-    assert.equal(h.delivery(), null); assert.equal(h.document.activeElement, outside); // NEW
-}); // NEW
+test('a revoked invitation cannot be copied or displayed as QR', async t => {
+    const h = inviteDeliveryFixture(t);
+    h.win.Trellis.sharing.validateInvite = async () => { throw Error('Access withdrawn'); };
+    h.users.openInviteDelivery(h.result); await settleMail();
+    for (const action of ['Copy link', 'Show QR code']) {
+        h.button(action).click(); await settleMail(); assert.match(h.status(), /withdrawn/);
+    }
+    assert.equal(h.copies.length, 0);
+    assert.equal(h.delivery().querySelector('img').hidden, true);
+});
 
 test('People & Access Resend renews once and uses the same retained delivery and stable retries', async t => { // NEW
     const h = inviteDeliveryFixture(t); // NEW
@@ -3130,36 +3133,15 @@ test('People & Access Resend renews once and uses the same retained delivery and
     assert.equal(h.prepared[0].invite.id, h.result.invite.id); // NEW
     assert.notEqual(h.prepared[0].code, h.result.code); // NEW
     assert.equal(h.launches.length, 0); // NEW
-    h.button('Open email draft').click(); // CHANGE
+    h.button('Copy link').click(); // CHANGE
     await new Promise(setImmediate); // NEW
     assert.equal(h.prepared.length, 1); // NEW
-    assert.equal(h.launches.length, 1); // CHANGE
+    assert.equal(h.copies.length, 1); // CHANGE
     assert.equal(h.users._test.readStore().invites[0].codeHash, renewedHash); // NEW
     h.button('Done').click(); // NEW
     assert.equal(h.users.listPendingInvites().length, 1); // NEW
 }); // NEW
 
-test('slow invitation preparation reports its stage without retrying or enabling incomplete copy', async t => { // NEW
-    let finish; const h = inviteDeliveryFixture(t, { prepare(invite, options) { // NEW
-        options.onProgress('waiting for editing access'); return new Promise(resolve => { finish = () => resolve(invite.emailDraft); }); // NEW
-    } }); // NEW
-    let tick; h.win.setInterval = callback => { tick = callback; return 1; }; h.win.clearInterval = () => {}; // NEW
-    const now = Date.now; let elapsed = 0; t.mock.method(Date, 'now', () => now() + elapsed); // NEW
-    h.users.openInviteDelivery(h.result); assert.match(h.status(), /Waiting for editing access/); // NEW
-    elapsed = 6000; tick(); assert.match(h.status(), /Taking longer than usual.*6 seconds.*Still working/); // NEW
-    assert.equal(h.button('Open email draft').disabled, true); assert.equal(h.button('Copy Invitation').disabled, true); // CHANGE
-    assert.equal(h.prepared.length, 1); h.button('Done').click(); finish(); await new Promise(setImmediate); assert.equal(h.launches.length, 0); // NEW
-}); // NEW
-
-test('retained delivery rejects rotated or revoked invitations before launch or clipboard copy', async t => { // NEW
-    const h = inviteDeliveryFixture(t); h.users.openInviteDelivery(h.result); await new Promise(setImmediate); // NEW
-    h.win.Trellis.sharing.validateInvite = async () => { throw new Error('The invitation code has rotated.'); }; // NEW
-    h.button('Copy Invitation').click(); await new Promise(setImmediate); // NEW
-    assert.equal(h.copies.length, 0); assert.equal(h.preview().value, ''); assert.equal(h.button('Copy Invitation').disabled, true); // NEW
-    assert.match(h.status(), /rotated/); // NEW
-}); // NEW
-
-/** Seed accounting uses the same native undo edit as the task state. */ // NEW
 test('native sowing completion, correction and reopen update the garden balance before save', () => { // NEW
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'), 'utf8'), h.context); // NEW

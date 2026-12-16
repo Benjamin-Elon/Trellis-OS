@@ -1102,11 +1102,10 @@ test('scheduler requires inherited city instead of silently falling back to firs
 });
 
 test('derived save creates sibling after validation and rolls it back on save failure', () => {
-    assert.match(schedulerSource, /const scheduleResult = computeScheduleResult\(inputs\);[\s\S]*if \(derivedContext\.operation === 'create'\) \{[\s\S]*createdDerivedCell = createSibling\(graph, relationshipSourceCell/);
-    assert.match(schedulerSource, /bedTargetCreation = \{ createTargetCell: \(\) => \{ createdDerivedCell = createSibling/); // CHANGE: deferred creation belongs to the common transaction.
+    assert.match(schedulerSource, /const scheduleResult = computeEditorScheduleResult\(inputs\);[\s\S]*if \(derivedContext\.operation === 'create'\) \{[\s\S]*createTargetCell: \(\) => createSibling\(graph, relationshipSourceCell/);
     assert.match(schedulerSource, /const targetLayoutPatch = Object\.assign\(\{\}, derivedRelationshipPatch, layoutGraphApplication\.targetPatch \|\| \{\}\);/);
     assert.match(schedulerSource, /await applyScheduleToGraph\(ui, targetCell, inputs,[\s\S]*targetAttributePatch: targetLayoutPatch[\s\S]*preserveTargetGeometry: !!derivedContext/);
-    assert.match(schedulerSource, /catch \(saveError\) \{[\s\S]*if \(createdDerivedCell\) removeDerivedSiblingIfPresent\(ui\?\.editor\?\.graph, createdDerivedCell\);[\s\S]*throw saveError/);
+    assert.doesNotMatch(schedulerSource, /removeDerivedSiblingIfPresent/);
     assert.match(schedulerSource, /targetGroupId: cell\.id/);
 });
 
@@ -1970,17 +1969,6 @@ test('today timeline boundary is blue while latest harvest remains neutral', () 
     assert.equal(latest.style.left, '80%'); assert.equal(latest.nextSibling.textContent, 'Latest harvest'); assert.match(latest.nextSibling.style.color, /var\(--trellis-surface-muted,/); assert.equal(latest.getAttribute('data-test-tooltip'), 'Last harvest: 2026-10-01'); // CHANGE
 });
 
-test('canvas context hides routine statuses but keeps warnings and invalid saved dates visible', () => { // CHANGE
-    const view = hooks.renderScheduleSummary(true), field = view.fields.feasibility; // CHANGE
-    assert.deepEqual(Object.keys(view.fields), ['context', 'bed', 'year', 'feasibility']); // CHANGE
-    for (const status of ['feasible', 'warning', 'not_applicable', 'outside_window']) { // CHANGE
-        const feasibility = { status, label: 'Check date', warningMessages: ['Low yield'] }; // CHANGE
-        hooks.updateScheduleSummary(view, { context: 'Test City', feasibility }); // CHANGE
-        assert.equal(field.parentElement.hidden, ['feasible', 'not_applicable'].includes(status)); // CHANGE
-        assert.equal(field.textContent, status === 'warning' ? 'Low yield' : 'Check date'); // CHANGE
-    } // CHANGE
-}); // CHANGE
-
 test('schedule summary keeps non-warning feasibility as plain text', () => {
     const summaryView = hooks.renderScheduleSummary();
     const viewState = makeSummaryViewState();
@@ -2088,16 +2076,15 @@ for (const transplant of [false, true]) { // CHANGE
         await h.open(); const dialog = h.getDialog(); // CHANGE
         const findMarker = abbreviation => [...dialog.querySelectorAll('[data-usl-lifecycle-marker]')].find(marker => marker.textContent === abbreviation); // CHANGE
         await waitFor(() => findMarker('HE')); // CHANGE
-        const highlighted = () => [...dialog.querySelectorAll('.usl-scheduler-timeline-field-highlight,[data-usl-first-harvest-interval][data-active="true"]')]; // CHANGE: only active emphasis participates in marker ownership; the interval remains visible.
-        const rowLabel = row => row.dataset.schedulerTimingSummary || 'HARVEST_START'; // CHANGE
-        const expected = [['S', transplant ? 'TRANSPLANT' : null], ['HS', 'HARVEST_START'], ['HE', null]]; // CHANGE
-        if (transplant) expected.push(['T', null]); // CHANGE
+        const highlighted = () => [...dialog.querySelectorAll('[data-usl-first-harvest-interval][data-active="true"]')];
+        const expected = transplant ? ['S', 'T', 'HS', 'HE'] : ['S', 'HS', 'HE'];
+        assert.equal(dialog.querySelector('[data-scheduler-timing-summary]'), null);
         const before = h.snapshot(), scrollArea = dialog.querySelector('.usl-scheduler-body'); // CHANGE
-        for (const [abbreviation, label] of expected) { // CHANGE
+        for (const abbreviation of expected) {
             const marker = findMarker(abbreviation); assert.ok(marker, `expected ${abbreviation} marker`); // CHANGE
             const focusBefore = h.api.__testWindow.document.activeElement, scrollBefore = scrollArea.scrollTop; // CHANGE
             h.dispatch(marker, 'mouseenter'); // CHANGE
-            assert.equal(highlighted().length, label ? 1 : 0); if (label) assert.equal(rowLabel(highlighted()[0]), label); // CHANGE
+            assert.equal(highlighted().length, abbreviation === 'HS' ? 1 : 0);
             assert.equal(h.api.__testWindow.document.activeElement, focusBefore); assert.equal(scrollArea.scrollTop, scrollBefore); // CHANGE
             h.dispatch(marker, 'mouseleave'); assert.equal(highlighted().length, 0); // CHANGE
         } // CHANGE
@@ -2353,7 +2340,7 @@ with sqlite3.connect(sys.argv[3]) as conn:
     variety_id=conn.execute("SELECT variety_id FROM PlantVarieties WHERE plant_id=? AND variety_name='Seed yield integration'", [plant_id]).fetchone()[0]
 print(json.dumps({'plantId':plant_id, 'varietyId':variety_id}))
 `; // CHANGE: only a disposable database copy is seeded; no provider or installed database is involved.
-    const identity = JSON.parse(execFileSync('python', ['-c', seedScript, path.join(project, 'scripts'), path.join(project, 'trellis_database', 'Trellis_database.sqlite'), databasePath, path.join(temporaryDirectory, 'run')], { encoding: 'utf8' })); // CHANGE
+    const identity = JSON.parse(execFileSync(process.env.PYTHON || 'python', ['-c', seedScript, path.join(project, 'scripts'), path.join(project, 'trellis_database', 'Trellis_database.sqlite'), databasePath, path.join(temporaryDirectory, 'run')], { encoding: 'utf8' })); // CHANGE
     db = new DatabaseSync(databasePath); // CHANGE
     const bridge = { resolvePath: async () => ({ dbPath: databasePath }), open: async () => ({ dbId: 'seed-yield-integration' }), close: async () => {}, // CHANGE
         query: async (id, sql, params = []) => ({ rows: db.prepare(sql).all(...params) }), // CHANGE

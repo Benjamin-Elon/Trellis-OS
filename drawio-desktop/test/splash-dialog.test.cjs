@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-const { spawnSync } = require('node:child_process'); // NEW
+const { runElectronFixture } = require('./helpers/electron-shutdown.cjs'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { JSDOM } = require("jsdom");
 
@@ -17,15 +17,15 @@ const splashCssPath = path.join(projectRoot, "drawio/src/main/webapp/styles/trel
 for (const bundled of [false, true]) test('onboarding footer retains oath handlers and nonsecret drafts in ' + (bundled ? 'bundle' : 'source'), () => { // NEW
     let stage, footer; const controls = []; const f = loadSplashDialog({ bundled, identityOptions: { personalAcceptance: true, onboarding: true, license: null, onStage: (next, buttons) => { stage = next; controls.splice(0, controls.length, ...buttons); if (footer) footer.replaceChildren(...buttons); }, onComplete: async () => {} } }); // NEW
     try { // NEW
-        footer = f.dom.window.document.createElement('footer'); footer.append(...controls); f.dom.window.document.body.append(f.dialog.container, footer); assert.equal(stage, 'introduction'); for (const title of ['Why Trellis', 'Your identity', 'Before you begin']) assert.match(f.dialog.container.textContent, new RegExp(title)); assert.equal(f.dialog.container.querySelector('input'), null); findButton(footer, 'Continue to terms').click(); assert.equal(stage, 'oath'); assert.ok(findButton(footer, 'I Affirm the Oath')); assert.equal(f.dialog.container.querySelector('.trellis-onboarding-decoy-area').contains(findButton(f.dialog.container, 'Skip the Oath')), true); // NEW
-        setInputValue(f.dom, f.dialog.container.querySelector('[aria-label=Name]'), 'Draft signer'); findButton(footer, 'Back').click(); assert.equal(stage, 'introduction'); findButton(footer, 'Continue to terms').click(); assert.equal(f.dialog.container.querySelector('[aria-label=Name]').value, 'Draft signer'); findButton(footer, 'I Affirm the Oath').click(); assert.match(f.dialog.container.textContent, /has to be heard/); // NEW
-        const skip = findButton(f.dialog.container, 'Skip the Oath'), arena = skip.parentElement; Object.defineProperty(arena, 'clientWidth', { value: 220 }); Object.defineProperty(skip, 'offsetWidth', { value: 180 }); skip.dispatchEvent(new f.dom.window.Event('focus')); assert.equal(skip.style.transform, 'translate(12px,18px)'); // NEW
+        footer = f.dom.window.document.createElement('footer'); footer.append(...controls); f.dom.window.document.body.append(f.dialog.container, footer); assert.equal(stage, 'introduction'); for (const title of ['Why Trellis', 'Your identity', 'Before you begin']) assert.match(f.dialog.container.textContent, new RegExp(title)); assert.equal(f.dialog.container.querySelector('input'), null); findButton(footer, 'Continue to terms').click(); assert.equal(stage, 'oath'); assert.ok(findButton(footer, 'Accept and continue'));
+        setInputValue(f.dom, f.dialog.container.querySelector('[aria-label=Name]'), 'Draft signer'); findButton(footer, 'Back').click(); assert.equal(stage, 'introduction'); findButton(footer, 'Continue to terms').click(); assert.equal(f.dialog.container.querySelector('[aria-label=Name]').value, 'Draft signer'); findButton(footer, 'Accept and continue').click(); assert.match(f.dialog.container.textContent, /Choose your situation/); // NEW
+        assert.ok(findButton(f.dialog.container, 'Listen to the oath'));
     } finally { f.dom.window.close(); } // NEW
 }); // NEW
 const bootstrapPath = path.join(projectRoot, "drawio/src/main/webapp/js/bootstrap.js");
 const indexPath = path.join(projectRoot, "drawio/src/main/webapp/index.html");
 const electronPath = path.join(projectRoot, "src/main/electron.js");
-const wizardStorageKey = "trellis.licenseWizard.v2";
+const wizardStorageKey = "trellis.licenseWizard.v3";
 const avatarStorageKey = "trellis.splash.avatar.v1";
 
 /** Both source and shipped code gate on the current completed reading, including speech fallback. */ // NEW
@@ -38,21 +38,22 @@ for (const bundled of [false, true]) test('oath completion rejects stale clip ca
         w.speechSynthesis = { speak: speech => spoken.push(speech), cancel() {} }; // NEW
     } }); // NEW
     f.dom.window.document.body.appendChild(f.dialog.container); // NEW
-    const affirm = openOath(f.dialog), play = findButton(f.dialog.container, 'Play Oath Aloud'); // NEW
+    const affirm = openOath(f.dialog), play = findButton(f.dialog.container, 'Listen to the oath'); // NEW
+    f.dialog.container.querySelector('[value=ordinary]').click();
     play.click(); const staleEnd = media[0].onended; play.click(); staleEnd(); // NEW
-    affirm.click(); assert.match(f.dialog.container.textContent, /The oath has to be heard/); // NEW
+    affirm.click(); assert.match(f.dialog.container.textContent, /Read or listen to the oath/); // NEW
     media[1].onerror(); assert.equal(spoken.length, 1); assert.equal(spoken[0].text, f.dom.window.TrellisNarrationCatalog.text('oath')); // NEW
-    affirm.click(); assert.match(f.dialog.container.textContent, /The oath has to be heard/); // NEW
+    affirm.click(); assert.match(f.dialog.container.textContent, /Read or listen to the oath/); // NEW
     spoken[0].onend(); // NEW
-    const inputs = f.dialog.container.querySelectorAll('input'); // NEW
-    for (const [index, value] of [[0, 'Narration User'], [1, 'narration@example.test'], [3, 'Narration User']]) setInputValue(f.dom, inputs[index], value); // NEW
-    inputs[4].checked = true; inputs[4].dispatchEvent(new f.dom.window.Event('change')); affirm.click(); // NEW
+    fillSignature(f.dom, f.dialog); affirm.click();
     assert.equal(f.dialog.isTrellisLicenseWizardComplete(), true); // NEW
     f.dom.window.close(); // NEW
 }); // NEW
 
 function loadSplashDialog(options = {}) {
     const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://app.test/" });
+    dom.window.HTMLDialogElement.prototype.showModal = function() { this.open = true; };
+    dom.window.HTMLDialogElement.prototype.close = function() { this.open = false; this.dispatchEvent(new dom.window.Event('close')); };
     const timers = [];
     const alerts = [];
 
@@ -163,7 +164,7 @@ function loadSplashDialog(options = {}) {
         vm.runInNewContext(fs.readFileSync(shared, 'utf8'), { ...context, Draw: { loadPlugin() {} } }); // NEW
     } // NEW
 
-    for (const name of ['trellis-narration-catalog.js', 'trellis-narration.js']) { // NEW
+    for (const name of ['trellis-personal-license.js', 'trellis-terms.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) { // NEW
         if (name === 'trellis-narration.js') options.narrationSetup?.(dom.window); // NEW
         vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js', name), 'utf8'), context); // NEW
     } // NEW
@@ -209,7 +210,7 @@ for (const bundled of [false, true]) test('splash keeps a fixed Parchment scope 
         outer.classList.add('geDialog'); outer.style.cssText = 'transform:translate(-50%,-50%);margin:0'; backdrop.classList.add('geBackground'); f.dom.window.document.body.className = 'geEditor geDarkMode'; // NEW
         f.dom.window.document.body.append(backdrop, outer); // NEW
         const base = f.dom.window.document.createElement('base'); base.href = pathToFileURL(path.join(projectRoot, 'drawio/src/main/webapp/')).href; f.dom.window.document.head.prepend(base); // NEW
-        for (const cssPath of [splashCssPath, path.join(projectRoot, 'drawio/src/main/webapp/styles/grapheditor.css')]) { const link = f.dom.window.document.createElement('link'); link.rel = 'stylesheet'; link.href = pathToFileURL(cssPath).href; f.dom.window.document.head.append(link); } // CHANGE: external stylesheets preserve the production asset URL base in Chromium captures.
+        for (const cssPath of [splashCssPath, path.join(path.dirname(splashCssPath), "trellis-license.css"), path.join(projectRoot, 'drawio/src/main/webapp/styles/grapheditor.css')]) { const link = f.dom.window.document.createElement('link'); link.rel = 'stylesheet'; link.href = pathToFileURL(cssPath).href; f.dom.window.document.head.append(link); } // CHANGE: external stylesheets preserve the production asset URL base in Chromium captures.
         const artifacts = path.join(projectRoot, '.test-artifacts/parchment-startup'); fs.mkdirSync(artifacts, { recursive: true }); // NEW
         f.dom.window.document.getElementById('trellis-shared-surface-styles')?.remove(); // NEW: capture the first-paint path before shared plugin styles are available.
         fs.writeFileSync(path.join(artifacts, 'splash-' + (bundled ? 'bundle' : 'source') + '.html'), f.dom.serialize()); // NEW
@@ -217,14 +218,13 @@ for (const bundled of [false, true]) test('splash keeps a fixed Parchment scope 
         assert.equal(f.dialog.container.dataset.trellisSurfaceTheme, 'parchment'); // NEW
         assert.equal(center.style.getPropertyValue('--trellis-surface-base'), ''); // NEW
         assert.equal(f.dom.window.Trellis.ui.dialogTheme.getNightMode(), true); assert.equal(f.dom.window.localStorage.getItem('trellis.dialogNightMode.v1:shared'), null); // CHANGE: a personal choice never writes the retired installation key. // NEW
-        findButton(f.dialog.container, 'Personal / Noncommercial').click(); // NEW: licensing forms are also rendered before shared styles install.
         fs.writeFileSync(path.join(artifacts, 'splash-' + (bundled ? 'bundle' : 'source') + '-license.html'), f.dom.serialize()); // NEW
     } finally { f.dom.window.close(); } // NEW
 }); // NEW
 
-test('source and bundled startup render Parchment before and after plugin initialization in Chromium', { timeout: 90000 }, () => { // NEW
+test('source and bundled startup render Parchment before and after plugin initialization in Chromium', { timeout: 90000 + 100000 }, async () => { // NEW
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
-    const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/parchment-startup-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 85000 }); // NEW
+    const result = await runElectronFixture([path.join(__dirname, 'helpers/parchment-startup-electron.cjs')], { env, timeout: 85000 }); // NEW
     assert.equal(result.error, undefined, result.stderr || result.stdout); assert.equal(result.status, 0, result.stderr || result.stdout); // NEW
     assert.match(result.stdout, /PARCHMENT_STARTUP_OK/); // NEW
 }); // NEW
@@ -242,30 +242,10 @@ function setViewport(dom, width, height) { // NEW
     }); // NEW
 } // NEW
 
-function openOath(dialog, pathLabel = "Personal / Noncommercial") {
+function openOath(dialog) {
     const continueButton = findButton(dialog.container, "Continue to License");
     if (continueButton) continueButton.click();
-    findButton(dialog.container, pathLabel).click();
-    return findButton(dialog.container, "I Affirm the Oath");
-}
-
-function setAffirmButtonRect(button) {
-    button.getBoundingClientRect = () => ({
-        left: 100,
-        top: 100,
-        right: 220,
-        bottom: 140,
-        width: 120,
-        height: 40
-    });
-}
-
-function dispatchMouseMove(dom, target, clientX, clientY) {
-    target.dispatchEvent(new dom.window.MouseEvent("mousemove", {
-        bubbles: true,
-        clientX,
-        clientY
-    }));
+    return findButton(dialog.container, 'Accept and continue');
 }
 
 function makeSavedRecord(overrides = {}) {
@@ -276,7 +256,7 @@ function makeSavedRecord(overrides = {}) {
         email: "saved@example.com",
         signature: "Saved User",
         oathCompletedAt: "2026-07-03T00:00:00.000Z",
-        version: "2",
+        version: "3", termsVersion: "3", declaration: "ordinary",
         ...overrides
     };
 }
@@ -377,40 +357,34 @@ function loadShowSplashHarness(options = {}) {
     return { calls, context };
 }
 
-function completeVisibleOath(dom, dialog) {
-    const playButton = findButton(dialog.container, "Play Oath Aloud");
+function fillSignature(dom, dialog, declaration = 'ordinary') {
+    const root = dialog.container;
+    if (declaration) root.querySelector('[value=' + declaration + ']').click();
+    setInputValue(dom, root.querySelector('[aria-label=Name]'), 'Test User');
+    setInputValue(dom, root.querySelector('[aria-label=Email]'), 'test@example.com');
+    setInputValue(dom, root.querySelector('[aria-label=Signature]'), 'Test User');
+    root.querySelector('[type=checkbox]').click();
+}
 
-    playButton.click();
-    playButton.click();
-    playButton.click();
-
-    const overrideButton = findButton(dialog.container, "Manual audio override");
-    assert.equal(overrideButton.style.display, "");
-    overrideButton.click();
-
-    const inputs = dialog.container.querySelectorAll("input");
-    setInputValue(dom, inputs[0], "Test User");
-    setInputValue(dom, inputs[1], "test@example.com");
-    setInputValue(dom, inputs[2], "Test Project");
-    setInputValue(dom, inputs[3], "Test User");
-    inputs[4].checked = true;
-
-    findButton(dialog.container, "I Affirm the Oath").click();
+function completeVisibleOath(dom, dialog, declaration) {
+    findButton(dialog.container, 'I have read the oath').click();
+    fillSignature(dom, dialog, declaration);
+    findButton(dialog.container, 'Accept and continue').click();
 }
 
 for (const bundled of [false, true]) test('identity oath stages acceptance without changing the device license in ' + (bundled ? 'bundle' : 'source'), async () => { // NEW
     let accepted, attempts = 0; const saved = makeSavedRecord(), f = loadSplashDialog({ bundled, savedRecord: saved, identityOptions: { license: null, prefill: saved, onComplete: async record => { attempts++; if (attempts === 1) throw new Error('License storage unavailable'); accepted = record; } } }); // NEW
     f.dom.window.document.body.append(f.dialog.container); assert.equal(f.dialog.isTrellisLicenseWizardComplete(), false); openOath(f.dialog); completeVisibleOath(f.dom, f.dialog); await new Promise(resolve => setImmediate(resolve)); // NEW
     assert.match(f.dialog.container.textContent, /License storage unavailable/); assert.equal(f.dialog.isTrellisLicenseWizardComplete(), false); assert.equal(f.dialog.container.querySelector('.trellis-splash-actions').style.display, 'none'); // NEW
-    findButton(f.dialog.container, 'I Affirm the Oath').click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(attempts, 2); assert.equal(accepted.name, 'Test User'); assert.deepEqual(JSON.parse(f.dom.window.localStorage.getItem(wizardStorageKey)), saved); f.dom.window.close(); // NEW
+    findButton(f.dialog.container, 'Accept and continue').click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(attempts, 2); assert.equal(accepted.name, 'Test User'); assert.deepEqual(JSON.parse(f.dom.window.localStorage.getItem(wizardStorageKey)), saved); f.dom.window.close(); // NEW
 }); // NEW
 
 for (const bundled of [false, true]) test('personal identity acceptance omits project declarations in ' + (bundled ? 'bundle' : 'source'), async () => { // NEW
     let accepted; const f = loadSplashDialog({ bundled, identityOptions: { personalAcceptance: true, license: null, onComplete: async value => { accepted = value; } } }); f.dom.window.document.body.append(f.dialog.container); // NEW
-    findButton(f.dialog.container, 'Continue to License').click(); assert.match(f.dialog.container.textContent, /Personal acceptance/); assert.equal(f.dialog.container.querySelector('.trellis-license-choice'), null); // NEW
-    const play = findButton(f.dialog.container, 'Play Oath Aloud'); play.click(); play.click(); play.click(); findButton(f.dialog.container, 'Manual audio override').click(); // NEW
-    const inputs = f.dialog.container.querySelectorAll('input'); assert.equal(inputs.length, 4); for (const [index, value] of [[0, 'Alice'], [1, 'alice@example.test'], [2, 'Alice']]) setInputValue(f.dom, inputs[index], value); inputs[3].checked = true; inputs[3].dispatchEvent(new f.dom.window.Event('change')); // NEW
-    findButton(f.dialog.container, 'I Affirm the Oath').click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(accepted.version, '3'); assert.equal(accepted.termsVersion, '2'); assert.equal(accepted.path, undefined); assert.equal(accepted.organization, undefined); f.dom.window.close(); // NEW
+    openOath(f.dialog);
+    findButton(f.dialog.container, 'I have read the oath').click();
+    fillSignature(f.dom, f.dialog, 'public-authorized');
+    findButton(f.dialog.container, 'Accept and continue').click(); await new Promise(resolve => setImmediate(resolve)); assert.equal(accepted.version, '3'); assert.equal(accepted.termsVersion, '3'); assert.equal(accepted.declaration, 'public-authorized'); assert.equal(accepted.path, undefined); assert.equal(accepted.organization, undefined); f.dom.window.close(); // NEW
 }); // NEW
 for (const bundled of [false, true]) test('identity summary hides legacy project declarations and installation avatars in ' + (bundled ? 'bundle' : 'source'), () => { // NEW
     const saved = makeSavedRecord({ path: 'commercial', contactGuidance: true, organization: 'Old company' }), f = loadSplashDialog({ bundled, avatarRecord: { version: '1', dataUrl: 'data:image/png;base64,AAAA' }, identityOptions: { personalAcceptance: true, license: saved } }); // NEW
@@ -426,188 +400,57 @@ test("SplashDialog renders the personal project intro before license selection",
     assert.match(text, /Mystery Lawn/);
     assert.match(text, /LifeCycler/);
     assert.match(text, /TrellisOS/); // CHANGE: TrellisOS branding.
-    assert.match(text, /Commercial collaboration, issue reports, testing notes, gardening data, and feedback/);
+    assert.match(text, /patches for review/);
     assert.ok(findButton(dialog.container, "Continue to License"));
     assert.equal(dialog.container.querySelector(".trellis-splash-actions").style.display, "none");
     assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
     assert.equal(timers.length, 0);
 });
 test('splash avatars belong to each identity when people share an app profile', () => { // NEW
-    const license = { version: '3', termsVersion: '2', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }, f = loadSplashDialog(); // NEW
+    const license = { version: '3', termsVersion: '3', declaration: 'ordinary', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }, f = loadSplashDialog(); // NEW
     for (const [id, bytes] of [['alice', 'AAAA'], ['bob', 'BBBB']]) f.dom.window.localStorage.setItem(avatarStorageKey + ':identity:' + id, JSON.stringify({ version: '1', dataUrl: 'data:image/png;base64,' + bytes })); // NEW
     const render = identityId => { f.editorUi.__trellisIdentityGate = { session: { identityId } }; return new f.context.SplashDialog(f.editorUi, { personalAcceptance: true, license }).container; }; // NEW
     const aliceCard = render('alice'), bobCard = render('bob'); assert.match(aliceCard.querySelector('.trellis-avatar-image').src, /AAAA$/); assert.match(bobCard.querySelector('.trellis-avatar-image').src, /BBBB$/); // NEW
     aliceCard.querySelector('.trellis-avatar-remove').click(); assert.equal(f.dom.window.localStorage.getItem(avatarStorageKey + ':identity:alice'), null); assert.ok(f.dom.window.localStorage.getItem(avatarStorageKey + ':identity:bob')); f.dom.window.close(); // NEW
 }); // NEW
 
-test("SplashDialog routes from project intro to usage wizard", () => {
-    const { dialog } = loadSplashDialog();
-
-    findButton(dialog.container, "Continue to License").click();
-
-    assert.match(dialog.container.textContent, /Choose your path/);
-    assert.match(dialog.container.textContent, /Personal \/ Noncommercial/);
-    assert.match(dialog.container.textContent, /Education \/ Nonprofit \/ Public-interest/);
-    assert.match(dialog.container.textContent, /Commercial \/ Client \/ Company/);
-    assert.match(dialog.container.textContent, /Not sure/);
-});
-
-test("Commercial path shows contact guidance and the Grand Oath gate", () => {
-    const { dialog } = loadSplashDialog();
-
-    findButton(dialog.container, "Continue to License").click();
-    findButton(dialog.container, "Commercial / Client / Company").click();
-
-    assert.ok(dialog.container.querySelector(".trellis-license-contact-panel"));
-    assert.ok(dialog.container.querySelector(".trellis-license-card"));
-    assert.ok(dialog.container.querySelector(".trellis-support-card"));
-    assert.match(dialog.container.textContent, /Selected path/);
-    assert.match(dialog.container.textContent, /Support & contact/);
-    assert.equal(dialog.container.querySelector(".trellis-support-card .trellis-card-heading").textContent, "Support & contact");
-    assert.equal(dialog.container.querySelectorAll(".trellis-contact-row").length, 3);
-    assert.ok(dialog.container.querySelector(".trellis-contact-row-email .trellis-contact-icon-email"));
-    assert.ok(dialog.container.querySelector(".trellis-contact-row-phone .trellis-contact-icon-phone"));
-    assert.ok(dialog.container.querySelector(".trellis-contact-row-github .trellis-contact-icon-github"));
-    assert.match(dialog.container.textContent, /People should have access to tools that increase shared regenerative capacity/);
-    assert.match(dialog.container.querySelector(".trellis-license-agreement-preview").textContent, /We, \[Organization\], agree that people should have access to tools that increase shared regenerative capacity/);
-    assert.doesNotMatch(dialog.container.textContent, /I agree that people should have access to tools that increase shared regenerative capacity/);
-    assert.match(dialog.container.textContent, /Written approval is still required before commercial use of Trellis plugin files\./);
-    assert.doesNotMatch(dialog.container.querySelector(".trellis-contact-column").textContent, /Patreon/i);
-    assert.match(dialog.container.querySelector(".trellis-contact-column").textContent, /GitHub: Issues and feedback/);
-    assert.match(dialog.container.textContent, /The Grand Oath of Paying Attention/);
-    assert.ok(findButton(dialog.container, "Play Oath Aloud"));
-    assert.ok(findButton(dialog.container, "Skip the Oath"));
-    assert.ok(findButton(dialog.container, "I Affirm the Oath"));
-    assert.ok(findButton(dialog.container, "Change license"));
-    assert.equal(findButton(dialog.container, "Change answer"), undefined);
-});
-
-test("Nonprofit path shows the short obligation copy before oath completion", () => {
-    const { dialog } = loadSplashDialog();
-
-    findButton(dialog.container, "Continue to License").click();
-    findButton(dialog.container, "Education / Nonprofit / Public-interest").click();
-
-    assert.ok(dialog.container.querySelector(".trellis-license-contact-panel"));
-    assert.ok(dialog.container.querySelector(".trellis-license-card"));
-    assert.ok(dialog.container.querySelector(".trellis-support-card"));
-    assert.equal(dialog.container.querySelector(".trellis-license-card .trellis-card-heading").textContent, "Selected path");
-    assert.equal(dialog.container.querySelector(".trellis-license-obligation-italic").textContent, "People should have access to tools that increase shared regenerative capacity.");
-    assert.match(dialog.container.querySelector(".trellis-license-obligation").textContent, /Written approval is required before commercial use of Trellis plugin files\./);
-    assert.doesNotMatch(dialog.container.querySelector(".trellis-license-obligation").textContent, /still required/);
-    assert.doesNotMatch(dialog.container.querySelector(".trellis-contact-column").textContent, /Patreon/i);
-});
-
-test("Skip oath decoy evades pointer proximity only before gate completion", () => {
-    const { dom, dialog } = loadSplashDialog();
+for (const bundled of [false, true]) test('license, policy and services are individually readable offline in ' + (bundled ? 'bundle' : 'source'), () => {
+    const { dialog, dom } = loadSplashDialog({ bundled });
+    const root = dialog.container;
     openOath(dialog);
-    const skipButton = findButton(dialog.container, "Skip the Oath");
-    const gateSection = skipButton.parentNode.parentNode;
-
-    setAffirmButtonRect(skipButton);
-    dispatchMouseMove(dom, gateSection, 400, 400);
-    assert.equal(skipButton.style.transform, "");
-
-    dispatchMouseMove(dom, gateSection, 90, 120);
-    assert.equal(skipButton.style.transform, "translate(90px,18px)");
-
-    findButton(dialog.container, "Play Oath Aloud").click();
-    assert.equal(skipButton.style.display, "none");
-    findButton(dialog.container, "Play Oath Aloud").click();
-    findButton(dialog.container, "Play Oath Aloud").click();
-    findButton(dialog.container, "Manual audio override").click();
-    const inputs = dialog.container.querySelectorAll("input");
-    inputs[0].value = "Test User";
-    inputs[1].value = "test@example.com";
-    inputs[3].value = "Test User";
-    inputs[4].checked = true;
-
-    assert.equal(skipButton.style.transform, "translate(0,0)");
-    dispatchMouseMove(dom, gateSection, 90, 120);
-    assert.equal(skipButton.style.transform, "translate(0,0)");
+    const docs = [...root.querySelectorAll('.trellis-terms details')];
+    assert.equal(docs.length, 3);
+    assert.match(root.textContent, /Our philosophy/);
+    assert.match(root.textContent, /safe environments, loving communities, and the capacity to create/);
+    assert.doesNotMatch(root.textContent, /TrellisOS v3|Version 3 ·|Skip the Oath|Manual audio override|Personal \/ Noncommercial/);
+    assert.equal(root.querySelectorAll('input[type=checkbox]').length, 1);
+    assert.equal(root.querySelectorAll('input[type=radio]').length, 3);
+    assert.equal(root.querySelector('select'), null);
+    for (const [index, pattern] of [/Publicly traded companies/, /Independent commercial farm/, /independently/i].entries()) {
+        assert.equal(docs[index].open, false);
+        docs[index].querySelector('summary').click();
+        assert.equal(docs[index].open, true);
+        assert.match(docs[index].textContent, pattern);
+    }
+    assert.match(root.querySelector('.trellis-terms > a').href, /^mailto:/);
+    dom.window.close();
 });
 
-test("Skip oath decoy caps non-pointer evasions before the oath is ready", () => {
+test('reading or playing alone cannot sign the license', () => {
     const { dom, dialog } = loadSplashDialog();
-    openOath(dialog);
-    const skipButton = findButton(dialog.container, "Skip the Oath");
-
-    skipButton.dispatchEvent(new dom.window.Event("focus", { bubbles: false, cancelable: true }));
-    assert.equal(skipButton.style.transform, "translate(90px,18px)");
-
-    skipButton.dispatchEvent(new dom.window.Event("touchstart", { bubbles: true, cancelable: true }));
-    assert.equal(skipButton.style.transform, "translate(-90px,-18px)");
-
-    skipButton.dispatchEvent(new dom.window.KeyboardEvent("keydown", {
-        bubbles: true,
-        cancelable: true,
-        key: "Enter",
-        keyCode: 13
-    }));
-    const cappedTransform = skipButton.style.transform;
-    assert.equal(cappedTransform, "translate(90px,18px)");
-
-    skipButton.click();
-    skipButton.click();
-
-    assert.equal(skipButton.style.transform, cappedTransform);
-    assert.match(dialog.container.textContent, /out of hiding places/);
+    const root = dialog.container, accept = openOath(dialog);
+    dom.window.document.body.append(root);
+    root.querySelector('[value=ordinary]').click();
+    findButton(root, 'I have read the oath').click();
+    for (const [selector, value] of [['[aria-label=Name]', 'Jane'], ['[aria-label=Email]', 'jane@example.test'], ['[aria-label=Signature]', 'Jane']]) {
+        accept.click();
+        assert.equal(dom.window.document.activeElement, root.querySelector(selector));
+        setInputValue(dom, root.querySelector(selector), value);
+    }
+    accept.click();
     assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
-});
-
-test("Real affirm button stays put and reports missing oath requirements", () => {
-    const { dialog } = loadSplashDialog();
-    const affirmButton = openOath(dialog);
-
-    affirmButton.click();
-
-    assert.equal(affirmButton.style.transform, "");
-    assert.match(dialog.container.textContent, /The oath has to be heard before affirming/);
-    assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
-});
-
-test("Oath agreement preview personalizes individual and commercial paths", () => {
-    const personal = loadSplashDialog();
-    openOath(personal.dialog);
-    let inputs = personal.dialog.container.querySelectorAll("input");
-
-    setInputValue(personal.dom, inputs[0], "Test User");
-    assert.match(personal.dialog.container.querySelector(".trellis-license-agreement-preview").textContent, /I, Test User, agree that people should have access to tools that increase shared regenerative capacity/);
-
-    const commercial = loadSplashDialog();
-    openOath(commercial.dialog, "Commercial / Client / Company");
-    inputs = commercial.dialog.container.querySelectorAll("input");
-
-    setInputValue(commercial.dom, inputs[2], "Test Project");
-    assert.match(commercial.dialog.container.querySelector(".trellis-license-agreement-preview").textContent, /We, Test Project, agree that people should have access to tools that increase shared regenerative capacity/);
-});
-
-test("Commercial oath requires organization before affirmation", () => {
-    const { dom, dialog } = loadSplashDialog();
-
-    openOath(dialog, "Commercial / Client / Company");
-    const playButton = findButton(dialog.container, "Play Oath Aloud");
-    playButton.click();
-    playButton.click();
-    playButton.click();
-    findButton(dialog.container, "Manual audio override").click();
-
-    const inputs = dialog.container.querySelectorAll("input");
-    setInputValue(dom, inputs[0], "Test User");
-    setInputValue(dom, inputs[1], "test@example.com");
-    setInputValue(dom, inputs[3], "Test User");
-    inputs[4].checked = true;
-
-    findButton(dialog.container, "I Affirm the Oath").click();
-    assert.equal(dom.window.localStorage.getItem(wizardStorageKey), null);
-    assert.match(dialog.container.textContent, /Enter an organization name for commercial use before affirming/);
-    assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
-
-    setInputValue(dom, inputs[2], "Test Project");
-    assert.match(dialog.container.querySelector(".trellis-license-agreement-preview").textContent, /We, Test Project, agree/);
-    findButton(dialog.container, "I Affirm the Oath").click();
-    assert.equal(JSON.parse(dom.window.localStorage.getItem(wizardStorageKey)).organization, "Test Project");
-    assert.equal(dialog.isTrellisLicenseWizardComplete(), true);
+    assert.equal(dom.window.document.activeElement.type, 'checkbox');
+    dom.window.close();
 });
 
 test("Oath completion stores the wizard record and reveals actions after two seconds", () => {
@@ -615,17 +458,16 @@ test("Oath completion stores the wizard record and reveals actions after two sec
     const actions = dialog.container.querySelector(".trellis-splash-actions");
 
     findButton(dialog.container, "Continue to License").click();
-    findButton(dialog.container, "Commercial / Client / Company").click();
     completeVisibleOath(dom, dialog);
 
     const record = JSON.parse(dom.window.localStorage.getItem(wizardStorageKey));
-    assert.equal(record.path, "commercial");
-    assert.equal(record.contactGuidance, true);
+    assert.equal(record.path, undefined);
+    assert.equal(record.declaration, 'ordinary');
     assert.equal(record.name, "Test User");
     assert.equal(record.email, "test@example.com");
-    assert.equal(record.organization, "Test Project");
+    assert.equal(record.organization, undefined);
     assert.equal(record.signature, "Test User");
-    assert.equal(record.version, "2");
+    assert.equal(record.version, "3");
     assert.equal(dialog.isTrellisLicenseWizardComplete(), true);
     assert.match(dialog.container.textContent, /License/);
     assert.doesNotMatch(dialog.container.textContent, /The Grand Oath of Paying Attention/);
@@ -641,78 +483,55 @@ test("Oath completion stores the wizard record and reveals actions after two sec
     assert.doesNotMatch(dialog.container.textContent, /Diagram options are ready/);
 });
 
-test("New oath records require a complete email without invalidating legacy records", () => {
-    const legacy = loadSplashDialog({
-        savedRecord: makeSavedRecord({ email: "Barneywilson@gmail." })
-    });
-    assert.equal(legacy.dialog.isTrellisLicenseWizardComplete(), true);
-    assert.match(legacy.dialog.container.textContent, /Barneywilson@gmail\./);
-
-    const { dom, dialog } = loadSplashDialog();
-    openOath(dialog);
-    const playButton = findButton(dialog.container, "Play Oath Aloud");
-    playButton.click();
-    playButton.click();
-    playButton.click();
-    findButton(dialog.container, "Manual audio override").click();
-    const inputs = dialog.container.querySelectorAll("input");
-    inputs[0].value = "New User";
-    inputs[1].value = "new@example.";
-    inputs[3].value = "New User";
-    inputs[4].checked = true;
-    findButton(dialog.container, "I Affirm the Oath").click();
-
-    assert.equal(dom.window.localStorage.getItem(wizardStorageKey), null);
-    assert.match(dialog.container.textContent, /Enter a complete email address/);
-    assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
-
-    inputs[1].value = "new@example.com";
-    findButton(dialog.container, "I Affirm the Oath").click();
-    assert.equal(JSON.parse(dom.window.localStorage.getItem(wizardStorageKey)).email, "new@example.com");
+test('invalid email keeps the gate open until corrected and superseded records stay in history', () => {
+    const legacy = makeSavedRecord({ termsVersion: '2' });
+    const { dialog, dom } = loadSplashDialog({ savedRecord: legacy });
+    const accept = openOath(dialog);
+    fillSignature(dom, dialog);
+    findButton(dialog.container, 'I have read the oath').click();
+    const email = dialog.container.querySelector('[aria-label=Email]');
+    for (const invalid of ['me', 'bad@host', 'a@b.', 'a@foo..bar']) {
+        email.value = invalid;
+        accept.click();
+        assert.match(dialog.container.textContent, /valid email/);
+        assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(wizardStorageKey)), legacy);
+    }
+    email.value = 'valid@example.test';
+    accept.click();
     assert.equal(dialog.isTrellisLicenseWizardComplete(), true);
+    dom.window.close();
 });
 
-test("Saved wizard records show summary, contact guidance, Change license, and immediately usable actions", () => { // CHANGE
-    const savedRecord = {
-        path: "unsure",
-        contactGuidance: true,
-        name: "Saved User",
-        email: "saved@example.com",
-        signature: "Saved User",
-        oathCompletedAt: "2026-07-03T00:00:00.000Z",
-        version: "2"
-    };
-    const { dom, dialog, timers } = loadSplashDialog({ savedRecord });
-    const actions = dialog.container.querySelector(".trellis-splash-actions");
-
-    assert.match(dialog.container.textContent, /License/);
-    assert.ok(dialog.container.querySelector(".trellis-license-contact-panel"));
-    assert.ok(dialog.container.querySelector(".trellis-license-card"));
-    assert.ok(dialog.container.querySelector(".trellis-support-card"));
-    assert.equal(dialog.container.querySelector(".trellis-license-card .trellis-card-heading").textContent, "License");
-    assert.equal(dialog.container.querySelector(".trellis-support-card .trellis-card-heading").textContent, "Support & contact");
-    assert.equal(dialog.container.querySelectorAll(".trellis-contact-row").length, 3);
-    assert.equal(dialog.container.querySelector(".trellis-license-completed-agreement"), null);
-    assert.match(dialog.container.querySelector(".trellis-license-obligation").textContent, /We, \[Organization\], agree that people should have access to tools that increase shared regenerative capacity/);
-    assert.match(dialog.container.textContent, /Written approval is still required before commercial use of Trellis plugin files\./);
-    assert.doesNotMatch(dialog.container.querySelector(".trellis-contact-column").textContent, /Patreon/i);
-    assert.doesNotMatch(dialog.container.textContent, /License oath completed/);
-    assert.doesNotMatch(dialog.container.textContent, /Diagram options are ready/);
-    const status = dialog.container.querySelector(".trellis-license-status");
-    assert.equal(status.textContent, ""); // CHANGE
-    assert.equal(status.style.display, "none"); // CHANGE
+for (const bundled of [false, true]) test('Home reviews a current signature and permits canceling or replacing it in ' + (bundled ? 'bundle' : 'source'), () => {
+    const savedRecord = makeSavedRecord({ path: 'commercial', organization: 'Old org', contactGuidance: true });
+    const { dom, dialog } = loadSplashDialog({ savedRecord, bundled });
+    const doc = dom.window.document, root = dialog.container;
+    doc.body.append(root);
+    const stored = () => JSON.parse(dom.window.localStorage.getItem(wizardStorageKey));
     assert.equal(dialog.isTrellisLicenseWizardComplete(), true);
-    assert.equal(timers.length, 0); // CHANGE: restoring completed onboarding schedules no artificial delay.
-    assert.equal(actions.style.display, "");
-    assert.equal(status.style.display, "none");
-    assert.equal(status.textContent, "");
-    assert.doesNotMatch(dialog.container.textContent, /Diagram options are ready/);
-
-    findButton(dialog.container, "Change license").click();
-    assert.equal(dom.window.localStorage.getItem(wizardStorageKey), null);
-    assert.match(dialog.container.textContent, /Hello, I am Benjamin/);
-    assert.equal(actions.style.display, "none");
-    assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
+    assert.equal(root.querySelector('.trellis-splash-actions').style.display, '');
+    assert.doesNotMatch(root.textContent, /Old org|Path:/);
+    function review() {
+        findButton(root, 'License & Permissions').click();
+        return doc.querySelector('dialog[open]');
+    }
+    const panel = review();
+    assert.ok(panel.textContent.includes(new Date(savedRecord.oathCompletedAt).toLocaleDateString()));
+    assert.match(panel.textContent, /independently of publicly traded companies/);
+    assert.equal(panel.querySelectorAll('details').length, 3);
+    findButton(panel, 'Close').click();
+    assert.equal(doc.querySelector('dialog'), null);
+    findButton(review(), 'Update declaration').click();
+    assert.equal(root.querySelector('[aria-label=Name]').value, savedRecord.name);
+    assert.equal(root.querySelector(':checked'), null);
+    findButton(root, 'Back').click();
+    assert.deepEqual(stored(), savedRecord);
+    assert.equal(dialog.isTrellisLicenseWizardComplete(), true);
+    findButton(review(), 'Update declaration').click();
+    completeVisibleOath(dom, dialog, 'public-authorized');
+    assert.equal(stored().declaration, 'public-authorized');
+    assert.equal(stored().path, undefined);
+    dom.window.close();
 });
 
 test("Incomplete or corrupt saved wizard records are ignored", () => {
@@ -723,27 +542,12 @@ test("Incomplete or corrupt saved wizard records are ignored", () => {
     assert.equal(missingSignature.dialog.isTrellisLicenseWizardComplete(), false);
     assert.equal(missingSignature.timers.length, 0);
 
-    const mismatchedGuidance = loadSplashDialog({
-        savedRecord: makeSavedRecord({ path: "commercial", contactGuidance: false })
+    const pendingPermission = loadSplashDialog({
+        savedRecord: makeSavedRecord({ declaration: 'public-pending' })
     });
-    assert.match(mismatchedGuidance.dialog.container.textContent, /Hello, I am Benjamin/);
-    assert.equal(mismatchedGuidance.dialog.isTrellisLicenseWizardComplete(), false);
-    assert.equal(mismatchedGuidance.timers.length, 0);
-});
-
-test("Saved commercial wizard records show the completed organization agreement", () => {
-    const { dialog } = loadSplashDialog({
-        savedRecord: makeSavedRecord({
-            path: "commercial",
-            contactGuidance: true,
-            organization: "Saved Org"
-        })
-    });
-
-    assert.equal(dialog.isTrellisLicenseWizardComplete(), true);
-    assert.equal(dialog.container.querySelector(".trellis-license-completed-agreement"), null);
-    assert.match(dialog.container.querySelector(".trellis-license-obligation").textContent, /We, Saved Org, agree that people should have access to tools that increase shared regenerative capacity/);
-    assert.match(dialog.container.textContent, /Signed by Saved User using saved@example\.com\. Project: Saved Org\./);
+    assert.match(pendingPermission.dialog.container.textContent, /Hello, I am Benjamin/);
+    assert.equal(pendingPermission.dialog.isTrellisLicenseWizardComplete(), false);
+    assert.equal(pendingPermission.timers.length, 0);
 });
 
 test("SplashDialog ignores old v1 license acknowledgements", () => {
@@ -797,18 +601,16 @@ test("SplashDialog source and bundle use oath wizard storage, close hook, valida
     assert.match(dialogSource, /isTrellisLicenseWizardComplete/);
     assert.match(dialogSource, /isTrellisWizardRecordValid/);
     assert.match(dialogSource, /isTrellisNewEmailValid/);
-    assert.match(dialogSource, /pointerRunawayDistance = 120/);
     assert.match(dialogSource, /Hello, I am Benjamin/);
     assert.match(dialogSource, /Mystery Lawn/);
     assert.match(dialogSource, /LifeCycler/);
-    assert.match(dialogSource, /Skip the Oath/);
-    assert.match(dialogSource, /Organization \/ Project \(optional\)/);
-    assert.match(dialogSource, /I Affirm the Oath/);
+    assert.match(dialogSource, /I have read the oath/);
+    assert.match(dialogSource, /Accept and continue/);
     assert.doesNotMatch(dialogSource, /License oath completed/);
     assert.doesNotMatch(dialogSource, /Diagram options are ready/);
     assert.match(dialogSource, /Diagram options will be ready shortly/);
     assert.match(dialogSource, /createTrellisLicenseSupportLayout/);
-    assert.match(dialogSource, /trellisCommunityObligationItalicText/);
+    assert.match(dialogSource, /licensing.showReview/);
     assert.match(dialogSource, /Explore and Support Trellis/); // CHANGE
     assert.match(dialogSource, /https:\/\/patreon\.com\/Benjamin980/);
     assert.doesNotMatch(dialogSource, /Placeholder Contact Name|patreon: 'https:\/\/www\.patreon\.com\/placeholder'|appendTrellisContactGuidance|Support on Patreon|Support: Patreon/);
@@ -820,17 +622,15 @@ test("SplashDialog source and bundle use oath wizard storage, close hook, valida
     assert.match(bundledSource, /isTrellisLicenseWizardComplete/);
     assert.match(bundledSource, /isTrellisWizardRecordValid/);
     assert.match(bundledSource, /isTrellisNewEmailValid/);
-    assert.match(bundledSource, /pointerRunawayDistance = 120/);
     assert.match(bundledSource, /Hello, I am Benjamin/);
     assert.match(bundledSource, /Mystery Lawn/);
     assert.match(bundledSource, /LifeCycler/);
-    assert.match(bundledSource, /Skip the Oath/);
-    assert.match(bundledSource, /Organization \/ Project \(optional\)/);
+    assert.match(bundledSource, /I have read the oath/);
     assert.doesNotMatch(bundledSource, /License oath completed/);
     assert.doesNotMatch(bundledSource, /Diagram options are ready/);
     assert.match(bundledSource, /Diagram options will be ready shortly/);
     assert.match(bundledSource, /createTrellisLicenseSupportLayout/);
-    assert.match(bundledSource, /trellisCommunityObligationItalicText/);
+    assert.match(bundledSource, /licensing.showReview/);
     assert.match(bundledSource, /Explore and Support Trellis/); // CHANGE
     assert.match(bundledSource, /https:\/\/patreon\.com\/Benjamin980/);
     assert.doesNotMatch(bundledSource, /Placeholder Contact Name|patreon: 'https:\/\/www\.patreon\.com\/placeholder'|appendTrellisContactGuidance|Support on Patreon|Support: Patreon/);
@@ -853,7 +653,7 @@ for (const bundled of [false, true]) test('three-button Home preserves icons and
 
 test("Trellis splash enhancement adds the branded shell, saved-state structure, and actions without the Help row", () => {
     const { dom, dialog, getHelpCalls } = loadSplashDialog({
-		savedRecord: makeSavedRecord({ email: "Barneywilson@gmail." }),
+		savedRecord: makeSavedRecord({ email: "barney@example.com" }),
         helpAction: true,
         languageControl: true
     });
@@ -871,15 +671,11 @@ test("Trellis splash enhancement adds the branded shell, saved-state structure, 
 	assert.ok(dialog.container.querySelector(".trellis-splash-tagline").compareDocumentPosition(dialog.container.querySelector(".trellis-saved-license-card")) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
 	assert.match(dialog.container.textContent, /License/);
 	assert.match(dialog.container.textContent, /Saved User/);
-	assert.match(dialog.container.textContent, /Barneywilson@gmail\./);
+	assert.match(dialog.container.textContent, /barney@example\.com/);
 	assert.ok(dialog.container.classList.contains("trellis-saved-state"));
 	assert.equal(dialog.container.querySelector(".trellis-splash-state-intro"), null);
-	assert.equal(dialog.container.querySelector(".trellis-saved-license-path").textContent, "Path: Personal / Noncommercial.");
-	assert.equal(dialog.container.querySelector(".trellis-saved-license-signer").textContent, "Signed by Saved User using Barneywilson@gmail.");
-    assert.equal(dialog.container.querySelector(".trellis-license-completed-agreement"), null);
-    assert.equal(dialog.container.querySelector(".trellis-license-obligation-italic"), null);
-    assert.match(dialog.container.querySelector(".trellis-license-obligation").textContent, /I, Saved User, agree that people should have access to tools that increase shared regenerative capacity/);
-    assert.match(dialog.container.querySelector(".trellis-license-obligation").textContent, /Written approval is still required before commercial use of Trellis plugin files\./);
+    assert.match(dialog.container.querySelector('.trellis-saved-license-copy').textContent, /Terms accepted by Saved User using barney@example.com/);
+    assert.ok(findButton(dialog.container, 'License & Permissions'));
     const avatarControl = dialog.container.querySelector(".trellis-saved-license-card .trellis-avatar-control");
     assert.ok(avatarControl);
     assert.ok(avatarControl.classList.contains("trellis-license-icon"));
@@ -930,8 +726,8 @@ test("Trellis splash renders a saved local avatar without changing license state
     assert.equal(avatarImage.getAttribute("src"), "data:image/png;base64,avatar");
     assert.equal(removeButton.hidden, false);
 
-    findButton(dialog.container, "Change license").click();
-    assert.equal(dom.window.localStorage.getItem(wizardStorageKey), null);
+    findButton(dialog.container, "License & Permissions").click();
+    assert.ok(dom.window.localStorage.getItem(wizardStorageKey));
     assert.equal(JSON.parse(dom.window.localStorage.getItem(avatarStorageKey)).dataUrl, "data:image/png;base64,avatar");
 });
 
@@ -1431,7 +1227,7 @@ test('avatar corrupt editing metadata falls back to its thumbnail and never chan
     } finally { f.w.close(); } // NEW
 }); // NEW
 
-test('avatar editor renders and handles native pointer input in Chromium with source and bundled splash markup', { timeout: 90000 }, () => { // NEW
+test('avatar editor renders and handles native pointer input in Chromium with source and bundled splash markup', { timeout: 90000 + 100000 }, async () => { // NEW
     const output = path.join(projectRoot, '.test-artifacts/avatar-editor'); // NEW
     fs.mkdirSync(output, { recursive: true }); // NEW
     for (const bundled of [false, true]) { // NEW
@@ -1450,7 +1246,7 @@ test('avatar editor renders and handles native pointer input in Chromium with so
         } finally { f.dom.window.close(); } // NEW
     } // NEW
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
-    const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/splash-avatar-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 85000 }); // NEW
+    const result = await runElectronFixture([path.join(__dirname, 'helpers/splash-avatar-electron.cjs')], { env, timeout: 85000 }); // NEW
     assert.equal(result.error, undefined, result.stderr || result.stdout); // NEW
     assert.equal(result.status, 0, result.stderr || result.stdout); // NEW
     assert.match(result.stdout, /SPLASH_AVATAR_OK/); // NEW
@@ -1653,7 +1449,7 @@ test("Trellis splash rejects unsafe background filenames and keeps the gradient 
     assert.equal(closeButton.getAttribute("aria-label"), "Exit TrellisOS"); // CHANGE: TrellisOS branding.
 });
 
-test("Change license restores the original exit control until licensing completes again", () => { // NEW
+test("Editing a declaration restores the original exit control until licensing completes again", () => { // NEW
     const { dom, dialog, context, editorUi } = loadSplashDialog({ savedRecord: makeSavedRecord() }); // NEW
     const container = dom.window.document.createElement('div'), bg = dom.window.document.createElement('div'), close = dom.window.document.createElement('div'); // NEW
     close.className = 'geButton'; container.append(close); const outer = { container, bg }; let complete = true; // NEW
@@ -1838,7 +1634,7 @@ test("Trellis splash assets and bootstrap wire the same enhancement into package
 	assert.match(splashCss, /object-fit: cover/);
 	assert.match(splashCss, /\.trellis-splash-identity[\s\S]*display: flex/);
 	assert.match(splashCss, /\.trellis-splash-brand-mark[\s\S]*trellis-splash-icon\.png/);
-	assert.match(splashCss, /\.trellis-license-obligation-italic[\s\S]*font-style: italic/);
+    assert.doesNotMatch(splashCss, /trellis-skip-oath-decoy/);
 	assert.match(enhancementSource, /email: \['M4 6h16v12H4z'/);
 	assert.match(enhancementSource, /github: \['M12 2a10 10/);
 	assert.match(splashCss, /width: var\(--trellis-workspace-width, 100%\)/);
@@ -1852,4 +1648,27 @@ test("Trellis splash assets and bootstrap wire the same enhancement into package
     assert.ok(enhancementIndex >= 0 && enhancementIndex < bootstrapIndex);
     assert.match(bootstrapSource, /TrellisSplashEnhancements\.install\(\)/);
     assert.match(electronSource, /case 'getTrellisSplashBackground':/);
+});
+
+for (const bundled of [false, true]) test('public company declaration blocks pending approval in ' + (bundled ? 'bundle' : 'source'), () => {
+    const { dom, dialog } = loadSplashDialog({ bundled });
+    try {
+        dom.window.document.body.append(dialog.container);
+        const affirm = openOath(dialog);
+        assert.equal(dialog.container.querySelector('input:checked'), null);
+        findButton(dialog.container, 'I have read the oath').click();
+        fillSignature(dom, dialog, null);
+        affirm.click();
+        assert.equal(dialog.isTrellisLicenseWizardComplete(), false);
+        dialog.container.querySelector('[value=public-pending]').click();
+        assert.match(dialog.container.querySelector('.trellis-declaration a').textContent, /Request written permission/);
+        affirm.click();
+        assert.equal(dom.window.localStorage.getItem(wizardStorageKey), null);
+        assert.match(dialog.container.textContent, /Obtain written permission before proceeding/);
+        assert.ok(dialog.container.querySelector('a[href*="TrellisOS%20licensing"]'));
+        dialog.container.querySelector('[value=public-authorized]').click();
+        assert.equal(dialog.container.querySelector('.trellis-declaration a'), null);
+        affirm.click();
+        assert.equal(JSON.parse(dom.window.localStorage.getItem(wizardStorageKey)).declaration, 'public-authorized');
+    } finally { dom.window.close(); }
 });

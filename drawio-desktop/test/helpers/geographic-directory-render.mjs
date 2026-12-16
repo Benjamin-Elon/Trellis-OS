@@ -9,7 +9,7 @@ export function directoryRenderer(t) {
     Object.defineProperties(graph.container,{clientWidth:{value:1000},clientHeight:{value:700}});
     w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get:()=>()=>{}});
     w.eval(read('js/trellis-spatial.js'));
-    w.eval(read('js/trellis-geographic.js'));
+    w.eval(read('js/trellis-map-hierarchy.js'));w.eval(read('js/trellis-geographic.js'));
     const events={};
     let zoom=26, response={communities:[]}, target, bounds;
     const map={
@@ -26,7 +26,7 @@ export function directoryRenderer(t) {
     let opened=false;
     const pins=kind=>[...w.document.querySelectorAll('.trellis-map-pin')].filter(p=>p.dataset.kind===kind);
     return async (community,expected,offline=false)=>{
-        zoom=26;
+        await frame();zoom=26;
         response={communities:community?[community]:[],states:community?[community.mapStatus]:[]};
         if(!opened) {
             await frame();
@@ -40,20 +40,22 @@ export function directoryRenderer(t) {
             assert.match(hierarchy,/Offline.*Last synced/);
             assert.match(w.document.querySelector('.trellis-map-credit').textContent,/Offline.*Last synced/);
         }
-        const previews=pins('preview');
+        const previews=pins('garden');
         assert.equal(previews.length,expected?1:0);
         if(expected){
             previews[0].click();
+            w.document.querySelector('.trellis-map-project-zoom').click();
             assert.ok(target[0]===expected.lng && target[1]===expected.lat);
-            assert.equal(previews[0].title.includes('approx.'),expected.visibility==='approximate');
+            assert.equal(previews[0].textContent.includes('approx.'),expected.visibility==='approximate');
         }
-        zoom=7;
+        await frame();zoom=11;
         events.move();
         await frame();
         assert.equal(pins('community').length,expected?1:0);
         if(expected) {
             bounds=null;
             pins('community')[0].click();
+            w.document.querySelector('.trellis-map-project-zoom').click();
             assert.ok(bounds && bounds.every(([lng,lat])=>Math.abs(lng-expected.lng)<1e-9 && lat===expected.lat));
         }
     };

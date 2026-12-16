@@ -9,6 +9,7 @@ Type=simple
 User=trellis
 Group=trellis
 WorkingDirectory=/opt/trellis-hosted-pilot
+Environment=TRELLIS_BROKER_URL=https://api.mysterylawns.org
 # CHANGE: one private virtual display serves the bounded production renderer.
 ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/node scripts/hosted-pilot.mjs serve --data /var/lib/trellis-hosted-pilot
 Restart=on-failure

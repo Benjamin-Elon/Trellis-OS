@@ -7,9 +7,9 @@ function toolbarFixture(t) { // NEW
     let controls; t.after(() => controls?.dispose()); // NEW: release document listeners before the fixture closes its window.
     const f = fixture(t, { plugins: ['Garden_Scale.js'] }), doc = f.w.document, toolbar = doc.createElement('div'), zoom = doc.createElement('button'); // NEW
     zoom.className = 'geZoomInput'; zoom.textContent = '100%'; toolbar.appendChild(zoom); doc.body.appendChild(toolbar); // NEW
-    const changes = []; let links = true, harvest = false; // NEW
+    const changes = []; let links = true, harvest = false, illustrated = true; // NEW
     f.graph.__trellisPlantingLinking = { getShowLinks: () => links, setShowLinks: value => { links = value; changes.push(['links', value]); } }; // NEW
-    f.graph.__trellisPlantingGroup = { growth: { getShowCurrentGrowth: () => harvest, setShowCurrentGrowth: (garden, value) => { assert.equal(garden, f.garden); harvest = value; changes.push(['harvest', value]); } } }; // NEW
+    f.graph.__trellisPlantingGroup = { growth: { getIllustrated: () => illustrated, setIllustrated: (garden, value) => { assert.equal(garden, f.garden); illustrated = value; changes.push(['art', value]); }, getShowCurrentGrowth: () => harvest, setShowCurrentGrowth: (garden, value) => { assert.equal(garden, f.garden); harvest = value; changes.push(['harvest', value]); } } }; // NEW
     f.ui.editor = Object.assign(new f.w.mxEventSource(), { graph: f.graph }); f.ui.toolbar = { container: toolbar }; f.w.ui = f.ui; f.w.garden = f.garden; // CHANGE
     f.w.ResizeObserver ||= class { observe(){} disconnect(){} };
     f.w.TrellisMap = { create:()=>new Promise(()=>{}) }; // NEW: the native test exercises the renderer.
@@ -17,7 +17,7 @@ function toolbarFixture(t) { // NEW
     // Use the production personal preference controller installed by the fixture. // CHANGE
     f.graph.__trellisUsers ||= { isEnabled:()=>false };
     f.w.eval(read('js/trellis-spatial.js'));
-    f.w.eval(read('js/trellis-geographic.js'));
+    f.w.eval(read('js/trellis-map-hierarchy.js'));f.w.eval(read('js/trellis-geographic.js'));
     f.w.eval(canvasViewControlsSource());
     t.after(()=>f.graph.__trellisGeographic?.dispose()); // CHANGE: exercise production navigation and readiness subscriptions.
     const api = f.w.canvasControlsTest, trigger = toolbar.querySelector('.trellis-canvas-view-options'), popover = doc.querySelector('[aria-label="Canvas view options"]'); // NEW
@@ -56,11 +56,11 @@ test('view dropdown replaces inline checkboxes, delegates unchanged scopes and r
     assert.equal(f.trigger.textContent, 'View options ▾'); assert.equal(f.trigger.getAttribute('aria-expanded'), 'false'); // NEW
     assert.equal(f.popover.hidden, true); f.trigger.click(); assert.equal(f.popover.hidden, false); // NEW
     assert.equal(f.trigger.getAttribute('aria-expanded'), 'true'); assert.equal(f.doc.activeElement.dataset.trellisCurrentGrowth, '1'); // NEW
-    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, false, false, false]); assert.equal(inputs[3].disabled, true); // CHANGE: Canvas view uses buttons independently of the five checkboxes.
-    inputs.forEach(input => input.click()); assert.deepEqual(f.changes, [['harvest', true], ['links', false]]); assert.equal(f.api.getShowSideLengths(), true); // NEW
+    const inputs = [...f.popover.querySelectorAll('input')]; assert.deepEqual(inputs.map(input => input.checked), [false, true, true, false, false, false]); assert.equal(inputs[4].disabled, true);
+    inputs.forEach(input => input.click()); assert.deepEqual(f.changes, [['harvest', true], ['art', false], ['links', false]]); assert.equal(f.api.getShowSideLengths(), true); // NEW
     assert.equal(f.popover.hidden, false); assert.equal(f.serialized(), before); assert.equal(f.undo.history.length, 0); // NEW
     assert.match(f.popover.textContent, /Side lengths are always shown while editing a footprint/); // NEW
-    f.controls.setGarden(null); assert.equal(inputs[0].disabled, true); assert.equal(inputs[1].disabled, false); assert.equal(inputs[2].disabled, false); // NEW
+    f.controls.setGarden(null); assert.equal(inputs[0].disabled, true); assert.equal(inputs[1].disabled, true); assert.equal(inputs[2].disabled, false); assert.equal(inputs[3].disabled, false); // NEW
 }); // NEW
 
 test('Escape and outside interaction dismiss cleanly without reaching footprint shortcuts', async t => { // NEW

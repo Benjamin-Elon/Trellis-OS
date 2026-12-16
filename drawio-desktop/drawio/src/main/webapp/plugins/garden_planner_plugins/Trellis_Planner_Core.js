@@ -40,6 +40,13 @@
                 return ms + (days * 24 * 60 * 60 * 1000);
             }
 
+            // Scheduled annuals store the first free day. Planner ranges (including manual inputs)
+            // describe the last day with supply. Convert only at this boundary.
+            function lastHarvestDay(start, endExclusive) {
+                if (!hasYmd(endExclusive) || (hasYmd(start) && start >= endExclusive)) return "";
+                return toIsoDateLocal(new Date(addDaysMs(parseYmdLocalToMs(endExclusive), -1)));
+            }
+
             function buildWeekStartsForYearLocal(year, weekStartDow /* 0=Sun..6=Sat */) {
                 const start = new Date(Date.UTC(year, 0, 1)) /* CHANGE: date-only calendar arithmetic is independent of this computer’s timezone. */;
                 const startDow = start.getUTCDay(); // CHANGE: calendar dates use UTC fields.
@@ -964,6 +971,7 @@
                 toIsoDateLocal,
                 parseYmdLocalToMs,
                 addDaysMs,
+                lastHarvestDay,
                 buildWeekStartsForYearLocal,
                 weekIndexForDate,
                 weekRangeForWindowClamped,
@@ -1516,7 +1524,9 @@
             function isPerennialTilerGroup(tg) {
                 const lc = String(DiagramStore.getCellAttr(tg, "life_cycle", "") || "").trim().toLowerCase();
                 if (lc === "perennial") return true;
-                if (DiagramStore.getCellAttr(tg, "is_perennial", "") === "1") return true;
+                if (DiagramStore.getCellAttr(tg, "is_perennial", "") === "1" ||
+                    DiagramStore.getCellAttr(tg, "perennial", "") === "1" ||
+                    DiagramStore.getCellAttr(tg, "lifespan_start", "")) return true;
                 return false;
             }
 
@@ -1538,17 +1548,8 @@
                 // 1) Explicit season assignment
                 if (Number.isFinite(startY) && startY === y) return true;
 
-                // 2) Harvest window overlap (local-year)
-                const hsRaw = String(getFirstNonEmptyAttr(tg, [
-                    "harvest_start", "harvest_start_date", "planting_harvest_start", "season_harvest_start", "start"
-                ]) || "").trim();
-
-                const heRaw = String(getFirstNonEmptyAttr(tg, [
-                    "harvest_end", "harvest_end_date", "planting_harvest_end", "season_harvest_end", "end"
-                ]) || "").trim();
-
-                const hsMs = PlanMath.parseYmdLocalToMs(hsRaw);
-                const heMs = PlanMath.parseYmdLocalToMs(heRaw);
+                const hsMs = PlanMath.parseYmdLocalToMs(harvestStartYmd(tg));
+                const heMs = PlanMath.parseYmdLocalToMs(lastDiagramHarvestDay(tg));
                 const hsY = Number.isFinite(hsMs) ? new Date(hsMs).getUTCFullYear() : NaN; // CHANGE: calendar dates use UTC fields.
                 const heY = Number.isFinite(heMs) ? new Date(heMs).getUTCFullYear() : NaN; // CHANGE: calendar dates use UTC fields.
 
@@ -1579,14 +1580,14 @@
                 ]) || "").trim();
             }
 
-            function harvestEndLocalYear(tg) {
-                const endMs = PlanMath.parseYmdLocalToMs(harvestEndYmd(tg));
-                return Number.isFinite(endMs) ? new Date(endMs).getUTCFullYear() : NaN; // CHANGE: calendar dates use UTC fields.
+            function lastDiagramHarvestDay(tg) {
+                const end = harvestEndYmd(tg);
+                return isPerennialTilerGroup(tg) ? end : PlanMath.lastHarvestDay(harvestStartYmd(tg), end);
             }
 
             function harvestWindowOverlapsYear(tg, year) {
                 const startMs = PlanMath.parseYmdLocalToMs(harvestStartYmd(tg));
-                const endMs = PlanMath.parseYmdLocalToMs(harvestEndYmd(tg));
+                const endMs = PlanMath.parseYmdLocalToMs(lastDiagramHarvestDay(tg));
                 const selectedYear = Number(year);
                 if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !Number.isFinite(selectedYear)) return false;
                 if (startMs > endMs) return false;
@@ -1625,7 +1626,7 @@
             function actualPlantsMapFromTilers(tilerGroups, selectedYear, resolveCropKey) {
                 const actualPlantsByCropKey = new Map();
                 for (const tilerGroup of tilerGroups) {
-                    if (!shouldIncludeTilerGroupInYear(tilerGroup, selectedYear, harvestEndLocalYear)) continue;
+                    if (!shouldIncludeTilerGroupInYear(tilerGroup, selectedYear)) continue;
                     const plantCount = Number(DiagramStore.getCellAttr(tilerGroup, "plant_count", ""));
                     const count = Number.isFinite(plantCount) && plantCount > 0 ? Math.trunc(plantCount) : 0;
                     if (count <= 0) continue;
@@ -1662,7 +1663,7 @@
                         ensureSeries(key),
                         weekStarts,
                         harvestStartYmd(tilerGroup),
-                        harvestEndYmd(tilerGroup),
+                        lastDiagramHarvestDay(tilerGroup),
                         count * kgPerPlant,
                         year
                     );
@@ -1810,7 +1811,7 @@
                 }; // CHANGE
 
                 for (const tilerGroup of tilerGroups) {
-                    if (!shouldIncludeTilerGroupInYear(tilerGroup, year, harvestEndLocalYear)) continue;
+                    if (!shouldIncludeTilerGroupInYear(tilerGroup, year)) continue;
                     const plantCount = Number(DiagramStore.getCellAttr(tilerGroup, "plant_count", ""));
                     const count = Number.isFinite(plantCount) && plantCount > 0 ? Math.trunc(plantCount) : 0;
                     if (count <= 0) continue;
@@ -1819,19 +1820,20 @@
 
                     actualPlantsByCropKey.set(key, (actualPlantsByCropKey.get(key) || 0) + count);
                     const start = harvestStartYmd(tilerGroup);
-                    const end = harvestEndYmd(tilerGroup);
+                    const rawEnd = harvestEndYmd(tilerGroup);
                     const label = String(DiagramStore.getCellAttr(tilerGroup, "plant_name", "") || key).trim();
-                    if (!PlanMath.hasYmd(start) || !PlanMath.hasYmd(end)) {
-                        logHarvestWindowDiagnostic("incomplete", tilerGroup, year, key, label, start, end, count); // CHANGE
+                    if (!PlanMath.hasYmd(start) || !PlanMath.hasYmd(rawEnd)) {
+                        logHarvestWindowDiagnostic("incomplete", tilerGroup, year, key, label, start, rawEnd, count); // CHANGE
                         diagnostics.push(`Diagram harvest window for "${label}" is incomplete and was ignored.`);
                         continue;
                     }
-                    if (start > end) {
-                        logHarvestWindowDiagnostic("reversed", tilerGroup, year, key, label, start, end, count); // CHANGE
+                    if (start > rawEnd) {
+                        logHarvestWindowDiagnostic("reversed", tilerGroup, year, key, label, start, rawEnd, count); // CHANGE
                         diagnostics.push(`Diagram harvest window for "${label}" has start date after end date and was ignored.`);
                         continue;
                     }
                     if (!harvestWindowOverlapsYear(tilerGroup, year)) continue;
+                    const end = lastDiagramHarvestDay(tilerGroup);
 
                     const currentRange = actualHarvestDateRangeByCropKey.get(key);
                     actualHarvestDateRangeByCropKey.set(key, {

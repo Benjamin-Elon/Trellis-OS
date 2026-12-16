@@ -62,7 +62,7 @@ export function permissionSnapshot(state, resident = null) { // CHANGE: optional
 /** The interactive renderer and isolated worker receive the same complete, accepted permission facts. */ // NEW
 export function sharedPermissionPolicy(state, resident = null) { // NEW
   const permission = permissionSnapshot(state, resident); // NEW
-  return { store: state.store, cells: Object.values(permission.cells), teams: Object.fromEntries((state.store.users || []).map(user => [user.id, permissions.activeTeams(permission, user.id)])) }; // NEW
+  return { plotPolicy: 1, store: state.store, cells: Object.values(permission.cells), teams: Object.fromEntries((state.store.users || []).map(user => [user.id, permissions.activeTeams(permission, user.id)])) }; // NEW
 } // NEW
 
 const COMMENT_TAGS = new Set(['div', 'p', 'span', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'sub', 'sup', 'ul', 'ol', 'li', 'a', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre']); // NEW

@@ -1,56 +1,143 @@
-# TrellisOS Licensing <!-- CHANGE: TrellisOS branding. -->
+# TrellisOS Source-Available License
 
-This repository is a mixed-license distribution.
+**Benjamin Elon, Licensor**
 
-## Upstream draw.io and Third-Party Material
+Mystery Lawns Cooperative helps people grow more of what they need. This license applies to releases that carry it. It grants permission for ordinary work, including commercial work, subject to the public company exception below. It is a source-available license with restrictions on use and redistribution.
+
+[Request written permission](mailto:Benjaminyelon@gmail.com?subject=TrellisOS%20licensing) · [Values and Permissions Policy](PERMISSIONS.md) · [Commercial Services Terms](SERVICES.md)
+
+## 1. Covered materials and limits
+
+This is a mixed-license distribution. “Covered materials” means the original TrellisOS material in the following locations that the Licensor owns or is authorized to offer under these terms. Paths are relative to drawio-desktop. The same coverage follows these materials into builds, copied bundles and packaged applications.
+
+- Garden planner plugins, their local documentation, metadata, tests and archives in `drawio/src/main/webapp/plugins/garden_planner_plugins/`.
+- Original TrellisOS desktop, web and server modules in `src/main/trellis-*`, `drawio/src/main/webapp/js/trellis-*` and `drawio/src/main/webapp/styles/trellis-*`, including their original interface expression.
+- Original Trellis Field application code in `android-companion/www/field-*`, `android-companion/www/field.css`, `android-companion/www/index.html` and `android-companion/android/app/src/main/java/studio/trellis/`, plus TrellisOS hosting and exchange programs in `scripts/hosted-*`, `scripts/exchange-broker.mjs`, `scripts/package-hosted-pilot.mjs` and TrellisOS deployment files in `deploy/`.
+- Original artwork, logos, icons and wordmarks in `build/branding/`, `drawio/src/main/webapp/images/trellis-wordmark*.png` and `drawio/src/main/webapp/images/trellis-splash/`, their reproductions, and original TrellisOS narration in `drawio/src/main/webapp/audio/narration/`.
+
+Separate notices and upstream licenses take precedence for their respective material. Modifications to upstream or third-party files remain under their applicable licenses. These terms do not withdraw rights previously granted, amend earlier releases or override existing written agreements. Rights under applicable law, including fair use and other exceptions, remain available.
+
+You keep your rights in your work and data. These terms do not claim ideas, methods, functionality, generic interface conventions or independently created implementations that use no covered materials. No permission to imply sponsorship, pass off a product as official, or adopt TrellisOS branding as your own is granted. Truthful references to TrellisOS are allowed.
+
+## 2. Publicly traded companies
+
+**This section takes precedence over every general permission in this license.** Mystery Lawns Cooperative recognizes that ownership structures influence priorities, incentives and accountability. Our mission depends on alignment between economic activity, human wellbeing and communities’ long-term capacity to meet their needs.
+
+A publicly traded company is any organization whose equity securities are publicly traded on an exchange or over the counter in any jurisdiction. Control means the direct or indirect ability to direct management or policy, whether through ownership, agreement or otherwise.
+
+Publicly traded companies, organizations they directly or indirectly control, and anyone acting on their behalf for the proposed use must obtain the Licensor’s prior written permission before exercising **any** right granted here. This includes evaluation, internal use, deployment, customization, hosting, distribution, contributions, code reuse and reimplementation using covered materials, even for free or noncommercial purposes.
+
+Employment alone does not restrict independent personal use. Selling goods or services to a listed company alone does not mean acting on its behalf. A minority investment without control does not trigger this section. If an organization goes public or comes under such control, it must obtain permission before continuing covered use under the new ownership unless an existing written agreement already authorizes it.
+
+## 3. General grant
+
+Subject to section 2 and the conditions below, the Licensor grants you a worldwide, nonexclusive, royalty-free license to do the following for personal, educational, nonprofit or commercial purposes.
+
+- Inspect, copy, build, install and run TrellisOS for your own operations, including client work and collaboration on shared projects. Teams may work together on their own projects without becoming software hosting providers.
+- Customize TrellisOS privately for those operations, including hiring a developer to work solely on your behalf. The developer may deliver those changes to you. Neither party may use this exception to distribute them to others or build a separate application. Private changes need not be shared back.
+- Publish, distribute and sell your plans, exports, screenshots, tutorials and demonstrations showing TrellisOS in use, including incidental reproductions of its interface in those outputs.
+- Share unchanged official installers free of charge with notices intact, without implying endorsement.
+- Share patches and review branches solely to propose contributions to TrellisOS. Before acceptance, contributors must grant the project written rights to publish, modify, redistribute and commercially license their contributions. Platform permissions for repository access and forking remain separate.
+- Offer unchanged TrellisOS as a hosted service for free if you collect no transaction percentage. Supported settings, domains, accounts and normal deployment are permitted configuration. Altering code, bundled assets or interface implementation is a modification.
+
+Retain applicable license, attribution and copyright notices with copies. Each recipient relies on their own permission under these terms or a separate agreement.
+
+## 4. Uses requiring prior written permission
+
+Obtain permission before any use of covered materials outside the grant, including the following.
+
+- Offering modified TrellisOS as a hosted service, charging for hosting (including required cost reimbursement or bundled access charges), or collecting any percentage of processed transactions as a host, even if entirely passed through to Mystery Lawns. Genuinely optional donations are allowed. Ordinary sellers receiving payment for their own goods are distinct from hosting operators.
+- Reselling installers, redistributing source or modified builds, or supplying a fork to others outside the permitted exceptions.
+- Incorporating covered code, original visuals, branding or protected interface expression into another application, even internally, including a rewrite that reproduces protected expression.
+
+The Licensor assesses requests under the Values and Permissions Policy. An enquiry, silence, a declaration, financial support, service purchase or transaction fee never grants permission. Written approvals govern their specified scope and duration. Obtain new approval for materially different uses. Unless otherwise agreed in writing, approved commercial distributors of modified covered plugins must provide those changes back to the project with rights to publish, modify, redistribute and commercially license them.
+
+## 5. Acceptance, services and responsibility
+
+By exercising the permissions offered here you agree to these conditions. Declare your use accurately and reassess it when your role, project or ownership changes. The identity declaration records your statement and confers no additional rights. No Patreon subscription is required. Separate service terms govern fees for optional hosting and payments processed through TrellisOS.
+
+If your activity falls outside these permissions, stop that activity until it is authorized. A separate written approval may be terminated only as its terms allow. To the extent applicable law permits, covered materials are provided as is, without warranties of merchantability, fitness for a particular purpose or noninfringement. To that extent the Licensor disclaims liability for losses arising from their use.
+
+## 6. Upstream and third-party notices
+
+Offline maps use the [USDA NAIP public domain imagery](https://www.fpacbc.usda.gov/geospatial-services/customer-services) and eligible OpenAerialMap contributions with individual credits. The worldwide fallback is the [ESA WorldCover annual composite](https://esa-worldcover.org/en/data-access). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Trellis selects RGB bands, adjusts colors, reprojects and tiles this material under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+GeoTIFF.js (© 2015 EOX IT Services GmbH) and pngjs (© 2015 Luke Page & Original Contributors, derived from work © 2012 Kuba Niegowski) are distributed under the MIT license. Their license notices accompany the packages.
 
 The bundled draw.io code, templates, images, dependencies, and third-party assets remain under their existing notices and licenses. See the existing draw.io license files and third-party notices in this repository for those terms.
 
-TrellisOS does not relicense upstream draw.io code, draw.io trademarks, or third-party material. <!-- CHANGE: TrellisOS branding. -->
+TrellisOS does not relicense upstream draw.io code, draw.io trademarks, or third-party material.
 
-<!-- NEW: bundled sharing service licensing stays separate from Trellis plugin licensing. -->
 Syncthing v2.1.6 is distributed under the Mozilla Public License 2.0. Its upstream LICENSE, AUTHORS, and README notices accompany each architecture-specific executable under packaged `resources/syncthing/`. Upstream source and release artifacts are available at [Syncthing v2.1.6](https://github.com/syncthing/syncthing/releases/tag/v2.1.6).
 
-QR Code Generator 2.0.4 by Kazuhiko Arase is bundled under the MIT license; its copyright and license notice remain in the distributed source. Android bundles JourneyApps ZXing Android Embedded 4.3.0 and its ZXing dependency under Apache License 2.0, retaining their packaged notices. These third-party components are separate from the Trellis plugin license. <!-- NEW -->
+QR Code Generator 2.0.4 by Kazuhiko Arase is bundled under the MIT license; its copyright and license notice remain in the distributed source. Android bundles JourneyApps ZXing Android Embedded 4.3.0 and its ZXing dependency under Apache License 2.0, retaining their packaged notices. These third-party components are separate from the Trellis plugin license.
 
-Trellis-authored changes outside the Covered Trellis Plugin Files are distributed under the same license terms that apply to the upstream or third-party files they modify. Those non-plugin changes are not subject to the Trellis commercial approval terms below. Modified upstream or third-party files must retain applicable notices and carry change notices required by their existing licenses.
+# Mystery Lawns Values and Permissions Policy
 
-## Covered Trellis Plugin Files
+This policy explains how Benjamin Elon reviews requests under the [TrellisOS License](LICENSES.md). It does not independently grant rights or impose a changing set of obligations on approved projects.
 
-The Trellis source-available license terms apply only to files inside:
+Mystery Lawns Cooperative helps people grow more of what they need. A proposed use must advance at least one of these values without materially undermining the others.
 
-`drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/`
+| Value | What we consider |
+| --- | --- |
+| Safe environments | Human wellbeing, ecological health, responsible use of resources and foreseeable harm |
+| Loving communities | Cooperation, meaningful participation, mutual care, fairness and shared knowledge |
+| Capacity to create | Practical capability, accessibility, self-reliance, local production and individual and collective agency |
 
-Covered Trellis Plugin Files include plugin files, plugin-local tests, plugin-local documentation, plugin metadata, plugin changelog files, and archived plugin files inside that directory.
+## Request permission before starting
 
-Files inside that directory that carry their own third-party notice or license remain under that separate notice or license.
+[Email Benjamin Elon about TrellisOS licensing](mailto:Benjaminyelon@gmail.com?subject=TrellisOS%20licensing). Include the applicant, who controls it, whom you represent, the intended users, the materials involved, what you will build or operate, how it is funded and how the project advances these values. Describe expected effects on people and how you will address risks.
 
-Covered Trellis Plugin Files are source-available for community and noncommercial use under the PolyForm Noncommercial License 1.0.0:
+We consider the purpose, operation, business model and effects of the proposed use. Wider organizational conduct matters when directly relevant. For publicly traded organizations and those working for them, we also consider how ownership, governance and financial incentives affect the ability to honor commitments. Alignment is required for approval. It does not guarantee approval.
 
-https://polyformproject.org/licenses/noncommercial/1.0.0/
+Only an affirmative written grant by the Licensor or an authorized representative is permission. Obtain a new grant before materially changing the use. An approval remains in effect according to its agreed scope and terms. A later change in our assessment alone does not withdraw it.
 
-This source-available permission is not an OSI open source license because commercial use is restricted.
+## Examples
 
-## Commercial Use
+| Proposed use | Decision under the general license |
+| --- | --- |
+| Independent commercial farm, including one selling to a listed supermarket | Ordinary use allowed |
+| Privately owned multinational without public-company control | Ordinary use allowed |
+| Publicly traded agricultural company evaluating TrellisOS for free | Prior written permission required |
+| Privately held subsidiary controlled by a listed company | Prior written permission required |
+| Contractor deploying TrellisOS for that subsidiary | Prior written permission required |
+| Employee of a listed company planning a home garden independently | Personal use allowed |
+| Farm receiving a minority investment without control | Ordinary use remains allowed |
+| Private company acquired and controlled by a listed company | Obtain permission before continued use unless already covered in writing |
+| Developer customizing one eligible farm’s installation | Private customization allowed |
+| Developer incorporating the same covered code in a separate product | Prior written permission required |
+| Free community host forwarding a transaction percentage in full | Prior written permission required |
 
-Commercial use of Covered Trellis Plugin Files requires written approval from Benjamin Elon before use. Payment or Patreon support alone does not grant commercial rights unless it is tied to written approval.
+## Written approval template
 
-Approved commercial organizations must maintain the approved Patreon support level or other written payment arrangement for commercial use of Covered Trellis Plugin Files. If support lapses because of a missed payment, failed card, or similar issue, the organization has a 30-day cure period after notice to restore support or obtain updated written permission.
+Complete the applicable fields and mark unused fields as inapplicable. This blank template grants no rights.
 
-Commercial approval for Covered Trellis Plugin Files may include organization-specific financial, social, attribution, collaboration, or contribution terms.
+- **Parties** — Licensor, authorized signatory, recipient’s legal name, controlling entity and any authorized representatives.
+- **Project and purpose** — project name, intended users, scope, versions, territories and approved activities, including any public-company use.
+- **Materials and rights** — code, visual assets, branding, changes, hosting, distribution channels, recipients and limits.
+- **Assessment** — value advanced, effects on the other values, relevant risks and reasons for approval.
+- **Obligations** — fees and payment dates, attribution, contributions and rights to improvements, safeguards, reporting, governance and changes in control.
+- **Term** — start, duration, renewal, conditions of termination, notice, remedies and cure periods for breach, and treatment of existing copies and users on expiry.
+- **Authorization** — the Licensor grants the recipient the specified rights subject to these terms. Material changes require further written approval. Record any express variations to the general license, signatures and dates.
 
-## Modified Covered Plugin Files
+# TrellisOS Commercial Services Terms
 
-Private internal modifications to Covered Trellis Plugin Files do not have to be shared back.
+These terms apply to services offered by Mystery Lawns alongside the [TrellisOS License](LICENSES.md). Ordinary eligible users may run TrellisOS locally for commercial work without a subscription, donation or individual approval.
 
-If an approved commercial organization distributes modified Covered Trellis Plugin Files to clients, users, customers, or downstream products, those distributed modifications must be shared back with the project under terms that let Trellis continue to publish and commercially license them.
+## Payments through TrellisOS
 
-## Contributions
+A percentage fee applies only to payments successfully processed through the TrellisOS payment service. The applicable service offer must disclose the percentage, calculation basis, who pays, any separate processor fees, settlement timing and how refunds and reversals are handled before the customer agrees. No undisclosed rate applies.
 
-External code contributions to Covered Trellis Plugin Files are not accepted until the contributor has granted the project the rights needed to publish, modify, redistribute, and commercially license the contribution. A contributor license agreement or equivalent written permission is required before accepting external code for Covered Trellis Plugin Files.
+A sale planned, invoiced or recorded in TrellisOS and settled independently, including by cash or a separate transfer, incurs no TrellisOS transaction fee. An order or draft alone is not a processed payment.
 
-Ideas, issue reports, testing notes, and non-code feedback are welcome through the project contact channels.
+## Optional hosting
 
-## Contact
+Customers may purchase hosted service on the price, billing period, renewal, cancellation and refund terms disclosed and accepted when ordering. Hosting charges are separate from transaction fees. No hosting charge applies merely for installing or using the local software.
 
-Commercial licensing, collaboration, support, and contribution questions for Covered Trellis Plugin Files should use the public contact links shown in the TrellisOS startup dialog and Updates & Links dialog. Placeholder contact links may appear until the public channels are finalized. <!-- CHANGE: TrellisOS branding. -->
+## Other arrangements
+
+Individually negotiated permissions may include financial, attribution or contribution obligations under their written terms. Voluntary support, including Patreon, is optional. Payments and donations never substitute for written permission.
+
+Third-party hosts must obtain advance written permission to charge for hosting, collect any transaction percentage (even if wholly forwarded), or offer modified TrellisOS. The public company restriction also applies to otherwise free hosting.
+
+[Contact Benjamin Elon about licensing and services](mailto:Benjaminyelon@gmail.com?subject=TrellisOS%20licensing).

@@ -31,7 +31,8 @@ public class CommunityExchangeTest {
         assertTrue(anchor.isEmpty() || anchor.matches("[a-f0-9]{64}"));
         Intent intent = new Intent(runner.getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         MainActivity activity = (MainActivity) runner.startActivitySync(intent);
-        try { // CHANGE: use a same-origin ES module so imports resolve against the packaged files.
+        boolean stream = "true".equals(InstrumentationRegistry.getArguments().getString("usbStream"));
+        try (UsbPipe pipe = stream ? new UsbPipe() : null) {
             long deadline = SystemClock.elapsedRealtime() + 120000;
             while (!"true".equals(evaluate(activity, "document.readyState === 'complete' && !!window.TrellisMobileCommunity"))) {
                 assertTrue("Packaged community modules did not load", SystemClock.elapsedRealtime() < deadline);

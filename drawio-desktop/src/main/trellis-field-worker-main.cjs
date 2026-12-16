@@ -22,7 +22,7 @@ process.once('message', async job => { // NEW
     try { // NEW
         await app.whenReady(); // CHANGE
         const web = path.resolve(__dirname, '../../drawio/src/main/webapp'), context = { identityId: job.identityId, workerId: job.workerId, diagramId: job.diagramId, deviceId: job.deviceId, generation: 1 }; // NEW
-        window = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { preload: path.join(__dirname, 'trellis-field-worker-preload.cjs'), additionalArguments: ['--field-context=' + Buffer.from(JSON.stringify(context)).toString('base64')], contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } }); // NEW
+        window = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { preload: path.join(__dirname, 'trellis-field-worker-preload.cjs'), additionalArguments: ['--field-context=' + encodeURIComponent(JSON.stringify(context))], contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } }); // NEW
         const contents = window.webContents, partition = contents.session; // NEW
         partition.protocol.handle('trellis-asset', request => { // NEW
             const location = new URL(request.url), asset = location.hostname === job.acceptedHash && job.assets?.[location.pathname.slice(1)]; // NEW
@@ -32,6 +32,7 @@ process.once('message', async job => { // NEW
         partition.webRequest.onBeforeRequest((details, callback) => { // NEW
             try { const location = new URL(details.url), local = location.protocol === 'file:' && path.relative(web, require('node:url').fileURLToPath(location)); callback({ cancel: location.protocol === 'file:' ? local.startsWith('..') || path.isAbsolute(local) : !['data:', 'blob:', 'about:', 'trellis-asset:'].includes(location.protocol) }); } catch (_) { callback({ cancel: true }); } // CHANGE
         }); // NEW
+        contents.on('preload-error', () => finish({ error: 'The Field worker could not initialize its isolated interface.' }));
         contents.setWindowOpenHandler(() => ({ action: 'deny' })); contents.on('will-navigate', event => event.preventDefault()); // NEW
         contents.on('render-process-gone', (_event, details) => finish({ error: 'Field renderer stopped unexpectedly: ' + details.reason + ' (' + details.exitCode + ').' })); // CHANGE
         ipcMain.handle('field-job', event => { if (event.sender !== contents || event.senderFrame !== contents.mainFrame) throw Error('Invalid worker caller.'); return job; }); // NEW

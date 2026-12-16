@@ -198,13 +198,25 @@ test('directory owner records fresh live authorization and audits missing origin
 
 /** Missing images use the same publication/retry channel without becoming required authorization dependencies. */ // NEW
 test('community display assets require current membership and arrive on demand without blocking proof reads', async t => { // NEW
-    const fixtures = (await import('./helpers/project-images.cjs')).default, f = await fixture(t, { referencedProject: true, displayImages: { version: 1, full: fixtures.fullImage, thumbnail: fixtures.thumbnailImage } }); let sourceAvailable = false; const announcements = []; // CHANGE
-    const coordinator = createCommunityCoordinator({ profile: f.options.profile, dataRoot: path.join(f.root, 'asset-directory'), announceFiles: async (_, files) => announcements.push(...files), deviceId: () => 'device', keys: () => f.options.keys, writeAtomic, writeImmutable, capabilities: f.options.capabilities, projectProofSource: shareId => sourceAvailable && shareId === 'garden' ? f.projectSource : null }); // NEW
+    const fixtures = (await import('./helpers/project-images.cjs')).default, f = await fixture(t, { referencedProject: true, displayImages: { version: 1, full: fixtures.fullImage, thumbnail: fixtures.thumbnailImage } }); let sourceAvailable = false, elapsed = 0; const announcements = []; // CHANGE
+    const coordinator = createCommunityCoordinator({ profile: f.options.profile, dataRoot: path.join(f.root, 'asset-directory'), monotonic: () => elapsed, announceFiles: async (_, files) => announcements.push(...files), deviceId: () => 'device', keys: () => f.options.keys, writeAtomic, writeImmutable, capabilities: f.options.capabilities, projectProofSource: shareId => sourceAvailable && shareId === 'garden' ? f.projectSource : null }); // NEW
     await coordinator.stageRegistration(f.entry, f.projectSource); const photo = f.entry.genesis.payload.data.evidence.payload.projectImages.full, input = { entry: f.entry, operation: 'image', identityId: 'identity', diagramId: 'diagram', slot: 'full', ref: photo.ref }; // NEW
     await assert.rejects(coordinator.current({ ...input, identityId: 'outsider' }), { code: 'PROOF_SCOPE' }); // NEW
     assert.equal((await coordinator.current(input)).pending, true); const proof = await coordinator.current({ entry: f.entry, operation: 'proof', selection: { shareId: 'garden' } }); assert.equal((await coordinator.readProof(f.entry, proof)).garden('garden').anchor.diagramId, 'diagram'); // NEW
+    const requestFile = path.join(f.root, 'asset-directory', 'community', 'current-v3', 'asset-requests', 'device.json');
+    const firstRequest = await fs.readFile(requestFile, 'utf8');
+    announcements.length = 0;
+    elapsed = 400;
+    assert.equal((await coordinator.current(input)).pending, true);
+    assert.equal(await fs.readFile(requestFile, 'utf8'), firstRequest);
+    assert.equal(announcements.includes(requestFile), false);
+    await assert.rejects(coordinator.current({ ...input, identityId: 'outsider' }), { code: 'PROOF_SCOPE' });
+    elapsed = 10001;
+    assert.equal((await coordinator.current(input)).pending, true);
+    assert.notEqual(JSON.parse(await fs.readFile(requestFile, 'utf8')).payload.images[0].nonce, JSON.parse(firstRequest).payload.images[0].nonce);
+    assert.equal(announcements.includes(requestFile), true);
     sourceAvailable = true; await coordinator.refresh(); const delivered = await coordinator.current(input); assert.equal(delivered.dataUrl, fixtures.fullImage.dataUrl); // NEW
-    const requestFile = path.join(f.root, 'asset-directory', 'community', 'current-v3', 'asset-requests', 'device.json'), request = JSON.parse(await fs.readFile(requestFile, 'utf8')); request.payload.images[0].nonce = 'fresh-retry'; await writeAtomic(requestFile, canonical(signRecord(request.payload, f.options.keys.privateKey))); // NEW
+    const request = JSON.parse(await fs.readFile(requestFile, 'utf8')); request.payload.images[0].nonce = 'fresh-retry'; await writeAtomic(requestFile, canonical(signRecord(request.payload, f.options.keys.privateKey))); // NEW
     announcements.length = 0; await coordinator.refresh(); assert.ok(announcements.some(filename => filename.endsWith(photo.ref.hash + '.bin'))); // CHANGE: authorized retries reannounce bytes already retained before the latest request.
     announcements.length = 0; await coordinator.refresh(); assert.equal(announcements.some(filename => filename.endsWith(photo.ref.hash + '.bin')), false); // NEW: handled requests never trigger ongoing media I/O.
     await assert.rejects(coordinator.current({ ...input, ref: { ...photo.ref, hash: 'a'.repeat(64) } }), { code: 'PROOF_SCOPE' }); // NEW

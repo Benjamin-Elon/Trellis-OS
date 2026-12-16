@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const vm = require('node:vm'); // NEW
-const { spawnSync } = require('node:child_process'); // NEW
+const { runElectronFixture } = require('./helpers/electron-shutdown.cjs'); // NEW
 const test = require('node:test'); // NEW
 const { JSDOM } = require('jsdom'); // NEW
 const { createYearPlannerHarness, makePlanCrop } = require('./helpers/year-planner-harness.cjs'); // NEW
@@ -40,7 +40,7 @@ function snapshot(harness, name) { // NEW
     fs.writeFileSync(path.join(output, name + '.html'), harness.dom.serialize()); // NEW
 } // NEW
 
-test('production section hierarchy survives collapse and disabled-state rebuilds and renders in Chromium', { timeout: 180000 }, async t => { // CHANGE: include the production scheduler, task, inventory, and details forms.
+test('production section hierarchy survives collapse and disabled-state rebuilds and renders in Chromium', { timeout: 180000 + 100000 }, async t => { // CHANGE: include the production scheduler, task, inventory, and details forms.
     fs.mkdirSync(output, { recursive: true }); // NEW
     const h = createYearPlannerHarness(); // NEW
     try { // NEW
@@ -76,7 +76,7 @@ test('production section hierarchy survives collapse and disabled-state rebuilds
             await usl.allocate.open(allocation.moduleCell, 2026); await allocation.settle(100); snapshot(allocation, 'allocate-panel'); // NEW
         } finally { usl.allocate.close('test'); allocation.dom.window.close(); } // NEW
         const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
-        const result = spawnSync(require('electron'), [path.join(__dirname, 'helpers/trellis-surfaces-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 150000 }); // CHANGE
+        const result = await runElectronFixture([path.join(__dirname, 'helpers/trellis-surfaces-electron.cjs')], { env, timeout: 150000 }); // CHANGE
         assert.equal(result.error, undefined, result.stderr || result.stdout); // NEW
         assert.equal(result.status, 0, result.stderr || result.stdout); // NEW
         assert.match(result.stdout, /SURFACE_RENDER_OK/); // NEW

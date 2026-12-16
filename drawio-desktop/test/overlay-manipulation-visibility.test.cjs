@@ -34,6 +34,20 @@ function fixture(t, pluginNames = []) { // NEW
     return { w, graph, api, panel, fixed, cell, other, flush, me, start, display: node => w.getComputedStyle(node).display }; // NEW
 } // NEW
 
+test('scheduling suppression survives drag release and restores retained controls', t => {
+    const { w, api, panel, fixed, flush, display } = fixture(t);
+    api.setScheduling(true);
+    const late = api.mark(w.document.body.appendChild(w.document.createElement('div')));
+    w.dispatchEvent(new w.Event('blur'));
+    flush();
+    assert.equal(display(panel), 'none');
+    assert.equal(display(late), 'none');
+    assert.notEqual(display(fixed), 'none');
+    api.setScheduling(false);
+    assert.notEqual(display(panel), 'none');
+    assert.notEqual(display(late), 'none');
+});
+
 test('suppression is graph-local, source-owned, and preserves drafts and owner visibility', t => { // NEW
     const f = fixture(t), { w, api, panel, fixed, flush, display } = f; // NEW
     const input = panel.firstChild; input.value = 'unsaved'; const a = {}, b = {}; // NEW

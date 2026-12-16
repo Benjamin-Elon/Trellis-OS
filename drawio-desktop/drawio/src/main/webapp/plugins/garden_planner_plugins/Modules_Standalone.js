@@ -896,6 +896,7 @@ Draw.loadPlugin(function (ui) {
     function hasGardenSettingsSet(cell) {                                                     
         const v = cell && cell.value;                                                         
         if (!(v && v.nodeType === 1)) return false;                                           
+        if (v.getAttribute("trellis_reference_pending") === "1") return false;
         const city = window.TrellisProjectLocation ? window.TrellisProjectLocation.read(ui)?.city.city_name : (v.getAttribute("city_id") || v.getAttribute("city_name") || "").trim(); // CHANGE: configured projects do not require a module city override.
         const units = window.TrellisPreferences?.units(ui) || 'metric'; // CHANGE
         return !!(city && units);                                                             
@@ -913,7 +914,7 @@ Draw.loadPlugin(function (ui) {
     }                                                                                         
 
 
-    function setModuleType(cell, type) {
+    function setModuleType(cell, type, configured = false) {
         let becameGarden = false;                                                            
         const wasGarden = isGardenModule(cell); // NEW: type conversion initializes budgets, opening an existing garden does not.
 
@@ -960,7 +961,7 @@ Draw.loadPlugin(function (ui) {
         }
         graph.refresh(cell);
 
-        if (becameGarden) {
+        if (becameGarden && !configured) {
             model.beginUpdate();
             try {
                 enforceGardenModuleMinimum(cell);
@@ -970,9 +971,6 @@ Draw.loadPlugin(function (ui) {
             } finally {
                 model.endUpdate();
             }
-        }
-
-        if (becameGarden) {
             setTimeout(() => emitGardenSettingsNeededIfMissing(graph, cell, { focusAfterSettingsClose: true }), 0); // CHANGE
         }                                                                              
     }                                                                                        
@@ -2363,34 +2361,20 @@ Draw.loadPlugin(function (ui) {
 
         // Reparent only top-level cells that are not already under modules
         // and not children of tiler groups                                                
-        function reparentCellsIntoModules(cells) {
-            if (!cells || !cells.length) return;
+        function reparentCandidates(cells) {
+            const eligible = cells.filter(cell => model.getCell(cell.id) === cell && !isModule(cell) &&
+                cell.getAttribute?.('plant_tiler') !== '1' && cell.getAttribute?.('lod_summary') !== '1');
+            return getTopLevelAddedCells(eligible).filter(cell =>
+                model.isVertex(cell) && !hasModuleAncestor(cell) && !hasTilerGroupAncestor(cell));
+        }
 
-            // Skip modules themselves; only auto-snap non-module vertices          
-            cells = cells.filter(function (c) {
-                return c && model.getCell(c.id) === c && !isModule(c) && !(c.getAttribute && (c.getAttribute('plant_tiler') === '1' || c.getAttribute('lod_summary') === '1')); // CHANGE: generated children never enter generic auto-parenting, including detached temporary tiles.
-            });
-            if (!cells.length) return;
-
-            // 1) Only process top-level added cells (no ancestor also in "cells")         
-            let topLevel = getTopLevelAddedCells(cells);
+        function reparentCellsIntoModules(topLevel) {
             if (!topLevel.length) return;
-
-            // 2) Skip anything that already has a module ancestor                         
-            topLevel = topLevel.filter(c => !hasModuleAncestor(c));
-            if (!topLevel.length) return;
-
-            // 3) Skip anything that has a tiler group ancestor (tiler internals)          
-            topLevel = topLevel.filter(c => !hasTilerGroupAncestor(c));
-            if (!topLevel.length) return;
-
             const modules = Object.values(model.cells)
                 .filter(c => isModule(c));
             if (!modules.length) return;
 
             topLevel.forEach(cell => {
-                if (!model.isVertex(cell)) return;
-
                 const b = getAbsBounds(cell);
                 if (!b) return;
 
@@ -2444,11 +2428,13 @@ Draw.loadPlugin(function (ui) {
             // Defer to next tick so paste offset/move is already applied             
             setTimeout(function () {
                 const liveCells = cells.filter(cell => cell && model.getCell(cell.id) === cell); // CHANGE: a queued addition must not resurrect cells removed by tiling, rollback, or Undo.
-                if (!liveCells.length) return; // CHANGE: do not start a transaction for obsolete additions.
+                // Even an empty transaction suspends and rebuilds local presentations.
+                // For a mixed paste, repair module parents before resolving other candidates.
+                if (!liveCells.some(isModule) && !reparentCandidates(liveCells).length) return;
                 model.beginUpdate();
                 try {
                     liveCells.forEach(restoreModuleToDefaultParent); // CHANGE: repair first, sharing the paste maintenance transaction.
-                    reparentCellsIntoModules(liveCells); // CHANGE
+                    reparentCellsIntoModules(reparentCandidates(liveCells));
                     enforceModuleExternalMarginsFor(liveCells, { manageUpdate: false }); // CHANGE
                 } finally {
                     model.endUpdate();
@@ -2961,25 +2947,39 @@ Draw.loadPlugin(function (ui) {
     /** Keep creation atomic, including starter initialization, final placement, and permission rejection. */ // CHANGE
     function createModuleCommand(point, type, options) { // CHANGE
         if (window.TrellisContentPolicy?.isWorkspace?.(ui) === false) { // NEW
-            ui.handleError?.(new Error('Switch to the first page to create a Trellis module.')); // NEW
+            const error = new Error('Switch to the first page to create a Trellis module.');
+            if (options?.starterAdminId) throw error;
+            ui.handleError?.(error);
             return null; // NEW
         } // NEW
         const existing = new Set(allTopLevelModules()), previousSelection = graph.getSelectionCells?.() || [], roadmapApi = graph.__trellisRoadmapManager; // CHANGE
         const previousPlacement = creationPlacement; creationPlacement = { existing }; // CHANGE
         const previousCreation = graph.__trellisModuleCreation; graph.__trellisModuleCreation = { actorUserId: window.Trellis?.users?.getCurrentUser?.()?.id || '' }; // CHANGE: collaboration may extend one pending local claim batch for a legitimate creation command; permission checks still validate every change.
         const finish = cell => { if (cell) placeCreatedModules(existing, point); }; // CHANGE
-        let result, rejected = false; // CHANGE
-        try { // CHANGE
-            if (roadmapApi?.runModelCommand) result = roadmapApi.runModelCommand(() => createModuleAtPoint(point, type, true, options), { throwOnRejection: true, creation: true, finish, onRejected: () => { rejected = true; } }); // CHANGE
+        // Manual commands already show a refusal next to the selection. The
+        // starter cover obscures it, so propagate the reason to its Retry dialog.
+        let result, rejection;
+        const onRejected = edit => { rejection = new Error(edit?.__trellisUsersRejectedReason || 'The garden edit was rejected. Check your project access and retry.'); };
+        try {
+            if (roadmapApi?.runModelCommand) result = roadmapApi.runModelCommand(() => createModuleAtPoint(point, type, true, options), { throwOnRejection: true, creation: true, finish, onRejected });
             else { // CHANGE
                 model.beginUpdate(); const edit = model.currentEdit, start = edit?.changes?.length || 0; // CHANGE
                 try { result = createModuleAtPoint(point, type, true, options); finish(result); } // CHANGE
                 catch (error) { if (edit?.changes) for (const change of edit.changes.splice(start).reverse()) change.execute(); throw error; } // CHANGE
-                finally { model.endUpdate(); rejected = !!edit?.__trellisUsersRejected; } // CHANGE
+                finally { model.endUpdate(); if (edit?.__trellisUsersRejected) onRejected(edit); }
             } // CHANGE
-            if (rejected || !result || model.getCell && !model.getCell(result.id)) { if (graph.setSelectionCells) graph.setSelectionCells(previousSelection.filter(cell => !model.getCell || model.getCell(cell.id) === cell)); return null; } // CHANGE
+            if (rejection) throw rejection;
+            if (!result || model.getCell && !model.getCell(result.id)) {
+                if (options?.starterAdminId) throw new Error('The starter garden was not added to the canvas. Retry garden setup.');
+                graph.setSelectionCells?.(previousSelection.filter(cell => !model.getCell || model.getCell(cell.id) === cell));
+                return null;
+            }
             graph.setSelectionCell?.(result); graph.scrollCellToVisible?.(result); return result; // CHANGE
-        } catch (error) { graph.setSelectionCells?.(previousSelection.filter(cell => !model.getCell || model.getCell(cell.id) === cell)); if (rejected) return null; throw error; } // CHANGE: permissions already display a specific refusal; do not raise a second unknown-error dialog from UI creation callbacks.
+        } catch (error) {
+            graph.setSelectionCells?.(previousSelection.filter(cell => !model.getCell || model.getCell(cell.id) === cell));
+            if (rejection && !options?.starterAdminId && !options?.configureGarden) return null;
+            throw error;
+        }
         finally { // CHANGE
             creationPlacement = previousPlacement; // CHANGE
             graph.__trellisModuleCreation = previousCreation; // CHANGE
@@ -2997,19 +2997,33 @@ Draw.loadPlugin(function (ui) {
         try {
             mod = createModuleCell(graph, x, y);
             applyModuleMargins(mod);
-            if (moduleType !== "regular") setModuleType(mod, moduleType);
+            if (moduleType !== "regular") setModuleType(mod, moduleType, !!options?.configureGarden);
             if (window.Trellis && window.Trellis.users && typeof window.Trellis.users.stampCreatedOwner === "function") window.Trellis.users.stampCreatedOwner(mod); // NEW: modules created by logged-in users become ownership boundaries
             if (moduleType === "team") bootstrapNewTeamModule(mod); // NEW
             if (moduleType === "garden") { // CHANGE: every new garden initializes its complete starter cluster before selection.
+                if (options?.location) {
+                    const key = window.TrellisSpatial.key, details = window.TrellisProjectLocation.GARDEN;
+                    const anchor = window.TrellisSpatial.anchor(options.location[key]);
+                    if (!anchor || !options.location[details]) throw new Error('Choose a valid garden location.');
+                    setStringValueAttr(mod, key, JSON.stringify(anchor));
+                    setStringValueAttr(mod, details, options.location[details]);
+                }
                 setStringValueAttr(mod, 'trellis_reference_pending', '1'); // CHANGE
+                // Finalize the draft inside the creation command, before placing the cluster.
+                options?.configureGarden?.(mod);
                 const team = ensureGardenTeamModule(mod, { insideUpdate: true }); // CHANGE
-                const starter = bootstrapNewTeamModule(team); // CHANGE
+                // A placeholder role counts as a membership change. A new garden has no prior
+                // membership authority for a non-admin, so leave its starter team empty.
+                const users = window.Trellis?.users;
+                const includeStarterTeam = !options?.configureGarden || !users?.isEnabled?.() || users.isAdmin();
+                const starter = includeStarterTeam ? bootstrapNewTeamModule(team) : null;
                 if (options?.starterAdminId) { // NEW: only Garden Project initialization supplies a verified admin.
                     window.Trellis.users.seedStarterAdminRole(starter?.role, mod, team, options.starterAdminId); // NEW
                     syncRoleCardSummary(starter.role); // NEW
                 } // NEW
                 const task = ensureGardenTaskModule(mod, { insideUpdate: true, createMainBoard: true }); // CHANGE
                 const roadmap = ensureGardenRoadmapModule(mod); // CHANGE
+                if ((options?.location || options?.configureGarden) && (!team || !task || !roadmap)) throw new Error('Could not create all garden workspaces. Check access and retry.');
                 const cells = markStarterAttributionPending([mod, team, task, roadmap]); // CHANGE
                 if (graph.__trellisModuleCreation) Object.assign(graph.__trellisModuleCreation, { gardenId: cellId(mod), cells }); // NEW: available during the native creation edit's synchronous notification.
             } // CHANGE
@@ -3189,12 +3203,13 @@ Draw.loadPlugin(function (ui) {
         const OFFSET_PX = 8;
         const SIMPLE_CLICK_MAX_MOVE_PX = 4;
         let overlay = null;
+        let mapHost = null;
         let pendingClick = null;
         let overlayShownAt = 0;
         let dismissOnlyClick = false;
 
         function overlayHost() {
-            return graph.container || null;
+            return mapHost || graph.container || null;
         }
 
         function ensureOverlayHost() {
@@ -3267,6 +3282,7 @@ Draw.loadPlugin(function (ui) {
 
         function hideOverlay() {
             if (overlay) overlay.style.display = "none";
+            mapHost = null;
         }
 
         function isOverlayVisible() {
@@ -3291,8 +3307,11 @@ Draw.loadPlugin(function (ui) {
             mxEvent.addListener(btn, "click", function (evt) {
                 mxEvent.consume(evt);
                 const point = overlay && overlay.__trellisModulePoint;
-                if (point) createModuleAtPoint(point, type);
+                const geographic = !!mapHost;
                 hideOverlay();
+                if (geographic) graph.__trellisGeographic?.createModule(type, point);
+                else if (point && type === 'garden') graph.__trellisSettings?.createGarden(point);
+                else if (point) createModuleAtPoint(point, type);
             });
             return btn;
         }
@@ -3362,6 +3381,19 @@ Draw.loadPlugin(function (ui) {
             positionOverlay(anchor.container);
         }
 
+        graph.__trellisModules.showCreationOverlay = (host, point) => {
+            if (isOverlayVisible()) { hideOverlay(); return; }
+            mapHost = host;
+            showOverlay({ model: point, container: point });
+        };
+        graph.__trellisModules.hideCreationOverlay = hideOverlay;
+        function dismissOutside(event) {
+            if (mapHost && !eventInOverlay(event) && !graph.container.contains(event.target) &&
+                !event.target.closest?.('.trellis-map-host')) hideOverlay();
+        }
+        document.addEventListener('pointerdown', dismissOutside, true);
+        moduleDisposers.push(() => document.removeEventListener('pointerdown', dismissOutside, true));
+
         function onDismissEvent() {
             if (overlayShownAt && Date.now() - overlayShownAt < 80) return;
             pendingClick = null;
@@ -3371,6 +3403,7 @@ Draw.loadPlugin(function (ui) {
         if (graph.addMouseListener) {
             graph.addMouseListener({
                 mouseDown: function (_sender, me) {
+                    if (graph.__trellisGeographic?.active()) { pendingClick = null; hideOverlay(); return; }
                     const evt = me && me.getEvent ? me.getEvent() : null;
                     if (eventInOverlay(evt)) return;
                     if (isTeamPermissionModeActiveForOverlay()) { dismissOnlyClick = false; pendingClick = null; hideOverlay(); return; } // NEW
@@ -3426,6 +3459,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     //  Role cards, menus, layouts etc… remain as you have them.
+    let addTeamMenuItems;
     function installSelectedTeamModuleRoleOverlay() {
         if (graph.__trellisSelectedTeamModuleRoleOverlayInstalled) return;
         graph.__trellisSelectedTeamModuleRoleOverlayInstalled = true;
@@ -3436,7 +3470,7 @@ Draw.loadPlugin(function (ui) {
         let pendingClick = null;
         let lastClickAnchor = null;
         let currentTeamModule = null;
-        let currentTeamContext = null; // NEW
+        let currentTeamContext = null, summaries = null;
         let dismissOnlyClick = false;
         let recentlyDismissedCell = null;
         let recentlyDismissedAt = 0;
@@ -3525,6 +3559,10 @@ Draw.loadPlugin(function (ui) {
         }
 
         function teamContextForCell(cell) {
+            if (!cell) return null;
+            for (let p = model.getParent(cell); p && !isModule(p); p = model.getParent(p)) {
+                if (isRoleCard(p)) { cell = p; break; }
+            }
             if (isModule(cell) && isTeamModule(cell)) return { kind: "module", cell, moduleCell: cell }; // NEW
             if (isTeamSection(cell)) { const moduleCell = parentTeamModuleForSection(cell); return moduleCell ? { kind: "team", cell, moduleCell } : null; } // NEW
             if (isRoleCard(cell)) { const moduleCell = roleCardTeamModule(cell); return moduleCell ? { kind: "role", cell, moduleCell } : null; } // NEW
@@ -3533,14 +3571,53 @@ Draw.loadPlugin(function (ui) {
 
         function selectedTeamContext() {
             const cells = graph.getSelectionCells ? graph.getSelectionCells() : (graph.getSelectionCell ? [graph.getSelectionCell()] : []); // NEW
-            if (!cells || cells.length !== 1) return null; // NEW
-            return teamContextForCell(cells[0]); // CHANGE
+            const contexts = cells.map(teamContextForCell), first = contexts[0];
+            if (!first || cells.length === 1) return first || null;
+            if (contexts.some(ctx => !ctx || ctx.moduleCell !== first.moduleCell || ctx.kind === 'module')) return null;
+            const targets = [...new Set(contexts.map(ctx => ctx.cell))];
+            return targets.length === 1 ? first : { ...first, kind: 'multiple', targets };
         }
+
+        function actions(ctx) {
+            const items = [];
+            if (ctx.kind === 'role' && editableRole(ctx.cell) && window.TrellisProfileUI) items.push(['details', 'Edit Details']);
+            if (window.Trellis?.users?.openTeamWorkspace) {
+                if (ctx.kind !== 'multiple') items.push(['members', ctx.kind === 'role' ? 'Manage Teams' : 'Manage Members']);
+                items.push(['tasks', 'View Tasks']);
+            }
+            return items;
+        }
+
+        function invoke(ctx, action) {
+            if (!ctx) return;
+            hideOverlay();
+            const users = window.Trellis?.users;
+            const targets = ctx.targets || (ctx.kind === 'module' ? null : [ctx.cell]);
+            if (action === 'permissions') {
+                if (users?.openTeamPermissionMode) users.openTeamPermissionMode(ctx.moduleCell, targets);
+                else if (graph.fireEvent && typeof mxEventObject !== 'undefined') graph.fireEvent(new mxEventObject('trellis:openTeamPermissions', 'teamModule', ctx.moduleCell, 'targets', targets));
+            } else if (action === 'details') {
+                void editRoleDetails(ctx.cell, false).catch(error => ui.handleError?.(error));
+            } else users?.openTeamWorkspace?.(ctx.moduleCell, targets, action);
+        }
+
+        addTeamMenuItems = (menu, cell) => {
+            const hit = teamContextForCell(cell);
+            if (!hit || isTeamPermissionModeActiveForOverlay()) return;
+            const selection = selectedTeamContext();
+            const target = selection?.targets?.includes(hit.cell) ? selection : hit;
+            menu.addItem('Set Permissions', null, () => invoke(target, 'permissions'));
+            for (const [action, label] of actions(target)) {
+                if (action !== 'details') menu.addItem(label, null, () => invoke(target, action));
+            }
+        };
 
         function hideOverlay() {
             if (overlay) overlay.style.display = "none";
             currentTeamModule = null;
-            currentTeamContext = null; // NEW
+            summaries?.remove();
+            summaries = null;
+            currentTeamContext = null;
             clickOverlaySelectionCell = null; // NEW
         }
 
@@ -3624,14 +3701,8 @@ Draw.loadPlugin(function (ui) {
         }
 
         function openPermissionsFromOverlay(evt) {
-            mxEvent.consume(evt); // NEW
-            const moduleCell = currentTeamModule || (currentTeamContext && currentTeamContext.moduleCell) || selectedTeamModule(); // CHANGE
-            if (!moduleCell) { hideOverlay(); return; } // NEW
-            ensureTeamModuleSections(moduleCell); // NEW
-            const users = window.Trellis && window.Trellis.users; // NEW
-            if (users && typeof users.openTeamPermissionMode === "function") users.openTeamPermissionMode(moduleCell); // NEW
-            else if (graph.fireEvent && typeof mxEventObject !== "undefined") graph.fireEvent(new mxEventObject("trellis:openTeamPermissions", "teamModule", moduleCell)); // NEW
-            hideOverlay(); // NEW
+            mxEvent.consume(evt);
+            invoke(currentTeamContext, 'permissions');
         }
 
         function promptModuleMarginsFromOverlay(evt) {
@@ -3753,6 +3824,18 @@ Draw.loadPlugin(function (ui) {
             else { const label = document.createElement("div"); label.textContent = (ctx.kind === "team" ? "Team: " : "Role: ") + getModuleLabel(ctx.cell); label.style.cssText = "font-weight:700;color:var(--trellis-surface-ink,#374151);padding:3px 5px;"; labelControls.appendChild(label); } // NEW
             if (addTeamButton) addTeamButton.style.display = ctx.kind === "module" ? "" : "none"; // CHANGE
             if (addRoleButton) addRoleButton.style.display = ctx.kind === "team" ? "" : "none"; // CHANGE
+            if (ctx.kind === 'multiple') labelControls.textContent = ctx.targets.length + ' selected';
+            overlay.querySelectorAll('[data-team-action]').forEach(button => button.remove());
+            for (const [action, label] of actions(ctx)) {
+                const button = makeOverlayButton(label, evt => {
+                    mxEvent.consume(evt);
+                    invoke(ctx, action);
+                }, 'open', label + ' for this selection');
+                button.dataset.teamAction = action;
+                overlay.appendChild(button);
+            }
+            summaries?.remove();
+            summaries = window.Trellis?.users?.appendTeamSummary?.(labelControls, moduleCell, ctx.targets || [ctx.cell]);
             if (permissionsButton) permissionsButton.textContent = "Set Permissions"; // CHANGE
             if (marginsButton) marginsButton.style.display = ctx.kind === "module" ? "" : "none"; // CHANGE
         }
@@ -3825,7 +3908,7 @@ Draw.loadPlugin(function (ui) {
                     if (isTeamPermissionModeActiveForOverlay()) { hideOverlay(); return; } // NEW
                     if (!isPlainLeftMouseEvent(evt) || isDoubleClick(evt) || !isSimpleClick(start, evt)) return;
                     lastClickAnchor = { model: { x: start.model.x, y: start.model.y }, container: { x: start.container.x, y: start.container.y } };
-                    const clickContext = teamContextForCell(cellForMouseEvent(me, evt)); // NEW
+                    const clickContext = graph.getSelectionCells?.().length > 1 ? selectedTeamContext() : teamContextForCell(cellForMouseEvent(me, evt)); // NEW
                     if (clickContext) { clickOverlaySelectionCell = clickContext.cell; showOverlay(clickContext, lastClickAnchor); } // CHANGE
                     else refreshSelectedOverlay(); // CHANGE
                 }
@@ -3838,14 +3921,19 @@ Draw.loadPlugin(function (ui) {
         if (graph.getView && graph.getView()) {
             const view = graph.getView();
             if (view.addListener) {
-                view.addListener(mxEvent.SCALE, onDismissEvent);
-                view.addListener(mxEvent.TRANSLATE, onDismissEvent);
-                view.addListener(mxEvent.SCALE_AND_TRANSLATE, onDismissEvent);
+                const reposition = () => {
+                    pendingClick = lastClickAnchor = null;
+                    summaries?.position();
+                    if (currentTeamContext && isOverlayVisible()) positionOverlay(moduleOverlayAnchor(currentTeamContext.cell));
+                };
+                view.addListener(mxEvent.SCALE, reposition);
+                view.addListener(mxEvent.TRANSLATE, reposition);
+                view.addListener(mxEvent.SCALE_AND_TRANSLATE, reposition);
             }
         }
         listenModuleDom(document, "keydown", function (evt) { if (evt && evt.key === "Escape") hideOverlay(); }); // CHANGE
         if (window && window.addEventListener) listenModuleDom(window, "trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideOverlay(); else refreshSelectedOverlay(); }); // NEW
-        moduleDisposers.push(function () { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; currentTeamModule = null; currentTeamContext = null; }); // CHANGE
+        moduleDisposers.push(function () { summaries?.remove(); if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; currentTeamModule = null; currentTeamContext = null; }); // CHANGE
     }
 
     function installSelectedRoleImageOverlay() {
@@ -4563,11 +4651,13 @@ Draw.loadPlugin(function (ui) {
         if (window.TrellisContentPolicy?.isWorkspace?.(ui) === false) return; // NEW
         if (!cell) {
             menu.addItem("Add Module", null, function () {
+                if (graph.__trellisGeographic?.active()) return graph.__trellisGeographic.createModule('regular');
                 const pt = graph.getPointForEvent(evt);
                 createModuleAtPoint(pt, "regular");
             });
         }
 
+        addTeamMenuItems?.(menu, cell);
         const roleImageAction = roleImageActionForCell(cell);
         const detailRole = isRoleCard(cell) ? cell : roleCardForImageCell(cell) || (cell && isRoleCard(model.getParent(cell)) ? model.getParent(cell) : null); // NEW
         if (editableRole(detailRole) && window.TrellisProfileUI) { // NEW

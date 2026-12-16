@@ -96,32 +96,71 @@ test('new template crops use the destination project city and lifecycle patches 
 
 test('Garden Settings inherits the project city and keeps it read-only for nonadministrators', async t => { // NEW
     const f = fixture(t); assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); // NEW
+    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
     assert.equal(f.graph.__trellisStarterSettings.isConfigured(f.gardens[0]), true); // NEW
     f.graph.__trellisReferences.templates = async () => []; // NEW
     f.graph.__trellisUsers = { isEnabled: () => true, getCurrentUser: () => ({ id: 'member', admin: false }) }; // NEW
     let dialog; f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; // NEW
     await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); [...dialog.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); // CHANGE
-    assert.match(dialog.textContent, /Project city.*[Aa]pplies to all garden modules/u); // CHANGE: support the shared city picker's separate explanatory sentence.
+    assert.match(dialog.textContent, /Project location/u);
+    assert.deepEqual([...dialog.querySelectorAll('.trellis-location-modes button')].map(b=>b.disabled),[true,true]);
     const city = dialog.querySelector('[aria-label="Project city (administrator controlled)"]'); assert.ok(city); assert.equal(city.firstChild.inert, true); // NEW
     assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); assert.equal(f.window.TrellisProjectLocation.read(f.ui).city.city_id, 1); // NEW
 }); // NEW
 
+test('a new garden follows the project city until the user chooses an independent pin', t=>{
+    const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
+    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    let city=null;
+    const host=w.document.createElement('div'), element=()=>w.document.createElement('div');
+    w.document.body.append(host);
+    const project=w.TrellisLocationEditor.create(f.ui,host,{cityRow:{wrap:element(),label:element()},cityClimate:()=>city});
+    const cell=f.gardens[0];
+    const garden=w.TrellisLocationEditor.create(f.ui,host,{cell,project,creating:true});
+    t.after(()=>{garden.dispose();project.dispose();});
+    const check=garden.wrap.querySelector('input[type=checkbox]');
+    assert.equal(check.checked,true);
+    assert.equal(garden.point,null);
+    city=f.location;garden.syncProject();
+    assert.equal(garden.point.lat,45);
+    const saved=garden.attributes();
+    assert.equal(JSON.parse(saved[L.GARDEN]).approximate,true);
+    assert.equal(project.place,null);
+    assert.equal(cell.getAttribute(w.TrellisSpatial.key)??null,null);
+    city={city:{...city.city,latitude:46}};garden.syncProject();
+    assert.equal(garden.point.lat,46);
+    check.click();
+    city=f.location;garden.syncProject();
+    assert.equal(check.checked,false);
+    assert.equal(garden.point.lat,46);
+    check.click();
+    assert.equal(garden.point.lat,45);
+    const lat=garden.wrap.querySelector('[aria-label=Latitude]');
+    lat.value='45.01';lat.onchange();
+    assert.equal(check.checked,false);
+    assert.equal(JSON.parse(garden.attributes()[L.GARDEN]).approximate,false);
+    garden.syncProject();
+    assert.equal(garden.point.lat,45.01);
+});
 test('address search stages a project point, separate garden climate and historical crop pointers', async t => { // NEW
     const f=fixture(t), w=f.window, L=w.TrellisProjectLocation, [garden,other]=f.gardens;
     f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
     let calls=0, dialog;
+    const weather=[];
     const tick=()=>new Promise(resolve=>setTimeout(resolve,5));
     w.trellisCityData={
         address:async({query})=>{calls++;return {matches:[{label:query,lat:query==='42 Cedar'?49.123:50.23,lng:-122.45,city:'Town',country:'Canada'}]};},
-        climate:async({lat,lng})=>({city:{...f.location.city,latitude:lat,longitude:lng},monthly:[],provenance:{source:'nasa-power'}})
+        climate:async({lat,lng})=>{
+            weather.push([lat,lng]);
+            return {city:{...f.location.city,latitude:lat,longitude:lng},monthly:[],provenance:{source:'nasa-power'}};
+        }
     };
     f.ui.showDialog=node=>{dialog=node;w.document.body.append(node);}; f.ui.hideDialog=()=>dialog.remove();
     const open=async()=>{await f.graph.__trellisStarterSettings.open(garden,null,()=>{});};
     async function search(tab,label) {
         dialog.querySelector('[data-settings-tab='+tab+']').click();
         const input=dialog.querySelector('[aria-label="'+(tab==='project'?'Project':'Garden')+' address"]');
-        const weather=input.closest('.trellis-location').querySelector('.trellis-climate-consent'); // NEW
-        if (!weather.checked) weather.click();
+        if (tab==='project') dialog.querySelector('.trellis-location-modes button:last-child').click();
         const n=calls;
         input.value=label;input.dispatchEvent(new w.Event('input'));
         assert.equal(calls,n);
@@ -134,7 +173,11 @@ test('address search stages a project point, separate garden climate and histori
         for(let i=0;i<100 && dialog.isConnected;i++) await tick();
         assert.equal(dialog.isConnected,false,dialog.textContent);
     }
-    await open(); await search('project','42 Cedar');
+    await open();
+    assert.equal(dialog.querySelector('.trellis-location-modes button[aria-pressed=true]').textContent,'City only');
+    assert.match(dialog.querySelector('.trellis-climate-info').textContent,/Climate ready · City 1/);
+    assert.equal(dialog.querySelector('.trellis-climate-consent'),null);
+    await search('project','42 Cedar');
     assert.equal(L.address(f.ui),null);
     await search('garden','18 Orchard');
     await save();
@@ -143,11 +186,117 @@ test('address search stages a project point, separate garden climate and histori
     assert.equal(L.read(f.ui,garden).city.latitude,50.2);
     const crop=JSON.parse(JSON.stringify(L.read(f.ui,garden)));
     assert.doesNotMatch(JSON.stringify(crop),/Orchard/);
-    await open();dialog.querySelector('[data-settings-tab=garden]').click();
+    await open();
+    assert.equal(dialog.querySelector('.trellis-location-modes button[aria-pressed=true]').textContent,'Exact location');
+    assert.match(dialog.querySelector('.trellis-climate-info').textContent,/Local climate ready · Town/);
+    assert.deepEqual(weather,[[49.1,-122.5],[50.2,-122.5]]);
+    dialog.querySelector('[data-settings-tab=garden]').click();
     dialog.querySelector('[aria-label="Garden address"]').closest('.trellis-location').querySelector('input[type=checkbox]').click();
     await save();
     assert.equal(L.read(f.ui,garden).referenceId,L.read(f.ui).referenceId);
     assert.equal(L.validate(crop,f.ui).city.latitude,50.2);
+    const savedPin=garden.getAttribute(w.TrellisSpatial.key);
+    await open();
+    dialog.querySelector('[data-settings-tab=project]').click();
+    const [cityMode,exactMode]=dialog.querySelectorAll('.trellis-location-modes button');
+    const picker=dialog.querySelector('[data-trellis-quickstart=settings-city]');
+    const address=dialog.querySelector('[aria-label="Project address"]');
+    cityMode.click();
+    assert.equal(dialog.querySelector('.trellis-location-warning').hidden,false);
+    picker.value='2'; picker.dispatchEvent(new w.Event('change'));
+    exactMode.click();
+    assert.equal(address.value,'42 Cedar');
+    assert.equal(dialog.querySelector('.trellis-location-warning').hidden,true);
+    address.value='Unfinished search'; address.dispatchEvent(new w.Event('input'));
+    cityMode.click();
+    assert.equal(picker.value,'2');
+    assert.equal(L.address(f.ui).label,'42 Cedar');
+    await save();
+    assert.equal(L.address(f.ui),null);
+    assert.equal(L.read(f.ui).city.city_id,2);
+    assert.equal(garden.getAttribute(w.TrellisSpatial.key),savedPin);
+    assert.equal(L.validate(crop,f.ui).city.latitude,50.2);
+    assert.equal(weather.length,2);
+    f.undoManager.undo();
+    assert.equal(L.address(f.ui).label,'42 Cedar');
+});
+
+test('manual pin changes reuse saved and pending grids and discard obsolete climate responses', async t=>{
+    const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
+    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    const result=lat=>({city:{...f.location.city,latitude:lat,longitude:-122.5},monthly:[],provenance:{source:'nasa-power'}});
+    const original=L.generated(f.store,result(49.1),{city:'Town'});
+    L.write(f.ui,original,{v:1,lat:49.123,lng:-122.48,bearing:0,label:'Original'});
+    const requests=[], cancelled=[];
+    w.trellisCityData={
+        climate:payload=>new Promise(resolve=>requests.push({...payload,resolve})),
+        cancel:async({requestId})=>cancelled.push(requestId)
+    };
+    const draft=w.TrellisLocationEditor.create(f.ui,w.document.body,{store:()=>f.store});
+    const lat=draft.wrap.querySelector('[aria-label=Latitude]');
+    async function move(value) {
+        lat.value=value; lat.dispatchEvent(new w.Event('change'));
+        await new Promise(resolve=>setImmediate(resolve));
+    }
+    await move(49.14);
+    assert.equal(requests.length,0);
+    assert.equal(draft.climate.referenceId,original.referenceId);
+    await move(49.21); await move(49.22);
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].lat,49.2);
+    assert.equal(requests[0].lng,-122.5);
+    assert.match(draft.wrap.querySelector('.trellis-climate-info').textContent,/Retrieving/);
+    await move(49.32);
+    assert.deepEqual(cancelled,[requests[0].requestId]);
+    requests[0].resolve(result(49.2));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(draft.climate,null);
+    requests[1].resolve(result(49.3));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(draft.climate.city.latitude,49.3);
+    L.write(f.ui,draft.climate,draft.place);
+    await move(49.11);
+    assert.equal(requests.length,2);
+    assert.equal(draft.climate.referenceId,original.referenceId);
+    draft.dispose();
+    const reopened=w.TrellisLocationEditor.create(f.ui,w.document.body,{store:()=>f.store});
+    const latitude=reopened.wrap.querySelector('[aria-label=Latitude]');
+    latitude.value='49.12'; latitude.dispatchEvent(new w.Event('change'));
+    assert.equal(reopened.climate.referenceId,original.referenceId);
+    assert.equal(requests.length,2);
+    reopened.dispose();
+});
+
+test('offline exact project saves its pin with a city fallback, and slow requests can be skipped', async t=>{
+    const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
+    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    let dialog, resolveWeather, cancelled=0;
+    f.ui.showDialog=node=>{dialog=node;w.document.body.append(node);};
+    f.ui.hideDialog=()=>dialog.remove();
+    w.trellisCityData={climate:async()=>{throw Error('Offline');},cancel:async()=>cancelled++};
+    await f.graph.__trellisStarterSettings.open(f.gardens[0],null,()=>{});
+    dialog.querySelector('[data-settings-tab=project]').click();
+    dialog.querySelector('.trellis-location-modes button:last-child').click();
+    const wrap=dialog.querySelector('.trellis-location');
+    const field=name=>wrap.querySelector('[aria-label='+name+']');
+    field('Latitude').value='41.111';field('Longitude').value='-70.777';
+    field('Longitude').dispatchEvent(new w.Event('change'));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(wrap.querySelector('.trellis-climate-info').textContent,/unavailable/);
+    assert.equal(wrap.querySelector('[data-trellis-quickstart=settings-city]').closest('[hidden]'),null);
+    w.trellisCityData.climate=()=>new Promise(resolve=>{resolveWeather=resolve;});
+    const [retry,skip]=wrap.querySelectorAll('.trellis-climate-line button');
+    retry.click(); await new Promise(resolve=>setImmediate(resolve));
+    skip.click();
+    assert.equal(cancelled,1);
+    resolveWeather(null);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(wrap.querySelector('.trellis-climate-info').textContent,/Using City 1 city climate/);
+    dialog.querySelector('[data-trellis-quickstart=settings-save]').click();
+    for(let i=0;i<100 && dialog.isConnected;i++) await new Promise(resolve=>setTimeout(resolve,5));
+    assert.equal(dialog.isConnected,false,dialog.textContent);
+    assert.equal(L.address(f.ui).lat,41.111);
+    assert.equal(L.read(f.ui).city.city_id,1);
 });
 
 test('location drafts discard late search responses, validate manual points and preserve placed gardens', async t=>{ // NEW
@@ -196,7 +345,7 @@ test('an administrator saves the project city once without creating module overr
 test('Garden Settings saves shared project use with its existing city and garden transaction', async t => { // NEW
     const f = fixture(t); f.load('js/trellis-project-license.js'); let dialog; f.ui.showDialog = node => { dialog = node; f.window.document.body.append(node); }; f.ui.hideDialog = () => dialog.remove(); // NEW
     f.ui.confirm = (_message, yes) => yes(); await f.graph.__trellisStarterSettings.open(f.gardens[0], null, () => {}); [...dialog.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Project').click(); const modes = dialog.querySelectorAll('[aria-label="Project use"] button'); assert.equal(modes[0].getAttribute('aria-pressed'), 'true'); // CHANGE: use the confirmed personal/commercial buttons in the current Settings form.
-    modes[1].click(); dialog.querySelector('[aria-label="Project organisation (optional)"]').value = 'Community farm'; assert.match(dialog.textContent, /does not grant approval/); // CHANGE
+    modes[1].click(); dialog.querySelector('[aria-label="Project organisation (optional)"]').value = 'Community farm'; assert.match(dialog.textContent, /Commercial features are on\. See License & Permissions on Home for restricted uses\./); // CHANGE
     dialog.querySelector('[data-trellis-quickstart="settings-save"]').click(); for (let count = 0; count < 30 && dialog.isConnected; count++) await new Promise(resolve => setTimeout(resolve, 10)); // NEW
     assert.equal(dialog.isConnected, false, dialog.textContent); const license = f.window.TrellisProjectLicense.read(f.ui); assert.equal(f.window.TrellisProjectLicense.enabled(license, f.window.TrellisProjectLicense.currentYear()), true); assert.equal(license.organization, 'Community farm'); // CHANGE: verify current-year use and organization at the existing atomic save boundary.
     assert.equal(f.window.TrellisProjectLocation.read(f.ui).city.city_id, 1); assert.equal(f.gardens[0].getAttribute('trellis_project_license_json') ?? null, null); // NEW

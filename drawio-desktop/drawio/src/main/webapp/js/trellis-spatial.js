@@ -75,23 +75,45 @@
         return {lat:round(a.lat), lng:round(a.lng), visibility};
     }
     /** XYZ cover with a 25 m minimum margin. Wrap columns, clip polar rows, pause oversized plans. */
-    function tiles(item) {
+    const radii = Object.freeze({
+        streets:Object.freeze([0,1000,5000,10000,25000,50000]),
+        aerial:Object.freeze([0,100,250,500,1000,2000])
+    });
+    function tiles(item,kind,metres=0) {
         const {width,height} = item.cell.geometry;
         const radius = Math.hypot(width,height) * metresPerUnit / 2;
         const margin = Math.max(25, radius * 0.1);
         const z = Math.ceil(Math.log2(ground(item.a.lat) / (256 * .5)));
         const result = [];
-        for (let level = 6; level <= z; level++) {
-            const n = 2 ** level, pad = (radius + margin) / ground(item.a.lat) * n;
+        const max = kind==='streets' ? Math.min(15,z) : z;
+        for (let level = kind==='aerial'?8:6; level <= max; level++) {
+            const n = 2 ** level, unit = ground(item.a.lat)/n;
+            const gardenPad = (radius+margin)/unit, pad = Math.max(gardenPad,metres/unit);
             const x = (item.a.lng + 180) / 360 * n;
             const y = (1 - Math.asinh(Math.tan(item.a.lat * radians)) / Math.PI) / 2 * n;
             for (let i = Math.floor(x-pad); i <= Math.floor(x+pad); i++) {
                 for (let j = Math.max(0,Math.floor(y-pad)); j <= Math.min(n-1,Math.floor(y+pad)); j++) {
+                    // Preserve the padded garden square and add tiles intersecting the requested circle.
+                    const dx=Math.max(0,Math.abs(i+.5-x)-.5), dy=Math.max(0,Math.abs(j+.5-y)-.5);
+                    if(Math.max(dx,dy)>gardenPad && Math.hypot(dx,dy)>pad) continue;
                     if (result.length >= 4096) throw Error('Large coverage area. Import a regional archive.');
                     result.push([level,(i%n+n)%n,j]);
                 }
             }
         }
+        return result;
+    }
+    function regional(item,prefs) {
+        const result={};
+        let count=0;
+        for(const kind of Object.keys(radii)) {
+            const metres=prefs[kind+'Radius']??0;
+            if(!radii[kind].includes(metres)) throw Error('Unsupported map radius.');
+            try { result[kind]=tiles(item,kind,metres); }
+            catch(error) { if(prefs[kind]!==false) throw error; result[kind]=[]; }
+            if(prefs[kind]!==false) count+=result[kind].length;
+        }
+        if(count>4096) throw Error('More than 4,096 tiles for one garden. Choose a smaller radius or import an archive.');
         return result;
     }
     /** Isolate oversized gardens so order never affects other gardens' permitted coverage. */ // NEW
@@ -104,6 +126,11 @@
         }
         return keys;
     }
-    root.TrellisSpatial = Object.freeze({metresPerUnit,unitsPerCm:0.01/metresPerUnit,wrap,zoom,scale,key,
-        garden,anchor,forward,inverse,entries,corners,extent,collapse,preview,tiles,coverage});
+    function overlaps(a,b) {
+        if(a[0]>b[0]) return overlaps(b,a);
+        const scale=2**(b[0]-a[0]);
+        return a[1]===Math.floor(b[1]/scale) && a[2]===Math.floor(b[2]/scale);
+    }
+    root.TrellisSpatial = Object.freeze({metresPerUnit,unitsPerCm:0.01/metresPerUnit,wrap,zoom,scale,key,overlaps,
+        garden,anchor,forward,inverse,entries,corners,extent,collapse,preview,tiles,coverage,regional,radii});
 })(typeof window === 'undefined' ? globalThis : window); // CHANGE: share conversions with Electron.

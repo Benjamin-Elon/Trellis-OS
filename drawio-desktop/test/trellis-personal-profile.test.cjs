@@ -38,6 +38,18 @@ test('a project review preserves omissions, never saves the private profile, and
     [...f.dialog.querySelectorAll('button')].find(button => button.textContent === 'Use these details').click(); const snapshot = await reviewing; assert.equal(snapshot.email, ''); assert.equal(snapshot.phone, ''); assert.equal(snapshot.aboutMe, 'Hello'); assert.equal(f.saved.length, 0); // NEW
     const cancelled = f.w.TrellisProfileUI.review(f.ui, { profile: snapshot }); await tick(); f.ui.hideDialog(); assert.equal(await cancelled, null); assert.equal(f.saved.length, 0); // NEW
 }); // NEW
+test('only a new profile can use a valid setup email as a default', async t => { // NEW
+    const f = fixture(t), session = await f.w.trellisIdentity.getSession(), defaults = f.w.TrellisProfileUI.defaults; // NEW
+    assert.equal((await defaults(session)).email, ''); // NEW
+    assert.equal((await defaults(session, 'invalid')).email, ''); // NEW
+    assert.equal((await defaults(session, 'alice@example.test')).email, 'alice@example.test'); // NEW
+    for (const email of ['', 'garden@example.test']) { // NEW
+        f.setProfile({ email }); // NEW
+        assert.equal((await defaults(session, 'alice@example.test')).email, email); // NEW
+    } // NEW
+    assert.equal(f.saved.length, 0); // NEW
+}); // NEW
+
 test('profile drafts import only the matching identity-scoped avatar and a saved empty avatar stays empty', async t => { // NEW
     const f = fixture(t), record = { version: '1', dataUrl: png }; f.w.localStorage.setItem('trellis.splash.avatar.v1', JSON.stringify(record)); f.w.localStorage.setItem('trellis.splash.avatar.v1:identity:bob', JSON.stringify(record)); // NEW
     assert.equal((await f.w.TrellisProfileUI.defaults(f.session)).avatar, null); f.w.localStorage.setItem('trellis.splash.avatar.v1:identity:alice', JSON.stringify(record)); assert.equal((await f.w.TrellisProfileUI.defaults(f.session)).avatar.dataUrl, png); // NEW

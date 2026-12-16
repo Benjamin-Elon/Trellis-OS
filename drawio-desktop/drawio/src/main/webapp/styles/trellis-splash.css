@@ -66,6 +66,7 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 /* The initial loading screen covers independently initializing UI until its minimum display time ends. */ /* NEW */
 #geInfo.trellis-startup-splash { position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#f1f3f4;color:#333; } /* NEW */
 #geInfo .trellis-startup-credit { font-size:14px;line-height:1.5;margin:20px auto 0;max-width:640px; } /* NEW */
+#geInfo .trellis-startup-credit + .trellis-startup-credit { margin-top:4px; }
 @media (max-width:600px) { #geInfo.trellis-startup-splash .geBlock { margin:24px 0;padding:20px;min-width:0; } } /* NEW */
 
 /* TrellisOS startup presentation. */ /* CHANGE: TrellisOS branding. */
@@ -155,7 +156,6 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-identity-gate .trellis-city-popup { position:static;width:100%;max-width:100%;margin-top:8px; } /* NEW: expanded catalog participates in content scrolling instead of escaping the card. */
 .trellis-identity-gate .trellis-city-popup .trellis-home-field { display:flex;flex-direction:column;align-items:stretch;gap:6px; } /* NEW */
 .trellis-identity-gate .trellis-city-tree { max-height:220px; } /* NEW */
-.trellis-identity-gate .trellis-onboarding-decoy-area { min-height:96px!important;overflow:hidden;align-items:center;margin:0 0 16px!important;position:relative;border:1px dashed var(--trellis-surface-border);border-radius:8px;background:var(--trellis-surface-inset); } /* NEW */
 .trellis-identity-gate .trellis-onboarding-acceptance { display:grid;grid-template-columns:1fr 1fr;gap:12px 20px; } /* NEW */
 .trellis-identity-gate .trellis-onboarding-acceptance> * { grid-column:1 / -1;margin:0!important; } /* NEW */
 .trellis-identity-gate .trellis-onboarding-acceptance>label { font-size:16px!important;line-height:1.5!important; } /* NEW */
@@ -466,8 +466,7 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 }
 
 .trellis-license-panel-column,
-.trellis-contact-column,
-.trellis-license-obligation {
+.trellis-contact-column {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
@@ -517,16 +516,6 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-contact-icon-github {
 	fill: #106139;
 	stroke: none;
-}
-
-.trellis-license-obligation {
-	grid-column: 1 / -1;
-	margin: 0 2px 2px;
-	text-align: left;
-}
-
-.trellis-license-obligation-italic {
-	font-style: italic;
 }
 
 .trellis-saved-license-card {
@@ -692,10 +681,6 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 
 .trellis-saved-license-copy {
 	align-self: start;
-}
-
-.trellis-saved-license-path,
-.trellis-saved-license-signer {
 	line-height: 1.45;
 	overflow-wrap: anywhere;
 }
@@ -723,20 +708,6 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 	margin-right: 0;
 }
 
-.trellis-license-choice {
-	background: var(--trellis-surface-base,#fffdf6) !important; /* CHANGE: shared personal dialog colors. */
-	border-color: var(--trellis-surface-border,#c9d4bf) !important; /* CHANGE: shared personal dialog colors. */
-	border-radius: 10px !important;
-	color: var(--trellis-surface-ink,#2f4736) !important; /* CHANGE: shared personal dialog colors. */
-	transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
-}
-
-.trellis-license-choice:hover {
-	border-color: #669b45 !important;
-	box-shadow: 0 4px 14px rgba(73, 113, 51, 0.14);
-	transform: translateY(-1px);
-}
-
 .trellis-project-grid {
 	display: grid;
 	gap: 8px;
@@ -752,12 +723,6 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-support-links a {
 	color: var(--trellis-blue,#1d4ed8); /* CHANGE: shared personal dialog colors. */
 	font-weight: 600;
-}
-
-.trellis-skip-oath-decoy {
-	background: var(--trellis-surface-inset,#fff7ed) !important; /* CHANGE: shared personal dialog colors. */
-	border: 1px solid #d6a15e !important;
-	color: #684019 !important;
 }
 
 .trellis-splash-center button:focus-visible {
@@ -848,6 +813,8 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 	width: fit-content;
 }
 
+.trellis-license-status:empty { display: none; }
+
 .trellis-license-status::before {
 	border: 2px solid #5c993b;
 	border-radius: 50%;
@@ -903,10 +870,6 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.trellis-license-obligation {
-		grid-column: 1;
-	}
-
 	.trellis-splash-identity {
 		gap: 14px;
 		max-width: 100%;
@@ -943,11 +906,7 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.trellis-license-choice {
-		transition: none;
-	}
-}
+
 .trellis-projects-loading { font-size: 12px; font-weight: normal; color: var(--trellis-surface-muted,#586653); margin-left: 8px; } /* NEW: section status remains visible when rows are folded. */ /* CHANGE: shared personal dialog colors. */
 .trellis-projects-loading.is-loading::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: trellis-projects-loading 0.8s linear infinite; } /* NEW */
 @keyframes trellis-projects-loading { to { transform: rotate(360deg); } } /* NEW */
@@ -1017,7 +976,8 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-library-sidebar-layout [hidden] { display:none!important; } /* NEW */
 .trellis-library-workspace { display:flex;flex:1;min-height:0;min-width:0;position:relative; } /* NEW */
 .trellis-library-sidebar { flex:0 0 220px;box-sizing:border-box;min-width:0;display:flex;flex-direction:column;gap:18px;padding:18px 12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;border-right:1px solid var(--trellis-surface-border,#d7cbba);background:var(--trellis-surface-group,#f1ebe1); } /* NEW */
-.trellis-library-sidebar-layout .trellis-projects-body { min-width:0;padding:0 20px 16px;overscroll-behavior:contain; } /* NEW */
+/* The library restores its own scroll offsets. Browser anchoring can shift them when the status row changes. */
+.trellis-library-sidebar-layout .trellis-projects-body { min-width:0;padding:0 20px 16px;overscroll-behavior:contain;overflow-anchor:none; }
 .trellis-library-sidebar-layout .trellis-projects-top { align-items:center;gap:8px; } /* NEW */
 .trellis-library-sidebar-layout h2 { margin:0 auto 0 0;font-size:24px;line-height:1.2; } /* NEW */
 .trellis-library-sidebar-layout .trellis-projects-account { margin-left:0; } /* NEW */
@@ -1030,6 +990,13 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-library-nav-count { flex:none;font-size:12px;color:var(--trellis-surface-muted,#6b6054); } /* NEW */
 .trellis-library-sidebar-layout .trellis-community-pending { flex:none;padding:2px 5px;border-radius:9px;background:#fce9be;color:#79520a;font-size:10px; } /* NEW */
 .trellis-library-directory { width:100%;box-sizing:border-box; } /* NEW */
+dialog.trellis-directory-review { box-sizing:border-box;width:min(560px,94vw);padding:26px;border:1px solid #d7cbba;border-radius:9px;background:#faf7f0;color:#253c2d;font:16px/1.45 Arial,sans-serif;overflow-wrap:anywhere; }
+.trellis-directory-review::backdrop { background:rgba(27,39,29,.45); }
+.trellis-directory-review h2 { margin:0 0 12px;font-size:24px; }
+.trellis-directory-review dl { display:grid;grid-template-columns:auto 1fr;gap:8px 28px;padding-top:16px;border-top:1px solid #d7cbba; }
+.trellis-directory-review dd { margin:0;font-weight:bold; }
+.trellis-directory-review aside { background:#e4e8d4;padding:14px;border-radius:6px; }
+.trellis-directory-review > div { display:flex;justify-content:flex-end;gap:10px; }
 .trellis-library-coming-soon { margin-top:-14px;font-size:12px;padding:0 6px; } /* NEW */
 .trellis-library-utilities { margin-top:auto;padding-top:12px;border-top:1px solid var(--trellis-surface-border,#d7cbba); } /* NEW */
 .trellis-library-removed-communities:not(:empty) { margin-top:12px;padding-top:8px;border-top:1px solid var(--trellis-surface-border,#d7cbba); } /* NEW */
@@ -1044,11 +1011,11 @@ html body [data-trellis-surface-theme="parchment"] :is(input:not([type=checkbox]
 .trellis-library-toolbar input { width:100%;min-width:0;padding:9px!important;background:var(--trellis-surface-base,#fffdfa);font:inherit; } /* NEW */
 .trellis-library-toolbar .trellis-library-view { margin-left:auto; } /* NEW */
 .trellis-library-create>summary { white-space:nowrap; } /* NEW */
-.trellis-library-empty { margin:12px 0; } /* NEW: keep guidance and its action in the same wrapping text flow. */
-.trellis-projects-root .trellis-library-empty-action { display:inline;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--trellis-green,#15803d);font:inherit;text-align:inherit;text-decoration:underline;text-underline-offset:2px;white-space:normal;cursor:pointer; } /* NEW */
+.trellis-library-empty { margin:12px 0; }
+.trellis-library-empty-gardens { display:flex;flex-direction:column;align-items:flex-start;gap:8px; }
+.trellis-library-empty:not(.trellis-library-empty-gardens) .trellis-library-empty-action { display:inline;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--trellis-green,#15803d);font:inherit;text-align:inherit;text-decoration:underline;text-underline-offset:2px;white-space:normal;cursor:pointer; }
 .trellis-projects-root .trellis-library-empty-action[data-empty-action=search] { color:var(--trellis-blue,#1d4ed8); } /* NEW */
-.trellis-library-empty-chooser { display:inline; } /* NEW */
-.trellis-projects-root .trellis-library-empty-chooser>summary { display:inline;list-style:none;margin:0;padding:0;border:0;border-radius:0;font-weight:inherit; } /* NEW: override the normal outlined Create menu trigger. */
+.trellis-library-empty-gardens .trellis-library-empty-action { margin:0; }
 .trellis-library-empty-chooser>.trellis-project-menu-items { left:0;right:auto; } /* NEW */
 .trellis-library-sidebar-layout .trellis-community-card { margin:0 0 16px;padding:0;border:0;background:transparent; }
 .trellis-library-sidebar-layout .trellis-community-card>p { margin:6px 0; } /* NEW */

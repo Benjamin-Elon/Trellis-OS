@@ -3,11 +3,35 @@ const fs = require('node:fs'), path = require('node:path'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { app, dialog, ipcMain } = require('electron'); // NEW
 const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
+if (process.env.TRELLIS_LOCAL_DOCKER_PROJECT) require('../../scripts/lib/hosted-local-tls.cjs').configureFixture();
 const quit = createFixtureQuit(app, dialog), source = path.resolve(__dirname, '../..'), profile = path.resolve(process.env.TRELLIS_LOCAL_PROFILE || ''); // NEW
 if (typeof process.send !== 'function' || !/^win-[a-f0-9]{12}$/.test(path.basename(profile)) || !/^run-[a-f0-9]{24}$/.test(path.basename(path.dirname(profile))) || path.dirname(path.dirname(profile)) !== path.join(source, '.test-artifacts/hosted-local')) throw Error('Use an owned local qualification profile and parent IPC channel.'); // NEW
-for (const name of ['app-data/draw.io', 'documents', 'session']) fs.mkdirSync(path.join(profile, name), { recursive: true }); // NEW
-app.setPath('appData', path.join(profile, 'app-data')); app.setPath('userData', path.join(profile, 'app-data/draw.io')); app.setPath('documents', path.join(profile, 'documents')); app.setPath('sessionData', path.join(profile, 'session')); // NEW
+const runtime = path.join(require('node:os').tmpdir(), 'trellis-' + path.basename(path.dirname(profile)) + '-' + path.basename(profile));
+if (fs.lstatSync(runtime).isSymbolicLink() || fs.readFileSync(path.join(runtime, '.trellis-owner'), 'utf8') !== profile)
+    throw Error('Unexpected local qualification profile owner.');
+for (const name of ['app-data/draw.io', 'documents', 'session']) fs.mkdirSync(path.join(runtime, name), { recursive: true });
+for (const [key, folder] of Object.entries({ appData: 'app-data', userData: 'app-data/draw.io', documents: 'documents', sessionData: 'session' }))
+    app.setPath(key, path.join(runtime, folder));
 app.disableHardwareAcceleration(); app.setAsDefaultProtocolClient = () => false; // NEW: test links without replacing the user's installed URI association.
+// Local discovery is unreliable across profiles on one Windows computer.
+// Share only public listener hints. Syncthing still authenticates each device.
+const listeners = path.join(path.dirname(profile), 'listeners');
+fs.mkdirSync(listeners, { recursive: true });
+const listener = id => {
+    if (!/^[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}$/.test(id)) throw Error('Invalid local transport ID.');
+    return path.join(listeners, id);
+};
+app.trellisHostedLocalTransport = {
+    loopbackOnly: true, loopbackProtocol: 'quic',
+    onListening({ deviceId, port }) { fs.writeFileSync(listener(deviceId), String(port)); },
+    deviceAddresses(deviceId) {
+        const file = listener(deviceId);
+        if (!fs.existsSync(file)) return ['dynamic'];
+        const port = Number(fs.readFileSync(file, 'utf8'));
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid local listener.');
+        return ['quic://127.0.0.1:' + port];
+    }
+};
 let window, stopping = false; const readyWindows = new Set(); // NEW
 ipcMain.on('app-load-finished', event => { if (event.senderFrame === event.sender.mainFrame) readyWindows.add(event.sender.id); }); // NEW
 app.on('browser-window-created', (_event, value) => { if (!window || window.isDestroyed()) window = value; value.webContents.setBackgroundThrottling(false); }); // NEW

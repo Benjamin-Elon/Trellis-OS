@@ -6,8 +6,15 @@ async function initialize() { // CHANGE
     await Trellis.sharing.whenDocumentReady(); await Trellis.sharing.settleObjectEdits(); // CHANGE
     graph.__trellisQuickstart?.setPreferences({ automatic: false, readAloud: false }); graph.__trellisQuickstart?.close(); // CHANGE
     while (smokeUi.dialog) smokeUi.hideDialog(); // CHANGE
+    // The test inserts its own garden and measures draw.io's infinite Diagram viewport.
+    // Aerial is now the default and rejects direct garden insertion.
+    const selector = document.createElement('div');
+    const unmount = graph.__trellisGeographic.mount(selector);
+    [...selector.querySelectorAll('button')].find(button => button.textContent === 'Diagram').click();
+    unmount();
+    await frames();
     const garden = Object.values(graph.model.cells).find(cell => cell.getAttribute?.('garden_module') === '1') || graph.insertVertex(null, null, value({ garden_module: 1, trellis_reference_pending: 1, trellis_owner_user_id: Trellis.users.getCurrentUser().id, label: 'Viewport garden' }), 1000, 1000, 400, 800, 'swimlane;module=1;'); // CHANGE: initialize an unselected fixture garden without racing the first-settings wizard.
-    await frames(); // CHANGE
+    await Trellis.sharing.settleObjectEdits(); await frames();
     if (garden.getAttribute('trellis_reference_pending') === '1') { // CHANGE
         const definitions = await graph.__trellisReferences.initialize(garden); // CHANGE
         const city = (await trellisGardenLibrary.cities()).cities[0]; definitions.finalize(city.cityId); // CHANGE
@@ -83,22 +90,22 @@ module.exports = async function ({ run, win, until }) { // CHANGE
     } // CHANGE
     // Observe the exact fit request before shell normalization, retaining ordinary camera execution. // CHANGE
     await run(`(async()=>{await USL.scheduler.showOccupancy(smokeUi,viewportBed,{year:2026}); // CHANGE
-        const fit=TrellisSchedulerCanvas.fitViewport; // CHANGE
-        window.viewportExpected=null; // CHANGE
-        // The fit helper is closed over by the controller; compute its request from the same published layout inputs below. // CHANGE
-        window.viewportFitRequest=()=>{const s=viewportState(),c=graph.container;return fit(s.fitBounds,c.clientWidth,c.clientHeight,s.occupancyReserve,s.stacked,s.side,s.panelHeight,TrellisSchedulerCanvas.captureViewport(graph),s.editorTop);}; // CHANGE
+        window.viewportExpected=null;
+        window.viewportFitRequest=()=>{const s=viewportState();return TrellisSchedulerCanvas.cameraTarget(s.focus,TrellisSchedulerCanvas.captureViewport(graph));};
     })()`); // CHANGE
     await run('(' + prepareView + ')(0.75)'); // CHANGE
     const before = await run('viewportAuthored()'); // CHANGE
     // scaleAndTranslate runs after fit has measured the workspace, but before any translation is applied. // CHANGE
-    await run(`window.viewportOriginalScaleAndTranslate=graph.view.scaleAndTranslate;graph.view.scaleAndTranslate=function(){if(viewportState()?.editing&&!viewportExpected)viewportExpected=viewportFitRequest();return viewportOriginalScaleAndTranslate.apply(this,arguments);};viewportCalls.length=0;viewportButton('Schedule Planting').click();void 0;`); // CHANGE
+    // A wrapped toolbar can trigger a second fit during resize. Match the last
+    // observed camera request with the layout inputs for that same frame.
+    await run(`window.viewportOriginalScaleAndTranslate=graph.view.scaleAndTranslate;graph.view.scaleAndTranslate=function(){if(viewportState()?.editing)viewportExpected=viewportFitRequest();return viewportOriginalScaleAndTranslate.apply(this,arguments);};viewportCalls.length=0;viewportButton('Schedule Planting').click();void 0;`); // CHANGE
     await settle(); // CHANGE
     await snapshot('cold-empty-bed'); // CHANGE
     assert.equal(await run('viewportSnapshot().normalized'), true, 'the production shell replaced a requested translation'); // CHANGE
     assertAuthored(await run('viewportAuthored()'), before, 'opening preserves authored XML and undo'); // CHANGE
     await refit('Reset scheduling view', 'repeat-fit'); // CHANGE
     await refit('Move scheduler to the other side', 'right-side'); // CHANGE
-    await run('graph.container.dispatchEvent(new WheelEvent("wheel",{bubbles:true}));graph.view.setScale(1.1);window.viewportManual=TrellisSchedulerCanvas.captureViewport(graph);void 0;'); // CHANGE
+    await run('graph.zoomIn();window.viewportManual=TrellisSchedulerCanvas.captureViewport(graph);void 0;'); // CHANGE
     await run('new Promise(resolve=>setTimeout(resolve,650))'); // CHANGE
     assert.deepEqual(await run('TrellisSchedulerCanvas.captureViewport(graph)'), await run('viewportManual'), 'manual navigation is not overridden by stale frames'); // CHANGE
     await refit('Reset scheduling view', 'reset-after-manual-navigation'); // CHANGE
@@ -122,10 +129,53 @@ module.exports = async function ({ run, win, until }) { // CHANGE
     await run('viewportExpected=null;viewportState().fitted=null;void 0;'); await win.setSize(760, 1000); // CHANGE
     await settle(); await snapshot('stacked'); // CHANGE
     assert.equal(await run('viewportState().stacked'), true); // CHANGE
-    await refit('Move scheduler to the other side', 'stacked-side'); // CHANGE
+    assert.equal(await run('viewportButton("Move scheduler to the other side").hidden'),true); // CHANGE
     await run('viewportButton("Cancel").click();void 0;'); // CHANGE
     await until(() => run('!viewportState().editing'), 'saved crop cancelled'); // CHANGE
     assertAuthored(await run('viewportAuthored()'), saved, 'editing and cancelling preserve saved XML and undo'); // CHANGE
+    await until(() => run('!viewportState().returning'), 'restore before switching view');
+    win.setSize(1380, 1000);
+    await run(`(async()=>{
+        graph.clearSelection(); await frames();
+        const cell=viewportBed.parent, context=graph.__trellisEditContext;
+        const anchor={v:1,lat:48.2,lng:2.31,bearing:27};
+        context.apply({cells:[cell],manualSources:[cell],includeAncestors:false},()=>graph.model.execute(new mxCellAttributeChange(cell,TrellisSpatial.key,JSON.stringify(anchor))));
+        await context.whenSettled();
+        window.mapBedId=viewportBed.id;
+    })()`);
+    await run('new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,()=>resolve(true),reject))');
+    await run('Trellis.sharing.refresh()');
+    await until(()=>run('!smokeUi.getCurrentFile().isModified()'),'saved geographic bed');
+    await run(`viewportBed=graph.model.getCell(mapBedId);
+        window.selector=document.createElement('div');
+        window.unmountMap=graph.__trellisGeographic.mount(selector);
+        window.pickMap=name=>[...selector.querySelectorAll('button')].find(button=>button.textContent===name).click();
+        pickMap('Map');void 0`);
+    await until(()=>run('graph.__trellisGeographic.editing()===viewportBed.parent'),'geographic scheduling context');
+    const output = require('node:path').resolve(__dirname,'../../.test-artifacts/scheduler-canvas',String(process.pid));
+    const fs = require('node:fs');
+    fs.mkdirSync(output,{recursive:true});
+    async function capture(name) {
+        await new Promise(resolve=>setTimeout(resolve,750));
+        fs.writeFileSync(require('node:path').join(output,name+'.png'),(await win.webContents.capturePage()).toPNG());
+    }
+    await run('graph.setSelectionCell(viewportBed);USL.scheduler.showOccupancy(smokeUi,viewportBed,{year:2026}).then(()=>true)');
+    await capture('map-browsing');
+    await run('graph.container.querySelector("[data-scheduling-action=edit]").click();void 0');
+    await settle();
+    await capture('map-scheduling');
+    const mapEntry=await run('viewportState().entry');
+    await run('graph.zoomIn();void 0');
+    await capture('map-zoom');
+    assert.ok(await run(`(()=>{const s=viewportState(),p=s.workspace.preview,v=graph.view,c=graph.container,f=s.subject.focus;
+        return graph.__trellisGeographic.editing()===viewportBed.parent && s.focus.relative>1 &&
+            Math.abs((f.x+v.translate.x)*v.scale-c.scrollLeft-p.x-p.width/2)<2 &&
+            Math.abs((f.y+v.translate.y)*v.scale-c.scrollTop-p.y-p.height/2)<2;})()`),'map zoom stays centered');
+    await run('viewportButton("Cancel").click();void 0');
+    await capture('map-restored');
+    const mapExit=await run('TrellisSchedulerCanvas.captureViewport(graph)');
+    for (const [axis,scroll] of [['x','left'],['y','top']]) assert.ok(Math.abs(mapExit.scale*mapExit[axis]-mapExit[scroll]-(mapEntry.scale*mapEntry[axis]-mapEntry[scroll]))<2,'map camera returns');
+    await run('pickMap("Diagram");unmountMap();void 0');
     await run('Promise.resolve(smokeUi.fileLoaded(null,true))'); // CHANGE
     console.log('SCHEDULER_VIEWPORT_PRODUCTION_OK'); // CHANGE
 }; // CHANGE

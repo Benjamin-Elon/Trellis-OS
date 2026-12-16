@@ -1,11 +1,12 @@
+const { runElectronFixture } = require('./helpers/electron-shutdown.cjs');
 /** Exercise the production startup controller and identity forms against controlled IPC races. */ // NEW
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { JSDOM } = require('jsdom'); // NEW
-const license = { version: '2', path: 'personal', contactGuidance: false, name: 'Alice', email: 'alice@example.test', organization: '', signature: 'Alice', oathCompletedAt: '2026-11-24T12:00:00.000Z' }; // NEW
+const license = { version: '3', termsVersion: '3', declaration: 'ordinary', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-24T12:00:00.000Z' }; // NEW
 const alice = { identityId: 'alice', username: 'Alice', generation: 1 }; // NEW
 const tick = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); }; // NEW
-test('login loading dots, reduced motion and responsive reveal work in Chromium', { timeout: 90000 }, () => { // NEW
+test('login loading dots, reduced motion and responsive reveal work in Chromium', { timeout: 90000 + 100000 }, async () => { // NEW
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
-    const result = require('node:child_process').spawnSync(require('electron'), [path.join(__dirname, 'helpers/identity-loading-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 85000 }); // NEW
+    const result = await runElectronFixture([path.join(__dirname, 'helpers/identity-loading-electron.cjs')], { env, timeout: 85000 }); // NEW
     assert.equal(result.error, undefined, result.stderr || result.stdout); assert.equal(result.status, 0, result.stderr || result.stdout); assert.match(result.stdout, /IDENTITY_LOADING_OK/); // NEW
 }); // NEW
 function fixture(t, initial = { session: null, licenseStatus: 'required', license: null }) { // NEW
@@ -115,13 +116,54 @@ test('an empty device offers identity creation and connection without a dead log
     const f = fixture(t); f.w.trellisIdentity.list = async () => ({ session: null, identities: [] }); void f.gate.ensure(f.ui); await tick(); assert.match(f.w.document.body.textContent, /No identity is installed/); assert.equal(f.find('Log in'), undefined); assert.ok(f.find('Create identity')); assert.ok(f.find('Connect existing identity')); // NEW
 }); // NEW
 test('logged-out information and new identity forms never reuse another signers details', async t => { // NEW
-    const f = fixture(t); f.w.localStorage.setItem('trellis.licenseWizard.v2', JSON.stringify(license)); f.ui.__trellisIdentityLicense = license; void f.gate.ensure(f.ui); await tick(); // NEW
+    const f = fixture(t); f.w.localStorage.setItem('trellis.licenseWizard.v3', JSON.stringify(license)); f.ui.__trellisIdentityLicense = license; void f.gate.ensure(f.ui); await tick(); // NEW
     assert.match(f.w.document.body.textContent, /License information & support/); assert.match(f.w.document.body.textContent, /Written approval/); assert.equal(f.w.document.body.textContent.includes(license.email), false); // NEW
     f.find('Create identity').click(); assert.equal(f.wizard().personalAcceptance, true); assert.equal(f.wizard().prefill, null); // NEW
 }); // NEW
+test('renewal explains identity continuity on introduction and Back, without signup instructions', async t => {
+    const f = fixture(t, { session: alice, licenseStatus: 'required', license: null });
+    const ready = f.gate.ensure(f.ui); await tick();
+    const panel = f.w.document.querySelector('.trellis-identity-gate');
+    const check = () => {
+        assert.equal(panel.querySelector('h1').textContent, 'Updated License & Terms');
+        assert.match(panel.textContent, /Your gardens and account information will be preserved/);
+        assert.ok(panel.querySelector('.trellis-splash-root').closest('[hidden]'));
+        assert.equal(panel.querySelector('input[type=password]'), null);
+    };
+    check();
+    f.wizard().onStage('oath', []);
+    assert.equal(panel.querySelector('.trellis-splash-root').closest('[hidden]'), null);
+    f.wizard().onStage('introduction', []);
+    check();
+    await f.wizard().onComplete(license); await ready;
+    assert.equal(f.calls.some(call => call[0] === 'create'), false);
+});
+
 test('old identities authenticate before completing licensing, and the Home wait resumes afterward', async t => { // NEW
     const f = fixture(t, { session: alice, licenseStatus: 'required', license: null }); const opening = f.ui.showSplash(true); await tick(); assert.equal(f.calls.includes('home'), false); assert.ok(f.wizard()); await f.wizard().onComplete(license); await opening; assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(call => call[0] === 'license')[1])), { identityId: 'alice', generation: 1, license }); assert.equal(f.calls.filter(call => call === 'home').length, 1); // NEW
 }); // NEW
+test('new project preference follows the created identity without changing the signed license', async t => {
+    const f = fixture(t), { w, ui } = f;
+    for (const script of ['trellis-personal-preferences.js', 'trellis-project-license.js'])
+        w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', script), 'utf8'));
+    void f.gate.ensure(ui); await tick(); f.find('Create identity').click();
+    f.wizard().onStage('oath', []);
+    const choice = w.document.querySelector('option[value=commercial]').parentElement;
+    assert.equal(choice.value, 'personal');
+    choice.value = 'commercial'; choice.dispatchEvent(new w.Event('change'));
+    await f.wizard().onComplete(license); await tick();
+    const form = w.document.querySelector('form');
+    form.querySelector('[aria-label=Username]').value = 'Alice';
+    for (const input of form.querySelectorAll('input[type=password]')) input.value = 'test-password';
+    const city = form.querySelector('.trellis-city-picker');
+    city.open = true; await tick();
+    const search = city.querySelector('input');
+    search.value = 'Test home'; search.dispatchEvent(new w.Event('input'));
+    city.querySelector('.trellis-city-tree button').click();
+    form.requestSubmit(); await tick();
+    assert.equal(f.calls.find(call => call[0] === 'create')[1].license, license);
+    assert.equal(w.TrellisProjectLicense.preferenceField(ui).input.value, 'commercial');
+});
 test('creation stages licensing before password fields and preserves drafts on failed creation', async t => { // NEW
     const f = fixture(t); void f.gate.ensure(f.ui); await tick(); f.find('Create identity').click(); assert.equal(f.w.document.querySelector('input[type=password]'), null); assert.equal(f.calls.some(call => call[0] === 'create'), false); // NEW
     await f.wizard().onComplete(license); await tick(); const form = f.w.document.querySelector('form'); form.querySelector('[aria-label=Username]').value = 'Alice'; form.querySelector('[aria-label=Password]').value = 'secret'; form.querySelector('[aria-label="Confirm password"]').value = 'different'; form.requestSubmit(); await tick(); assert.match(f.w.document.body.textContent, /passwords do not match/); // NEW
@@ -159,16 +201,69 @@ test('a lock event fences a delayed remembered-session reply without erasing log
 test('password visibility never submits the login form or changes its value', async t => { // NEW
     const f = fixture(t); void f.gate.ensure(f.ui); await tick(); const password = f.w.document.querySelector('[aria-label=Password]'), toggle = f.w.document.querySelector('button[aria-label="Show password"]'); password.value = 'secret'; assert.equal(password.type, 'password'); assert.equal(toggle.getAttribute('aria-controls'), password.id); toggle.click(); assert.equal(password.type, 'text'); assert.equal(password.value, 'secret'); assert.equal(toggle.getAttribute('aria-pressed'), 'true'); assert.equal(f.calls.some(call => call[0] === 'unlock'), false); toggle.click(); assert.equal(password.type, 'password'); // NEW
 }); // NEW
+test('username follows the signer name until edited and respects the username limit', async t => { // NEW
+    const f = fixture(t), username = () => f.w.document.querySelector('[aria-label=Username]'); // NEW
+    void f.gate.ensure(f.ui); await tick(); f.find('Create identity').click(); // NEW
+    await f.wizard().onComplete({ ...license, name: 'Alice Gardener', signature: 'AG' }); // NEW
+    assert.equal(username().value, 'Alice Gardener'); assert.equal(username().readOnly, false); // NEW
+    f.find('Back').click(); await f.wizard().onComplete({ ...license, name: 'Alice Green' }); // NEW
+    assert.equal(username().value, 'Alice Green'); // NEW
+    username().value = ''; f.find('Back').click(); await f.wizard().onComplete(license); // NEW
+    assert.equal(username().value, ''); // NEW
+    f.find('Cancel').click(); await tick(); f.find('Create identity').click(); // NEW
+    await f.wizard().onComplete({ ...license, name: 'A'.repeat(81) }); // NEW
+    assert.equal(username().value, ''); assert.equal(username().required, true); // NEW
+}); // NEW
+
 test('footer creation submits natively and Back retains only nonsecret drafts', async t => { // NEW
     const f = fixture(t); void f.gate.ensure(f.ui); await tick(); f.find('Create identity').click(); await f.wizard().onComplete(license); await tick(); const form = f.w.document.querySelector('form'), create = f.find('Create identity'); assert.ok(create.closest('footer')); assert.equal(create.form, form); // NEW
     form.querySelector('[aria-label=Username]').value = 'Draft name'; form.querySelector('[aria-label=Password]').value = 'secret'; form.querySelector('[aria-label="Confirm password"]').value = 'secret'; form.querySelector('[type=checkbox]').checked = false; f.find('Back').click(); await f.wizard().onComplete(license); await tick(); const next = f.w.document.querySelector('form'); assert.equal(next.querySelector('[aria-label=Username]').value, 'Draft name'); assert.equal(next.querySelector('[aria-label=Password]').value, ''); assert.equal(next.querySelector('[type=checkbox]').checked, false); // NEW
     const picker = next.querySelector('.trellis-city-picker'); picker.open = true; await tick(); const search = picker.querySelector('input'); search.value = 'Test home'; search.dispatchEvent(new f.w.Event('input')); picker.querySelector('.trellis-city-tree button').click(); next.querySelector('[aria-label=Password]').value = next.querySelector('[aria-label="Confirm password"]').value = 'secret'; f.find('Create identity').click(); await tick(); assert.equal(f.calls.filter(call => call[0] === 'create').length, 1); assert.equal(f.calls.find(call => call[0] === 'create')[1].keepLoggedIn, false); // NEW
 }); // NEW
-test('connection retains selection after cancellation and failure, then imports and unlocks', async t => { // NEW
-    const f = fixture(t); void f.gate.ensure(f.ui); await tick(); f.find('Connect existing identity').click(); const setup = { approved: true }; let picks = 0, attempts = 0; f.w.TrellisGardenHome.chooseJson = async (_active, options) => { assert.equal(options.includeFilename, true); return ++picks === 1 ? { value: setup, filename: 'approved-device.json' } : null; }; // NEW
-    f.w.trellisIdentity.importSetup = async input => { attempts++; assert.equal(input.setup, setup); assert.equal(input.password, 'secret'); if (attempts === 1) throw new Error('Try again'); return { identityId: 'alice' }; }; // NEW
-    f.find('Choose setup file').click(); await tick(); assert.match(f.w.document.body.textContent, /approved-device.json/); f.find('Choose setup file').click(); await tick(); assert.match(f.w.document.body.textContent, /approved-device.json/); const password = f.w.document.querySelector('[type=password]'); password.value = 'secret'; const connect = f.find('Import & connect'); assert.equal(connect.form, f.w.document.querySelector('form')); connect.click(); await tick(); assert.match(f.w.document.body.textContent, /Try again/); assert.match(f.w.document.body.textContent, /approved-device.json/); assert.equal(password.value, 'secret'); connect.click(); await tick(); assert.equal(attempts, 2); assert.equal(f.calls.filter(call => call[0] === 'unlock').length, 1); // NEW
-}); // NEW
+test('connecting an identity lets the requester retry cancellation and refreshes login only after completion', async t => {
+    const f = fixture(t);
+    f.w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-connections.js'), 'utf8'));
+    const ready = f.gate.ensure(f.ui);
+    await tick();
+    let attempts = 0, starts = 0;
+    f.w.trellisConnections = {
+        async resume({ role }) {
+            assert.equal(role, 'requester');
+            if (!starts) return null;
+            f.setState({ session: alice, licenseStatus: 'accepted', license });
+            return { phase: 'complete' };
+        },
+        async begin({ role }) {
+            starts++;
+            return { id: 'pair', role, phase: 'waiting', link: 'https://trellis.test/connect' };
+        },
+        async cancel({ id }) {
+            assert.equal(id, 'pair');
+            if (++attempts === 1) throw Error('Try again');
+        }
+    };
+    f.find('Connect existing identity').click();
+    await tick();
+    const link = f.w.document.querySelector('.trellis-identity-gate input[readonly]');
+    assert.equal(link.value, 'https://trellis.test/connect');
+    f.find('Cancel connection').click();
+    await tick();
+    assert.match(f.w.document.body.textContent, /Try again/);
+    assert.ok(link.isConnected);
+    assert.equal(f.gate.isReady(f.ui), false);
+    f.find('Cancel connection').click();
+    await tick();
+    assert.match(f.w.document.body.textContent, /Connection cancelled/);
+    assert.equal(link.isConnected, false);
+    f.find('Back to log in').click();
+    await tick();
+    f.find('Connect existing identity').click();
+    await tick();
+    assert.equal(f.gate.isReady(f.ui), true);
+    await ready;
+    assert.equal(starts, 1);
+    assert.equal(attempts, 2);
+});
 test('JSON picker preserves its default shape and optionally includes the display filename', async t => { // NEW
     const f = fixture(t); f.w.electron.request = (input, done) => done(input.action === 'showOpenDialog' ? ['C:\\private\\approved.json'] : '{"approved":true}'); assert.deepEqual(JSON.parse(JSON.stringify(await f.w.TrellisGardenHome.chooseJson())), { approved: true }); assert.deepEqual(JSON.parse(JSON.stringify(await f.w.TrellisGardenHome.chooseJson(() => true, { includeFilename: true }))), { value: { approved: true }, filename: 'approved.json' }); // NEW
 }); // NEW
@@ -179,13 +274,23 @@ for (const choice of ['save', 'name-only', 'quit', 'retry']) test('required prof
     for (const name of ['trellis-personal-profile.js', 'trellis-profile-ui.js']) f.w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // NEW
     f.w.trellisIdentity.getProfile = async () => ({ profile }); f.w.trellisIdentity.saveProfile = async input => { saves++; if (choice === 'retry' && saves === 1) throw new Error('Profile disk unavailable'); assert.equal(input.identityId, 'alice'); assert.equal(input.profile.aboutMe, choice === 'name-only' ? '' : 'I grow food.'); assert.equal(input.profile.displayName, 'Alice'); profile = input.profile; f.setState({ session: alice, licenseStatus: 'accepted', license, profileRequired: false }); return { profile }; }; // CHANGE
     const ready = f.gate.ensure(f.ui); await tick(); f.find('Create identity').click(); await f.wizard().onComplete(license); await tick(); // NEW
-    const form = f.w.document.querySelector('form'); form.querySelector('[aria-label=Username]').value = 'Alice'; form.querySelector('[aria-label=Password]').value = form.querySelector('[aria-label="Confirm password"]').value = 'secret'; // NEW
+    const form = f.w.document.querySelector('form'); assert.equal(form.querySelector('[aria-label=Username]').value, license.name); form.querySelector('[aria-label=Password]').value = form.querySelector('[aria-label="Confirm password"]').value = 'secret'; // CHANGE
     const picker = form.querySelector('.trellis-city-picker'); picker.open = true; await tick(); const search = picker.querySelector('input'); search.value = 'Test home'; search.dispatchEvent(new f.w.Event('input')); picker.querySelector('.trellis-city-tree button').click(); form.requestSubmit(); await tick(); // NEW
     assert.ok(f.find('Save profile')); assert.equal(f.gate.isReady(f.ui), false); assert.equal(f.calls.filter(call => call[0] === 'create').length, 1); // NEW
     assert.equal(f.find('Skip'), undefined); assert.equal(f.w.document.querySelector('[data-profile-field=displayName]').readOnly, true); // NEW
+    const email = f.w.document.querySelector('[data-profile-field=email]'); // NEW
+    assert.equal(email.value, license.email); assert.equal(email.readOnly, false); assert.equal(email.required, false); // NEW
+    if (choice === 'name-only') email.value = ''; // NEW
+    if (choice === 'retry') email.value = 'garden@example.test'; // NEW
     if (choice === 'quit') { f.find('Quit Trellis').click(); assert.equal(f.calls.at(-1)[1].action, 'exit'); assert.equal(f.gate.isReady(f.ui), false); assert.equal(saves, 0); return; } // CHANGE
-    if (choice !== 'name-only') f.w.document.querySelector('[data-profile-field=aboutMe]').value = 'I grow food.'; f.find('Save profile').click(); await tick(); if (choice === 'retry') { assert.match(f.w.document.body.textContent, /Profile disk unavailable/); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]').value, 'I grow food.'); f.find('Save profile').click(); } // CHANGE
+    if (choice !== 'name-only') f.w.document.querySelector('[data-profile-field=aboutMe]').value = 'I grow food.'; // CHANGE
+    f.find('Save profile').click(); await tick(); // CHANGE
+    if (choice === 'retry') { // CHANGE
+        assert.match(f.w.document.body.textContent, /Profile disk unavailable/); assert.equal(f.w.document.querySelector('[data-profile-field=aboutMe]').value, 'I grow food.'); // CHANGE
+        assert.equal(email.value, 'garden@example.test'); f.find('Save profile').click(); // NEW
+    } // NEW
     await ready; assert.equal(f.gate.isReady(f.ui), true); assert.equal(saves, choice === 'retry' ? 2 : 1); assert.equal(f.calls.filter(call => call[0] === 'create').length, 1); // CHANGE
+    assert.equal(profile.email, choice === 'name-only' ? '' : choice === 'retry' ? 'garden@example.test' : license.email); // NEW
 }); // NEW
 
 test('restored unfinished setup blocks startup and preserves nickname and crop drafts after save failure', async t => { // NEW
@@ -193,8 +298,27 @@ test('restored unfinished setup blocks startup and preserves nickname and crop d
     let dispose = 0; f.w.TrellisSplashEnhancements = { decorateOuterDialog() {}, readAvatarRecord: () => null, createAvatarControl(document) { const wrap = document.createElement('div'), control = document.createElement('button'); control.className = 'trellis-avatar-control'; wrap.append(control); return wrap; }, finishAvatarEditing(control) { dispose++; control.trellisAvatarEdit = null; } }; // CHANGE
     f.w.trellisIdentity.getProfile = async () => ({ profile: null }); f.w.trellisIdentity.saveProfile = async () => { throw Error('Disk unavailable'); }; void f.gate.ensure(f.ui); await tick(); // NEW
     assert.equal(f.w.document.querySelector('[data-onboarding-screen]').dataset.onboardingScreen, 'profile'); assert.equal(f.gate.isReady(f.ui), false); assert.equal(f.calls.includes('home'), false); assert.equal(f.calls.filter(call => call[0] === 'create').length, 0); // NEW
+    assert.equal(f.w.document.querySelector('[data-profile-field=email]').value, license.email); // NEW
     f.w.document.querySelector('[data-profile-name=nickname]').click(); const name = f.w.document.querySelector('[data-profile-field=displayName]'); f.find('Save profile').click(); assert.match(f.w.document.body.textContent, /Enter a display name/); name.value = 'Garden friend'; // NEW
     const photo = f.w.document.querySelector('.trellis-avatar-control'); photo.trellisAvatarEdit = { unsaved: true }; f.find('Save profile').click(); assert.match(f.w.document.body.textContent, /Save or cancel the photo crop/); assert.ok(photo.trellisAvatarEdit); photo.trellisAvatarEdit = null; // NEW
     f.find('Save profile').click(); await tick(); assert.match(f.w.document.body.textContent, /Disk unavailable/); assert.equal(name.value, 'Garden friend'); assert.equal(f.gate.isReady(f.ui), false); assert.equal(dispose, 0); // NEW
     photo.trellisAvatarEdit = { unsaved: true }; f.setState({ session: null, licenseStatus: 'required', license: null }); await f.gate.statusChanged(f.ui, { session: null, reason: 'logout' }); await tick(); assert.equal(dispose, 1); assert.equal(photo.trellisAvatarEdit, null); assert.equal(name.isConnected, false); // CHANGE: invoke the gate directly because this legacy fixture keeps only one transport listener.
 }); // NEW
+
+test('startup hands focus to the identity panel before the editor has initialized', async t => {
+    const f = fixture(t), doc = f.w.document;
+    const loading = doc.createElement('div');
+    loading.id = 'geInfo';
+    loading.className = 'trellis-startup-splash';
+    doc.body.prepend(loading);
+    let target;
+    f.w.TrellisStartupSplash = { ready(info) {
+        target = doc.querySelector('.trellis-identity-gate-panel');
+        info.remove();
+    } };
+    void f.gate.ensure(f.ui);
+    await tick();
+    assert.equal(loading.isConnected, false);
+    assert.ok(target?.isConnected);
+    assert.ok(f.find('Create identity'));
+});

@@ -7,9 +7,9 @@ import os from 'node:os'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import { fileURLToPath } from 'node:url'; // NEW
 import { createSyncthingService, writeAtomic, writeImmutable } from '../../src/main/trellis-syncthing-service.js'; // NEW
-import { inspectDiagram, signRecord, canonical, digest, SYNCTHING_VERSION } from '../../src/main/trellis-share-protocol.js'; // NEW
-import { diffObjects, objects } from '../../src/main/trellis-collaboration-protocol.js'; // NEW
-import { cleanupRuntimeServices } from './runtime-lifecycle.mjs'; // NEW
+import { inspectDiagram, SYNCTHING_VERSION } from '../../src/main/trellis-share-protocol.js'; // NEW
+import { diffObjects } from '../../src/main/trellis-collaboration-protocol.js'; // NEW
+import { cleanupRuntimeServices, loopbackPeer } from './runtime-lifecycle.mjs'; // NEW
 
 async function eventually(check, timeout = 60000) { // NEW
     const deadline = performance.now() + timeout; let last; // NEW
@@ -31,23 +31,34 @@ async function seed(canvas, profile, edits) { // CHANGE
 } // CHANGE
 export async function runPeerWorkload({ project, sourceRoot, edits, sampleCount = 5, development = false, output }) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-peer-performance-')), addresses = new Map(), phases = [], timeline = [], services = [], audit = { archiveScans: 0, historicalRecordsRead: 0 }; // NEW
-    const result = { complete: false, accepted: false, pilot: development, sampleCount, statistic: 'slowest-three-mean', gardenProtocol: 6, recordCount: edits, sourceRoot, transport: 'syncthing', isolatedProfiles: true, clock: 'sender-monotonic', coordinatorExecutionClock: 'real', historyIndependent: false, archiveAudit: audit, samples: [], coordinatorExecutionSamples: [], receipts: [], cleanup: { confirmed: false }, environment: { platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model, memoryBytes: os.totalmem(), node: process.version, syncthingVersion: SYNCTHING_VERSION, network: 'isolated loopback TCP; real Syncthing daemons' } }; // NEW
+    const result = { complete: false, accepted: false, pilot: development, sampleCount, statistic: 'slowest-three-mean', gardenProtocol: 6, recordCount: edits, sourceRoot, transport: 'syncthing', loopbackProtocol: process.env.TRELLIS_TEST_LOOPBACK_PROTOCOL || 'quic', isolatedProfiles: true, clock: 'sender-monotonic', coordinatorExecutionClock: 'real', historyIndependent: false, archiveAudit: audit, samples: [], coordinatorExecutionSamples: [], receipts: [], cleanup: { confirmed: false }, environment: { platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model, memoryBytes: os.totalmem(), node: process.version, syncthingVersion: SYNCTHING_VERSION, network: 'isolated loopback ' + (process.env.TRELLIS_TEST_LOOPBACK_PROTOCOL || 'quic').toUpperCase() + '; real Syncthing daemons' } }; // NEW
     const original = Object.fromEntries(['readFile', 'open', 'readdir', 'opendir'].map(method => [method, fs[method]])); let guarded = false, folderPath, peerFolderPath, coveredSequence = 0; // NEW
     try { // NEW
-        for (const name of ['coordinator', 'peer']) services.push(createSyncthingService({ ...(development ? { capabilities: { peerProposals: true, handoff: true, takeover: true, communities: true, backup: true } } : {}), userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'], onCollaborationTiming: value => { if (name === 'coordinator') phases.push(value); if (value.phase.startsWith('peer ')) timeline.push({ ...value, device: name, observedAtMs: performance.now() }); } })); // NEW
+        for (const name of ['coordinator', 'peer']) services.push(createSyncthingService({ ...(development ? { capabilities: { peerProposals: true, handoff: true, takeover: true, communities: true, backup: true } } : {}), userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses), onCollaborationTiming: value => { if (name === 'coordinator') phases.push(value); if (value.phase.startsWith('peer ')) timeline.push({ ...value, device: name, observedAtMs: performance.now() }); } })); // NEW
         const [coordinator, peer] = services; await coordinator.start(); // NEW
         const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="peer-performance" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;admin&quot;,&quot;admin&quot;:true},{&quot;id&quot;:&quot;peer&quot;,&quot;email&quot;:&quot;peer@example.org&quot;,&quot;admin&quot;:true}],&quot;invites&quot;:[]}"><mxCell parent="0"/></object><object id="a" label="Initial"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>'; // NEW
         const source = path.join(root, 'Original.drawio'); await fs.writeFile(source, xml); coordinator.setContext(1, { diagramPath: source, diagramId: 'peer-performance', userId: 'admin' }); // NEW
         const canvas = await coordinator.setupCanvas(1, { diagramPath: source, diagramId: 'peer-performance', xml, protocolVersion: 6 }); folderPath = canvas.folderPath; // NEW
         await coordinator.collaborationAction(1, { shareId: canvas.shareId, kind: 'history-state' }); // NEW
-        await coordinator.stop(); await seed(canvas, path.join(root, 'coordinator/profile'), edits); // CHANGE
+        // setupCanvas returns a renderer summary. The signed history seed needs the current device roster too.
+        const seedCanvas = edits ? { ...canvas, ...await coordinator.libraryDescriptor(canvas.shareId) } : canvas;
+        await coordinator.stop(); await seed(seedCanvas, path.join(root, 'coordinator/profile'), edits); // CHANGE
         if (edits) { const epoch = JSON.parse(await fs.readFile(path.join(folderPath, '.trellis/collaboration-v6/heads', canvas.coordinatorDeviceId + '.json'), 'utf8')).payload.epoch, archived = path.resolve(folderPath, '.trellis/collaboration-v6/epochs', epoch), retained = path.resolve(root, 'unavailable-history'); assert.ok(archived.startsWith(path.resolve(root) + path.sep) && retained.startsWith(path.resolve(root) + path.sep)); await fs.rename(archived, retained); } // CHANGE: covered archives are genuinely unavailable to both ordinary save paths. // NEW
         // A fresh service instance reads the covering checkpoint; no resident state can bypass seed verification. // NEW
-        services[0] = createSyncthingService({ ...(development ? { capabilities: { peerProposals: true, handoff: true, takeover: true, communities: true, backup: true } } : {}), userDataPath: path.join(root, 'coordinator/profile'), documentsPath: path.join(root, 'coordinator/documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'], onCollaborationTiming: value => { phases.push(value); if (value.phase.startsWith('peer ')) timeline.push({ ...value, device: 'coordinator', observedAtMs: performance.now() }); } }); // NEW
+        services[0] = createSyncthingService({ ...(development ? { capabilities: { peerProposals: true, handoff: true, takeover: true, communities: true, backup: true } } : {}), userDataPath: path.join(root, 'coordinator/profile'), documentsPath: path.join(root, 'coordinator/documents'), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses), onCollaborationTiming: value => { phases.push(value); if (value.phase.startsWith('peer ')) timeline.push({ ...value, device: 'coordinator', observedAtMs: performance.now() }); } }); // NEW
         const owner = services[0]; await owner.start(); owner.setContext(1, { diagramPath: canvas.diagramPath, diagramId: 'peer-performance', userId: 'admin' }); await owner.collaborationAction(1, { shareId: canvas.shareId, kind: 'get' }); await peer.start(); // NEW
         const invitation = await owner.createDeviceInvite(1, { shareId: canvas.shareId, userId: 'peer' }), joined = await peer.joinCanvas({ block: invitation.block }); await owner.requestMembership(1, { shareId: canvas.shareId, operation: 'approve', reply: joined.reply }); peerFolderPath = path.dirname(joined.diagramPath); // NEW
-        await eventually(async () => { await owner.poll(); await peer.poll(); return peer.listStatus().some(status => status.shareId === canvas.shareId && !status.pending) && await fs.stat(joined.diagramPath).then(stat => stat.isFile()).catch(() => false); }); // NEW
+        await eventually(async () => { await owner.poll(); await peer.poll(); return peer.listStatus().some(status => status.shareId === canvas.shareId && !status.pending && status.editingAvailability?.available === true) && peer.isProjectReady(canvas.shareId) && await fs.stat(joined.diagramPath).then(stat => stat.isFile()).catch(() => false); }); // NEW
         peer.setContext(2, { diagramId: 'peer-performance', diagramPath: joined.diagramPath, userId: 'peer' }); coveredSequence = JSON.parse(await fs.readFile(path.join(folderPath, '.trellis/collaboration-v6/heads', canvas.coordinatorDeviceId + '.json'), 'utf8')).payload.sequence; // NEW
+        // Verify the coordinator's signed head and indexed receipts with a separate reader.
+        // Prime it before the guard so that it only consumes new decisions during sampling.
+        const peerId = peer.memberConnections().deviceId;
+        const verifier = createCurrentStateStore({
+            canvas: { ...canvas, ...await owner.libraryDescriptor(canvas.shareId), localDeviceId: peerId },
+            profile: path.join(root, 'receipt-verification'), deviceId: peerId, writeAtomic, writeImmutable,
+            keys: JSON.parse(await fs.readFile(path.join(root, 'peer/profile/trellis-sharing/signing-key.json'), 'utf8'))
+        });
+        await verifier.read();
         for (const method of Object.keys(original)) fs[method] = async function (filename, ...args) { // NEW
             if (guarded && typeof filename === 'string' && [folderPath, peerFolderPath].some(folder => path.resolve(filename).startsWith(path.resolve(folder) + path.sep))) { const guardedFolder = [folderPath, peerFolderPath].find(folder => path.resolve(filename).startsWith(path.resolve(folder) + path.sep)), relative = path.relative(guardedFolder, filename).replaceAll('\\', '/'), historical = /^\.trellis\/collaboration-v6\/epochs\/[^/]+\/(\d+)\.json$/.exec(relative); // NEW
                 if (['readdir', 'opendir'].includes(method) && /^\.trellis\/(?:collaboration-v6\/epochs|membership|requests|acknowledgements)(?:\/|$)/.test(relative)) { audit.archiveScans++; throw Error('Peer benchmark attempted an archive scan.'); } // NEW
@@ -62,9 +73,12 @@ export async function runPeerWorkload({ project, sourceRoot, edits, sampleCount 
                 result.phases = timeline; result.samples.push(performance.now() - started); assert.equal(accepted.ok, true, accepted.reason); // NEW
                 const executions = phases.slice(startPhase).filter(value => value.phase === 'queue' && value.kind === 'refresh'); assert.ok(executions.length, 'Coordinator execution timing is required.'); result.coordinatorExecutionSamples.push(Math.max(...executions.map(value => value.durationMs))); // NEW
                 const current = await owner.collaborationAction(1, { shareId: canvas.shareId, kind: 'history-state' }); assert.ok(current.xml.includes('Peer sample ' + index)); // NEW
-                const headPath = path.join(folderPath, '.trellis/collaboration-v6/heads', canvas.coordinatorDeviceId + '.json'), head = JSON.parse(await fs.readFile(headPath, 'utf8')).payload; // NEW
-                const receipt = JSON.parse(await fs.readFile(path.join(folderPath, '.trellis/collaboration-v6/receipts', head.epoch, id + '.json'), 'utf8')); // NEW
-                assert.equal(receipt.payload.id, id); assert.equal(receipt.payload.proposal.payload.deviceId, peer.memberConnections().deviceId); result.receipts.push({ id, sequence: receipt.payload.sequence, hash: receipt.payload.commitHash, verified: true }); // NEW
+                const verified = await verifier.read(), receipt = await verifier.receipt(id);
+                assert.equal(receipt?.id, id);
+                assert.equal(receipt.proposal.payload.deviceId, peerId);
+                assert.equal(receipt.sequence, verified.sequence);
+                assert.equal(receipt.commitHash, verified.headHash);
+                result.receipts.push({ id, sequence: receipt.sequence, hash: receipt.commitHash, verified: true });
                 if (output) await fs.writeFile(output, JSON.stringify(result, null, 2)); // NEW
             } // NEW
         } finally { clearInterval(timer); while (active) await new Promise(resolve => setTimeout(resolve, 10)); } // NEW

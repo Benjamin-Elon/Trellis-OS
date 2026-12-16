@@ -12408,6 +12408,25 @@
 		textInput.innerHTML = '&nbsp;';
 
 		var restoreFocus = false;
+
+		// Browsing hides the diagram. A failed focus would make selectAll target the whole window.
+		function canFocusClipboard()
+		{
+			return graph.container != null && !graph.container.classList.contains('trellis-map-browse');
+		}
+
+		function selectClipboard()
+		{
+			textInput.focus();
+
+			if (document.activeElement === textInput)
+			{
+				document.execCommand('selectAll', false, null);
+				return true;
+			}
+
+			return false;
+		}
 		
 		// Disables built-in cut, copy and paste shortcuts
 		this.keyHandler.bindControlKey(88, null);
@@ -12420,7 +12439,7 @@
 			// No dialog visible
 			var source = mxEvent.getSource(evt);
 			
-			if (graph.container != null && graph.isEnabled() && !graph.isMouseDown && !graph.isEditing() &&
+			if (canFocusClipboard() && graph.isEnabled() && !graph.isMouseDown && !graph.isEditing() &&
 				this.dialog == null && source.nodeName != 'INPUT' && source.nodeName != 'TEXTAREA' &&
 				source.contentEditable != 'true')
 			{
@@ -12437,10 +12456,12 @@
 						var y0 = graph.container.scrollTop;
 
 						graph.container.appendChild(textInput);
-						restoreFocus = true;
-						
-						textInput.focus();
-						document.execCommand('selectAll', false, null);
+						restoreFocus = selectClipboard();
+
+						if (!restoreFocus)
+						{
+							textInput.remove();
+						}
 
 						// Workaround for Safari 16 scroll after CMD key press
 						graph.container.scrollLeft = x0;
@@ -12455,9 +12476,11 @@
 		{
 			window.setTimeout(function()
 			{
-				textInput.innerHTML = '&nbsp;';
-				textInput.focus();
-				document.execCommand('selectAll', false, null);
+				if (restoreFocus && canFocusClipboard() && textInput.isConnected)
+				{
+					textInput.innerHTML = '&nbsp;';
+					selectClipboard();
+				}
 			}, 0);
 		};
 		
@@ -14402,7 +14425,11 @@
 			}
 
 			elt.focus();
-			document.execCommand('selectAll', false, null);
+
+			if (document.activeElement === elt)
+			{
+				document.execCommand('selectAll', false, null);
+			}
 		}
 		else
 		{

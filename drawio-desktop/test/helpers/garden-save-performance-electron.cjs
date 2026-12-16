@@ -45,16 +45,44 @@ let durableWrite, writeImmutable; // CHANGE: load persistence from the same froz
 const writeAtomic = async (filename, contents, options) => { const start = performance.now(); await durableWrite(filename, contents, options); timings.push({ phase: 'disk write', durationMs: performance.now() - start, bytes: Buffer.byteLength(contents) }); }; // CHANGE
 
 const evaluate = async code => { let timer; try { return await Promise.race([window.webContents.executeJavaScript(code, true), new Promise((_resolve,reject)=>{timer=setTimeout(()=>reject(new Error('Renderer did not settle: '+code.slice(0,120))),120000)})]); } finally {clearTimeout(timer)} }; // CHANGE
-function extract(source, name) { // NEW
-    let found; traverse(parser.parse(source, { sourceType: 'unambiguous' }), { noScope: true, FunctionDeclaration(entry) { if (entry.node.id?.name === name) found = source.slice(entry.node.start, entry.node.end); } }); // NEW
-    assert.ok(found, name); return found; // NEW
-} // NEW
+// Use the same transport-shaped IDs in the roster, signed history and project invitation.
+const ownerDevice = Array(8).fill('AAAAAAA').join('-');
+const peerDevice = Array(8).fill('BBBBBBB').join('-');
+let invitations, inviteBroker, inviteServer;
+async function startInvitations(directory) {
+    const { createExchangeBroker, createExchangeHttpServer } = await import(pathToFileURL(path.join(sources, 'trellis-exchange-broker.js')));
+    const { createInvitationExchanges } = await import(pathToFileURL(path.join(sources, 'trellis-invitation-exchanges.js')));
+    inviteBroker = await createExchangeBroker({ root: path.join(directory, 'invite-broker') });
+    inviteServer = createExchangeHttpServer({ broker: inviteBroker });
+    await new Promise((resolve, reject) => {
+        inviteServer.once('error', reject);
+        inviteServer.listen(0, '127.0.0.1', resolve);
+    });
+    // Only the disposable session and local secret storage are fixtures. Create and publish real links on loopback.
+    const session = { identityId: 'alice', generation: 1 }, secrets = new Map();
+    invitations = createInvitationExchanges({
+        root: path.join(directory, 'invitations'), allowLoopback: true,
+        baseUrl: 'http://127.0.0.1:' + inviteServer.address().port,
+        identities: { requireReadySession: async () => session, session: () => session },
+        readProjectInvitation: async (callerId, input) => (await service.createInviteBlock(callerId, input)).block,
+        protect: async value => { const key = crypto.randomUUID(); secrets.set(key, value); return key; },
+        unprotect: async key => secrets.get(key)
+    });
+}
+async function stopInvitations() {
+    try { await invitations?.stop(); }
+    finally {
+        if (inviteServer?.listening) await new Promise(resolve => inviteServer.close(resolve));
+        await inviteBroker?.stop();
+        invitations = inviteServer = inviteBroker = null;
+    }
+}
 /** Seed actual accepted object edits outside timing; only the final checkpoint is needed for ordinary saves. */ // CHANGE
 async function seed(xml, keys) { // CHANGE
     if (!recordCount) return; assert.ok([100, 1000, 10000].includes(recordCount)); // CHANGE
     const { diffObjects } = transactions, compact = xml.replace(/notes="[^"]*"/g, 'notes=""'), variants = [compact, compact.replace('label="A0"', 'label="A1"')]; // CHANGE
     const { createCurrentStateStore } = await import(pathToFileURL(path.join(sources, 'trellis-current-state.js'))), { previewReviews } = await import(pathToFileURL(path.join(sources, 'trellis-change-reviews.js'))); // CHANGE
-    const acceptedOwner = createCurrentStateStore({ canvas, deviceId: 'device', keys, profile: path.join(profile, 'historical-owner', canvas.shareId), writeAtomic, writeImmutable }), actor = { userId: 'alice', sessionId: 'history' }; // CHANGE
+    const acceptedOwner = createCurrentStateStore({ canvas, deviceId: ownerDevice, keys, profile: path.join(profile, 'historical-owner', canvas.shareId), writeAtomic, writeImmutable }), actor = { userId: 'alice', sessionId: 'history' }; // CHANGE
     let state = await acceptedOwner.read(); // CHANGE
     for (let index = 0; index < recordCount; index++) { // CHANGE
         const next = index === recordCount - 1 ? xml : variants[index % 2]; // CHANGE
@@ -67,11 +95,11 @@ async function seed(xml, keys) { // CHANGE
     } // CHANGE
     await acceptedOwner.checkpoint(); await journal.snapshot(); // CHANGE: the measuring owner independently reopens the signed covering checkpoint.
 } // CHANGE
-async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) { // NEW
+async function runCase(mode, keys, createStore, nativeMethods) { // NEW
     timings = []; archiveAudit = null; const directory = path.join(profile, mode), shareId = 'benchmark-' + mode, folderPath = path.join(directory, 'gardens', shareId); await fs.mkdir(folderPath, { recursive: true }); // CHANGE
-    canvas = { contractRevision: protocol.SYNC_PROTOCOL.contractRevision, protocolVersion: gardenProtocol, shareId, diagramId: 'save-diagram', filename: 'Garden.drawio', folderId: 'trellis-v' + gardenProtocol + '-' + shareId, folderPath, diagramPath: path.join(folderPath, 'Garden.drawio'), localDeviceId: 'device', coordinatorDeviceId: 'device', coordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'device', publicKey: keys.publicKey, userId: 'alice' }], membershipVersion: 1 }; // CHANGE
+    canvas = { contractRevision: protocol.SYNC_PROTOCOL.contractRevision, protocolVersion: gardenProtocol, shareId, diagramId: 'save-diagram', filename: 'Garden.drawio', folderId: 'trellis-v' + gardenProtocol + '-' + shareId, folderPath, diagramPath: path.join(folderPath, 'Garden.drawio'), localDeviceId: ownerDevice, coordinatorDeviceId: ownerDevice, coordinatorPublicKey: keys.publicKey, members: [{ deviceId: ownerDevice, publicKey: keys.publicKey, userId: 'alice' }], membershipVersion: 1 }; // CHANGE
     console.log('SAVE_STAGE', mode, 'browser'); // NEW
-    if (mode === 'shared' || badgeOnly) canvas.members.push({ deviceId: 'peer', publicKey: keys.publicKey, userId: 'alice' }); // CHANGE
+    if (mode === 'shared' || badgeOnly) canvas.members.push({ deviceId: peerDevice, publicKey: keys.publicKey, userId: 'alice' }); // CHANGE
     window = new BrowserWindow({ show: false, width: 1000, height: 720, webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true } }); // CHANGE: render hidden qualification windows at a controlled frame rate instead of Chromium's hidden-window frame throttle.
     window.webContents.on('unresponsive', () => { report.rendererUnresponsive = { operation: report.progress, atMs: performance.now() }; }); // NEW: distinguish a stalled renderer from save-path execution failures.
     window.webContents.on('render-process-gone', (_event, details) => { report.rendererExit = details; }); // NEW
@@ -94,7 +122,8 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
         graph.model.addListener(mxEvent.CHANGE,()=>{if(!graph.__trellisSharingApplying)current.setModified(true)}); // NEW
         console.log('SAVE_RENDER_STAGE','metadata-ready');const {ipcRenderer}=require('electron');window.electron={request:(input,done,error)=>ipcRenderer.invoke('save-performance-native',input).then(done,error)};window.autoSaveEnabled=false; // NEW
         window.Trellis={users:{getCurrentUser:()=>({id:'alice'}),revalidateCurrentSession(){}}};window.Draw={loadPlugin:fn=>fn(ui)}; // NEW
-        window.trellisHistory={request:(method,input)=>ipcRenderer.invoke('save-performance-history',method,input)};window.trellisShare={setContext:async()=>{},getStatus:async()=>({canvases:${mode === 'local' ? '[]' : "[{diagramPath:current.fileObject.path,state:'upToDate'}]"}}),getSyncthingShareInfo:async()=>(${JSON.stringify({ ...canvas, ok: true, managed: mode !== 'local' })}),collaborationAction:input=>ipcRenderer.invoke('save-performance-action',input),activityAction:input=>ipcRenderer.invoke('save-performance-activity-action',input),recoveryAction:()=>ipcRenderer.invoke('save-performance-unexpected-draft'),onActivity:listener=>{const receive=(_event,data)=>listener(data);ipcRenderer.on('save-performance-activity',receive);return ()=>ipcRenderer.removeListener('save-performance-activity',receive)},createInviteBlock:input=>ipcRenderer.invoke('save-performance-invite',input),onStatus:()=>()=>{},exportHistory:input=>ipcRenderer.invoke('save-performance-history-export',input),importHistory:async()=>({entries:[]})}; // NEW
+        window.trellisInvitations={createProject:input=>ipcRenderer.invoke('save-performance-invite',input)};
+        window.trellisHistory={request:(method,input)=>ipcRenderer.invoke('save-performance-history',method,input)};window.trellisShare={setContext:async()=>{},getStatus:async()=>({canvases:${mode === 'local' ? '[]' : "[{diagramPath:current.fileObject.path,state:'upToDate'}]"}}),getSyncthingShareInfo:async()=>(${JSON.stringify({ ...canvas, ok: true, managed: mode !== 'local' })}),collaborationAction:input=>ipcRenderer.invoke('save-performance-action',input),activityAction:input=>ipcRenderer.invoke('save-performance-activity-action',input),recoveryAction:()=>ipcRenderer.invoke('save-performance-unexpected-draft'),onActivity:listener=>{const receive=(_event,data)=>listener(data);ipcRenderer.on('save-performance-activity',receive);return ()=>ipcRenderer.removeListener('save-performance-activity',receive)},onStatus:()=>()=>{},exportHistory:input=>ipcRenderer.invoke('save-performance-history-export',input),importHistory:async()=>({entries:[]})}; // NEW
         window.editFixture=()=>{const next=a.value.cloneNode(true);next.setAttribute('label','Edit '+Date.now()+' '+Math.random());graph.model.setValue(a,next)}; // NEW
         window.inviteFixture=()=>{const parent=graph.getDefaultParent(),next=parent.value.cloneNode(true),store=JSON.parse(next.getAttribute('trellis_users_json'));store.invites[0].expiresAt=Date.now()+86400000;next.setAttribute('trellis_users_json',JSON.stringify(store));graph.model.setValue(parent,next)}; // NEW: preparation must commit invitation metadata, not an unrelated garden edit.
         void 0; // NEW: executeJavaScript must not attempt to serialize the last function assignment.
@@ -104,13 +133,13 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
     console.log('SAVE_STAGE', mode, 'native'); // NEW
     const xml = await evaluate('current.data'); await writeAtomic(canvas.diagramPath, xml); // NEW
     const contentGate = new Promise(resolve => { releaseContent = resolve; }); // NEW
-    journal = mode === 'local' ? null : createStore({ canvas, deviceId: 'device', keys, profile: path.join(directory, 'private'), writeAtomic, writeImmutable, prepareXml: async content => { if (stallContent && blockContent) { enteredContent?.(); await contentGate; } return protocol.inspectDiagram(content).document.serialize(); }, onTiming: sample => timings.push(sample) }); // CHANGE: stall current save preparation, never the removed replay hook.
-    if (journal) { await journal.initialize(xml); await seed(xml, keys); activity = createActivity({ canvas, deviceId: 'device', keys, sessionFor: journal.sessionFor, writeAtomic, authorize: user => user === 'alice', onChange: () => { if (window && !window.isDestroyed()) window.webContents.send('save-performance-activity', { shareId: canvas.shareId, diagramPath: canvas.diagramPath, collaboration: activity.snapshot(journal.sessionFor(1, 'alice')) }); } });  } // NEW
+    journal = mode === 'local' ? null : createStore({ canvas, deviceId: ownerDevice, keys, profile: path.join(directory, 'private'), writeAtomic, writeImmutable, prepareXml: async content => { if (stallContent && blockContent) { enteredContent?.(); await contentGate; } return protocol.inspectDiagram(content).document.serialize(); }, onTiming: sample => timings.push(sample) }); // CHANGE: stall current save preparation, never the removed replay hook.
+    if (journal) { await journal.initialize(xml); await seed(xml, keys); activity = createActivity({ canvas, deviceId: ownerDevice, keys, sessionFor: journal.sessionFor, writeAtomic, authorize: user => user === 'alice', onChange: () => { if (window && !window.isDestroyed()) window.webContents.send('save-performance-activity', { shareId: canvas.shareId, diagramPath: canvas.diagramPath, collaboration: activity.snapshot(journal.sessionFor(1, 'alice')) }); } });  } // NEW
     const { createHistoryService } = await import(pathToFileURL(path.join(sources, 'trellis-history-service.js'))); // NEW
     const { createHistoryTransport } = await import(pathToFileURL(path.join(sources, 'trellis-history-transport.js'))); // NEW
     history = createHistoryService({ Database: require('better-sqlite3'), dbPath: path.join(directory, 'history.sqlite') }); // NEW
     await history.run('initialize', { diagramId: canvas.diagramId, xml }); // NEW
-    historyTransport = createHistoryTransport({ canvas, deviceId: 'device', keys, history: () => history, profile: directory, writeImmutable, writeAtomic }); // NEW
+    historyTransport = createHistoryTransport({ canvas, deviceId: ownerDevice, keys, history: () => history, profile: directory, writeImmutable, writeAtomic }); // NEW
     if (journal) await historyTransport.maintain(); // NEW
     if (journal) { // NEW: covered content archives are physically unavailable throughout measured saves.
         await journal.checkpoint(); const covered = await journal.snapshot(); // NEW
@@ -140,6 +169,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
         service = createSyncthingService({ profilePath: serviceProfile, userDataPath: directory, documentsPath: directory, canvasesRoot: path.join(directory, 'gardens'), historyService: () => history, canStart: () => false, onCollaborationTiming: sample => timings.push(sample) }); // NEW
         await service.initialize(); service.setContext(1, { diagramPath: canvas.diagramPath, diagramId: canvas.diagramId, userId: 'alice' }); // NEW
         await service.collaborationAction(1, { shareId, kind: 'open-view', explicitRefresh: true }); // NEW
+        if (!firstSaveOnly) await startInvitations(directory);
         service.onActivity(value => { if (window && !window.isDestroyed()) window.webContents.send('save-performance-activity', value); }); // NEW
         await evaluate(`trellisShare.getStatus=async()=>({canvases:await require('electron').ipcRenderer.invoke('save-performance-status')});trellisShare.getSyncthingShareInfo=()=>require('electron').ipcRenderer.invoke('save-performance-info');trellisShare.importHistory=input=>require('electron').ipcRenderer.invoke('save-performance-history-import',input);void 0`); // NEW
     } // NEW
@@ -160,7 +190,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
     report.cases.push(result); await persist(); // NEW
     if (badgeOnly) { // NEW
         assert.ok(activity, 'Badge diagnostics require a managed project.'); // NEW
-        const peer = createActivity({ canvas, deviceId: 'peer', keys, sessionFor: () => 'peer-window', writeAtomic, authorize: user => user === 'alice' }); // NEW
+        const peer = createActivity({ canvas, deviceId: peerDevice, keys, sessionFor: () => 'peer-window', writeAtomic, authorize: user => user === 'alice' }); // NEW
         try { // NEW
             let stalledAt; if (stallContent) { const entered = new Promise(resolve => { enteredContent = resolve; }); blockContent = true; await evaluate('editFixture();window.stalledSave=new Promise((resolve,reject)=>current.save(false,resolve,reject));void 0'); await entered; stalledAt = performance.now(); } // NEW
             await peer.action(2, 'alice', { kind: 'claim', targets: ['["page-a","bulk-1"]'] }); await activity.scan(); // NEW
@@ -186,7 +216,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
                 result.autosaveTiming.records.push(scheduling); // CHANGE
             } // NEW
             const preparation = ['unchanged','refresh'].includes(operation) || operation === 'autosave' && journal ? '' : operation === 'invitation' ? 'inviteFixture();' : 'editFixture();'; // CHANGE
-            const action = operation === 'invitation' ? "const draft=await Trellis.sharing.prepareInvite({invite:{id:'invite'},code:'CODE',emailDraft:{to:'guest@example.org',subject:'Invitation',body:'Join the garden'}});if(!draft.body.includes('TRELLIS'))throw Error('Incomplete invitation');" : operation === 'refresh' ? 'await Trellis.sharing.refresh();' : operation === 'overlap' ? 'await Promise.all([save(),save(),save()]);' : 'await save();'; // CHANGE
+            const action = operation === 'invitation' ? "const draft=await Trellis.sharing.prepareInvite({invite:{id:'invite'},code:'CODE'});if(!draft.link||draft.kind!=='project-invitation')throw Error('Incomplete invitation');" : operation === 'refresh' ? 'await Trellis.sharing.refresh();' : operation === 'overlap' ? 'await Promise.all([save(),save(),save()]);' : 'await save();'; // CHANGE
             const checkpoint = operation === 'checkpoint' ? "await require('electron').ipcRenderer.invoke('save-performance-checkpoint');" : ''; // CHANGE
             const execution = await evaluate(`(async()=>{autosaveClock.beginExecution();const start=performance.now();${preparation}const save=()=>new Promise((resolve,reject)=>{${operation === 'autosave' && journal ? 'if(!current.isAutosaveNow()||!current.__trellisAutomaticRequest)throw Error("Native autosave was not ready at execution");' : ''}current.save(false,resolve,reject)});${action}await Trellis.sharing.whenHistoryPublished();${checkpoint}if(graph.__ccHistoryWarning)throw Error(graph.__ccHistoryWarning);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const durationMs=performance.now()-start;const executionAdvanceMs=autosaveClock.endExecution();rendererTimings.push({phase:'save UI completion',operation:${JSON.stringify(operation)},durationMs});return {durationMs,executionAdvanceMs}})()`); // CHANGE: complete UI frame delivery and history publication before stopping the execution timer.
             if (operation === 'autosave' && journal) result.autosaveTiming.records.at(-1).executionAdvanceMs = execution.executionAdvanceMs; // NEW
@@ -198,7 +228,7 @@ async function runCase(mode, keys, createStore, nativeMethods, inviteFunction) {
     result.memory = { main:process.memoryUsage(),renderer:await evaluate('process.getProcessMemoryInfo()') }; // CHANGE: Electron exposes per-process memory on process in its owning process.
     result.timings = timings; result.rendererTimings = await evaluate('rendererTimings'); // CHANGE
     if (journal && !badgeOnly && !firstSaveOnly) assert.equal(result.rendererTimings.filter(item => item.phase === 'save queue' && item.automatic === true).length,sampleCount,'Every autosave sample must execute the native automatic branch.'); // CHANGE: first-save diagnostics intentionally contain no autosave execution.
-    result.statuses = await evaluate('statuses'); await service?.stop(); service = null; history?.close(); history = null; await activity?.close(); activity = null; window.destroy(); window = null; await persist(); // CHANGE
+    result.statuses = await evaluate('statuses'); await stopInvitations(); await service?.stop(); service = null; history?.close(); history = null; await activity?.close(); activity = null; window.destroy(); window = null; await persist(); // CHANGE
 } // NEW
 app.whenReady().then(async () => { // NEW
     ipcMain.on('save-performance-progress', (_event, progress) => { report.progress = progress; }); // NEW
@@ -214,8 +244,6 @@ app.whenReady().then(async () => { // NEW
         const pair = crypto.generateKeyPairSync('ed25519'), keys = { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }; // NEW
         const desktop = await fs.readFile(frozen ? path.join(frozen, 'browser-js/diagramly/ElectronApp.js') : path.join(webapp, 'js/diagramly/ElectronApp.js'), 'utf8'), nativeMethods = new Map(); // NEW
         traverse(parser.parse(desktop), { noScope: true, AssignmentExpression(entry) { if (/^LocalFile\.prototype\.(save|saveFile|saveAs)$/.test(desktop.slice(entry.node.left.start, entry.node.left.end))) nativeMethods.set(entry.node.left.property.name, desktop.slice(entry.node.right.start, entry.node.right.end)); } }); // NEW
-        const inviteSource = extract(await fs.readFile(path.join(sources, 'trellis-syncthing-service.js'), 'utf8'), 'createInviteBlock'); // NEW
-        const inviteFunction = new Function('canvasById','authorizeCanvas','canvasState','activeAdmin','inviteFingerprint','now','encodeBlock','deviceId', 'return (' + inviteSource + ')')((id) => { assert.equal(id, canvas.shareId); return canvas; }, () => ({ userId: 'alice' }), async () => protocol.inspectDiagram(await fs.readFile(canvas.diagramPath, 'utf8')), protocol.activeAdmin, protocol.inviteFingerprint, Date.now, protocol.encodeBlock, 'device'); // NEW
         ipcMain.handle('save-performance-unexpected-draft', () => { unexpectedDraftRequests++; throw new Error('Garden draft storage should never be called.'); }); // CHANGE
         ipcMain.handle('save-performance-checkpoint', () => service ? service.collaborationAction(1,{shareId:canvas.shareId,kind:'checkpoint'}) : journal.checkpoint()); // CHANGE
         ipcMain.handle('save-performance-history', async (_event, method, input) => { const start=performance.now(); const result=await history.request(1, method, input); report.cases.at(-1)?.historyRequests.push({method,durationMs:performance.now()-start}); return result; }); // NEW
@@ -226,12 +254,12 @@ app.whenReady().then(async () => { // NEW
         ipcMain.handle('save-performance-history-import', (_event,input) => service.importHistory(1,input)); // NEW
         ipcMain.handle('save-performance-history-storage', (_event,input) => service.historyStorage(1,input)); // NEW
         ipcMain.handle('save-performance-activity-action', (_event, input) => service ? service.activityAction(1,input) : activity.action(1, 'alice', input)); // CHANGE
-        ipcMain.handle('save-performance-invite', (_event, input) => service ? service.createInviteBlock(1,input) : inviteFunction(1, input)); // CHANGE
+        ipcMain.handle('save-performance-invite', (_event, input) => invitations.createProject(input, 1)); // CHANGE
         ipcMain.handle('save-performance-native', async (_event, input) => { if (input.action === 'saveFile') await writeAtomic(input.fileObject.path, input.data); return { mtimeMs: Date.now() }; }); // NEW
-        for (const mode of requestedMode ? [requestedMode] : stress || badgeOnly ? ['private'] : ['local', 'private', 'shared']) await runCase(mode, keys, createCollaborationStore, nativeMethods, inviteFunction); // CHANGE
+        for (const mode of requestedMode ? [requestedMode] : stress || badgeOnly ? ['private'] : ['local', 'private', 'shared']) await runCase(mode, keys, createCollaborationStore, nativeMethods); // CHANGE
         report.complete = true; report.badgeOnly = badgeOnly; report.firstSaveOnly = firstSaveOnly; report.accepted = !report.suspended && !badgeOnly && !firstSaveOnly && !smoke && !stress && report.cases.every(result => Object.values(result.slowestThreeMeanMs).every(value => value <= 5000)); // CHANGE: a first-capture diagnostic cannot qualify the full save workload.
         report.notes = ['Native Graph, desktop save methods, sharing renderer, production sharing service, real SQLite recording and signed history publication; isolated IPC/profile boundaries.', 'Shared has an approved peer; live Syncthing transport, full plugin startup, external mail and rendering responsiveness are separate acceptance checks.', 'Invitation samples commit pending-invitation metadata before preparation; the Users form is tested separately.', 'Autosave explicitly invokes the production automatic branch after quiet preparation; real waits and controlled advances are reported separately, outside real execution timing.', 'The measured 100-object diagram and notes are identical at both endpoints. Earlier accepted edits use compact notes and are finalized in batches; the final content edit restores the full diagram. Signed collaboration archives and SQLite narrative history contain the reported content edit count. Covered collaboration archives are unavailable during measurement.']; // CHANGE
         await persist(); console.log('REPORT', target); exitCode = report.complete && (badgeOnly || firstSaveOnly || smoke || stress || report.accepted) ? 0 : 1; // CHANGE
     } catch (error) { console.error('SAVE_FAILURE',error); report.error = error.stack; await persist(); if (window) { try { report.statuses = await evaluate('statuses'); if (report.cases.length) report.cases.at(-1).rendererTimings = await evaluate('rendererTimings'); } catch (_) {} window.destroy(); } await persist(); console.error(error); exitCode = 1; } // CHANGE: retain renderer phase evidence for failed workloads as well as successful ones.
-    finally { clearTimeout(watchdog); powerSaveBlocker.stop(sleepBlocker); app.exit(exitCode); } // CHANGE: release the process-scoped blocker on success and failure.
+    finally { try { await stopInvitations(); } catch (error) { console.error(error); exitCode = 1; } clearTimeout(watchdog); powerSaveBlocker.stop(sleepBlocker); app.exit(exitCode); } // CHANGE: release the process-scoped blocker on success and failure.
 }); // NEW

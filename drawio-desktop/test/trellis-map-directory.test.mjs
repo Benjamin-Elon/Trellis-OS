@@ -15,10 +15,10 @@ function fixture() {
         if(state.pending) throw Object.assign(Error(),{code:'PROOF_PENDING'});
         const binding={communityId:entry.id,generation:state.generation};
         const point=state.visibility==='exact'?{lat:41.202,lng:2.345,visibility:'exact'}:{lat:41.2,lng:2.3,visibility:'approximate'};
-        const payload={name:'Project',members:[{identityId:'alice',admin:true}],binding,mapPreviews:state.visibility?[point]:[]};
+        const payload={name:'Project',members:state.nonmember?[]:[{identityId:'alice',admin:true}],binding,mapPreviews:state.visibility?[point]:[]};
         return {community:{name:'Group'},members:new Set(state.joined?['alice']:[]),
             accessPosition:{source:'community:community',ancestors:state.ancestors,epoch:state.epoch||'a',sequence:state.sequence,hash:'v'+state.sequence},
-            evidence:new Map([['share',{payload}]]), gardens:[{anchor:{shareId:'share',diagramId:'project'},bindingGeneration:state.live||state.generation}]};
+            evidence:new Map([['share',{payload}]]), gardens:[{anchor:{shareId:'share',diagramId:'project'},description:'Orchard',bindingGeneration:state.live||state.generation}]};
     };
     return {state,load:(identityId='alice')=>mapDirectoryEntry({entry,identityId,transport,read,active(){},authorized:()=>!state.revoked,now:()=>123})};
 }
@@ -26,15 +26,19 @@ test('offline restart uses only verified display fields and isolates identities'
     const {state,load}=fixture();
     const live=await load();
     assert.equal(live.row.gardens[0].canAdminister,true);
+    assert.equal(live.row.gardens[0].description,'Orchard');
     state.online=false;state.pending=true;
     const cached=await load();
     assert.equal(cached.status,'offline');assert.equal(cached.lastSync,123);
     assert.equal(cached.row.gardens[0].joined,false);
+    assert.equal(cached.row.gardens[0].description,undefined);
     assert.equal(cached.row.gardens[0].canAdminister,false);
     assert.deepEqual(cached.row.gardens[0].mapPreviews,[{lat:41.2,lng:2.3,visibility:'approximate'}]);
     assert.equal((await load('bob')).row,undefined);
     state.online=true;
     assert.equal((await load()).status,'failed');
+    state.pending=false;state.nonmember=true;state.sequence++;
+    assert.equal((await load()).row.gardens[0].description,undefined);
 });
 test('withdrawal, older evidence, new binding and departure cannot restore exact pins',async()=>{
     const {state,load}=fixture();state.visibility='exact';

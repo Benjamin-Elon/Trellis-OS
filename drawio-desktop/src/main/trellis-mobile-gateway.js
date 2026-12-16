@@ -180,6 +180,17 @@ export function createMobileGateway({ identities, communities, directory, baseUr
             return { person, scope };
         }
         const { person, scope } = authorize(ctx); // CHANGE
+        // Share registration material only inside a verified, current desktop member's encrypted reply.
+        if (body.operation === 'desktop-registration') {
+            const binding = ctx.state.explicitMembers?.[person.id];
+            const device = binding?.devices.find(row => row.deviceId === request.payload.deviceId);
+            if (!ctx.available || !device || device.mobile || binding.genesisHash !== body.identityProof.genesisHash ||
+                device.publicKey !== request.payload.replyEndpoint.payload.publicKey) reject('Desktop membership required.');
+            const { id, genesisHash, genesis, anchor, initialEvidence, directoryDevices = [] } = ctx.entry;
+            return { entry: { id, genesisHash, genesis, ...(anchor ? { anchor } : {}),
+                ...(initialEvidence ? { initialEvidence } : {}),
+                directoryDevices: [...new Set([ctx.coordinator.deviceId, ...directoryDevices])] } };
+        }
         if (!input.inquiryId) { // NEW
             await fs.mkdir(path.join(ctx.directory, 'endpoints'), { recursive: true, mode: 0o700 });
             await writeAtomic(path.join(ctx.directory, 'endpoints', safeId(request.payload.deviceId) + '.json'), canonical(request.payload.replyEndpoint));

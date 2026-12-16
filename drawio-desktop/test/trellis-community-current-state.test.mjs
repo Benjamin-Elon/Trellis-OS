@@ -30,6 +30,7 @@ import { createInvitationExchanges } from '../src/main/trellis-invitation-exchan
 import { communityAdmissionResult } from '../src/main/trellis-community-membership.js'; // NEW
 import { attentionCount, createCommunityClient } from '../android-companion/www/field-community.js'; // CHANGE
 import { memberPrincipals, createMemberMessageArchive } from '../src/main/trellis-member-messages.js'; // NEW
+import { decideInquiry, inquiryInbox, inquiryScope } from '../src/main/trellis-offer-inquiries.js';
 
 /** Replace only coordinator-attested garden capabilities through a real incremental directory decision. */ // NEW
 async function exchangeAuthority(f, capabilities, gardenId = 'module') { // NEW
@@ -77,10 +78,12 @@ test('public preview consent verifies through selected accepted facts without ex
 
 test('a phone-created identity discovers, joins and exchanges private ciphertext through the actual coordinator adapter', t => phoneExchange(t, false)); // CHANGE
 test('never-listed phone mail survives offline restart and a signed handoff to an authorized hosted worker', t => phoneExchange(t, false, true)); // NEW
+test('public offer inquiry crosses the broker and survives withdrawal and checkpoint restart without membership',
+    t => phoneExchange(t, false, false, true));
 if (process.env.TRELLIS_USB_SERIAL) test('physical Android USB exchange', t => phoneExchange(t, true)); // NEW
 
 /** Both clients must pass the same desktop transport, membership and message archive. */ // NEW
-async function phoneExchange(t, physical, privateRoute = false) {
+async function phoneExchange(t, physical, privateRoute = false, inquiryOnly = false) {
     const f = await fixture(t, { capabilities: { communities: true, handoff: true, takeover: true } }), mobile = globalThis.TrellisMobileCommunity; // CHANGE
     const setup = [['open-policy', 'member-policy', { policy: { admission: privateRoute ? 'invitation' : 'open', inviters: 'administrators' } }]]; // CHANGE
     if (!privateRoute) setup.push(['public-preview', 'member-publication', { listed: true, entry: { city: 'Test home' } }]);
@@ -92,7 +95,22 @@ async function phoneExchange(t, physical, privateRoute = false) {
     const catalog = createPublicCatalog({ root: path.join(f.root, 'public'), now: () => Date.now() + brokerOffset, authorizePublication: createPublicProofVerifier({ directory: path.join(f.root, 'public-proof') }) });
     const broker = await createExchangeBroker({ root: path.join(f.root, 'links') }); t.after(() => broker.stop()); // NEW
     let interactionTime = 0; // NEW: advance only the HTTP limiter for simulated user interaction time. USB runs at real speed.
-    const server = createExchangeHttpServer({ broker, catalog, now: () => Date.now() + interactionTime }); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    const server = createExchangeHttpServer({ broker, catalog, now: () => Date.now() + interactionTime });
+    // Signing can occupy the same Node event loop as this loopback server. Close
+    // idle connections explicitly in teardown instead of racing a client reuse.
+    if (!physical) server.keepAliveTimeout = 0;
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    async function exchangePass(client) {
+        for (let attempt = 0; ; attempt++) {
+            try { await client.poll(); await gateway.poll(); await client.poll(); return; }
+            catch (error) {
+                // A socket reset must resume the durable operation, never recreate it.
+                if (attempt || !['ECONNRESET','UND_ERR_SOCKET'].includes(error.cause?.code)) throw error;
+                t.diagnostic('Resuming the queued operation after ' + error.cause.code);
+            }
+        }
+    }
     const baseUrl = 'http://127.0.0.1:' + server.address().port, directory = path.join(f.root, 'member-messages');
     await fs.mkdir(path.join(directory, 'endpoints'), { recursive: true }); await fs.writeFile(path.join(directory, 'endpoints', 'device.json'), canonical(ownerEndpoint));
     let grants = 0; // NEW
@@ -108,6 +126,121 @@ async function phoneExchange(t, physical, privateRoute = false) {
         return { state: communityAdmissionResult((await f.store.read()).state, request, receipt), entry };
     } };
     const gateway = createMobileGateway({ identities: { session: () => ({ identityId: 'identity' }) }, communities, directory: path.join(f.root, 'gateway'), baseUrl, allowLoopback: true, protect: async text => text, unprotect: async text => text, onError: error => { throw error; } }); t.after(() => gateway.stop());
+    if (inquiryOnly) {
+        const posted = [];
+        const { client, account, storage } = await phoneParticipant(baseUrl, {
+            enable: async () => ({ allowed: true }), clear: async () => {},
+            show: async notice => { posted.push(notice); return { posted: true }; }
+        });
+        const listing = seedAdvertisement();
+        const accept = async (id, kind, data, extra) => {
+            const state = (await f.store.read()).state;
+            const record = f.record(id, kind, data, state.clock + 1, state.heads);
+            await f.store.accept(extra ? signRecord({ ...record.payload, actorIdentityId: null, ...extra }, f.keys.privateKey) : record);
+        };
+        await exchangeAuthority(f, ['manage_seed_exchange']);
+        await accept('publish-seeds', 'exchange-listing', listing);
+        await accept('consent-seeds', 'member-publication', { offerId: listing.id, listed: true,
+            entry: { title: 'Carrot seeds', description: 'Locally saved seeds', city: 'Test home' } });
+        async function inquire(inquiry) {
+            const result = decideInquiry((await f.store.read()).state, entry.genesisHash, inquiry);
+            if (!result.duplicate) await accept('inquiry-' + result.receipt.hash, 'offer-inquiry-record', {}, { inquiry });
+            return result.receipt;
+        }
+        communities.memberContexts = async () => {
+            const [ctx] = await contexts();
+            return [{ ...ctx, inquire, async commit(intent, inquiryId) {
+                const scope = inquiryScope((await f.store.read()).state, entry.genesisHash, inquiryId, directory);
+                const archive = createMemberMessageArchive({ directory: scope.directory, writeImmutable: durableImmutable });
+                const memberMessage = await archive.prepare(scope.state, intent, scope.group, scope.members, Date.now());
+                if (!memberMessage.duplicate) await accept('delivery-' + intent.payload.operationId, 'member-message-record', {}, { inquiryId, memberMessage });
+            } }];
+        };
+        const deliver = async operation => {
+            const id = await operation;
+            for (let pass = 0; pass < 5; pass++) {
+                interactionTime += 61000;
+                await exchangePass(client);
+                const job = (await client.view()).requests[id];
+                assert.equal(job.error || '', '');
+                if (job.acknowledged) return job.result;
+            }
+            assert.fail('Inquiry delivery did not finish');
+        };
+        await gateway.poll();
+        const offer = await client.detail(digest(canonical([entry.id, listing.id])));
+        const target = await deliver(client.request(offer, 'inquiry-target', { offerId: listing.id, publisher: 'identity' }));
+        assert.notEqual(offer.entry.revision, offer.entry.offerRevision);
+        assert.equal(target.revision, offer.entry.offerRevision);
+        assert.equal((await client.discovery('offers')).rows[0].offerRevision, target.revision);
+        assert.deepEqual(target.endpoint, ownerEndpoint);
+        const pending = await deliver(client.inquire(offer, 'introduce', target, 'Do you still have carrots?'));
+        assert.equal(pending.status, 'pending');
+        const [row] = inquiryInbox((await f.store.read()).state, 'identity', ownerEndpoint);
+        assert.equal((await transport.memberOpen(row.introduction)).text, 'Do you still have carrots?');
+        const decision = await transport.sign({ version: 1, kind: 'offer-inquiry', action: 'accept', id: crypto.randomUUID(),
+            requestId: row.requestId, communityId: entry.id, anchor: entry.genesisHash, publisher: row.publisher,
+            requester: row.requester, offerId: row.offerId, endpoint: ownerEndpoint });
+        await fs.mkdir(path.join(directory, 'inquiry-decisions'), { recursive: true });
+        await fs.writeFile(path.join(directory, 'inquiry-decisions', row.id + '.json'), canonical(decision));
+        await gateway.poll();
+        await accept('withdraw-seeds', 'exchange-listing', { id: listing.id, type: listing.type, garden: listing.garden, withdraw: true });
+        await gateway.poll();
+        await assert.rejects(client.detail(offer.entry.id), /unavailable/);
+        await deliver(client.request(offer, 'inquiry-inbox'));
+        const [accepted] = (await client.view()).inquiries[entry.id].rows;
+        assert.equal(accepted.status, 'accepted'); assert.equal(accepted.available, false);
+        const context = inquiryScope((await f.store.read()).state, entry.genesisHash, accepted.id, directory);
+        const thread = { ...offer, inquiryId: accepted.id };
+        const { conversationId } = await mobile.conversation(context.group, context.participants);
+        const empty = await deliver(client.request(thread, 'conversation', { conversationId, participants: context.participants }));
+        assert.deepEqual(empty.messages, []);
+        const conversation = { listing: thread, context };
+        const photos = await client.addPhotos(conversationId, [{ dataUrl: messageJpeg, thumbnail: messageJpeg }]);
+        const sent = await deliver(client.send(conversation, context.participants, 'Thanks for letting me know.', undefined, photos));
+        assert.equal(sent.state, 'accepted');
+        await f.store.checkpoint();
+        f.store = f.create();
+        const restored = (await f.store.read()).state;
+        assert.equal(restored.members.has(account.identityId), false);
+        assert.ok(!restored.memberMessagesRoot);
+        const page = await deliver(client.request(thread, 'conversation', { conversationId }));
+        assert.equal(page.messages.length, 1);
+        const reply = await transport.memberOpen(page.messages[0].envelope);
+        assert.equal(reply.text, 'Thanks for letting me know.');
+        for (const key of ['dataUrl', 'thumbnail']) {
+            const ref = reply.photos[0][key], thumbnail = key === 'thumbnail';
+            const value = await readPhoto(context.directory, ref.hash, thumbnail);
+            assert.equal(await mobile.openPhoto(ref, value, thumbnail), messageJpeg);
+            storage.delete('message-photo:' + account.identityId + ':' + ref.hash);
+            assert.equal(await client.photo(ref, thumbnail, conversation, page.messages[0]), null);
+            interactionTime += 61000;
+            await client.poll(); await gateway.poll(); await client.poll();
+            assert.equal(await client.photo(ref, thumbnail, conversation, page.messages[0]), messageJpeg);
+        }
+        await client.setNotifications(true);
+        const answer = async () => {
+            const chat = await mobile.conversation(context.group, context.participants);
+            const envelope = await transport.seal({ text: 'I will save some for next year.' },
+                [ownerEndpoint, (await client.ready()).endpoint], 'member-chat-' + chat.conversationId);
+            await (await communities.memberContexts())[0].commit(await transport.sign({
+                version: 1, kind: 'member-message-intent', action: 'send', ...chat, participants: context.participants,
+                identityId: 'identity', operationId: crypto.randomUUID(), messageId: crypto.randomUUID(), envelope
+            }), accepted.id);
+            await deliver(client.request(offer, 'inquiry-inbox'));
+        };
+        await answer();
+        await deliver(client.request(offer, 'inquiry-inbox'));
+        assert.equal(posted.length, 1);
+        assert.deepEqual(Object.keys(posted[0]), ['target']);
+        assert.equal((await client.notificationTarget(posted[0].target)).inquiry.id, accepted.id);
+        assert.equal(attentionCount(await client.view(), account.identityId), 1);
+        await client.preference('muted', conversationId, true);
+        await answer();
+        assert.equal(posted.length, 1);
+        assert.equal(attentionCount(await client.view(), account.identityId), 0);
+        return;
+    }
     if (physical) { // NEW: require independent desktop decryption of the exact phone-generated envelope.
         const { androidExchange } = await import('./helpers/android-community-usb.mjs');
         const challenge = crypto.randomBytes(16).toString('hex');
@@ -250,7 +383,7 @@ async function phoneExchange(t, physical, privateRoute = false) {
     const finish = async operation => { // CHANGE: the actual phone controller owns edits, names and deletes.
         interactionTime += 15000;
         const id = await operation;
-        await client.poll(); await gateway.poll(); await client.poll();
+        await exchangePass(client);
         const row = (await client.view()).requests[id];
         assert.equal(row.status, 'complete', row.error);
         return row.result;

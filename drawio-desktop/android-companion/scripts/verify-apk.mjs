@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import yauzl from 'yauzl';
+import { verifySharedAssets } from './shared-assets.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pilot = process.argv.includes('--pilot'), variant = pilot ? 'release' : process.argv.includes('--qualification') ? 'qualification' : 'debug'; // CHANGE
@@ -12,17 +13,15 @@ const app = path.join(root, 'android/app');
 const apk = path.join(app, 'build/outputs/apk', variant, 'app-' + variant + '.apk');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const expected = new Map(), www = path.join(root, 'www');
+const html = await fs.readFile(path.join(www, 'index.html'), 'utf8');
 for (const name of await fs.readdir(www, { recursive: true })) {
     const file = path.join(www, name);
     if (!(await fs.stat(file)).isFile()) continue; // CHANGE
     const relative = name.split(path.sep).join('/');
     const content = hash(await fs.readFile(file));
-    if (relative.startsWith('shared/')) { // NEW: the staging folder and APK can both predate an edit to desktop source.
-        const source = path.join(root, '../drawio/src/main/webapp/js', relative.slice('shared/'.length));
-        if (content !== hash(await fs.readFile(source))) throw Error('Stale shared source ' + relative);
-    }
     expected.set('assets/public/' + relative, content);
 }
+await verifySharedAssets(html, expected, path.resolve(root, '../drawio/src/main/webapp'));
 for (const name of ['libtrelliscrypto.so','libsyncthing.so']) {
     expected.set('lib/arm64-v8a/' + name, hash(await fs.readFile(path.join(app, 'src/main/jniLibs/arm64-v8a', name))));
 }
@@ -59,6 +58,7 @@ await new Promise((resolve, reject) => yauzl.open(apk, { lazyEntries: true }, (e
 for (const key of expected.keys()) if (!checked.has(key)) throw Error('Missing asset ' + key);
 const config = await fs.readFile(path.join(app, 'build/generated/source/buildConfig', variant, 'studio/trellis/field/BuildConfig.java'), 'utf8');
 const origin = config.match(/TRELLIS_BROKER_URL = "([^"]*)"/)?.[1];
+if (process.argv.includes('--local-only') && (variant !== 'debug' || origin !== '')) throw Error('Expected a debug build with no broker configured.');
 if (variant === 'qualification' && (!/^https:\/\/127\.0\.0\.1:\d+$/.test(origin) || !config.includes('APPLICATION_ID = "studio.trellis.field.qualification"'))) throw Error('Expected isolated USB test build.'); // NEW
 if (pilot) {
     if (!origin || origin !== process.env.TRELLIS_BROKER_URL || new URL(origin).protocol !== 'https:') throw Error('Pilot origin mismatch.');

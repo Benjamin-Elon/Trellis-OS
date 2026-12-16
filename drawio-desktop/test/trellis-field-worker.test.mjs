@@ -1,3 +1,4 @@
+import electronFixtures from './helpers/electron-shutdown.cjs';
 /** Run the shipped renderer and plugins, including a real task command, inside the disposable worker. */ // NEW
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
@@ -12,7 +13,7 @@ test('field job rejects another identity, stale input, and another worker’s pa
     assert.throws(() => validateFieldJob({ ...input, acceptedHash: 'stale' }), /accepted field job/); // NEW
 }); // NEW
 test('production worker routes an edit to its original page when cell IDs repeat', { timeout: 420000 }, async t => { // NEW
-    const worker = createFieldWorker({ executable }); t.after(() => worker.stop()); // NEW
+    const worker = createFieldWorker({ spawnProcess: electronFixtures.fieldWorkerLauncher(t), executable }); t.after(() => worker.stop()); // NEW
     const input = job(), second = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="task" value="Drawing" vertex="1" parent="1"/></root></mxGraphModel>'; // CHANGE
     input.xml = '<mxfile><diagram id="first" name="First">' + input.xml + '</diagram><diagram id="second" name="Second">' + second + '</diagram></mxfile>'; input.acceptedHash = digest(input.xml); // NEW
     const result = await worker.run(input); assert.deepEqual(result.work.tasks.map(task => task.title), ['Water seedlings']); // CHANGE
@@ -24,7 +25,7 @@ test('production worker routes an edit to its original page when cell IDs repeat
     assert.equal(changed.work.acknowledgments.find(ack => ack.id === operation.id)?.status, 'applied'); // NEW
 }); // NEW
 test('production field worker projects permitted tasks and applies commands without project file access', { timeout: 420000 }, async t => { // NEW
-    const worker = createFieldWorker({ executable }); t.after(() => worker.stop()); // NEW
+    const worker = createFieldWorker({ spawnProcess: electronFixtures.fieldWorkerLauncher(t), executable }); t.after(() => worker.stop()); // NEW
     const input = job(), result = await worker.run(input); // NEW
     assert.equal(result.work.tasks.length, 1); assert.equal(result.work.tasks[0].title, 'Water seedlings'); // NEW
     const operation = { id: 'phone:1', taskId: 'task', field: 'annotation', value: 'Watered carefully', version: { time: 100, deviceId: 'phone', counter: 1 } }; // CHANGE

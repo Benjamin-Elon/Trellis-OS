@@ -1,6 +1,9 @@
 # Campaign paths and image names are supplied by qualify-hosted-local.mjs. # NEW
 services:
   hosting:
+    security_opt: &renderer-security
+      - no-new-privileges:true
+      - seccomp=./hosted-renderer-seccomp.json
     image: ${TRELLIS_RUNTIME_IMAGE:?Run the qualification preparation first}
     build:
       context: ${TRELLIS_PACKAGE:?Missing generated package}
@@ -46,8 +49,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 6
-    networks: [qualification]
+    networks: [qualification, host-ports]
   hosting-windows: # NEW: Windows acceptance has its own disposable worker and grant.
+    security_opt: *renderer-security
     image: ${TRELLIS_RUNTIME_IMAGE:?Missing runtime image}
     init: true
     user: "10001:10001"
@@ -59,12 +63,13 @@ services:
       - windows-hosting-data:/var/lib/trellis-hosted-pilot
     ports:
       - "127.0.0.1:23004:23004/tcp"
+      - "127.0.0.1:23004:23004/udp"
     healthcheck:
       test: ["CMD", "node", "scripts/hosted-local-health.mjs", "hosting"]
       interval: 5s
       timeout: 3s
       retries: 6
-    networks: [qualification]
+    networks: [qualification, host-ports]
   proxy:
     image: nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     entrypoint: ["nginx", "-g", "daemon off;"]
@@ -115,6 +120,7 @@ services:
       - peer-data:/var/lib/trellis-peer
     networks: [qualification]
   runner:
+    security_opt: *renderer-security
     image: ${TRELLIS_QUALIFICATION_IMAGE:?Missing qualification image}
     profiles: [qualification]
     build:
@@ -146,3 +152,9 @@ volumes:
 networks:
   qualification:
     internal: true
+  host-ports:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+      com.docker.network.bridge.enable_icc: "false"
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"

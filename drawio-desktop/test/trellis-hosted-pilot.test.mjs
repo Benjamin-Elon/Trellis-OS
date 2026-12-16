@@ -17,6 +17,26 @@ async function fixture(t, extra = {}) { // NEW
     const request = { version: 1, scope, descriptor: { shareId: scope.id, diagramId: scope.diagramId, genesisCoordinatorPublicKey: scope.anchor } }; // NEW
     return { root, pilot, request, key, advance: milliseconds => { clock += milliseconds; }, now: () => clock, stats: () => ({ starts, stops, registrations }) }; // NEW
 } // NEW
+test('overlapping hosted heartbeats share a poll and shutdown drains it before releasing ownership', async t => {
+    const started = Promise.withResolvers(), finish = Promise.withResolvers();
+    const f = await fixture(t, { runtime: { poll: () => { started.resolve(); return finish.promise; } } });
+    const hosting = await f.pilot.offer(f.request, { paidThrough: f.now() + 86400000 });
+    await f.pilot.activate({ ...f.request, hosting });
+    const first = f.pilot.tick();
+    await started.promise;
+    const second = f.pilot.tick(), close = f.pilot.close();
+    try {
+        await assert.rejects(f.pilot.tick(), /shutting down/);
+        assert.equal(f.stats().stops, 0);
+        assert.equal(f.pilot.close(), close);
+    } finally { finish.resolve(); }
+    const [a, b] = await Promise.all([first, second, close]);
+    assert.equal(a[0].synchronization, 'verified');
+    assert.deepEqual(a, b);
+    assert.equal(f.stats().starts, 1);
+    assert.equal(f.stats().stops, 1);
+});
+
 test('a live service owner cannot be replaced by another process or operator command', async t => { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-hosted-lock-')), release = await acquireHostingLock(root); // NEW
     try { await assert.rejects(acquireHostingLock(root), /Another hosted pilot owner/); } finally { await release(); assert.ok(path.basename(root).startsWith('trellis-hosted-lock-')); await fs.rm(root, { recursive: true, force: true }); } // NEW

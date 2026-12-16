@@ -1,8 +1,9 @@
 /** Full-application folding in test-owned profiles; no installed user data is opened. */ // CHANGE
-const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), { spawn } = require('node:child_process'); // CHANGE
-test('full production startup preserves native fold controls and dragging', { timeout: 180000 }, async () => { // CHANGE
-    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; const child = spawn(require('electron'), [path.join(__dirname, 'helpers/module-clusters-production-electron.cjs'), '--fold-controls-regression'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); let output = ''; // CHANGE
-    child.stdout.on('data', data => { output += data; process.stdout.write(data); }); // CHANGE: show progress while real local services start.
-    child.stderr.on('data', data => { output += data; }); const timeout = setTimeout(() => child.kill(), 170000); // CHANGE
-    try { const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); }); assert.equal(code, 0, output); assert.match(output, /Full-production native folding and dragging passed/); } finally { clearTimeout(timeout); } // CHANGE
+const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), { runProductionFixture } = require('./helpers/electron-shutdown.cjs'); // CHANGE
+test('full production startup preserves native fold controls and dragging', { timeout: 270000 }, async () => { // CHANGE
+    const result = await runProductionFixture(path.join(__dirname, 'helpers/module-clusters-production-electron.cjs'), { TRELLIS_FIXTURE_LIVE_OUTPUT: '1' }, 170000, ['--fold-controls-regression']);
+    const output = result.stdout + result.stderr;
+    assert.equal(result.code, 0, output);
+    assert.match(output, /PRODUCTION_CLEANUP:.*"code":0,"ownedChildrenAlive":0/);
+    assert.match(output, /Full-production native folding and dragging passed/); // CHANGE
 }); // CHANGE

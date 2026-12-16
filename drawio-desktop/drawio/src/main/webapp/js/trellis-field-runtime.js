@@ -27,6 +27,18 @@
         } // CHANGE
         return drawing.map(cell => decoder.getObject(cell.id)); // CHANGE: only authorized cells participate in export bounds, selection and regions.
     } // CHANGE
+    /** Freeze the light export theme on a detached preview before embedding it as a passive SVG. */
+    function normalizePreviewColors(svg) {
+        for (const element of [svg, ...svg.querySelectorAll('[style]')]) {
+            if (!element.style) continue;
+            for (const property of Array.from(element.style)) {
+                const value = element.style.getPropertyValue(property);
+                if (value.includes('light-dark(')) {
+                    element.style.setProperty(property, mxUtils.getLightDarkColor(value, null, null, true).light);
+                }
+            }
+        }
+    }
     /** Use the production graph/exporter in a disposable host without changing the live view or selection. */ // CHANGE
     function renderGarden(graph,drawing,gardenObjectKind) { // CHANGE
         const copies = copyGarden(graph,drawing), host = document.createElement('div'); let render; // CHANGE
@@ -64,7 +76,14 @@
         identitySession().then(value => { if (!notified) session = value; }, error => {
             if (!notified && !root.__trellisClosing) console.warn('Field identity unavailable', error.message);
         });
-        if (!worker) root.trellisIdentity.onStatus(value => { notified = true; if (session?.identityId !== value.session?.identityId || session?.deviceId !== value.session?.deviceId) lastPublishedHash = ''; session = value.session; }); // CHANGE: publication caching cannot cross an identity switch or lock.
+        if (!worker) {
+            const unsubscribe = root.trellisIdentity.onStatus(value => {
+                notified = true;
+                if (session?.identityId !== value.session?.identityId || session?.deviceId !== value.session?.deviceId) lastPublishedHash = '';
+                session = value.session;
+            });
+            if (unsubscribe) (ui.destroyFunctions ||= []).push(unsubscribe);
+        }
         const cells = () => Object.values(model.cells || {});
         const users = () => graph.__trellisUsers || root.Trellis?.users;
         const commands = () => root.Trellis?.taskCommands;
@@ -201,9 +220,7 @@
                 if (!(svgWidth > 0 && svgHeight > 0)) throw new Error('The garden preview has no drawable bounds.'); // NEW
                 const canvas = await new Promise((resolve, reject) => ui.editor.convertImages(svg, converted => {
                     try { // CHANGE: generated theme variables are not permitted in a passive embedded SVG.
-                        for (const element of [converted, ...Array.from(converted.getElementsByTagName('*'))]) { // CHANGE
-                            if (element.style) for (const property of Array.from(element.style)) { const value = element.style.getPropertyValue(property); if (value.includes('light-dark(')) element.style.setProperty(property, mxUtils.getLightDarkColor(value, null, null, true).light); } // CHANGE: reuse the production color parser and freeze the requested light export theme.
-                        } // CHANGE
+                        normalizePreviewColors(converted);
                         root.TrellisContentPolicy?.cleanExport(converted); root.TrellisContentPolicy?.validateSvg(converted); // CHANGE: fail explicitly rather than publishing the policy's placeholder as a garden.
                     } catch (error) { reject(error); return; } // CHANGE
                     const image = new Image(); image.onload = () => { try { const output = document.createElement('canvas'); const scale = Math.min(1, 2048 / Math.max(svgWidth, svgHeight)); output.width = Math.ceil(svgWidth * scale); output.height = Math.ceil(svgHeight * scale); output.getContext('2d').drawImage(image, 0, 0, output.width, output.height); resolve(output); } catch (error) { reject(error); } };
@@ -282,5 +299,5 @@
         // CHANGE: native providers own automatic delivery; interactive editors retain only field version tracking.
         root.Trellis = root.Trellis || {}; root.Trellis.field = { snapshot, ...(worker ? { processIncoming, resetProjection() { lastPublishedHash = ''; lastWork = null; } } : {}) }; // CHANGE
     }
-    root.TrellisFieldRuntime = { install, renderGarden, copyGarden };
+    root.TrellisFieldRuntime = { install, renderGarden, copyGarden, normalizePreviewColors };
 })(window);

@@ -107,41 +107,58 @@
             filters.communityId = selectedCommunity;
             const community = select(communities, selectedCommunity), search = input(filters.search || ''), from = input(filters.from || '', 'date'), to = input(filters.to || '', 'date'), type = select([{ id: '', name: 'All activities' }, ...C.categories.map(id => ({ id, name: categoryName(id) }))], filters.category || ''), location = input(filters.location || ''), cost = select([{ id: '', name: 'Any' }, { id: 'free', name: 'Free' }, { id: 'paid', name: 'Paid' }], filters.cost || ''), format = select([{ id: '', name: 'Any location' }, { id: 'in-person', name: 'In-person' }, { id: 'online', name: 'Online' }], filters.mode || '');
             search.placeholder = 'Search events or courses'; location.placeholder = 'City or venue';
-            for (const [label, control] of [['Community', community], ['Search', search], ['From', from], ['To', to], ['Type', type], ['Location', location], ['Format', format], ['Cost', cost]]) row.append(field(label, control));
-            contextBar.append(row);
+            row.append(field('Community', community), field('Search', search));
+            const advanced = n('details'), extra = n('div', null, 'events-row');
+            advanced.append(n('summary', 'More filters'), extra);
+            for (const [label, control] of [['From', from], ['To', to], ['Type', type], ['Location', location], ['Format', format], ['Cost', cost]]) {
+                extra.append(field(label, control)); if (control.value) advanced.open = true;
+            }
+            contextBar.append(row, advanced);
             const split = n('div', null, 'events-split'), list = n('section', null, 'events-panel events-list'), detail = n('section', null, 'events-panel'); split.append(list, detail); body.append(split);
             let query = 0;
             async function load() {
+                if (!valid(version)) return;
+                const request = ++query;
+                detailRequests.set(detail, (detailRequests.get(detail) || 0) + 1);
+                list.replaceChildren(n('p', 'Checking upcoming activities…')); detail.replaceChildren();
                 const loadingScope = root.TrellisLoading?.begin('events-load', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
                 try { // NEW
                     if (loadingScope) await loadingScope.ready; // NEW
 
-                const request = ++query; filters = { communityId: community.value, search: search.value, from: from.value, to: to.value, category: type.value, location: location.value, cost: cost.value, mode: format.value };
+                if (!valid(version) || request !== query) return;
+                filters = { communityId: community.value, search: search.value, from: from.value, to: to.value, category: type.value, location: location.value, cost: cost.value, mode: format.value };
                 const result = await call('list', { scope: 'community', communityId: community.value, filters }); if (!valid(version) || request !== query) return;
                 list.replaceChildren(n('h4', 'Upcoming activities · ' + result.rows.length + ' results')); detail.replaceChildren(n('p', 'Select an activity to see its full details.'));
                 notice.textContent = result.complete ? '' : 'Some activity information is still arriving. Refresh to check for more results.';
-                async function choose(item) { selectedBrowseId = item.id; selectedBrowseProject = item.projectId; list.querySelectorAll('[data-event-id]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.eventId === item.id))); await showPublished(detail, item, version, community.value); }
+                async function choose(item) { if (request !== query || !valid(version)) return; selectedBrowseId = item.id; selectedBrowseProject = item.projectId; list.querySelectorAll('[data-event-id]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.eventId === item.id))); await showPublished(detail, item, version, community.value); }
                 for (const item of result.rows) {
                     const card = button('', act(() => choose(item))); card.classList.add('events-card'); // CHANGE: retain the factory's semantic button classes.
                     card.dataset.eventId = item.id; // CHANGE
                     card.append(n('strong', item.title), n('span', categoryName(item.category) + (item.repeating ? ' · Repeating event' : '')), n('span', scheduleText(item.matchingOccurrence)), n('span', (item.location.mode === 'online' ? 'Online' : item.location.city || item.location.venue) + ' · ' + price(item)), n('span', item.registration === 'drop-in' ? 'Drop-in' : item.remaining + ' places shown · Contact organiser to confirm', 'events-muted')); list.append(card);
                 }
                 if (!result.rows.length) list.append(n('p', 'No published activities match these filters.'));
-                const chosen = result.rows.find(item => item.id === (route.id || selectedBrowseId) && (!route.projectId || item.projectId === route.projectId)) || result.rows[0];
+                const linked = request === 1 && route.id && route.projectId;
+                const chosen = result.rows.find(item => linked ? item.id === route.id && item.projectId === route.projectId :
+                    item.id === selectedBrowseId && item.projectId === selectedBrowseProject) || (!linked && result.rows[0]);
                 if (chosen) await choose(chosen);
-                else if (route.id && route.projectId) await showPublished(detail, { id: route.id, projectId: route.projectId }, version, community.value);
+                else if (linked) await showPublished(detail, { id: route.id, projectId: route.projectId }, version, community.value);
                 } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
             }
-            for (const control of [community, from, to, type, cost, format]) control.addEventListener('change', act(load));
+            for (const control of [community, from, to, type, cost, format]) control.addEventListener('change', () => { clearTimeout(searchTimer); void load().catch(report); });
             for (const control of [search, location]) control.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = root.setTimeout(() => void load().catch(report), 250); });
-            row.append(button('Refresh', act(load))); await load();
+            row.append(button('Refresh', act(load)), button('Clear filters', act(async () => {
+                clearTimeout(searchTimer);
+                for (const control of [search, from, to, type, location, format, cost]) control.value = '';
+                advanced.open = false;
+                await load();
+            }))); await load();
             } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         }
         async function showPublished(target, item, version) {
             const request = (detailRequests.get(target) || 0) + 1; detailRequests.set(target, request); // NEW
             const result = await call('read', { projectId: item.projectId, id: item.id }); if (!valid(version) || detailRequests.get(target) !== request) return; // CHANGE
             const record = result.record; target.replaceChildren(heading(record.title, [button('Contact organiser', act(async () => { const conversation = await call('contact', { projectId: item.projectId, id: item.id }); await root.TrellisMemberHub.open(options.ui, { ...conversation, view: 'conversation' }); }), 'open')]));
-            target.append(n('p', 'Organiser: ' + (item.projectName || 'Project team')), n('p', record.description), n('p', price(record) + ' · ' + record.location.venue), n('p', record.instructors || ''), n('p', 'Times shown in ' + record.timeZone, 'events-muted'));
+            target.append(n('p', record.registration === 'drop-in' ? 'Drop in without registering.' : 'Message the organiser to request a place. Wait for their confirmation before attending.'), n('p', 'Organiser: ' + (item.projectName || 'Project team')), n('p', record.description), n('p', price(record) + ' · ' + record.location.venue), n('p', record.instructors || ''), n('p', 'Times shown in ' + record.timeZone, 'events-muted'));
             if (record.state !== 'scheduled') target.append(note(record.state === 'cancelled' ? 'This activity has been cancelled.' : 'This activity is archived.'));
             const renderContext = { projectId: item.projectId, id: item.id, manage: false };
             if (record.kind === 'offering') record.outline.sessions.forEach((session, index) => {

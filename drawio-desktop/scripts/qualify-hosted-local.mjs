@@ -1,16 +1,28 @@
 #!/usr/bin/env node
 /** Own one isolated Docker campaign; incomplete or changed-source evidence can never qualify a release. */ // NEW
 import fs from 'node:fs/promises'; // NEW
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import https from 'node:https'; // NEW
+import dockerTls from './lib/hosted-local-tls.cjs';
 import { fileURLToPath } from 'node:url'; // NEW
 import { command, campaignPath, hash, writeJson, until, tapCounts, accepted, requiredStages, localDockerHost, localDockerEnvironment } from './lib/hosted-local.mjs'; // NEW
 import { verifyPackage } from './hosted-local-integrity.mjs'; // NEW
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), artifacts = path.join(source, '.test-artifacts', 'hosted-local'); // NEW
 const suites = ['hosted-local-qualification.test.mjs', 'trellis-hosted-local-runtime.test.mjs', 'trellis-hosting-policy.test.mjs', 'trellis-hosted-pilot.test.mjs', 'trellis-hosting-controller.test.mjs', 'trellis-hosting-engine.test.mjs', 'trellis-field-worker.test.mjs', 'trellis-field-processing.test.mjs', 'trellis-exchange-broker.test.mjs', 'trellis-invitation-exchanges.test.mjs', 'trellis-hosted-pilot-runtime.test.mjs']; // NEW
 const qaFiles = [...suites.map(name => 'test/' + name), 'test/trellis-hosted-local-https.test.mjs', 'test/helpers', 'android-companion/www', 'scripts/qualify-hosted-local.mjs', 'scripts/lib/hosted-local.mjs', 'scripts/hosted-local-windows.mjs', 'scripts/hosted-local-audit.mjs', 'deploy/compose.hosted-local.yml', 'deploy/hosted-local-nginx.conf', 'deploy/Dockerfile.hosted-qualification']; // NEW
-const docker = process.env.TRELLIS_DOCKER || (process.platform === 'win32' ? 'C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe' : 'docker'); // NEW
+qaFiles.push('deploy/hosted-renderer-seccomp.json', 'deploy/moby-profiles-LICENSE');
+qaFiles.push('scripts/lib/hosted-local-tls.cjs', 'test/hosted-renderer-profile.test.mjs');
+suites.push('hosted-renderer-profile.test.mjs');
+qaFiles.push('test/trellis-exchange-vault.test.mjs');
+suites.push('trellis-exchange-vault.test.mjs');
+const seedDatabase = 'trellis_database/Trellis_database.sqlite';
+const docker = process.env.TRELLIS_DOCKER || (process.platform === 'win32' && [
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker/Docker/resources/bin/docker.exe'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs/DockerDesktop/resources/bin/docker.exe')
+].find(file => file && existsSync(file))) || 'docker';
 async function dockerCommand(args, settings = {}) { return command(docker, ['--host', localDockerHost, ...args], { ...settings, env: localDockerEnvironment(settings.env || process.env) }); } // NEW
 const [action = 'help', ...argv] = process.argv.slice(2); // NEW
 const options = {}; for (let i = 0; i < argv.length; i += 2) { if (!['--run'].includes(argv[i]) || !argv[i + 1]) throw Error('Use --run RUN_ID.'); options[argv[i].slice(2)] = argv[i + 1]; } // NEW
@@ -30,11 +42,13 @@ async function prepare() { // NEW
     state = { version: 1, id, project: 'trellis-' + id, createdAt: new Date().toISOString(), owner: crypto.randomUUID() }; report = { version: 1, id, accepted: false, stages: {}, cleanup: { status: 'pending' }, boundaries: ['local Linux containers', 'no systemd, public-network, physical Android, production-capacity or uptime acceptance'] }; await save(); // NEW
     await stage('package', async () => { // NEW
         await command(process.execPath, ['scripts/package-hosted-pilot.mjs', path.join(directory, 'package')], { cwd: source, log: log('package') }); const manifest = await verifyPackage(path.join(directory, 'package')); // NEW
-        for (const item of qaFiles) await fs.cp(path.join(source, item), path.join(directory, 'qualification', item), { recursive: true, filter: name => !name.split(path.sep).some(part => ['node_modules', '.test-artifacts', '.cache'].includes(part)) }); // NEW
+        for (const item of qaFiles) await fs.cp(path.join(source, item), path.join(directory, 'qualification', item), { recursive: true, filter: name => !path.relative(source, name).split(path.sep).some(part => ['node_modules', '.test-artifacts', '.cache'].includes(part)) });
         await fs.copyFile(path.join(source, 'deploy/Dockerfile.hosted-qualification'), path.join(directory, 'qualification/Dockerfile')); // NEW
         state.qaManifest = await snapshot(path.join(directory, 'qualification'), 'qualification'); state.productionManifest = JSON.parse(await fs.readFile(path.join(directory, 'package/source-manifest.json'), 'utf8')).files; // NEW
-        report.sourceHash = hash(JSON.stringify({ production: manifest.sourceHash, qualification: state.qaManifest })); state.sourceHash = report.sourceHash; await save(); // NEW
-        await writeJson(path.join(directory, 'source-manifest.json'), { version: 1, production: state.productionManifest, qualification: state.qaManifest, sourceHash: report.sourceHash }); // NEW
+        // The production Windows city lookup needs this file. Keep it out of the Linux images.
+        report.windowsSeedSha256 = state.windowsSeedSha256 = hash(await fs.readFile(path.join(source, seedDatabase)));
+        report.sourceHash = hash(JSON.stringify({ production: manifest.sourceHash, qualification: state.qaManifest, windowsSeedSha256: state.windowsSeedSha256 })); state.sourceHash = report.sourceHash; await save();
+        await writeJson(path.join(directory, 'source-manifest.json'), { version: 1, production: state.productionManifest, qualification: state.qaManifest, windowsSeedSha256: state.windowsSeedSha256, sourceHash: report.sourceHash });
         return manifest; // NEW
     }); console.log('Run ID: ' + id); return id; // NEW
 } // NEW
@@ -45,6 +59,8 @@ async function load() { // NEW
     if (state.version !== 1 || state.id !== options.run || state.project !== 'trellis-' + options.run || report.id !== state.id || typeof state.owner !== 'string') throw Error('Invalid campaign ownership record.'); // NEW
 } // NEW
 async function currentSources() { // NEW
+    if (!state.windowsSeedSha256 || hash(await fs.readFile(path.join(source, seedDatabase))) !== state.windowsSeedSha256)
+        throw Error('Windows seed database missing from manifest or changed since preparation.');
     const packaged = await verifyPackage(path.join(directory, 'package')); if (packaged.sourceHash !== report.stages.package.evidence.sourceHash) throw Error('The prepared package manifest changed.'); // NEW
     if (JSON.stringify(await snapshot(path.join(directory, 'qualification'), 'qualification')) !== JSON.stringify(state.qaManifest)) throw Error('The prepared qualification inputs changed.'); // NEW
     for (const prefix of ['src/main', 'drawio/src/main/webapp']) { const original = state.productionManifest.filter(file => file.path.startsWith(prefix + '/')).map(file => file.path).sort(); const current = (await snapshot(path.join(source, prefix), prefix)).filter(file => !file.path.split('/').includes('WEB-INF')).map(file => file.path).sort(); if (JSON.stringify(current) !== JSON.stringify(original)) throw Error('Production source files were added or removed: ' + prefix); } // NEW
@@ -70,6 +86,8 @@ function environment() { // NEW
 async function compose(args, settings = {}) { // NEW
     const filename = path.join(directory, 'qualification/deploy/compose.hosted-local.yml'), expected = state.qaManifest.find(file => file.path === 'qualification/deploy/compose.hosted-local.yml'); // NEW
     if (!expected || hash(await fs.readFile(filename)) !== expected.sha256) throw Error('Campaign Compose configuration changed; no Docker resources were modified.'); // NEW
+    const seccomp = state.qaManifest.find(file => file.path === 'qualification/deploy/hosted-renderer-seccomp.json');
+    if (seccomp && hash(await fs.readFile(path.join(directory, seccomp.path))) !== seccomp.sha256) throw Error('Campaign renderer profile changed.');
     return dockerCommand(['compose', '--project-name', state.project, '--file', filename, '--profile', 'qualification', ...args], { cwd: source, env: environment(), log: log(settings.name || 'compose'), ...settings }); // NEW
 } // NEW
 async function build() { // NEW
@@ -86,10 +104,10 @@ async function certificates() { // NEW
         await fs.writeFile(path.join(directory, 'private/leaf.cnf'), 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:broker,IP:127.0.0.1\n'); // NEW
         await dockerCommand([...mount, 'x509', '-req', '-in', '/ca/server.csr', '-CA', '/ca/ca.crt', '-CAkey', '/ca/ca.key', '-CAcreateserial', '-out', '/tls/server.crt', '-days', '7', '-extfile', '/ca/leaf.cnf'], { log: log('certificates') }); // NEW
         await dockerCommand(['run', '--rm', '--user', '0:0', '--entrypoint', 'chmod', '--mount', 'type=bind,source=' + path.join(directory, 'tls') + ',target=/tls', image, '444', '/tls/server.key', '/tls/server.crt'], { log: log('certificates') }); // NEW: the isolated proxy UID needs leaf-key read access; no other service mounts this directory.
-        const ca = new crypto.X509Certificate(await fs.readFile(path.join(directory, 'private/ca.crt'))); state.caThumbprint = ca.fingerprint.replaceAll(':', ''); await save(); // NEW
-        if (process.platform === 'win32') await powershell('Import-Certificate -FilePath $env:TRELLIS_CA_CERT -CertStoreLocation Cert:\\CurrentUser\\Root | Out-Null', { TRELLIS_CA_CERT: path.join(directory, 'private/ca.crt') }); // NEW
-        else throw Error('Real Windows-client qualification requires a Windows host and its current-user certificate store.'); // NEW
-        return { thumbprint: state.caThumbprint, validTo: ca.validTo, trustStore: 'CurrentUser/Root' }; // NEW
+        const ca = new crypto.X509Certificate(await fs.readFile(path.join(directory, 'private/ca.crt')));
+        await fs.unlink(path.join(directory, 'private/ca.key'));
+        // Linux and Windows fixtures receive NODE_EXTRA_CA_CERTS. Host probes pass ca explicitly.
+        return { thumbprint: ca.fingerprint256, validTo: ca.validTo, trustStore: 'process' };
     }); // NEW
 } // NEW
 async function powershell(script, env = {}) { return command('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$ErrorActionPreference = "Stop"; ' + script], { env: { ...process.env, ...env }, log: log('certificates'), timeout: 30000 }); } // NEW
@@ -98,7 +116,11 @@ async function peer(input) { const result = await compose(['exec', '-T', 'peer',
 async function audit() { const input = await fs.readFile(path.join(directory, 'qualification/scripts/hosted-local-audit.mjs'), 'utf8'); return JSON.parse((await compose(['exec', '-T', 'hosting', 'node', '--input-type=module'], { input, name: 'isolation' })).stdout); } // NEW
 async function operator(args) { await compose(['run', '--rm', '--no-deps', 'operator', 'scripts/hosted-pilot.mjs', ...args, '--data', '/var/lib/trellis-hosted-pilot'], { name: 'operator' }); } // NEW
 export async function brokerRequest(origin, ca, method, route, body, capability) { // NEW
-    return new Promise((resolve, reject) => { const bytes = body === undefined ? undefined : JSON.stringify(body); const request = https.request(new URL(route, origin), { method, ca, rejectUnauthorized: true, timeout: 15000, headers: { ...(bytes ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(bytes) } : {}), ...(capability ? { Authorization: 'Bearer ' + capability } : {}) } }, response => { let text = ''; response.on('data', chunk => { text += chunk; }); response.on('end', () => { if (response.statusCode >= 400) reject(Error('Broker HTTP ' + response.statusCode)); else { try { resolve(JSON.parse(text)); } catch { resolve(text); } } }); }); request.on('error', reject); request.on('timeout', () => request.destroy(Error('Broker timed out.'))); request.end(bytes); }); // NEW
+    const agent = new https.Agent({ keepAlive: false });
+    if (state?.dockerPipe && origin === 'https://localhost:8443') {
+        agent.createConnection = () => dockerTls.connect({ docker, project: state.project, ca });
+    }
+    return new Promise((resolve, reject) => { const bytes = body === undefined ? undefined : JSON.stringify(body); const request = https.request(new URL(route, origin), { agent, method, ca, rejectUnauthorized: true, timeout: 15000, headers: { ...(bytes ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(bytes) } : {}), ...(capability ? { Authorization: 'Bearer ' + capability } : {}) } }, response => { let text = ''; response.on('data', chunk => { text += chunk; }); response.on('end', () => { if (response.statusCode >= 400) reject(Error('Broker HTTP ' + response.statusCode)); else { try { resolve(JSON.parse(text)); } catch { resolve(text); } } }); }); request.on('error', reject); request.on('timeout', () => request.destroy(Error('Broker timed out.'))); request.end(bytes); }); // NEW
 } // NEW
 async function linuxTests() { // NEW
     await currentSources(); await stage('linux-suites', async () => { const result = await compose(['run', '--rm', '--no-deps', 'runner', '--test', '--test-concurrency=1', '--test-reporter=tap', ...suites.map(name => 'test/' + name)], { name: 'linux-suites' }); return tapCounts(result.stdout); }); // NEW
@@ -148,10 +170,30 @@ async function windows() { // NEW
 } // NEW
 async function down(purge = false) { // NEW
     const errors = []; if (report.stages.windows?.code === 'WINDOWS_SHUTDOWN_UNCONFIRMED') errors.push('Windows client shutdown was not confirmed; retain its profiles for operator review.'); // NEW
-    if (state.servicesCreated) { try { await compose(['logs', '--no-color'], { name: 'service-logs', timeout: 30000 }); await compose(['down', '--timeout', '45', ...(purge ? ['--volumes'] : [])], { name: 'cleanup', timeout: 120000 }); } catch (error) { errors.push(error.message); } } // NEW
+    if (state.servicesCreated) {
+        try { await compose(['logs', '--no-color'], { name: 'service-logs', timeout: 30000 }); }
+        catch (error) { errors.push(error.message); }
+        try { await compose(['down', '--timeout', '45', ...(purge ? ['--volumes'] : [])], { name: 'cleanup', timeout: 120000 }); }
+        catch (error) { errors.push(error.message); }
+    }
     if (state.caThumbprint) { try { await powershell('if ($env:TRELLIS_CA_THUMBPRINT -notmatch "^[A-F0-9]{40}$") { throw "Invalid campaign fingerprint" }; $target = "Cert:\\CurrentUser\\Root\\" + $env:TRELLIS_CA_THUMBPRINT; if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }; if (Test-Path -LiteralPath $target) { throw "Certificate removal was not confirmed" }', { TRELLIS_CA_THUMBPRINT: state.caThumbprint }); delete state.caThumbprint; } catch (error) { errors.push(error.message); } } // NEW
-    if (!errors.length) for (const name of ['private/ca.key', 'tls/server.key']) await fs.rm(path.join(directory, name), { force: true }); // NEW
-    if (purge && !errors.length) for (const entry of await fs.readdir(directory, { withFileTypes: true })) { if (!/^win-[a-f0-9]{12}$/.test(entry.name)) continue; const target = path.resolve(directory, entry.name); if (path.dirname(target) !== directory || entry.isSymbolicLink()) throw Error('Invalid Windows profile cleanup target.'); await fs.copyFile(path.join(target, 'native.log'), log(entry.name)).catch(error => { if (error.code !== 'ENOENT') throw error; }); await fs.rm(target, { recursive: true, force: true }); } // NEW
+    // An unclean client shutdown preserves the profile, never the signing material.
+    for (const name of ['private/ca.key', 'tls/server.key']) {
+        try { await fs.rm(path.join(directory, name), { force: true }); }
+        catch (error) { errors.push(error.message); }
+    }
+    if (purge && !errors.length) for (const entry of await fs.readdir(directory, { withFileTypes: true })) { if (!/^win-[a-f0-9]{12}$/.test(entry.name)) continue; const target = path.resolve(directory, entry.name); if (path.dirname(target) !== directory || entry.isSymbolicLink()) throw Error('Invalid Windows profile cleanup target.'); await fs.copyFile(path.join(target, 'native.log'), log(entry.name)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+        const root = await fs.realpath(tmpdir());
+        const runtime = path.join(root, 'trellis-' + state.id + '-' + entry.name);
+        if (existsSync(runtime)) {
+            if (path.dirname(runtime) !== root || (await fs.lstat(runtime)).isSymbolicLink() ||
+                path.dirname(await fs.realpath(runtime)) !== root ||
+                await fs.readFile(path.join(runtime, '.trellis-owner'), 'utf8') !== target)
+                throw Error('Unexpected Windows runtime profile ownership.');
+            await fs.rm(runtime, { recursive: true });
+        }
+        await fs.rm(target, { recursive: true, force: true });
+    }
     report.cleanup = { status: errors.length ? 'failed' : 'passed', stoppedAt: new Date().toISOString(), volumes: purge ? 'removed' : 'retained', profiles: purge ? 'removed' : 'retained', errors }; await save(); // NEW
     if (errors.length) throw Error('Campaign cleanup incomplete: ' + errors.join('; ')); // NEW
 } // NEW
@@ -163,6 +205,17 @@ async function main() { // NEW
     if (action === 'help') { console.log('node scripts/qualify-hosted-local.mjs prepare|qualify|config|preflight|up|test|windows|verify|down|cleanup [--run run-ID]\nprepare writes only isolated build inputs; qualify runs every gate and stops services afterward.'); return; } // NEW
     if (action === 'prepare' || action === 'qualify' && !options.run) await prepare(); else await load(); // NEW
     if (action === 'prepare') return; // NEW
+    if (action === 'up' || action === 'qualify') {
+        state.dockerPipe = process.env.TRELLIS_LOCAL_DOCKER_TLS === 'pipe';
+        report.windowsTransport = state.dockerPipe ? 'Docker Desktop pipe with authenticated HTTPS' : 'localhost HTTPS port';
+        if (state.dockerPipe) report.boundaries.push('Direct Windows HTTPS port unqualified');
+    }
+    delete process.env.TRELLIS_LOCAL_DOCKER_PROJECT;
+    if (state.dockerPipe) {
+        process.env.TRELLIS_LOCAL_DOCKER_PROJECT = state.project;
+        process.env.TRELLIS_DOCKER = docker;
+    }
+    if (action === 'qualify') delete report.lastError;
     try { // NEW
         if (action === 'qualify') { try { await up(); await linuxTests(); await windows(); } finally { await down(); } if (!await verify()) process.exitCode = 1; } // NEW
         else if (action === 'config') { const result = await compose(['config', '--format', 'json'], { name: 'compose-config', timeout: 30000 }); const value = JSON.parse(result.stdout); console.log('Validated Compose configuration for ' + Object.keys(value.services).length + ' services.'); } else if (action === 'preflight') await preflight(); else if (action === 'up') await up(); else if (action === 'test') await linuxTests(); else if (action === 'windows') await windows(); else if (action === 'down') await down(); else if (action === 'cleanup') await down(true); else if (action === 'verify') { if (!await verify()) process.exitCode = 1; } else throw Error('Unknown qualification command.'); // NEW

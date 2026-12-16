@@ -10,6 +10,7 @@ function installExchangeWorkspaceFixture(window) { // NEW
         return { id, revision: 1, name, state: 'active', currency: 'USD', communityId: 'community-a', visible: true, acceptedEver: true, sizes: [size], pickups: [{ ...pickup }], enrollments: owner ? { [enrollment.id]: enrollment } : [enrollment], timeZone: 'America/Los_Angeles', capacity: 8, allocations: { [pickup.id]: [{ cropKey: 'Carrots', rows: [{ allocated: 12 }], unit: 'kg' }] }, activityByEnrollment: {} }; // NEW
     } // NEW
     const memberSeason = season('member-season', 'Maple Spring CSA', false, 'alice'), secondSeason = season('second-season', 'Cedar Spring CSA', false, 'alice'), ownerSeason = season('owner-season', 'Riverside Spring CSA', true, 'charlie'); // NEW
+    for (const subscriber of [memberSeason, secondSeason]) subscriber.pickups[0].window = { opensAt: Date.UTC(2028,1,29,17), closesAt: Date.UTC(2028,1,29,18) };
     ownerSeason.enrollments.pending = { id: 'pending', member: 'dan', count: 1, status: 'requested', quote, sizeId: size.id }; // NEW
     ownerSeason.pickups.push({ ...pickup, id: 'pickup-future', date: '2030-01-01', plannedDate: '2030-01-01', window: { opensAt: 1893488400000, closesAt: 1893492000000 } }); // NEW
     const seasons = [memberSeason, secondSeason, ownerSeason], records = seasons.map(row => ({ seasonId: row.id, owner: row === ownerSeason, season: row })); // NEW

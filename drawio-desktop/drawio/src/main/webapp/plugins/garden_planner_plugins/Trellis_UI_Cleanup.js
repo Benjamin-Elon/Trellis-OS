@@ -336,24 +336,32 @@
             for (const [element, styles] of labelStyles.get(node) || []) for (const [key, value, priority] of styles) element.style.setProperty(key, value, priority); // NEW
             labelStyles.delete(node); // NEW
         } // NEW
-        function labelColors(node, background, apply) { // NEW
+        // Task cards keep pastel fills in both themes. Their "swimlane" fill is a reference, not a color.
+        function taskTextColor(state) {
+            return state.cell?.getAttribute?.('kanban_card') === '1' ? '#000000' : null;
+        }
+        function labelColors(node, state, apply) {
             if (!node) return; // NEW
+            const taskColor = taskTextColor(state);
             function visit(element, parentBackground) { // NEW
                 let localBackground = parentBackground; // NEW
                 const backgroundValue = element.style.getPropertyValue('background-color'); // NEW
                 if (backgroundValue && backgroundValue !== 'transparent') localBackground = fillColor(backgroundValue); // NEW
+                if (taskColor && element.localName === 'text') apply(element, 'fill', taskColor);
                 for (const key of ['background-color', 'color', 'border-color']) { // NEW
                     const value = element.style.getPropertyValue(key) || (key === 'color' && element.nodeName === 'FONT' ? element.getAttribute('color') : ''); // NEW
-                    if (value) apply(element, key, key === 'background-color' ? fillColor(value) : foreground(value, localBackground)); // NEW
+                    if (!value) continue;
+                    if (key === 'color' && taskColor) apply(element, key, taskColor);
+                    else apply(element, key, key === 'background-color' ? fillColor(value) : foreground(value, localBackground));
                 } // NEW
                 for (const child of element.children) visit(child, localBackground); // NEW
             } // NEW
-            visit(node, background); // NEW
+            visit(node, stateBackground(state));
         } // NEW
         function adaptLabel(state) { // NEW
             const node = state.text?.node; if (!node || !container.contains(node)) return; // NEW
             const saved = new Map(); // NEW
-            labelColors(node, stateBackground(state), (element, key, value) => { // NEW
+            labelColors(node, state, (element, key, value) => {
                 if (value == null) return; // NEW
                 if (!saved.has(element)) saved.set(element, []); // NEW
                 saved.get(element).push([key, element.style.getPropertyValue(key), element.style.getPropertyPriority(key)]); // NEW
@@ -375,9 +383,10 @@
             editorStyles.textContent = ''; if (!area || !state) return; // NEW
             area.id = area.id || 'trellis-live-cell-editor'; area.style.colorScheme = 'light'; // NEW
             const background = fillColor(cellEditor.getBackgroundColor?.(state)); // NEW
-            area.style.backgroundColor = background || 'transparent'; area.style.color = foreground(state.style.fontColor || '#000000', background || stateBackground(state)); // CHANGE
+            area.style.backgroundColor = background || 'transparent';
+            area.style.color = taskTextColor(state) || foreground(state.style.fontColor || '#000000', background || stateBackground(state));
             const rules = []; // NEW
-            labelColors(area, stateBackground(state), (element, key, value) => { // NEW
+            labelColors(area, state, (element, key, value) => {
                 let selector = ''; // NEW
                 for (let current = element; current !== area; current = current.parentElement) selector = '> :nth-child(' + (Array.prototype.indexOf.call(current.parentElement.children, current) + 1) + ')' + selector; // NEW
                 if (element !== area && value != null) rules.push('#' + area.id + selector + '{' + key + ':' + value + '!important}'); // NEW
@@ -535,7 +544,14 @@
                 notify(); // NEW: synchronous measurement is now possible, before this frame paints.
             }); // NEW
         } // NEW
-        const api = graph.__trellisOverlayVisibility = { // NEW
+        // Scheduling outlives pointer release and blur. Suppress only this graph's informational roots.
+        const scheduling = doc.createElement('style');
+        const api = graph.__trellisOverlayVisibility = {
+            setScheduling(active) {
+                if (!active || destroyed) { scheduling.remove(); return; }
+                scheduling.textContent = selector + '{display:none!important;pointer-events:none!important}';
+                (doc.head || doc.documentElement).appendChild(scheduling);
+            }, // NEW
             mark(node) { if (node && node.setAttribute && !destroyed) node.setAttribute('data-trellis-overlay-owner', owner); return node; }, // NEW
             begin(source) { // NEW
                 if (destroyed || source == null) return; // NEW
@@ -564,7 +580,7 @@
             if (destroyed) return; // NEW
             destroyed = true; suppressed = false; sources.clear(); // NEW
             if (pendingFrame != null) cancelFrame(pendingFrame); // NEW
-            style.remove(); // NEW
+            style.remove(); scheduling.remove();
             releases.forEach(name => win.removeEventListener(name, release)); // NEW
             cancellations.forEach(name => win.removeEventListener(name, cancel)); // NEW
             if (graph.removeListener) { graph.removeListener(cancel); graph.removeListener(destroy); } // NEW

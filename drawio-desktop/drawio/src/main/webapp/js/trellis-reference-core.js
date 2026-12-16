@@ -6,7 +6,7 @@
     const ATTR = 'trellis_references_json', PROPOSALS = 'trellis_reference_proposals_json', PIN = 'trellis_reference_pin';
     const CATALOGS = ['equipment_inventory_json', 'task_type_registry_json', 'equipment_capability_registry_json', 'workload_model_json', 'irrigation_catalog_json', 'task_recipe_library_json', 'task_recipe_defaults_json', 'scheduler_climate_model_defaults_json', 'scheduler_climate_model_plant_overrides_json']; // CHANGE
     const OPERATIONAL = {
-        equipment_inventory_json: ['status', 'acquisitionMode', 'availability', 'availabilityStart', 'availabilityEnd', 'availabilityStartDate', 'availabilityEndDate', 'purchaseDate', 'replacementDate', 'replacementDateOverride', 'purchaseCost', 'purchasePrice', 'rentalCostPerDay', 'resaleValue', 'acquisitionCost', 'acquisitionDate', 'storageNotes', 'notes'], // NEW
+        equipment_inventory_json: ['status', 'acquisitionMode', 'availability', 'availabilityStart', 'availabilityEnd', 'availabilityStartDate', 'availabilityEndDate', 'purchaseDate', 'replacementDate', 'replacementDateOverride', 'purchaseCost', 'purchasePrice', 'rentalCostPerDay', 'resaleValue', 'acquisitionCost', 'acquisitionDate', 'quantity', 'storageLocation', 'lastMaintenanceDate', 'storageNotes', 'notes'],
         irrigation_catalog_json: ['stockState', 'stockQuantity']
     };
     const clone = value => JSON.parse(JSON.stringify(value));
@@ -125,6 +125,7 @@
         for (const [entityId, revisionId] of Object.entries(manifest.heads)) {
             const revision = store.revisions[revisionId];
             assert(revision?.id === revisionId && revision.entityId === entityId && object(revision.data), 'Reference revision identity is invalid.');
+            validateArtwork(revision);
             assert(typeof revision.retired === 'boolean', 'Reference retirement state is missing.');
             if (revision.kind.startsWith('table:')) {
                 const table = revision.kind.slice(6), schema = store.schema[table], binding = store.bindings[entityId];
@@ -144,7 +145,7 @@
         }
         for (const kind of CATALOGS) { // NEW
             const records = Object.values(manifest.heads).map(rid => store.revisions[rid]).filter(rev => rev.kind === kind && !rev.retired), items = records.filter(rev => rev.data.item), metadata = records.filter(rev => rev.data.metadata), payloads = records.filter(rev => rev.data.payload); // NEW
-            assert(new Set(items.map(rev => rev.data.item.id)).size === items.length, 'Distinct portable entities share a catalog ID. Map their identities explicitly.'); // NEW
+            checkCatalogIds(kind, items.map(rev => rev.data.item), true);
             assert(metadata.length <= 1 && payloads.length <= 1 && (!items.length || metadata.length === 1) && (!payloads.length || !metadata.length && !items.length), 'Catalog metadata identities must be explicitly mapped.'); // NEW
         } // NEW
         validateRecipeDefaults(store, manifestId); // CHANGE: review, templates and signed replay share assignment integrity checks.
@@ -153,6 +154,16 @@
     function newStore(schema, id = uuid) {
         schemaValid(schema); const current = id();
         return { version: 1, schema: clone(schema), revisions: {}, bindings: {}, manifests: { [current]: { id: current, heads: {} } }, current };
+    }
+    function validateArtwork(record) {
+        if (record?.artwork === undefined) return;
+        const art = record.artwork;
+        assert(record.kind === 'table:Plants' && object(art) && Object.keys(art).length === 4 &&
+            ['seedling','growing','harvest','thumbnail'].every(role => typeof art[role] === 'string' &&
+                /^assets\/[0-9a-f]{16}\.webp$/.test(art[role])), 'Invalid crop artwork references.');
+    }
+    function revisionFields(record) {
+        return { data: record.data, retired: record.retired, ...(record.artwork ? { artwork: record.artwork } : {}) };
     }
     function revision(entityId, kind, data, retired = false, provenance = {}, id = uuid) { return { id: id(), entityId, kind, data: clone(data), retired, provenance: clone(provenance) }; }
     function publish(store, changes, id = uuid) {
@@ -163,6 +174,15 @@
     }
     /** Convert an explicit SQLite snapshot to portable rows, resolving relationships by declared keys. */
     function capture(snapshot, previous = null, provenance = {}, id = uuid) {
+        // Keep managed paths on their plant revision only. The generator's provenance
+        // is also copied to each related nutrient, instruction and variety revision.
+        const cropArt = new Map();
+        if (provenance.source === 'crop-generator' && Array.isArray(provenance.crops)) {
+            provenance = { ...provenance, crops: provenance.crops.map(({ artwork, ...crop }) => {
+                if (artwork) cropArt.set(crop.plantName, artwork);
+                return crop;
+            }) };
+        }
         const store = previous ? clone(previous) : newStore(snapshot.schema, id);
         assert(equal(store.schema, snapshot.schema), 'Reference schema changed; use an explicit schema upgrade.');
         const byKey = new Map(Object.entries(store.bindings).map(([entity, binding]) => [canonical([binding.table, binding.key]), entity]));
@@ -187,12 +207,17 @@
             for (const key of Object.keys(data)) if (/_json$/.test(key) && typeof data[key] === 'string' && data[key].trim()) { try { data[key] = { $json: portableJson(JSON.parse(data[key]), snapshot, rowEntities) }; } catch (error) { throw new Error(table + '.' + key + ': ' + error.message); } } // NEW
             for (const key of ['plant_set_key', 'crop_set_key']) if (typeof data[key] === 'string') data[key] = portableJson(data[key], snapshot, rowEntities, key); // NEW
             const old = store.revisions[store.manifests[store.current].heads[entity]];
-            if (!old || !equal(old.data, data)) changes.push(revision(entity, 'table:' + table, data, old?.retired || false, provenance, id));
+            const artwork = table === 'Plants' ? cropArt.get(data.plant_name) ?? old?.artwork : undefined;
+            if (!old || !equal(old.data, data) || !equal(old.artwork, artwork)) {
+                const next = revision(entity, 'table:' + table, data, old?.retired || false, provenance, id);
+                if (artwork) next.artwork = clone(artwork);
+                changes.push(next);
+            }
         }
         // Deletes become retirement; previous consumers retain their immutable rows.
         for (const [entity, rid] of Object.entries(store.manifests[store.current].heads)) {
             const old = store.revisions[rid];
-            if (old.kind.startsWith('table:') && !present.has(entity) && !old.retired) changes.push(revision(entity, old.kind, old.data, true, provenance, id));
+            if (old.kind.startsWith('table:') && !present.has(entity) && !old.retired) changes.push({ ...revision(entity, old.kind, old.data, true, provenance, id), ...(old.artwork ? { artwork: old.artwork } : {}) });
         }
         return changes.length ? publish(store, changes, id) : validate(store);
     }
@@ -213,6 +238,26 @@
         for (const [entity, rid] of Object.entries(heads)) { const binding = store.bindings[entity]; if (binding?.table === table && Object.entries(key).every(([name, value]) => String(binding.key[name]) === String(value))) return { ...clone(store.revisions[rid].data), ...binding.key }; } // NEW
         return null; // NEW
     } // NEW
+    function checkCatalogIds(kind, items, portable = false) {
+        const seen = new Map();
+        const label = item => item.name || item.plantName || item.label;
+        for (const item of items) {
+            if (typeof item.id !== 'string' || !item.id) {
+                const reason = item.id == null || item.id === '' ? 'Missing' : 'Invalid';
+                const name = label(item);
+                throw new Error(reason + ' item ID in ' + kind + (name ? ' for "' + name + '"' : '') +
+                    (reason === 'Invalid' ? ' (' + JSON.stringify(item.id) + ')' : '') + '. Expected a non-empty string.');
+            }
+            if (seen.has(item.id)) {
+                const names = [label(seen.get(item.id)), label(item)].filter(Boolean);
+                throw new Error('Duplicate item ID "' + item.id + '" in ' + kind +
+                    (names.length ? ' for ' + names.map(name => '"' + name + '"').join(' and ') : '') +
+                    '.' + (portable ? ' Map their identities explicitly.' : ''));
+            }
+            seen.set(item.id, item);
+        }
+        return seen;
+    }
     function catalogDefinition(kind, payload) {
         const data = clone(payload), fields = [...(OPERATIONAL[kind] || [])]; // CHANGE
         if (kind === 'task_recipe_library_json') fields.push('ownerUserId', 'ownerName', 'createdByUserId', 'updatedByUserId'); // NEW: garden ownership replaces recipe-user policy in portable definitions.
@@ -225,22 +270,25 @@
         const old = Object.values(store.manifests[store.current].heads).map(rid => store.revisions[rid]).filter(rev => rev.kind === kind), changes = []; // CHANGE
         function change(previous, value) { if (!previous || !equal(resolvePortableValue(store, store.manifests[store.current].heads, previous.data), value) || previous.retired) changes.push(revision(previous?.entityId || id(), kind, value, false, provenance, id)); } // CHANGE
         if (Array.isArray(data.items)) { // NEW: every reusable item can be selected and decided separately.
-            const seen = new Set(); // NEW
-            for (const item of data.items) { assert(typeof item.id === 'string' && item.id && !seen.has(item.id), 'Catalog items need unique stable IDs.'); seen.add(item.id); change(old.find(rev => rev.data.item?.id === item.id), { item }); } // NEW
+            const seen = checkCatalogIds(kind, data.items);
+            for (const item of data.items) change(old.find(rev => rev.data.item?.id === item.id), { item });
             change(old.find(rev => rev.data.metadata), { metadata: Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'items')) }); // NEW
             for (const previous of old.filter(rev => rev.data.item && !seen.has(rev.data.item.id) && !rev.retired)) changes.push(revision(previous.entityId, kind, previous.data, true, provenance, id)); // NEW
         } else change(old.find(rev => rev.data.payload), { payload: data }); // NEW
         return changes; // CHANGE
     }
     const CATALOG_RELATIONSHIPS = { equipmentIds: 'equipment_inventory_json', capabilities: 'equipment_capability_registry_json', requiredCapabilities: 'equipment_capability_registry_json', optionalCapabilities: 'equipment_capability_registry_json', recommendedCapabilities: 'equipment_capability_registry_json', capabilityId: 'equipment_capability_registry_json', relevantTaskTypes: 'task_type_registry_json', taskTypeId: 'task_type_registry_json' }; // NEW
-    function encodeCatalogReferences(store, value, key = '') { // NEW
+    function encodeCatalogReferences(store, value, key = '', links = new Map()) { // NEW
         if (value == null || value === '') return value; // NEW
-        if (Array.isArray(value)) return value.map(item => encodeCatalogReferences(store, item, key)); // NEW
-        if (object(value)) { if (value.$ref) return value; return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, encodeCatalogReferences(store, item, name)])); } // NEW
+        if (Array.isArray(value)) return value.map(item => encodeCatalogReferences(store, item, key, links)); // NEW
+        if (object(value)) { if (value.$ref) return value; return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, encodeCatalogReferences(store, item, name, links)])); } // NEW
         const heads = store.manifests[store.current].heads; // NEW
         if (key === 'relevantCropIds') { const binding = Object.entries(store.bindings).find(([entity, binding]) => heads[entity] && binding.table === 'Plants' && String(binding.key.plant_id) === String(value)); assert(binding, 'Select an accepted crop before linking equipment to it.'); return { $ref: binding[0], column: 'plant_id', format: 'text' }; } // CHANGE
         const kind = CATALOG_RELATIONSHIPS[key]; if (!kind) return value; // NEW
-        const targets = Object.entries(heads).filter(([, rid]) => store.revisions[rid].kind === kind && store.revisions[rid].data.item?.id === value); // NEW
+        const cacheKey = JSON.stringify([kind, value]);
+        if (links.has(cacheKey)) return { $ref: links.get(cacheKey), column: 'id' };
+        const targets = Object.entries(heads).filter(([, rid]) => store.revisions[rid].kind === kind && store.revisions[rid].data.item?.id === value);
+        if (targets.length === 1) links.set(cacheKey, targets[0][0]); // NEW
         assert(targets.length === 1, 'A catalog dependency is missing or ambiguous: ' + key + ' ' + value); return { $ref: targets[0][0], column: 'id' }; // NEW
     } // NEW
     function resolvePortableValue(store, heads, value) { // NEW
@@ -255,28 +303,30 @@
         const collected = Object.entries(payloads).filter(([, payload]) => payload != null).flatMap(([kind, payload]) => catalogChanges(store, kind, payload, provenance, id)); // CHANGE: copying a missing optional catalog preserves its absence.
         const candidate = collected.length ? publish(store, collected, id) : store; // NEW: large source snapshots are copied once for a catalog batch.
         const changes = [], heads = candidate.manifests[candidate.current].heads; // NEW
-        const defaultRecipes = new Set(recipeDefaultItems(candidate).map(item => item.recipeId)); // CHANGE
-        for (const [entity, rid] of Object.entries(heads)) { const previous = candidate.revisions[rid], defaultRecipe = !previous.retired && previous.kind === 'task_recipe_library_json' && defaultRecipes.has(previous.data.item?.id); if (!Object.hasOwn(payloads, previous.kind) && !defaultRecipe) continue; let data = encodeCatalogReferences(candidate, previous.data); // CHANGE
+        const defaultRecipes = new Set(recipeDefaultItems(candidate).map(item => item.recipeId));
+        const reference = defaultRecipes.size ? recipeIndex(candidate, heads) : null, links = new Map(); // CHANGE
+        for (const [entity, rid] of Object.entries(heads)) { const previous = candidate.revisions[rid], defaultRecipe = !previous.retired && previous.kind === 'task_recipe_library_json' && defaultRecipes.has(previous.data.item?.id); if (!Object.hasOwn(payloads, previous.kind) && !defaultRecipe) continue; let data = encodeCatalogReferences(candidate, previous.data, '', links); // CHANGE
             if (defaultRecipe) { // CHANGE: default dependency closures remain portable when crops have different local numeric keys.
-                const item = resolvePortableValue(candidate, heads, data.item), crop = recipeTableReference(candidate, 'Plants', 'plant_id', item.plantId); // CHANGE
-                data = { item: { ...item, plantId: crop, methodIds: item.methodIds.map(value => recipeTableReference(candidate, 'PlantingMethods', 'method_id', value)), growthStageKeys: item.growthStageKeys.map(value => value === 'mature' ? value : recipeTableReference(candidate, 'PlantGrowthStages', 'stage_key', value, item.plantId)) } }; // CHANGE
+                const item = resolvePortableValue(candidate, heads, data.item), crop = reference('Plants', 'plant_id', item.plantId); // CHANGE
+                data = { item: { ...data.item, plantId: crop, methodIds: item.methodIds.map(value => reference('PlantingMethods', 'method_id', value)), growthStageKeys: item.growthStageKeys.map(value => value === 'mature' ? value : reference('PlantGrowthStages', 'stage_key', value, item.plantId)) } }; // CHANGE
             } // CHANGE
-            if (previous.kind === 'task_recipe_defaults_json' && data.item) data = { item: encodeRecipeDefault(candidate, data.item) }; // CHANGE
+            if (!previous.retired && previous.kind === 'task_recipe_defaults_json' && data.item) data = { item: encodeRecipeDefault(candidate, data.item, reference) }; // CHANGE
             if (previous.kind === 'scheduler_climate_model_plant_overrides_json' && data.payload && !data.payload.$entries) data = { payload: { $entries: Object.entries(data.payload).map(([key, value]) => { const match = /^(.*)::(\d+)$/.exec(key); assert(match, 'Invalid climate override identity.'); const city = Object.entries(heads).find(([, rid]) => candidate.revisions[rid].kind === 'table:Cities' && String(candidate.revisions[rid].data.city_name).trim().toLowerCase() === match[1]), plant = Object.entries(candidate.bindings).find(([entity, binding]) => heads[entity] && binding.table === 'Plants' && String(binding.key.plant_id) === match[2]); assert(city && plant, 'A climate override dependency is missing.'); return [{ $join: [{ $ref: city[0], column: 'city_name', format: 'lower' }, { $ref: plant[0], column: 'plant_id' }], separator: '::' }, value]; }) } }; // NEW
             if (!equal(previous.data, data)) changes.push(revision(entity, previous.kind, data, previous.retired, provenance, id)); // CHANGE
         } // NEW
         return changes.length ? publish(candidate, changes, id) : candidate; // NEW
     } // NEW
     function putCatalog(store, kind, payload, provenance = {}, id = uuid) { return putCatalogBatch(store, { [kind]: payload }, provenance, id); } // NEW
-    function catalog(store, kind, manifestId = store.current) {
+    function catalog(store, kind, manifestId = store.current, itemId = null) {
         validate(store, manifestId);
         const revisions = Object.values(store.manifests[manifestId].heads).map(rid => store.revisions[rid]).filter(item => item.kind === kind && !item.retired); // CHANGE
         if (!revisions.length) return null; // NEW
         const heads = store.manifests[manifestId].heads; // NEW
         const payload = revisions.find(rev => rev.data.payload); if (payload) return resolvePortableValue(store, heads, payload.data.payload); // CHANGE
         const metadata = revisions.find(rev => rev.data.metadata); assert(metadata, 'Catalog metadata is missing.'); // NEW
-        const items = revisions.filter(rev => rev.data.item).map(rev => resolvePortableValue(store, heads, rev.data.item)); // CHANGE
-        assert(new Set(items.map(item => item.id)).size === items.length, 'Distinct portable entities share a catalog ID. Map their identities explicitly.'); // NEW
+        const items = revisions.filter(rev => rev.data.item && (itemId == null || rev.data.item.id === itemId))
+            .map(rev => resolvePortableValue(store, heads, rev.data.item)); // CHANGE
+        checkCatalogIds(kind, items, true);
         return { ...clone(metadata.data.metadata), items: items.sort((a, b) => String(a.id).localeCompare(String(b.id), 'en')) }; // NEW
     }
     /** Arrays are intentional ordered values. Overlapping changes require an explicit owner choice. */
@@ -302,7 +352,7 @@
         const changes = [], before = base.manifests[base.current].heads;
         for (const [entity, rid] of Object.entries(candidate.manifests[candidate.current].heads)) {
             const old = base.revisions[before[entity]], next = candidate.revisions[rid];
-            if (!old || !equal([old.data, old.retired], [next.data, next.retired])) changes.push({ entityId: entity, base: old ? clone(old) : null, candidate: clone(next), binding: cloneDefined(candidate.bindings[entity]) });
+            if (!old || !equal(revisionFields(old), revisionFields(next))) changes.push({ entityId: entity, base: old ? clone(old) : null, candidate: clone(next), binding: cloneDefined(candidate.bindings[entity]) });
         }
         assert(changes.length > 0, 'There are no definition changes to submit.');
         const allHeads = candidate.manifests[candidate.current].heads, dependencyIds = new Set(); // NEW
@@ -324,6 +374,8 @@
         for (const item of value.changes) {
             assert(!root.TrellisContentPolicy || root.TrellisContentPolicy.isSafeIdentifier(item.entityId) && root.TrellisContentPolicy.isSafeIdentifier(item.candidate?.id), 'Invalid reference item identity.'); // NEW
             assert(typeof item.entityId === 'string' && !entities.has(item.entityId) && item.candidate?.entityId === item.entityId && object(item.candidate.data) && typeof item.candidate.retired === 'boolean', 'Malformed proposal item.'); entities.add(item.entityId);
+            validateArtwork(item.candidate);
+            validateArtwork(item.base);
             assert(!item.base || item.base.entityId === item.entityId && item.base.kind === item.candidate.kind, 'Proposal base identity mismatch.');
         }
         return value;
@@ -358,9 +410,13 @@
             const current = store.revisions[heads[item.entityId]], incoming = item.candidate;
             assert(!current || current.kind === incoming.kind, 'Portable identity kind mismatch.');
             // An unknown UUID is explicitly adopted as a distinct entity; names and numbers never match identities.
-            const result = !current ? { value: { data: clone(incoming.data), retired: incoming.retired }, conflicts: [] } : merge(item.base ? { data: item.base.data, retired: item.base.retired } : undefined, { data: current.data, retired: current.retired }, { data: incoming.data, retired: incoming.retired }, resolutions[item.entityId] || {}); // NEW
+            const result = !current ? { value: clone(revisionFields(incoming)), conflicts: [] } : merge(item.base ? revisionFields(item.base) : undefined, revisionFields(current), revisionFields(incoming), resolutions[item.entityId] || {}); // NEW
             result.conflicts.forEach(conflict => conflicts.push({ entityId: item.entityId, ...conflict }));
-            if (!current || !equal(result.value, { data: current.data, retired: current.retired })) changes.push(revision(item.entityId, incoming.kind, result.value.data, result.value.retired, { ...incoming.provenance, proposalId: request.id, author: request.author }, id));
+            if (!current || !equal(result.value, revisionFields(current))) {
+                const nextRevision = revision(item.entityId, incoming.kind, result.value.data, result.value.retired, { ...incoming.provenance, proposalId: request.id, author: request.author }, id);
+                if (result.value.artwork) nextRevision.artwork = result.value.artwork;
+                changes.push(nextRevision);
+            }
         }
         const result = changes.length ? publish(next, changes, id) : next;
         return { store: result, conflicts, selected: [...selected], mappedSelected: [...chosen] }; // CHANGE: decisions retain the submitted identities for idempotency and sender receipts.
@@ -443,7 +499,7 @@
 
     function retire(store, entity, retired, provenance = {}, id = uuid) {
         validate(store); const current = store.revisions[store.manifests[store.current].heads[entity]]; assert(current, 'Unknown reference entity.');
-        return publish(store, [revision(entity, current.kind, current.data, !!retired, provenance, id)], id);
+        return publish(store, [{ ...revision(entity, current.kind, current.data, !!retired, provenance, id), ...(current.artwork ? { artwork: current.artwork } : {}) }], id);
     }
     function template(store, id = uuid) {
         validate(store); const heads = clone(store.manifests[store.current].heads), current = id();
@@ -510,20 +566,38 @@
         return Object.values(heads).map(rid => store.revisions[rid]).filter(row => row.kind === RECIPE_DEFAULTS && !row.retired && row.data.item).map(row => resolvePortableValue(store, heads, row.data.item)); // CHANGE
     } // CHANGE
     /** Encode each assignment dependency explicitly, including crop-scoped grown-for stages. */ // CHANGE
-    function recipeTableReference(store, table, column, value, cropId) { // CHANGE
-            const heads = store.manifests[store.current].heads; // CHANGE
-            const matches = Object.entries(heads).filter(([entity, rid]) => { // CHANGE
-                const row = store.revisions[rid], binding = store.bindings[entity]; // CHANGE
-                return !row.retired && binding?.table === table && String(binding.key[column] ?? row.data[column]) === String(value) && (cropId == null || Number(resolvePortableValue(store, heads, row.data.plant_id)) === cropId); // CHANGE
-            }); // CHANGE
-            assert(matches.length === 1, 'A default recipe dependency is missing or ambiguous: ' + table); return { $ref: matches[0][0], column }; // CHANGE
-    } // CHANGE
-    function encodeRecipeDefault(store, item) { // CHANGE
-        const heads = store.manifests[store.current].heads, decoded = resolvePortableValue(store, heads, item); // CHANGE
-        const recipes = Object.entries(heads).filter(([, rid]) => { const row = store.revisions[rid]; return row.kind === RECIPE_CATALOG && !row.retired && row.data.item?.id === decoded.recipeId; }); // CHANGE
-        assert(recipes.length === 1, 'The default recipe is unavailable.'); // CHANGE
-        return { ...decoded, plantId: recipeTableReference(store, 'Plants', 'plant_id', decoded.plantId), varietyId: decoded.varietyId == null ? null : recipeTableReference(store, 'PlantVarieties', 'variety_id', decoded.varietyId, decoded.plantId), methodId: recipeTableReference(store, 'PlantingMethods', 'method_id', decoded.methodId), growthStageKey: decoded.growthStageKey === 'mature' ? 'mature' : recipeTableReference(store, 'PlantGrowthStages', 'stage_key', decoded.growthStageKey, decoded.plantId), recipeId: { $ref: recipes[0][0], column: 'id' } }; // CHANGE
-    } // CHANGE
+    // Resolve every dependency against this candidate exactly once per batch. The
+    // key includes the crop because stage keys can repeat across the collection.
+    function recipeIndex(store, heads) {
+        const index = new Map();
+        const columns = { Plants:'plant_id', PlantingMethods:'method_id', PlantVarieties:'variety_id', PlantGrowthStages:'stage_key' };
+        function key(table, value, cropId) { return JSON.stringify([table, String(value), cropId ?? null]); }
+        function put(k, entity) { index.set(k, index.has(k) ? null : entity); }
+        for (const [entity, rid] of Object.entries(heads)) {
+            const row = store.revisions[rid], binding = store.bindings[entity];
+            if (row.retired) continue;
+            if (row.kind === RECIPE_CATALOG && row.data.item) put(key(RECIPE_CATALOG, row.data.item.id), entity);
+            if (!binding || !Object.hasOwn(columns, binding.table)) continue;
+            const table = binding.table, column = columns[table];
+            const crop = table === 'PlantGrowthStages' || table === 'PlantVarieties'
+                ? Number(resolvePortableValue(store, heads, row.data.plant_id)) : null;
+            put(key(table, binding.key[column] ?? row.data[column], crop), entity);
+        }
+        return (table, column, value, cropId) => {
+            const entity = index.get(key(table, value, cropId));
+            assert(entity, table === RECIPE_CATALOG ? 'The default recipe is unavailable.' :
+                'A default recipe dependency is missing or ambiguous: ' + table);
+            return { $ref: entity, column };
+        };
+    }
+    function encodeRecipeDefault(store, item, reference) {
+        const decoded = resolvePortableValue(store, store.manifests[store.current].heads, item);
+        return { ...decoded, plantId: reference('Plants', 'plant_id', decoded.plantId),
+            varietyId: decoded.varietyId == null ? null : reference('PlantVarieties', 'variety_id', decoded.varietyId, decoded.plantId),
+            methodId: reference('PlantingMethods', 'method_id', decoded.methodId),
+            growthStageKey: decoded.growthStageKey === 'mature' ? 'mature' : reference('PlantGrowthStages', 'stage_key', decoded.growthStageKey, decoded.plantId),
+            recipeId: reference(RECIPE_CATALOG, 'id', decoded.recipeId) };
+    }
     /** No active default may outlive its recipe, compatibility or crop/variety definitions. */ // CHANGE
     function validateRecipeDefaults(store, manifestId = store.current) { // CHANGE
         const defaults = recipeDefaultItems(store, manifestId); // CHANGE
@@ -626,6 +700,7 @@
             const old = before.revisions[oldHeads[entity]], next = after.revisions[rid], kind = next.kind;
             const table = kind.startsWith('table:') ? kind.slice(6) : '';
             assert(!old || old.kind === kind, 'A saved default cannot change its type.');
+            assert(equal(old?.artwork, next.artwork), 'Crop artwork requires reference review.');
             if (DEFAULT_FIELDS[table]) {
                 assert(old && old.retired === next.retired, 'This save cannot add or remove a crop or companion definition.');
                 checkDefaultFields(old.data, next.data, DEFAULT_FIELDS[table], access);
@@ -742,7 +817,7 @@
                 validate(oldStore); assert(equal(oldStore.schema, next.schema), 'Reference schema changes require a versioned upgrade.'); // NEW
                 for (const field of ['revisions', 'manifests', 'bindings']) for (const [key, value] of Object.entries(oldStore[field])) assert(equal(next[field][key], value), 'Saved reference revisions, manifests and bindings are immutable.'); // NEW
                 assert(accepted.length, 'Reference changes need an authorized decision.'); // CHANGE
-                const values = store => Object.fromEntries(Object.entries(store.manifests[store.current].heads).map(([entity, rid]) => { const rev = store.revisions[rid]; return [entity, { kind: rev.kind, data: rev.data, retired: rev.retired, provenance: rev.provenance }]; })); // NEW
+                const values = store => Object.fromEntries(Object.entries(store.manifests[store.current].heads).map(([entity, rid]) => { const rev = store.revisions[rid]; return [entity, { kind: rev.kind, ...revisionFields(rev), provenance: rev.provenance }]; })); // NEW
                 let prior = oldStore; const seenManifests = new Set(), seenRevisions = new Set(); // CHANGE
                 for (const decision of accepted) { // CHANGE
                     assert(decision.before === prior.current && next.manifests[decision.after], 'The acceptance preview is stale.');

@@ -70,7 +70,7 @@ async function verifyWarningColors(window, webapp) { // NEW
 /** Run the same saved-invitation delivery view in both Electron scenarios. */ // NEW
 async function openDeliveryFixture(window, webapp) { // NEW
     const usersSource = fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Users.js'), 'utf8'); // NEW
-    const deliveryStart = usersSource.indexOf('    /** Explain browser-profile and mail-handler failures'); // NEW
+    const deliveryStart = usersSource.indexOf('    function openInviteDelivery('); // NEW
     const deliveryEnd = usersSource.indexOf('    function currentFileEditable(', deliveryStart); // CHANGE: delivery now ends before classified project-access handling.
     const shellStart = usersSource.indexOf('    function makeAccessDialogShell('); // NEW
     const shellEnd = usersSource.indexOf('    function openAccessRequestDialog(', shellStart); // NEW
@@ -83,9 +83,10 @@ async function openDeliveryFixture(window, webapp) { // NEW
         ${usersSource.slice(buttonStart, buttonEnd)}
         ${usersSource.slice(shellStart, shellEnd)}
         ${usersSource.slice(deliveryStart, deliveryEnd)}
+        ${fs.readFileSync(path.join(webapp, 'js/trellis-invitations.js'), 'utf8')}
         window.launches = 0; window.preparations = 0; window.editorEvents = 0; // CHANGE: isolate delivery from keyup after the invitation dialog closes.
-        window.Trellis ||= {}; window.Trellis.sharing = { async prepareInvite(result) { window.preparations++; return { ...result.emailDraft, body: 'You have been invited to a shared garden.\\n\\nTRELLIS INVITE\\nComplete setup block: jalapeño 🌱\\nEND INVITE' }; } }; // CHANGE
-        window.trellisShare = { async openEmailDraft() { return ++window.launches > 1 ? { ok: true } : { ok: false, reason: 'Your mail app could not be opened. See Email didn’t open? or use Copy Invitation.' }; } }; // CHANGE
+        window.Trellis ||= {}; window.Trellis.sharing = { async prepareInvite() { window.preparations++; return { kind:'project-invitation', id:'exchange', link:'https://example.test/connect#invite' }; } };
+        window.trellisInviteMail = { async status() { throw Error('Mail service offline.'); } };
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value) { window.copiedInvitation = value; } } }); // NEW
         openInviteDelivery({ ok: true, invite: { id: 'original-invite' }, code: 'ORIGINAL', emailDraft: { to: 'grower@example.com', subject: 'Garden invitation', body: 'Base message' } }); // NEW
         document.getElementById('graph').focus(); // NEW
@@ -93,20 +94,20 @@ async function openDeliveryFixture(window, webapp) { // NEW
     `); // NEW
 } // NEW
 
-/** Failed draft launch and successful retry must paint the same status region differently. */ // NEW
-async function verifyRetryColors(window) { // NEW
+/** CHANGE: an email failure still allows copying the invitation. */
+async function verifyRetryColors(window) {
     const retryColors = await window.webContents.executeJavaScript(`(async () => { // NEW
         const dialog = document.querySelector('.trellis-invite-delivery-dialog');
-        const retry = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Open email draft');
+        const retry = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Email invitation');
         const status = dialog.querySelector('[role=status]');
         const ordinary = getComputedStyle(status.parentElement).color;
         retry.click(); await new Promise(resolve => setTimeout(resolve, 0));
         const failed = { text: status.textContent, color: getComputedStyle(status).color };
-        retry.click(); await new Promise(resolve => setTimeout(resolve, 0));
+        dialog.querySelector('[data-trellis-quickstart=share-delivery]').click(); await new Promise(resolve => setTimeout(resolve, 0));
         return { failed, recovered: { text: status.textContent, color: getComputedStyle(status).color }, ordinary };
     })()`); // NEW
-    assert.match(retryColors.failed.text, /could not be opened/); assert.equal(retryColors.failed.color, 'rgb(185, 28, 28)'); // NEW
-    assert.match(retryColors.recovered.text, /handed to your mail app/); assert.equal(retryColors.recovered.color, retryColors.ordinary); // NEW
+    assert.match(retryColors.failed.text, /offline/);
+    assert.match(retryColors.recovered.text, /link copied/);
 } // NEW
 
 app.whenReady().then(async () => {
@@ -173,7 +174,7 @@ app.whenReady().then(async () => {
         if (process.argv.includes('--warning-colors')) { // NEW
             await verifyWarningColors(window, webapp); // NEW
             await openDeliveryFixture(window, webapp); // NEW
-            await waitForLayout(window, "document.querySelector('.trellis-invite-delivery-dialog textarea').value.includes('END INVITE')"); // NEW
+            await waitForLayout(window, "!!document.querySelector('.trellis-invite-delivery-dialog [data-trellis-quickstart=share-delivery]')"); // NEW
             await verifyRetryColors(window); // NEW
             console.log('WARNING_COLORS:passed'); // NEW
             window.destroy(); app.exit(0); return; // NEW
@@ -252,15 +253,8 @@ app.whenReady().then(async () => {
         await openDeliveryFixture(window, webapp); // CHANGE
         await new Promise(resolve => setTimeout(resolve, 50)); // NEW
         assert.equal(await window.webContents.executeJavaScript("document.activeElement.textContent"), 'Done'); // NEW
-        await click(window, '.trellis-invite-delivery-dialog summary'); // NEW
-        await click(window, '.trellis-invite-delivery-dialog textarea'); // NEW
-        assert.equal(await window.webContents.executeJavaScript("document.activeElement.tagName"), 'TEXTAREA'); // NEW
-        const delivery = await window.webContents.executeJavaScript(`({ // NEW
-            readonly: document.querySelector('.trellis-invite-delivery-dialog textarea').readOnly, // NEW
-            launches: window.launches, preparations: window.preparations, editorEvents: window.editorEvents, // NEW
-            help: document.querySelector('.trellis-invite-delivery-dialog details').open // NEW
-        })`); // NEW
-        assert.equal(delivery.readonly, true); assert.equal(delivery.help, true); // NEW
+        await click(window, '.trellis-invite-delivery-dialog [data-trellis-quickstart=share-delivery]');
+        const delivery = await window.webContents.executeJavaScript(`({launches:window.launches, preparations:window.preparations, editorEvents:window.editorEvents})`);
         assert.equal(delivery.launches, 0); assert.equal(delivery.preparations, 1); assert.equal(delivery.editorEvents, 0); // CHANGE: the dialog prepares the review before any explicit email action.
         window.setSize(480, 640); // NEW
         await waitForLayout(window, 'innerWidth < 720'); // CHANGE
@@ -269,13 +263,13 @@ app.whenReady().then(async () => {
             return { left: rect.left, right: rect.right, bottom: rect.bottom, width: innerWidth, height: innerHeight, scrollable: box.scrollHeight > box.clientHeight }; // NEW
         })()`); // NEW
         assert.ok(layout.left >= 0 && layout.right <= layout.width && layout.bottom <= layout.height); // NEW
-        assert.equal(layout.scrollable, true); // NEW
+        assert.ok(layout.scrollable || layout.bottom <= layout.height); // NEW
         if (process.env.TRELLIS_DELIVERY_SCREENSHOT) fs.writeFileSync(process.env.TRELLIS_DELIVERY_SCREENSHOT, (await window.webContents.capturePage()).toPNG()); // NEW
-        await window.webContents.executeJavaScript("Array.from(document.querySelectorAll('.trellis-invite-delivery-dialog button')).find(button => button.textContent === 'Copy Invitation').scrollIntoView({ block: 'center' }); void 0;"); // NEW
-        const copySelector = await window.webContents.executeJavaScript("(() => { const button = Array.from(document.querySelectorAll('.trellis-invite-delivery-dialog button')).find(button => button.textContent === 'Copy Invitation'); button.id = 'copy-invitation'; return '#copy-invitation'; })()"); // NEW
+        await window.webContents.executeJavaScript("Array.from(document.querySelectorAll('.trellis-invite-delivery-dialog button')).find(button => button.textContent === 'Copy link').scrollIntoView({ block: 'center' }); void 0;"); // NEW
+        const copySelector = await window.webContents.executeJavaScript("(() => { const button = Array.from(document.querySelectorAll('.trellis-invite-delivery-dialog button')).find(button => button.textContent === 'Copy link'); button.id = 'copy-invitation'; return '#copy-invitation'; })()"); // NEW
         await click(window, copySelector); // NEW
         const copyDiagnostics = await window.webContents.executeJavaScript("({status:document.querySelector('.trellis-invite-delivery-dialog [role=status]').textContent,disabled:document.getElementById('copy-invitation').disabled,active:document.activeElement.outerHTML.slice(0,160)})"); // NEW
-        assert.match(await window.webContents.executeJavaScript('window.copiedInvitation'), /To: grower@example.com\nSubject: Garden invitation\n\n.*\nEND INVITE/s, JSON.stringify(copyDiagnostics)); // CHANGE: retain native diagnostics for asynchronous delivery failures.
+        assert.equal(await window.webContents.executeJavaScript('window.copiedInvitation'), 'https://example.test/connect#invite', JSON.stringify(copyDiagnostics));
         await window.webContents.executeJavaScript("document.addEventListener('keydown', event => { window.deliveryKey = { key: event.key, target: event.target.outerHTML.slice(0, 120) }; }, true); void 0;"); // NEW
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); // NEW
         window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); // NEW

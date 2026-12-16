@@ -1,6 +1,7 @@
 /** Drive the actual installed executable through localhost CDP; never substitute a development Electron runtime. */ // NEW
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), assert = require('node:assert/strict'); // NEW
-const { spawn, execFileSync } = require('node:child_process'); // NEW
+const { launchElectronFixture } = require('../test/helpers/electron-shutdown.cjs');
+const { execFileSync } = require('node:child_process'); // NEW
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms)); // NEW
 const hash = filename => crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex'); // NEW
 /** Wait with a bounded deadline while retaining the last useful diagnosis. */ // NEW
@@ -60,9 +61,11 @@ async function qualify(format, packagesDirectory, output) { // NEW
     async function launch() { // NEW
         const stale = findPort(process.env.XDG_CONFIG_HOME); if (stale) fs.rmSync(stale); // NEW
         const log = fs.openSync(path.join(output, 'application.log'), 'a'); // NEW
-        const child = spawn(executable, ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--disable-update', '--disable-gpu', document], { env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined }, detached: true, stdio: ['ignore', log, log] }); fs.closeSync(log); // NEW
-        const state = { child, exited: false, sessions: [], forced: false }; current = state; // NEW
-        state.exit = new Promise(resolve => { child.once('exit', (code, signal) => { state.exited = true; resolve({ code, signal }); }); child.once('error', error => { state.exited = true; resolve({ error: error.message }); }); }); // NEW
+        const fixture = launchElectronFixture(['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--disable-update', '--disable-gpu', document], { env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined }, executable, packaged: true, detached: true, stdio: ['ignore', log, log],
+            requestStop: async () => { if (!state.exited && state.renderer) await state.renderer.evaluate('packageUi.actions.get("exit").funct();true'); },
+            kill: child => process.kill(-child.pid, 'SIGKILL') }); // NEW
+        const state = { child: fixture.child, fixture, exited: false, sessions: [], forced: false }; current = state;
+        fixture.result.finally(() => { state.exited = true; fs.closeSync(log); }).catch(() => {});
         const portFile = await until(() => { if (state.exited) throw Object.assign(new Error('Packaged process exited before debugger startup; see application.log'), { fatal: true }); return findPort(process.env.XDG_CONFIG_HOME); }, 'Packaged debugger startup', 45000); // CHANGE
         const [port, browserPath] = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/); // NEW
         state.browser = await DebugSession.connect('ws://127.0.0.1:' + port + browserPath); state.sessions.push(state.browser); // NEW
@@ -74,7 +77,7 @@ async function qualify(format, packagesDirectory, output) { // NEW
         const processes = (await state.browser.send('SystemInfo.getProcessInfo')).processInfo.filter(process => process.type === 'renderer'); assert.ok(processes.length); // NEW
         const sandbox = processes.map(process => { const status = fs.readFileSync('/proc/' + process.id + '/status', 'utf8'), args = fs.readFileSync('/proc/' + process.id + '/cmdline', 'utf8'); assert.doesNotMatch(args, /--no-sandbox|--disable-setuid-sandbox/); const seccomp = Number(status.match(/^Seccomp:\s*(\d+)/m)?.[1]); assert.equal(seccomp, 2); const appArmor = fs.readFileSync('/proc/' + process.id + '/attr/current', 'utf8').trim(); if (format === 'AppImage') { assert.match(appArmor, /^trellis-os-appimage(?:\s|\/)/); assert.doesNotMatch(appArmor, /unprivileged_userns/); } return { pid: process.id, seccomp, noNewPrivileges: Number(status.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]), appArmor }; }); // CHANGE: verify policy inheritance through the FUSE runtime into the real renderer.
         assert.equal(await run('typeof require'), 'undefined'); record('packaged-startup', { info, url: page.url, sandbox }); // NEW
-        await run('(async()=>{if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:"Package Test",password:"isolated-package-test-password",keepLoggedIn:true,license:{version:"3",termsVersion:"2",oathCompletedAt:new Date().toISOString(),name:"Package Test",signature:"Package Test",email:"package@example.test"}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:"Package Test"}});}return true;})()'); // NEW
+        await run('(async()=>{if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:"Package Test",password:"isolated-package-test-password",keepLoggedIn:true,license:{version:"3",termsVersion: "3", declaration: "ordinary",oathCompletedAt:new Date().toISOString(),name:"Package Test",signature:"Package Test",email:"package@example.test"}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:"Package Test"}});}return true;})()'); // NEW
         await run('(()=>{const connect=[...document.querySelectorAll(".trellis-identity-gate button")].find(button=>button.textContent==="Connect existing identity");if(connect){connect.click();[...document.querySelectorAll(".trellis-identity-gate button")].find(button=>button.textContent==="Back to log in").click();}return true;})()'); // NEW: reuse the established lifecycle fixture navigation to refresh readiness after IPC-created test identities.
         record('identity-prepared'); // NEW
         await until(() => run('!!window.packageUi && TrellisIdentityGate.isReady(packageUi) && !packageUi.openingFile'), 'Packaged identity login'); // NEW
@@ -86,10 +89,8 @@ async function qualify(format, packagesDirectory, output) { // NEW
     /** Normal Quit must complete before success; forced cleanup remains a recorded failure. */ // NEW
     async function stop(state, required) { // NEW
         if (!state) return; // NEW
-        try { if (!state.exited && state.renderer) await state.renderer.evaluate('packageUi.actions.get("exit").funct();true'); } catch (error) { if (!state.exited) console.log('Quit request: ' + error.message); } // NEW
-        const exitWithin = async ms => { let timer; try { return await Promise.race([state.exit, new Promise(resolve => { timer = setTimeout(() => resolve(null), ms); })]); } finally { clearTimeout(timer); } }; // CHANGE: completed shutdown must not leave deadline timers behind in the driver.
-        let exit = await exitWithin(30000); // CHANGE
-        if (!exit) { state.forced = true; try { process.kill(-state.child.pid, 'SIGTERM'); } catch (_) {} exit = await exitWithin(5000); if (!exit) { try { process.kill(-state.child.pid, 'SIGKILL'); } catch (_) {} exit = await state.exit; } } // CHANGE
+        const { exit } = await state.fixture.stop();
+        state.forced = exit.forced;
         for (const session of state.sessions) session.close(); record('shutdown', { ...exit, forced: state.forced }); // NEW
         const ownedProcesses = () => execFileSync('ps', ['-eo', 'pid=,pgid=,stat='], { encoding: 'utf8' }).trim().split('\n').map(line => line.trim().split(/\s+/)).filter(([, group, status]) => Number(group) === state.child.pid && !status.startsWith('Z')).map(([pid]) => Number(pid)); // NEW: check all still-live descendants in the recorded package process group.
         let remaining = ownedProcesses(); for (let attempt = 0; remaining.length && attempt < 10; attempt++) { await delay(300); remaining = ownedProcesses(); } // NEW

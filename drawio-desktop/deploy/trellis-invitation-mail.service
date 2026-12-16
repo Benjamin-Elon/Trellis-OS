@@ -1,0 +1,23 @@
+[Unit]
+Description=Trellis invitation mail
+After=network-online.target
+
+[Service]
+User=trellis-mail
+Group=trellis-mail
+WorkingDirectory=/opt/trellis-hosted-pilot
+EnvironmentFile=/etc/trellis/invitation-mail.env
+Environment=TRELLIS_MAIL_DATA=/var/lib/trellis-invitation-mail
+StateDirectory=trellis-invitation-mail
+StateDirectoryMode=0700
+ExecStart=/usr/bin/node scripts/invitation-mail.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+InaccessiblePaths=-/var/lib/trellis-hosted-pilot -/var/lib/trellis-exchange-broker
+
+[Install]
+WantedBy=multi-user.target

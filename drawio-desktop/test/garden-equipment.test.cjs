@@ -96,7 +96,16 @@ function loadPlugin(options = {}) {
         Draw: { loadPlugin(callback) { callback(ui); } }
     };
     require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture(context, graph, moduleCell); // CHANGE
-    vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
+    let source = fs.readFileSync(PLUGIN_PATH, "utf8");
+    if (options.doubleCatalogue) {
+        // Exercise the real index, search, filters and selection with a larger fixture.
+        source = source.replace('const PRESETS = new Map(', `
+            EQUIPMENT_PRESETS.push(...EQUIPMENT_PRESETS.map(row => ({
+                ...row, id: row.id + '_extra', presetId: row.id + '_extra', name: row.name + ' Extra'
+            })));
+            const PRESETS = new Map(`);
+    }
+    vm.runInNewContext(source, context, { filename: PLUGIN_PATH });
     for (const [kind, payload] of Object.entries(graph.__trellisEquipment.starterDefinitions())) moduleCell.value.setAttribute(kind, JSON.stringify(payload)); // CHANGE: new native garden fixtures start with explicit creation defaults.
     return { api: graph.__trellisEquipment, graph, model, root, moduleCell, taskCell, document, context, actions };
 }
@@ -196,7 +205,7 @@ test("equipment dialog shows yearly reserve tile and native tooltips", () => {
     assert.equal(closeButton.getAttribute("data-trellis-button-variant"), "close"); // NEW
     assert.match(closeButton.getAttribute("style") || "", /background:\s*(?:#fff|rgb\(255,\s*255,\s*255\))/); // NEW
     const title = document.querySelector(".trellis-eq-title");
-    assert.equal(title.textContent, "Equipment & Workload Planning"); // NEW
+    assert.equal(title.textContent, "Equipment");
     const reserveTile = Array.from(document.querySelectorAll(".trellis-eq-tile")).find(tile => tile.textContent.includes("Yearly Replacement"));
     assert.ok(reserveTile, "missing yearly replacement reserve tile");
     assert.match(reserveTile.textContent, /\$400/);
@@ -536,14 +545,319 @@ test('equipment editor presets preserve inventory ownership and optional section
     assert.equal(h.document.querySelectorAll('.trellis-eq-editor-tab').length, 0); // NEW
     assert.equal(h.document.querySelector('[data-section="maintenance"]').open, false); // NEW
     assert.equal(h.document.querySelector('[data-section="notes"]').open, false); // NEW
-    const preset = h.document.querySelector('select[aria-label="Add equipment from preset"]'); // NEW
-    preset.value = 'eq_wheelbarrow'; preset.dispatchEvent(new h.document.defaultView.Event('change', { bubbles: true })); // NEW
+    clickButton(h.document, '+ Add tool');
+    h.document.querySelector('.trellis-eq-preset input[value="eq_wheelbarrow"]').click();
+    clickButton(h.document, 'Add to wishlist (1)');
     clickButton(h.document, 'Save'); // NEW
     const saved = h.api.readEquipmentInventory(h.moduleCell); // NEW
     assert.equal(saved.length, before.length + 1); // NEW
     assert.equal(saved.at(-1).status, 'wishlist'); assert.notEqual(saved.at(-1).id, 'eq_wheelbarrow'); // NEW
     before.forEach(item => assert.equal(saved.find(value => value.id === item.id).status, item.status)); // NEW
 }); // NEW
+
+test('equipment library covers every job, keeps starters separate and resolves only packaged art', () => {
+    const {api} = loadPlugin();
+    const presets = api.listPresets(), types = api.defaults.taskTypes;
+    assert.equal(presets.length, 65);
+    assert.equal(types.filter(type => type.id !== 'general').length, 49);
+    const art = new Set(presets.map(tool => tool.illustrationId));
+    assert.equal(art.size, 65);
+    const directory = path.resolve(path.dirname(PLUGIN_PATH), '../../img/equipment');
+    const hashes = new Set();
+    for (const id of art) {
+        const raw = fs.readFileSync(path.join(directory,id+'.webp'));
+        assert.equal(raw.toString('ascii',8,16), 'WEBPVP8X');
+        assert.ok(raw[20] & 16, 'alpha channel for ' + id);
+        assert.equal(raw.readUIntLE(24,3)+1,128);
+        assert.equal(raw.readUIntLE(27,3)+1,128);
+        hashes.add(require('node:crypto').createHash('sha256').update(raw).digest('hex'));
+    }
+    assert.equal(hashes.size,65);
+    const care = require('../scripts/trellis_seed/catalogue/care_tasks.json');
+    assert.equal(Object.keys(care).length,100);
+    for (const [name,job] of Object.entries(care)) assert.ok(types.some(type=>type.id===job && job!=='general'),name);
+    assert.equal(api.starterDefinitions().equipment_inventory_json.items.length, 4);
+    const report = api.__test.validateEquipmentState(presets, types, api.defaults.capabilities);
+    assert.equal(report.errors, 0, JSON.stringify(report.items));
+    for (const task of types) if (task.id !== 'general')
+        assert.ok(presets.some(tool => tool.relevantTaskTypes.includes(task.id)), task.id);
+    for (const item of presets) {
+        assert.equal(item.status, 'wishlist');
+        assert.equal(item.acquisitionMode, 'wishlist');
+        assert.equal(item.taskTypeLinksVersion, 1);
+        assert.ok(item.notes && item.aliases && item.presetId === item.id);
+        for (const rule of item.efficiencyEffects) {
+            assert.ok(item.relevantTaskTypes.includes(rule.taskTypeId));
+            assert.ok(types.find(type => type.id === rule.taskTypeId).allowedQuantityBases.includes(rule.minimumScale.unit));
+        }
+    }
+    assert.equal(api.equipmentThumbnail({illustrationId:'../private'}, 20).querySelector('img'), null);
+    assert.match(api.equipmentThumbnail({id:'eq_wheelbarrow'}, 28).querySelector('img').src, /wheelbarrow.webp$/);
+    presets[0].name = 'Changed';
+    assert.notEqual(api.listPresets()[0].name, 'Changed');
+});
+
+test('preset times and the research-backed packing rate retain their origin until edited', t => {
+    const h = loadPlugin(), d = h.document;
+    t.after(() => h.context.window.close());
+    h.api.openDialog(h.moduleCell);
+    clickButton(d,'+ Add tool');
+    d.querySelector('[data-preset=eq_broadfork]').click();
+    assert.match(d.querySelector('.eq-assumptions summary').textContent,/Estimated/);
+    clickButton(d,'Back to inventory');
+    openPlanningSettings(d,'taskTypes');
+    clickText(d,'.trellis-eq-task-choice','Packing a CSA box');
+    const panel = d.querySelector('.trellis-eq-editor-panel');
+    assert.match(panel.textContent,/Research-based.*Weil et al\. \(2017\).*30 CSA boxes/);
+    const rate = panel.querySelector('input[data-duration-key]');
+    assert.equal(Number(rate.value),2);
+    typeValue(d,rate,'3');
+    assert.match(panel.textContent,/User-defined/);
+    typeValue(d,rate,'2');
+    assert.match(panel.textContent,/Research-based/);
+});
+
+test('catalogue filters, multi-add, custom illustration, duplicate and save round-trip', () => {
+    const h = loadPlugin(), d = h.document;
+    h.api.openDialog(h.moduleCell);
+    clickButton(d, '+ Add tool');
+    assert.equal(d.querySelectorAll('.trellis-eq-preset').length, 65);
+    const search = d.querySelector('.trellis-eq-catalogue input[type="search"]');
+    const find = value => { search.value = value; search.dispatchEvent(new d.defaultView.Event('input',{bubbles:true})); };
+    find('grelinette');
+    assert.equal(d.querySelectorAll('.trellis-eq-preset').length, 1);
+    d.querySelector('.trellis-eq-preset input').click();
+    find('pest scouting');
+    d.querySelector('.trellis-eq-preset input[value="eq_hand_lens"]').click();
+    clickButton(d, 'Add to wishlist (2)');
+    clickButton(d, 'Custom tool');
+    typeValue(d,fieldInput(d, 'Name'),'Hand tool');
+    d.querySelector('.eq-choice input[value=wishlist]').click();
+    clickButton(d,'Add tool');
+    clickButton(d, 'Choose illustration');
+    d.querySelector('.trellis-eq-preset img[src$="/trowel.webp"]').click();
+    clickButton(d, 'Duplicate');
+    clickButton(d, 'Save');
+    const items = h.api.readEquipmentInventory(h.moduleCell);
+    assert.equal(items.length, 8);
+    assert.equal(items.filter(eq => eq.illustrationId === 'trowel').length, 2);
+    assert.equal(items.find(eq => eq.presetId === 'eq_hand_lens').status, 'wishlist');
+    assert.equal(items.find(eq => eq.presetId === 'eq_broadfork').efficiencyEffects[0].minimumScale.value, 5);
+});
+
+
+test('all 65 previews support independent work and tool filters in a 130-tool library', t => {
+    const h = loadPlugin({doubleCatalogue:true}), d = h.document;
+    t.after(() => h.context.window.close());
+    h.api.openDialog(h.moduleCell);
+    clickButton(d, '+ Add tool');
+    const rows = () => [...d.querySelectorAll('.eq-result')];
+    assert.equal(rows().length, 130);
+    const original = rows().filter(button => !button.dataset.preset.endsWith('_extra'));
+    assert.equal(original.length, 65);
+    for (const button of original) {
+        button.click();
+        assert.equal(button.getAttribute('aria-current'), 'true');
+        assert.equal(d.querySelector('.eq-intro .trellis-eq-section-title').textContent, button.childNodes[1].textContent);
+        assert.equal(d.querySelector('.eq-preview-actions .eq-primary').disabled, true);
+    }
+    const search = d.querySelector('.eq-results input[type=search]');
+    const [work, type] = d.querySelectorAll('.eq-results select');
+    function filter(input, value) {
+        input.value = value;
+        input.dispatchEvent(new d.defaultView.Event('change', {bubbles:true}));
+    }
+    typeValue(d, search, 'grelinette');
+    assert.equal(rows().length, 2);
+    d.querySelector('input[value=eq_broadfork_extra]').click();
+    typeValue(d, search, '');
+    filter(type, 'hauling');
+    const count = rows().length;
+    assert.ok(count > 0 && count < 130);
+    filter(work, work.options[1].value);
+    const both = rows().map(row => row.dataset.preset);
+    filter(type, '');
+    assert.ok(rows().length > both.length);
+    assert.ok(both.every(id => rows().some(row => row.dataset.preset === id)));
+    typeValue(d, search, 'no such tool');
+    assert.equal(rows().length, 0);
+    clickButton(d, 'Clear filters');
+    assert.equal(rows().length, 130);
+    assert.equal(d.querySelector('input[value=eq_broadfork_extra]').checked, true);
+    clickButton(d, 'Add to wishlist (1)');
+    clickButton(d, 'Save');
+    assert.ok(h.api.readEquipmentInventory(h.moduleCell).some(row => row.presetId === 'eq_broadfork_extra'));
+});
+
+test('Add another retains the search and stages explicit ownership, quantity and separate storage fields', t => {
+    const h = loadPlugin(), d = h.document;
+    t.after(() => h.context.window.close());
+    h.api.writeEquipmentInventory(h.moduleCell, []);
+    h.api.openDialog(h.moduleCell);
+    clickButton(d, '+ Add tool');
+    typeValue(d, d.querySelector('.eq-results input[type=search]'), 'grelinette');
+    assert.equal(d.querySelector('.eq-choice input:checked'), null);
+    d.querySelector('.eq-choice input[value=owned]').click();
+    const qty = d.querySelector('.eq-stepper input');
+    for (const invalid of ['0', '-1', '1.5', '']) {
+        typeValue(d, qty, invalid);
+        assert.ok(d.querySelector('.eq-preview-actions .eq-primary').disabled);
+    }
+    typeValue(d, qty, '3');
+    typeValue(d, fieldInput(d,'Storage location'), 'North shed');
+    clickButton(d,'Add another');
+    assert.equal(h.api.readEquipmentInventory(h.moduleCell).length, 0);
+    assert.equal(d.querySelector('.eq-results input[type=search]').value, 'grelinette');
+    assert.match(d.querySelector('.eq-existing').textContent, /Owned.*3/i);
+    clickButton(d, 'View in inventory');
+    assert.equal(d.querySelector('.eq-stepper input').value, '3');
+    typeValue(d, fieldInput(d,'Storage Notes'), 'Hang on hook');
+    typeValue(d, fieldInput(d,'Notes'), 'Red handle');
+    typeValue(d, fieldInput(d,'Last maintenance date'), '2024-02-29');
+    for (const status of ['borrowed', 'rented']) {
+        clickButton(d,'+ Add tool');
+        d.querySelector('[data-preset=eq_wheelbarrow]').click();
+        d.querySelector('.eq-choice input[value='+status+']').click();
+        clickButton(d,'Add tool');
+    }
+    clickButton(d,'Save');
+    const items = h.api.readEquipmentInventory(h.moduleCell);
+    assert.deepEqual(Array.from(items, item => item.status).sort(), ['borrowed','owned','rented']);
+    const tool = items.find(item => item.presetId === 'eq_broadfork');
+    assert.equal(tool.quantity, 3);
+    assert.equal(tool.lastMaintenanceDate, '2024-02-29');
+    assert.equal(tool.storageLocation, 'North shed');
+    assert.equal(tool.storageNotes, 'Hang on hook');
+    assert.equal(tool.notes, 'Red handle');
+    const preview = h.api.__test.buildImportPreview({ inventory:[], taskTypes:h.api.defaults.taskTypes, capabilities:h.api.defaults.capabilities }, {equipment:items});
+    const restored = preview.inventory.find(item => item.id === tool.id);
+    for (const field of ['quantity','storageLocation','storageNotes','notes','lastMaintenanceDate','illustrationId','presetId']) {
+        assert.equal(restored[field], tool[field], field);
+    }
+});
+
+test('owner inventory fields never become shared definitions or carry over to a new garden', t => {
+    const h = loadPlugin(), core = h.context.window.TrellisReferenceCore;
+    t.after(() => h.context.window.close());
+    const kind = 'equipment_inventory_json';
+    const data = {version:1,items:[{id:'a',name:'Custom',illustrationId:'trowel',quantity:2,storageLocation:'West',lastMaintenanceDate:'2023-12-12'}]};
+    const definitions = core.catalogDefinition(kind,data), overlay = core.operationalOverlay(kind,data), reset = core.resetInventory(kind,data);
+    for (const key of ['quantity','storageLocation','lastMaintenanceDate']) {
+        assert.equal(definitions.items[0][key], undefined);
+        assert.equal(reset.items[0][key], undefined);
+        assert.equal(overlay.items[0][key], data.items[0][key]);
+    }
+    assert.equal(definitions.items[0].illustrationId, 'trowel');
+    assert.equal(overlay.items[0].id,'a');
+    assert.equal(reset.items[0].status,'wishlist');
+});
+
+test('reviewed equipment reuses the approved identity and keeps private stock edits out of proposals', async t => {
+    const h = loadPlugin(), w = h.context.window, c = w.TrellisReferenceCore, d = h.document;
+    t.after(() => w.close());
+    const catalogs = h.api.starterDefinitions();
+    const reviewed = {...h.api.listPresets().find(row => row.id === 'eq_broadfork'), id:'reviewed_fork', name:'Market fork'};
+    catalogs.equipment_inventory_json.items = [reviewed];
+    const references = c.putCatalogBatch(c.newStore({}), catalogs);
+    const snapshot = { garden:{gardenId:'garden',diagramId:'diagram'},references,canEdit:true,
+        equipment:{items:[]},taskTypes:catalogs.task_type_registry_json,capabilities:catalogs.equipment_capability_registry_json };
+    let saved;
+    w.TrellisEquipmentEditor.open(snapshot,async payload => { saved = payload; });
+    clickButton(d,'+ Add tool');
+    d.querySelector('[data-preset=eq_broadfork]').click();
+    assert.equal(d.querySelector('.eq-intro .trellis-eq-section-title').textContent,'Market fork');
+    d.querySelector('.eq-choice input[value=owned]').click();
+    typeValue(d, d.querySelector('.eq-stepper input'),'4');
+    typeValue(d, fieldInput(d,'Storage location'),'Tool room');
+    clickButton(d,'Add tool');
+    clickButton(d,'Review definitions');
+    await flushPromises();
+    assert.match(h.context.lastAlert,/No new definitions/);
+    clickButton(d,'Save');
+    await flushPromises();
+    const [stock] = saved.equipment_inventory_json.items;
+    assert.equal(stock.id,reviewed.id);
+    assert.equal(stock.quantity,4);
+    assert.equal(stock.storageLocation,'Tool room');
+    assert.equal(snapshot.equipment.items.length,0);
+});
+
+test('quantities scale service and replacement totals and calendar service clamps leap dates', t => {
+    const h = loadPlugin(), api = h.api.__test;
+    t.after(() => h.context.window.close());
+    const eq = {status:'owned',quantity:3,maintenanceTimeHours:2,maintenanceCost:10,maintenanceFrequency:{basis:'year',every:2},
+        lastMaintenanceDate:'2024-02-29',expectedLifespanYears:5,replacementCost:100};
+    assert.equal(api.annualMaintenanceHours(eq),3);
+    assert.equal(api.annualMaintenanceCost(eq),15);
+    assert.equal(api.yearlyReplacementReserve(eq),60);
+    assert.equal(api.nextMaintenance(eq),'2026-02-28');
+    assert.equal(api.annualMaintenanceCost({...eq,quantity:undefined}),5);
+    assert.equal(api.annualMaintenanceCost({...eq,status:'wishlist'}),0);
+    assert.equal(api.yearlyReplacementReserve({...eq,status:'rented'}),0);
+    eq.maintenanceFrequency = {basis:'year', every:0.5};
+    assert.equal(api.nextMaintenance(eq),'2024-08-29');
+    assert.equal(api.annualMaintenanceCost(eq),60);
+    assert.equal(api.annualMaintenanceHours(eq),12);
+    for (const basis of ['season','hours_used','task_count']) {
+        eq.maintenanceFrequency.basis = basis;
+        assert.equal(api.nextMaintenance(eq),'');
+    }
+});
+
+test('potential savings compare against applied tools with setup and never change the task', t => {
+    const h = equipmentPlanningFixture(), d = h.document;
+    t.after(() => h.context.window.close());
+    appendChild(h.moduleCell,makeXmlCell(d,'helper',{role_card:'1'}));
+    h.taskCell.value.setAttribute('task_assignee_role_ids_json','["helper"]');
+    h.taskCell.value.setAttribute('task_equipment_ids','["b"]');
+    const registry = h.api.readTaskTypeRegistry(h.moduleCell);
+    registry.find(row => row.id === 'pruning').baseHoursPerUnit.plants = 0.1;
+    h.api.writeTaskTypeRegistry(h.moduleCell,registry);
+    const tool = (id,multiplier,setupTimeHours) => planningTool(id,{taskTypeLinksVersion:1,relevantTaskTypes:['pruning'],setupTimeHours,cleanupTimeHours:0,
+        efficiencyEffects:[{taskTypeId:'pruning',multiplier,stackable:false}]});
+    h.api.writeEquipmentInventory(h.moduleCell,[tool('a',0.5,0.1),tool('b',0.75,0)]);
+    const before = h.taskCell.value.outerHTML;
+    h.api.openDialog(h.moduleCell);
+    const planned = () => d.querySelector('[data-section=plannedTasks]').textContent;
+    assert.match(planned(), /24 min potential savings/);
+    assert.match(planned(), /54 minutes saved compared with no tools/);
+    d.querySelectorAll('.eq-item-title')[1].click();
+    assert.match(planned(), /Already selected/);
+    assert.doesNotMatch(planned(), /potential savings/);
+    assert.equal(h.taskCell.value.outerHTML,before);
+    h.taskCell.value.removeAttribute('task_assignee_role_ids_json');
+    d.querySelector('.eq-item-title').click();
+    assert.match(planned(), /24 min if requirements are met/);
+    assert.doesNotMatch(planned(), /min potential savings/);
+});
+
+test('missing preset tasks are offered before adding and declining keeps the draft intact', t => {
+    for (const confirmResult of [false,true]) {
+        const h = loadPlugin({confirmResult}), d = h.document;
+        t.after(() => h.context.window.close());
+        h.api.writeEquipmentInventory(h.moduleCell,[]);
+        const type = h.api.listPresets().find(row => row.id === 'eq_hand_lens').relevantTaskTypes[0];
+        h.api.writeTaskTypeRegistry(h.moduleCell,h.api.readTaskTypeRegistry(h.moduleCell).filter(row => row.id !== type));
+        h.api.openDialog(h.moduleCell);
+        clickButton(d,'+ Add tool');
+        d.querySelector('[data-preset=eq_hand_lens]').click();
+        d.querySelector('.eq-choice input[value=owned]').click();
+        clickButton(d,'Add tool');
+        assert.match(h.context.lastConfirm,/Also add required task types/);
+        if (!confirmResult) {
+            assert.ok(d.querySelector('.eq-choice input[value=owned]').checked);
+            clickButton(d,'Back to inventory');
+        } else {
+            clickButton(d,'Choose illustration');
+            clickButton(d,'Use category icon');
+        }
+        clickButton(d,'Save');
+        const items = h.api.readEquipmentInventory(h.moduleCell);
+        assert.equal(items.length, confirmResult ? 1 : 0);
+        if (confirmResult) assert.equal(items[0].illustrationId,'');
+        assert.equal(h.api.readTaskTypeRegistry(h.moduleCell).some(row => row.id === type),confirmResult);
+    }
+});
 
 test('equipment planned task lists exclude completed work and other gardens', () => { // NEW
     const h = equipmentPlanningFixture(); // NEW
@@ -669,7 +983,7 @@ test('equipment section changes resolve drafts and Commit releases a clean open 
     clickButton(h.document, 'Planning settings'); await flushPromises(); assert.equal(fieldElement(h.document, 'Name').querySelector('input').value, 'Unfinished tool'); // CHANGE
     choice = 'discard'; clickButton(h.document, 'Planning settings'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
     assert.equal(h.api.readEquipmentInventory(h.moduleCell)[0].name, 'Original tool'); // CHANGE
-    clickButton(h.document, 'Equipment'); await new Promise(resolve => setImmediate(resolve)); const next = fieldElement(h.document, 'Name').querySelector('input'); assert.equal(next.value, 'Original tool'); // CHANGE
+    clickButton(h.document, 'My tools'); await new Promise(resolve => setImmediate(resolve)); const next = fieldElement(h.document, 'Name').querySelector('input'); assert.equal(next.value, 'Original tool'); // CHANGE
     next.value = 'Committed tool'; next.dispatchEvent(new window.Event('input', { bubbles: true })); choice = 'commit'; clickButton(h.document, 'Planning settings'); await new Promise(resolve => setImmediate(resolve)); // CHANGE
     assert.equal(h.api.readEquipmentInventory(h.moduleCell)[0].name, 'Committed tool'); assert.deepEqual(Array.from(registry.pinnedTargets()), []); assert.ok(h.document.querySelector('.trellis-eq-dialog')); // CHANGE
 }); // CHANGE
@@ -693,7 +1007,7 @@ test('planning navigation, disclosures and time preferences do not mutate a clea
     const search = h.document.querySelector('[aria-label="Search task types or categories"]'); typeValue(h.document, search, 'crop'); assert.equal(h.document.activeElement, search); // CHANGE
     openPlanningSettings(h.document, 'maintenance'); assert.equal(JSON.stringify(registration.capture()), baseline); // CHANGE
     assert.equal(registration.isDirty(), false); assert.equal(touches, 0); assert.equal(h.model.valuesWritten, writes); // CHANGE
-    clickButton(h.document, 'Equipment'); clickButton(h.document, 'Planning settings'); assert.equal(h.document.querySelector('[data-planning-tab="maintenance"]').getAttribute('aria-current'), 'page'); // CHANGE
+    clickButton(h.document, 'My tools'); clickButton(h.document, 'Planning settings'); assert.equal(h.document.querySelector('[data-planning-tab="maintenance"]').getAttribute('aria-current'), 'page'); // CHANGE
 }); // CHANGE
 
 test('blank unit rates persist as unknown while explicit zero calculates zero work', async t => { // CHANGE
@@ -779,7 +1093,12 @@ test('warnings name the affected saved task and open it through the existing tas
 test('read-only snapshots allow browsing and search while disabling catalog modifications', t => { // CHANGE
     const h = loadPlugin(); t.after(() => h.context.window.close()); // CHANGE
     const snapshot = { garden: { gardenId: 'garden' }, canEdit: false, equipment: { items: h.api.readEquipmentInventory(h.moduleCell) }, taskTypes: { items: h.api.readTaskTypeRegistry(h.moduleCell) }, capabilities: { items: h.api.readCapabilityRegistry(h.moduleCell) } }; // CHANGE
-    const baseline = JSON.stringify(snapshot); h.context.window.TrellisEquipmentEditor.open(snapshot, async () => assert.fail('read-only save must not run')); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
+    const baseline = JSON.stringify(snapshot); h.context.window.TrellisEquipmentEditor.open(snapshot, async () => assert.fail('read-only save must not run'));
+    clickButton(h.document, 'Browse equipment');
+    assert.equal(h.document.querySelector('.trellis-eq-catalogue input[type="search"]').disabled,false);
+    assert.ok([...h.document.querySelectorAll('.trellis-eq-preset input')].every(input=>input.disabled));
+    clickButton(h.document, 'Back to inventory');
+    openPlanningSettings(h.document, 'taskTypes');
     assert.equal(fieldInput(h.document, 'Name').disabled, true); // CHANGE
     const search = h.document.querySelector('[aria-label="Search task types or categories"]'); assert.equal(search.disabled, false); typeValue(h.document, search, 'prun'); // CHANGE
     assert.equal(h.document.querySelector('.trellis-eq-task-choice').disabled, false); // CHANGE

@@ -5,7 +5,7 @@ const { app, BrowserWindow } = require('electron'); // NEW
 const assert = require('node:assert/strict'); // NEW
 const crypto = require('node:crypto'); // NEW
 const os = require('node:os'); // NEW
-const { spawn } = require('node:child_process'); // NEW
+const { launchElectronFixture } = require('./electron-shutdown.cjs'); // NEW
 const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'); // NEW
 const option = name => process.argv.find(value => value.startsWith('--' + name + '='))?.split('=').slice(1).join('='); // NEW
 const mode = option('mode') || 'compare', samples = Number(option('samples') || (mode === 'memory' ? 1 : 30)); // NEW
@@ -22,7 +22,7 @@ const ownedChildren = new Set(); // NEW
 const rendering = { software: true, frameRateLimit: false, backgroundThrottling: false, width: 1280, height: 900, graphWidth: 1260, graphHeight: 880 }; // NEW
 const output = option('output'); // NEW
 console.log('PLANTING_IMAGE_PROCESS:', process.pid, mode); // NEW: identify this owned Electron process if a renderer fails to finish.
-const stopChildren = () => ownedChildren.forEach(child => child.kill()); // NEW
+const stopChildren = () => ownedChildren.forEach(fixture => fixture.stop('teardown')); // NEW
 const deadline = setTimeout(() => { console.error('Planting image benchmark exceeded its deadline'); stopChildren(); app.exit(1); }, mode === 'verify' ? 170000 : 7200000); deadline.unref(); // CHANGE
 app.on('will-quit', stopChildren); // NEW
 app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // NEW
@@ -42,11 +42,12 @@ async function memoryMatrix(report, checkpoint) { // NEW
             if (option('plugin-source')) args.push('--plugin-source=' + path.resolve(option('plugin-source'))); // NEW
             if (option('dpr')) args.push('--dpr=' + option('dpr')); // NEW
             const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
-            await new Promise((resolve, reject) => { // NEW
-                const child = spawn(process.execPath, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); ownedChildren.add(child); // NEW
-                let stdout = '', stderr = ''; child.stdout.on('data', data => { stdout += data; }); child.stderr.on('data', data => { stderr += data; }); // NEW
-                child.on('error', reject); child.on('exit', code => { ownedChildren.delete(child); if (code !== 0 || !stdout.includes('PLANTING_IMAGE_RESULT:')) reject(new Error(stderr || stdout)); else resolve(); }); // NEW
-            }); // NEW
+            const fixture = launchElectronFixture(args, { executable: process.execPath, env, timeout: 7200000 });
+            ownedChildren.add(fixture);
+            try {
+                const { code, stdout, stderr } = await fixture.result;
+                if (code !== 0 || !stdout.includes('PLANTING_IMAGE_RESULT:')) throw Error(stderr || stdout);
+            } finally { ownedChildren.delete(fixture); } // NEW
             const child = JSON.parse(fs.readFileSync(destination, 'utf8')); assert.equal(child.complete, true); assert.deepEqual(child.sources, report.sources); // NEW
             report.devicePixelRatio ??= child.devicePixelRatio; assert.equal(child.devicePixelRatio, report.devicePixelRatio); // NEW
             row.circles = child.rows[0].circles; row.summaries = child.rows[0].summaries; row.runs.push(child.rows[0].runs[0]); checkpoint(); // NEW

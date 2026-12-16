@@ -30,6 +30,11 @@ export function createCommunityTransport(context) { // NEW
     const { profile, initialize, writeAtomic, writeImmutable, persist, configureCanvas, publishMembership, collaborationStore, canvasState } = context; // NEW
     const directoryCoordinator = createCommunityCoordinator({ profile, dataRoot: path.join(context.userDataPath, 'community-data'), deviceId: context.deviceId, keys: context.keys, writeAtomic, writeImmutable, announceFiles: context.announceFiles, capabilities: context.capabilities, availableDevices: context.availableDevices, prepareBackup: context.registerCommunityBackup, onDiagnostic: context.onDiagnostic, monotonic: context.monotonic, hostedScope: context.hostedScope, assertHosting: context.assertHosting, projectProofSource: shareId => { const canvas = context.known(shareId); return canvas && !canvas.localRemoved && !canvas.revoked && !canvas.projectRetired ? collaborationStore(canvas).proofRepository : null; } }); // CHANGE: community membership automatically provisions the project replica. // CHANGE
     const area = canvas => path.join(canvas.folderPath, '.trellis', 'garden-community'); // NEW
+    async function publishGardenRecord(canvas, name, record) {
+        const filename = path.join(area(canvas), name);
+        await writeAtomic(filename, JSON.stringify(record));
+        await context.announceFiles?.(canvas, [filename]);
+    }
     const evidencePath = canvas => path.join(profile, 'community-evidence', safeId(canvas.shareId) + '.json'); // NEW
     /** Compact proofs stay operation-specific; no partial collection is passed off as a full directory. */ // NEW
     async function directoryAuthority(proof, entry, authorization) { // NEW
@@ -248,9 +253,9 @@ export function createCommunityTransport(context) { // NEW
         const retiredSigners = []; // CHANGE: checkpoint-covered community acceptance removes the need for lifetime per-author journal IDs.
         const acceptedState = await collaborationStore(canvas).snapshot(), acceptedJournal = journalState(acceptedState); // CHANGE
         const fields = { journal: { journalProtocol: 1, journalPublishedRoot: acceptedJournal.journalPublishedRoot, journalPublishedCount: acceptedJournal.journalPublishedCount }, ...(acceptedState.eventsProtocol ? { events: eventsPublicState(acceptedState) } : {}), schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(mapPreviews.length ? {mapPreviews} : {}), ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, ...(locations.projectImages ? { projectImages: COMMUNITY_VERSION >= 3 ? await publicProjectImages(locations.projectImages, collaborationStore(canvas).proofRepository) : locations.projectImages } : {}), userCount: locations.userCount, plantingCount: locations.plantingCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, ...(coordinatorEndpointRef ? { coordinatorEndpointRef } : {}), deleted: false }; // CHANGE: publish only the event discovery root, never private manager or roster roots.
-        if (previous && canonical({ ...previous.payload, revision: 0 }) === canonical({ ...fields, revision: 0 })) { if (canonical(await optional(path.join(area(canvas), 'evidence.json')).catch(() => null)) !== canonical(previous)) await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(previous)); return previous; } // CHANGE: repair tampering without rewriting unchanged evidence on every poll.
+        if (previous && canonical({ ...previous.payload, revision: 0 }) === canonical({ ...fields, revision: 0 })) { if (canonical(await optional(path.join(area(canvas), 'evidence.json')).catch(() => null)) !== canonical(previous)) await publishGardenRecord(canvas, 'evidence.json', previous); return previous; } // CHANGE: repair tampering without rewriting unchanged evidence on every poll.
         const record = signRecord({ ...fields, revision: (previous?.payload.revision || 0) + 1 }, context.keys().privateKey); // NEW
-        await writeAtomic(evidencePath(canvas), JSON.stringify(record)); await writeAtomic(path.join(area(canvas), 'evidence.json'), JSON.stringify(record)); return record; // CHANGE
+        await writeAtomic(evidencePath(canvas), JSON.stringify(record)); await publishGardenRecord(canvas, 'evidence.json', record); return record; // CHANGE
     } // NEW
     /** A coordinator needs no personal session to validate opaque journal requests. */ // NEW
     async function refreshJournalDomain(canvas, domain) { // CHANGE: independent namespaces reuse the same serialized coordinator.
@@ -287,7 +292,7 @@ export function createCommunityTransport(context) { // NEW
         const accepted = (await collaborationStore(canvas).snapshot()).community; // CHANGE
         if (accepted?.bootstrap) { // CHANGE: materialize only the checkpoint's current association; retained history is explicit lookup only.
             const record = accepted.bootstrap, p = record.payload; // CHANGE
-            if (canonical(await optional(path.join(area(canvas), 'bootstrap.json'))) !== canonical(record)) await writeAtomic(path.join(area(canvas), 'bootstrap.json'), JSON.stringify(record)); // CHANGE
+            if (canonical(await optional(path.join(area(canvas), 'bootstrap.json'))) !== canonical(record)) await publishGardenRecord(canvas, 'bootstrap.json', record); // CHANGE
             const filename = path.join(area(canvas), 'bootstrap-history', safeId(p.data.communityId) + '-' + safeId(p.data.entry.genesisHash) + '.json'); // CHANGE
             if (!await optional(filename)) await writeImmutable(filename, record).catch(async error => { if (error.code !== 'EEXIST') throw error; }); // CHANGE: retain the first accepted endorsement for this exact pinned genesis.
         } // CHANGE
@@ -310,7 +315,7 @@ export function createCommunityTransport(context) { // NEW
         if (!canvas || context.online?.() !== true || canvas.paused || canvas.revoked || canvas.pending || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Current online garden access is required to publish an encryption endpoint.'), { code: 'EXCHANGE_OFFLINE' }); // NEW
         const snapshot = await collaborationStore(canvas).snapshot(), own = await endpoint(); // NEW
         const approved = canvas.members.some(member => member.deviceId === own.payload.deviceId && member.publicKey === own.payload.publicKey && hasCanvasAccess(inspectDiagram(snapshot.xml), member.userId)); // CHANGE
-        if (!approved && !coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || []).some(candidate => candidate.deviceId === own.payload.deviceId && candidate.publicKey === own.payload.publicKey)) return { changed: false }; // CHANGE: ordinary owner devices publish their private-view endpoint without receiving the coordinator vault.
+        if (!approved && !coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || [], snapshot).some(candidate => candidate.deviceId === own.payload.deviceId && candidate.publicKey === own.payload.publicKey)) return { changed: false }; // CHANGE: ordinary owner devices publish their private-view endpoint without receiving the coordinator vault.
         const filename = path.join(area(canvas), 'endpoints', safeId(own.payload.deviceId) + '.json'); let changed = canonical(await optional(filename)) !== canonical(own); // NEW
         if (changed) await writeAtomic(filename, JSON.stringify(own)); // NEW
         const prior = snapshot.exchangeVault?.recipients.find(recipient => recipient.payload.deviceId === own.payload.deviceId) || Object.values(snapshot.exchangeRecords || {}).filter(head => head.type === 'owner-workspace').flatMap(head => head.ownerEndpoints || []).find(recipient => recipient.payload.deviceId === own.payload.deviceId); // CHANGE
@@ -343,7 +348,7 @@ export function createCommunityTransport(context) { // NEW
     /** Coordinator key delivery follows project succession eligibility, independently of personal Exchange permissions. */ // NEW
     async function coordinatorEndpoints(canvas, snapshot) { // NEW
         const own = await endpoint(), result = []; // NEW
-        for (const candidate of coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || [])) { // NEW
+        for (const candidate of coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || [], snapshot)) { // NEW
             const record = candidate.deviceId === own.payload.deviceId ? own : await optional(path.join(area(canvas), 'endpoints', safeId(candidate.deviceId) + '.json')).catch(() => null); // NEW
             if (record?.payload?.schema !== COMMUNITY_VERSION || record.payload.kind !== 'community-endpoint' || record.payload.deviceId !== candidate.deviceId || record.payload.publicKey !== candidate.publicKey || !verifyRecord(record, candidate.publicKey)) continue; // CHANGE
             const prior = snapshot.exchangeVault?.recipients.find(recipient => recipient.payload.deviceId === candidate.deviceId); // NEW
@@ -359,7 +364,7 @@ export function createCommunityTransport(context) { // NEW
     async function submissionRecipients(input) { // NEW
         await initialize(); const canvas = context.known(input.shareId); // NEW
         if (!canvas || context.online?.() !== true || canvas.paused || canvas.revoked || canvas.pending || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Connect the proposing garden before submitting a private agreement.'), { code: 'EXCHANGE_OFFLINE' }); // NEW
-        const snapshot = await collaborationStore(canvas).snapshot(), eligible = coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || []), own = await endpoint(); // NEW
+        const snapshot = await collaborationStore(canvas).snapshot(), eligible = coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || [], snapshot), own = await endpoint(); // NEW
         const recipients = snapshot.exchangeVault?.recipients || (canvas.coordinatorDeviceId === own.payload.deviceId ? [own] : []); // NEW
         const selected = recipients.filter(endpoint => eligible.some(candidate => candidate.deviceId === endpoint.payload.deviceId && candidate.publicKey === endpoint.payload.publicKey)); // NEW
         if (!selected.some(endpoint => endpoint.payload.deviceId === canvas.coordinatorDeviceId && endpoint.payload.publicKey === canvas.coordinatorPublicKey)) throw Object.assign(new Error('Waiting for accepted private coordinator delivery keys.'), { code: 'EXCHANGE_KEYS_UNAVAILABLE' }); // NEW
@@ -371,7 +376,7 @@ export function createCommunityTransport(context) { // NEW
         const available = () => { if (context.online?.() !== true || canvas?.paused || canvas?.coordinatorDeviceId !== context.deviceId() || canvas.revoked || canvas.pending || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced) throw Object.assign(new Error('Current online originating-garden authority is required for private key maintenance.'), { code: 'EXCHANGE_OFFLINE' }); }; // NEW
         available(); const store = collaborationStore(canvas), snapshot = await store.snapshot(), prior = snapshot.exchangeVault; // NEW
         if (!prior) return { changed: false }; // NEW: opaque legacy heads cannot invent an encryption history.
-        const eligible = coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || []); // CHANGE
+        const eligible = coordinatorCandidates(canvas, snapshot.xml, snapshot.backupConsents || [], snapshot); // CHANGE
         if (!eligible.some(candidate => candidate.deviceId === context.deviceId())) return { changed: false }; // NEW: a departed coordinator must finish handoff before the successor rotates future keys.
         const received = await coordinatorEndpoints(canvas, snapshot); // CHANGE
         const recipients = prior.recipients.filter(endpoint => eligible.some(candidate => candidate.deviceId === endpoint.payload.deviceId && candidate.publicKey === endpoint.payload.publicKey) && !received.some(next => next.payload.deviceId === endpoint.payload.deviceId)); // NEW: a temporarily missing endpoint does not revoke a still-eligible successor's accepted key wrap.

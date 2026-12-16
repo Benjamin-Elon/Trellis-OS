@@ -55,7 +55,20 @@ function fixture(options = {}) { // NEW
     const api = graph.__trellisQuickstart; // CHANGE
     Object.defineProperty(w.document, 'hidden', { get: () => false, configurable: true }); // CHANGE
     // Domain/lifecycle scenarios seed personal learning separately from the native state they exercise. // CHANGE
-    if (!options.learning) { for (const key of Object.keys(w.TrellisQuickstartCatalog.sections)) { api.getState().preferences.learning ||= {}; api.getState().preferences.learning[key] = { positions: {}, completed: {}, finished: true }; } api.getState().progress.successes.layout = true; api.setPreferences({ readAloud: api.getPreferences().readAloud }); } // CHANGE
+    if (!options.learning) {
+        const catalog = w.TrellisQuickstartCatalog, preferences = api.getState().preferences;
+        preferences.learning ||= {};
+        for (const [key, section] of Object.entries(catalog.sections)) {
+            const completed = Object.fromEntries(section.groups.map(step => [key + ':' + step.id, true]));
+            preferences.learning[key] = { positions: {}, completed, finished: true };
+        }
+        for (const [form, groups] of Object.entries(catalog.workflows)) {
+            const saved = preferences.learning[catalog.resolveSurface(form)];
+            for (const [id] of groups) saved.completed[form + ':' + id] = true;
+        }
+        api.getState().progress.successes.layout = true;
+        api.setPreferences({ readAloud: api.getPreferences().readAloud });
+    }
     dom.__quickstart = api; // NEW
     async function flush() { // CHANGE
         for (let n = 0; n < 20; n++) { // CHANGE
@@ -85,6 +98,16 @@ function fixture(options = {}) { // NEW
 }
 function samplePlan(year) { return { year, crops: [{ id: 'crop', method: 'direct', kgPerPlant: 1 }], selfSufficiency: { enabled: true, lines: [{ cropId: 'crop', qty: 1, from: year + '-05-01', to: year + '-06-01' }] }, demands: [] }; } // NEW
 async function start(f) { await f.flush(); f.press('Start / Resume'); await f.flush(); } // NEW
+test('a starter defers guidance until the garden is saved and offers its first bed', async t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    const file = { __trellisStarterSetup: {} };
+    f.file(file); await f.flush();
+    assert.equal(f.text(), '');
+    delete file.__trellisStarterSetup;
+    f.api.offerFirstBed(f.garden); await f.flush();
+    f.press('Add your first bed'); await f.flush();
+    assert.equal(f.state().progress.stage, 'layout');
+});
 async function stage(f, key) { const details = f.w.document.querySelector('[data-quickstart-disclosure="walkthrough-details"]'); if (details) details.open = true; f.w.document.querySelector('[data-quickstart-focus="' + key + '"]').click(); await f.flush(); } // CHANGE: navigate through the expanded walkthrough overview.
 
 /** Registered native content stays mounted while the guide owns only its companion. */ // NEW
@@ -130,6 +153,166 @@ test('succession requires a saved linked pair and every native viewing action, i
     f.garden.children.splice(f.garden.children.indexOf(lesson.successor), 1); f.model.emit('change'); await f.flush(); assert.equal(f.state().completion['manual-succession'], false); // NEW
     f.garden.children.push(lesson.successor); f.model.emit('change'); await f.flush(); assert.equal(f.state().completion['manual-succession'], true); // NEW
 }); // NEW
+
+// Exercise the same discovery and action hooks as a new identity, without seeding completion.
+test('fresh guidance keeps hidden required fields and rejects a stale record but accepts tab changes', async () => {
+    const f = fixture({ learning: true }); await f.flush();
+    const { owner } = contextualSurface(f), group = f.target('equipment-rules', 'div', owner);
+    const first = f.target('one', 'input', group), second = f.target('two', 'input', group);
+    first.required = second.required = true; first.value = second.value = 'valid'; second.hidden = true;
+    await f.flush(); f.interact(first); await f.flush();
+    const saved = f.state().preferences.learning.equipment;
+    assert.equal(saved.completed['equipment:rules'], undefined);
+    second.hidden = false; f.interact(second); await f.flush(); assert.equal(saved.completed['equipment:rules'], true);
+    const stale = f.api.captureTask('equipment-saved'); owner.dataset.quickstartObject = 'new';
+    f.api.completeTask(stale); assert.equal(saved.completed['equipment:save'], undefined);
+    const token = f.api.captureTask('equipment-saved'); owner.dataset.quickstartTab = 'two';
+    f.api.completeTask(token); assert.equal(saved.completed['equipment:save'], true);
+});
+
+test('fresh guidance records native Apply after the picker closes only for its original planner', async () => {
+    const f = fixture({ learning: true }); await f.flush();
+    const { owner } = contextualSurface(f, 'plan');
+    Object.assign(owner.dataset, { quickstartSurface: 'plan', quickstartSession: 'p' });
+    await f.flush();
+    const stale = f.api.capture(); owner.dataset.quickstartSession = 'other';
+    f.api.recordPlanAction('crops-applied', stale);
+    assert.equal(f.state().preferences.learning['crop-picker']?.completed['crop-picker:apply'], undefined);
+    owner.dataset.quickstartSession = 'p';
+    for (const picker of ['crop-picker', 'package-picker']) {
+        const action = picker === 'crop-picker' ? 'crops-applied' : 'packages-applied';
+        const parent = f.api.capture();
+        const child = f.w.document.createElement('div');
+        Object.assign(child.dataset, { quickstartSurface: picker, quickstartParentSession: 'p' });
+        f.w.document.body.append(child); await f.flush();
+        f.api.completeTask(f.api.captureTask('inspect:selection', child)); await f.flush();
+        child.remove();
+        f.api.recordPlanAction(action, parent); await f.flush();
+        const saved = f.state().preferences.learning[picker];
+        assert.equal(saved.completed[picker + ':apply'], true);
+        assert.equal(saved.finished, true);
+    }
+    assert.equal(f.state().preferences.learning.plan.completed['plan:year-crops'], true);
+});
+
+test('bed supply accepts visits to native part pickers only when the draft is valid', async () => {
+    const f = fixture({ learning: true }); await start(f); f.api.setPreferences({ automatic: false }); await stage(f, 'irrigation');
+    const { node } = companionWorkflow(f, 'irrigation', { left: 200, top: 50, width: 500, height: 500 });
+    const form = f.w.document.createElement('div'); form.dataset.quickstartForm = 'bed-setup'; node.append(form);
+    let valid = false;
+    form.__trellisQuickstartView = { getRequiredFields: () => [], validateGroup: () => valid };
+    const inlet = f.target('bed-inletPart', 'button', form), row = f.target('bed-rowPart', 'button', form);
+    for (const button of [inlet, row]) button.setAttribute('aria-haspopup', 'listbox');
+    await f.flush(); f.interact(inlet); f.interact(row); await f.flush();
+    const saved = f.state().preferences.learning['irrigation-bed'];
+    assert.equal(saved.completed['bed-setup:bed-supply'], undefined);
+    valid = true; f.interact(row); await f.flush();
+    assert.equal(saved.completed['bed-setup:bed-supply'], true);
+});
+
+test('fresh guidance rediscovers a class-hidden owner and rechecks restored editing access', async () => {
+    const f = fixture({ learning: true }); await f.flush(); f.enabled(false);
+    const style = f.w.document.createElement('style'); style.textContent = '.closed-panel{display:none}'; f.w.document.head.append(style);
+    const { owner } = contextualSurface(f); owner.classList.add('closed-panel'); await f.flush();
+    assert.equal(f.state().section, null); owner.classList.remove('closed-panel'); await f.flush();
+    assert.equal(f.state().section, 'equipment');
+    f.api.completeTask(f.api.captureTask('inspect:choose')); await f.flush();
+    assert.equal(f.state().preferences.learning.equipment.finished, true);
+    owner.remove(); await f.flush(); f.enabled(true); f.w.document.body.append(owner); await f.flush();
+    assert.equal(f.state().section, 'equipment'); assert.equal(f.state().preferences.learning.equipment.finished, false);
+});
+
+test('fresh guidance resumes the walkthrough after a dismissed companion loses its owner', async () => {
+    const f = fixture({ learning: true }); await start(f); const original = f.state().progress.stage;
+    const { owner } = contextualSurface(f, 'accounts'); await f.flush(); assert.equal(f.state().section, 'accounts');
+    f.api.close(); await f.flush(); assert.equal(f.state().active, false);
+    owner.remove(); await f.flush(); assert.equal(f.state().active, true); assert.equal(f.state().section, null);
+    assert.equal(f.state().progress.stage, original);
+});
+
+test('fresh guidance binds nested irrigation fields and native saves to the displayed source lesson', async () => {
+    const f = fixture({ learning: true }); await start(f); f.api.setPreferences({ automatic: false }); await stage(f, 'irrigation');
+    const { node } = companionWorkflow(f, 'irrigation', { left: 200, top: 50, width: 500, height: 500 });
+    const form = f.w.document.createElement('div'); form.dataset.quickstartForm = 'source-create'; node.append(form);
+    const inputs = ['label','connector','size'].map(key => f.target('source-' + key, 'input', form));
+    f.target('source-commit', 'button', form); await f.flush();
+    for (const input of inputs) f.interact(input); await f.flush();
+    const token = f.api.captureTask('source-saved'); assert.ok(token?.owner === form); f.api.completeTask(token); await f.flush();
+    assert.equal(f.state().preferences.learning['irrigation-source'].completed['source-create:source-create-details'], true);
+    assert.equal(f.state().preferences.learning.irrigation.completed['irrigation:irrigation-source'], true);
+});
+
+test('fresh guidance captures contextual Sales and keeps manual help in the portaled picker', async () => {
+    const f = fixture({ learning: true }); await f.flush();
+    const { owner } = contextualSurface(f, 'plan'); Object.assign(owner.dataset, { quickstartSurface: 'plan', quickstartSession: 'p' });
+    await f.flush(); f.choose('Planning for', 'sales'); await f.flush(); assert.equal(f.api.capture().demandRoute, 'sales');
+    const child = f.w.document.createElement('div'); Object.assign(child.dataset, { quickstartSurface: 'crop-picker', quickstartParentSession: 'p' });
+    f.w.document.body.append(child); await f.flush(); f.ui.actions.get('trellisQuickstart').funct(); await f.flush();
+    assert.equal(f.state().section, 'plan'); assert.ok(f.api.captureTask('crops-applied')?.owner === child);
+    f.api.recordPlanAction('crops-applied', f.api.capture()); await f.flush();
+    assert.equal(f.state().preferences.learning.plan.completed['plan:year-crops'], true);
+});
+
+test('fresh guidance follows a rebuilt HUD only inside the same irrigation visit', async () => {
+    const f = fixture({ learning: true }); await f.flush();
+    const { owner } = contextualSurface(f, 'irrigation'); owner.__trellisQuickstartVisit = {};
+    await f.flush(); const token = f.api.captureTask('irrigation-connected');
+    const replacement = owner.cloneNode(true); replacement.__trellisQuickstartVisit = owner.__trellisQuickstartVisit;
+    owner.replaceWith(replacement); f.api.completeTask(token); await f.flush();
+    assert.equal(f.state().preferences.learning.irrigation.completed['irrigation:irrigation-connect'], true);
+    f.api.close(); const next = replacement.cloneNode(true); next.__trellisQuickstartVisit = replacement.__trellisQuickstartVisit;
+    replacement.replaceWith(next); await f.flush(); assert.equal(f.state().active, false);
+    const later = next.cloneNode(true); later.__trellisQuickstartVisit = {}; next.replaceWith(later);
+    await f.flush(); assert.equal(f.state().section, 'irrigation');
+});
+
+test('fresh guidance uses the live project invitation and waits for confirmation', async () => {
+    const f = fixture({ learning: true }); await f.flush(); const w = f.w;
+    w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event('close')); };
+    w.TrellisConnections = { watchIdentity: () => ({ dispose() {} }) };
+    w.TrellisIdentityGate = { isReady: () => true, ensure: async () => {} };
+    w.trellisInvitations = {
+        preview: async () => ({ kind: 'project-invitation', label: 'Garden' }),
+        accept: async () => ({ id: 'request', phase: 'waiting' }),
+        poll: async () => ({ id: 'request', phase: 'ready', joinId: 'j' })
+    };
+    let poll; const original = w.setTimeout;
+    w.setTimeout = (fn, delay) => delay === 1000 ? (poll = fn) : original(fn, delay);
+    w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-invitations.js'), 'utf8'));
+    await w.TrellisInvitations.open(f.ui, 'test'); await f.flush();
+    assert.equal(f.state().section, 'access'); assert.ok(w.document.querySelector('dialog .trellis-quickstart-card'));
+    const submit = w.document.querySelector('[data-trellis-quickstart=join-request]');
+    f.interact(submit); submit.click(); await f.flush();
+    const saved = f.state().preferences.learning.access;
+    assert.equal(saved.completed['join-request:join-submit'], undefined);
+    await poll(); await f.flush(); assert.equal(saved.completed['join-request:join-submit'], true);
+    assert.equal(saved.finished, true);
+    w.document.querySelector('dialog').close(); await f.flush();
+});
+
+test('fresh guidance checks the native control behind a custom picker and validates its value', async () => {
+    const f = fixture({ learning: true }); await f.flush(); const { owner } = contextualSurface(f, 'settings');
+    const picker = f.target('settings-city', 'div', owner), button = f.target('trigger', 'button', picker);
+    owner.__trellisQuickstartView = { fieldControl: () => picker, validateGroup: () => !!picker.value };
+    await f.flush(); f.interact(button); await f.flush();
+    const saved = f.state().preferences.learning.settings;
+    assert.equal(saved.completed['settings:settings-location'], undefined);
+    picker.value = 'city'; f.interact(button); await f.flush();
+    assert.equal(saved.completed['settings:settings-location'], true);
+});
+
+test('a dashboard without a current topic cannot mask irrigation or planner guidance', async () => {
+    const f = fixture({ learning: true }); await f.flush();
+    const toolbar = f.w.document.createElement('div'); toolbar.style.cssText = 'position:fixed;z-index:9999';
+    f.w.document.body.append(toolbar); f.api.registerSurface(toolbar, () => null);
+    for (const section of ['irrigation', 'plan']) {
+        const { owner } = contextualSurface(f, section); owner.dataset.quickstartSurface = section;
+        await f.flush(); assert.equal(f.state().section, section);
+        f.api.open(); await f.flush(); assert.equal(f.state().section, section);
+        owner.remove(); await f.flush();
+    }
+});
 
 for (const [label, attrs] of [['unrelated source', { derived_source_group_id: 'someone-else' }], ['companion', { derived_mode: 'companion' }], ['another bed', { test_other_bed: 'different-bed' }], ['disjoint footprint', { test_disjoint: '1' }], ['missing dates', { harvest_end: '' }], ['simultaneous occupancy', { sow_date: '2000-01-01' }]]) test('succession rejects ' + label, async () => { // NEW
     const f = fixture(); await start(f); const lesson = await successionLesson(f); for (const [key, value] of Object.entries(attrs)) lesson.successor.value.setAttribute(key, value); // NEW
@@ -758,6 +941,27 @@ function companionWorkflow(f, kind, initial, host = f.w.document.body) { // CHAN
     return { node, move(next) { rect = { ...rect, ...next }; f.api.refresh(); } }; // CHANGE
 } // CHANGE
 
+test('settings companion keeps project tabs and footer actions clickable on a narrow viewport', async () => {
+    const f = fixture(); await start(f);
+    f.w.innerWidth = 1000; f.w.innerHeight = 720;
+    const view = floatingCard(f);
+    const dialog = companionWorkflow(f, 'settings', { left: 120, top: 20, width: 760, height: 680 }).node;
+    const tabs = f.w.document.createElement('div'), footer = f.w.document.createElement('div');
+    tabs.setAttribute('role', 'tablist'); footer.className = 'trellis-settings-footer';
+    const cancel = f.w.document.createElement('button');
+    footer.append(cancel); dialog.append(tabs, footer);
+    tabs.getBoundingClientRect = () => ({ left: 140, top: 95, right: 860, bottom: 130, width: 720, height: 35 });
+    cancel.getBoundingClientRect = () => ({ left: 750, top: 650, right: 830, bottom: 685, width: 80, height: 35 });
+    for (const saved of [{ x: -112, y: -12 }, { x: 562, y: 512 }]) {
+        f.state().preferences.workflowPositions.settings = saved;
+        f.api.refresh(); await f.flush();
+        const card = view.card.getBoundingClientRect();
+        assert.ok(card.top > tabs.getBoundingClientRect().bottom);
+        assert.ok(card.right < cancel.getBoundingClientRect().left);
+        assert.deepEqual(f.state().preferences.workflowPositions.settings, saved);
+    }
+});
+
 test('companions choose right, then left, then a bounded overlay without stretching or saving automatic positions', async () => { // CHANGE
     const f = fixture(); await start(f); const view = floatingCard(f); // CHANGE
     const workflow = companionWorkflow(f, 'settings', { left: 250, top: 90, width: 400, height: 500 }); await f.flush(); // CHANGE
@@ -1344,12 +1548,10 @@ test('invitee request and approval groups include visible optional fields and pr
     f.press('Next'); await f.flush(); assert.ok(sender.classList.contains('trellis-quickstart-target') && submit.classList.contains('trellis-quickstart-target')); // NEW
     assert.match(f.text(), /Continue after reviewing the invitation/); f.press('Back'); await f.flush(); name.hidden = true; await f.flush(); assert.match(f.text(), /details for this computer/); // NEW
     Object.assign(guide.dataset, { quickstartJoin: 'waiting', quickstartForm: 'join-waiting' }); // NEW
-    const reply = f.target('join-reply-text', 'textarea', guide); reply.readOnly = true; reply.value = 'approval'; f.target('join-reply', 'button', guide); // NEW
-    const address = f.target('join-reply-sender', 'input', guide), email = f.target('join-email', 'button', guide); // NEW
-    await f.flush(); assert.ok(reply.classList.contains('trellis-quickstart-target')); // NEW
-    f.press('Next'); await f.flush(); assert.ok(address.classList.contains('trellis-quickstart-target') && email.classList.contains('trellis-quickstart-target')); // NEW
+    const check = f.target('join-progress', 'button', guide);
+    await f.flush(); assert.ok(check.classList.contains('trellis-quickstart-target'));
     guide.dataset.quickstartJoin = 'ready'; guide.dataset.quickstartForm = ''; f.target('join-open', 'button', guide); await f.flush(); // NEW
-    assert.match(f.text(), /Choose Open project/); assert.equal(reply.classList.contains('trellis-quickstart-target'), false); assert.equal(reply.value, 'approval'); // NEW
+    assert.match(f.text(), /Choose Open project/); assert.equal(check.classList.contains('trellis-quickstart-target'), false); // NEW
 }); // NEW
 
 /** These scenarios exercise incomplete personal learning, independently of legacy domain fixtures. */ // NEW

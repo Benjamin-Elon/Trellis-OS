@@ -7,9 +7,15 @@
     const auth = session => ({ identityId: session.identityId, generation: session.generation }); // NEW
     async function assertSession(session) { const current = await root.trellisIdentity.getSession(); if (current?.identityId !== session.identityId || current?.generation !== session.generation) throw new Error('The active identity changed. Reopen this form.'); } // NEW
     function legacyAvatar(session) { return root.TrellisSplashEnhancements?.readAvatarRecord('trellis.splash.avatar.v1:identity:' + session.identityId) || null; } // NEW
-    async function defaults(session) { // NEW
+    async function defaults(session, setupEmail) { // CHANGE
         const result = await root.trellisIdentity.getProfile(auth(session)); await assertSession(session); // NEW
-        return core.normalize(result.profile || { avatar: legacyAvatar(session) }); // NEW
+        if (result.profile) return core.normalize(result.profile); // CHANGE: a saved blank contact email is intentional.
+        const draft = core.normalize({ avatar: legacyAvatar(session) }); // NEW
+        if (setupEmail) { // NEW
+            try { draft.email = core.normalize({ email: setupEmail }).email; } // NEW
+            catch (_) { /* An incompatible oath email must not block profile setup. */ } // NEW
+        } // NEW
+        return draft; // NEW
     } // NEW
     /** Source names must come from the same authenticated login as the profile draft. */ // NEW
     async function nameOptions(session, startup) { // NEW

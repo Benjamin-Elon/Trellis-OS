@@ -536,7 +536,22 @@ app.whenReady().then(async () => { // NEW
         `); // NEW
         await run('window.TrellisNarrationAssetBase=' + JSON.stringify(pathToFileURL(path.join(webapp, 'audio/narration/')).href)); // NEW
         for (const name of ['js/trellis-popup.js', 'js/trellis-personal-preferences.js', 'js/trellis-quickstart-catalog.js', 'js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js']) await run(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE: load the production popup dependency for hint checks.
-        await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
+        if (process.argv.includes('--contextual-help')) {
+            // Exercise Chromium's real external script loader twice, with one installed graph controller.
+            const url = pathToFileURL(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js')).href;
+            const loadGuide = () => run(`new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=${JSON.stringify(url)};s.onload=()=>resolve(graph.__trellisQuickstart?.scriptUrl);s.onerror=()=>reject(Error('Quickstart load failed'));document.head.append(s)})`);
+            assert.equal(await loadGuide(), url);
+            await run('window.originalGuide = graph.__trellisQuickstart; void 0');
+            assert.equal(await loadGuide(), url);
+            assert.equal(await run('originalGuide === graph.__trellisQuickstart'), true);
+            for (const section of ['plan', 'settings', 'irrigation']) {
+                await run(`window.probe=document.createElement('section'); probe.dataset.quickstartSurface='${section}';probe.dataset.quickstartGarden=garden.id;probe.innerHTML='<h2>${section}</h2>';document.body.append(probe);void 0`);
+                await settle();
+                assert.equal(await run('graph.__trellisQuickstart.getState().section'), section);
+                assert.equal(await run("!!probe.querySelector('[data-trellis-quickstart-help],button[title^=\"Help with\"]')"), false);
+                await run('probe.remove()'); await settle();
+            }
+        } else await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
         if (!process.argv.includes('--refresh-input') && !process.argv.includes('--dismissal-hint')) await run('graph.__trellisQuickstart.show()'); // CHANGE: input and dismissal checks start on the actual automatic offer.
         await settle(); // CHANGE

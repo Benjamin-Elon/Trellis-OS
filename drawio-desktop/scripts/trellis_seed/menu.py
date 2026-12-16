@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import illustrations
 from .artifacts import artifact_label, artifacts_after_keeping_latest, artifacts_older_than, list_artifacts, select_artifacts_by_indices
 from .climate_benchmarks import generate_climate_benchmark, preflight_climate_benchmark
 from .config import ensure_default_config, load_settings, read_openai_api_key, save_settings
@@ -49,6 +50,7 @@ def run_menu() -> None:
         print("11. Verify database sweep")  # NEW: round-robin crop verification artifact generation.
         print("12. Exit")
         print("13. Fill missing task instructions")  # CHANGE: generate patches for normal review and apply.
+        print("14. Review or retry crop illustrations")
         choice = input("Choose an option: ").strip()
         if choice == "1":
             _suggest_input_flow(settings)
@@ -72,6 +74,10 @@ def run_menu() -> None:
             _climate_benchmark_flow(settings)
         elif choice == "11":
             _verify_flow(settings)
+        elif choice == "14":
+            run_dir = _choose_run(settings, complete_only=True)
+            if run_dir and (run_dir / "generated/Plants.json").exists():
+                illustrations.review(run_dir, read_openai_api_key)
         elif choice == "12":
             return
         elif choice == '13':  # CHANGE
@@ -177,6 +183,8 @@ def _run_generation_for_input(settings, input_path: Path) -> None:
     generate_templates = False
     if _should_prompt_template_generation(normalized):
         generate_templates = input("Generate plant and variety task templates? Defaults usually suffice. [y/N]: ").strip().lower() == "y"
+    artwork = bool(normalized.get("crops")) and _prompt_yes_no(
+        "Generate crop illustrations for new crops? One additional paid image request per new crop", default=True)
     options = GenerationOptions(generate_templates=generate_templates, run_preflight=False, preflight_already_run=run_preflight)  # run options
     estimate = estimate_openai_calls(normalized, settings, settings.db_path, options)
     print("Estimated generation work:")  # deterministic templates are not OpenAI calls
@@ -189,6 +197,12 @@ def _run_generation_for_input(settings, input_path: Path) -> None:
     except Exception as exc:
         print(f"Generation failed: {exc}")
         return
+    if artwork:
+        try:
+            illustrations.generate_new(run_dir, settings.db_path, read_openai_api_key())
+            print("Review images and retry individual crops with option 14 before applying.")
+        except Exception as error:
+            print(f"Illustrations unavailable ({type(error).__name__}). Generated crop data retained.")
     print(f"Run generated: {run_dir}")
     report = read_json(run_dir / "validation_report.json", {})
     print("Validation:", "ok" if report.get("ok") else "failed")
@@ -295,6 +309,8 @@ def _apply_flow(settings) -> None:
                     print(f"- {item}")
     diff = create_diff_report(run_dir, settings.db_path)
     print_diff_report(diff)
+    if (run_dir / "illustrations").exists():
+        print("Also publish reviewed artwork from", run_dir / "illustrations", "to the packaged catalog.")
     print("Apply targets:")
     for target in targets:
         print(f"- {target}")
@@ -305,6 +321,7 @@ def _apply_flow(settings) -> None:
     except Exception as exc:
         print(f"Apply failed: {exc}")
         return
+    illustrations.publish_optional(run_dir)
     print("Apply complete.")
     for target in report["targets"]:
         print(f"Backup ({target['db_path']}): {target['backup_path']}")
@@ -332,6 +349,8 @@ def _replace_crop_catalog_flow(settings) -> None:
                     print(f"- {item}")
     diff = create_diff_report(run_dir, settings.db_path)
     print_diff_report(diff)
+    if (run_dir / "illustrations").exists():
+        print("Also publish reviewed artwork from", run_dir / "illustrations", "to the packaged catalog.")
     print("Replacement targets:")
     for target in targets:
         print(f"- {target}")
@@ -344,6 +363,7 @@ def _replace_crop_catalog_flow(settings) -> None:
     except Exception as exc:
         print(f"Replacement failed: {exc}")
         return
+    illustrations.publish_optional(run_dir)
     print("Crop catalog replacement complete.")
     for target in report["targets"]:
         print(f"Backup ({target['db_path']}): {target['backup_path']}")

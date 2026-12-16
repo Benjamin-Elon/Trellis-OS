@@ -1,6 +1,6 @@
 # Trellis plugin audit verification and repairs
 
-Status: 55 verified findings repaired; DATE-1 remains blocked by historical date-convention evidence. Final focused validation: 2257 passed, one original-snapshot-confirmed Quickstart wording failure; overlay/structure checks: 95/95. Full-suite failures and native verification gaps remain recorded below. <!-- NEW -->
+Status: all seven regression findings verified and repaired against `6a555ca757975bfd8ba6cf07a63d3263f856032a`; focused regressions pass. Full acceptance remains open because the full suite fails and editable PNG decoding has an inherited defect. Prior claims below the seven-regression review are historical evidence, not current acceptance. Historical DATE-1 remains blocked. <!-- CHANGE -->
 
 Base revision: `db2b7a651f9f3b5e6f79638756d33bb7a75064e6`, including existing uncommitted changes. Pre-repair source/test snapshots and SHA-256 hashes are retained under `.test-artifacts/trellis-audit/baseline/`. Logs live under `.test-artifacts/trellis-audit/`. No existing changes may be reset. <!-- NEW -->
 
@@ -8,11 +8,11 @@ Base revision: `db2b7a651f9f3b5e6f79638756d33bb7a75064e6`, including existing un
 
 | ID | Priority | Original finding / source anchor | Required trigger and verification | Disposition |
 |---|---|---|---|---|
-| MAP-1 | P1 | Created_Change_Map: applyMapBatched | User edit between >300-cell batches; native mxGraphModel transaction/undo boundaries | fixed |
+| MAP-1 | P1 | Created_Change_Map: applyMapBatched | User edit between >300-cell batches; native mxGraphModel transaction/undo boundaries | fixed as REG-2; acceptance limits below |
 | MAP-2 | P2 | Created_Change_Map: clearMap | Disable while work is queued; drain frames/timers | fixed |
 | MAP-3 | P2 | Created_Change_Map: scope transition / clearMap | Narrow scope then clear restores every marked cell | fixed |
 | MAP-4 | P2 | Created_Change_Map: refreshHistoryRevisions | Resolve page requests in reverse order | fixed |
-| MAP-5 | P2 | Created_Change_Map: original-style readers | Explicitly empty original style must survive apply/clear | fixed |
+| MAP-5 | P2 | Created_Change_Map: original-style readers | Explicitly empty original style must survive apply/clear | restoration path retired by REG-1; no legacy conversion |
 | PLAN-1 | P1 | Year_Planner:8228 replaces year before draft save | Reject deferred save; retain old year and dirty data | fixed |
 | PLAN-2 | P1 | Year_Planner:7299 baseline uses newer live draft | Edit during deferred save; later edits stay dirty | fixed |
 | PLAN-3 | P1 | Year_Planner: commitCurrent / requestClose unsafe save-close continuation | Edit or replace session during deferred draft/committed save; retained edits and active session survive | fixed |
@@ -26,11 +26,11 @@ Base revision: `db2b7a651f9f3b5e6f79638756d33bb7a75064e6`, including existing un
 | CSV-1 | P2 | Garden_Dashboard:645 formula-capable text export | Untrusted crop/module names in CSV | fixed |
 | ASYNC-1 | P2 | Garden_Task_Manager:9156 stale delayed task event | Change root/page/actor before timer fires | fixed |
 | ASYNC-2 | P2 | Modules_Standalone:1974 picker override survives cancel | Cancel image picker then insert unrelated image | fixed |
-| ASYNC-3 | P2 | Planting_Group:3355 uncaught queued settings failure | Reject reference setup; visible error and no unhandled rejection | fixed |
+| ASYNC-3 | P2 | Planting_Group:3355 uncaught queued settings failure | Reject reference setup; visible error and no unhandled rejection | fixed as REG-4 |
 | ASYNC-4 | P2 | Allocate_Planner:2780 uncaught request failure | Reject owner hydration in event handler | fixed |
 | ASYNC-5 | P2 | Garden_Scheduler_Dialog:20508 caches released context | Release reference scope, reopen same garden/context key | fixed |
 | GEO-1 | P2 | Planting_Group_Parenting_Controls:48 stale view geometry | Native move event before view validation | fixed |
-| NAV-1 | P2 | Bed_Succession_Navigator:1668 nested occupancy omitted | Direct-child and sibling groups produce equivalent occupancy | fixed |
+| NAV-1 | P2 | Bed_Succession_Navigator:1668 nested occupancy omitted | Direct-child and sibling groups produce equivalent occupancy | fixed as REG-3 |
 | NAV-2 | P2 | Bed_Succession_Navigator:806 style cache not invalidated | Native cached style after visibility toggle | fixed |
 | NAV-3 | P2 | Bed_Succession_Navigator:1341 DOM ordering lost | Refresh/validate after bringing active planting forward | fixed |
 | NAV-4 | P2 | Bed_Succession_Navigator:2688 old cluster cleanup overwrites new state | Merge/split clusters containing the same cells | fixed |
@@ -39,22 +39,22 @@ Base revision: `db2b7a651f9f3b5e6f79638756d33bb7a75064e6`, including existing un
 | LIFE-1 | P2 | Navigator:2428,2698 retired controls retained | Cluster retirement and actual editor disposal; count DOM/listeners | fixed |
 | LIFE-2 | P2 | Task_Manager:9057,9163 global listeners | Real disposal; no callbacks on retired editor | fixed |
 | LIFE-3 | P2 | Modules:4507 unreachable cluster cleanup | Real disposal and subscription counts | fixed |
-| LIFE-4 | P2 | Planting_Group:12490 overlay subscriptions | Real disposal; distinguish existing controller cleanup | fixed |
+| LIFE-4 | P2 | Planting_Group:12490 overlay subscriptions | Real disposal; distinguish existing controller cleanup | fixed as REG-4 |
 | LIFE-5 | P2 | Vertex_Linking:2441 incomplete teardown | Year/preferences/history subscriptions and timers | fixed |
 | LIFE-6 | P2 | Dashboard:2516 incomplete teardown | Resize/sharing/read/flash callbacks and timers | fixed |
 | LIFE-7 | P2 | Deep_Click_Through:27 partial teardown | Refresh timer, resize listener and handles/callouts | fixed |
 | LIFE-8 | P2 | Garden_Beds:1357 ineffective destroy listener | Drag listeners and queued refresh after real disposal | fixed |
-| LIFE-9 | P2 | Scheduler_Dialog:20105,20144,19686 global bridges | Actual disposal; listener counts and cross-editor effects | fixed |
+| LIFE-9 | P2 | Scheduler_Dialog:20105,20144,19686 global bridges | Actual disposal; listener counts and cross-editor effects | fixed as REG-5 |
 | LIFE-10 | P2 | Irrigation_Planner:7799,13784 missing host cleanup | Active mode, drag/history listeners and timers | fixed |
 | LIFE-11 | P2 | Trellis_Users:5360,5713 incomplete unsubscribe | Identity and clipboard lifetime | fixed |
 | LIFE-12 | P2 | Roadmap_Manager:1871 preferences cleanup | Actual graph/editor disposal, subscriber counts | fixed |
-| LIFE-13 | P2 | Trellis_Syncthing:1691,2044,2060 incomplete cleanup | Collaboration interval and native status subscription | fixed |
+| LIFE-13 | P2 | Trellis_Syncthing:1691,2044,2060 incomplete cleanup | Collaboration interval and native status subscription | fixed as REG-7 |
 | LIFE-14 | P2 | Trellis_API_Keys:134 ignored unsubscribe | Settings/editor lifecycle and native subscription counts | fixed |
 | LIFE-15 | P2 | Object_Details:455 unreachable cleanup | Real host disposal closes editor and listeners | fixed |
 | LIFE-16 | P2 | Quickstart:1447,1487 unreachable/partial cleanup | DOM/global listeners and timers after real disposal | fixed |
 | LIFE-17 | P2 | References:6,533 contexts retained | Editor disposal releases SQL scopes and global listeners | fixed |
 | A11Y-1 | P2 | Navigator:1308 etc. image-only controls | Keyboard reachability, activation and accessible names | fixed |
-| A11Y-2 | P2 | Garden_Equipment:1687 custom modal | Focus entry/containment/return, dialog semantics | fixed |
+| A11Y-2 | P2 | Garden_Equipment:1687 custom modal | Focus entry/containment/return, dialog semantics | fixed as REG-6 |
 | DOC-1 | P3 | Navigator:3 obsolete clustering description, unused helpers | Compare current spatial behavior/tests; prove no callers before removal | fixed |
 | DOC-2 | P3 | Garden_Scale:5 obsolete inherited-unit description | Compare personal preference resolution and unused ancestor lookup | fixed |
 | DOC-3 | P3 | Irrigation:4046 retired staged path tested | Map production command exports; move useful assertions before removal | fixed |
@@ -64,6 +64,73 @@ Base revision: `db2b7a651f9f3b5e6f79638756d33bb7a75064e6`, including existing un
 | HOST-3 | P2 | Edit context:318 retained callback and stale async commit | Native destruction during deferred preparation preserves serialized model | fixed |
 | HOST-4 | P2 | Settings:18 unreachable performance unsubscribe | Native destruction calls actual unsubscribe once | fixed |
 | DOC-4 | P3 | Module creation unit/native tests compare enumerable geometry defaults | Native clone has equal geometry and encoded XML but unequal JSON | fixed |
+
+## Seven-regression repair review — 2026-12-14
+
+Baseline revision: `6a555ca757975bfd8ba6cf07a63d3263f856032a`, with unrelated working changes retained. The 19 original file snapshots and SHA-256 hashes are in `.test-artifacts/regression-repairs/baseline/manifest.json`; immediate pre-edit copies are in `pre-edit/`. The baseline focused run passed 462 of 463 tests; the Python stage-yield integration failed with `spawnSync python EACCES` before these changes. Evidence logs use the same artifact directory. <!-- NEW -->
+
+| ID / reopened claims | Severity / trigger and demonstrated evidence | Smallest repair / current production symbols | Verification and current disposition |
+|---|---|---|---|
+| REG-1 (new formatting loss) | P1: author fill/stroke while maps are enabled, then clear. Native authored XML changed during map refresh; saved formatting could be replaced by the recorded original. `map-repro.log`. | `Created_Change_Map`: graph-local overrides and native style invalidation; no authored styles or origStyle metadata. `TrellisLocalView.applyMapProjection` and `export.js`: isolated export styling through private page-scoped export variables. | Verified; implementation present. Native model/serialization reproducer passes. Electron colors and canonical embedded XML pass; inherited editable-PNG container limitation is recorded below. No legacy conversion; prior MAP-5 restoration support is retired by explicit agreement. |
+| REG-2 / MAP-1 | P2: user edit between >300-cell production batches. First actual Undo left the user edit applied; earlier test invoked a captured undo edit directly instead of the Undo Manager. `map-repro.log`. | Same presentation boundary removes all map model transactions. Retain frame cancellation and current-cell checks. | Verified; native Undo/Redo passes. Map cancellation creates zero authored edits. |
+| REG-3 / NAV-1 | P2: smaller overlapping sibling bed is added/moved around a parented planting. Independent geometric membership selected the sibling. | Navigator anchoring and membership delegate to existing `__trellisBedTransforms.resolve`; standalone fallback gives the direct parent ownership. | Verified; nested occupancy with overlap/movement/Undo/Redo passes. Rotated-bed Scheduler turnover consumer and fallback checks pass. |
+| REG-4 / ASYNC-3, LIFE-4 | P2: destroy graph with queued or awaiting Garden Settings. Queued timer survived disposal. | `plantingDisposed` in context guards; tracked timer cancellation; opening context checks after awaits and before mount; false cancellation settles the existing starter handoff. | Verified and repaired; queued callbacks, deferred success/rejection, resource release and starter completion pass. Final owner/creation/Garden Home integration: 297/297. |
+| REG-5 / LIFE-9 | P2: activate both lazy preference controllers, then destroy native graph. Four window listeners and two identity subscriptions survived. | Idempotent controller-local disposers attached to actual graph destruction; remove editor/window listeners, subscriptions, local listeners and cache entries. | Verified and repaired; callbacks stop and initialization rejects retired graph. Two active editors remain isolated. Corrected native extractors pass 2/2 Chromium keyboard/pointer/theme checks. |
+| REG-6 / A11Y-2 | P2: open Equipment then destroy its graph. Modal focus listener and DOM survived. | Separate resource disposal from dirty-close flow; plugin-local modal disposer set owned by actual graph destruction. Suppress retired focus restoration; release hold without save/discard. | Verified; native mxGraph/DOM cleanup and outside focus check pass, existing dirty-close tests pass. Chromium containment and release passed (`native-equipment.log`). |
+| REG-7 / LIFE-13 | P2: dispose during status/share-info/baseline awaits. Each response applied obsolete XML; opening readiness remained pending. `sharing-repro.log` (4/4 fail). | Invalidate generation/readiness ownership; guard refresh, XML/assets/background entry points and UI failure reporting; own login waiters before awaiting restoration and bind the restored actor afterward. | Verified and repaired: `sharing-complete.log` 152/152. Waiters reject once; obsolete history continuations and native context rebinding stop. |
+
+Focused evidence: `owners-fixed.log` 66/66; `sharing-fixed.log` 143/143; corrected `expanded-fixed.log` 13/13; `owners-expanded-fixed.log` 9/9; `final-boundaries.log` 154/154; `last-focused.log` 51/51. These overlapping runs are not additive totals. `integration.log`: 482/483, retaining only the original Python-launch failure. `python-recheck.log`: the same test passes with the bundled Python directory prepended to PATH. Native `native-equipment.log` passes actual Chromium containment/release. `native-loader-export.log` passes six dynamically loaded scripts through the desktop stored-path loader, SVG/PNG pixels/PDF strokes, and canonical PNG/PDF embedded XML. Native windows ran serially in isolated profiles. The final current-tree loader/export rerun also passes (`native-export-current-tree.log`), without reinjecting plugins. <!-- CHANGE -->
+
+### Additional verification and boundaries
+
+- REG-4 expansion: deferred defaults success and rejection both alerted after disposal (`settings-reference-repro.log`, two failures). Context checks now precede capture, city-context allocation, mounting and error reporting. Required starter setup also suppressed resource release after destruction (`starter-cleanup-repro.log`, one failure). The live-starter close guard now permits stale cleanup and reports the existing false cancellation result; successful completion/focus is suppressed for stale callers. Final Settings integration passes 164/164 (`settings-final-integration.log`). <!-- NEW -->
+- REG-3 expansion: real rotated-bed occupancy is consumed by Scheduler's `turnoverComputedWindowFitsSourceCluster`, including standalone Navigator fallback, blocker removal and Undo. No scheduler refresh workaround or date normalization was added. <!-- NEW -->
+- REG-1/2 expansion: both plugin load orders preserve Navigator visibility; named styles, scope replacement, queued cancellation, actual Undo/Redo and owner disposal pass. Export projection is whitelisted to four stroke keys and only changes isolated models; no new persisted attributes or legacy conversion. <!-- NEW -->
+- Additional baseline export defect (deferred P2): `electron.js:writePngWithText` allocates eight bytes fewer than the inserted PNG chunk requires, truncating the container tail. `native-fixed.log` includes `PNG_BASELINE_PROBE`: native decoders reject editable PNG both with and without map projection. Ordinary PNG pixels pass and the embedded canonical XML is unchanged; full editable-PNG decoding acceptance remains blocked by this inherited defect. It is outside these seven repairs. <!-- NEW -->
+- Initial baseline loader gap: the generic plugin-ID loader concatenated desktop `PLUGINS_BASE_PATH='.'` with `plugins/...` to request `.plugins/...`. Initial probe evidence and the stored-path rerun remain intact. A concurrent change, outside these seven repairs, corrected this path and refreshed host bundles. Its updated export helper now checks normal startup loads each of the six scripts exactly once. That current-tree check passes (`native-export-current-tree.log`); no reinjection masks the production loader. <!-- CHANGE -->
+- Shared host changes here are externally loaded `trellis-local-view.js` and `export.js` (index/export3 script references); their implementation is absent from embedded app/integrate bundles. No bundle refresh is required for these repairs; unrelated bundle edits are preserved. <!-- NEW -->
+
+### Native verification limits discovered during the full run
+
+The default native lane is retained in full, including failures. Fold drag coordinates hit the Shapes toolbar or Quickstart Back button; Settings tests wait for missing units after successful preset-unit setup (`.test-artifacts/garden-settings-focus/2316/trace.json` and `28704/trace.json`; initial source already applies preference units at line 2502). Both failures reproduce with the earlier plugin behavior. The native preference extractors omitted the owning `schedulerDisposed` variable introduced by the lifecycle guard (`preference-extraction-repro.json`); their graph owner stubs and state were corrected. Both extracted controllers initialize/dispose (`preference-extraction-fixed.json`), and their actual Chromium keyboard, pointer, layout and theme reruns pass 2/2 (`native-preferences-current.log`). <!-- CHANGE -->
+
+Tracing initializeStarter exposed a regression in the first guard implementation: silent cancellation resolved preparation but left its separate completion promise pending (`settings-handoff-repro.log`). Stale openings now deliver the existing false cancellation handoff, with no focus or model work; current live error behavior is preserved. `settings-handoff-fixed.log`: 297/297 owner/creation/Garden Home tests pass. The template-list await already uses the shared preference owner guard (`trellis-personal-preferences.js:144`); both deferred outcomes pass without another production fix (`settings-templates-repro.log`). <!-- NEW -->
+
+The read-only counterfactual harness serves eight captured earlier implementations at their original URLs, without replacing working files. Planting and Sharing retain concurrent city/Retry changes while reversing only this repair set. Sixty-five actual source reads match the counterfactual hashes (`native-source-validation.json`). Its 14 selected checks produce 12 failures and two passes: the twelve reproduce fold/Settings/structure/storage/narration/Object Details/collaboration/profile failures; link highlights and the Planner control pass (`native-counterfactual.log`, `native-comparison-summary.json`). Four additional planting-export checks reproduce the same 12-versus-15 circle-count failure (`native-images-counterfactual.log`). The initial failed preload bootstrap is retained as invalid evidence and is not used to classify failures. These comparisons establish that these particular failures do not require these seven repairs; they do not establish a clean historical whole-checkout baseline. <!-- NEW -->
+
+### Current source references and final focused results
+
+All plugin paths below are relative to `drawio/src/main/webapp/plugins/garden_planner_plugins/`. <!-- NEW -->
+
+| Finding | Current repair references |
+|---|---|
+| REG-1/2 | `Created_Change_Map.js:1182` overrides, `:1202` export capture, `:1366` batches, `:1467` clear; `js/export.js:783` projection and `js/trellis-local-view.js:407` isolated applier |
+| REG-3 | `Bed_Succession_Navigator.js:1630` anchor and `:1659` membership; existing `Planting_Group.js:7479` direct-parent resolver |
+| REG-4 | `Planting_Group.js:122` timer ownership, `:2101` opening guard, `:2156` stale starter cleanup, `:3433` queued dispatch |
+| REG-5 | `Garden_Scheduler_Dialog.js:2675`, `:2730`, `:5557`, `:5602` lazy controllers/disposal |
+| REG-6 | `Garden_Equipment.js:31` owner disposal set and `:1732` modal-only cleanup |
+| REG-7 | `Trellis_Syncthing.js:381` native context guard, `:412` opening readiness, `:429` readiness invalidation, `:477` refresh, `:663` history continuation, `:2179` actual disposal |
+
+The refreshed anchors are in `current-references.json`; final source bytes and SHA-256 hashes are in `final-source-manifest.json` and `final/`. Further REG-7 reproducers showed imports resumed after delayed storage refresh or dispatched a second entry after disposal (`history-disposal-repro.log`, 2/2 failed). The captured importer/file/info/generation is now rechecked after each await. Already-dispatched native persistence is not rolled back. Later reproducers caught disposal during login restoration, rejection of a legitimately restored actor, and post-disposal map readiness rebinding native context. Opening waiters are now owned before login, bind the actor after restoration, and settle once; the shared synchronizeContext boundary refuses disposed owners. The final combined Sharing tree, including the concurrent starter-permission Retry change, passes 152/152 (`sharing-complete.log`). Resource counters and repeated native controller initialization pass 10/10 (`owners-final.log`); map refresh/formatting and real mxGraph Undo/scope/disposal pass 8/8 (`map-final.log`). <!-- CHANGE -->
+
+### Final full-suite result — 2026-12-15
+
+The environment has no npm executable, so the exact `test:plugins` script behind `npm test` ran directly: `node scripts/test-report-runner.mjs --out-dir .test-artifacts/regression-repairs/full`. It exited 1 after completing every lane. Reports and original streams are in `full/latest.json`, `full/latest.md` and `full/raw/`; `full-failure-index.json` retains a compact index. Two multi-hour host suspensions delayed native deadlines by about 19 million and 23 million milliseconds. Durations and timeout-sensitive scenarios from that run are unreliable. Late Sharing refinements, preference fixture corrections and the concurrent loader change were covered by the separate current-tree checks above. <!-- NEW -->
+
+| Lane | Tests | Passed | Failed | Cancelled | Skipped |
+|---|---:|---:|---:|---:|---:|
+| Ordinary | 5622 | 5605 | 11 | 0 | 6 |
+| Seven heavy lanes | 412 | 412 | 0 | 0 | 0 |
+| Native | 236 | 201 | 31 | 2 | 2 |
+| Runtime | 233 | 200 | 1 | 0 | 32 |
+| Total | 6503 | 6418 | 43 | 2 | 40 |
+
+- Ordinary: five failures launch the unavailable Python alias; all five pass with the bundled Python path (`python-recheck.log`, `python-dependent-recheck.log`). The Settings license wording mismatch fails with initial plugin snapshots (`settings-wording-baseline.log`). Four creation/preset geometry failures are identical with initial and current implementations (`geometry-baseline.log`, `geometry-current.log`). Quickstart native succession failed under the parallel run and passed serially. Original failures remain failures in the full report. <!-- NEW -->
+- Native: sixteen failures reproduce with the earlier implementations as described above; two preference fixture failures are corrected and pass serially. Remaining failures/cancellations include startup/login selectors, Exchange appearance/handover, timed native shutdowns, retained-draft/opening fixtures and a tray extractor referencing missing mobileGatewayService. These lack a complete original/current comparison; the passing link-highlight counterfactual also leaves that original failure unexplained. They remain validation gaps, not inferred passes. Passing native coverage includes the new map export and Equipment disposal tests and existing Equipment keyboard behavior. <!-- NEW -->
+- Runtime: the sole failure occurs at module load in `test/trellis-proof-native.test.mjs:11`, before its opt-in skip, because contractRevision is 6 while its assertion expects 5. Neither that contract nor test was changed by these repairs. The native proof scenario did not run and is not claimed as passing. Two hundred runtime cases passed; 32 skips remain unexecuted. <!-- NEW -->
+- Final source gate: all 19 repair production/test JavaScript files pass `node --check`; targeted `git diff --check` passes. Concurrent app/integrate bundle edits and the improved export helper were detected, preserved and separately revalidated by `native-export-current-tree.log` (1/1). No bundle generation was performed by this repair set. <!-- NEW -->
+
+All seven source repairs have passing focused reproducers. Full acceptance remains open for the inherited editable-PNG defect and the remaining failed/cancelled workflows without sufficient comparison evidence. No legacy map migration, historical date normalization, dependency, public API or persisted format change was introduced. Original evidence and unrelated working-tree changes remain preserved. <!-- NEW -->
 
 ## Deferred potential risks
 

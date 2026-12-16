@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "model": "gpt-image-2.6-flare",
+  "size": "1024x1024",
+  "quality": "medium",
+  "background": "transparent",
+  "output_format": "webp",
+  "prompt": "Illustrate the crop {name} in a light botanical landscape plan style. Fine olive ink outlines, translucent sage and fresh green watercolor washes, restrained accent colors, botanically distinctive leaves. Transparent background with no shadow, ground, pot, writing, grid or border. Center each subject inside its own square with 12% transparent padding on every side. {layout}",
+  "layout": "A square two by two grid of exactly four isolated images. Top left {seedling}. Top right {growing}. Bottom left {harvest}. Bottom right {thumbnail}.",
+  "seedling": "straight overhead view of a seedling with several true leaves",
+  "growing": "straight overhead growing plant with more leaves, buds and a few immature fruits where appropriate",
+  "harvest": "straight overhead mature harvest-ready plant with color accents from ripe produce if normally visible",
+  "perennial": "straight overhead mature perennial canopy without fruit",
+  "thumbnail": "a simple recognizable side portrait of this harvested vegetable, fruit or herb with a strong silhouette for a tiny icon"
+}

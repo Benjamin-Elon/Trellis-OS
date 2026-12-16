@@ -11,7 +11,7 @@ module.exports = async function communityCreation({ window, until, output }) { /
     async function settings() { // NEW
         await wait("!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-city]')", 'community first garden Settings'); // NEW
         await run('window.communitySettingsReadyAt=performance.now()'); // NEW
-        await run(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-popup input');search.closest('.trellis-city-picker').open=true;search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();window.communitySettingsSubmitAt=performance.now();dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE: use the current project Settings without a retired garden-units control.
+        await run(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-popup input');dialog.querySelector('.trellis-location-modes button:first-child').click();search.closest('.trellis-city-picker').open=true;search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();window.communitySettingsSubmitAt=performance.now();dialog.querySelector('[data-setup-next]').click();dialog.querySelector('[data-setup-next]').click();dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE: use the current project Settings without a retired garden-units control.
     } // NEW
     async function create(name, diagramId) { // NEW
         await projects(); // NEW

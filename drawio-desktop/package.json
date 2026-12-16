@@ -14,7 +14,7 @@
     "test": "npm run test:plugins",
     "test:plugins": "node ./scripts/test-report-runner.mjs",
     "test:full": "node ./scripts/test-full-suite.mjs",
-    "test:task-manager": "node --test ./test/task-manager-overlays.test.cjs ./test/planting-scheduler-reliability.test.cjs ./test/trellis-overlay-layering.test.cjs",
+    "test:task-manager": "node --test ./test/task-manager-overlays.test.cjs ./test/task-placement-collaboration.test.cjs ./test/planting-scheduler-reliability.test.cjs ./test/trellis-overlay-layering.test.cjs",
     "test:release-prepare": "node --test ./test/release-prepare.test.mjs",
     "test:community-release": "node ./scripts/test-community-release.mjs",
     "test:coordinator-qualification": "node scripts/check-coordinator-qualification.cjs",
@@ -77,8 +77,8 @@
     "@babel/parser": "^7.28.6",
     "@babel/traverse": "^7.28.6",
     "@cantoo/pdf-lib": "^2.5.3",
-    "@xmldom/xmldom": "0.8.11",
-    "better-sqlite3": "^12.5.0",
+    "@xmldom/xmldom": "0.8.15",
+    "better-sqlite3": "13.2.0",
     "clipboardy": "^5.1.0",
     "commander": "^13.1.0",
     "compression": "^1.8.1",
@@ -88,6 +88,9 @@
     "electron-progressbar": "^2.2.1",
     "electron-store": "^10.1.0",
     "electron-updater": "^6.6.8",
+    "geotiff": "3.0.5",
+    "nodemailer": "10.6.7",
+    "pngjs": "7.0.0",
     "qrcode-generator": "2.0.4",
     "tslib": "^2.8.1"
   },
@@ -95,9 +98,10 @@
     "@electron/fuses": "^1.8.0",
     "@electron/notarize": "^3.1.0",
     "dotenv": "^16.6.1",
-    "electron": "^38.7.0",
+    "electron": "45.7.0",
     "electron-builder": "^26.0.20",
     "jsdom": "^26.1.0",
-    "sumchecker": "^3.0.1"
+    "sumchecker": "^3.0.1",
+    "undici": "^7.24.4"
   }
 }

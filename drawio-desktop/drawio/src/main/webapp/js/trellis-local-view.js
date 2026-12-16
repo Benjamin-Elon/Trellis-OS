@@ -49,12 +49,18 @@
         } // NEW
 
         /** Track only displayed XML instances, without patching DOM or graph prototypes. */ // NEW
-        function trackValueClones(value, origin = value) { // NEW
+        function trackValueClones(value, cell) { // NEW
             if (!value?.nodeType || trackedValues.has(value)) return; // NEW
             trackedValues.add(value); // NEW
             const cloneNode = value.cloneNode; // NEW
             value.cloneNode = function (deep) { // NEW
-                const copy = cloneNode.call(this, deep); valueOrigins.set(copy, origin); trackValueClones(copy, origin); return copy; // NEW
+                // Once a clone becomes the live value it is the new baseline. Keeping its
+                // first ancestor loses an edit that restores an earlier value (e.g. 60 → 120 → 60).
+                const origin = cell.value === this ? this : valueOrigins.get(this) || this;
+                const copy = cloneNode.call(this, deep);
+                valueOrigins.set(copy, origin);
+                trackValueClones(copy, cell);
+                return copy;
             }; // NEW
         } // NEW
 
@@ -94,14 +100,14 @@
                 loadPresentationPreferences(entry); // NEW
                 renderPresentation(() => entry.adapter.restore(entry.preferences, pageId()), entry.adapter); // CHANGE // NEW
             } // NEW
-            for (const change of presentationChanges) if (change.cell) trackValueClones(change.cell.value); // CHANGE
-            if ([...presentations.values()].some(entry => entry.adapter.capture)) for (const cell of Object.values(model.cells || {})) trackValueClones(cell.value); // NEW // NEW
+            for (const change of presentationChanges) if (change.cell) trackValueClones(change.cell.value, change.cell); // CHANGE
+            if ([...presentations.values()].some(entry => entry.adapter.capture)) for (const cell of Object.values(model.cells || {})) trackValueClones(cell.value, cell); // NEW // NEW
         } // NEW
 
         function resumePresentations(rebuild) { // NEW
             if (--suspended !== 0) return; // NEW
             if (rebuild) rebuildPresentations(); else replayPresentation(false); // CHANGE
-            if ([...presentations.values()].some(entry => entry.adapter.capture)) for (const cell of Object.values(model.cells || {})) trackValueClones(cell.value); // NEW // NEW
+            if ([...presentations.values()].some(entry => entry.adapter.capture)) for (const cell of Object.values(model.cells || {})) trackValueClones(cell.value, cell); // NEW // NEW
             if (rebuild) { // CHANGE
                 graph.view?.states?.visit?.((_key, state) => { if (!model.contains(state.cell)) graph.view.removeState(state.cell); }); // NEW: suppressed model edits must still remove orphaned summary/circle DOM.
                 graph.updateSelection?.(); // NEW: prune deleted objects only after local children are back in the model.
@@ -355,7 +361,7 @@
         if (typeof destroyLocalViewGraph === 'function') graph.destroy = function () { disposeLocalView(); return destroyLocalViewGraph.apply(this, arguments); }; // CHANGE
         restore(); return api;
     }
-    const retired = /^(?:__trellisScheduleOrderDirty|current_year|year_hidden|task_seen_created_json|task_view_mode|task_selected_day|task_selected_week_start|task_visible_lane_keys_json|task_page_anchor_card_id|repeat_expanded|task_full_card_height|task_day_lane_widths_json|task_non_day_lane_widths_json|task_full_lane_height|task_week_board_heights_json|task_module_width|task_module_height|unit_system|default_bed_(?:width|length)_cm|default_path_.+_(?:width_cm|enabled))$/; // NEW
+    const retired = /^(?:__trellisScheduleOrderDirty|current_year|year_hidden|task_seen_created_json|task_view_mode|task_selected_day|task_selected_week_start|task_page_anchor_card_id|repeat_expanded|unit_system|default_bed_(?:width|length)_cm|default_path_.+_(?:width_cm|enabled))$/; // NEW
     function cleanCell(cell) { if (cell.value?.attributes) for (const attr of Array.from(cell.value.attributes)) if (retired.test(attr.name)) cell.value.removeAttribute(attr.name); for (const child of cell.children || []) cleanCell(child); } // NEW
     function cleanEncoded(node) { // CHANGE
         if (!node?.nodeType) return node; // CHANGE
@@ -403,5 +409,14 @@
         const labels=projection?.[page || ''], model=graph.getModel(); if (!labels || typeof labels!=='object') return; // NEW
         model.beginUpdate(); try { for (const [id,label] of Object.entries(labels)) { const cell=model.getCell(id); if (!cell || typeof label!=='string') continue; const value=cell.value?.cloneNode ? cell.value.cloneNode(true) : label; if (value?.nodeType===1) value.setAttribute('label',label); model.setValue(cell,value); } } finally {model.endUpdate();} // NEW
     } // NEW
-    root.TrellisLocalView = Object.freeze({ install, cleanEncoded, applyTaskProjection, applyCellProjection, applyLabelProjection, applyPlantingProjection: applyCellProjection }); // CHANGE
+    /** Stroke-only decoration is applied to export copies after other display projections. */
+    function applyMapProjection(graph, projection, page) { // CHANGE
+        const entries = projection?.[page || '']; if (!Array.isArray(entries)) return; // CHANGE
+        const model = graph.getModel(); model.beginUpdate(); // CHANGE
+        try { for (const entry of entries) { const cell = model.getCell(entry.id); if (!cell) continue; let style = model.getStyle(cell); // CHANGE
+            for (const key of ['strokeColor', 'strokeWidth', 'dashed', 'strokeOpacity']) if (entry.style?.[key] != null) style = root.mxUtils.setStyle(style, key, String(entry.style[key])); // CHANGE
+            model.setStyle(cell, style); // CHANGE
+        } } finally { model.endUpdate(); } // CHANGE
+    } // CHANGE
+    root.TrellisLocalView = Object.freeze({ applyMapProjection, install, cleanEncoded, applyTaskProjection, applyCellProjection, applyLabelProjection, applyPlantingProjection: applyCellProjection }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,3 +1,4 @@
+const enterDiagramView = require('./diagram-view.cjs');
 const { fullImage } = require('./project-images.cjs'); // NEW: supply a required cover in the isolated creation fixture.
 if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
@@ -20,7 +21,11 @@ const resume = physicalMode && process.env.TRELLIS_PHYSICAL_RESUME === '1' ? JSO
 if (resume && (path.dirname(resume.profile) !== require('node:os').tmpdir() || !path.basename(resume.profile).startsWith('trellis-garden-home-production-'))) throw new Error('Resume requires the isolated test profile.'); // NEW
 const foldResume = process.env.TRELLIS_SECTION_FOLDS_TEST === 'restore' ? process.env.TRELLIS_SECTION_FOLDS_PROFILE : null; // NEW: a second app process verifies the first process's saved fold choices.
 if (process.env.TRELLIS_SECTION_FOLDS_TEST === 'restore' && (!foldResume || path.dirname(path.resolve(foldResume)) !== require('node:os').tmpdir() || !path.basename(foldResume).startsWith('trellis-garden-home-production-'))) throw new Error('Fold restore requires an isolated production smoke profile.'); // NEW
-const profile = resume?.profile || foldResume || fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-garden-home-production-')); // CHANGE: resume only this helper's sample identity after a build or test interruption.
+const upgrade = process.env.TRELLIS_UPGRADE_PHASE && require('./license-upgrade-production.cjs');
+const mapPhase=process.env.TRELLIS_MAP_PHASE;
+const mapProfile=mapPhase && process.env.TRELLIS_MAP_PROFILE;
+if(mapPhase && (!['online','offline'].includes(mapPhase) || !mapProfile || path.dirname(path.resolve(mapProfile))!==require('node:os').tmpdir() || !path.basename(mapProfile).startsWith('trellis-garden-home-production-'))) throw Error('Invalid map fixture directory');
+const profile = mapProfile || upgrade?.profile || resume?.profile || foldResume || fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-garden-home-production-'));
 fs.mkdirSync(output, { recursive: true }); // NEW
 for (const name of ['app-data', 'documents', 'session', 'user-data']) fs.mkdirSync(path.join(profile, name), { recursive: true }); // CHANGE
 app.setPath('appData', path.join(profile, 'app-data')); // CHANGE
@@ -61,7 +66,7 @@ function cleanup(code) { // NEW
     return cleanupTask; // NEW
 } // NEW
 function smokeTimeout() { console.error('Production smoke timed out at: ' + smokeStage); const snapshot = window?.webContents.executeJavaScript("({body:document.body.innerText.slice(0,2000),queued:window.App?.DrawPlugins?.length,callback:String(window.Draw?.loadPlugin).slice(0,300),status:document.querySelector('.trellis-splash-login-status')?.textContent})"); Promise.race([snapshot, new Promise(resolve => setTimeout(resolve, 2000))]).then(value => console.error('Smoke state:', JSON.stringify(value))).finally(() => cleanup(1)); } // CHANGE // NEW
-const timeout = setTimeout(smokeTimeout, physicalMode ? 1800000 : process.env.TRELLIS_MEMBERSHIP_QUALIFICATION === '1' ? 360000 : process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1' || process.env.TRELLIS_FIRST_SAVE_TEST === '1' || process.env.TRELLIS_GEOGRAPHIC_TEST === '1' ? 240000 : process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' ? 180000 : 120000); // CHANGE: first-save feedback measures three real starter setups in its isolated profile.
+const timeout = setTimeout(smokeTimeout, mapPhase==='online' ? 2040000 : physicalMode ? 1800000 : process.env.TRELLIS_MEMBERSHIP_QUALIFICATION === '1' ? 360000 : process.env.TRELLIS_COMMUNITY_CREATION_TEST === '1' || process.env.TRELLIS_FIRST_SAVE_TEST === '1' || process.env.TRELLIS_GEOGRAPHIC_TEST === '1' ? 240000 : process.env.TRELLIS_GARDEN_PROJECTS_TEST === '1' ? 180000 : 120000); // CHANGE: allow a full regional download in the live map test.
 const stopFile = process.env.TRELLIS_SMOKE_STOP_FILE; // NEW
 if (stopFile && (path.basename(stopFile) !== 'stop' || path.dirname(path.dirname(stopFile)) !== require('node:os').tmpdir() || !path.basename(path.dirname(stopFile)).startsWith('trellis-smoke-run-'))) throw new Error('Invalid parent smoke control path.'); // NEW
 const parentControl = stopFile ? setInterval(() => { if (fs.existsSync(stopFile)) void cleanup(1); }, 200) : null; parentControl?.unref(); // NEW
@@ -87,7 +92,13 @@ async function run() {
     smokeStage = 'editor plugin callback'; // NEW
     const observeEditor = `ui => { window.smokeUi = ui; const loaded = ui.fileLoaded; ui.fileLoaded = function() { const result = loaded.apply(this, arguments); Promise.resolve(result).then(() => { window.smokeInitialFileLoaded = true; }); return result; }; }`; // NEW
     const editorReady = window.webContents.executeJavaScript(`Draw.loadPlugin(${observeEditor});void 0;`); // CHANGE: registration must finish before authentication releases the queued editor callback.
-    if (!resume && !foldResume) { // CHANGE: every fresh-profile production scenario authenticates before awaiting its first file.
+    if (upgrade) {
+        await editorReady;
+        await upgrade.run(window, until);
+        console.log('UPGRADE_RESULT:passed');
+        return cleanup(0);
+    }
+    if (!resume && !foldResume && mapPhase!=='offline') { // CHANGE: every fresh-profile production scenario authenticates before awaiting its first file.
         await editorReady; // NEW: registration completes without waiting for the gated callback.
         // CHANGE: start with a completed signed-out screen. Racing the initial native read can leave a stale login form.
         await until(()=>window.webContents.executeJavaScript("!![...document.querySelectorAll('.trellis-identity-gate-actions button')].find(button=>button.textContent==='Create identity'&&!button.disabled)"),'initial login surface');
@@ -97,11 +108,11 @@ async function run() {
             return !!button('Back to log in');
         })()`),'onboarding return action',15000); // CHANGE: wait through the startup overlay before any identity mutation.
         smokeStage = 'quickstart identity bootstrap'; // NEW
-        await window.webContents.executeJavaScript(`(async()=>{const catalog=await trellisGardenLibrary.cities(),username=${JSON.stringify(process.env.TRELLIS_SECTION_FOLDS_TEST?'Fold Smoke':'Quickstart Smoke')};const created=await trellisIdentity.create({username,password:'isolated-quickstart-smoke-password',keepLoggedIn:true,homeCityId:catalog.cities[0].cityId,license:{version:'3',termsVersion:'2',name:username,signature:username,email:'quickstart@example.test',oathCompletedAt:new Date().toISOString()}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:username}});[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();})()`); // CHANGE: complete required fixture profile setup before rereading accepted startup state.
+        await window.webContents.executeJavaScript(`(async()=>{const catalog=await trellisGardenLibrary.cities(),username=${JSON.stringify(process.env.TRELLIS_SECTION_FOLDS_TEST?'Fold Smoke':'Quickstart Smoke')};const created=await trellisIdentity.create({username,password:'isolated-quickstart-smoke-password',keepLoggedIn:true,homeCityId:catalog.cities[0].cityId,license:{version:'3',termsVersion:'3',declaration:'ordinary',name:username,signature:username,email:'quickstart@example.test',oathCompletedAt:new Date().toISOString()}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:username}});[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();})()`); // CHANGE: complete required fixture profile setup before rereading accepted startup state.
         await until(() => window.webContents.executeJavaScript('!!window.smokeUi'), 'authenticated editor callback'); // NEW
     } // NEW
     await editorReady; // NEW
-    if (!resume && !foldResume) { // CHANGE: the same licensed fixture session releases normal Home and loading scenarios.
+    if (!resume && !foldResume && mapPhase!=='offline') { // CHANGE: the same licensed fixture session releases normal Home and loading scenarios.
         await window.webContents.executeJavaScript('TrellisIdentityGate.ensure(smokeUi)'); // CHANGE
     } // NEW
     await until(() => window.webContents.executeJavaScript('!!window.smokeInitialFileLoaded && !smokeUi.openingFile'), 'initial file load'); // CHANGE: the startup file must finish before the smoke opens its own garden.
@@ -120,6 +131,10 @@ async function run() {
     } // NEW
     if (process.env.TRELLIS_LIBRARY_LAYOUT_TEST === '1') { await require('./library-layout-production.cjs')({ window, until, output, app }); await cleanup(0); return; } // NEW: verify library layout and real previews without unrelated invitation workflows.
     await window.webContents.executeJavaScript('smokeUi.hideDialog(); smokeUi.showSplash(true);'); // CHANGE: the accepted identity already owns its persisted license; legacy localStorage cannot grant acceptance.
+    if(mapPhase) {
+        await require('./production-maps-phase.cjs')({window,until,phase:mapPhase,fullImage});
+        await cleanup(0);return;
+    }
     if (foldResume) { // NEW: verify durable preferences after the previous Electron app has quit completely.
         await until(() => window.webContents.executeJavaScript("document.querySelector('.trellis-splash-account-host .trellis-account-name')?.textContent === 'Fold Smoke'"), 'app restart identity'); // CHANGE
         await window.webContents.executeJavaScript('smokeUi.pickFile()'); // NEW
@@ -165,7 +180,7 @@ async function run() {
     await window.webContents.executeJavaScript(`(async()=>{window.smokeIdentity={session:await trellisIdentity.getSession()};window.smokeGarden=await trellisGardenLibrary.create({fullImage:${JSON.stringify(fullImage)},name:'Production garden'});window.smokeGardenReady=false;window.smokeGardenOpening=TrellisGardenHome.openPath(smokeUi,smokeGarden.path,{starterPending:true}).then(result=>{smokeGardenReady=result;return result;});})()`); // CHANGE: complete real first-opening setup before preview invariants begin.
     await until(()=>window.webContents.executeJavaScript('!!smokeUi.dialog?.container.querySelector("[data-trellis-quickstart=settings-save]")'), 'field fixture starter settings'); // CHANGE
     await until(()=>window.webContents.executeJavaScript("!!Trellis.users.getCurrentUser()?.portableIdentityId && Trellis.sharing.getStatus()?.editingAvailability?.available !== false && Trellis.sharing.getInfo()?.editingAvailability?.available !== false"),'starter membership and coordinator'); // NEW
-    await window.webContents.executeJavaScript(`(()=>{const panel=smokeUi.dialog.container,search=panel.querySelector('.trellis-city-popup input'),units=panel.querySelector('[data-trellis-quickstart=settings-units]');search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));panel.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
+    await window.webContents.executeJavaScript(`(()=>{const panel=smokeUi.dialog.container,search=panel.querySelector('.trellis-city-popup input'),units=panel.querySelector('[data-trellis-quickstart=settings-units]');panel.querySelector('.trellis-location-modes button:first-child').click();search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));panel.querySelector('[data-setup-next]').click();panel.querySelector('[data-setup-next]').click();panel.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
     await until(()=>window.webContents.executeJavaScript('smokeGardenReady===true&&!smokeUi.getCurrentFile()?.__trellisStarterSetup'), 'field fixture starter saved'); // CHANGE
     await window.webContents.executeJavaScript('smokeUi.editor.graph.__trellisQuickstart?.close();void 0;'); // CHANGE
     await until(() => window.webContents.executeJavaScript('!!Trellis?.users?.getCurrentUser()?.portableIdentityId'));
@@ -190,6 +205,7 @@ async function run() {
         const graph = smokeUi.editor.graph, worker = Trellis.users.getCurrentUser();
         const value = attributes => { const node = mxUtils.createXmlDocument().createElement('object'); for (const [name, text] of Object.entries(attributes)) node.setAttribute(name, text); return node; };
         window.smokeRejected = []; graph.model.addListener(mxEvent.CHANGE, (_sender, event) => { const edit = event.getProperty('edit'); if (edit?.__trellisUsersRejected && smokeRejected.length < 8) smokeRejected.push({ reason: edit.__trellisUsersRejectedReason, changes: edit.changes.slice(0, 16).map(change => ({ type: change.constructor?.name, id: change.cell?.id || change.child?.id, attribute: change.attribute })) }); }); // CHANGE: bounded fixture-only permission evidence.
+        await (${enterDiagramView})(graph);
         const starterGarden = Object.values(graph.model.cells).find(cell => cell.getAttribute?.('garden_module') === '1'); // CHANGE: normal starter setup already created and accepted this garden.
         const { garden, bed } = graph.__trellisEditContext.apply({ cells: [starterGarden] }, () => { // CHANGE: author the field fixture only after native references and Settings have settled.
             const garden = starterGarden; // CHANGE
@@ -434,7 +450,7 @@ async function runProjectSmoke() { // NEW
     await wait("(()=>{const state=smokeUi.__trellisGardenHome,button=[...state.projectsRoot.querySelectorAll('button')].find(button=>button.textContent==='Private garden');return state.session&&!state.creating&&button&&!button.disabled;})()", 'private creation controls ready'); // NEW
     async function confirmStarterSettings() { // CHANGE
         await wait("!!smokeUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-city]')", 'required starter settings'); // CHANGE
-        await expression(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-popup input'),units=dialog.querySelector('[data-trellis-quickstart=settings-units]');search.closest('.trellis-city-picker').open=true;search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
+        await expression(`(()=>{const dialog=smokeUi.dialog.container,search=dialog.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-popup input'),units=dialog.querySelector('[data-trellis-quickstart=settings-units]');dialog.querySelector('.trellis-location-modes button:first-child').click();search.closest('.trellis-city-picker').open=true;search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));dialog.querySelector('[data-setup-next]').click();dialog.querySelector('[data-setup-next]').click();dialog.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
     } // CHANGE
     await expression("(()=>{const root=smokeUi.__trellisGardenHome.projectsRoot;[...root.querySelectorAll('button')].find(b=>b.textContent==='Private garden').click();root.querySelector('input[aria-label=\"Project name\"]').value='Private starter fixture';smokeUi.__trellisGardenHome.creationForm.requestSubmit();})()"); // NEW
     await confirmStarterSettings(); // CHANGE

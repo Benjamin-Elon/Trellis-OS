@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const { createSchedulerSummaryFixture } = require('./scheduler-summary-fixture.cjs'); // CHANGE
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE
 app.setPath('userData', fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-recovery-ui-'))); // CHANGE
-const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'), output = path.join(project, '.test-artifacts/scheduler-recovery'); fs.mkdirSync(output, { recursive: true }); // CHANGE
+const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'), output = path.join(project, '.test-artifacts/scheduler-recovery', String(process.pid)); fs.mkdirSync(output, { recursive: true }); // CHANGE
 async function until(win, expression) { const deadline = Date.now() + 10000; while (Date.now() < deadline) { if (await win.webContents.executeJavaScript(expression)) return; await new Promise(resolve => setTimeout(resolve, 25)); } const detail = await win.webContents.executeJavaScript('({message:document.querySelector("[data-trellis-draft-recovery]")?.textContent,focus:document.activeElement?.textContent,state:recoveryUI.state()})'); throw new Error('Recovery UI did not settle: ' + expression + ' ' + JSON.stringify(detail)); } // CHANGE
 app.whenReady().then(async () => { // CHANGE
     const win = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { sandbox: false, backgroundThrottling: false } }), f = createSchedulerSummaryFixture(); // CHANGE

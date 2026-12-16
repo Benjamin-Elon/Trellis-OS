@@ -59,8 +59,8 @@ app.whenReady().then(async () => { // CHANGE
   await run("require('electron').ipcRenderer.invoke('phase4-inbox',{invalidate:true}).then(()=>button('More agreements').click());void 0;"); // NEW
   await until("!!button('Seed agreement · New arrival')");assert.equal(await run("document.querySelectorAll('[aria-label=Activity] .exchange-activity-list > li').length"),30); // CHANGE
   await run("button('Seed agreement · Receiving garden').click();void 0;"); // NEW
-  await until("readWrites.length===1&&document.activeElement===button('Record whole handover · line 1')");assert.equal(await run("calls.length"),0); // NEW
-  await run("window.message=field('Private message · Receiving garden');message.value='Preserve seed draft';message.dispatchEvent(new Event('input'));message.focus();button('Record whole handover · line 1').click();void 0;"); // NEW
+  await until("readWrites.length===1&&document.activeElement===button('I handed over 5 seeds')");assert.equal(await run("calls.length"),0); // NEW
+  await run("window.message=field('Private message · Receiving garden');message.value='Preserve seed draft';message.dispatchEvent(new Event('input'));message.focus();button('I handed over 5 seeds').click();void 0;"); // NEW
   await until("calls.some(row=>row.kind==='trade.handover')&&lookups.length>0"); // NEW
   assert.equal(await run('document.activeElement===message'),true);assert.equal(await run('message.value'),'Preserve seed draft');assert.equal(await run("button('Retry exact trade action').disabled"),true); // NEW
   await run("button('Activity (3)').click();button('Refresh Activity').focus();failPaging=true;button('Refresh Activity').click();void 0;"); // NEW

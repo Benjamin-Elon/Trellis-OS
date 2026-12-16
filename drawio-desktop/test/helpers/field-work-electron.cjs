@@ -14,7 +14,10 @@ async function run() { // NEW
     await app.whenReady(); fs.mkdirSync(output, { recursive: true });
     server = http.createServer((request, response) => {
         if (request.url === '/native-fixture.js') { response.writeHead(200, { 'Content-Type': 'text/javascript' }).end('globalThis.testWrites=[];globalThis.testIncoming=[];globalThis.Capacitor={Plugins:{TrellisSync:{protectPending:async v=>({text:v.text}),unprotectPending:async v=>v,readRecords:async()=>({records:testIncoming,networkAvailable:false}),configureIdentity:async()=>({ok:true}),writeRecord:async value=>{testWrites.push(value);return{ok:true}},setWifiOnly:async()=>({ok:true})}}};'); return; }
-        const name = request.url === '/' ? '/index.html' : request.url, filename = path.join(name.startsWith('/shared/') ? shared : web, path.basename(name));
+        const name = request.url === '/' ? '/index.html' : request.url;
+        if (name === '/TERMS.txt') { response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(fs.readFileSync(path.join(web, 'TERMS.txt'))); return; }
+        const assets = name === '/shared/trellis-license.css' ? path.join(shared, '..', 'styles') : name.startsWith('/shared/') ? shared : web;
+        const filename = path.join(assets, path.basename(name));
         if (!/\.(html|js|css)$/.test(filename) || !fs.existsSync(filename)) { response.writeHead(404).end(); return; }
         let content = fs.readFileSync(filename, 'utf8'); if (name === '/index.html') content = content.replace('<script src="shared/', '<script src="native-fixture.js"></script><script src="shared/');
         response.writeHead(200, { 'Content-Type': name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html' }).end(content);
@@ -24,10 +27,12 @@ async function run() { // NEW
     window.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
     await window.loadURL('http://127.0.0.1:' + server.address().port + '/');
     await until('document.getElementById("main").textContent.includes("Scan desktop connection code")', 'initial app'); // CHANGE
+    const { testLicense } = await import('./home-city.mjs');
     await evaluate(`(async()=>{
         const I=TrellisIdentityProtocol,{openStore}=await import('/field-store.js'),{shiftDay}=await import('/field-work-model.js'),db=await openStore(),keys=await I.keyPair(),identityId=crypto.randomUUID(),deviceId=crypto.randomUUID(),eventId=crypto.randomUUID(),vaultKey=crypto.getRandomValues(new Uint8Array(32));
         const credential=await I.protectPassword(vaultKey,'work-test-password',identityId+':'+eventId),event=await I.sign({schema:1,id:eventId,identityId,kind:'genesis',author:deviceId,parents:[],username:'Field tester',device:{id:deviceId,publicKey:keys.publicKey,name:'Hidden UI',kind:'android'},credential,time:Date.now()},keys.privateKey);
         const account={identityId,deviceId,username:'Field tester',events:[event],genesisHash:await I.fingerprint(event),vault:await I.seal(keys.privateKey,vaultKey,identityId+':'+deviceId)};vaultKey.fill(0);
+        account.license = await I.sign({schema:1,kind:'license-acceptance',id:crypto.randomUUID(),identityId,author:deviceId,identityHeads:[eventId],time:Date.now(),license:${JSON.stringify(testLicense)}},keys.privateKey);
         const now=new Date(),today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');globalThis.testToday=today;
         const schedule=(start,order)=>({boardId:'board',boardLabel:'Garden work',startMinute:start,durationMinutes:30,order,closed:false});
         const task=(id,title,extra={})=>({id,title,instructions:'Remove weeds between the carrot rows. Pull by hand close to seedlings and avoid disturbing their roots.\\n\\nCheck the edges beside the path.',assignedToMe:true,canProgress:true,canAnnotate:true,annotation:'',versions:{},locations:['carrots'],responsibilities:['Garden care'],planningStartDay:shiftDay(today,-2),planningEndDay:shiftDay(today,2),assignedDay:null,schedule:null,progress:{state:'TODO',completedDay:null},...extra});

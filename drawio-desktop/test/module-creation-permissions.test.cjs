@@ -186,11 +186,101 @@ test('non-admin creation uses prior parent authority and cannot acquire a protec
     const value = old.value.cloneNode(true); value.setAttribute('trellis_owner_user_id', editor.id); value.setAttribute('label', 'Unauthorized takeover'); h.graph.model.setValue(old, value); await settle(); // CHANGE
     assert.notEqual(old.getAttribute('trellis_owner_user_id'), editor.id); assert.notEqual(old.getAttribute('label'), 'Unauthorized takeover'); assert.equal(h.users.canEditCell(created), true); // CHANGE
 }); // CHANGE
+test('starter propagates the rollback reason while manual creation retains its own refusal UI', async t => {
+    const h = await fixture(t), { graph, users } = h;
+    const before = h.ui.getFileData(), admin = users.getCurrentUser();
+    const original = graph.__trellisRoadmapManager.runModelCommand;
+    graph.__trellisRoadmapManager.runModelCommand = (run, options) => {
+        const reason = 'The project is read-only during a coordinator change.';
+        options.onRejected({ __trellisUsersRejectedReason: reason });
+        throw new Error(reason);
+    };
+    try {
+        assert.throws(() => graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden', { starterAdminId: admin.id }), /read-only during a coordinator change/);
+        assert.equal(h.create('garden'), null);
+        assert.equal(h.ui.getFileData(), before);
+    } finally { graph.__trellisRoadmapManager.runModelCommand = original; }
+});
+
 test('rejected creation rolls back complete starter content and leaves valid native notifications', async t => { // CHANGE
     const h = await fixture(t); await h.users.clearSession(); await settle(); const before = h.ui.getFileData(), root = h.graph.getDefaultParent(), count = h.graph.model.getChildCount(root); // CHANGE
     assert.equal(h.create('garden'), null, 'refused UI creation returns no module without a second uncaught error'); await settle(); // CHANGE
     assert.equal(h.graph.model.getChildCount(root), count); assert.equal(h.ui.getFileData(), before); assert.deepEqual(h.errors, []); // CHANGE
 }); // CHANGE
+
+test('a non-admin creates a configured garden in a shared project without changing the project city', async t => {
+    const h = await fixture(t), {w, graph, ui, users} = h;
+    for (const script of ['js/trellis-spatial.js', 'js/trellis-project-location.js', 'js/trellis-location-editor.js',
+        'js/trellis-settings.js', 'plugins/garden_planner_plugins/Garden_References.js',
+        'plugins/garden_planner_plugins/Planting_Group.js'])
+        w.eval(fs.readFileSync(path.join(webapp,script),'utf8'));
+    const L = w.TrellisProjectLocation, C = w.TrellisReferenceCore;
+    const snapshot = {schema:{Cities:{pk:['city_id'], foreignKeys:[],
+        columns:['city_id','city_name','latitude','longitude'].map((name,i) =>
+            ({name, type:['INTEGER','TEXT','REAL','REAL'][i], notnull:0, dflt_value:null, pk:i ? 0 : 1}))}},
+        tables:{Cities:[{city_id:1, city_name:'Langley', latitude:49, longitude:-122}]}};
+    w.trellisReferenceDatabase = {request:async method => method === 'defaults' ? {snapshot} : {}};
+    L.write(ui, L.capture(1, C.capture(snapshot)));
+    await settle(); await h.save();
+    const editor = identityFixture.addMember(users,'Editor',false).user;
+    await settle(); await h.save();
+    await users.clearSession();
+    assert.equal((await identityFixture.signIn(users,'Editor')).ok,true);
+    await settle();
+    const original = JSON.stringify(L.read(ui));
+    let panel, close;
+    ui.showDialog = (node, width, height, modal, closable, done) => {
+        panel = node; close = done;
+        w.document.body.appendChild(node);
+    };
+    ui.hideDialog = () => { panel.remove(); close(); };
+    ui.handleError = err => h.errors.push(err.message);
+    graph.__trellisSettings.createGarden({x:100,y:150});
+    await settle();
+    assert.ok(panel, h.errors.join(' '));
+    panel.querySelector('[data-setup-next]').click();
+    [...panel.querySelectorAll('button')].find(b => b.textContent === 'Create Garden').click();
+    await settle();
+    assert.equal(panel.isConnected,false,panel.querySelector('.trellis-settings-error').textContent || h.errors.join(' '));
+    const garden = graph.getSelectionCell();
+    assert.equal(garden.getAttribute('trellis_owner_user_id'),editor.id);
+    assert.equal(garden.getAttribute('trellis_reference_pending'),'0');
+    assert.ok(graph.__trellisReferences.owner(garden));
+    await h.save(); await settle();
+    const saved = w.mxUtils.parseXml(h.file.data);
+    for (const id of [garden.id, ...['trellis_team_module_id','trellis_task_module_id','roadmap_module_id'].map(key => garden.getAttribute(key))])
+        assert.equal(saved.querySelector('[id="' + id + '"]').getAttribute('trellis_owner_user_id'),editor.id);
+    assert.equal(JSON.stringify(L.read(ui)),original);
+    assert.deepEqual(h.errors,[]);
+});
+
+test('map placement keeps the anchor and the whole garden together through history and persistence', async t => {
+    const h = await fixture(t), {w, graph, undo} = h;
+    for (const name of ['trellis-spatial', 'trellis-project-location']) w.eval(fs.readFileSync(path.join(webapp,'js',name+'.js'),'utf8'));
+    const key = w.TrellisSpatial.key, details = w.TrellisProjectLocation.GARDEN;
+    const location = { [key]: JSON.stringify({v:1,lat:42,lng:-73,bearing:15}), [details]: JSON.stringify({useProject:false,approximate:false,local:false,address:null}) };
+    const create = values => graph.__trellisModules.createModuleAtPoint({x:100,y:100}, 'garden', {location:values});
+    const before = h.ui.getFileData();
+    assert.throws(()=>create({...location,[key]:'{}'}),/valid garden location/);
+    assert.equal(h.ui.getFileData(),before);
+    undo.clear();
+    const garden = create(location);
+    await settle();
+    const ids = [garden.id, ...['trellis_team_module_id','trellis_task_module_id','roadmap_module_id'].map(attr=>garden.getAttribute(attr))];
+    assert.equal(new Set(ids).size,4);
+    assert.ok(ids.every(id=>graph.model.getCell(id)));
+    const edit = undo.history.find(item=>item.__trellisGardenCreation);
+    edit.undo(); await settle();
+    assert.ok(ids.every(id=>!graph.model.getCell(id)));
+    edit.redo(); await settle();
+    assert.ok(ids.every(id=>graph.model.getCell(id)));
+    await h.save(); await settle();
+    const saved = w.mxUtils.parseXml(h.file.data);
+    const restored = new w.mxCodec(saved).decode(saved.documentElement).getCell(garden.id);
+    assert.equal(restored.getAttribute(key),location[key]);
+    assert.equal(restored.getAttribute(details),location[details]);
+    assert.deepEqual(h.errors,[]);
+});
 
 test('real garden creation publishes one summary, claims only the garden, and saves every generated object without draft writes', async t => { // NEW
     const h = await fixture(t); h.activityCalls.length = 0; const edits = []; // NEW

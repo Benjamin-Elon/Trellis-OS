@@ -21,7 +21,8 @@
 	<link rel="shortcut icon" href="favicon.ico">
     <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
     <link rel="stylesheet" type="text/css" href="styles/grapheditor.css">
-	<link rel="stylesheet" type="text/css" href="styles/trellis-splash.css"> <!-- NEW -->
+	<link rel="stylesheet" type="text/css" href="styles/trellis-splash.css">
+	<link rel="stylesheet" href="styles/trellis-license.css"> <!-- NEW -->
 	<link rel="stylesheet" media="(forced-colors: active)" href="styles/high-contrast.css" id="high-contrast-stylesheet">
 	<script src="js/trellis-permission-core.js"></script> <!-- NEW: pure policy precedes Users and details plugins. -->
 	<script src="plugins/garden_planner_plugins/Trellis_Seeds_Core.js"></script> <!-- NEW: sowing accounting is available before any native task command. -->
@@ -50,7 +51,14 @@
 	<script src="js/trellis-city-data.js"></script> <!-- NEW: staged city generation and atomic weather saves. -->
 	<script src="js/trellis-crop-contract.js"></script> <!-- NEW: exported Python seeder generation rules. -->
 	<script src="js/trellis-crop-data-core.js"></script> <!-- NEW: crop validation and atomic scoped saves. -->
+	<script src="js/trellis-crop-catalog.js"></script>
+	<script src="js/trellis-starter-care.js"></script>
+	<script src="js/trellis-starter-recipes.js"></script>
+	<script src="js/trellis-crop-art.js"></script>
+	<script src="js/trellis-crop-sheet.js"></script>
 	<script src="js/trellis-crop-data.js"></script> <!-- NEW: staged single and batch crop generation. -->
+	<script src="js/trellis-personal-license.js"></script>
+	<script src="js/trellis-terms.js"></script>
 	<script src="js/trellis-project-license.js"></script> <!-- NEW: project use is independent of personal acceptance. -->
 	<script src="js/trellis-personal-preferences.js"></script> <!-- NEW: resolve personal ownership before settings and views. -->
 	<script src="js/trellis-popup.js"></script> <!-- NEW: bounded popup presentation precedes Settings, Home, and garden plugins. -->
@@ -59,7 +67,10 @@
 	<script src="js/trellis-spatial.js"></script>
 	<script src="js/trellis-location-editor.js"></script> <!-- NEW: Settings and Explore share one location draft. -->
 	<script src="js/trellis-map-storage.js"></script>
+	<script src="js/trellis-gestures.js"></script>
 	<script src="js/trellis-map.js"></script>
+	<script src="js/trellis-localities.js"></script>
+	<script src="js/trellis-map-hierarchy.js"></script>
 	<script src="js/trellis-geographic.js"></script>
 	<script src="js/trellis-settings.js"></script> <!-- NEW: project, garden and personal settings share one tabbed shell. -->
 	<link rel="stylesheet" href="styles/trellis-member-hub.css"> <!-- NEW -->
@@ -105,6 +116,7 @@
 		</p>
 		<h2 id="geStatus">Starting Trellis… <img src="images/spin.gif"/></h2> <!-- CHANGE: retain the spinner and startup error target. -->
 		<p class="trellis-startup-credit">With thanks to the creators and contributors of draw.io and Syncthing.</p> <!-- NEW: acknowledge both foundations equally. -->
+		<p class="trellis-startup-credit">Satellite imagery from Copernicus Sentinel-2, processed by ESA WorldCover.</p>
 		<noscript><p>Please enable JavaScript to start Trellis.</p></noscript> <!-- CHANGE: show guidance only when JavaScript is disabled. -->
 	</div>
 </div>

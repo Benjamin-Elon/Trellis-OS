@@ -16,7 +16,7 @@ test('bed schedule commits planting and tasks together before the first garden s
 }); // NEW
 
 for (const role of ['Gardener', 'Coordinator', 'Visitor', 'BedOnly']) test(role + ' bed scheduling follows garden creation rights', async t => { // NEW
-    const h = await schedulerFixture(t, {}, { role }), allowed = ['Gardener', 'Coordinator'].includes(role); // NEW
+    const h = await schedulerFixture(t, {}, { role }), allowed = ['Gardener', 'Coordinator', 'BedOnly'].includes(role); // NEW
     const decision = h.users.getBedSchedulingDecision(h.bed); // NEW
     assert.equal(decision.allowed, allowed, decision.reason); // NEW
     if (role === 'Gardener') { // NEW: planting access does not authorize insertion into the task board.
@@ -25,10 +25,55 @@ for (const role of ['Gardener', 'Coordinator', 'Visitor', 'BedOnly']) test(role 
         const group = await h.saveSchedule({ taskTemplate: { version: 2, rules: [] } }); await h.settle(); // NEW
         assert.equal(h.graph.model.getCell(group.id), group); assert.equal(h.users.canManagePlanting(group), true); // NEW
     } else if (allowed) { // CHANGE
+        const before = h.ui.getFileData();
         const group = await h.saveSchedule(); await h.settle(); // NEW
         assert.equal(h.graph.model.getCell(group.id), group); assert.ok(group.getAttribute('linkedTo')); // NEW
+        if (role === 'BedOnly') {
+            assert.equal(h.users.canEditCell(h.bed), false);
+            assert.equal(h.users.canCreatePlanting(h.garden), false);
+            assert.equal(group.getAttribute('trellis_planting_bed'), h.policy().cells.find(cell => cell.id === h.bed.id).key);
+            const task = h.graph.model.getCell(group.getAttribute('linkedTo'));
+            assert.equal(h.users.canEditTaskDetails(task), true);
+            const { validatePermissionChanges } = await import('../src/main/trellis-permission-policy.js');
+            const check = (a,b) => {
+                const result = validatePermissionChanges(a,b,h.users.getCurrentUser().id,Date.now());
+                assert.equal(result.allowed,true,JSON.stringify(result));
+            };
+            const created = h.ui.getFileData();
+            check(before,created); check(created,before);
+            await h.save(); await h.settle();
+            assert.equal(h.users.canManagePlanting(group), true);
+            assert.equal(h.users.canEditTaskDetails(task), true);
+            await h.undo.undo(); await h.settle();
+            assert.equal(h.groups().length, 0);
+            await h.save(); await h.settle();
+            await h.undo.redo(); await h.settle(); await h.save(); await h.settle();
+            assert.equal(h.groups().length, 1);
+            assert.equal(h.graph.model.getCell(task.id), task);
+            const manual = h.graph.__trellisTaskManager.createPlotTask(h.bed, 'Weed');
+            await h.settle();
+            assert.equal(manual.getAttribute('linkedTo'), h.bed.id);
+            check(created,h.ui.getFileData());
+            await h.save(); await h.settle();
+            assert.equal(h.users.canEditTaskDetails(manual),true);
+            const withManual = h.ui.getFileData();
+            h.w.Trellis.taskCommands.commitCardPatch(manual, {card_note:'Weed along the edges'}, {reflow:false});
+            await h.settle();
+            assert.equal(manual.getAttribute('card_note'),'Weed along the edges');
+            check(withManual,h.ui.getFileData());
+            const withNote = h.ui.getFileData();
+            h.graph.removeCells([manual]);
+            await h.settle();
+            assert.equal(h.graph.model.getCell(manual.id),undefined);
+            check(withNote,h.ui.getFileData());
+            await h.undo.undo(); await h.settle();
+            assert.equal(h.graph.model.getCell(manual.id)?.getAttribute('card_note'),'Weed along the edges');
+        }
     } else { // NEW
-        await assert.rejects(h.saveSchedule(), /permission to create plantings/); assert.equal(h.groups().length, 0); // NEW
+        const before = h.ui.getFileData();
+        await assert.rejects(h.saveSchedule(), /permission to create plantings/);
+        assert.equal(h.groups().length, 0);
+        assert.equal(h.ui.getFileData(),before);
     } // NEW
 }); // NEW
 

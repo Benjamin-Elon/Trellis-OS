@@ -272,11 +272,11 @@ test('least occupied placement minimizes union area and keeps the first position
 
 test('Allocate permits warned incompatible overlap and bed scheduling retains its block', () => { // CHANGE
     const api = loadFittedPlantingGeometry(); // CHANGE
-    for (const conflictKind of ['companion', 'incompatible', 'unknown']) { // CHANGE
+    for (const conflictKind of ['companion', 'incompatible', 'unknown', 'caution', 'traditional', 'traditional_caution']) {
         const existing = occupancy({ x: 0, y: 0, width: 1000, height: 1000 }, { conflictKind }); // CHANGE
         const allocation = api.proposePlantingGeometry(input({ occupancy: [existing] })); // CHANGE
         assert.equal(allocation.ok, true); assert.equal(allocation.status, 'warning'); // CHANGE
-        assert.match(allocation.warnings[0], new RegExp(conflictKind === 'unknown' ? 'Unknown relationship' : conflictKind, 'i')); // CHANGE
+        assert.match(allocation.warnings[0], new RegExp(conflictKind === 'unknown' ? 'Unknown relationship' : conflictKind.replace('_', ' '), 'i'));
         assert.match(allocation.warnings[0], /Carrot/); // CHANGE
         const scheduled = api.proposePlantingGeometry(input({ occupancy: [existing], fillCompleteRows: false, fillAvailableBed: true, overlapPolicy: undefined })); // CHANGE
         assert.equal(scheduled.ok, conflictKind !== 'incompatible'); // CHANGE
@@ -295,3 +295,14 @@ test('rotated footprints use actual intersections rather than overlapping boundi
     close(proposal.area, proposal.plantingRect.width * proposal.plantingRect.height); // CHANGE
     assert.equal(proposal.rotation, 37); assert.equal(proposal.warnings.length, 1); // CHANGE
 }); // CHANGE
+
+test('annual fitted plantings can start on the first free day, including New Year', () => {
+    const api = loadFittedPlantingGeometry();
+    for (const [harvestEndISO, perennial, conflict] of [['2027-01-01', false, false], ['2027-01-02', false, true], ['2027-01-01', true, true]]) {
+        const existing = occupancy({ x: 0, y: 0, width: 1000, height: 1000 }, {
+            bedEntryISO: '2026-12-01', harvestEndISO, perennial, conflictKind: 'incompatible'
+        });
+        const proposal = api.proposePlantingGeometry(input({ entryISO: '2027-01-01', occupancy: [existing] }));
+        assert.equal(proposal.status === 'warning', conflict);
+    }
+});

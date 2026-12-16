@@ -1,6 +1,7 @@
 /** Exercise the actual Compose proxy/broker, never a test-only HTTP or certificate-verification bypass. */ // NEW
 import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
+import https from 'node:https';
 import { spawn } from 'node:child_process'; // NEW
 import '../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW
 import '../drawio/src/main/webapp/js/trellis-exchange-protocol.js'; // NEW
@@ -19,7 +20,20 @@ test('HTTPS broker preserves encrypted message identity, rejects capability conf
 test('untrusted TLS cannot reach the broker and oversized requests are rejected', external, async () => { // NEW
     const env = { ...process.env }; delete env.NODE_EXTRA_CA_CERTS; delete env.NODE_TLS_REJECT_UNAUTHORIZED; delete env.NODE_OPTIONS; // NEW
     const result = await new Promise((resolve, reject) => { const child = spawn(process.execPath, ['--input-type=module', '-e', 'try { await fetch(process.argv[1]); process.exitCode=1; } catch(error) { if (!/CERT|SELF_SIGNED|ISSUER|UNABLE_TO_VERIFY_LEAF_SIGNATURE/.test(error.cause?.code || "")) process.exitCode=2; }', origin + '/connect'], { env }); child.on('error', reject); child.on('exit', resolve); }); assert.equal(result, 0, 'The request must fail specifically because the CA is untrusted.'); // NEW
-    const response = await fetch(origin + '/v1/exchanges', { method: 'POST', body: 'x'.repeat(18 * 1024 * 1024) }); assert.equal(response.status, 413); // NEW
+    // Exercise both the broker's 16 MiB message bound and the proxy's 24 MiB body bound.
+    const client = X.client(origin), mailbox = await client.create('pairing');
+    await assert.rejects(client.publish(mailbox.id, mailbox.guest, {
+        id: 'oversize', envelope: { data: 'x'.repeat(18 * 1024 * 1024) }
+    }), error => error.status === 413);
+    const status = await new Promise((resolve, reject) => {
+        const request = https.request(origin + '/v1/exchanges', { method: 'POST',
+            headers: { 'Content-Length': 24 * 1024 * 1024 + 1, Expect: '100-continue' }
+        }, response => { response.resume(); resolve(response.statusCode); request.end(); });
+        request.on('continue', () => request.destroy(Error('Proxy accepted an oversized request body.')));
+        request.on('error', reject);
+        request.flushHeaders();
+    });
+    assert.equal(status, 413);
 }); // NEW
 test('expired exchanges and client request limits are enforced through the TLS proxy', external, async () => { // NEW
     const response = await fetch(origin + '/v1/exchanges', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'pairing', expiresIn: 1000 }) }); assert.equal(response.status, 201); const mailbox = await response.json(); // NEW

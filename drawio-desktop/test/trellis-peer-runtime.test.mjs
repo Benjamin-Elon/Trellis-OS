@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'; // NEW
 import { createSyncthingService } from '../src/main/trellis-syncthing-service.js'; // NEW
 import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 import { referenceCore } from '../src/main/trellis-reference-database.js'; // CHANGE
-import { cleanupRuntimeServices, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { loopbackPeer, cleanupRuntimeServices, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 
 async function eventually(check, timeout = 60000) { // NEW
     const deadline = performance.now() + timeout; let failure; // NEW
@@ -17,7 +17,7 @@ async function eventually(check, timeout = 60000) { // NEW
 } // NEW
 for (const { protocol, handoff, inventories } of [{ protocol: 6 }, { protocol: 6, handoff: true }, { protocol: 6, inventories: true }]) test('approved protocol ' + protocol + ' peer saves through the production coordinator over native Syncthing' + (handoff ? ' and hands off' : '') + (inventories ? ' and atomically maintains private owner stock' : ''), { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 180000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-peer-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(); // NEW
-    const services = ['coordinator', 'peer'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] })); // CHANGE
+    const services = ['coordinator', 'peer'].map(name => createSyncthingService({ userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses) })); // CHANGE
     t.after(() => cleanupRuntimeServices(services, root)); const [coordinator, peer] = services; // NEW
     for (const service of services) await service.start(); // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="peer-runtime" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;admin&quot;,&quot;name&quot;:&quot;Admin&quot;,&quot;admin&quot;:true},{&quot;id&quot;:&quot;peer&quot;,&quot;name&quot;:&quot;Peer&quot;,&quot;email&quot;:&quot;peer@example.org&quot;,&quot;admin&quot;:true}],&quot;invites&quot;:[]}"><mxCell parent="0"/></object><object id="a" label="Initial"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>'; // NEW

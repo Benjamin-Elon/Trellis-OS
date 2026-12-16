@@ -42,6 +42,16 @@ A save containing an unauthorized effect returns `PERMISSION_DENIED`, retains th
 
 This development change updates protocol 3 semantics in place. Existing development journals are disposable, all collaborating builds must be updated, and no history migration or mixed-build compatibility is provided. <!-- NEW -->
 
+## Team workspace
+
+Select a team, a role or a combination within one Team workspace. Choose **Set Permissions** in the selection controls or the context menu. Selecting the workspace itself opens the full picker. The **Show team summaries** checkbox toggles temporary counts and membership labels while the selection controls are visible. These annotations never enter project XML. Zoom and pan reposition the controls. Escape dismisses them.
+
+The editor separates each direct grant from the linked person's effective access. **None** removes the direct grant at that area. Other grants, parent areas, ownership and administrator access can still apply. Select a preset to review changes to the selected people and teams. For multiple areas, check the areas and use the controls above the tree. The review includes effective access changes, unchanged members and any garden role archival or restoration. Apply commits the batch in one edit. A change to the document or accepted policy invalidates a pending review. When a garden synchronizes individual grants to companion modules, the review names those modules and applies the synchronized grants once.
+
+**Manage Members** searches the roster, including vacant and archived cards. **Manage Teams** links an existing user and manages secondary memberships. Move a card on the canvas to change its primary team. **Invite to garden** opens the existing Share workflow. Once the invitation is accepted, use the resulting role card to organize team membership. **Restore** reviews the previous garden preset before restoring an archived role.
+
+**View Tasks** lists open work for the selected roles and teams, including secondary memberships. Shared tasks appear once in the total and once for each assigned role. The displayed date uses the assigned day, then the end date, then the start date. Undated tasks are unscheduled. In the Week assignment picker, **Add team** selects the team's current eligible roles without clearing other selections. Apply saves ordinary role IDs. Later team changes do not rewrite previous assignments. Warnings about completing work use the normal task movement decision and never grant access.
+
 ## Verification <!-- NEW -->
 
 `trellis-permissions.test.mjs` shares fixtures between browser and main cores and exercises real replay. It covers user categories, ownership, task sources, inactive teams, stale derived grants, bundled changes, model-only attributes, nested XML values, scope boundaries, last-admin protection, comment restrictions on existing and newly created objects, delayed saves, generated children and input immutability. <!-- NEW -->

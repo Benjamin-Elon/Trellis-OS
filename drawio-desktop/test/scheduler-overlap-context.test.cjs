@@ -44,6 +44,23 @@ test('Basil identity survives the navigator and rendered Edit schedule; current 
     assert.match(dialog.textContent, /Nearby plantings/); assert.equal(f.snapshot(), before); // CHANGE
 }); // CHANGE
 
+for (const kind of ['caution', 'traditional_caution', 'traditional']) test('an advisory overlap remains visible and permits the ordinary Save transaction for ' + kind, async t => {
+    const f = createSchedulerOverlapFixture(t);
+    Object.assign(f.state.relationships[0], {rating:0, companion_type:kind, summary:'Allow room for both crops.'});
+    await f.open();
+    const dialog = f.getDialog();
+    const warning = dialog.querySelector(`[data-scheduler-compatibility="${kind}"]`);
+    assert.ok(warning.textContent.includes(kind.replace('_', ' ')));
+    assert.equal(warning.title, 'Allow room for both crops.');
+    const date = [...dialog.querySelectorAll('input[type="date"]')].find(input => input.value === '2026-10-17' && !input.disabled);
+    date.value = '2026-10-18';
+    f.dispatch(date, 'input');
+    f.button('Save').click();
+    await waitFor(() => !dialog.isConnected || dialog.textContent.includes('Scheduling error:'));
+    assert.equal(dialog.isConnected, false);
+    assert.equal(f.crop.getAttribute('sow_date'), '2026-10-18');
+});
+
 test('Save refreshes ratings and blocks an incompatible third overlap before mutations', async t => { // CHANGE
     const f = createSchedulerOverlapFixture(t); // CHANGE
     f.basil.setAttribute('sow_date', '2026-10-17'); // CHANGE

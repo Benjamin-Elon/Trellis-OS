@@ -154,7 +154,7 @@ test('year navigation preserves authored XML, visibility flags and native Undo',
 }); // NEW
 
 /** The complete task controller must preserve the authored model across native presentation gestures. */ // NEW
-test('task board presentation stays outside XML and native history with shipped mxGraph', async t => { // NEW
+test('task layout is shared while navigation stays outside XML and native history', async t => { // NEW
   // NEW
   const { // NEW
       loadPlantTilerMxGraph // NEW
@@ -227,30 +227,15 @@ test('task board presentation stays outside XML and native history with shipped 
   next.height = 140; // NEW
   next.width += 20; // NEW
   graph.resizeCells([card], [next]); // NEW
-  assert.equal(graph.getCellGeometry(card).height, 140); // NEW
-  assert.equal(xml(), before); // NEW
-  assert.equal(changes, 0); // NEW
-  assert.equal(h.undoManager.canUndo(), false); // NEW
-  const viewApi = graph.__trellisTaskManager.views; // NEW
-  viewApi.patch(board, { // NEW
-    task_day_lane_widths_json: JSON.stringify({ // NEW
-      widths: { // NEW
-        WEEK_MON: 300 // NEW
-      } // NEW
-    }) // NEW
-  }); // NEW
-  viewApi.patch(board, { // NEW
-    task_day_lane_widths_json: JSON.stringify({ // NEW
-      widths: { // NEW
-        WEEK_MON: 300, // NEW
-        WEEK_TUE: 360 // NEW
-      } // NEW
-    }) // NEW
-  }); // NEW
-  const widthFields = bucket.fields().filter(field => field.startsWith('task_day_lane_widths_json:')); // NEW
-  assert.equal(widthFields.length, 2); // NEW
-  assert.equal(widthFields.some(field => field.endsWith('["widths","WEEK_MON"]')), true); // NEW
-  assert.equal(xml(), before); // NEW
+  assert.equal(graph.getCellGeometry(card).height, 140);
+  assert.match(xml(), /task_full_card_height="140"/);
+  assert.match(xml(), /task_non_day_lane_widths_json/);
+  assert.equal(changes, 1);
+  assert.equal(h.undoManager.history.length, 1);
+  h.undoManager.undo();
+  assert.equal(xml(), before);
+  assert.throws(() => graph.__trellisTaskManager.views.patch(board, {task_day_lane_widths_json:'{}'}), /task command/);
+  assert.ok(!bucket.fields().some(field => field.startsWith('task_non_day_lane_widths_json:')));
   const views = graph.__trellisTaskManager.views; // NEW
   views.patch(board, { // NEW
     task_view_mode: 'WEEK', // NEW
@@ -303,10 +288,11 @@ test('task board presentation stays outside XML and native history with shipped 
   h.undoManager.clear(); // NEW
   const readOnly = xml(), // NEW
     bounds = graph.getCellGeometry(card).clone(); // NEW
+  const originalHeight = bounds.height;
   bounds.height = 180; // NEW
   graph.resizeCells([card], [bounds]); // NEW
   assert.equal(xml(), readOnly); // NEW
-  assert.equal(graph.getCellGeometry(card).height, 180); // NEW
+  assert.equal(graph.getCellGeometry(card).height, originalHeight); // NEW
   assert.equal(h.undoManager.canUndo(), false); // NEW
   graph.setEnabled(true); // NEW
   views.patch(board, { // NEW
@@ -339,7 +325,7 @@ test('task board presentation stays outside XML and native history with shipped 
   const many=[]; graph.model.beginUpdate(); try { // NEW
     for (let index=0;index<12;index++) many.push(graph.insertVertex(lanes.TODO_STAGED,'paged-'+index,attrs({kanban_card:'1',workflow_state:'STAGED',title:index>9 ? 'Repeat' : 'Task '+index,linkedTo:index>9 ? '["series-source"]' : '',start:'2026-11-'+String(index+1).padStart(2,'0'),schedule_duration_minutes:'35',schedule_start_minute:'480'}),20,60,200,80)); // NEW
   } finally { graph.model.endUpdate(); } // NEW
-  views.patch(board,{task_view_mode:'FULL',task_full_lane_height:300}); graph.setSelectionCell(many[8]); // NEW
+  views.patch(board,{task_view_mode:'FULL'}); graph.resizeCells([lanes.TODO_STAGED],[{...lanes.TODO_STAGED.geometry,height:300}]); graph.setSelectionCell(many[8]); // NEW
   const activeBefore=JSON.stringify(views.capture()), selectedBefore=graph.getSelectionCell(), canonicalBefore=xml(); h.undoManager.clear(); // NEW
   assert.equal(graph.getSelectionCell(),selectedBefore,'Saving does not repair selection against a temporary canonical page'); assert.equal(JSON.stringify(views.capture()),activeBefore,'Saving restores the active paging and repeat projection'); // NEW
   const completeDocument=w.mxUtils.parseXml(canonicalBefore), completeModel=new w.mxGraphModel(); new w.mxCodec(completeDocument).decode(completeDocument.documentElement,completeModel); // NEW
@@ -618,12 +604,12 @@ test('personal bed units preserve native XML and history while detached visual e
 test('unopened compressed page output excludes retired view state and retains authored dimensions and schedules', t => { // NEW
   const h=require('./helpers/object-details-harness.cjs')(t), {w,graph,ui}=h; // NEW
   const file=w.mxUtils.parseXml('<mxfile><diagram id="active"/><diagram id="unopened"/></mxfile>'), active=file.documentElement.firstChild, unopened=active.nextSibling; // NEW
-  const legacy='<mxGraphModel grid="1" gridSize="50" pageWidth="850" pageHeight="1100" pageScale="2"><root><mxCell id="0"/><mxCell id="1" parent="0"/><object id="bed" current_year="2040" unit_system="imperial" default_bed_width_cm="120" physical_width_cm="300" season_start_year="2025"><mxCell vertex="1" parent="1"><mxGeometry width="300" height="90" as="geometry"/></mxCell></object><object id="task" task_view_mode="WEEK" task_seen_created_json="{}" schedule_duration_minutes="95" assigned_day="2026-11-25"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>'; // NEW
+  const legacy='<mxGraphModel grid="1" gridSize="50" pageWidth="850" pageHeight="1100" pageScale="2"><root><mxCell id="0"/><mxCell id="1" parent="0"/><object id="bed" current_year="2040" unit_system="imperial" default_bed_width_cm="120" physical_width_cm="300" season_start_year="2025"><mxCell vertex="1" parent="1"><mxGeometry width="300" height="90" as="geometry"/></mxCell></object><object id="task" task_full_card_height="140" task_view_mode="WEEK" task_seen_created_json="{}" schedule_duration_minutes="95" assigned_day="2026-11-25"><mxCell vertex="1" parent="1"/></object></root></mxGraphModel>'; // NEW
   unopened.textContent=w.Graph.compress(legacy); const original=unopened.textContent; ui.fileNode=file.documentElement; ui.currentPage={node:active,getId:() => 'active',root:graph.model.root}; ui.pages=[ui.currentPage,{node:unopened,getId:() => 'unopened'}]; // NEW
   ui.editor.getGraphXml=() => new w.mxCodec().encode(graph.model); ui.getXmlFileData=w.EditorUi.prototype.getXmlFileData; w.TrellisLocalView.install(ui); // NEW
   for (const uncompressed of [false,true]) { // NEW
     const output=ui.getXmlFileData(true,false,uncompressed), page=Array.from(output.getElementsByTagName('diagram')).find(node => node.getAttribute('id')==='unopened'), text=uncompressed ? w.mxUtils.getXml(page.firstChild) : w.Graph.decompress(page.textContent); // NEW
-    assert.doesNotMatch(text,/current_year|unit_system|default_bed_width_cm|task_view_mode|task_seen_created_json|gridSize|grid=/); assert.match(text,/physical_width_cm="300"/); assert.match(text,/season_start_year="2025"/); assert.match(text,/schedule_duration_minutes="95"/); assert.match(text,/pageWidth="850"/); assert.match(text,/pageScale="2"/); assert.equal(unopened.textContent,original,'Encoding does not migrate the source page'); // NEW
+    assert.doesNotMatch(text,/current_year|unit_system|default_bed_width_cm|task_view_mode|task_seen_created_json|gridSize|grid=/); assert.match(text,/physical_width_cm="300"/); assert.match(text,/season_start_year="2025"/); assert.match(text,/schedule_duration_minutes="95"/); assert.match(text,/task_full_card_height="140"/); assert.match(text,/pageWidth="850"/); assert.match(text,/pageScale="2"/); assert.equal(unopened.textContent,original,'Encoding does not migrate the source page'); // NEW
   } // NEW
 }); // NEW
 

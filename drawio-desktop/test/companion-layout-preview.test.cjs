@@ -22,7 +22,7 @@ function setup({ saved = null, legacy = null, diameters = [20, 20], rotation = 0
         showDialog(node, w, height, modal, closable, close) { dialog = node; onClose = close; window.document.body.appendChild(node); }, // CHANGE
         hideDialog() { dialog?.remove(); dialog = null; const close = onClose; onClose = null; close?.(); } }); // CHANGE
     window.Draw = { loadPlugin: callback => callback(ui) }; // CHANGE
-    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js', 'Vertex_Linking_Standalone.js']) window.eval(fs.readFileSync(path.join(plugins, name), 'utf8')); // CHANGE
+    for (const name of ['Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js', 'Garden_Scheduler_Canvas.js', 'Vertex_Linking_Standalone.js']) window.eval(fs.readFileSync(path.join(plugins, name), 'utf8')); // CHANGE
     window.eval(fs.readFileSync(path.join(plugins, '../../js/trellis-reference-core.js'), 'utf8')); // CHANGE: model tests supply the same explicit captured reference projection as the scheduler harness.
     const C = window.TrellisReferenceCore, store = C.putCatalogBatch(C.newStore({}), Object.fromEntries(C.CATALOGS.map(kind => [kind, { version: 1, items: [] }]))); // CHANGE
     h.moduleCell.setAttribute(C.ATTR, JSON.stringify(store)); graph.__trellisReferences = { gardenFor: () => h.moduleCell, read: () => store }; // CHANGE: default writers still validate a current native garden before using this isolated model projection.
@@ -839,6 +839,24 @@ test('Allocate companion preview stays uncommitted until one click commits both 
         h.window.USL.allocate.close(); // CHANGE
     } finally { h.close(); } // CHANGE
 }); // CHANGE
+
+for (const kind of ['caution', 'traditional_caution']) test('Allocate flags caution but allows a shared footprint and creation review for ' + kind, async () => {
+    const h = setup();
+    try {
+        const { state } = await startAllocate(h, kind);
+        const result = state.bedResults.get(h.bed.id);
+        assert.equal(result.bedRelationships[kind].length, 1);
+        assert.equal(result.status, 'warning');
+        assert.equal(state.hudRefs.companion.disabled, false);
+        state.hudRefs.companion.click();
+        await until(() => state.draft?.companionLayout && !state.spacingPending && !state.reviewing);
+        assert.equal(state.draft.ok, true);
+        assert.equal(state.draft.status, 'warning');
+        assert.match(state.draft.warnings.join(' '), kind === 'caution' ? /Caution/ : /Traditional caution/);
+        assert.equal(state.hudRefs.create.disabled, false);
+        h.window.USL.allocate.close();
+    } finally { h.close(); }
+});
 
 test('Allocate disables incompatible beds and requires a target chooser for repeated companions', async () => { // CHANGE
     const blocked = setup(); // CHANGE

@@ -63,6 +63,8 @@ app.whenReady().then(async () => { // NEW
     ]) { // NEW
         servedHtml = fixtureHtml(scenario.bundle, scenario.delay || 0, scenario.browser); // NEW
         if (!window) window = new BrowserWindow({ show: !scenario.hidden, width: scenario.width || 900, height: scenario.height || 700, useContentSize: true, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: false } }); // NEW: use repository software-rendering fixture settings; production sandboxing is unchanged.
+        // A visible test window may be occluded by another app on the build machine.
+        window.webContents.setBackgroundThrottling(!!scenario.hidden);
         window.setContentSize(scenario.width || 900, scenario.height || 700); if (scenario.hidden) window.hide(); else window.show(); // NEW: retain an owned window across scenarios so last-window shutdown cannot interrupt navigation.
         const evaluate = async expression => { try { return await window.webContents.executeJavaScript(expression); } catch (error) { throw new Error(scenario.name + ': ' + expression.slice(0, 160), { cause: error }); } }; // NEW
         if (scenario.browser) await window.loadURL(origin); // NEW
@@ -70,6 +72,7 @@ app.whenReady().then(async () => { // NEW
         await until(() => evaluate('window.fixtureBeats > 0'), 'renderer startup'); // NEW
         const covered = await evaluate(`(() => { const info = document.getElementById('geInfo'), button = document.getElementById('fixtureContinue'); button.focus(); button.click(); return { credit: info.querySelector('.trellis-startup-credit').textContent, inert: button.closest('[inert]') !== null, focusBlocked: document.activeElement !== button, clicks: fixtureClicks, top: document.elementFromPoint(100,100)?.closest('#geInfo') !== null, overflow: info.scrollWidth > info.clientWidth }; })()`); // NEW
         assert.match(covered.credit, /draw\.io and Syncthing/); assert.equal(covered.inert, true); assert.equal(covered.focusBlocked, true); assert.equal(covered.clicks, 0); assert.equal(covered.top, true); assert.equal(covered.overflow, false); // NEW
+        assert.match(await evaluate(`document.querySelector('#geInfo .trellis-startup-credit + .trellis-startup-credit').textContent`), /Copernicus Sentinel-2, processed by ESA WorldCover/);
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A' }); // NEW
         if (!scenario.hidden) fs.writeFileSync(path.join(output, scenario.name + '.png'), (await window.webContents.capturePage()).toPNG()); // NEW
         if (!scenario.delay) await evaluate('window.fixtureHandoff()'); // NEW

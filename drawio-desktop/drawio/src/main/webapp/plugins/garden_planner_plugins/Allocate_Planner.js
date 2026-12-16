@@ -685,7 +685,13 @@ Draw.loadPlugin(function (ui) {
 
     function rankBedResult(result) {
         if (!result || !result.ok) return 1000000;
-        return (result.geometry && result.geometry.capacity || 0) - (result.plantCount || 0);
+        const spare = (result.geometry && result.geometry.capacity || 0) - (result.plantCount || 0);
+        const pairs = result.bedRelationships;
+        // Break equal-capacity ties without disqualifying a bed.
+        if (pairs?.incompatible?.length) return spare + 0.75;
+        if (pairs?.caution?.length || pairs?.traditional_caution?.length) return spare + 0.5;
+        if (pairs?.unknown?.length) return spare + 0.25;
+        return spare + (pairs?.traditional?.length ? 0.125 : 0);
     }
 
     function stableStringify(value) {
@@ -866,7 +872,8 @@ Draw.loadPlugin(function (ui) {
         const byPlantId = new Map((relationships || []).map(item => [String(item.companionPlantId), item])); // CHANGE
         const occupancy = (state.occupancy || []).map(item => { // CHANGE
             const relationship = byPlantId.get(String(item.plantId || item.plant_id || "")); // CHANGE
-            return Object.assign({}, item, { conflictKind: relationship && relationship.conflictKind || "unknown" }); // CHANGE
+            return Object.assign({}, item, { conflictKind: relationship?.conflictKind || "unknown",
+                companionGuidance: relationship?.relationship?.evidence?.[0]?.summary || "" });
         }); // CHANGE
         return { ok: true, scheduler, tiler, planning, plantResolution, lifecycle, actionStartISO, demandWeek, targetStartISO, targetEndISO, harvestStart, harvestEnd, kgPerPlant, occupancy }; // CHANGE
     }
@@ -979,24 +986,44 @@ Draw.loadPlugin(function (ui) {
         const summarize = context.scheduler?.layoutTools?.summarizeBedRelationships; // CHANGE
         const attributes = context.lifecycle.attributePatch || {}; // CHANGE: perennial occupancy covers its lifespan rather than one harvest.
         return summarize ? summarize(context.occupancy, cellId(bed), attributes.lifespan_start || context.lifecycle.primaryDateISO || context.actionStartISO, attributes.lifespan_end || context.harvestEnd) // CHANGE
-            : { companion: [], incompatible: [], unknown: [], unresolved: [] }; // CHANGE
+            : { companion: [], traditional: [], caution: [], traditional_caution: [], incompatible: [], unknown: [], unresolved: [] };
     } // CHANGE
+
+    const bedRelationshipNames = {
+        incompatible: 'Incompatible', caution: 'Caution', traditional_caution: 'Traditional caution',
+        unknown: 'Unknown relationship', traditional: 'Traditional pairing', companion: 'Companion'
+    };
 
     function bedRelationshipLabels(summary, details = false) { // CHANGE
         if (!summary) return []; // CHANGE
         const labels = []; // CHANGE
-        for (const kind of ['incompatible', 'unknown', 'companion']) { // CHANGE
+        for (const [kind, label] of Object.entries(bedRelationshipNames)) {
             const items = summary[kind] || []; if (!items.length) continue; // CHANGE
-            const label = kind === 'unknown' ? 'Unknown relationship' : kind === 'companion' ? 'Companion' : 'Incompatible'; // CHANGE
-            if (details) items.forEach(item => labels.push(label + ': ' + (item.plantName || item.label || item.groupId) + ' [' + item.groupId + '] · ' + item.overlapStartISO + ' to ' + item.overlapEndISO)); // CHANGE
+            if (details) items.forEach(item => labels.push(label + ': ' + (item.plantName || item.label || item.groupId) + ' [' + item.groupId + '] · ' + item.overlapStartISO + ' to ' + item.overlapEndISO
+                + (item.companionGuidance && kind !== 'companion' ? ' · ' + item.companionGuidance : '')));
             else labels.push(label + ': ' + items.length); // CHANGE
         } // CHANGE
         if (summary.unresolved?.length) labels.push('Undated occupancy: ' + summary.unresolved.length); // CHANGE
         return labels; // CHANGE
     } // CHANGE
 
+    // A gardener can explicitly share a footprint after reviewing a caution.
+    function allocationLayoutTargets(summary) {
+        return ['companion', 'traditional', 'caution', 'traditional_caution'].flatMap(kind => summary?.[kind] || []);
+    }
+
     function buildBedResult(state, crop, bed, context, geometry, plantCount, fullPlantCount, partialWarning, requestedPlantCount) { // CHANGE
         const warnings = allocationWarnings(context.lifecycle, geometry, partialWarning);
+        const bedRelationships = allocationBedRelationships(context, bed);
+        for (const kind of ['caution', 'traditional_caution']) {
+            for (const item of bedRelationships[kind] || []) {
+                const label = item.plantName || item.label || item.groupId;
+                const prefix = bedRelationshipNames[kind];
+                if (!warnings.includes(prefix + ' when sharing space with ' + label + '.')) {
+                    warnings.push(prefix + ' when sharing this bed with ' + label + '.');
+                }
+            }
+        }
         const status = (context.lifecycle.status === "warning" || geometry.status === "warning" || warnings.length) ? "warning" : "compatible";
         const supply = simulateCandidateSupply(state, crop, context, plantCount); // CHANGE: summary and chart share one simulation.
         return {
@@ -1026,7 +1053,7 @@ Draw.loadPlugin(function (ui) {
             projectedKg: plantCount * context.kgPerPlant,
             taskPreview: context.lifecycle.taskPreview || [],
             warnings,
-            conflictGroupIds: geometry.conflictGroupIds || [], bedRelationships: allocationBedRelationships(context, bed) // CHANGE
+            conflictGroupIds: geometry.conflictGroupIds || [], bedRelationships
         };
     }
 
@@ -1803,6 +1830,7 @@ Draw.loadPlugin(function (ui) {
 
             panel.dataset.quickstartSurface = 'allocation'; panel.dataset.quickstartGarden = cellId(state.moduleCell); panel.dataset.quickstartYear = String(state.year); // NEW
             for (const [key, node] of Object.entries({ 'allocation-week': weekSelect, 'allocation-crop': cropSelect, 'allocation-bed': findBest, 'allocation-defaults': defaultsBox, 'allocation-preview': draftBox, 'allocation-create': create, 'mode-close': closeBtn })) node.setAttribute('data-trellis-quickstart', key); // NEW
+        panel.__trellisQuickstartView = { validateGroup: id => id !== 'allocation-selection' || !!state.selectedCropId && !cropSelect.disabled && !weekSelect.disabled };
             state.hudRefs = { title, status, openYearPlan, progress, weekRow, prev, weekSelect, next, unresolvedBox, cropSelect, draftBox, defaultsBox, actions, findBest, rotate, create, editDefaults, companion }; // CHANGE
             return state.hudRefs;
         }
@@ -1846,8 +1874,9 @@ Draw.loadPlugin(function (ui) {
 
             const bedResult = state.bedResults?.get(state.targetBedId); // CHANGE
             const relations = bedResult?.bedRelationships; // CHANGE
-            showHudNode(refs.companion, !!relations?.companion.length); // CHANGE
-            refs.companion.disabled = state.reviewing || !relations?.companion.length || !!relations?.incompatible.length || !graph.__trellisPlantingSpacingEditor; // CHANGE
+            const hasLayoutTargets = allocationLayoutTargets(relations).length > 0;
+            showHudNode(refs.companion, hasLayoutTargets);
+            refs.companion.disabled = state.reviewing || !hasLayoutTargets || !!relations?.incompatible.length || !graph.__trellisPlantingSpacingEditor;
             refs.companion.title = relations?.incompatible.length ? 'Incompatible crops share this bed during the proposed occupancy. Companion creation is blocked.' // CHANGE
                 : !graph.__trellisPlantingSpacingEditor ? 'The planting Spacing editor is unavailable.' : 'Choose a companion and preview spacing before creating.'; // CHANGE
             refs.rotate.disabled = state.awaitingBedSelection || state.spacingPending || !state.spacingValid || !state.draft || !state.draft.geometry || !!state.draft.companionLayout; // CHANGE: invalid or pending layouts cannot rotate a stale proposal.
@@ -2143,8 +2172,16 @@ Draw.loadPlugin(function (ui) {
             body.appendChild(hint); // CHANGE
             if (state.companionMode) { // CHANGE
                 const select = document.createElement('select'); select.setAttribute('aria-label', 'Companion footprint'); select.style.cssText = 'max-width:100%;margin-bottom:6px;'; // CHANGE
-                if ((base.bedRelationships?.companion || []).length > 1) { const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'Choose a companion planting'; select.appendChild(placeholder); } // CHANGE
-                (base.bedRelationships?.companion || []).forEach(item => { const option = document.createElement('option'); option.value = item.groupId; option.textContent = (item.plantName || item.groupId) + ' [' + item.groupId + '] · ' + item.bedEntryISO + ' to ' + item.harvestEndISO; select.appendChild(option); }); // CHANGE
+                const targets = allocationLayoutTargets(base.bedRelationships);
+                if (targets.length > 1) { const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'Choose a companion planting'; select.appendChild(placeholder); }
+                targets.forEach(item => {
+                    const option = document.createElement('option');
+                    option.value = item.groupId;
+                    option.textContent = (item.conflictKind !== 'companion' && bedRelationshipNames[item.conflictKind]
+                        ? bedRelationshipNames[item.conflictKind] + ' · ' : '')
+                        + (item.plantName || item.groupId) + ' [' + item.groupId + '] · ' + item.bedEntryISO + ' to ' + item.harvestEndISO;
+                    select.appendChild(option);
+                });
                 select.value = state.companionTargetId; body.appendChild(select); // CHANGE
                 select.addEventListener('change', () => { state.spacingRevision++; state.companionTargetId = select.value; state.companionRows = null; state.spacingOverrides = state.ordinarySpacingOverrides; state.spacingSaveDefaults = false; state.spacingContextKey = ''; state.spacingPending = false; state.spacingValid = false; state.draft = null; clearGhost(state); renderHud(state); renderTimelinePreview(state); }); // CHANGE: a new pair starts with crop edits rather than the previous pair's layout.
                 const relationships = document.createElement('div'); relationships.style.cssText = 'white-space:pre-line;font-size:11px;margin-bottom:6px;'; relationships.textContent = bedRelationshipLabels(base.bedRelationships, true).join('\n'); body.appendChild(relationships); // CHANGE
@@ -2190,7 +2227,7 @@ Draw.loadPlugin(function (ui) {
             const isCurrent = () => !state.closed && state.spacingRevision === token && state.spacingBody === body && state.refreshJobId === refresh; // CHANGE
             try { // CHANGE
                 await Promise.resolve(); if (!isCurrent()) return; // CHANGE: let the editor finish mounting its feedback handle before publishing a synchronous companion preview.
-                if (state.companionTargetId && (base.bedRelationships?.incompatible.length || !base.bedRelationships?.companion.some(item => item.groupId === state.companionTargetId))) throw new Error('The chosen companion no longer overlaps this lifecycle, or the bed has incompatible crops. Choose a new footprint.'); // CHANGE
+                if (state.companionTargetId && (base.bedRelationships?.incompatible.length || !allocationLayoutTargets(base.bedRelationships).some(item => item.groupId === state.companionTargetId))) throw new Error('The chosen companion no longer overlaps this lifecycle, or the bed has incompatible crops. Choose a new footprint.'); // CHANGE
                 const result = state.companionTargetId // CHANGE
                     ? companionDraftFromRows(state, base, context, rows, preview || tools.buildSpacingPreviewModel(graph, rows), state.spacingSaveDefaults) // CHANGE
                     : await computeBedResult(state, Object.assign({}, base.crop, { allocationLifecycle: base.lifecycle, allocationPlantResolution: base.plantResolution, fitAxisOverride: state.draft?.geometry?.fitAxis || base.geometry?.fitAxis || '' }), base.bed); // CHANGE
@@ -2266,6 +2303,7 @@ Draw.loadPlugin(function (ui) {
             if (state.closed || !state.selectedCropId || state.findingBed) return;
             const crop = (state.opportunityModel?.actionable || []).concat((state.opportunityModel?.unresolved || []).filter(item => item.spacingAdjustable)).find(item => item.cropId === state.selectedCropId); // CHANGE
             if (!crop) return;
+        const learning = graph.__trellisQuickstart?.captureTask?.('inspect:allocation-setup');
             const version = state.overlayVersion, historyRevision = state.historyRevision; // CHANGE: cancellation owns the lifetime of this deliberate search.
             state.findingBed = true;
             renderHud(state);
@@ -2281,6 +2319,7 @@ Draw.loadPlugin(function (ui) {
                 if (graph.setSelectionCell) graph.setSelectionCell(best.bed);
                 syncSelectionTarget(state, true); // CHANGE: Find best bed is an explicit target choice.
                 if (!state.draft && state.targetBedId === cellId(best.bed)) scheduleOverlayEvaluation(state);
+            if (state.targetBedId === cellId(best.bed)) graph.__trellisQuickstart?.completeTask?.(learning);
             } catch (error) {
                 if (!state.closed && state.overlayVersion === version) state.noticeMessage = error && error.message || "Unable to find a suitable bed.";
             } finally { if (state.historyRevision === historyRevision) { state.findingBed = false; if (!state.closed) renderHud(state); } } // CHANGE: a discarded search cannot unlock a newer search.
@@ -2361,7 +2400,7 @@ Draw.loadPlugin(function (ui) {
                     return { x: proposed.rect.width / 2 + dx * Math.cos(radians) - dy * Math.sin(radians), y: proposed.rect.height / 2 + dx * Math.sin(radians) + dy * Math.cos(radians), r: circle.r }; // CHANGE
                 }), status: 'warning', warnings: [] }; // CHANGE
             const countChanges = preview.rows.map(row => (row.label || row.cellId) + ': ' + row.groupPreview.committedCount + ' → ' + row.groupPreview.actual + ' plants, ' + formatKg(row.groupPreview.committedExpectedYield) + ' → ' + formatKg(row.groupPreview.draftExpectedYield) + ' expected'); // CHANGE
-            const relationshipWarnings = base.bedRelationships.unknown?.length ? bedRelationshipLabels(Object.assign({}, base.bedRelationships, { companion: [] }), true) : []; // CHANGE: known companion relationships are context, not a reason to force confirmation.
+            const relationshipWarnings = bedRelationshipLabels({ ...base.bedRelationships, companion: [], traditional: [], unresolved: [] }, true);
             const savedCountWarnings = preview.rows.flatMap((row, index) => !row.proposed && row.groupPreview.actual !== row.groupPreview.committedCount ? [countChanges[index]] : []); // CHANGE: changing a saved companion's count requires explicit confirmation.
             const warnings = [...(base.lifecycle.warnings || []), ...relationshipWarnings, ...savedCountWarnings]; // CHANGE
             const affected = new Set([String(base.crop.cropId || base.crop.id)]); // CHANGE
@@ -2380,7 +2419,7 @@ Draw.loadPlugin(function (ui) {
         async function beginCompanion(state) { // CHANGE
             if (state.closed || state.reviewing) return; // CHANGE
             const result = state.bedResults.get(state.targetBedId), summary = result?.bedRelationships; // CHANGE
-            if (!summary?.companion.length || summary.incompatible.length) return; // CHANGE
+            if (!allocationLayoutTargets(summary).length || summary.incompatible.length) return; // CHANGE
             const tools = window.USL.scheduler?.layoutTools, editor = graph.__trellisPlantingSpacingEditor; // CHANGE
             if (!tools || !editor) return; // CHANGE
             const revision = state.refreshJobId, historyRevision = state.historyRevision, cropId = state.selectedCropId, bedId = state.targetBedId; // CHANGE
@@ -2395,7 +2434,8 @@ Draw.loadPlugin(function (ui) {
                 state.spacingBase = base; state.bedResults.set(cellId(base.bed), base); state.draft = null; // CHANGE
                 if (!state.companionMode) state.ordinarySpacingOverrides = state.spacingOverrides; // CHANGE: preserve independent crop edits when the companion target changes.
                 state.companionMode = true; // CHANGE
-                state.companionTargetId = base.bedRelationships.companion.length === 1 ? base.bedRelationships.companion[0].groupId : ''; // CHANGE
+                const targets = allocationLayoutTargets(base.bedRelationships);
+                state.companionTargetId = targets.length === 1 ? targets[0].groupId : '';
                 state.companionRows = null; state.spacingSaveDefaults = false; state.spacingContextKey = ''; state.allocationView = 'spacing'; // CHANGE
                 renderTimelinePreview(state); // CHANGE: review/Create remains an explicit HUD action after inline editing.
             } catch (error) { if (isCurrent()) state.noticeMessage = error.message || 'Unable to preview companions.'; } // CHANGE
@@ -2476,9 +2516,9 @@ Draw.loadPlugin(function (ui) {
                 if (!context.ok) return Object.assign({}, draft, { ok: false, reason: context.reason }); // CHANGE
                 const base = Object.assign({}, draft, buildBedResult(state, crop, bed, context, { ok: true }, 0, 0)); // CHANGE
                 if (base.bedRelationships.incompatible.length) return Object.assign(base, { ok: false, reason: 'Incompatible crops share the bed during the edited lifecycle.' }); // CHANGE
-                if (!base.bedRelationships.companion.length) return Object.assign(base, { ok: false, reason: 'No companion planting overlaps this lifecycle.' }); // CHANGE
+                if (!allocationLayoutTargets(base.bedRelationships).length) return Object.assign(base, { ok: false, reason: 'No companion planting overlaps this lifecycle.' }); // CHANGE
                 if (!draft.companionLayout) return base; // CHANGE: capacity is calculated by the subsequent footprint/spacing choice.
-                if (!base.bedRelationships.companion.some(item => item.groupId === draft.companionLayout.targetId)) return Object.assign(base, { ok: false, reason: 'The chosen companion no longer overlaps this lifecycle. Reopen the companion preview.' }); // CHANGE
+                if (!allocationLayoutTargets(base.bedRelationships).some(item => item.groupId === draft.companionLayout.targetId)) return Object.assign(base, { ok: false, reason: 'The chosen companion no longer overlaps this lifecycle. Reopen the companion preview.' }); // CHANGE
                 try { // CHANGE
                     const preview = window.USL.scheduler.layoutTools.buildSpacingPreviewModel(graph, draft.companionLayout.rows); // CHANGE
                     return companionDraftFromRows(state, base, { selectedId: draft.companionLayout.targetId }, draft.companionLayout.rows, preview, draft.companionLayout.saveDefaults); // CHANGE: refresh both crops' capacity and coverage using the retained layout.
@@ -2507,6 +2547,7 @@ Draw.loadPlugin(function (ui) {
 
         async function createDraft(state, draft) {
             const learning = graph.__trellisQuickstart?.captureTask?.('planting-created'); // NEW
+            const setupLearning = graph.__trellisQuickstart?.captureTask?.('inspect:allocation-setup');
             if (state.closed || state.spacingPending || state.spacingValid === false || state.draft !== draft || !draft.geometry || !draft.geometry.ok) return; // CHANGE: reject stale or invalid review results.
             if (refreshOutdatedAllocation(state, draft)) return; // CHANGE
             const tiler = window.USL && window.USL.tiler;
@@ -2530,7 +2571,7 @@ Draw.loadPlugin(function (ui) {
                 const context = await resolveAllocationContext(freshState, Object.assign({}, draft.crop, { allocationLifecycle: draft.lifecycle, allocationPlantResolution: draft.plantResolution }), draft.bed); // CHANGE
                 if (!context.ok || state.closed || state.draft !== draft) throw new Error('The companion preview is no longer current.'); // CHANGE
                 const summary = allocationBedRelationships(context, draft.bed); // CHANGE
-                if (summary.incompatible.length || !summary.companion.some(item => item.groupId === draft.companionLayout.targetId)) throw new Error('The bed relationships changed. Reopen the companion preview.'); // CHANGE
+                if (summary.incompatible.length || !allocationLayoutTargets(summary).some(item => item.groupId === draft.companionLayout.targetId)) throw new Error('The bed relationships changed. Reopen the companion preview.'); // CHANGE
                 const preview = window.USL.scheduler.layoutTools.buildSpacingPreviewModel(graph, draft.companionLayout.rows); // CHANGE
                 if (preview.status !== 'ok' || preview.rows.some(row => row.groupPreview.actual !== (row.proposed ? draft.plantCount : draft.companionLayout.plantingCountOverrides[row.cellId]))) throw new Error('The planting capacity changed. Reopen the companion preview.'); // CHANGE
             } // CHANGE
@@ -2614,6 +2655,8 @@ Draw.loadPlugin(function (ui) {
             try { // CHANGE
                 const metadata = { category: "Garden scheduling", action: "allocateCreate", origin: "Allocate_Planner", title: "Create allocated planting", affectedCellIds: [cellId(state.moduleCell)], tags: ["Allocate", "Tasks"] }; // CHANGE
                 if (editContext?.apply) editContext.apply({ metadata, cells: [draft.bed, ...(tasks.automationCellsForSource?.(cellId(draft.bed)) || []), ...(draft.companionLayout?.rows || []).map(row => row.cell).filter(Boolean)], manualSources: [draft.bed], includeAncestors: false, finalize: () => graph.refresh(createdGroup) }, operation); else if (history?.run) history.run(metadata, operation); else operation(); // CHANGE
+            // Manual selection also proves the bed choice once its planting has actually been created.
+            graph.__trellisQuickstart?.completeTask?.(setupLearning);
                 graph.__trellisQuickstart?.completeTask?.(learning); // NEW
                 const defaultTasks = [{ name: 'crop overhang defaults', save: async guard => { guard(); await window.USL.scheduler.layoutTools?.saveOverhangDefaultsForRows?.(draft.companionLayout?.rows || draft.spacingDefaultRows || [], graph); } }]; // CHANGE
                 if (draft.companionLayout?.saveDefaults || !draft.companionLayout && draft.spacingSaveDefaults) { // CHANGE

@@ -610,11 +610,19 @@ test('a failing optional contributor cannot discard curated menus or leave inter
     assert.equal(h.ui.menus.addMenuItem,add);assert.equal(h.ui.menus.addSubmenu,submenu);const edit=new TestMenu(h.document);h.menuEntries.edit.funct(edit);assert.ok(edit.getSubmenu('Copy')); // CHANGE
 }); // CHANGE
 
-test('contextual Quickstart remains omitted without an open project and reappears when one opens', t => { // CHANGE
-    const h=createHarness();t.after(()=>h.context.window.close());h.ui.getCurrentFile=()=>null; // CHANGE
-    const empty=new TestMenu(h.document);h.menuEntries.help.funct(empty);assert.equal(empty.getSubmenu('Quickstart'),undefined); // CHANGE
-    h.ui.getCurrentFile=()=>({});const opened=new TestMenu(h.document);h.menuEntries.help.funct(opened);assert.ok(opened.getSubmenu('Quickstart')); // CHANGE
-}); // CHANGE
+test('Help offers one working Quickstart action with and without a project', t => {
+    const h = createHarness();
+    t.after(() => h.context.window.close());
+    for (const file of [null, {}]) {
+        h.ui.getCurrentFile = () => file;
+        const menu = new TestMenu(h.document);
+        h.menuEntries.help.funct(menu);
+        assert.equal(menu.getVisibleLabels().filter(label => label === 'Quickstart').length, 1);
+        const before = h.calls.length;
+        menu.getSubmenu('Quickstart').click();
+        assert.deepEqual(h.calls.slice(before), [['action', 'trellisQuickstart']]);
+    }
+});
 
 test('cleanup tolerates lightweight hosts that omit native menus', t => { // CHANGE
     const h=createHarness(false,undefined,false,({ui})=>{delete ui.menus;});t.after(()=>h.context.window.close()); // CHANGE

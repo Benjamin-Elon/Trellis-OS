@@ -316,7 +316,7 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
             const target = row.endpoint;
             text = text?.trim();
             if (!text || text.length > 1000) throw Error('Introduce yourself in 1 to 1,000 characters.');
-            if (row.revision !== listing.entry.revision || !await verifyCommunityRecord(target, target?.payload?.publicKey))
+            if (row.revision !== (listing.entry.offerRevision ?? listing.entry.revision) || !await verifyCommunityRecord(target, target?.payload?.publicKey))
                 throw Error('The public offer changed. Refresh the offer.');
             const thread = await wire.hash(['offer-inquiry', communityId, offerId, requester, publisher]);
             intent.introduction = await wire.seal({ text }, [auth.endpoint, target], 'inquiry-' + thread + '-' + id, auth.endpoint, auth.sign, contract.community);
@@ -429,11 +429,17 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
                     if (job.inquiry && !body.error) { // NEW: pin routes separately. Membership changes cannot grant or remove inquiry access.
                         const sources = data.inquiries ||= {}, source = sources[body.communityId] ||= { listing: job.listing, rows: [] };
                         if (source.listing.anchor !== job.listing.anchor) throw Error('Offer community identity changed.');
-                        if (job.operation === 'inquiry-inbox' && job.at >= (source.checkedAt || 0)) {
-                            source.rows = body.result.rows; source.checkedAt = job.at;
+                        if (job.operation === 'inquiry-inbox') {
+                            if (job.at >= Math.max(source.checkedAt || 0, source.refreshAfter || 0)) {
+                                source.rows = body.result.rows; source.checkedAt = job.at;
+                                delete source.refreshAfter;
+                            }
                             delete request.result;
                         }
-                        if (job.operation === 'inquiry' || job.operation === 'message') source.checkedAt = 0;
+                        if (job.operation === 'inquiry' || job.operation === 'message') {
+                            source.checkedAt = 0;
+                            source.refreshAfter = Date.now();
+                        }
                     }
                     if (job.operation === 'photo-upload') { // NEW
                         const parent = data.requests[job.parent];
@@ -490,7 +496,7 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
                 });
                 const invalidated = body.code === 'MEMBERSHIP_REMOVED' || job.operation === 'leave' && body.result?.state === 'left'; // CHANGE
                 changed(invalidated ? 'MEMBERSHIP_REMOVED' : body.code);
-                if (notifications && (invalidated || job.operation === 'inbox' && !body.error))
+                if (notifications && (invalidated || ['inbox','inquiry-inbox'].includes(job.operation) && !body.error))
                     await updateNotifications(value).catch(() => {}); // NEW: OS permission failures cannot prevent acknowledgment.
                 await http(mailbox(job) + '/' + job.id, 'DELETE', null, job.reply);
                 await save(value, data => { data.requests[job.id].acknowledged = true; });
@@ -554,13 +560,23 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
     async function draft(key, text) { const value = capture(); return save(value, data => { data.drafts[key] = text; }); }
     async function view() { return structuredClone(await state()); }
     const target = (value, id) => wire.hash(['member-notification', value.account.identityId, id]); // NEW
+    function* notificationThreads(local, identityId) {
+        for (const community of Object.values(local.communities)) if (community.status === 'joined' && community.context?.member) {
+            for (const row of community.inbox?.rows || []) if (conversationKey.test(row.id)) yield { community, row };
+        }
+        for (const source of Object.values(local.inquiries || {})) for (const inquiry of source.rows || []) {
+            if (inquiry.status !== 'accepted' || !inquiry.endpoints || !conversationKey.test(inquiry.head?.id) ||
+                ![inquiry.publisher, inquiry.requester].includes(identityId)) continue;
+            yield { source, inquiry, row: inquiry.head };
+        }
+    }
     async function setNotifications(enabled) {
         const value = capture();
         if (enabled && !(await notifications?.enable())?.allowed) throw Error('Allow notifications for Trellis Field in Android settings.');
         await save(value, local => {
             local.notifications = enabled;
             local.notified = {};
-            for (const group of Object.values(local.communities)) for (const row of group.inbox?.rows || [])
+            for (const { row } of notificationThreads(local, value.account.identityId))
                 local.notified[row.id] = incomingPosition(row, value.account.identityId);
         });
         if (!enabled) await notifications?.clear();
@@ -570,9 +586,8 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
         const local = await state(value);
         if (!local.notifications || !notifications) return;
         const live = new Map();
-        for (const group of Object.values(local.communities)) if (group.context?.member && group.status === 'joined') {
-            for (const row of group.inbox?.rows || []) if (conversationKey.test(row.id)) live.set(row.id, incomingPosition(row, value.account.identityId));
-        }
+        for (const { row } of notificationThreads(local, value.account.identityId))
+            live.set(row.id, incomingPosition(row, value.account.identityId));
         const notified = { ...local.notified };
         for (const id of Object.keys(notified)) if (!live.has(id)) {
             const key = await target(value, id); current(value);
@@ -595,9 +610,9 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
     async function notificationTarget(key) {
         const value = capture(), local = await state(value);
         if (!local.notifications || !conversationKey.test(key)) return null;
-        for (const community of Object.values(local.communities)) if (community.status === 'joined' && community.context?.member) {
-            for (const row of community.inbox?.rows || []) if (await target(value, row.id) === key) {
-                current(value); return { community, row };
+        for (const thread of notificationThreads(local, value.account.identityId)) {
+            if (await target(value, thread.row.id) === key) {
+                current(value); return thread;
             }
         }
         return null;
@@ -647,24 +662,27 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
     }
     /** Only a confirmed relay can mark revocations as delivered. Ordinary reads carry no authority changes. */ // NEW
     function revocations(records) {
-        return records.filter(event => event.payload.kind === 'remove-device').map(event => event.payload.id).sort().join(',');
+        return records.filter(event => ['remove-device', 'recover-device'].includes(event.payload.kind)).map(event => event.payload.id).sort().join(',');
     }
     /** Reuse the signed admission intent. Only the lookup gets a fresh delivery ID. */ // NEW
     async function refreshPending() {
         const value = capture(), local = await state(value);
-        const sources = new Map(Object.entries(local.inquiries || {})); // NEW
-        for (const [id, item] of Object.entries(local.communities)) if (item.status === 'joined' && !sources.has(id)) sources.set(id, item);
-        for (const [id, source] of sources) {
-            if (Date.now() - (local.inquiries?.[id]?.checkedAt || 0) < 60000) continue;
-            if (Object.values(local.requests).some(job => job.operation === 'inquiry-inbox' && job.listing.entry.communityId === id && (!job.acknowledged || Date.now() - job.at < 30000))) continue;
-            current(value); await request(source.listing, 'inquiry-inbox'); break;
-        }
-        const removed = revocations(value.account.authorityRecords || []); // NEW: prioritize revocations across all memberships before inbox reads.
+        const removed = revocations(value.account.authorityRecords || []);
         if (removed) for (const community of Object.values(local.communities)) {
             if (!['joined','admitted'].includes(community.status) || community.revocations === removed) continue;
             if (Object.values(local.requests).some(job => job.operation === 'refresh-device' && job.listing.entry.communityId === community.listing.entry.communityId &&
                 (!job.acknowledged || job.error && Date.now() - job.at < 60000))) continue;
             current(value); await refreshDevice(community.listing); return;
+        }
+        // An empty periodic publisher check is not a subscription after departure.
+        const sources = new Map(Object.entries(local.inquiries || {}).filter(([, source]) => source.rows?.length || source.refreshAfter));
+        for (const [id, item] of Object.entries(local.communities)) if (item.status === 'joined' && !sources.has(id)) sources.set(id, item);
+        for (const [id, source] of sources) {
+            const membership = local.communities[id];
+            if (removed && ['joined','admitted'].includes(membership?.status) && membership.revocations !== removed) continue;
+            if (Date.now() - (local.inquiries?.[id]?.checkedAt || 0) < 60000) continue;
+            if (Object.values(local.requests).some(job => job.operation === 'inquiry-inbox' && job.listing.entry.communityId === id && (!job.acknowledged || Date.now() - job.at < 30000))) continue;
+            current(value); await request(source.listing, 'inquiry-inbox'); break;
         }
         for (const community of Object.values(local.communities)) {
             if (community.status === 'checking' && Date.now() - (community.checkedAt || 0) >= 60000) { // NEW
@@ -676,6 +694,7 @@ export function createCommunityClient({ db, nativeCall, session, changed = () =>
                 break;
             }
             if (['joined','admitted'].includes(community.status)) { // NEW: one background check per pass, without creating repeated reads during outages.
+                if (removed && community.revocations !== removed) continue;
                 const id = community.listing.entry.communityId, age = key => Date.now() - (community[key] || 0);
                 const operation = !community.context || age('checkedAt') >= 300000 ? 'context' :
                     age('inboxAt') >= 60000 ? 'inbox' : age('offersAt') >= 300000 ? 'exchange' : null;

@@ -4,6 +4,12 @@ Equipment is configured once per garden, then matched to actual task types and p
 
 ## User workflow
 
+Choose **My tools → + Add tool** to search the [illustrated catalogue](equipment-catalogue.md), filter by work category and tool type, preview a tool or add several tools to the wishlist. Choose a picture for a custom tool with **Choose illustration**. Shared projects use **Review definitions** for new definitions before saving private inventory.
+
+Quantity defaults to one for older tools. Each entry represents identical units with one status, storage location and service history. Use **Tool actions → Duplicate** when units need separate dates or locations. Maintenance time, cost and replacement price are per unit. The overview scales annual maintenance and replacement reserves by quantity. A year-based interval of six months (0.5 years) counts twice a year. Next service uses whole calendar months from the last maintenance date, clamping to the end of shorter months. Season, task and hours-used intervals have no inferred date. Quantity has no effect on reservations, crew requirements or work time.
+
+**Planned tasks** compares the currently selected tools with adding this tool. The preview shows the individual estimate against no tools and the effect of combining tools, including setup, cleanup and stacking rules. Only positive additional savings count in the summary. Estimates that require a crew, skill or other check appear separately. Tools already selected do not contribute new savings. Open the task card to apply a change.
+
 Choose a built-in preset or **Custom tool**, set its availability, select task types under **Helps with**, and adjust time assumptions. New additions start on the wishlist; adding a definition never claims ownership. Existing inventory and ownership are preserved.
 
 **People required to operate this tool** groups **Minimum** and **Maximum** side by side. Both accept whole numbers of at least one; raising the minimum raises the maximum when necessary. Maximum describes supported tool operators, so additional people assigned to the task remain allowed.

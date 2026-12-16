@@ -99,7 +99,7 @@ export function createCommunityUI({ main, node, button, field, client, account, 
                 const pending = jobs.find(job => job.operation === 'inquiry');
                 if (pending && !pending.error && pending.at >= (target?.at || 0)) {
                     card.append(node('p', pending.result ? 'Inquiry sent. Check Messages for a reply.' : 'Inquiry queued.'));
-                } else if (target?.result && target.result.revision === row.revision) {
+                } else if (target?.result && target.result.revision === (row.offerRevision ?? row.revision)) {
                     const intro = field('Introduce yourself'); intro.input.maxLength = 1000;
                     if (pending?.error) card.append(node('p', pending.error));
                     card.append(intro.wrap, button('Send inquiry', async () => {
@@ -431,15 +431,16 @@ export function createCommunityUI({ main, node, button, field, client, account, 
             const card = node('article'); card.className = 'message-card';
             const publisher = row.publisher === account().identityId;
             card.append(node('h3', 'Offer inquiry'), node('small', row.status + (row.available ? '' : ' · Offer changed or withdrawn')));
+            let readable = false;
             if (row.introduction) {
                 const intro = await client.decrypt(row.introduction).catch(() => null);
                 if (token !== generation) return;
-                if (!intro?.text?.trim() || intro.text.length > 1000) { card.append(node('p', 'Introduction unavailable.')); main.append(card); count++; continue; }
-                card.append(node('p', intro.text));
+                readable = typeof intro?.text === 'string' && !!intro.text.trim() && intro.text.length <= 1000;
+                card.append(node('p', readable ? intro.text : 'Introduction unavailable.'));
             }
             if (publisher && row.status === 'pending') {
                 for (const action of ['accept','decline','block']) {
-                    if (action === 'accept' && !row.available) continue;
+                    if (action === 'accept' && (!readable || !row.available)) continue;
                     card.append(button(action[0].toUpperCase() + action.slice(1), async () => {
                         if (action === 'block' && !window.confirm('Block future inquiries from this person?')) return;
                         await client.inquire(source.listing, action, row);
@@ -552,7 +553,13 @@ export function createCommunityUI({ main, node, button, field, client, account, 
         void run(() => render(destination)); return true;
     }
     return { render, reset, back, deactivate() { rememberScroll(); ++opening; ++generation; loading = false; }, // CHANGE
-        openNotification({ community, row }) { // NEW
+        openNotification({ community, row, source, inquiry }) {
+            if (inquiry) {
+                const thread = inquiryConversation(source, inquiry);
+                if (thread) return openConversation(thread, { communityId: source.listing.entry.communityId,
+                    inquiryId: inquiry.id, id: row.id, participants: [inquiry.requester, inquiry.publisher].sort(), name: 'Offer inquiry' });
+                return;
+            }
             return openConversation(community, { communityId: community.listing.entry.communityId,
                 id: row.id, participants: row.participants, name: community.listing.entry.title });
         }

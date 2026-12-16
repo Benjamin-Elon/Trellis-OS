@@ -61,6 +61,13 @@ export function createPublicCatalog({ root, authorizePublication, now = Date.now
         if (previous && (entry.revision < previous.entry.revision || entry.revision === previous.entry.revision && canonical(entry) !== canonical(previous.entry))) throw error(409, 'Public listing revision regressed or diverged.');
         verifyOwnership(input, previous, route); // CHANGE: consume the challenge atomically with the new capability hash.
         const delivery = verified.delivery ? { ownership: input.ownership, archived: verified.archived, generation: (previous?.generation || 0) + 1 } : {}; // NEW
+        if (entry.offerId && verified.offerRevision !== undefined) {
+            const revision = verified.offerRevision;
+            if (!Number.isSafeInteger(revision) || revision < 1 || revision < (previous?.offerRevision || 0) ||
+                previous?.offerRevision && entry.revision === previous.entry.revision && revision !== previous.offerRevision)
+                throw error(409, 'Invalid offer consent revision.');
+            delivery.offerRevision = revision;
+        }
         await save(path.join(scope(entry.id), 'publication.json'), { entry, route, ...delivery, anchor: verified.anchor, ...(verified.position ? { position: verified.position } : {}), ...(verified.bootstrap ? { bootstrap: verified.bootstrap } : {}), ownerNonce: input.challenge.nonce, capabilityHash: input.capabilityHash, at: now(), bytes: previous?.bytes || 0 });
         return { entry, ownerNonce: input.challenge.nonce }; // CHANGE: the broker never issues or returns the coordinator secret.
     }
@@ -83,7 +90,7 @@ export function createPublicCatalog({ root, authorizePublication, now = Date.now
                 const rad = Math.PI / 180, a = Math.sin((item.latitude - input.latitude) * rad / 2) ** 2 + Math.cos(item.latitude * rad) * Math.cos(input.latitude * rad) * Math.sin((item.longitude - input.longitude) * rad / 2) ** 2;
                 distanceKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
             }
-            rows.push({ ...item, at: value.at, distanceKm });
+            rows.push({ ...item, ...(value.offerRevision ? { offerRevision: value.offerRevision } : {}), at: value.at, distanceKm });
         }
         rows.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
         return { rows: rows.slice(offset, offset + limit), next: offset + limit < rows.length ? String(offset + limit) : null, total: rows.length };
@@ -95,7 +102,8 @@ export function createPublicCatalog({ root, authorizePublication, now = Date.now
     }
     async function detail(id) {
         const value = await read(path.join(scope(id), 'publication.json')); if (!value?.entry.listed || now() - value.at >= previewTtl) throw error(404, 'This public listing is unavailable.'); // CHANGE
-        return { entry: value.entry, route: value.route, anchor: value.anchor, ...(value.bootstrap ? { bootstrap: value.bootstrap } : {}), at: value.at };
+        const entry = value.offerRevision ? { ...value.entry, offerRevision: value.offerRevision } : value.entry;
+        return { entry, route: value.route, anchor: value.anchor, ...(value.bootstrap ? { bootstrap: value.bootstrap } : {}), at: value.at };
     }
     const namesIn = directory => fs.readdir(directory).catch(failure => { if (failure.code === 'ENOENT') return []; throw failure; }); // NEW
     /** Serialize reclamation with writes. File sizes include ciphertext, framing and retained replies. */ // NEW

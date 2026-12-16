@@ -24,7 +24,7 @@ test('only an existing project admin can change or remove use declarations', () 
     assert.throws(() => validateProjectNameChange(xml, state.document.serialize(), 'admin'), /one document/); // NEW
 }); // NEW
 test('personal acceptance validates terms version and contains no project category or organisation', () => { // NEW
-    const value = { version: '3', termsVersion: '2', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }; // NEW
+    const value = { version: '3', termsVersion: '3', declaration: 'ordinary', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }; // NEW
     assert.deepEqual(licenseRecord({ ...value, path: 'commercial', organization: 'Unrelated company' }), value); // NEW
     for (const changed of [{ termsVersion: 'unknown' }, { email: 'invalid' }, { signature: '' }, { oathCompletedAt: 'invalid' }]) assert.throws(() => licenseRecord({ ...value, ...changed }), /license/); // NEW
 }); // NEW

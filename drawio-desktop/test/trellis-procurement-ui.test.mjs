@@ -19,10 +19,12 @@ async function harness(t) { // NEW
 } // NEW
 test('purchasing integrates with Exchange and consolidates garden purchases into a reviewable order draft', async t => { // NEW
     const h = await harness(t); // NEW
-    assert.ok(h.tab('Catalogues')); assert.ok(h.tab('Purchasing')); // NEW
+    assert.ok(h.tab('Catalogues')); assert.ok(h.tab('Supplies')); // NEW
     assert.match(h.document.body.textContent, /North Garden/); assert.match(h.document.body.textContent, /Kitchen Garden/); // NEW
     h.button('Create supplier order draft').click(); await h.settle(); // NEW
     assert.equal(h.fixture.snapshot().state.orders.length, 1); // NEW
+    assert.equal(h.tab('Orders').getAttribute('aria-selected'), 'true');
+    assert.match(h.document.body.textContent, /Order total/);
     const order = h.fixture.snapshot().state.orders[0]; assert.equal(order.lines[0].quantity, 1); assert.equal(order.lines[0].allocations.length, 2); // NEW
     h.button('Orders').click(); h.button('Mark ordered').click(); await h.settle(); // NEW
     assert.equal(h.fixture.snapshot().state.orders[0].status, 'ordered'); // NEW
@@ -65,14 +67,14 @@ test('withdrawing a catalogue retains edits typed while acceptance is pending', 
 }); // NEW
 
 test('starter save retains quantities typed after the submitted snapshot', async t => { // NEW
-    const h = await harness(t); h.button('Inventory').click(); h.button('Add starter stock').click(); const accept = delayPurchaseCommand(h); // NEW
-    const panel = h.document.getElementById(h.tab('Purchasing').getAttribute('aria-controls')), quantity = () => panel.querySelector('tbody input[type=number]'); // NEW: ignore the mounted but hidden catalogue's pack inputs.
+    const h = await harness(t); h.button('Stock').click(); h.button('Add starter stock').click(); const accept = delayPurchaseCommand(h); // NEW
+    const panel = h.document.getElementById(h.tab('Supplies').getAttribute('aria-controls')), quantity = () => panel.querySelector('tbody input[type=number]'); // NEW: ignore the mounted but hidden catalogue's pack inputs.
     quantity().value = '10'; quantity().dispatchEvent(new h.window.Event('input')); h.button('Save starter stock').click(); await h.settle(); // NEW
     quantity().value = '20'; quantity().dispatchEvent(new h.window.Event('input')); await accept(); await h.settle(); // NEW
     assert.equal(h.fixture.snapshot().state.starters.items[0].plants, 10); assert.equal(quantity().value, '20'); // NEW
 }); // NEW
 test('CSA chart preserves gaps, shows pickup markers and keeps household matching local', async t => { // NEW
-    const h = await harness(t); h.tab('CSA').click(); h.tab('Discover seasons').click(); await h.settle(); // NEW
+    const h = await harness(t); h.tab('Farm shares').click(); h.tab('Find a farm share').click(); await h.settle(); // NEW
     const community = [...h.document.querySelectorAll('label')].find(label => label.firstChild.textContent === 'CSA community').querySelector('select'); community.value = 'community-a'; community.dispatchEvent(new h.window.Event('change')); await h.settle(); // NEW
     const charts = h.document.querySelectorAll('.csa-availability'); // NEW
     assert.ok(charts.length > 0); // NEW

@@ -1,5 +1,6 @@
 /** Link delivery uses real HTTPS-protocol clients, encryption and identity signatures; accepted directory policy remains authoritative. */ // NEW
 import test from 'node:test'; // NEW
+import { communityDirectoryDevices } from '../src/main/trellis-coordinator-policy.js';
 import assert from 'node:assert/strict'; // NEW
 import crypto from 'node:crypto'; // NEW
 import fs from 'node:fs/promises'; // NEW
@@ -38,3 +39,20 @@ test('community approval survives service restart and revoked links invalidate c
     await assert.rejects(apply('member-approve', { requestId: copiedRequest, at: Date.now() }), /revoked/); assert.equal(state.members.has('bob'), false); // NEW
     await assert.rejects(recipient.preview({ link: another.link }), error => error.status === 410); // NEW
 }); // NEW
+
+test('independent member computers replicate the directory without granting garden or phone transport', () => {
+    const state = {
+        members: new Set(['visitor']), gardens: [],
+        explicitMembers: {
+            visitor: { devices: [{ deviceId: 'desktop' }, { deviceId: 'phone', mobile: true }] },
+            former: { devices: [{ deviceId: 'removed' }] }
+        }
+    };
+    assert.deepEqual(communityDirectoryDevices(state), ['desktop']);
+    state.members.delete('visitor');
+    assert.deepEqual(communityDirectoryDevices(state), []);
+    state.members.add('visitor');
+    state.explicitMembers.visitor.devices = [{ deviceId: 'replacement' }];
+    assert.deepEqual(communityDirectoryDevices(state), ['replacement']);
+    assert.deepEqual(state.gardens, []);
+});

@@ -431,7 +431,7 @@
             const menu = ui.menus.get('file'), original = menu.funct;
             menu.funct = function(menuRoot, parent) { original.apply(this, arguments); ui.menus.addMenuItems(menuRoot, ['-', 'trellisHome'], parent); }; // CHANGE: retain Home while removing standalone-project conversion from the UI.
         }
-        root.trellisIdentity.onStatus(async value => { // CHANGE: identity invalidation switches snapshots without refreshing cached metadata.
+        const offIdentity = root.trellisIdentity.onStatus(async value => { // CHANGE: identity invalidation switches snapshots without refreshing cached metadata.
             if (root.TrellisIdentityGate?.enabled()) { await root.TrellisIdentityGate.statusChanged(ui, value); if (!value.session) return; } // NEW: forced loss retires the editor before any library refresh.
             const previousIdentity = state.session?.identityId; // CHANGE: preserve the old owner before activating the new tab preferences.
             const changed = JSON.stringify(value.session) !== JSON.stringify(state.session); // NEW
@@ -453,8 +453,8 @@
             if (changed && state.projectsRoot?.isConnected) refreshProjects(ui, state, { reopen: true }); // CHANGE
         });
         root.addEventListener('trellisReferenceCityChanged', () => { state.homeCityReadVisit = null; void renderReferenceCity(ui, state); }); // NEW: User Preferences refreshes the library's personal distance origin.
-        root.trellisShare?.onStatus?.(() => { if (state.projectsRoot?.isConnected || [...state.splashStatuses].some(node => node.isConnected)) refreshPendingJoins(ui, state); }); // NEW: transport progress updates invitations without refreshing project snapshots.
-        root.trellisIdentity.onLocked(() => {
+        const offSharing = root.trellisShare?.onStatus?.(() => { if (state.projectsRoot?.isConnected || [...state.splashStatuses].some(node => node.isConnected)) refreshPendingJoins(ui, state); }); // NEW: transport progress updates invitations without refreshing project snapshots.
+        const offLock = root.trellisIdentity.onLocked(() => {
             cancelProjectImageDrafts(state); // CHANGE: identity revocation bypasses voluntary navigation prompts.
             if (root.TrellisIdentityGate?.enabled()) { root.TrellisIdentityGate.statusChanged(ui, { session: null }).catch(error => ui.handleError(error)); return; } // NEW
             state.accountPopover?.dispose(); // CHANGE: retire account operations before the library is replaced.
@@ -466,6 +466,7 @@
             if (wasProjects) ui.hideDialog(); // NEW
             Promise.resolve(ui.fileLoaded(null)).then(() => wasProjects ? showProjects(ui) : ui.showSplash(true)).catch(error => ui.handleError(error)); // CHANGE
         });
+        (ui.destroyFunctions ||= []).push(() => { offIdentity?.(); offLock?.(); offSharing?.(); });
         // Transport status remains independent of display snapshots. // CHANGE
         root.trellisGardenLibrary.onNaming?.(async message => { // NEW
             const release = () => { const held = state.namingMove; if (!held) return; held.file.__trellisNamingMove = null; held.resolve(); state.namingMove = null; }; // NEW
@@ -813,8 +814,16 @@
             if (!active() || !context.versions) throw new Error('Reopen the project image editor.'); // NEW
             const result = await root.trellisGardenLibrary.setProjectImage({ diagramId: project.diagramId, target, image, expectedVersion: context.editVersions[target] }); // NEW
             if (!active()) return false; context.images = result.images; context.versions = result.versions; update(); // NEW
-            const display = root.TrellisProjectImages.display(result.images); project.projectImages = display; if (project.summary) project.summary.projectImages = display; // NEW
-            if (state) { persistProjectSnapshot(state); root.setTimeout(() => { if (active()) void refreshProjects(ui, state, { only: ['library', 'communities'], diagramId: project.diagramId }); }, 0); } return true; // CHANGE: finish the crop and any waiting navigation before rebuilding refreshed rows.
+            const display = root.TrellisProjectImages.display(result.images);
+            project.projectImages = display;
+            if (project.summary) project.summary = { ...project.summary, projectImages: display };
+            // The journal edits a copy. Publish its display pixels even if Done closes the editor before the next tick.
+            const publish = () => {
+                if (login === projectLoginKey(state.session)) void refreshManagedProject(ui, state, project.diagramId, { fields: { projectImages: display }, images: true });
+            };
+            if (journalManager) publish();
+            else root.setTimeout(publish, 0); // Allow an inline crop and its pending navigation to finish first.
+            return true;
         } // NEW
         for (const target of ['full', 'thumbnail']) { // NEW
             const host = element('div', null, 'trellis-project-image-host trellis-project-image-' + target); host.dataset.projectImageTarget = target; slot.append(host); // NEW
@@ -1101,6 +1110,9 @@
             const label = ({ all: 'All gardens', private: 'Private gardens', shared: 'Shared gardens', local: 'Standalone diagrams', communities: 'Your communities', requests: 'Requests', trash: 'Trash' })[kind], section = element('section', null, 'trellis-projects-section'), title = element('h3', null, 'trellis-projects-heading'), counts = element('span', '', 'trellis-projects-count'); // CHANGE
             title.append(element('span', label, 'trellis-projects-title'), counts); title.tabIndex = -1; section.dataset.trellisSurface = 'canvas'; section.setAttribute('aria-label', label); state.projectSectionLabels[kind] = label; state.projectSectionCounts[kind] = counts; state.projectSections[kind] = section; installLoadHeader(ui, state, kind, title); // CHANGE
             const rows = element('div', null, 'trellis-projects-rows'); rows.id = 'trellis-projects-' + kind + '-rows'; const browseHeader = element('div', null, 'trellis-library-browse-header'); browseHeader.append(title); section.append(browseHeader, rows); results.append(section); state[kind + 'Rows'] = rows; if (kind === 'communities') state.communityQuickstartTitle = title; // CHANGE
+            if (kind === 'communities' && root.TrellisInvitations?.pasteCommunity) {
+                title.append(button('Paste community link', () => root.TrellisInvitations.pasteCommunity(ui), 'neutral'));
+            }
         } // CHANGE
         state.trashSection = state.projectSections.trash; state.communityRequestRows = state.requestsRows; // CHANGE
         for (const [kind, label] of [['private', 'Private garden'], ['shared', 'Shared garden'], ...(root.trellisGardenCommunities ? [['communities', 'Garden community']] : [])]) { // NEW
@@ -1192,7 +1204,9 @@
         const users = root.Trellis?.users, portableLogin = await presentation.wait(users?.restorePortableLogin()); // CHANGE: retain proof of the account that will seed the role card.
         if (file !== ui.getCurrentFile()) return false; // NEW
         presentation.diagnostic?.('sharing:waiting'); // NEW
-        if (root.Trellis?.sharing?.whenDocumentReady) await presentation.wait(root.Trellis.sharing.whenDocumentReady()); else await presentation.wait(root.Trellis?.sharing?.refresh?.()); // CHANGE: share policy and remembered-view setup with history and watching.
+        const documentReady = await presentation.wait(root.Trellis?.sharing?.whenDocumentReady
+            ? root.Trellis.sharing.whenDocumentReady({ retryStarter: !!file.__trellisStarterSetup?.retryStarter })
+            : root.Trellis?.sharing?.refresh?.());
         if (file !== ui.getCurrentFile()) return false; // NEW
         const sharing = root.Trellis?.sharing, coordinationDeadline = root.performance.now() + 10000; // NEW
         while (sharing?.getInfo?.()?.editingAvailability?.available === false || sharing?.getStatus?.()?.editingAvailability?.available === false) { // NEW
@@ -1215,18 +1229,32 @@
         const existingGarden = children.find(cell => cell.value?.getAttribute?.('garden_module') === '1'); // NEW
         const settings = graph.__trellisStarterSettings; // CHANGE
         let saved = !!existingGarden && settings.isConfigured(existingGarden); // CHANGE
-        if (!existingGarden && !children.length && (!actor || !portableLogin?.ok || !portableLogin.user?.admin || portableLogin.user.id !== actor)) { // NEW
-            throw new Error('Sign in as the project admin and retry garden setup.'); // NEW
-        } // NEW
-        presentation.diagnostic?.('starter-factory:waiting'); // NEW
-        const editContext = graph.__trellisEditContext || root.TrellisEditContext?.install(ui); // CHANGE: the starter factory is automatic setup, including its nested module creation commands.
-        let garden = existingGarden; // CHANGE
-        if (!garden && !children.length) { // CHANGE
-            if (editContext) garden = editContext.scope('generated-content', () => graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden', { starterAdminId: actor })); // CHANGE
-            else garden = graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden', { starterAdminId: actor }); // CHANGE: lightweight hosts retain their existing factory fallback.
-        } // CHANGE
-        presentation.diagnostic?.('starter-factory:ready'); // NEW
-        if (!garden) throw new Error('The project was created, but its starter garden could not be initialized.'); // NEW
+        let garden = existingGarden;
+        if (!garden) {
+            if (children.length) throw new Error('This page already contains objects but has no starter garden. Return to Garden Projects to review the project. Its contents were preserved.');
+            const identity = ui.__trellisGardenHome?.session?.identityId;
+            if (!actor || !portableLogin?.ok || !portableLogin.user?.admin || portableLogin.user.id !== actor ||
+                (identity && portableLogin.user.portableIdentityId && portableLogin.user.portableIdentityId !== identity)) {
+                throw new Error('Sign in as the project admin and retry garden setup.');
+            }
+            if (documentReady?.managed && (documentReady.file !== file || documentReady.userId !== actor ||
+                !documentReady.diagramId || documentReady.diagramId !== graph.__trellisSharedPolicy?.diagramId)) {
+                setup.retryStarter = true;
+                throw new Error('The editing permissions do not match this project and account. Retry or reopen the project from Garden Projects.');
+            }
+            presentation.diagnostic?.('starter-factory:waiting');
+            const context = graph.__trellisEditContext || root.TrellisEditContext?.install(ui);
+            const create = () => graph.__trellisModules.createModuleAtPoint({ x: 30, y: 40 }, 'garden', { starterAdminId: actor });
+            try {
+                garden = context ? context.scope('generated-content', create) : create();
+                if (!garden) throw new Error('The starter garden was not added to the canvas. Retry garden setup.');
+            } catch (error) {
+                setup.retryStarter = true;
+                presentation.diagnostic?.('starter-factory:failed');
+                throw error;
+            }
+            presentation.diagnostic?.('starter-factory:ready');
+        }
         const modules = graph.__trellisModules; // NEW
         if (!saved && existingGarden && modules.ensureGardenTeamModule && modules.ensureGardenTaskModule && modules.ensureGardenRoadmapModule) { // CHANGE
             const command = graph.__trellisRoadmapManager.runModelCommand; // NEW
@@ -1283,6 +1311,11 @@
             if (!await completed) return false; // CHANGE
         } // CHANGE
         if (!setup.isCurrent()) return false; // CHANGE
+        // Settings has closed and the starter is durable. Restore the user's
+        // canvas choice only on the document that completed setup.
+        graph.__trellisGeographic?.restorePreferredView?.();
+        root.TrellisMapStorage?.resumeSaved?.(()=>setup.isCurrent() && ui.getCurrentFile()===file);
+        graph.__trellisQuickstart?.offerFirstBed?.(garden);
         if (shared) { // NEW
             const action = ui.actions.get('trellisShareGardenProject'); // NEW
             if (!action) throw new Error('The project was created. Use the garden Share button to invite collaborators.'); // NEW
@@ -1611,28 +1644,126 @@
         (create || visible || state.projectTabs[state.projectScope] || state.projectTabs[state.projectTab])?.focus({ preventScroll: true }); // CHANGE
     } // NEW
     const pagedDirectoryEnabled = () => root.TrellisSyncContract?.community >= 3 && !!root.trellisGardenCommunities?.browse; // NEW
+    const directorySections = ['all', 'private', 'shared', 'communities'];
+    const isDirectoryScope = scope => directorySections.includes(scope) || scope.startsWith('community:');
+
+    /** A page, its community groups and the display cache must reference the same accepted rows. */
+    function publishDirectoryPage(cache, page) {
+        const byId = new Map(page.gardens.map(row => [row.diagramId, row]));
+        const communities = page.communities.map(group => ({
+            ...group, gardens: group.gardens.map(row => byId.get(row.diagramId)).filter(Boolean)
+        }));
+        cache.pagedDirectory = { ...page, communities };
+        cache.communities = communities;
+        cache.libraryProjects = page.gardens.filter(row => !row.catalogOnly);
+    }
+
+    function directoryDisplayRow(row) {
+        if (row.catalogOnly) return row;
+        // Directory metadata can lag the local document and does not include a personal suffix.
+        const name = row.displayName && (row.suffix || row.canRename) ? row.displayName : row.name;
+        const projectImages = row.available && row.canEditImages && !row.metadataError && row.summary?.projectImages;
+        return { ...row, name, ...(projectImages ? { projectImages } : {}) };
+    }
+
+    /** Update the visible page and its grouped copies from a confirmed write. Browse owns sorting, filters and pagination. */
+    async function refreshManagedProject(ui, state, diagramId, change = {}) {
+        const cache = state.projectSnapshot;
+        if (!pagedDirectoryEnabled() || !state.session) {
+            const only = change.trash ? ['trash', 'library'] : change.images ? ['library', 'communities'] : ['library'];
+            return refreshProjects(ui, state, { only, diagramId });
+        }
+        const page = cache.pagedDirectory;
+        const row = page?.status === 'ready' && page.gardens.find(item => item.diagramId === diagramId && !item.catalogOnly);
+        if (row && change.remove) {
+            const counts = { ...page.counts };
+            const category = row.communityId ? 'communities' : row.shared || row.classification === 'shared' ? 'shared' : 'private';
+            for (const kind of ['all', category]) if (counts[kind]) counts[kind]--;
+            publishDirectoryPage(cache, { ...page, counts, total: Math.max(0, page.total - 1), gardens: page.gardens.filter(item => item !== row) });
+        } else if (row && change.fields) {
+            const next = { ...row, ...change.fields };
+            if (change.images && row.summary) next.summary = { ...row.summary, projectImages: next.projectImages };
+            publishDirectoryPage(cache, { ...page, gardens: page.gardens.map(item => item === row ? next : item) });
+        }
+        if (change.restore) cache.trashedProjects = cache.trashedProjects.filter(row => row.diagramId !== diagramId);
+        state.projectPreviews?.dispose(); state.projectPreviews = null;
+        persistProjectSnapshot(state);
+        if (!state.projectsRoot?.isConnected) return;
+        if (row && change.fields?.departing) {
+            // A read started before the leave request must not undo its pending state.
+            state.directorySequence++;
+            for (const kind of directorySections) cache.sectionLoads[kind].loading = false;
+            drawProjects(ui, state); updateLoadHeaders(state); return;
+        }
+        const tasks = [refreshPagedProjects(ui, state, { reconcile: true })];
+        if (change.trash) tasks.push(refreshProjects(ui, state, { only: ['trash'] }));
+        await Promise.all(tasks);
+    }
+
     /** Query one global page; bounded indexing steps yield progress and never publish partial search results as complete. */ // NEW
     async function refreshPagedProjects(ui, state, options = {}) {
         const loadingScope = root.TrellisLoading?.begin('library-load'); // NEW: explicit work owns temporary background scheduling.
         try { // NEW
             // CHANGE: capture the page and publish its loading state before waiting for scheduling.
  // NEW
-        const cache = state.projectSnapshot, scope = state.projectScope, search = libraryNavigation(state).tabs[scope]?.query || '', login = projectLoginKey(state.session), sequence = state.directorySequence = (state.directorySequence || 0) + 1; // NEW
-        const active = () => !!root.document && cache === state.projectSnapshot && scope === state.projectScope && search === (libraryNavigation(state).tabs[scope]?.query || '') && login === projectLoginKey(state.session) && sequence === state.directorySequence; // NEW
-        const previous = cache.pagedDirectory, stack = options.pageStack || [null], cursor = stack.at(-1); cache.pagedDirectory = { ...(previous?.scope === scope && previous.search === search ? previous : {}), scope, search, status: 'loading', stack }; // NEW
-        for (const kind of ['all', 'private', 'shared', 'communities']) cache.sectionLoads[kind] = { ...(cache.sectionLoads[kind] || {}), attempted: true, loading: true, error: '', login, visit: state.projectVisit }; drawProjects(ui, state); updateLoadHeaders(state); // NEW
+        const cache = state.projectSnapshot, previous = cache.pagedDirectory, origin = state.projectScope, panel = state.projectsRoot;
+        // A restore runs in Trash. Refresh the last garden page and counts without navigating away.
+        const scope = isDirectoryScope(origin) ? origin : previous?.scope || 'all';
+        const search = libraryNavigation(state).tabs[scope]?.query || '', login = projectLoginKey(state.session), sequence = state.directorySequence = (state.directorySequence || 0) + 1;
+        const active = () => !!root.document && panel.isConnected && panel === state.projectsRoot && cache === state.projectSnapshot && origin === state.projectScope && search === (libraryNavigation(state).tabs[scope]?.query || '') && login === projectLoginKey(state.session) && sequence === state.directorySequence;
+        const matching = previous?.scope === scope && previous.search === search;
+        const retain = options.reconcile && matching && previous.status === 'ready';
+        let stack = options.pageStack || (retain ? previous.stack : [null]);
+        const depth = stack.length;
+        let rebuilding = false;
+        if (!retain) cache.pagedDirectory = { ...(matching ? previous : {}), scope, search, status: 'loading', stack };
+        for (const kind of directorySections) cache.sectionLoads[kind] = { ...cache.sectionLoads[kind], attempted: true, loading: true, error: '', login, visit: state.projectVisit };
+        drawProjects(ui, state); updateLoadHeaders(state);
         try { // NEW
             if (loadingScope) await loadingScope.ready; if (!active()) return; // CHANGE: activation cannot switch the request to a newer identity or page.
             let result; // NEW
             for (;;) { // NEW
-                try { result = await root.trellisGardenCommunities.browse({ view: scope, search, cursor }); } catch (error) { if (error.code === 'PROOF_ROOT_CHANGED' && cursor) { if (active()) return await refreshPagedProjects(ui, state); } throw error; } // NEW
-                if (!active()) return; if (result.status !== 'indexing') break; cache.pagedDirectory.progress = result.progress; drawProjects(ui, state); await new Promise(resolve => root.setTimeout(resolve, 0)); // NEW
+                if (!active()) return;
+                const cursor = stack.at(-1);
+                try { result = await root.trellisGardenCommunities.browse({ view: scope, search, cursor }); }
+                catch (error) {
+                    if (error.code !== 'PROOF_ROOT_CHANGED' || !cursor || rebuilding) throw error;
+                    // Cursors are bound to the previous directory. Follow fresh cursors once, up to the last surviving page.
+                    stack = [null]; rebuilding = true; continue;
+                }
+                if (!active()) return;
+                if (result.status === 'indexing') {
+                    if (!retain) { cache.pagedDirectory.progress = result.progress; drawProjects(ui, state); }
+                    await new Promise(resolve => root.setTimeout(resolve, 0)); continue;
+                }
+                if (result.errors?.length) throw new Error(result.errors.join(' · '));
+                if (result.status === 'ready' && rebuilding && stack.length < depth && result.next) { stack = [...stack, result.next]; continue; }
+                if (retain && result.status !== 'ready') throw new Error('Waiting for directory evidence. Reload to retry.');
+                break;
             } // NEW
-            if (result.errors?.length) throw new Error(result.errors.join(' · ')); cache.pagedDirectory = { ...result, scope, search, stack }; // NEW
-            if (result.status === 'ready') { cache.communities = result.communities; cache.libraryProjects = result.gardens.filter(row => !row.catalogOnly); mergeAccessNotices(cache, result.accessNotices); for (const garden of result.gardens) acceptRowRefresh(cache, projectRefreshKey(garden), garden, result); } // NEW
+            const page = { ...result, scope, search, stack };
+            if (result.status === 'ready') {
+                publishDirectoryPage(cache, { ...page, gardens: result.gardens.map(directoryDisplayRow) });
+                mergeAccessNotices(cache, result.accessNotices);
+                for (const garden of result.gardens) acceptRowRefresh(cache, projectRefreshKey(garden), garden, result);
+            } else cache.pagedDirectory = page;
             while (state.projectRowNodes.size > 120) state.projectRowNodes.delete(state.projectRowNodes.keys().next().value); persistProjectSnapshot(state); // NEW
-        } catch (error) { if (active()) { cache.pagedDirectory = { ...cache.pagedDirectory, status: 'failed', reason: error.message }; for (const kind of ['all', 'private', 'shared', 'communities']) cache.sectionLoads[kind].error = error.message; } } // NEW
-        finally { if (active()) { for (const kind of ['all', 'private', 'shared', 'communities']) Object.assign(cache.sectionLoads[kind], { loading: false, updatedAt: cache.pagedDirectory.status === 'ready' ? Date.now() : cache.sectionLoads[kind].updatedAt, lastKnown: !!cache.pagedDirectory.lastKnown }); drawProjects(ui, state); updateLoadHeaders(state); focusProjectRows(state); } } // NEW
+        } catch (error) {
+            if (active()) {
+                if (!retain) cache.pagedDirectory = { ...cache.pagedDirectory, status: 'failed', reason: error.message };
+                for (const kind of directorySections) cache.sectionLoads[kind].error = error.message;
+            }
+        } finally {
+            if (sequence === state.directorySequence && cache === state.projectSnapshot) {
+                for (const kind of directorySections) {
+                    const load = cache.sectionLoads[kind];
+                    load.loading = false;
+                    if (active() && !load.error && cache.pagedDirectory.status === 'ready') load.updatedAt = Date.now();
+                    load.lastKnown = !!cache.pagedDirectory.lastKnown || !!(retain && load.error);
+                }
+                if (active()) { drawProjects(ui, state); updateLoadHeaders(state); focusProjectRows(state); }
+            }
+        }
         } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
     } // NEW
     /** Only the selected page is rendered; roots and query-bound cursors control both directions. */ // NEW
@@ -1640,7 +1771,16 @@
         const page = state.projectSnapshot.pagedDirectory, scope = state.projectScope, query = libraryNavigation(state).tabs[scope]?.query || '', host = state[state.projectTab + 'Rows']; host.replaceChildren(); // NEW
         if (!page || page.scope !== scope || page.search !== query || page.status !== 'ready') { const progress = page?.progress?.reduce((result, source) => ({ indexed: result.indexed + source.indexed, total: result.total + source.total }), { indexed: 0, total: 0 }), message = page?.status === 'failed' ? page.reason : page?.status === 'pending' ? 'Waiting for directory evidence. Reload to retry.' : progress ? 'Indexing garden metadata… ' + progress.indexed + ' of ' + progress.total : 'Loading gardens…'; host.append(element('p', message, 'trellis-home-muted')); return; } // NEW
         if (state.projectTab === 'communities') { const communities = page.communities.filter(community => !state.selectedCommunityId || community.id === state.selectedCommunityId); drawCommunityGroups(ui, state, page.gardens, communities, true); } // NEW
-        else { const columns = element('div', null, 'trellis-library-column-headings'); columns.setAttribute('aria-hidden', 'true'); for (const label of ['Garden', 'Availability', 'Location', 'Actions']) columns.append(element('span', label)); host.append(columns); const rows = element('div', null, 'trellis-library-entries'); for (const project of page.gardens) rows.append(project.catalogOnly ? communityListingRow(ui, state, page.communities.find(community => community.id === project.communityId), project, state.projectTab) : projectRow(ui, state, project, state.projectTab)); host.append(rows); if (!page.gardens.length) host.append(element('p', query ? 'No matching gardens.' : 'No gardens in this view.', 'trellis-home-muted')); } // NEW
+        else {
+            const columns = element('div', null, 'trellis-library-column-headings'); columns.setAttribute('aria-hidden', 'true');
+            for (const label of ['Garden', 'Availability', 'Location', 'Actions']) columns.append(element('span', label));
+            const rows = element('div', null, 'trellis-library-entries');
+            for (const project of page.gardens) rows.append(project.catalogOnly ? communityListingRow(ui, state, page.communities.find(community => community.id === project.communityId), project, state.projectTab) : projectRow(ui, state, project, state.projectTab));
+            host.append(columns, rows);
+            if (!page.gardens.length) host.append(page.total === 0
+                ? gardenEmptyMessage(ui, state, state.projectTab, query.trim())
+                : element('p', 'No gardens on this page.', 'trellis-home-muted'));
+        }
         sectionCount(state, state.projectTab, page.gardens.length, page.total, 'projects'); // NEW
         if (page.next || page.stack.length > 1) { const navigation = element('div', null, 'trellis-directory-pages'), previous = button('Previous page', () => requestProjectImageNavigation(ui, state, () => refreshPagedProjects(ui, state, { pageStack: page.stack.slice(0, -1) })), 'neutral'), next = button('Next page', () => requestProjectImageNavigation(ui, state, () => refreshPagedProjects(ui, state, { pageStack: [...page.stack, page.next].slice(-64) })), 'neutral'); previous.disabled = page.stack.length < 2; next.disabled = !page.next; navigation.append(previous, next); host.append(navigation); } // NEW
     } // NEW
@@ -1651,13 +1791,15 @@
             // CHANGE: publish loading state synchronously; each data read still waits for native activation.
  // CHANGE
         if (!state.projectsRoot?.isConnected) return; // CHANGE
-        if (pagedDirectoryEnabled() && state.session && (['all', 'private', 'shared', 'communities'].includes(state.projectScope) || state.projectScope.startsWith('community:')) && !options.diagramId && (!options.only || options.only.some(source => ['library', 'communities'].includes(source)))) return await refreshPagedProjects(ui, state, options); // NEW
+        state.creationButtons.forEach(control => { control.disabled = !state.session; });
+        if (pagedDirectoryEnabled() && state.session && isDirectoryScope(state.projectScope) && !options.diagramId && (!options.only || options.only.some(source => ['library', 'communities'].includes(source)))) return await refreshPagedProjects(ui, state, options);
         if (options.section || options.only) { state.projectPreviews?.dispose(); state.projectPreviews = null; } // NEW: explicit reloads and mutations refresh saved previews, while view switches reuse them.
         const cache = state.projectSnapshot, login = projectLoginKey(state.session), identityId = state.session?.identityId; // CHANGE
         const valid = () => !!root.document && cache === state.projectSnapshot && login === projectLoginKey(state.session); // CHANGE: a disposed renderer cannot publish a late background result. // CHANGE
         const render = () => { if (!valid()) return; persistProjectSnapshot(state); if (state.projectsRoot?.isConnected) { drawProjects(ui, state); updateLoadHeaders(state); focusProjectRows(state); } }; // CHANGE
         if (options.only?.includes('local')) cache.reads.delete('local'); if (options.only?.includes('trash')) cache.reads.delete('trash'); // CHANGE: post-mutation reads cannot reuse observations from before that mutation.
-        if (state.projectsRoot?.isConnected) { state.creationButtons.forEach(control => { control.disabled = !state.session; }); if (!options.reopen && (['shared', 'communities'].includes(options.section) || options.only?.includes('library')) && !cache.referenceData) cache.referenceTask = null; if (!state.referenceKey) renderReferenceCity(ui, state); } // CHANGE: a failed city read retries only with a relevant explicit reload.
+        if (!options.reopen && (['shared', 'communities'].includes(options.section) || options.only?.includes('library')) && !cache.referenceData) cache.referenceTask = null;
+        if (!state.referenceKey) renderReferenceCity(ui, state);
         function read(key, action, source, scope = options) { // CHANGE: coalesced data reads also own one runtime freshness generation.
             if (!cache.reads.has(key)) { // CHANGE
                 const started = root.performance.now(), request = source ? { source, options: scope, sequence: cache.refreshSequence = (cache.refreshSequence || 0) + 1, phase: 'pending' } : null; // NEW
@@ -1719,7 +1861,9 @@
                         for (const community of cache.communities) for (const garden of community.gardens) if (garden.joined && (cache.rowVersions?.get(garden.diagramId) || 0) <= revision) { const { name, people, distanceKm, moduleCities, gardenModuleCount, locationsComplete } = garden; cache.libraryProjects = cache.libraryProjects.map(row => row.diagramId === garden.diagramId ? { ...row, name, people, distanceKm, moduleCities, gardenModuleCount, locationsComplete } : row); } // CHANGE: community proof fields do not become project membership or action state.
                     } else if (kind === 'requests') { cache.communityRequests = result.requests; for (const notice of cache.accessNotices) { const request = result.requests.find(r => r.id === notice.request?.id); if (request) mergeAccessNotices(cache, [{ ...notice, request: { id: request.id, status: request.status } }]); } } else { // CHANGE
                         cache.trashedProjects = result.gardens; const ids = new Set(result.gardens.map(garden => garden.diagramId).filter(Boolean)), paths = new Set(result.gardens.map(garden => projectPathKey(garden.originalPath || garden.restorePath || garden.path)).filter(Boolean)); // CHANGE
-                        cache.libraryProjects = cache.libraryProjects.filter(garden => !ids.has(garden.diagramId)); cache.localProjects = cache.localProjects.filter(garden => !ids.has(garden.diagramId) && !paths.has(projectPathKey(garden.path))); cache.communities = cache.communities.map(community => ({ ...community, gardens: community.gardens.filter(garden => !ids.has(garden.diagramId)) })).filter(community => community.gardens.length); // CHANGE
+                        cache.libraryProjects = cache.libraryProjects.filter(garden => !ids.has(garden.diagramId)); cache.localProjects = cache.localProjects.filter(garden => !ids.has(garden.diagramId) && !paths.has(projectPathKey(garden.path)));
+                        // Empty community headers still own navigation in the paginated directory.
+                        if (!pagedDirectoryEnabled()) cache.communities = cache.communities.map(community => ({ ...community, gardens: community.gardens.filter(garden => !ids.has(garden.diagramId)) })).filter(community => community.gardens.length);
                         for (const response of result.restored) for (const garden of response.gardens) publishProjectRows(cache, [garden], 'trash', garden.diagramId, revision, response); // CHANGE
                         if (result.standalone) { const known = new Set(cache.localProjects.map(garden => projectPathKey(garden.path))), affected = new Set(result.removedLocal.map(garden => projectPathKey(garden.originalPath || garden.restorePath))), incoming = result.standalone.gardens.filter(garden => affected.has(projectPathKey(garden.path)) || !known.has(projectPathKey(garden.path))); cache.localProjects = [...cache.localProjects.filter(garden => !affected.has(projectPathKey(garden.path))), ...incoming]; for (const garden of incoming) acceptRowRefresh(cache, projectRefreshKey(garden), garden, result.standalone); } // CHANGE
                     } // CHANGE
@@ -1788,20 +1932,38 @@
         const sources = kind === 'all' ? ['private', 'shared', ...(root.trellisGardenCommunities ? ['communities'] : [])] : [kind], loads = sources.map(source => state.sectionLoads[source]); // NEW
         return { loading: loads.some(load => !load?.attempted || load.loading), error: loads.some(load => !!load?.error), ready: loads.every(load => load?.attempted && !load.loading && !load.error && load.updatedAt != null) }; // NEW
     } // NEW
-    /** Keep empty-state actions inline while reusing the header's creation and guarded search paths. */ // NEW
+    function gardenEmptyMessage(ui, state, kind, query) {
+        const text = query ? 'No matching gardens.' : kind === 'all' ? 'No gardens yet.' : 'No ' + kind + ' gardens yet.';
+        return libraryEmptyMessage(ui, state, { kind, text, query });
+    }
     function libraryEmptyMessage(ui, state, { kind, text, query = '', community = null, focusKey = kind }) { // NEW
         const load = libraryEmptyLoad(state, kind), message = element('div', null, 'trellis-home-muted trellis-library-empty'); message.dataset.libraryEmpty = focusKey; // NEW
         const subject = kind === 'communities' ? 'communities' : 'garden projects'; // NEW
         message.append(document.createTextNode(query ? text : load.loading ? kind === 'communities' ? 'Loading communities…' : 'Loading garden projects…' : load.error ? 'Could not load ' + subject + '. Use Reload to try again.' : text)); // NEW
         if (!query && (!load.ready || !state.session || community?.accessNotice)) return message; // NEW
-        if (!query && kind === 'all') { // NEW
-            const chooser = element('details', null, 'trellis-project-menu trellis-library-empty-chooser'), trigger = element('summary', 'Click to create', 'trellis-library-empty-action'), choices = element('div', null, 'trellis-project-menu-items'); // NEW
+        if (!query && kind !== 'communities') message.classList.add('trellis-library-empty-gardens');
+        if (!query && kind === 'all') {
+            const chooser = element('details', null, 'trellis-project-menu trellis-library-empty-chooser'), trigger = element('summary', '＋ Create garden ▾', 'trellis-library-empty-action'), choices = element('div', null, 'trellis-project-menu-items');
+            root.Trellis?.ui?.applyButtonStyle?.(trigger, 'add');
             chooser.dataset.projectPopover = 'actions'; trigger.setAttribute('aria-label', 'Create a garden: choose private or shared'); trigger.setAttribute('data-project-focus', 'empty:' + focusKey + ':create'); // NEW
             for (const [type, label] of [['private', 'Private garden'], ['shared', 'Shared garden']]) choices.append(button(label, () => { if (chooser.isConnected && state.session) state.creationButtons.find(control => control.dataset.quickstartProjectKind === type)?.click(); }, 'add')); // NEW
-            chooser.append(trigger, choices); message.append(document.createTextNode(' '), chooser); return message; // NEW
+            chooser.append(trigger, choices); message.append(chooser); return message;
         } // NEW
+        if (!query && (kind === 'private' || kind === 'shared')) {
+            // Keep the current section mounted so Cancel can return focus to this button.
+            const label = 'Create ' + kind + ' garden';
+            const create = button('＋ ' + label, () => {
+                if (message.isConnected && state.projectTab === kind) showCreationForm(ui, state, state.projectSections[kind], kind);
+            }, 'add');
+            create.classList.add('trellis-library-empty-action');
+            create.setAttribute('aria-label', label);
+            create.setAttribute('data-project-focus', 'empty:' + focusKey + ':create');
+            create.dataset.emptyAction = 'create';
+            message.append(create);
+            return message;
+        }
         const label = query ? 'Clear search' : community ? 'Click to add a garden' : 'Click to create', action = element('button', label, 'trellis-library-empty-action'); action.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(action, query ? 'open' : 'add'); // CHANGE
-        action.setAttribute('aria-label', query ? 'Clear search in ' + (community?.name || state.projectSectionLabels[kind]) : community ? 'Add a garden to ' + community.name : kind === 'communities' ? 'Create a community' : 'Create a ' + kind + ' garden'); // NEW
+        action.setAttribute('aria-label', query ? 'Clear search in ' + (community?.name || state.projectSectionLabels[kind]) : community ? 'Add a garden to ' + community.name : 'Create a community');
         action.setAttribute('data-project-focus', 'empty:' + focusKey + (query ? ':search' : ':create')); action.dataset.emptyAction = query ? 'search' : 'create'; // NEW
         action.addEventListener('click', () => { // NEW
             if (!message.isConnected) return; // NEW
@@ -1854,17 +2016,24 @@
         const kind = state.projectTab, host = state[kind + 'Rows'], selectedCommunity = presentation.communities.find(community => community.id === state.selectedCommunityId), query = state.search.toLowerCase().trim(); // NEW
         state.searchControl.setAttribute('aria-label', kind === 'local' ? 'Search standalone diagrams' : 'Search garden projects'); // CHANGE
         state.searchControl.placeholder = kind === 'communities' && selectedCommunity ? 'Search this community' : kind === 'requests' ? 'Search requests' : kind === 'trash' ? 'Search Trash' : kind === 'local' ? 'Search standalone diagrams' : 'Search garden projects'; const title = state.projectSections[kind].querySelector('.trellis-projects-title'); title.textContent = selectedCommunity?.name || state.projectSectionLabels[kind]; // NEW
-        state.projectSections[kind].querySelector('.trellis-library-browse-header').append(state.libraryToolbar); // CHANGE: both renderers place the toolbar inside the selected sticky header.
-        if (pagedDirectoryEnabled() && state.session && (['all', 'private', 'shared', 'communities'].includes(state.projectScope) || state.projectScope.startsWith('community:'))) { // CHANGE
+        const header = state.projectSections[kind].querySelector('.trellis-library-browse-header');
+        if (state.libraryToolbar.parentNode !== header) header.append(state.libraryToolbar); // Keep focus in search during background updates.
+        if (pagedDirectoryEnabled() && state.session && isDirectoryScope(state.projectScope)) {
             updateLibraryDetailVisibility(state); // CHANGE: apply saved layout and pane visibility before paginated loading, errors or ready rows can return early.
-            drawPagedProjects(ui, state); root.TrellisGardenHomeTiming?.({ phase: 'draw', milliseconds: root.performance.now() - started }); return; // CHANGE
+            drawPagedProjects(ui, state);
+            if (focused && !state.confirmation && document.activeElement === document.body) {
+                const replacement = [...host.querySelectorAll('[data-project-focus]')].find(node => node.getAttribute('data-project-focus') === focused && !node.closest('[hidden]'));
+                (replacement || state.searchControl).focus({ preventScroll: true });
+            }
+            state.projectsBody.scrollTop = scroll;
+            root.TrellisGardenHomeTiming?.({ phase: 'draw', milliseconds: root.performance.now() - started }); return;
         } // CHANGE
         const communityPermissions = presentation.communities.map(community => [community.id, community.canAdminister, community.gardens.map(garden => [garden.diagramId, garden.canAdminister])]); // NEW: community action changes also invalidate otherwise unchanged garden rows.
         for (const category of ['all', 'private', 'shared']) { // NEW
             const projects = presentation[category], categoryQuery = saved.tabs[category].query.toLowerCase().trim(), emptyLoad = !projects.length ? libraryEmptyLoad(state, category) : null, categoryToken = JSON.stringify([categoryQuery, projectLoginKey(state.session), state.referenceCity, projects, emptyLoad, communityPermissions]); if (state.renderedRows[category] === categoryToken) continue; state.renderedRows[category] = categoryToken; // CHANGE
             const visible = projects.filter(project => [project.name, project.description, project.gardenDescription, project.communityName, cityLabel(projectCity(project))].filter(Boolean).join(' ').toLowerCase().includes(categoryQuery)), rows = element('div', null, 'trellis-library-entries'), target = state[category + 'Rows']; target.replaceChildren(); const columns = element('div', null, 'trellis-library-column-headings'); columns.setAttribute('aria-hidden', 'true'); for (const label of ['Garden', 'Availability', 'Location', 'Actions']) columns.append(element('span', label)); target.append(columns); // CHANGE
             for (const project of orderedLibraryProjects(state, visible)) rows.append(project.catalogOnly ? communityListingRow(ui, state, presentation.communities.find(community => community.id === project.communityId), project, category) : projectRow(ui, state, project, category)); target.append(rows); // NEW
-            if (!visible.length) target.append(libraryEmptyMessage(ui, state, { kind: category, text: categoryQuery ? 'No matching gardens. Clear search to see all gardens.' : 'No gardens yet. Create a garden to get started.', query: categoryQuery })); // CHANGE
+            if (!visible.length) target.append(gardenEmptyMessage(ui, state, category, categoryQuery));
             sectionCount(state, category, visible.filter(project => !project.accessNotice).length, projects.filter(project => !project.accessNotice).length, 'projects', category === 'shared' || visible.some(project => project.accessNotice) ? visible : undefined); // CHANGE
         } // NEW
         drawStandaloneDiagrams(ui, state, presentation.local); // NEW
@@ -1946,7 +2115,7 @@
                 progress?.finish(); close(); // CHANGE
                 state.communityNotice = result?.status === 'interrupted' ? '' : progress ? (presentation.success ? presentation.success(result) : progress.success(result)) : result?.status === 'waiting' || result?.status === 'queued' ? result.reason || 'Queued. Waiting for peers to connect.' : result?.status === 'pending' ? 'Garden admission is waiting for community approval.' : ''; // CHANGE
                 if (progress) showFeedback(state.projectsStatus, state.communityNotice); // NEW: the outcome does not wait for the list refresh.
-                await refreshProjects(ui, state, { section: reloadSection }); // CHANGE
+                await refreshProjects(ui, state, { section: reloadSection, reconcile: reloadSection === 'communities' });
                 displayed = valid() && !!state.projectsRoot?.isConnected; // NEW
             } catch (error) { // CHANGE
                 if (valid() && (!progress || progress.visible())) { showFeedback(status, error.message, 'error'); if (progress) progress.restore(); else submit.disabled = false; presentation.onFailure?.(); if (presentation.prepare) { status.tabIndex = -1; status.focus(); } } // CHANGE: announce failures after restoring the original draft.
@@ -2324,7 +2493,10 @@
             try { // CHANGE
                 if (login !== projectLoginKey(state.session)) return; // CHANGE: a stale editor cannot act under another login.
                 if (ui.getCurrentFile()?.fileObject?.path === project.path) await root.Trellis?.sharing?.settleObjectEdits?.({ release: true }); // NEW
-                if (login !== projectLoginKey(state.session)) return; await root.trellisGardenLibrary.rename({ diagramId: project.diagramId, name }); if (login === projectLoginKey(state.session)) { await root.Trellis?.sharing?.adoptOwnProjectName?.(project.diagramId); await refreshProjects(ui, state, { only: ['library'], diagramId: project.diagramId }); } // CHANGE: only the originating window adopts its already accepted rename immediately.
+                if (login !== projectLoginKey(state.session)) return;
+                const fields = await root.trellisGardenLibrary.rename({ diagramId: project.diagramId, name });
+                if (login !== projectLoginKey(state.session)) return;
+                await Promise.all([refreshManagedProject(ui, state, project.diagramId, { fields }), root.Trellis?.sharing?.adoptOwnProjectName?.(project.diagramId)]);
             } // NEW
             catch (error) { ui.handleError(error); } // NEW
         }, 'Project name', name => !!name.trim()); // NEW
@@ -2348,7 +2520,11 @@
         field.control.addEventListener('input', update); update(); // NEW
         const save = button('Save suffix', async () => { // NEW
             if (!panel.isConnected || login !== projectLoginKey(state.session)) return; save.disabled = true; // CHANGE
-            try { await root.trellisGardenLibrary.setSuffix({ diagramId: project.diagramId, suffix: field.control.value }); if (login !== projectLoginKey(state.session)) return; close(); await refreshProjects(ui, state, { only: ['library'], diagramId: project.diagramId }); } // CHANGE
+            try {
+                const fields = await root.trellisGardenLibrary.setSuffix({ diagramId: project.diagramId, suffix: field.control.value });
+                if (login !== projectLoginKey(state.session)) return;
+                close(); await refreshManagedProject(ui, state, project.diagramId, { fields });
+            }
             catch (failure) { showFeedback(error, failure.message, 'error'); save.disabled = false; } // NEW
         }, 'add'); // CHANGE
         panel.append(prefix, field.wrap, preview, error, save, button('Cancel', close, 'close')); field.control.focus(); // CHANGE
@@ -2369,10 +2545,13 @@
         const close = () => leave(true); panel.libraryClose = close; updateLibraryDetailVisibility(state); state.projectsBody.scrollTop = 0; heading.focus(); return { panel, close }; // CHANGE
     } // CHANGE
     function lifecycleInput(project) { return { source: project.source, diagramId: project.diagramId, path: project.path, trashId: project.trashId }; } // NEW
-    /** Stack lifecycle prompts above the live library, owning focus, cancellation, and one pending mutation. */ // CHANGE
-    /** Apply local edit results without making unrelated sources reload before an explicit reload. */ // NEW
-    async function refreshProjectMutation(ui, state, focusKey, result, membership) { // NEW
-        const affected = [...state.libraryProjects, ...state.localProjects, ...(state.trashedProjects || [])].find(project => [project.diagramId, project.trashId, project.path].some(key => key && focusKey.startsWith(key + ':'))); // NEW
+    /** Use the project that initiated the operation even if a page refreshed while the prompt was open. */
+    async function refreshProjectMutation(ui, state, affected, result, membership) {
+        if (pagedDirectoryEnabled() && state.session && affected?.diagramId && affected.source !== 'local') {
+            if (membership && result?.complete === false) return refreshManagedProject(ui, state, affected.diagramId, { fields: { departing: true, reason: result.reason } });
+            if (membership && result?.complete !== true) return;
+            return refreshManagedProject(ui, state, affected.diagramId, { remove: !affected.trashId, trash: !membership });
+        }
         if (membership) { // NEW
             if (affected && result?.complete === false) { affected.departing = true; affected.reason = result.reason; drawProjects(ui, state); } // NEW: show the pending local action without changing confirmed membership.
             else if (affected && result?.complete === true) { state.libraryProjects = state.libraryProjects.filter(project => project.diagramId !== affected.diagramId); state.localProjects = state.localProjects.filter(project => project.diagramId !== affected.diagramId && projectPathKey(project.path) !== projectPathKey(affected.path)); state.communities = state.communities.map(community => ({ ...community, gardens: community.gardens.map(garden => garden.diagramId === affected.diagramId ? { ...garden, joined: false, canAdminister: false } : garden) })); drawProjects(ui, state); } // CHANGE: confirmed local departures take effect immediately.
@@ -2380,9 +2559,9 @@
         } // NEW
         await refreshProjects(ui, state, { only: affected?.source === 'local' ? ['trash', 'local'] : ['trash', 'library'], diagramId: affected?.diagramId }); // NEW
     } // NEW
-    function projectConfirmation(ui, state, title, focusKey) { // CHANGE
+    function projectConfirmation(ui, state, title, focusKey, project) {
         state.confirmation?.invalidate(); // CHANGE
-        const library = state.projectsRoot, identityId = state.session?.identityId, previousFocus = document.activeElement; // CHANGE
+        const library = state.projectsRoot, login = projectLoginKey(state.session), previousFocus = document.activeElement;
         const origin = focusKey || previousFocus?.getAttribute('data-project-focus'); // CHANGE
         const panel = element('section', null, 'trellis-project-confirmation'), heading = element('h3', title); // CHANGE
         const id = 'trellis-project-confirmation-' + (state.confirmationSequence = (state.confirmationSequence || 0) + 1); // CHANGE
@@ -2393,7 +2572,7 @@
         let closed = false, invalidated = false, disabled = new Map(); // CHANGE
         const prompt = { panel, heading, description, error, controls, busy: false, isActive, close, invalidate, run, setBusy }; // CHANGE: image confirmation reuses focus and pending-operation handling.
         const cancel = button('Cancel', close, 'close'); controls.append(cancel); panel.append(heading, description, error, controls); // CHANGE
-        function isActive() { return !closed && !invalidated && panel.isConnected && library.isConnected && state.projectsRoot === library && identityId === state.session?.identityId; } // CHANGE
+        function isActive() { return !closed && !invalidated && panel.isConnected && library.isConnected && state.projectsRoot === library && login === projectLoginKey(state.session); }
         function close() { if (!prompt.busy && ui.dialog?.container?.firstChild === panel) ui.hideDialog(true, false, panel); } // CHANGE
         function invalidate() { invalidated = true; prompt.busy = false; close(); } // CHANGE
         function restoreFocus() { // CHANGE
@@ -2407,14 +2586,14 @@
             else { disabled.forEach((value, node) => { node.disabled = value; }); disabled.clear(); cancel.focus({ preventScroll: true }); } // CHANGE
         } // CHANGE
         /** Save failures and bridge errors stay in the same prompt; stale completions never navigate. */ // CHANGE
-        async function run(action) { // CHANGE
+        async function run(action, membership = false) {
             if (!isActive() || prompt.busy) return; // CHANGE
             error.textContent = ''; setBusy(true); // CHANGE
             try { // CHANGE
                 const result = await action(); // CHANGE
                 if (!isActive()) return; // CHANGE
-                setBusy(false); close(); await refreshProjectMutation(ui, state, focusKey, result, /^(Leave project|Check departure)/.test(heading.textContent)); // CHANGE
-                if (result?.complete === false) state.projectsStatus.textContent = result.reason; // CHANGE
+                setBusy(false); close(); await refreshProjectMutation(ui, state, project, result, membership);
+                if (result?.complete === false && login === projectLoginKey(state.session)) state.projectsStatus.textContent = result.reason;
             } catch (failure) { if (isActive()) { showFeedback(error, failure.message, 'error'); setBusy(false); } } // CHANGE
         } // CHANGE
         function keydown(event) { // CHANGE
@@ -2445,7 +2624,7 @@
     } // CHANGE
     async function showProjectRemoval(ui, state, project) { // NEW
         const key = project.source === 'local' ? project.path : project.diagramId || project.path; // CHANGE
-        const prompt = projectConfirmation(ui, state, 'Project actions: ' + project.name, key + ':menu'), { panel, heading, description: status, error, controls } = prompt; // CHANGE
+        const prompt = projectConfirmation(ui, state, 'Project actions: ' + project.name, key + ':menu', project), { panel, heading, description: status, error, controls } = prompt;
         status.textContent = 'Checking project membership…'; // CHANGE
         try { // NEW
             const eligibility = project.source === 'local' ? { canDelete: true } : project.departing ? { canLeave: true, successors: [] } : await root.trellisGardenLibrary.actions({ diagramId: project.diagramId }); // NEW
@@ -2475,7 +2654,7 @@
                     if (!prompt.isActive()) return result; // CHANGE: an old identity's completion must not close the current editor.
                     if (result.complete !== false && sameFile && ui.getCurrentFile() === current) await ui.fileLoaded(null, true); // CHANGE: retain the mounted library when this prompt closes its editor.
                     return result; // CHANGE
-                }); // CHANGE
+                }, !deleting);
             } // NEW
             if (allowed) { // NEW
                 if (dirty) controls.prepend(button('Save and ' + (deleting ? 'move to Trash' : 'leave'), () => perform(true), 'danger', { title: 'Save the open project’s changes, then ' + (deleting ? 'move ' : 'leave ') + project.name + (deleting ? ' to Trash.' : '.') }), button('Discard changes and ' + (deleting ? 'move to Trash' : 'leave'), () => perform(false), 'danger', { title: 'Discard the open project’s unsaved changes, then ' + (deleting ? 'move ' : 'leave ') + project.name + (deleting ? ' to Trash.' : '.') })); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
@@ -2490,7 +2669,11 @@
         if (project.reason) info.append(element('span', project.reason, 'trellis-home-muted')); // NEW
         const restore = button(project.restoring ? 'Retry restore' : 'Restore', async () => { // CHANGE
             async function run(filename) { // NEW
-                try { await root.trellisGardenLibrary.restore({ ...lifecycleInput(project), filename }); await refreshProjects(ui, state, { only: ['trash', 'library'], diagramId: project.diagramId }); } // NEW
+                const login = projectLoginKey(state.session);
+                try {
+                    await root.trellisGardenLibrary.restore({ ...lifecycleInput(project), filename });
+                    if (login === projectLoginKey(state.session)) await refreshManagedProject(ui, state, project.diagramId, { trash: true, restore: true });
+                }
                 catch (error) { state.projectsStatus.textContent = error.message; } // NEW
             } // NEW
             if (project.source === 'local') { // NEW
@@ -2501,7 +2684,7 @@
         restore.disabled = !!project.purging; // NEW
         restore.setAttribute('data-project-focus', project.trashId + ':restore'); // NEW
         const purge = button(project.purging ? 'Retry permanent deletion…' : 'Delete permanently…', () => { // CHANGE
-            const prompt = projectConfirmation(ui, state, 'Delete permanently: ' + project.name, project.trashId + ':purge'); // CHANGE
+            const prompt = projectConfirmation(ui, state, 'Delete permanently: ' + project.name, project.trashId + ':purge', project);
             prompt.description.textContent = project.source === 'local' ? 'Permanently delete this retained local file? It cannot be restored from Trellis Trash.' : 'Permanently delete retained copies across your paired devices as they reconnect? This cannot be restored from Trellis Trash. Disconnected and exported copies cannot be guaranteed erased.'; // CHANGE
             prompt.controls.prepend(button('Delete permanently', () => prompt.run(() => root.trellisGardenLibrary.purge({ ...lifecycleInput(project), confirm: true })), 'danger', { title: 'Permanently delete ' + project.name + ' from Trellis Trash; it cannot be restored from Trash.' })); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         }, 'danger', { title: project.restoring ? 'Wait for restoration to finish.' : /Membership changed/.test(project.reason || '') ? 'Restore this project and review its changed membership before leaving.' : 'Review permanent deletion of ' + project.name + ' from Trellis Trash.' }); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
@@ -2509,9 +2692,14 @@
         purge.setAttribute('data-project-focus', project.trashId + ':purge'); controls.append(restore, purge); // CHANGE
         if (project.source === 'library' && /Membership changed/.test(project.reason || '')) controls.append(button('Restore and leave…', async () => { // NEW
             try { // NEW
-                await root.trellisGardenLibrary.restore(lifecycleInput(project)); await refreshProjects(ui, state, { only: project.source === 'local' ? ['trash', 'local'] : ['trash', 'library'], diagramId: project.diagramId }); await state.setProjectView('active'); // NEW
-                const restored = (await root.trellisGardenLibrary.list()).gardens.find(p => p.diagramId === project.diagramId); // NEW
-                if (restored) await showProjectRemoval(ui, state, restored); // NEW
+                const login = projectLoginKey(state.session);
+                await root.trellisGardenLibrary.restore(lifecycleInput(project));
+                if (login !== projectLoginKey(state.session)) return;
+                await refreshManagedProject(ui, state, project.diagramId, { trash: true, restore: true });
+                if (login !== projectLoginKey(state.session)) return;
+                await state.setProjectView('active');
+                const restored = (await root.trellisGardenLibrary.list({ diagramId: project.diagramId })).gardens.find(p => p.diagramId === project.diagramId);
+                if (restored && login === projectLoginKey(state.session)) await showProjectRemoval(ui, state, restored);
             } catch (error) { state.projectsStatus.textContent = error.message; } // NEW
         }, 'add', { title: 'Restore ' + project.name + ' to review its changed membership before leaving.' })); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         row.append(info, controls); state.projectRowNodes.set(nodeKey, { token, row }); return row; // CHANGE
@@ -2555,7 +2743,14 @@
             if (project.canEditSuffix) menu.append(button('Edit my suffix', () => editSuffix(ui, state, project), 'neutral')); // CHANGE
             const duplicate = button('Duplicate', async () => { // CHANGE
                 if (!project.available || duplicate.disabled) return; duplicate.disabled = true; // CHANGE
-                try { const projectProfile = root.TrellisProfileUI ? await root.TrellisProfileUI.current() : undefined; if (projectProfile === null) return; const result = await root.trellisGardenLibrary.duplicate({ diagramId: project.diagramId, ...(projectProfile === undefined ? {} : { projectProfile }) }); await refreshProjects(ui, state, { only: ['library'], diagramId: result?.entry?.diagramId }); } catch (error) { state.projectsStatus.textContent = error.message; } finally { duplicate.disabled = !project.available; } // CHANGE
+                const login = projectLoginKey(state.session);
+                try {
+                    const projectProfile = root.TrellisProfileUI ? await root.TrellisProfileUI.current() : undefined;
+                    if (projectProfile === null || login !== projectLoginKey(state.session)) return;
+                    const result = await root.trellisGardenLibrary.duplicate({ diagramId: project.diagramId, ...(projectProfile === undefined ? {} : { projectProfile }) });
+                    if (login === projectLoginKey(state.session)) await refreshManagedProject(ui, state, result?.entry?.diagramId);
+                } catch (error) { if (login === projectLoginKey(state.session)) state.projectsStatus.textContent = error.message; }
+                finally { duplicate.disabled = !project.available; }
             }, 'add'); menu.append(duplicate); duplicate.disabled = !project.available; // CHANGE
             if (!project.available) { const reason = element('span', 'Download this project first.', 'trellis-home-muted'); duplicate.title = reason.textContent; duplicate.setAttribute('aria-description', reason.textContent); menu.append(reason); } // CHANGE
         } // CHANGE
@@ -2809,7 +3004,9 @@
     /** Retain native checkbox and label behavior in every identity form. */ // NEW
     function keepLoggedInField() { // CHANGE
         const field = input('Keep me logged in on this device', 'checkbox'); field.control.checked = true; // NEW
-        field.wrap.prepend(field.control); return field; // NEW
+        field.wrap.prepend(field.control);
+        field.wrap.append(element('small', 'Clear this on a shared computer.', 'trellis-home-muted'));
+        return field;
     } // NEW
 
     /** Mount the same identity unlock form in Garden Projects and invitation delivery. */ // NEW
@@ -3005,5 +3202,12 @@
         const community = state.communities.find(item => item.id === communityId), garden = community?.gardens.find(item => item.diagramId === diagramId); // NEW
         if (!garden) throw Error('This garden is no longer available in the community.'); state.setProjectView('community:' + communityId); requestCommunityGarden(ui, state, community, garden); // NEW
     } // NEW
-    root.TrellisGardenHome = { finishInvitation, beginSaving, showEditorBusy, homeCityField, keepLoggedInField, showAccount, attachSplash, install, openPath, openRequested, importCurrent, saveJson, chooseJson, showProjects, distanceBand, mountIdentityLogin, requestCommunityAccess }; // CHANGE
+    async function showCommunities(ui) {
+        showProjects(ui);
+        const state = ui.__trellisGardenHome;
+        if (!state?.projectsRoot?.isConnected || !state.projectTabs.communities) return;
+        state.setProjectView('communities');
+        await refreshProjects(ui, state, { section: 'communities', reconcile: true });
+    }
+    root.TrellisGardenHome = { finishInvitation, beginSaving, showEditorBusy, homeCityField, keepLoggedInField, showAccount, attachSplash, install, openPath, openRequested, importCurrent, saveJson, chooseJson, showProjects, showCommunities, distanceBand, mountIdentityLogin, requestCommunityAccess }; // CHANGE
 })(window);

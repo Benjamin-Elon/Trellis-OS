@@ -29,6 +29,20 @@ async function fixture(t) { // NEW
     return { root, canvas, keys, store, createStore, transport, A, B, C, vaultA, vaultB, garden: { diagramId: 'diagram', gardenId: 'garden' } }; // NEW
 } // NEW
 
+test('vault replay uses the accepted coordination position even when the local descriptor is ahead or behind', async t => {
+    const f = await fixture(t), snapshot = await f.store.snapshot();
+    const current = { ...snapshot, coordination: { ...snapshot.coordination, at: Date.now(), withdrawn: {} } };
+    const revoked = { ...current, coordination: { ...current.coordination, withdrawn: { B: true } } };
+    const endpoints = [await f.A.endpoint(), await f.B.endpoint()], hash = digest('replay-eligibility');
+    const record = await f.vaultA.prepare(current, endpoints, hash);
+    const proposal = { deviceId: 'A', userId: 'coordination', exchangeRecord: record };
+    f.canvas.coordinationState = revoked.coordination;
+    assert.deepEqual(applyExchangeRecord(current, proposal, f.canvas).exchangeVault, record);
+    f.canvas.coordinationState = current.coordination;
+    assert.throws(() => applyExchangeRecord(revoked, proposal, f.canvas), /eligible coordinator endpoints/);
+    await assert.rejects(f.vaultA.prepare(revoked, endpoints, hash), /ineligible/);
+});
+
 test('background key maintenance adds eligible published endpoints, retains temporarily absent wraps and rotates after accepted access loss', async t => { // NEW
     const f = await fixture(t), firstHash = digest('initial automatic key continuity'), endpointA = await f.A.endpoint(), endpointB = await f.B.endpoint(), endpointC = await f.C.endpoint(); // NEW
     const initial = await f.store.commitExchange('initial-automatic-keys', firstHash, previous => f.vaultA.prepare(previous, [endpointA], firstHash)); // NEW

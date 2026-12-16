@@ -8,14 +8,14 @@ import { fileURLToPath } from 'node:url'; // CHANGE
 import { createSyncthingService } from '../src/main/trellis-syncthing-service.js'; // CHANGE
 import { inspectDiagram, canonical } from '../src/main/trellis-share-protocol.js'; // CHANGE
 import { referenceCore as R } from '../src/main/trellis-reference-database.js'; // CHANGE
-import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { loopbackPeer, cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 const escape = value => String(typeof value === 'object' ? canonical(value) : value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'); // CHANGE
 const cell = (id, parent, attrs) => '<object id="' + id + '" ' + Object.entries(attrs).map(([key, value]) => key + '="' + escape(value) + '"').join(' ') + '><mxCell vertex="1" parent="' + parent + '"/></object>'; // CHANGE
 
 test('native approved owners keep private shared accounts through peer acceptance, task effects, restart and acknowledged handoff', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 300000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-owner-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), addresses = new Map(), services = []; // CHANGE
     t.after(() => cleanupRuntimeServices(services, root)); // CHANGE
-    const options = name => ({ capabilities: { peerProposals: true, handoff: true, takeover: true, communities: true, backup: true }, userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] }); // CHANGE
+    const options = name => ({ capabilities: { peerProposals: true, handoff: true, takeover: true, communities: true, backup: true }, userDataPath: path.join(root, name, 'profile'), documentsPath: path.join(root, name, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses) }); // CHANGE
     const coordinator = createSyncthingService(options('alice')); let peer = createSyncthingService(options('bob')); services.push(coordinator, peer); // CHANGE
     for (const [index, service] of services.entries()) await runtimeOperation('start owner peer ' + index, () => service.start()); // CHANGE
     const references = R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }), cropRef = Object.keys(references.bindings)[0]; // CHANGE

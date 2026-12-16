@@ -1,3 +1,4 @@
+const enterDiagramView = require('./diagram-view.cjs');
 const { fullImage } = require('./project-images.cjs'); // NEW: supply a required cover in the isolated creation fixture.
 if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
@@ -59,7 +60,19 @@ async function click(selector) { // CHANGE
     if (panel) await click('[role=tab][aria-controls="' + panel + '"]'); // NEW: navigate with a real tab click before clicking its field.
     if (!foreground && await run('!document.hasFocus()')) { win.webContents.focus(); await until('document.hasFocus()', 'pointer surface activation'); } // CHANGE: a real pointer gesture activates its web contents; never assign focus to the target field.
     await run(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({block:'nearest'});focusFrames()`); // NEW: City Manager's footer is inside a scrolling form.
-    const point = await run(`(() => { const node=document.querySelector(${JSON.stringify(selector)});if(!node)throw new Error('Missing test control');const rect=node.getBoundingClientRect();const x=Math.round(rect.left+rect.width/2),y=Math.round(rect.top+rect.height/2);if(!node.contains(document.elementFromPoint(x,y)))throw new Error('Control is covered: '+node.tagName);return{x,y}; })()`); // NEW
+    // Report the real obstruction to the test driver. Throwing inside the editor would
+    // open an error dialog over the control and destroy the diagnostic screenshot.
+    const point = await run(`(() => {
+        const node = document.querySelector(${JSON.stringify(selector)});
+        if (!node) return { error: 'Missing test control' };
+        const rect = node.getBoundingClientRect();
+        const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+        const hit = document.elementFromPoint(x, y);
+        if (!node.contains(hit)) return { error: 'Control is covered', x, y, tag: node.tagName,
+            blocker: hit?.tagName, className: hit?.getAttribute('class'), guide: !!hit?.closest('.trellis-quickstart-card') };
+        return { x, y };
+    })()`, 'click ' + selector);
+    if (point.error) throw new Error(selector + ' ' + JSON.stringify(point));
     for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 }); // NEW
     await run('focusFrames()'); // NEW
 } // NEW
@@ -89,10 +102,17 @@ async function initialize() { // NEW
     const [preparationHandler]=ipcMain.listeners('rendererReq');assert.ok(preparationHandler);ipcMain.removeListener('rendererReq',preparationHandler);ipcMain.on('rendererReq',(event,args)=>{const tracked=args.action==='trellisReferences'||args.action==='trellisShare'&&args.method==='collaborationAction',item=tracked?{stage,action:args.action,method:args.method,kind:args.payload?.kind,at:Date.now()}:null;if(item)preparationEvents.push(item);const result=preparationHandler(event,args);if(item)Promise.resolve(result).then(()=>preparationEvents.push({...item,completedAt:Date.now()}),error=>preparationEvents.push({...item,error:error.message}));return result;}); // NEW: observe production preparation without replacing its replies, persistence or authority.
     await until('!!window.Draw?.loadPlugin && !!window.TrellisGardenHome', 'production loader'); // NEW
     await run('Draw.loadPlugin(ui=>{window.focusUi=ui;});void 0;', 'editor plugin registration'); // CHANGE: startup file loading waits for authentication.
-    await until('!!document.querySelector(".trellis-identity-gate")', 'identity gate'); // CHANGE
-     // CHANGE
-    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Focus Test',password:'focus-test-password',license:{version:'3',termsVersion:'2',oathCompletedAt:new Date().toISOString(),name:'Focus Test',signature:'Focus Test',email:'focus@example.test'}})).then(result=>trellisIdentity.saveProfile({...result.session,profile:{displayName:'Focus Test'}})).then(()=>true)`, 'create licensed identity and required profile'); // CHANGE: complete fixture setup through the authenticated bridge before opening projects.
-    await run(`const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}void 0;`, 'refresh login'); // CHANGE: refresh the normal login read after the real licensed identity is persisted.
+    // The splash also owns an identity gate while the initial session is being read.
+    await until('!!document.querySelector(".trellis-identity-gate:not([inert]) [data-onboarding-screen=login]")', 'login screen');
+    await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Focus Test',password:'focus-test-password',license:{version:'3',termsVersion: '3', declaration: 'ordinary',oathCompletedAt:new Date().toISOString(),name:'Focus Test',signature:'Focus Test',email:'focus@example.test'}})).then(result=>trellisIdentity.saveProfile({...result.session,profile:{displayName:'Focus Test'}})).then(()=>true)`, 'create licensed identity and required profile'); // CHANGE: complete fixture setup through the authenticated bridge before opening projects.
+    // Re-enter login to read the persisted session unless startup already accepted it.
+    const gateButton = (screen, label) => `[...document.querySelectorAll('.trellis-identity-gate [data-onboarding-screen="${screen}"] button')].find(button=>button.textContent===${JSON.stringify(label)} && !button.disabled && !button.closest("[inert]"))`;
+    const authenticated = '(!!window.focusUi && TrellisIdentityGate.isReady(focusUi))';
+    for (const [screen, label] of [['login', 'Connect existing identity'], ['connection', 'Back to log in']]) {
+        const control = gateButton(screen, label);
+        await until(authenticated + ' || !!' + control, screen + ' actions');
+        await run('if (!' + authenticated + ') ' + control + '?.click(); void 0;', label);
+    }
     await until('!!window.focusUi', 'authenticated editor callback');
     if (!foreground && process.env.TRELLIS_PHASE5_HIDDEN !== '1') { win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); } // CHANGE: hidden regression runs need a focusable Chromium surface; foreground qualification remains unmodified. // CHANGE: the normal login read observes the newly created session.
     await until('TrellisIdentityGate.isReady(focusUi) && !focusUi.openingFile', 'licensed startup ready'); // CHANGE
@@ -116,23 +136,26 @@ async function initialize() { // NEW
     assert.equal(starterRole.team, 'New Team'); // NEW
     assert.deepEqual(starterRole.roster, [{ id: starterRole.id, name: 'Focus Test', roleTitle: 'Project Admin' }]); // NEW
     await until('!!gardenSearch()', 'required initial garden settings'); // CHANGE
+    await until(`focusUi.dialog.container.querySelector('[aria-label="Project address"]') === document.activeElement`, 'initial project address focus');
     if (process.env.TRELLIS_SETTINGS_DISCARD === '1') { await exerciseInitialDiscard(starterPath, blankProject, starterRole.adminId); return; } // CHANGE
     assert.equal(await run(`focusUi.hideDialog(true,true);!!gardenSearch()&&![...focusUi.dialog.container.querySelectorAll('button')].some(button=>button.textContent==='Cancel')`), true); // CHANGE
     assert.match(await run(`new Promise(resolve=>focusUi.getCurrentFile().save(false,()=>resolve('saved'),error=>resolve(error.message)))`), /Finish Garden Settings/); // CHANGE
-    await run(`gardenSearch().value='Buenos';gardenSearch().dispatchEvent(new Event('input'));void 0;`, 'search initial city'); // CHANGE
+    await run(`focusUi.dialog.container.querySelector('.trellis-location-modes button:first-child').click();gardenSearch().value='Buenos';gardenSearch().dispatchEvent(new Event('input'));void 0;`, 'search initial city'); // CHANGE
     await until('!!gardenSearch().closest(".trellis-city-popup").querySelector(".trellis-city-tree button")', 'initial city result'); // CHANGE
-    await run(`gardenSearch().closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();[...focusUi.dialog.container.querySelectorAll('button')].find(button=>button.textContent==='OK').click();void 0;`, 'submit invalid settings'); // CHANGE: choose the required city before testing missing units.
-    await until('focusUi.dialog?.container.textContent.includes("Units are required.")', 'required units validation'); // CHANGE
+    await run(`gardenSearch().closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();focusUi.dialog.container.querySelector('[data-setup-next]').click();focusUi.dialog.container.querySelector('[data-trellis-quickstart=settings-units]').value='';focusUi.dialog.container.querySelector('[data-setup-next]').click();void 0;`, 'submit invalid settings'); // CHANGE: choose the required city before testing missing units.
+    await until('focusUi.dialog?.container.textContent.includes("Choose display units.")', 'required units validation'); // CHANGE
     await delay(await run('TrellisBackgroundSaving.QUIET_PERIOD_MS + 300')); // CHANGE: exceed the normal content autosave delay with settings still open.
     assert.equal(fs.readFileSync(starterPath, 'utf8'), blankProject); // CHANGE
-    await run(`const units=[...focusUi.dialog.container.querySelectorAll('select')].find(node=>node.querySelector('option[value=metric]'));units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));[...focusUi.dialog.container.querySelectorAll('button')].find(button=>button.textContent==='OK').click();void 0;`, 'accept initial garden settings'); // CHANGE
+    await run(`const units=[...focusUi.dialog.container.querySelectorAll('select')].find(node=>node.querySelector('option[value=metric]'));units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));focusUi.dialog.container.querySelector('[data-setup-next]').click();focusUi.dialog.container.querySelector('[data-trellis-quickstart=settings-save]').click();void 0;`, 'accept initial garden settings'); // CHANGE
     await until('!focusUi.getCurrentFile().__trellisStarterSetup && focusUi.dialogs.length===0', 'configured starter saved'); // CHANGE
     assert.equal(await run('starterOpening'), true); // CHANGE
     await run('window.firstGarden=Object.values(graph.model.cells).find(cell=>cell.getAttribute?.("garden_module")==="1");void 0;'); // CHANGE
     const { inspectDiagram } = await import(pathToFileURL(path.join(project, 'src/main/trellis-share-protocol.js'))); // CHANGE
     const accepted = inspectDiagram(fs.readFileSync(starterPath, 'utf8')).cells.map(cell => cell.node); // CHANGE
     assert.deepEqual(['garden_module', 'team_module', 'task_module', 'roadmap_module'].map(attr => accepted.filter(cell => cell.getAttribute(attr) === '1').length), [1, 1, 1, 1]); // CHANGE
-    assert.equal(accepted.find(cell => cell.getAttribute('garden_module') === '1').getAttribute('unit_system'), 'metric'); // CHANGE
+    assert.equal(accepted.find(cell => cell.getAttribute('garden_module') === '1').hasAttribute('unit_system'), false);
+    assert.equal(await run('TrellisPreferences.units(focusUi)'), 'metric');
+    await run(`(${enterDiagramView})(graph)`);
     assert.deepEqual(accepted.filter(cell => cell.getAttribute('trellis_role_user_id') === starterRole.adminId).map(cell => cell.getAttribute('id')), [starterRole.id]); // NEW
     await run('focusFrames()'); // NEW
     assert.deepEqual(await run('clusterCounts()'), [1, 1, 1, 1]); // NEW
@@ -170,7 +193,7 @@ async function exerciseInitialDiscard(starterPath, blankProject, adminId) { // C
     assert.equal(await run(`focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-name"]').value==='Discard this entry'`), false); // CHANGE
     assert.equal(await run(`!!document.querySelector('[aria-label="Continue unfinished work"],[aria-label="Private recovery drafts"]')`), false); // CHANGE
     assert.deepEqual(await run('clusterCounts()'), [1, 1, 1, 1]); assert.equal(fs.readFileSync(obsolete, 'utf8'), oldDraft); // CHANGE
-    await run(`gardenSearch().value='Buenos';gardenSearch().dispatchEvent(new Event('input'));gardenSearch().closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();const units=focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-units"]');units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-save"]').click();void 0;`); // CHANGE
+    await run(`focusUi.dialog.container.querySelector('.trellis-location-modes button:first-child').click();gardenSearch().value='Buenos';gardenSearch().dispatchEvent(new Event('input'));gardenSearch().closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();const units=focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-units"]');units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));focusUi.dialog.container.querySelector('[data-setup-next]').click();focusUi.dialog.container.querySelector('[data-setup-next]').click();focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-save"]').click();void 0;`); // CHANGE
     await until('!focusUi.getCurrentFile().__trellisStarterSetup && focusUi.dialogs.length===0', 'fresh setup save'); // CHANGE
     assert.equal(await run('starterOpening'), true); assert.equal(fs.readFileSync(obsolete, 'utf8'), oldDraft); // CHANGE
     const { inspectDiagram } = await import(pathToFileURL(path.join(project, 'src/main/trellis-share-protocol.js'))); // NEW
@@ -189,15 +212,10 @@ async function createGarden(pass, delayed) { // NEW
     for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 }); // NEW
     await until('!!document.querySelector(".trellis-root-module-overlay") && getComputedStyle(document.querySelector(".trellis-root-module-overlay")).display!=="none"', 'creation controls'); // NEW
     await click(await markButton('Create a new garden', 'create-' + pass, false)); // CHANGE
-    if (delayed) { // NEW
-        const deadline = Date.now() + 10000; while (!heldQuery && Date.now() < deadline) await delay(20); // NEW
-        assert.ok(heldQuery, 'the real city request must reach the held database boundary'); // NEW
-        assert.equal(await run('!!gardenSearch()'), false); // NEW
-        await run('focusFrames()'); const release = heldQuery; heldQuery = null; await release(); // NEW
-    } // NEW
-    await until('!!gardenSearch()', 'automatically opened settings'); // NEW
-    await run(`window.settingsBody=focusUi.dialog.container.firstChild;window.nameField=settingsBody.querySelector('[data-trellis-quickstart="settings-name"]');nameField.setAttribute('data-focus-name','1');gardenSearch().setAttribute('data-focus-search','1');gardenSearch().closest('.trellis-city-picker').querySelector('summary').setAttribute('data-focus-city','1');window.createdGarden=graph.model.getCell(focusUi.dialog.container.querySelector('[data-quickstart-garden]').dataset.quickstartGarden);if(createdGarden?.getAttribute('garden_module')!=='1')throw Error('Settings did not identify its garden');void 0;`); // CHANGE
-    assert.deepEqual(await run('clusterCounts()'), Array(4).fill(pass + 1)); // NEW
+    await until('!!document.querySelector(".trellis-setup [data-setup-panel=garden] input[type=text]")', 'garden details');
+    await run(`window.settingsBody=document.querySelector('.trellis-setup');window.nameField=settingsBody.querySelector('input[type=text]');nameField.setAttribute('data-focus-name','1');void 0;`);
+    assert.deepEqual(await run('clusterCounts()'), Array(4).fill(pass));
+    await until('!settingsBody.querySelector("select").disabled', 'available templates');
     console.log('INITIAL_FOCUS:', JSON.stringify(await run('({name:document.activeElement===nameField,tag:document.activeElement.tagName,type:document.activeElement.type,documentFocus:document.hasFocus(),insideDialog:focusUi.dialog.container.contains(document.activeElement),editing:graph.isEditing(),mouseDown:graph.isMouseDown})'))); // NEW
     assert.equal(await run('document.activeElement===nameField'), true, 'new settings receive initial focus'); // NEW
     assert.equal(await run('document.hasFocus()'), true); if (foreground) assert.equal(win.isFocused(), true); // CHANGE
@@ -222,6 +240,26 @@ async function verifyInputs(pass) { // NEW
     await type('Garden ' + pass); // NEW
     await key('Tab'); assert.equal(await run('document.activeElement.type'), 'select-one'); // CHANGE: Start from is now the first native control after the garden name.
     await key('Tab', ['shift']); assert.equal(await run('document.activeElement===nameField'), true); // NEW
+    await click('.trellis-setup [data-setup-next]');
+    assert.deepEqual(await run('clusterCounts()'), Array(4).fill(pass));
+    await click('.trellis-setup [data-setup-back]');
+    assert.equal(await run('nameField.value'), 'Garden ' + pass);
+    await click('.trellis-setup [data-setup-next]');
+    await click(await markButton('Create Garden', 'finish'));
+    await until('focusUi.dialogs.length===0', 'garden created');
+    assert.deepEqual(await run('clusterCounts()'), Array(4).fill(pass + 1));
+    await run('window.createdGarden=graph.getSelectionCell();void 0;');
+    assert.equal(await run('createdGarden.getAttribute("garden_name")'), 'Garden ' + pass);
+    await until('[...document.querySelectorAll("button")].some(node=>node.textContent==="Edit Garden Settings" && node.offsetWidth>0)', 'configured garden settings action');
+    await click(await markButton('Edit Garden Settings', 'edit', false));
+    if (holdCities || heldQuery) { // NEW
+        const deadline = Date.now() + 10000; while (!heldQuery && Date.now() < deadline) await delay(20); // NEW
+        assert.ok(heldQuery, 'the real city request must reach the held database boundary'); // NEW
+        assert.equal(await run('!!gardenSearch()'), false); // NEW
+        await run('focusFrames()'); const release = heldQuery; heldQuery = null; await release(); // NEW
+    } // NEW
+    await until('!!gardenSearch()', 'configured garden settings');
+    await run(`window.settingsBody=focusUi.dialog.container.firstChild;gardenSearch().setAttribute('data-focus-search','1');gardenSearch().closest('.trellis-city-picker').querySelector('summary').setAttribute('data-focus-city','1');void 0;`);
     await click('[data-focus-city]'); assert.equal(await run('document.activeElement===gardenSearch()'), true); // NEW
     await type('zzzz-no-matching-city'); assert.equal(await run('gardenSearch().closest(".trellis-city-popup").querySelector(".trellis-city-tree").textContent'), 'No matching cities.'); // CHANGE
     await replaceText('[data-focus-search]', 'Buenos'); // NEW
@@ -243,26 +281,27 @@ async function verifyInputs(pass) { // NEW
     assert.equal(await run('focusUi.dialogs.length'), 0); await until('document.activeElement===graph.container', 'editor focus restoration'); // NEW: observe the editor's queued close callback without repairing it.
     assert.equal(await run('createdGarden.getAttribute("unit_system", "")'), ''); // NEW: Cancel must not persist draft settings or city selection.
     // Reopening the same settings manually is the comparison path from the report. // NEW
-    await until('[...document.querySelectorAll("button")].some(node=>node.textContent==="Set Garden Settings" && node.offsetWidth>0)', 'manual settings action'); // NEW
-    await click(await markButton('Set Garden Settings', 'manual', false)); await until('!!gardenSearch()', 'manual settings'); // NEW
+    await until('[...document.querySelectorAll("button")].some(node=>node.textContent==="Edit Garden Settings" && node.offsetWidth>0)', 'manual settings action'); // NEW
+    await click(await markButton('Edit Garden Settings', 'manual', false)); await until('!!gardenSearch()', 'manual settings'); // NEW
     assert.equal(await run('focusUi.dialog.container.querySelector("[data-quickstart-garden]").dataset.quickstartGarden'), await run('createdGarden.id'), 'manual settings reopen the same garden'); // CHANGE: distinguish a selection change from saving the wrong module.
     await run(`focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-name"]').setAttribute('data-focus-reopened','1');void 0;`); // NEW
     await replaceText('[data-focus-reopened]', 'Reopened'); // NEW
     assert.equal(await run('document.querySelector("[data-focus-reopened]").value'), 'Reopened'); // NEW
     if (pass === 1) { // NEW
         // Reach Units through native Tab order, then verify the next field is default bed width. // CHANGE
-        for (let step = 0; step < 16 && await run('!document.activeElement.querySelector?.("option[value=metric]")'); step++) await key('Tab'); // CHANGE: pass the new Start from selector and circle limits on the way to Units.
-        assert.equal(await run('!!document.activeElement.querySelector("option[value=metric]")'), true); // CHANGE
-        await key('Down'); assert.equal(await run('document.activeElement.value'), 'metric'); // NEW
-        assert.equal(await run(`!!focusUi.dialog.container.querySelector('[data-trellis-quickstart="settings-width"],[data-trellis-quickstart="settings-length"]')`), false); // CHANGE
-        await key('Tab'); assert.equal(await run('document.activeElement.dataset.trellisQuickstart'), 'settings-bed-width'); // CHANGE
+        await click('[data-trellis-quickstart="settings-units"]');
+        assert.equal(await run('document.activeElement.value'), 'metric');
+        await key('Escape');
+        await click('[data-trellis-quickstart="settings-bed-width"]');
+        assert.equal(await run('document.activeElement.dataset.trellisQuickstart'), 'settings-bed-width');
         fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'settings.png'), (await win.webContents.capturePage()).toPNG()); // CHANGE: retain the shortened real dialog for visual verification.
         await click(await markButton('OK', 'save')); await until('focusUi.dialogs.length===0', 'settings saved'); // NEW
         console.log('SAVED_GARDEN:', JSON.stringify(await run('({id:createdGarden.id,same:graph.model.getCell(createdGarden.id)===createdGarden,name:graph.model.getCell(createdGarden.id)?.getAttribute("garden_name"),status:focusUi.editor.status,gardens:Object.values(graph.model.cells).filter(c=>c.getAttribute?.("garden_module")==="1").map(c=>({id:c.id,name:c.getAttribute("garden_name"),pending:c.getAttribute("trellis_reference_pending")}))})'))); // CHANGE: summarize saved state without dumping the embedded reference database into the child output buffer.
         assert.equal(await run('graph.model.getCell(createdGarden.id)?.getAttribute("garden_name")'), 'Reopened'); // CHANGE: assert persisted state from the live model.
         await run('window.createdGarden=graph.model.getCell(createdGarden.id);void 0;'); // CHANGE: subsequent assertions use the current collaboration projection after verifying the saved name.
-        assert.equal(await run('createdGarden.getAttribute("unit_system")'), 'metric'); // NEW
-        assert.deepEqual(await run('({width:createdGarden.geometry.width,height:createdGarden.geometry.height})'), { width: 360, height: 720 }); // CHANGE: the production first save applies the metric preset.
+        assert.equal(await run('TrellisPreferences.units(focusUi)'), 'metric');
+        assert.equal(await run('createdGarden.value.hasAttribute("unit_system")'), false);
+        assert.deepEqual(await run('({width:createdGarden.geometry.width,height:createdGarden.geometry.height})'), { width: 400, height: 800 }); // CHANGE: the production first save applies the metric preset.
         assert.equal(await run('createdGarden.getAttribute("city_id") ?? null'), null); assert.ok(await run('TrellisProjectLocation.read(focusUi)?.city.city_id')); // CHANGE
         await until('[...document.querySelectorAll("button")].some(node=>node.textContent==="Edit Garden Settings" && node.offsetWidth>0)', 'saved garden settings action'); // CHANGE: configured gardens expose the edit action.
         await click(await markButton('Edit Garden Settings', 'saved-manual', false)); await until('!!gardenSearch()', 'saved garden settings'); // CHANGE

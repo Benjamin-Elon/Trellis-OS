@@ -783,10 +783,10 @@ Draw.loadPlugin(function (ui) {
     /** Personal succession visibility belongs to the view, never to saved object styles. */ // NEW
     const visibilityStyles = new WeakMap(); // NEW
     const originalGetCellStyle = graph.getCellStyle; // NEW
-    graph.getCellStyle = function (cell) { // NEW
-        const style = originalGetCellStyle.apply(this, arguments), override = visibilityStyles.get(cell); // NEW
-        return override ? Object.assign({}, style, override) : style; // NEW
-    }; // NEW
+    const visibilityStyle = (cell, style) => { const override = visibilityStyles.get(cell); return override ? Object.assign({}, style, override) : style; }; // CHANGE
+    graph.__trellisSuccessionVisibilityStyle = visibilityStyle; // CHANGE
+    graph.getCellStyle = function (cell) { return visibilityStyle(cell, originalGetCellStyle.apply(this, arguments)); }; // CHANGE
+    disposers.push(() => { if (graph.__trellisSuccessionVisibilityStyle === visibilityStyle) delete graph.__trellisSuccessionVisibilityStyle; }); // CHANGE
 
     function setVisibilityStyles(cells, values) { // NEW
         let changed = false; // NEW
@@ -1016,16 +1016,20 @@ Draw.loadPlugin(function (ui) {
         return date ? Math.floor(+date / DAY_MS) : null; // CHANGE: compare date-only occupancy ranges inclusively.
     }
 
-    function occupancyRangeFromISO(startISO, endISO) {
+    function occupancyRangeFromISO(startISO, endISO, exclusiveEnd = false) {
         const startDay = dayNumberFromISO(startISO);
-        const endDay = dayNumberFromISO(endISO);
-        if (startDay == null || endDay == null || endDay < startDay) return null; // CHANGE: incomplete dates are undated, not active.
+        // Rails use inclusive day numbers. Keep the stored dates intact for scheduling.
+        const boundary = dayNumberFromISO(endISO);
+        if (startDay == null || boundary == null) return null;
+        const endDay = exclusiveEnd ? boundary - 1 : boundary;
+        if (exclusiveEnd) endISO = new Date(endDay * DAY_MS).toISOString().slice(0, 10);
+        if (endDay < startDay) return null;
         return { startISO, endISO, startDay, endDay };
     }
 
     function trueOccupancyRangeForCell(cell) {
         const window = plantingOccupancyWindowOf(cell);
-        return occupancyRangeFromISO(window.startISO, window.endISO); // CHANGE: full perennial lifespan remains the true occupancy range.
+        return occupancyRangeFromISO(window.startISO, window.endISO, !isPerennialPlanting(cell)); // CHANGE: full perennial lifespan remains the true occupancy range.
     }
 
     // CHANGE: retired private helper removed after caller and active-path coverage verification.
@@ -1385,7 +1389,8 @@ Draw.loadPlugin(function (ui) {
         } // NEW
     } // CHANGE
 
-    function renderBedUnitSelectors(row, unit) { // CHANGE
+    function renderBedUnitSelectors(row, unit) {
+        if (graph.__trellisSchedulingMode?.isActive()) { hideBedUnitSelectors(row); return; } // CHANGE
         if (!unit) { hideBedUnitSelectors(row); return; } // CHANGE
         row.unit = unit; // CHANGE
         bedUnitSelectorButton(row, 'btnSelectBed', ICON_SELECT_BEDS, 'Select bed', 'Select containing garden bed'); // CHANGE
@@ -1628,6 +1633,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function resolveOccupiedBedAnchor(cell) {
+        if (graph.__trellisBedTransforms) return graph.__trellisBedTransforms.resolve(cell)?.bed || null; // CHANGE
         if (!cell || !model.isVertex(cell)) return null;
         if (isGardenBed(cell)) return cell;
         const assembly = findIrrigationBedAssemblyAncestor(cell);
@@ -1636,7 +1642,7 @@ Draw.loadPlugin(function (ui) {
         if (!group) return null;
         const parent = model.getParent(group);
         if (!parent) return null;
-        if (isGardenBed(parent) && classifyTilerGroupForBeds(group, [parent]).type === 'contained') return parent; // NEW: supported child-of-bed layouts use the same geometric containment rule.
+        if (isGardenBed(parent)) return parent; // CHANGE: a direct parent owns its nested planting independently of overlapping siblings.
         const beds = (graph.getChildVertices(parent) || []).filter(isGardenBed);
         const meta = classifyTilerGroupForBeds(group, beds);
         if (meta.type !== 'contained' || !meta.bedId) return null;
@@ -1656,13 +1662,12 @@ Draw.loadPlugin(function (ui) {
     }
 
     function containedPlantingGroupsForBed(bed) {
+        if (graph.__trellisBedTransforms) return graph.__trellisBedTransforms.resolve(bed)?.plantingGroups || []; // CHANGE
         const parent = bed && model.getParent(bed);
         if (!parent) return [];
-        const beds = (graph.getChildVertices(parent) || []).filter(isGardenBed);
         return (graph.getChildVertices(parent) || []).concat(graph.getChildVertices(bed) || []).filter(cell => { // CHANGE: a cell has one model parent, so sibling/child sets are disjoint.
             if (!isTilerGroup(cell)) return false;
-            const meta = classifyTilerGroupForBeds(cell, beds);
-            return meta.type === 'contained' && meta.bedId === bed.id;
+            return resolveOccupiedBedAnchor(cell) === bed; // CHANGE
         });
     }
 
@@ -1925,7 +1930,7 @@ Draw.loadPlugin(function (ui) {
                 frontier.push(item.rect);
             }
         }
-        const proposalRange = occupancyRangeFromISO(input.entryISO, input.harvestEndISO);
+        const proposalRange = occupancyRangeFromISO(input.entryISO, input.harvestEndISO, !input.perennial);
         const items = orderComponentByTime(connected).map(cell => miniRailItemForCell(cell, '', proposalRange));
         items.push({ cellId: '', label: 'Proposed · ' + (input.cropLabel || 'Planting'), proposed: true, selected: true, active: true, trueRange: proposalRange, range: proposalRange });
         return { scope: 'cluster', items };
@@ -2345,7 +2350,14 @@ Draw.loadPlugin(function (ui) {
                 if (!row.isConnected || !rail.contains(row)) return; // NEW: replaced timeline rows cannot navigate or grant lesson credit.
                 const cell = item.cellId ? model.getCell(item.cellId) : null, focused = document.activeElement === row; // CHANGE
                 const quickstart = graph.__trellisQuickstart, capture = quickstart?.capture(); // NEW
-                if (cell && model.isVertex(cell)) { bringToFrontAndSelect(cell); quickstart?.recordPlantingAction?.('occupancy-select', capture, { plantingId: item.cellId }); } // CHANGE: native row navigation, rather than a selection observer, supplies the lesson evidence.
+                    if (cell && model.isVertex(cell)) {
+                        const inspection = quickstart?.captureTask?.('inspect:edit', rail);
+                        bringToFrontAndSelect(cell);
+                        if (graph.getSelectionCell() === cell) {
+                            quickstart?.completeTask?.(inspection);
+                            quickstart?.recordPlantingAction?.('occupancy-select', capture, { plantingId: item.cellId });
+                        }
+                    }
                 if (focused) requestAnimationFrame(() => { if (graph.getSelectionCell() === cell) [...document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === item.cellId)?.focus({ preventScroll: true }); }); // NEW: native selection may rebuild the focused row.
             });
             row.addEventListener('keydown', function (evt) { if (evt.key === 'Enter' || evt.key === ' ') { consumeEvt(evt); row.click(); } }); // NEW: reuse the native row callback so each activation is reported once.
@@ -2439,6 +2451,7 @@ Draw.loadPlugin(function (ui) {
 
 
     function positionUIFor(key) {
+        if (graph.__trellisSchedulingMode?.isActive()) { hideUIFor(key); return; }
         const st = clusterStates.get(key); if (!st) return;
         const box = getClusterBBox(key);
         if (!box) { hideUIFor(key); return; }

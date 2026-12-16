@@ -98,7 +98,8 @@ test('task XML and its single stock deduction commit together and survive restar
 }); // CHANGE
 
 test('private commands resolve exact retries and reject changed-content IDs and stale drafts', async t => { // CHANGE
-    const f = await fixture(t), base = await f.store.workspaceRead('inventory', 'a'), change = { kind: 'equipment.save', equipment: { version: 1, items: [{ id: 'hoe', status: 'owned', name: 'Hoe', notes: 'Private hoe' }] } }; // CHANGE
+    const stock = { quantity: 3, storageLocation: 'Private north shed', lastMaintenanceDate: '2026-04-21' };
+    const f = await fixture(t), base = await f.store.workspaceRead('inventory', 'a'), change = { kind: 'equipment.save', equipment: { version: 1, items: [{ id: 'hoe', status: 'owned', name: 'Hoe', notes: 'Private hoe', ...stock }] } };
     await command(f, change, 'equipment', base); const first = await f.store.snapshot(); // CHANGE
     await command(f, change, 'equipment', base); assert.equal((await f.store.snapshot()).sequence, first.sequence); // CHANGE
     await assert.rejects(command(f, { ...change, equipment: { version: 1, items: [] } }, 'equipment', base), /reused/); // CHANGE
@@ -106,6 +107,10 @@ test('private commands resolve exact retries and reject changed-content IDs and 
     assert.throws(() => workspacePrincipal(first, f.canvas, 'b', 'B', 'alice'), /Current owner/); // CHANGE
     assert.throws(() => applyWorkspaceEffects(first, first, { kind: 'workspace-command' }, undefined, f.canvas), /missing/); // CHANGE
     const encoded = JSON.stringify(first); assert.ok(!encoded.includes('Private hoe')); // CHANGE
+    assert.ok(!encoded.includes(stock.storageLocation));
+    const restored = await f.create().workspaceRead('inventory', 'a');
+    const hoe = restored.value.equipment.items.find(item => item.id === 'hoe');
+    for (const [key, value] of Object.entries(stock)) assert.equal(hoe[key], value);
 }); // CHANGE
 
 test('a lost accepted-head reply repairs the private result after restart without a second balance edit', async t => { // CHANGE

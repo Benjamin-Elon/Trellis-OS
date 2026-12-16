@@ -351,7 +351,7 @@ test('cross-year and perennial occupancy clips to the plan year while full dates
     const bar = panel.querySelector('[data-allocation-occupancy-bar="proposed"]');
     const offset = (Date.UTC(2028, 0, 1) - Date.parse(input.weekStarts[0].iso)) / 86400000;
     assert.ok(Math.abs(parseFloat(bar.style.left) - offset / (input.weekStarts.length * 7) * 100) < 1e-9);
-    assert.ok(Math.abs(parseFloat(bar.style.width) - 5 / (input.weekStarts.length * 7) * 100) < 1e-9);
+    assert.ok(Math.abs(parseFloat(bar.style.width) - 4 / (input.weekStarts.length * 7) * 100) < 1e-9);
 });
 
 test('DST dates retain day widths and narrow windows use one horizontal scroll container', () => { // CHANGE
@@ -361,7 +361,7 @@ test('DST dates retain day widths and narrow windows use one horizontal scroll c
     const panel = harness.graph.__trellisBedSuccessionNavigator.showAllocationPreview(input);
     assert.equal(panel.style.width, '296px');
     const bar = panel.querySelector('[data-allocation-occupancy-bar="proposed"]');
-    assert.ok(Math.abs(parseFloat(bar.style.width) - 2 / (53 * 7) * 100) < 1e-9);
+    assert.ok(Math.abs(parseFloat(bar.style.width) - 1 / (53 * 7) * 100) < 1e-9);
     assert.equal(panel.querySelectorAll('[data-allocation-timeline-scroll]').length, 1);
     assert.equal(panel.querySelector('[data-allocation-timeline-scroll]').style.overflowX, 'auto');
 });
@@ -713,7 +713,7 @@ test("Occupancy navigator bars center crop variety names with a planting label c
     assert.equal(tomato.textContent, "Tomato - Very Long Roma Selection");
     assert.equal(tomato.style.textAlign, "center");
     assert.equal(tomato.style.textOverflow, "ellipsis");
-    assert.match(tomato.title, /Tomato - Very Long Roma Selection - 2026-04-01 to 2026-07-01/);
+    assert.match(tomato.title, /Tomato - Very Long Roma Selection - 2026-04-01 to 2026-06-30/);
     assert.equal(visibleOccupancyNavigator(document).querySelector("[data-occupancy-navigator-axis='1']").firstChild.textContent, "Planting"); // CHANGE: full-row navigator includes a left label column.
 });
 
@@ -1078,3 +1078,19 @@ test('allocation preview retains panel, focused week, inspection and scroll stat
     panel.dispatchEvent(new harness.document.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert.equal(panel.querySelector('[role="region"]').hidden, true);
 }); // CHANGE
+
+test('annual occupancy releases its end date while perennial lifespans include their last day', () => {
+    for (const perennial of [false, true]) {
+        const { graph, tiler1 } = makeHarness({
+            secondTiler: true, tiler2State: { x: 12, y: 12, width: 20, height: 20 },
+            tiler1Attrs: perennial
+                ? { perennial: '1', lifespan_start: '2026-12-01', lifespan_end: '2027-01-01' }
+                : { sow_date: '2026-12-01', harvest_end: '2027-01-01' },
+            tiler2Attrs: { sow_date: '2027-01-01', harvest_end: '2027-02-01' }
+        });
+        const api = graph.__trellisBedSuccessionNavigator;
+        const items = api.getSelectedClusterOccupancy(tiler1).items;
+        assert.equal(items.find(item => item.cellId === 'tiler2').active, perennial);
+        assert.equal(items.find(item => item.cellId === 'tiler1').endISO, '2027-01-01');
+    }
+});

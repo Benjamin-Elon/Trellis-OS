@@ -120,7 +120,10 @@ function dashboardContextHarness() {
         "getActiveWorkspaceForSelection", "matchingGardensForPicker", "dashboardDiagramIsOpen",
         "refreshViewportToolbarForSelection", "trellisUsersApi", "selectedCellsForShare", "shareSelectionState",
         "resolveGardenDataExportModule", "exportGardenData", "getToolbarYear", "getModuleCurrentYear", // NEW
-        "getAttrYear", "isValidYear", "toInt", "buildDashboardCsvSingleTable", "csvEscape" // NEW
+        "getAttrYear", "isValidYear", "toInt", "buildDashboardCsvSingleTable", "csvEscape",
+        "computeModuleMetrics", "unitsToAreaM2", "getCropKey", "findPlanCropForTiler",
+        "isTilerGroup", "toNum", "germAdjustedSeeds", "hasCitySet",
+        "shouldRenderTilerGroup", "isPerennialTilerGroup", "harvestEndUtcYear", "getFirstNonEmptyAttr", "parseIsoDateToUtcMs"
     ];
     const functions = names.map(function (name) {
         const node = declarations.find(item => item.type === "FunctionDeclaration" && item.id.name === name);
@@ -155,7 +158,7 @@ function dashboardContextHarness() {
         dashboardDisposed: false, MODULE_CURRENT_YEAR_ATTR: "current_year", // NEW
         ui: { getCurrentFile() { return {}; } },
         ensureViewportToolbar() { return context.toolbar; }, // NEW
-        toolbar: { leftControls: { style: {} }, returnButton: { style: {} }, availabilityNote: {} }, // NEW
+        toolbar: { leftControls: { style: {} }, returnButton: { style: {} }, mapReturn: { style: {} }, availabilityNote: {} },
         window: { TrellisPreferences: { gardenView: () => ({ getYear: garden => Number(garden.attrs.fixturePersonalYear || 2026) }) }, Trellis: { users: { getEligibleShareScopes(cells) {
             shareSelections.push(cells);
             return { ok: cells.length > 0, reason: cells.length ? "" : "Select a scope" };
@@ -187,6 +190,44 @@ function dashboardCell(id, attrs = {}, parent = null) {
     if (parent) parent.children.push(cell);
     return cell;
 } // NEW
+
+test('the Dashboard shows a scheduled annual in January only if harvest continues into January', () => {
+    const { context } = dashboardContextHarness();
+    const crop = dashboardCell('annual', { tiler_group: '1', season_start_year: '2026', harvest_end: '2027-01-01' });
+    assert.equal(context.shouldRenderTilerGroup(crop, 2026), true);
+    assert.equal(context.shouldRenderTilerGroup(crop, 2027), false);
+    crop.attrs.harvest_end = '2027-01-02';
+    assert.equal(context.shouldRenderTilerGroup(crop, 2027), true);
+    crop.attrs.harvest_end = '2027-01-01';
+    crop.attrs.perennial = '1';
+    assert.equal(context.shouldRenderTilerGroup(crop, 2027), true);
+});
+
+test('crop totals exclude the label and padding on a fitted 180 × 90 cm planting', () => {
+    const { loadFittedPlantingGeometry } = require('./helpers/fitted-planting-harness.cjs');
+    const tiler = loadFittedPlantingGeometry();
+    const { context, model } = dashboardContextHarness();
+    const garden = dashboardCell('garden', { label: 'Reference garden' });
+    const proposal = tiler.proposePlantingGeometry({
+        bedCell: { id: 'bed', rotation: 0, getGeometry: () => ({ x: 0, y: 0, width: 180, height: 90 }) },
+        spacingXCm: 30, spacingYCm: 30, vegDiameterCm: 30, allowedOverhangPct: 0,
+        fillAvailableBed: true, overlapPolicy: 'warn', entryISO: '2027-04-01', harvestEndISO: '2027-07-01'
+    });
+    const group = tiler.createPlantingFromProposal({ moduleCell: garden, proposal });
+    Object.assign(group.attrs, { tiler_group: '1', plant_name: 'Lettuce' });
+    garden.children.push(group);
+    model.getGeometry = cell => cell.getGeometry();
+    context.window.USL = { plantingGroup: tiler };
+    Object.assign(context, { UNITS_PER_CM: 1, GROUP_LABEL_BAND_PX: 21,
+        shouldRenderTilerGroup: () => true, getPlanYearObject: () => null });
+    for (const collapsed of ['0', '1']) {
+        group.attrs.lod_collapsed = collapsed;
+        const result = context.computeModuleMetrics(garden, 2027);
+        assert.equal(result.totalActualPlants, 18);
+        assert.equal(result.rows[0].area_m2, 1.62);
+        assert.equal(result.totalAreaM2, 1.62);
+    }
+});
 
 function viewportToolbarSource() {
     const text = source();
@@ -728,7 +769,7 @@ test("garden dashboard picker selection and no-garden create path select and zoo
     assert.doesNotMatch(text, /model\.getGeometry\(moduleCell\)/);
     assert.match(text, /graph\.fitWindow\(bounds, 48\);/);
     assert.doesNotMatch(text, /scrollRectToVisible\(bounds\)/);
-    assert.match(text, /if \(graph\.view && Number\(graph\.view\.scale\) > 1 && graph\.zoomTo\) graph\.zoomTo\(1\);/);
+    assert.match(text, /if \(!graph\.__trellisGeographic\?\.active\(\) && graph\.view && Number\(graph\.view\.scale\) > 1 && graph\.zoomTo\) graph\.zoomTo\(1\);/);
     assert.match(text, /if \(graph\.scrollCellToVisible\) graph\.scrollCellToVisible\(moduleCell, true\);/);
     assert.match(fullSource, /const DEFAULT_MODULE_WIDTH = 160;/);
     assert.match(fullSource, /const DEFAULT_MODULE_HEIGHT = 100;/);
@@ -736,7 +777,15 @@ test("garden dashboard picker selection and no-garden create path select and zoo
     assert.match(text, /if \(graph\.getCenterInsertPoint\) return graph\.getCenterInsertPoint\(moduleBounds\);/);
     assert.match(text, /- moduleBounds\.width \/ 2/);
     assert.match(text, /- moduleBounds\.height \/ 2/);
-    assert.match(text, /modules\.createModuleAtPoint\(visibleViewportGardenInsertPoint\(\), "garden"\)/);
+    const calls = [];
+    const graph = {__trellisSettings:{createGarden:point => calls.push(point)}};
+    const create = new Function('graph','visibleViewportGardenInsertPoint',
+        text.slice(text.indexOf('function createGardenFromDashboard()'),text.indexOf('function runStartupGardenFocusOnce()')) +
+        'return createGardenFromDashboard;')(graph, () => ({x:35,y:50}));
+    create();
+    graph.__trellisGeographic = {active:()=>true, createModule:type=>calls.push(type)};
+    create();
+    assert.deepEqual(calls,[{x:35,y:50},'garden']);
     assert.match(text, /entry\.createGardenBtn\.style\.display = candidates\.length \? "none" : "inline-block";/);
     assert.ok(text.includes('createToolbarButton("Create a new garden", "Create a garden with companion team, task, and roadmap workspaces.", "add")')); // NEW
     assert.ok(text.includes('setButtonDisabled(entry.createGardenBtn, false, "Create a garden with companion team, task, and roadmap workspaces.")')); // NEW: refreshing the toolbar must preserve the creation tooltip.

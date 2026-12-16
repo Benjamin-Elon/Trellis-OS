@@ -294,7 +294,7 @@ test('Garden module overlay uses a single editable bed-style label input', () =>
     const source = readPlantTilerSource();
     const toolbarSource = sourceSlice(source, 'function makeGardenModuleLabelInput', 'function ensureToolbar');
     const labelWriterSource = sourceSlice(source, 'function writeGardenModuleLabel', 'function stopGardenLabelEvent');
-    const attrWriterSource = sourceSlice(source, 'function setCellAttrsNoTxn', 'function cloneXmlValueWithAttrs');
+    const attrWriterSource = sourceSlice(source, 'function setCellAttrsNoTxn', 'function newPlantingValueFromFootprint');
 
     assert.match(source, /let labelInputWrap = null;/);
     assert.match(source, /labelInputWrap = document\.createElement\("div"\);/);
@@ -835,7 +835,8 @@ test('scheduler sibling plant groups clone footprint and attrs without reusing s
     assert.doesNotMatch(helperSource, /geometry\.x = Number\(geometry\.x \|\| 0\) \+/);
     assert.doesNotMatch(helperSource, /attrs\.companion_layout_clamped = "1";/);
     assert.match(helperSource, /const sourceStyle = typeof sourceCell\.getStyle === "function" \? sourceCell\.getStyle\(\) : sourceCell\.style;/); // CHANGE
-    assert.match(helperSource, /const style = upsertStyleKV\(sourceStyle \|\| groupFrameStyle\(\), "connectable", "0"\);/); // CHANGE
+    assert.match(helperSource, /newPlantingValueFromFootprint\(sourceCell, opts.attributes\)/);
+    assert.match(helperSource, /upsertStyleKV\(groupFrameStyle\(\), 'rotation', rotation\)/);
     assert.match(helperSource, /const group = new mxCell\(value, geometry, style\);/); // CHANGE
     assert.match(helperSource, /group\.setVertex\(true\);/);
     assert.match(helperSource, /activeGraphArg\.addCell\(group, parent\);/);

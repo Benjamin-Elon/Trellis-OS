@@ -27,6 +27,16 @@ The Visitor and BedOnly assertions in `test/scheduler-managed-editing.test.cjs` 
 
 Local evidence is under `.test-artifacts/presentation-stability/`. The three report directories are `campaign-1`, `campaign-2` and `campaign-final`, each with a Markdown report, JSON and raw reporter events. Baseline and diagnostic summaries are in `measure.ndjson` and `profile.ndjson`. Early desktop attempts are retained, including startup stalls, a temporary-library lock, one failed child cleanup, the initially undated neighbor and coordinator readiness failures. None count as successful retries. <!-- NEW -->
 
+### Community bed permission follow-up
+
+The two managed scheduling assertions above had different resolutions. Visitor
+now receives the planting refusal before the task-board check. A Gardener grant
+on an individual bed now permits scheduling there, including task creation.
+The managed test checks save, Undo, save, Redo, save and a manual bed task.
+The peer submissions test exercises two signed gardeners, rejects neighboring
+planting and task edits, and checks the reopened state. See
+[Community garden plots](syncthing-integration.md#community-garden-plots).
+
 ## Original remediation follow-up · 13 December 2026
 
 The findings below describe the original failures. The working tree now includes fixes for H1–H5 and D1. The original private session remains unidentified. No file migration or protocol change is required. <!-- NEW -->

@@ -224,7 +224,7 @@
         function catalog(cell, kind, options = {}) {
             const garden = gardenFor(cell) || cell; C.requireGarden(garden); // CHANGE
             const store = options.draft ? drafts.get(draftKey(garden))?.candidate || read(garden) : read(garden);
-            const accepted = C.catalog(store, kind, attr(cell, C.PIN) || store.current);
+            const accepted = C.catalog(store, kind, attr(cell, C.PIN) || store.current, options.itemId);
             if (!accepted) throw new Error('The garden is missing its accepted ' + kind + ' definitions.');
             const operational = json(garden, kind, {}), archived = json(garden, 'trellis_reference_operations_json', {})[kind] || {}; // CHANGE
             if (accepted.items && operational.items) accepted.items.forEach(item => {
@@ -267,9 +267,24 @@
             if (!owner(cell)) throw new Error('Only the new garden owner can initialize its definitions.');
             if (attr(cell, C.ATTR) || attr(cell, 'trellis_reference_pending') !== '1') throw new Error('Only a new garden awaiting its first settings can initialize definitions.'); // NEW
             users()?.getDiagramKey?.({ create: true }); // NEW: private draft keys use the existing stable diagram identity.
+            return prepareDefinitions(cell, source);
+        }
+        // Prepare and validate a snapshot without assigning a diagram ID or adding a cell.
+        async function prepareGarden(source = null) {
+            if (source) {
+                const current = (await templates(null)).find(item => C.equal(item.source, source.source));
+                // Each template export assigns a fresh manifest ID even when its definitions are unchanged.
+                const heads = store => store.manifests[store.current].heads;
+                if (!current?.source?.gardenId || !C.equal(heads(current.references), heads(source.references)))
+                    throw new Error('The selected template changed or is unavailable. Choose local defaults or reopen setup.');
+            }
+            return prepareDefinitions(null, source);
+        }
+        async function prepareDefinitions(cell, source) {
             const original = attr(cell, C.ATTR), userId = actor(), diagramRoot = model.getRoot();
             const shared = !source && pageGardens().find(entry => entry.cell !== cell && owner(entry.cell) && attr(entry.cell, C.ATTR)); // CHANGE: new gardens reuse the owner's verified portable identities across pages.
-            let store = source ? C.template(source.references) : shared ? C.template(read(shared.cell)) : C.capture((await request('defaults')).snapshot, null, { source: 'local-defaults' }); // CHANGE
+            const snapshot = source || shared ? null : (await request('defaults')).snapshot;
+            let store = source ? C.template(source.references) : shared ? C.template(read(shared.cell)) : C.capture(snapshot, null, { source: 'local-defaults' }); // CHANGE
             const equipment = graph.__trellisEquipment?.starterDefinitions?.(), irrigation = graph.__trellisIrrigationPlanner; // CHANGE
             const defaults = {
                 equipment_inventory_json: equipment?.equipment_inventory_json || { version: 1, items: [] }, // CHANGE
@@ -280,14 +295,33 @@
                 task_recipe_library_json: { version: 1, items: [] }
                 , scheduler_climate_model_defaults_json: root.USL?.scheduler?.referenceDefaults?.climatePolicy || {}, scheduler_climate_model_plant_overrides_json: {} // NEW
             };
-            const missing = Object.fromEntries(C.CATALOGS.filter(kind => kind !== 'task_recipe_defaults_json' && !C.catalog(store, kind)).map(kind => [kind, C.resetInventory(kind, defaults[kind])])); store = C.putCatalogBatch(store, missing, { source: 'creation-defaults' }); // CHANGE: absent recipe assignments stay empty until explicitly saved.
+            // Immutable references reuse the schema and bounds checks across catalog reads.
+            if (snapshot) C.freeze(store);
+            const missing = Object.fromEntries(C.CATALOGS.filter(kind => kind !== 'task_recipe_defaults_json' && !C.catalog(store, kind)).map(kind => [kind, C.resetInventory(kind, defaults[kind])]));
+            // A template carries its own defaults, including any deliberate opt-outs.
+            if (snapshot && root.TrellisStarterRecipes) Object.assign(missing,
+                root.TrellisStarterRecipes.create(snapshot.tables, defaults.task_type_registry_json));
+            store = C.putCatalogBatch(store, missing, { source: 'creation-defaults' });
             await request('validate', { store });
-            if (original !== attr(cell, C.ATTR) || userId !== actor() || diagramRoot !== model.getRoot() || model.getCell(cell.id) !== cell) throw new Error('The garden changed while preparing its defaults.');
-            return { store, source, replaceStore(next) { C.validate(next); store = next; this.store = next; }, finalize(cityId) { store = C.creationSnapshot(store, cityId); this.store = store; }, apply() { // CHANGE: setup city drafts update the same store finalized by first save.
-                if (original !== attr(cell, C.ATTR) || !owner(cell) || userId !== actor()) throw new Error('The garden changed. Prepare its settings again.');
+            if (referencesDisposed || original !== attr(cell, C.ATTR) || userId !== actor() || diagramRoot !== model.getRoot() || cell && model.getCell(cell.id) !== cell) throw new Error('The garden changed while preparing its defaults.');
+            const existing = cell;
+            return { store, source, replaceStore(next) { C.validate(next); store = next; this.store = next; }, finalize(cityId) { store = C.creationSnapshot(store, cityId); this.store = store; }, apply(target) {
+                const cell = existing || target;
+                if (!cell || referencesDisposed || diagramRoot !== model.getRoot() || model.getCell(cell.id) !== cell ||
+                    attr(cell, 'trellis_reference_pending') !== '1' || original !== attr(cell, C.ATTR) || !owner(cell) || userId !== actor())
+                    throw new Error('The garden changed. Prepare its settings again.');
                 set(cell, C.ATTR, store); set(cell, 'trellis_reference_pending', '0');
-                for (const kind of C.CATALOGS) if (kind !== 'equipment_inventory_json' && C.catalog(store, kind)) set(cell, kind, C.resetInventory(kind, C.catalog(store, kind))); // CHANGE: optional assignment catalogs remain absent; inventory balances stay private.
-                if (source) { set(cell, 'trellis_template_source_json', source.source); for (const [key, value] of Object.entries(source.settings || {})) if (key !== 'geometry' && !key.startsWith('plant_circle_max_')) set(cell, key, value); } // CHANGE: ignore legacy library-template budgets.
+                C.freeze(store);
+                for (const kind of C.CATALOGS) {
+                    if (kind === 'equipment_inventory_json') continue;
+                    const payload = C.catalog(store, kind);
+                    if (payload) set(cell, kind, C.resetInventory(kind, payload));
+                }
+                if (source) {
+                    set(cell, 'trellis_template_source_json', source.source);
+                    // A draft writes the reviewed margin to the style. Never copy identity or location fields.
+                    if (existing) for (const key of SETTINGS) if (source.settings?.[key] != null) set(cell, key, source.settings[key]);
+                }
             } };
         }
         function messages(cell) { return json(cell, C.PROPOSALS, { version: 1, requests: [], decisions: [] }); }
@@ -355,7 +389,10 @@
                 const operations = json(cell, 'trellis_reference_operations_json', {}); // NEW
                 for (const [kind, keys] of Object.entries(C.OPERATIONAL)) { operations[kind] ||= {}; for (const item of json(cell, kind, {}).items || []) operations[kind][item.id] = Object.fromEntries(keys.filter(key => item[key] !== undefined).map(key => [key, C.clone(item[key])])); } set(cell, 'trellis_reference_operations_json', operations); // NEW: operational history is separate from immutable reusable definitions and omitted from templates.
                 set(cell, C.ATTR, preview.store); set(cell, C.PROPOSALS, log);
-                for (const kind of C.CATALOGS) { const accepted = C.catalog(preview.store, kind); if (!accepted) continue; const current = catalog(cell, kind); set(cell, kind, { ...accepted, ...(current?.items ? { items: accepted.items.map(item => { const old = current.items.find(value => value.id === item.id); const next = C.resetInventory(kind, { items: [item] }).items[0]; if (old) (C.OPERATIONAL[kind] || []).forEach(key => { if (old[key] !== undefined) next[key] = old[key]; }); return next; }) } : {}) }); }
+                for (const kind of C.CATALOGS) {
+                    // The reference store already carries tool definitions. Private inventory lives in the owner workspace.
+                    if (kind === 'equipment_inventory_json' && root.TrellisOwnerWorkspace) continue;
+                    const accepted = C.catalog(preview.store, kind); if (!accepted) continue; const current = catalog(cell, kind); set(cell, kind, { ...accepted, ...(current?.items ? { items: accepted.items.map(item => { const old = current.items.find(value => value.id === item.id); const next = C.resetInventory(kind, { items: [item] }).items[0]; if (old) (C.OPERATIONAL[kind] || []).forEach(key => { if (old[key] !== undefined) next[key] = old[key]; }); return next; }) } : {}) }); }
                 preview.recalculations?.forEach(item => item.apply()); // CHANGE: definitions, consumer pins, schedules and generated tasks share one graph transaction.
             });
             root.dispatchEvent(new CustomEvent('trellisReferencesChanged', { detail: { gardenId: cell.id } })); return decision;
@@ -463,6 +500,7 @@
                         const setupLabels = { 'table:Plants': 'Crop settings', 'table:PlantVarieties': 'Variety settings', 'table:PlantTaskTemplates': 'Legacy task defaults', 'table:VarietyTaskTemplates': 'Legacy variety task defaults', 'table:PlantGrowthStages': 'Grown-for stage', task_recipe_library_json: 'Task recipe', task_recipe_defaults_json: 'Default task recipe' }; // CHANGE
                         const kindLabel = setupLabels[item.candidate.kind] || item.candidate.kind; // CHANGE
                         const label = document.createElement('label'), check = document.createElement('input'); check.type = 'checkbox'; check.checked = !decided.has(item.entityId); check.disabled = decided.has(item.entityId); checked.push({ check, item }); label.appendChild(check); label.appendChild(document.createTextNode(kindLabel + ': ' + (item.candidate.data.plant_name || item.candidate.data.city_name || item.candidate.data.item?.name || item.candidate.data.item?.id || item.candidate.data.recipe_name || item.candidate.data.stage_label || item.candidate.data.name || item.entityId) + (!item.base ? ' (new distinct entity)' : '') + (decided.has(item.entityId) ? ' — decided' : ''))); box.appendChild(label); box.appendChild(document.createElement('br')); // CHANGE
+                        if (item.candidate.artwork) root.TrellisCropArt?.thumbnail(label, item.candidate.data.plant_name, item.candidate.artwork);
                         const details = document.createElement('details'); text(details, 'Base and proposed definition'); const pre = document.createElement('pre'); pre.textContent = JSON.stringify({ base: item.base, candidate: item.candidate }, null, 2); details.appendChild(pre); box.appendChild(details);
                         details.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
                         if (owner(cell) && !decided.has(item.entityId) && !read(cell).manifests[read(cell).current].heads[item.entityId]) { // NEW
@@ -528,7 +566,7 @@
                 return { garden: cell, gardenId: String(cell.id), pageId: pageId(page), diagramId: diagramId(), methodLabels, name: (page && page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(cell, 'garden_name') || attr(cell, 'label') || cell.id) }; // CHANGE
             }); // CHANGE
         } // CHANGE
-        const api = { read, owner, editor, defaultAccess, gardenFor, activeGarden, recipeGardens, validateGardenFile, sqlContext, saveDefaults, query, catalog, saveCatalog, saveCatalogBatch, snapshot, templates, initialize, submit, preview, commit, reject, messages, renderMessages, renderChanges, attachEditor, pendingCount, pin, consumerCell, scopeForConsumer, changeAllowed, putDraft, drafts, getDraft: cell => drafts.get(draftKey(cell)), isDraftReady: cell => draftReady.has(draftKey(cell)) || drafts.has(draftKey(cell)), restoreDraft, persistDraft, flushDrafts: () => Promise.all([...draftWrites.values()]), settings, request }; // CHANGE
+        const api = { read, owner, editor, defaultAccess, gardenFor, activeGarden, recipeGardens, validateGardenFile, sqlContext, saveDefaults, query, catalog, saveCatalog, saveCatalogBatch, snapshot, templates, initialize, prepareGarden, submit, preview, commit, reject, messages, renderMessages, renderChanges, attachEditor, pendingCount, pin, consumerCell, scopeForConsumer, changeAllowed, putDraft, drafts, getDraft: cell => drafts.get(draftKey(cell)), isDraftReady: cell => draftReady.has(draftKey(cell)) || drafts.has(draftKey(cell)), restoreDraft, persistDraft, flushDrafts: () => Promise.all([...draftWrites.values()]), settings, request }; // CHANGE
         graph.__trellisReferences = api; root.Trellis = root.Trellis || {}; root.Trellis.references = api;
         // CHANGE: the retired References manager contributes no action or menu entry; editors and Messages host its remaining workflows.
         function releaseReferences() { drafts.clear(); draftLoads.clear(); draftReady.clear(); for (const context of [...contexts]) context.release().catch(() => {}); } // CHANGE

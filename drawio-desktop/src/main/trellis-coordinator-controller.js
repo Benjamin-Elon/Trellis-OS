@@ -12,7 +12,7 @@ import { HOSTING_HANDBACK_MS } from './trellis-hosting-policy.js'; // NEW
 export function createCoordinatorController({ canvas, deviceId, keys, store, writeAtomic, writeImmutable, onPublish = async () => {}, persist = async () => {}, capabilities = SYNC_PROTOCOL.capabilities, monotonic = () => performance.now(), now = Date.now, candidatesFor = state => coordinatorCandidates(canvas, state.xml, state.backupConsents || canvas.backupConsents || [], state), handoffDevices = available => available }) { // CHANGE: planned offers may probe candidates; takeover selection uses observed availability only.
     const root = path.join(canvas.folderPath, '.trellis', 'collaboration-v' + (canvas.protocolVersion || SYNC_PROTOCOL.garden), 'coordination'), health = createCoordinatorHealth({ monotonic }); // CHANGE
     let queue = Promise.resolve(), heartbeatQueue = Promise.resolve(), lastVerifiedState = null, challenge = null, pendingOffer = null, verifiedCoordinator = null, status = { available: false, reason: 'Waiting for a verified coordinator response.' }, generation = 0, reconciliationCursor = null, summaryRequest = null; // CHANGE
-    let availabilityPublishedAt = 0; const probes = new Map(); const answeredProbes = new Map(); let pendingStarted = 0, offered = new Set(), transitionPublished = false; // NEW
+    let availabilityPublishedAt = 0; const probes = new Map(); const answeredProbes = new Map(); let pendingStarted = 0, shutdownDeadline = null, offered = new Set(), transitionPublished = false; // NEW
     const announcements = new Set(); // NEW: owned transport hints drain on shutdown without delaying nonce handling.
     let readinessTask = null, readinessPending = false, readinessAt = 0, readinessKey = null; // NEW
     let handback = null; // NEW
@@ -138,12 +138,23 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
                 } catch (error) { if (['ABORT_ERR', 'EIO', 'ENOSPC'].includes(error.code)) throw error; } // CHANGE
             } // CHANGE
         } // CHANGE
-        if (localCoordinator && pendingOffer && !transitionPublished && monotonic() - pendingStarted > 10000) { // NEW
-            const withdraw = pendingOffer.withdraw === true; offered.add(pendingOffer.successorDeviceId); pendingOffer = null; // NEW
-            const remaining = new Set([...available].filter(id => !offered.has(id))); // NEW
-            const attempt = await requestHandoff(remaining, undefined, { withdraw, retry: true }); // NEW
-            if (!attempt.pending) status = { available: eligible, coordinatorDeviceId: deviceId, reason: 'No backup completed the readiness check. Retry when a backup is ready.' }; // NEW
-        } // NEW
+        if (localCoordinator && pendingOffer && !transitionPublished) {
+            // A shutdown has its own deadline. Rotate to another eligible backup after
+            // ten seconds, but keep the last signed offer while its reply is in flight.
+            const expired = shutdownDeadline !== null && now() >= shutdownDeadline;
+            const successor = pendingOffer.successorDeviceId;
+            const alternative = candidates.some(item => item.deviceId !== deviceId && item.deviceId !== successor &&
+                available.has(item.deviceId) && !offered.has(item.deviceId));
+            const rotate = monotonic() - pendingStarted > 10000 && (shutdownDeadline === null || alternative);
+            if (expired || rotate || !candidates.some(item => item.deviceId === successor)) {
+                const withdraw = pendingOffer.withdraw === true;
+                offered.add(successor);
+                pendingOffer = null;
+                const remaining = new Set([...available].filter(id => !offered.has(id)));
+                const attempt = !expired && await requestHandoff(remaining, undefined, { withdraw, retry: true });
+                if (!attempt?.pending) status = { available: eligible, coordinatorDeviceId: deviceId, reason: 'No backup completed the readiness check. Retry when a backup is ready.' };
+            }
+        }
         if (localCoordinator && pendingOffer && canonical(pendingOffer.parent) !== canonical({ epoch: state.epoch, sequence: state.sequence, hash: state.headHash })) { // CHANGE: edits committed before fencing require a fresh offer and successor proof.
             const target = pendingOffer.successorDeviceId, withdraw = pendingOffer.withdraw === true; pendingOffer = null; // CHANGE // CHANGE: a superseded offer cannot keep the predecessor unavailable indefinitely.
             await requestHandoff(handoffDevices(available), target, { withdraw, retry: true }); // CHANGE: directory readiness can establish availability even when connection telemetry is missing.
@@ -155,7 +166,7 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
                 const readiness = await store.coordinatorReadiness(); assertActive(); await publish(path.join(root, 'ready', offer.id + '.json'), readiness.payload); // CHANGE: preserve unchanged signed readiness and announce it immediately.
             } else if (localCoordinator && pendingOffer?.id === offer.id) { // CHANGE // NEW
                 const readiness = await optional(path.join(root, 'ready', offer.id + '.json')), candidate = candidates.find(candidate => candidate.deviceId === offer.successorDeviceId); // NEW
-                if (readiness && candidate) { // NEW
+                if (readiness && candidate && (shutdownDeadline === null || now() < shutdownDeadline)) { // NEW
                     const record = signRecord(scoped({ kind: 'coordinator-transition', parent: offer.parent, checkpointId: offer.checkpointId, successorDeviceId: candidate.deviceId, successorPublicKey: candidate.publicKey, rank: candidate.rank, ...(candidate.successionOrder === undefined ? {} : { successionOrder: candidate.successionOrder, coordinationSnapshot: coordinationSnapshotHash(state) }), ...(offer.withdraw ? { withdraw: true } : {}), mode: 'planned', authorDeviceId: deviceId, readiness, ...(position.authority ? { authority: position.authority } : {}), ...(position.projectAuthority ? { projectAuthority: position.projectAuthority } : {}), ...(position.communityProofId ? { parentEvidenceId: position.communityProofId } : {}), ...(position.communityProofRef ? { parentEvidenceRef: (await store.coordinationPosition({ candidateIds: [candidate.deviceId] })).communityProofRef } : {}) }), keys.privateKey); // NEW
                     verifyTransition(record, state, position.checkpointId); assertActive(); await publishTransition(record); transitionPublished = true; // CHANGE
                     return status = { available: false, draining: true, coordinatorDeviceId: deviceId, reason: 'Waiting for the successor checkpoint.' }; // CHANGE: writes remain fenced until the verified successor acknowledges the final revision.
@@ -186,7 +197,11 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
     } // NEW
     async function requestHandoff(available, target, options = {}) { // CHANGE // NEW
         const expected = generation; // NEW
-        if (!options.retry) { offered = new Set(); transitionPublished = false; } // NEW
+        if (!options.retry) {
+            offered = new Set();
+            transitionPublished = false;
+            shutdownDeadline = Number.isFinite(options.deadline) ? options.deadline : null;
+        }
         if (!capabilities.handoff) throw new Error('Coordinator handoff is not available.'); // NEW
         if (canvas.coordinatorDeviceId !== deviceId) return { complete: true }; // NEW
         const state = await store.snapshot(), candidates = candidatesFor(state).filter(candidate => candidate.deviceId !== deviceId && available.has(candidate.deviceId)); // CHANGE
@@ -232,5 +247,5 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
             } throw proofError('PROOF_COORDINATOR_TIMEOUT', 'Directory coordinator response timed out.'); // NEW
         } finally { signal?.removeEventListener('abort', cancel); cancel(); } // CHANGE: timeout releases the original slot even if a fixture clock or accepted-state read is stalled.
     } // NEW
-    return { flush: async () => { await Promise.allSettled([heartbeatQueue, queue]); await Promise.allSettled([...announcements]); }, requestProofSummary, pulse: () => pulse(), advanceHandoff: available => run(() => advanceHandoff(available)), tick: available => run(() => tick(available)), probeAvailability: available => run(() => probeAvailability(available)), readyDevices, requestHandoff: (available, target, options) => run(() => requestHandoff(available, target, options)), status: () => structuredClone(status), cancel() { generation++; lastVerifiedState = null; } }; // CHANGE
+    return { flush: async () => { await Promise.allSettled([heartbeatQueue, queue]); await Promise.allSettled([...announcements]); }, requestProofSummary, pulse: () => pulse(), advanceHandoff: available => run(() => advanceHandoff(available)), tick: available => run(() => tick(available)), probeAvailability: available => run(() => probeAvailability(available)), readyDevices, requestHandoff: (available, target, options) => run(() => requestHandoff(available, target, options)), status: () => structuredClone(status), cancel() { generation++; lastVerifiedState = null; if (shutdownDeadline !== null && !transitionPublished) pendingOffer = null; } }; // CHANGE
 } // NEW

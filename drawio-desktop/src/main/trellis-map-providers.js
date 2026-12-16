@@ -1,11 +1,11 @@
 /** Native, provider-specific clients. Only accepted cover keys reach these functions. */ // NEW
 import '../../drawio/src/main/webapp/maps/pmtiles.js';
 const limit=4*1024*1024;
-async function request(url,signal,options={}) {
-    return fetch(url,{redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),
+export async function request(fetchMap,url,signal,options={},timeout=20000) {
+    return fetchMap(url,{redirect:'error',credentials:'omit',signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)]),
         ...options,headers:{'User-Agent':'Trellis Desktop regional maps',...options.headers}});
 }
-async function bounded(response,maximum=limit) {
+export async function bounded(response,maximum=limit) {
     const parts=[];let size=0;
     for await(const data of response.body) {
         size+=data.length;
@@ -16,7 +16,7 @@ async function bounded(response,maximum=limit) {
 }
 
 /** Use the supplied PMTiles reader for directory traversal and range requests, never fetch the whole planet. */
-export async function vectorSource(signal,now=Date.now()) {
+export async function vectorSource(signal,now=Date.now(),fetchMap=fetch) {
     for(let age=1;age<=5;age++) {
         const date=new Date(now-age*86400000).toISOString().slice(0,10).replaceAll('-','');
         const url='https://build.protomaps.com/'+date+'.pmtiles';
@@ -24,7 +24,7 @@ export async function vectorSource(signal,now=Date.now()) {
             getKey:()=>url,
             async getBytes(offset,length) {
                 if(length>limit) throw Error('Oversized map range.');
-                const result=await request(url,signal,{headers:{Range:'bytes='+offset+'-'+(offset+length-1)}});
+                const result=await request(fetchMap,url,signal,{headers:{Range:'bytes='+offset+'-'+(offset+length-1)}});
                 if(result.status!==206) {await result.body?.cancel();throw Error('Map range unavailable.');}
                 const data=await bounded(result,length);
                 return {data:Uint8Array.from(data).buffer};
@@ -41,13 +41,13 @@ export async function vectorSource(signal,now=Date.now()) {
 }
 
 /** Select a redistributable individual image covering the garden, with an attributable source. */
-export async function aerialSource(point,signal,zoom=18) {
+export async function aerialSource(point,signal,zoom=18,fetchMap=fetch) {
     // Query the containing tile. Providers do not need the garden's precise anchor. // NEW
     const n=2**zoom, x=Math.floor((point.lng+180)/360*n)%n;
     const y=Math.max(0,Math.min(n-1,Math.floor((1-Math.asinh(Math.tan(point.lat*Math.PI/180))/Math.PI)/2*n)));
     const lat=row=>Math.atan(Math.sinh(Math.PI*(1-2*row/n)))*180/Math.PI;
     const bbox=[x/n*360-180,lat(y+1),(x+1)/n*360-180,lat(y)];
-    const result=await request('https://api.imagery.hotosm.org/stac/search',signal,{method:'POST',
+    const result=await request(fetchMap,'https://api.imagery.hotosm.org/stac/search',signal,{method:'POST',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({collections:['openaerialmap'],limit:50,
             bbox})});
     if(!result.ok) throw Error('OpenAerialMap catalogue unavailable.');
@@ -58,9 +58,9 @@ export async function aerialSource(point,signal,zoom=18) {
     if(!image) return null;
     const props=image.properties;
     const credit=['OpenAerialMap',props.attribution || props.providers?.[0]?.name,props.license,image.id].filter(Boolean).join(' · ');
-    return {credit,max:24,async tile(xyz) {
+    return {id:'oam',credit,max:24,year:props.datetime?.slice(0,4),resolution:props.gsd,async tile(xyz) {
         const url='https://tiles.imagery.hotosm.org/raster/collections/openaerialmap/items/'+image.id+'/tiles/WebMercatorQuad/'+xyz.join('/')+'.png?assets=visual';
-        const response=await request(url,signal);
+        const response=await request(fetchMap,url,signal);
         if ([204,404].includes(response.status)) return Buffer.alloc(0);
         if(!response.ok || !response.headers.get('content-type')?.startsWith('image/png')) throw Error('Regional image unavailable.');
         const data=await bounded(response);

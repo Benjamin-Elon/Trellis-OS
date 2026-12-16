@@ -8,7 +8,15 @@
     function input(value, update, type = 'text') { const node = el('input'); node.type = type; node.value = value ?? ''; if (type === 'number') { node.min = '0'; node.step = 'any'; } node.addEventListener('input', () => update(node.value)); return node; } // NEW
     function select(rows, value, update) { const node = el('select'); for (const row of rows) { const option = el('option', row.name); option.value = row.id; node.append(option); } node.value = value || ''; node.addEventListener('change', () => update(node.value)); return node; } // NEW
     function button(label, action, kind = '', tooltip) { const node = el('button', label, 'procurement-button ' + kind); node.type = 'button'; if (tooltip) node.title = tooltip; node.addEventListener('click', action); return node; } // NEW // CHANGE: P2 tooltip scope and prerequisites.
-    function table(headers) { const scroll = el('div', undefined, 'procurement-scroll'), node = el('table'), head = el('thead'), row = el('tr'), body = el('tbody'); for (const name of headers) { const cell = el('th', name); cell.scope = 'col'; row.append(cell); } head.append(row); node.append(head, body); scroll.append(node); return { scroll, body }; } // NEW
+    function table(headers) { const scroll = el('div', undefined, 'procurement-scroll'), node = el('table'), head = el('thead'), row = el('tr'), body = el('tbody'); for (const name of headers) { const cell = el('th', name); cell.scope = 'col'; row.append(cell); } head.append(row); node.append(head, body); scroll.append(node); return { scroll, body, append(tr) {
+        Array.from(tr.cells).forEach((cell, index) => {
+            if (!headers[index] || cell.colSpan > 1) return;
+            cell.dataset.column = headers[index];
+            const controls = cell.querySelectorAll('input,select');
+            if (controls.length === 1 && !controls[0].closest('label') && !controls[0].hasAttribute('aria-label')) controls[0].setAttribute('aria-label', headers[index]);
+        });
+        body.append(tr);
+    } }; } // NEW
     function td(row, value) { const cell = el('td'); if (value?.nodeType) cell.append(value); else cell.textContent = value ?? ''; row.append(cell); return cell; } // NEW
     function download(name, content, type = 'text/csv;charset=utf-8') { const url = URL.createObjectURL(new Blob([content], { type })), link = el('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); } // NEW
     function installStyles() { // NEW
@@ -24,6 +32,19 @@
             '.procurement-button{background:var(--trellis-surface-base,#fffdfa);color:var(--trellis-blue-border,#2563eb);border:1px solid currentColor;border-radius:5px;padding:7px 12px;cursor:pointer}.procurement-button.confirm{color:var(--trellis-green,#23703b)}.procurement-button.danger{color:var(--trellis-red,#b91c1c)}.procurement-button:disabled{opacity:.5;cursor:not-allowed}', // NEW
             '.procurement-list{display:flex;flex-direction:column;gap:9px}.procurement-list button{text-align:left;white-space:normal}.procurement-list button[aria-pressed=true]{background:var(--trellis-blue-soft,#eff6ff);box-shadow:inset 3px 0 var(--trellis-blue-border,#2563eb)}', // NEW
             '.procurement-scroll{max-width:100%;overflow:auto}.trellis-procurement table{width:100%;border-collapse:collapse}.trellis-procurement th,.trellis-procurement td{padding:9px;text-align:left;border-bottom:1px solid var(--trellis-surface-border,#d7cbba);vertical-align:top}.trellis-procurement th{background:var(--trellis-surface-header,#ece4d7)}.trellis-procurement td input{min-width:75px;width:100%}', // NEW
+            `.trellis-procurement .procurement-scroll{container:products / inline-size}
+            .trellis-procurement th{overflow-wrap:normal}
+            @container products (max-width:980px){
+                .trellis-procurement table,.trellis-procurement tbody{display:block}
+                .trellis-procurement thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+                .trellis-procurement tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 0;border-top:1px solid var(--trellis-surface-border,#d7cbba)}
+                .trellis-procurement tbody td{display:flex;flex-direction:column;gap:5px;padding:0;border:0;min-width:0}
+                .trellis-procurement td[data-column]::before{content:attr(data-column);font-size:13px;font-weight:600;color:var(--trellis-surface-muted,#6b6054)}
+                .trellis-procurement td:last-child,.trellis-procurement td[colspan]{grid-column:1/-1}
+                .trellis-procurement td>*{min-width:0;max-width:100%}
+                .trellis-procurement td button{white-space:normal}
+            }
+            @container products (max-width:460px){.trellis-procurement tbody tr{grid-template-columns:minmax(0,1fr)}}`,
             '.procurement-notice{padding:10px;border-left:3px solid var(--trellis-blue-border,#2563eb);background:var(--trellis-blue-soft,#eff6ff);margin:10px 0}.procurement-notice.warning{border-color:#b77918;background:var(--trellis-warning-soft,#fffbeb);color:var(--trellis-surface-ink,#3d352c)}', // NEW
             '.procurement-muted{font-size:12px;color:var(--trellis-surface-muted,#6b6054)}', // NEW
             '.csa-availability-scroll{overflow:auto;margin:12px 0}.csa-availability{min-width:600px;width:100%;border-collapse:collapse}.csa-availability th,.csa-availability td{padding:9px;border-bottom:1px solid var(--trellis-surface-border,#d7cbba);text-align:left}.csa-availability td{position:relative;background:repeating-linear-gradient(to right,transparent 0,transparent calc(25% - 1px),var(--trellis-surface-border,#d7cbba) calc(25% - 1px),var(--trellis-surface-border,#d7cbba) 25%)}', // NEW
@@ -70,8 +91,8 @@
             editor.replaceChildren(); const grid = table(['Crop name', 'Crop reference', 'From', 'To', '']); // NEW
             draft.forEach((row, index) => { // NEW
                 row.periods ||= [{ from: season.pickups[0].plannedDate, to: season.pickups.at(-1).plannedDate }]; // NEW
-                row.periods.forEach((period, periodIndex) => { const tr = el('tr'); td(tr, input(row.name, value => row.name = value)); td(tr, input(row.cropRef, value => row.cropRef = value)); td(tr, input(period.from, value => period.from = value, 'date')); td(tr, input(period.to, value => period.to = value, 'date')); td(tr, button('Remove period', () => { row.periods.splice(periodIndex, 1); if (!row.periods.length) draft.splice(index, 1); render(); }, 'danger', "Remove this availability period from the current draft.")); grid.body.append(tr); }); // NEW // CHANGE: P2 tooltip scope and prerequisites.
-                const controls = el('tr'); const cell = td(controls, button('Add availability period', () => { row.periods.push({ from: season.pickups[0].plannedDate, to: season.pickups.at(-1).plannedDate }); render(); })); cell.colSpan = 5; grid.body.append(controls); // NEW
+                row.periods.forEach((period, periodIndex) => { const tr = el('tr'); td(tr, input(row.name, value => row.name = value)); td(tr, input(row.cropRef, value => row.cropRef = value)); td(tr, input(period.from, value => period.from = value, 'date')); td(tr, input(period.to, value => period.to = value, 'date')); td(tr, button('Remove period', () => { row.periods.splice(periodIndex, 1); if (!row.periods.length) draft.splice(index, 1); render(); }, 'danger', "Remove this availability period from the current draft.")); grid.append(tr); }); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                const controls = el('tr'); const cell = td(controls, button('Add availability period', () => { row.periods.push({ from: season.pickups[0].plannedDate, to: season.pickups.at(-1).plannedDate }); render(); })); cell.colSpan = 5; grid.append(controls); // NEW
             }); // NEW
             editor.append(grid.scroll, button('Add crop', () => { const keys = Object.values(season.resources || {}).map(resource => JSON.parse(resource.key)[0]); draft.push({ id: uid('crop'), cropRef: keys[0] || '', name: '', periods: [{ from: season.pickups[0].plannedDate, to: season.pickups.at(-1).plannedDate }] }); render(); })); // NEW
         } // NEW
@@ -79,10 +100,10 @@
         actions.append(button('Preview availability', () => run(() => { const rows = P().availability(draft); renderAvailability(preview, rows, season.pickups); previewed = JSON.stringify(rows); })), button('Publish reviewed availability', () => run(async () => { const rows = P().availability(draft); if (previewed !== JSON.stringify(rows)) { renderAvailability(preview, rows, season.pickups); previewed = JSON.stringify(rows); throw new Error('Review the updated preview, then publish the availability summary.'); } await publish(rows); }), 'confirm', "Publish the reviewed crop-availability periods.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         panel.append(editor, actions, preview); host.append(panel); render(); // NEW
     } // NEW
-    async function mount({ view, cataloguesPanel, purchasingPanel, options = {} }) { // NEW
+    async function mount({ view, cataloguesPanel, purchasingPanel, options = {}, openOrders }) { // NEW
         installStyles(); cataloguesPanel.classList.add('trellis-procurement'); purchasingPanel.classList.add('trellis-procurement'); // NEW
         const api = root.trellisInventories; let loading = false, starterDraft = null, stockDirty = false; // CHANGE
-        let disposed = false, current, selectedProject = options.garden?.diagramId || options.ui?.editor?.graph?.__trellisSharing?.context?.().diagramId || '', selectedGarden = '', year = Number(options.year) || new Date().getFullYear(), section = 'seeds', selectedCatalogue = '', purchasingTab = 'Bill of materials', editorDraft = null, dirty = false, communityId = '', communityCatalogues = [], generation = 0, initialContext = true; // CHANGE
+        let disposed = false, current, selectedProject = options.garden?.diagramId || options.ui?.editor?.graph?.__trellisSharing?.context?.().diagramId || '', selectedGarden = '', year = Number(options.year) || new Date().getFullYear(), section = 'seeds', selectedCatalogue = '', purchasingTab = 'Shopping list', editorDraft = null, dirty = false, communityId = '', communityCatalogues = [], generation = 0, initialContext = true; // CHANGE
         view.onClose(() => { disposed = true; generation++; editorDraft = null; current = null; }); // NEW
         view.dirty(() => dirty || stockDirty); // NEW: use the existing dialog discard guard for purchasing edits.
         const listed = await api.list(); if (disposed) return; // NEW
@@ -186,7 +207,7 @@
                         await command('mapping.set', { key: selectedGarden ? JSON.stringify([selectedGarden, key]) : key, mapping: { catalogueId: draft.id, productId: item.id, revision: draft.revision } }); // NEW
                         view.status.textContent = 'Preferred supplier product saved for future matching plantings.'; // NEW
                     }))); // NEW
-                    if (owned) actions.append(button('Remove', () => { draft.items.splice(index, 1); editorDraft = draft; dirty = true; products(); }, 'danger', 'Remove this product from the supplier-catalogue draft.')); td(tr, actions); grid.body.append(tr); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+                    if (owned) actions.append(button('Remove', () => { draft.items.splice(index, 1); editorDraft = draft; dirty = true; products(); }, 'danger', 'Remove this product from the supplier-catalogue draft.')); td(tr, actions); grid.append(tr); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 }); // NEW
             } // NEW
             host.append(grid.scroll); products(); // NEW
@@ -204,13 +225,13 @@
             host.append(actions, el('p', 'Material references use the accepted crop/variety identity or irrigation part ID. Product selection does not change technical definitions.', 'procurement-muted')); // NEW
         } // NEW
         function renderPurchasing() { // NEW
-            purchasingPanel.replaceChildren(el('h3', 'Purchasing')); toolbar(purchasingPanel); // NEW
-            const nav = el('div', undefined, 'procurement-actions'); for (const name of ['Bill of materials', 'Orders', 'Inventory']) { const tab = button(name, () => { purchasingTab = name; renderPurchasing(); }); tab.setAttribute('aria-pressed', String(purchasingTab === name)); nav.append(tab); } purchasingPanel.append(nav); // NEW
-            if (purchasingTab === 'Orders') renderOrders(); else if (purchasingTab === 'Inventory') renderInventory(); else renderBom(); // NEW
+            purchasingPanel.replaceChildren(); toolbar(purchasingPanel);
+            if (purchasingTab !== 'Shopping list') purchasingPanel.append(el('p', 'These records cover all gardens in this project.', 'procurement-muted'));
+            if (purchasingTab === 'Orders') renderOrders(); else if (purchasingTab === 'Stock') renderInventory(); else renderBom(); // NEW
         } // NEW
         function renderBom() { // NEW
             const bom = current.bom, visibleRows = bom.rows.filter(row => !selectedGarden || row.gardenKey === selectedGarden); // NEW
-            const summary = el('div', undefined, 'procurement-toolbar procurement-panel'); summary.append(el('span', 'Estimated purchase: ' + (Object.entries(bom.totals).map(([currency, total]) => money(total, currency)).join(' · ') || 'No priced purchases')), el('span', bom.unresolved.length + ' item(s) need review')); const unpriced = bom.purchases.filter(row => row.estimate === null).length; if (unpriced) summary.append(el('span', 'Excludes ' + unpriced + ' unpriced purchase line(s)')); // CHANGE
+            const summary = el('div', undefined, 'procurement-toolbar procurement-panel'); summary.append(el('span', 'Estimated purchase · all gardens: ' + (Object.entries(bom.totals).map(([currency, total]) => money(total, currency)).join(' · ') || 'No priced purchases')), el('span', bom.unresolved.length + ' to review across all gardens')); const unpriced = bom.purchases.filter(row => row.estimate === null).length; if (unpriced) summary.append(el('span', 'Excludes ' + unpriced + ' unpriced purchase line(s)')); // CHANGE
             purchasingPanel.append(summary); // NEW
             for (const warning of current.warnings || []) purchasingPanel.append(el('p', warning, 'procurement-notice warning')); // NEW
             const groups = new Map(); // NEW
@@ -219,30 +240,39 @@
                 const panel = el('section', undefined, 'procurement-panel'), grid = table(['Product / garden', 'Required', 'Available', 'On order', 'Still to buy', 'Supplier product / review']); // NEW
                 panel.append(el('h4', supplier)); // NEW
                 for (const row of rows) { // NEW
-                    const tr = el('tr'); td(tr, row.name + ' · ' + row.garden); td(tr, row.required + ' ' + row.unit); // NEW
+                    const tr = el('tr'); td(tr, row.name + ' · ' + row.garden); if (row.section !== 'irrigation') root.TrellisCropArt?.thumbnail(tr.firstChild, row.name.split(/ · | \/ /)[0]); td(tr, row.required + ' ' + row.unit); // NEW
                     if (row.manual) { const amount = input(current.state.manual[row.id] || 0, () => {}, 'number'), box = el('div'); box.append(field('Manual available', amount), button('Save available', () => run(() => command('manual.set', { key: row.id, quantity: Number(amount.value) })))); td(tr, box); } else { const box = el('div', row.available + ' ' + row.unit); if (current.state.manual[row.id] > 0) box.append(el('p', 'Previous manual coverage: ' + current.state.manual[row.id]), button('Use recorded stock', () => run(() => command('manual.set', { key: row.id, quantity: 0 })), undefined, "Use recorded inventory stock as the availability quantity.")); td(tr, box); } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                     td(tr, Number(row.onOrder.toFixed(3))); td(tr, row.issue.includes('reconciliation') ? 'Reconcile receipt' : Number(row.needed.toFixed(3))); // NEW
                     const picker = select([{ id: '', name: row.issue || 'Choose supplier product' }, ...row.eligible.map((offer, index) => ({ id: String(index), name: offer.catalogue.supplier + ' · ' + offer.product.name + ' · ' + offer.product.sku + (offer.catalogue.withdrawn ? ' · Withdrawn' : '') }))], row.chosen ? String(row.eligible.findIndex(offer => offer.catalogue.id === row.chosen.catalogue.id && offer.product.id === row.chosen.product.id)) : '', () => {}); // NEW
                     const choice = el('div'); choice.append(picker, button('Remember selection', () => run(async () => { const offer = row.eligible[Number(picker.value)]; if (picker.value === '' || !offer) throw new Error('Choose a supplier product.'); await command('mapping.set', { key: JSON.stringify([row.gardenKey, P().resource(row)]), mapping: { catalogueId: offer.catalogue.id, productId: offer.product.id, revision: offer.catalogue.revision } }); }))); // NEW
-                    if (row.issue) choice.append(el('p', row.issue, 'procurement-muted')); td(tr, choice); grid.body.append(tr); // NEW
+                    if (row.issue) choice.append(el('p', row.issue, 'procurement-muted')); td(tr, choice); grid.append(tr); // NEW
                 } // NEW
                 panel.append(grid.scroll); purchasingPanel.append(panel); // NEW
             } // NEW
             if (!visibleRows.length) purchasingPanel.append(el('p', 'No outstanding saved planting or irrigation requirements for this selection.')); // NEW
             const purchases = el('section', undefined, 'procurement-panel'); purchases.append(el('h4', 'Combined supplier purchases · all gardens')); // NEW
+            if (bom.purchases.length) purchases.append(el('p', 'A draft combines the quantities below across all gardens. It stays in Orders until you place the order directly with the supplier.'));
             const grouped = new Map(); // NEW
             for (const row of bom.purchases) { const key = JSON.stringify([row.supplier, row.currency]); if (!grouped.has(key)) grouped.set(key, []); grouped.get(key).push(row); } // NEW
             for (const rows of grouped.values()) { // NEW
                 const group = el('div'); group.append(el('h4', rows[0].supplier + ' · ' + rows[0].currency)); // NEW
                 for (const row of rows) { const detail = el('details'); detail.append(el('summary', row.product.name + ' · ' + row.packs + ' pack(s) · ' + money(row.estimate, row.currency) + ' · excess ' + Number(row.excess.toFixed(3)) + ' ' + row.product.unit)); for (const allocation of row.allocations) detail.append(el('p', allocation.garden + ' · ' + allocation.quantity + ' ' + row.product.unit)); group.append(detail); } // NEW
-                group.append(button('Create supplier order draft', () => run(() => command('order.create', { id: uid('order'), purchaseIds: rows.map(row => row.id) })), 'confirm', "Create a supplier order draft from the reviewed shortages and pack quantities.")); purchases.append(group); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                group.append(button('Create supplier order draft', () => run(async () => {
+                    await command('order.create', { id: uid('order'), purchaseIds: rows.map(row => row.id) });
+                    if (!disposed) openOrders?.();
+                }), 'confirm', "Create a supplier order draft from the reviewed shortages and pack quantities.")); purchases.append(group); // NEW // CHANGE: P2 tooltip scope and prerequisites.
             } // NEW
             purchasingPanel.append(purchases, button('Export BOM CSV', () => download('purchasing-bom-' + year + '.csv', P().csv([['Supplier', 'Product', 'Garden', 'Required', 'Unit', 'Available', 'Outstanding orders', 'Still to buy', 'Review'], ...visibleRows.map(row => [row.chosen?.catalogue.supplier || '', row.name, row.garden, row.required, row.unit, row.available, row.onOrder, row.needed, row.issue])])))); // NEW
         } // NEW
         function renderOrders() { // NEW
-            if (!current.state.orders.length) purchasingPanel.append(el('p', 'No supplier orders yet. Create a draft from the BOM.')); // NEW
+            if (!current.state.orders.length) purchasingPanel.append(el('p', 'No supplier orders yet. Create a draft from your shopping list.')); // NEW
             for (const order of current.state.orders) { // NEW
-                const panel = el('section', undefined, 'procurement-panel'); panel.append(el('h4', order.supplier + ' · ' + order.id), el('p', order.status + ' · ' + order.currency)); // NEW
+                const panel = el('section', undefined, 'procurement-panel'); panel.append(el('h4', order.supplier + ' · ' + (order.reference || 'Order ' + (current.state.orders.indexOf(order) + 1))), el('p', order.status + ' · ' + order.currency)); // NEW
+                panel.append(el('p', 'Orders are private records. Place or cancel orders directly with your supplier.', 'procurement-muted'));
+                if (order.lines.every(line => Number.isFinite(line.product.price))) {
+                    const total = order.lines.reduce((sum, line) => sum + line.quantity * line.product.price, 0);
+                    panel.append(el('strong', 'Order total · ' + money(total, order.currency)));
+                }
                 const referenceInput = input(order.reference, () => {}), actions = el('div', undefined, 'procurement-actions'); // NEW
                 actions.append(field('External order reference', referenceInput), button('Save reference', () => run(() => command('order.update', { id: order.id, reference: referenceInput.value })))); // NEW
                 if (order.status === 'draft') actions.append(button('Mark ordered', () => run(() => command('order.update', { id: order.id, status: 'ordered' })), 'confirm', "Mark this supplier order as ordered.")); // NEW // CHANGE: P2 tooltip scope and prerequisites.
@@ -252,11 +282,12 @@
                 const grid = table(['Product', 'Packs', 'Received material', 'Inventory update']); // NEW // CHANGE: plain-language UI.
                 for (const line of order.lines) { // NEW
                     const row = el('tr'); td(row, line.product.name + ' · ' + line.product.sku); // CHANGE
+                    root.TrellisCropArt?.thumbnail(row.firstChild, line.product.name.split(/ · | \/ /)[0]);
                     const packs = el('div', line.quantity + ' × ' + line.product.packQuantity + ' ' + line.product.unit); if (order.status === 'draft') { const amount = input(line.quantity, () => {}, 'number'); packs.append(field('Packs to order', amount), button('Save packs', () => run(() => command('order.update', { id: order.id, lineId: line.id, quantity: Number(amount.value) })))); } td(row, packs); // NEW
                     const received = input(line.received, () => {}, 'number'), receipt = el('div'); received.disabled = order.status === 'draft' || order.status === 'cancelled'; receipt.append(received); if (!received.disabled) receipt.append(button('Record cumulative receipt', () => run(() => command('order.update', { id: order.id, lineId: line.id, received: Number(received.value) })), undefined, "Record the total quantity received so far for this order line.")); td(row, receipt); // NEW // CHANGE: P2 tooltip scope and prerequisites.
                     const reconcile = el('div'); // NEW
                     if (line.received > line.reconciled) { const checked = input('', () => {}); checked.type = 'checkbox'; reconcile.append(field('I have updated inventory / manual availability', checked), button('Confirm inventory updated', () => run(() => command('order.update', { id: order.id, lineId: line.id, reconcile: true, stockReviewed: checked.checked })), 'confirm', "Confirm that you updated inventory for this delivery.")); } // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
-                    else reconcile.append(el('span', 'Up to date')); td(row, reconcile); grid.body.append(row); // NEW
+                    else reconcile.append(el('span', 'Up to date')); td(row, reconcile); grid.append(row); // NEW
                 } // NEW
                 panel.append(grid.scroll, button('Export order CSV', () => download(order.id + '.csv', P().csv([['Supplier', 'SKU', 'Product', 'Packs', 'Quantity per pack', 'Unit', 'Pack price', 'Currency'], ...order.lines.map(line => [order.supplier, line.product.sku, line.product.name, line.quantity, line.product.packQuantity, line.product.unit, line.product.price, order.currency])])))); purchasingPanel.append(panel); // NEW
             } // NEW
@@ -273,7 +304,7 @@
                     td(row, input(item.name, value => { item.name = value; changed(); })); // NEW
                     const reserved = item.cropRef ? Object.values(current.state.starters.reservations).filter(reservation => reservation.key === P().stockKey(item)).reduce((sum, reservation) => sum + reservation.quantity, 0) : 0, available = el('span', Math.max(0, item.plants - reserved)); // NEW
                     td(row, input(item.plants, value => { item.plants = Number(value); available.textContent = Math.max(0, item.plants - reserved); changed(); }, 'number')); td(row, reserved); td(row, available); // NEW
-                    td(row, button('Remove', () => { rows.splice(index, 1); changed(); render(); }, 'danger', 'Remove this starter-stock entry from the inventory draft.')); grid.body.append(row); // NEW // CHANGE: P2 tooltip scope and prerequisites.
+                    td(row, button('Remove', () => { rows.splice(index, 1); changed(); render(); }, 'danger', 'Remove this starter-stock entry from the inventory draft.')); grid.append(row); // NEW // CHANGE: P2 tooltip scope and prerequisites.
                 } // NEW
             } // NEW
             const confirmation = input('', () => {}); confirmation.type = 'checkbox'; // NEW
@@ -283,7 +314,7 @@
             if (root.TrellisInventories?.openSeeds) purchasingPanel.append(button('Open seed inventory', () => root.TrellisInventories.openSeeds({ garden: reference() }))); // NEW
         } // NEW
         await load(); // NEW
-        return { reload: load, needs: () => current?.needs || [], dirty: () => dirty || stockDirty }; // CHANGE
+        return { show(name) { if (current && purchasingTab !== name) { purchasingTab = name; renderPurchasing(); } }, reload: load, needs: () => current?.needs || [], dirty: () => dirty || stockDirty }; // CHANGE
     } // NEW
     root.TrellisProcurement = Object.freeze({ mount, renderAvailability, availabilityEditor }); // NEW
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

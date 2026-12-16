@@ -5,7 +5,7 @@
     const percentile = (values, p = .95) => values.slice().sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * p) - 1)]; // NEW
     const xml = attrs => { const node = mxUtils.createXmlDocument().createElement('object'); Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value))); return node; }; // NEW
     window.plantingBenchmark = { // NEW
-        async fixture(count, kind) { // NEW
+        async fixture(count, kind, crops) { // NEW
             graph.__trellisPlantingGroup.imageCache?.setEnabled(false); // NEW
             graph.clearSelection(); graph.model.setRoot(new mxGraphModel().getRoot()); // NEW
             const columns = Math.ceil(Math.sqrt(count)); // NEW
@@ -15,8 +15,8 @@
             try { // NEW
                 for (let i = 0; i < count; i++) { // NEW
                     const summary = kind === 'summary' || kind === 'mixed' && i % 2 === 0; // NEW
-                    const size = count <= 25 ? [155, 125] : count <= 100 ? [100, 85] : [65, 65]; // NEW
-                    const group = graph.insertVertex(garden, 'crop-' + i, xml({ tiler_group: 1, plant_name: 'Radish', plant_abbr: 'RAD', spacing_cm: 30, bed_auto_fit: 0, plant_circle_detail_mode: summary ? 'collapsed' : 'expanded' }), 10 + i % columns * 170, 30 + Math.floor(i / columns) * 135, ...size, 'fillColor=none;strokeColor=#444;verticalAlign=top;rotation=0;'); // NEW
+                    const size = crops ? [80, 100] : count <= 25 ? [155, 125] : count <= 100 ? [100, 85] : [65, 65]; // NEW
+                    const group = graph.insertVertex(garden, 'crop-' + i, xml({ tiler_group: 1, plant_name: crops ? crops[i % crops.length] : 'Radish', plant_abbr: 'RAD', spacing_cm: 30, bed_auto_fit: 0, plant_circle_detail_mode: summary ? 'collapsed' : 'expanded' }), 10 + i % columns * 170, 30 + Math.floor(i / columns) * 135, ...size, 'fillColor=none;strokeColor=#444;verticalAlign=top;rotation=0;'); // NEW
                     USL.tiler.retileGroup(graph, group); groups.push(group); // NEW
                 } // NEW
             } finally { graph.model.endUpdate(); } // NEW

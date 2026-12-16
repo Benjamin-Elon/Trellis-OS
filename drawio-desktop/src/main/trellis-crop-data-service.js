@@ -1,6 +1,7 @@
 /** Desktop crop generation: provider calls only, with no database or filesystem writes. */ // NEW
 import '../../drawio/src/main/webapp/js/trellis-crop-contract.js';
 import '../../drawio/src/main/webapp/js/trellis-crop-data-core.js';
+import artSpec from '../../drawio/src/main/webapp/js/trellis-crop-art-v1.json' with { type: 'json' };
 import { jsonRequest } from './trellis-city-data-service.js';
 
 const C = globalThis.TrellisCropContract, core = globalThis.TrellisCropDataCore;
@@ -38,7 +39,7 @@ export function createCropDataService({ identities, fetcher = fetch, readConfig 
     identities.onChange(() => { for (const [owner, job] of jobs) if (!same(job.session, identities.session())) cancel(owner); });
     return { cancel, async request(owner, method, input = {}, progress = () => {}) {
         if (method === 'cancel') { if (!input.requestId || jobs.get(owner)?.id === input.requestId) cancel(owner); return { ok: true }; }
-        if (!['suggest', 'generate'].includes(method)) throw new Error('Unsupported crop generation operation.');
+        if (!['suggest', 'generate', 'illustrate'].includes(method)) throw new Error('Unsupported crop generation operation.');
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(input.requestId || '')) throw new Error('Invalid crop request identifier.');
         const session = await identities.requireReadySession(); cancel(owner);
         const job = { id: input.requestId, session, controller: new AbortController() }; jobs.set(owner, job);
@@ -50,6 +51,23 @@ export function createCropDataService({ identities, fetcher = fetch, readConfig 
         try {
             key = await identities.cropDataKey(session, 'openai'); guard();
             if (!key) throw new Error('Add an OpenAI key in Extras → API keys before generating crops.');
+            if (method === 'illustrate') {
+                const { model, size, quality, background, output_format } = artSpec;
+                const name = clean(input.name, 200);
+                if (!name || input.role && !['seedling','growing','harvest','thumbnail'].includes(input.role)) throw Error('Choose a crop and valid illustration.');
+                const subject = role => role === 'harvest' && input.perennial === true ? artSpec.perennial : artSpec[role];
+                const layout = input.role ? 'One isolated image. ' + subject(input.role) : artSpec.layout.replace(/\{(\w+)\}/g, (_, role) => subject(role));
+                const prompt = artSpec.prompt.replace('{layout}', () => layout).replace('{name}', () => name);
+                stage('Illustrating ' + name + '…');
+                const result = await jsonRequest(fetcher, 'https://api.openai.com/v1/images/generations', null, signal, {
+                    method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type':'application/json' },
+                    body: JSON.stringify({ model, size, quality, background, output_format, prompt })
+                }, 300000, 1);
+                guard();
+                const bytes = result?.data?.[0]?.b64_json;
+                if (typeof bytes !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(bytes)) throw Error('No illustration was returned.');
+                return 'data:image/webp;base64,' + bytes;
+            }
             const config = await readConfig(), model = config.openai_model || 'gpt-5.5', effort = config.openai_reasoning_effort || 'high';
             /** Strict structured output gets one repair attempt; provider errors never include bodies or secrets. */
             async function generate(schema, name, system, data, validate = value => core.validateSchema(value, schema)) {

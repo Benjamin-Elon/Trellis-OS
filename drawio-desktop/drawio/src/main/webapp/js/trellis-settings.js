@@ -121,6 +121,37 @@
 .trellis-canvas-color-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0}.trellis-canvas-color-trigger{display:inline-flex;align-items:center;gap:8px;min-width:142px;justify-content:space-between}.trellis-canvas-color-preview{display:inline-block;width:20px;height:20px;border:1px solid var(--trellis-control-border,#8c7a65);border-radius:3px;flex-shrink:0} /* NEW */
 .trellis-canvas-color-popover{position:fixed;inset:auto;margin:0;box-sizing:border-box;padding:12px;max-width:calc(100vw - 16px);overflow:auto;border:1px solid var(--trellis-surface-border,#e2d9cc);border-radius:8px;background:var(--trellis-surface-base,#fffdfa);color:var(--trellis-surface-ink,#3d352c);box-shadow:0 4px 20px #0003;font:12px Arial,sans-serif}.trellis-canvas-color-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.trellis-canvas-color-header button{font-size:18px;padding:0 6px}.trellis-canvas-color-popover>label{display:flex;align-items:center;gap:8px;margin:10px 0}.trellis-canvas-color-popover input{width:110px} /* NEW */
 .trellis-canvas-color-presets{display:grid;grid-template-columns:repeat(6,28px);align-items:center;gap:8px;margin:12px 0}.trellis-canvas-color-presets>span{grid-column:1/-1}.trellis-canvas-color-presets .trellis-canvas-swatch{box-sizing:border-box;width:28px;height:28px;padding:0;border:2px solid var(--trellis-control-border,#8c7a65);color-scheme:light}.trellis-canvas-swatch[aria-pressed=true]{outline:2px solid var(--trellis-focus,#2563eb);outline-offset:2px} /* CHANGE: keep the twelve presets in two rows of six at every interface scale. */
+.trellis-settings-dialog.trellis-setup{height:min(730px,calc(100vh - 120px))}
+.trellis-setup .trellis-settings-title{margin-bottom:4px}
+.trellis-setup-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--trellis-surface-muted)}
+.trellis-setup-steps{display:flex;list-style:none;align-items:center;padding:0 0 12px;margin:14px 0 0;border-bottom:1px solid var(--trellis-surface-border);font-size:14px}
+.trellis-setup-steps li{display:flex;align-items:center;gap:6px}
+.trellis-setup-steps li+li{flex:1}
+.trellis-setup-steps li+li:before{content:'';flex:1;height:2px;background:var(--trellis-surface-border);margin-left:6px}
+.trellis-setup-steps span{border:1px solid var(--trellis-control-border);border-radius:50%;width:22px;line-height:22px;text-align:center;flex:none}
+.trellis-setup-steps [aria-current]{font-weight:bold;color:var(--trellis-teal,#155e75)}
+.trellis-setup-steps [aria-current] span{background:var(--trellis-teal-soft,#ecfeff);border-color:currentColor}
+.trellis-setup select{flex:1}
+.trellis-setup-beds{display:grid;gap:4px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));margin:6px 0 10px;border-bottom:1px solid var(--trellis-surface-border);padding-bottom:8px}
+.trellis-setup-beds label{flex:1!important}
+.trellis-setup input:disabled{opacity:.6}
+.trellis-setup input[type=checkbox]{accent-color:var(--trellis-teal,#155e75)}
+.trellis-setup [data-setup-panel=project]>h3{margin:12px 0 4px}
+.trellis-setup [data-setup-panel=project]>.trellis-settings-note{margin:0 0 10px}
+.trellis-setup .trellis-location summary{padding:2px 0}
+.trellis-setup .trellis-climate-info{font-weight:600}
+.trellis-setup-frost{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:0;padding:9px 12px;background:var(--trellis-teal-soft,#ecfeff);border-radius:6px}
+.trellis-setup-frost dt{font-size:12px}
+.trellis-setup-frost dd{margin:3px 0 0;font-size:16px;font-weight:600}
+.trellis-setup details>summary{cursor:pointer}
+.trellis-setup-use{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin-bottom:14px}
+.trellis-setup-use label{border:1px solid var(--trellis-control-border);padding:14px;border-radius:6px;cursor:pointer;display:grid;align-content:start;gap:10px}
+.trellis-setup-use label:has(:checked){background:var(--trellis-teal-soft,#ecfeff);box-shadow:inset 0 0 0 2px var(--trellis-teal,#155e75);border-color:transparent}
+.trellis-setup-use strong{font-size:16px}
+.trellis-setup-use input[type=radio]{margin:0 8px 0 0;accent-color:var(--trellis-teal,#155e75)}
+.trellis-setup-use span{white-space:pre-line}
+.trellis-setup .trellis-settings-footer{align-items:center}
+.trellis-setup .trellis-settings-footer>:first-child{margin-right:auto}
 `; // NEW
         document.head.append(style); // NEW
     } // NEW
@@ -128,6 +159,16 @@
     function mountPreferences(ui, panel, section) { // NEW
         const cleanups = [], controls = [], quickstart = ui.editor.graph.__trellisQuickstart || root.Trellis?.quickstart, theme = root.Trellis?.ui?.dialogTheme; // NEW
         element('p', 'Performance and other toggles save immediately. Cancel does not undo them. Use Save profile or Save reference city for those sections.', panel).className = 'trellis-settings-note'; // CHANGE: include immediate performance saves while retaining explicit profile/location actions.
+        if (root.TrellisProjectLicense?.preferenceField) {
+            const defaults = section('preferences', 'New projects');
+            const preference = root.TrellisProjectLicense.preferenceField(ui);
+            defaults.append(preference.label);
+            preference.input.addEventListener('change', () => preference.save());
+            controls.push(preference.refresh);
+            cleanups.push(root.TrellisPreferences.install(ui).subscribe(reason => {
+                if (reason.reset) preference.refresh();
+            }));
+        }
         cleanups.push(mountPerformance(ui, section('preferences', 'Performance'))); // NEW
         function checkbox(parent, label, get, set, available) { // NEW
             const wrap = element('label', null, parent); wrap.className = 'trellis-settings-check'; const input = element('input', null, wrap); input.type = 'checkbox'; wrap.append(document.createTextNode(label)); // NEW
@@ -137,7 +178,7 @@
         const appearance = section('preferences', 'Appearance'); // NEW
         checkbox(appearance, 'Night mode', () => theme?.getNightMode(), value => theme.setNightMode(value), !!theme); // CHANGE
         const geographic = root.TrellisGeographic?.install(ui); // NEW
-        if (geographic) cleanups.push(geographic.mount(appearance, mode => { // NEW
+        if (geographic) cleanups.push(geographic.mount(appearance, mode => {
             for (const trigger of appearance.querySelectorAll(".trellis-canvas-color-trigger")) trigger.disabled = mode !== "Diagram" || trigger.dataset.colorAvailable !== "true"; // NEW
         })); // NEW
         const canvasColors = mountCanvasColors(appearance, theme); controls.push(canvasColors.refresh); cleanups.push(canvasColors.dispose); geographic?.refreshControls(); // CHANGE // CHANGE
@@ -159,6 +200,7 @@
         for (const event of ['trellisDialogThemeChanged', 'trellisQuickstartPreferencesChanged', 'trellisQuickstartHelpChanged', 'trellisUsersSessionChanged']) { root.addEventListener(event, refresh); cleanups.push(() => root.removeEventListener(event, refresh)); } // NEW
         const location = section('preferences', 'Location'), content = element('div', null, location), status = element('p', 'Loading personal reference city…', location); status.className = 'trellis-settings-note'; status.setAttribute('role', 'status'); // NEW
         root.TrellisQuickstartCatalog?.bindControls({ 'preferences-location': location }); // CHANGE
+        if (root.trellisInviteMail && root.TrellisInvitations?.mailSettings) root.TrellisInvitations.mailSettings(section('preferences', 'Invitation email')); // NEW
         if (root.TrellisProfileUI && root.trellisIdentity?.getProfile) { const profile = section('preferences', 'Personal profile'); root.TrellisQuickstartCatalog?.bindControls({ 'preferences-profile': profile }); cleanups.push(root.TrellisProfileUI.mountSettings(profile, { ui })); } // CHANGE
         let disposed = false, generation = 0, owner, identityGeneration; // NEW
         /** Async reads and saves stay bound to the identity that opened this preference form. */ // NEW
@@ -210,13 +252,100 @@
         }; // NEW
         refresh(controller.get()); return controller.subscribe(refresh); // NEW
     } // NEW
+    // A starter keeps the same mounted controls and save owner as ordinary Settings.
+    function setupShell(ui, div, tabs, body, error, onTabChange, gardenOnly) {
+        div.classList.add('trellis-setup');
+        div.querySelector('h2').textContent = gardenOnly ? 'Create a new garden' : 'Set up your project';
+        const projectName = ui.getCurrentFile?.()?.getTitle?.()?.replace(/\.drawio$/i, '') || '';
+        const name = element('div', projectName);
+        name.className = 'trellis-setup-name';
+        const steps = element('ol');
+        steps.className = 'trellis-setup-steps';
+        steps.setAttribute('aria-label', 'Setup progress');
+        tabs.replaceWith(name, steps);
+        const panels = {}, keys = gardenOnly ? ['garden', 'layout'] : ['project', 'garden', 'use'];
+        const labels = gardenOnly ? ['Garden details', 'Layout defaults'] : ['Location', 'Garden', 'Project use'];
+        const headings = gardenOnly ? ['Tell us about your garden', 'Set up your garden layout'] :
+            ['Where are you growing?', 'Set up your first garden', 'How will you use this project?'];
+        const markers = keys.map((key, index) => {
+            const step = element('li', null, steps), marker = element('span', null, step);
+            step.append(labels[index]);
+            const panel = panels[key] = element('div', null, body);
+            panel.hidden = true;
+            panel.dataset.setupPanel = key;
+            element('h3', headings[index], panel);
+            return marker;
+        });
+        const footer = element('div', null, div);
+        footer.className = 'trellis-settings-footer';
+        const first = gardenOnly ? button('Cancel', () => ui.hideDialog(), 'close') : element('span', 'Step 1 of 3');
+        footer.append(first);
+        let index = 0, finish, validate;
+        const back = button('← Back', () => activate(keys[index - 1]), 'neutral');
+        const next = button('Continue →', () => {
+            error.hidden = true;
+            if (validate(keys[index])) activate(keys[index + 1]);
+        });
+        next.dataset.setupNext = 'true';
+        back.dataset.setupBack = 'true';
+        footer.append(back, next);
+        function focusLocation() {
+            const address = panels.project.querySelector('.trellis-location-fields:not([hidden]) [aria-label="Project address"]');
+            (address || panels.project.querySelector('.trellis-city-picker summary'))?.focus({ preventScroll:true });
+        }
+        function activate(key, keepError = false) {
+            if (!keys.includes(key)) return;
+            index = keys.indexOf(key);
+            if (!keepError) error.hidden = true;
+            markers.forEach((marker, i) => {
+                marker.textContent = i < index ? '✓' : String(i + 1);
+                if (i === index) marker.parentNode.setAttribute('aria-current', 'step');
+                else marker.parentNode.removeAttribute('aria-current');
+                panels[keys[i]].hidden = i !== index;
+            });
+            first.hidden = !gardenOnly && index !== 0;
+            back.hidden = !index;
+            if (gardenOnly) first.style.marginRight = index ? '0' : 'auto';
+            back.style.marginRight = 'auto';
+            next.hidden = index === keys.length - 1;
+            finish.hidden = !next.hidden;
+            div.dataset.settingsTab = key;
+            body.scrollTop = 0;
+            if (gardenOnly) name.textContent = [index && panels.garden.querySelector('input[type=text]')?.value.trim(), projectName].filter(Boolean).join(' · ');
+            onTabChange?.(key);
+            if (!keepError) {
+                if (key === 'project') focusLocation();
+                else if (key === 'layout') panels.layout.querySelector('select')?.focus({ preventScroll:true });
+                else panels[key].querySelector('input:checked, input[type=text]')?.focus({ preventScroll:true });
+            }
+        }
+        function reveal(node) {
+            const key = keys.find(k => panels[k].contains(node));
+            if (key) activate(key, true);
+            for (let parent = node.parentElement; parent && parent !== body; parent = parent.parentElement)
+                if (parent.tagName === 'DETAILS') parent.open = true;
+        }
+        function section(key, title) {
+            const group = element('section', null, panels[key]);
+            group.className = 'trellis-settings-section';
+            if (title) element('h3', title, group);
+            return group;
+        }
+        function start(save, check) {
+            finish = save; validate = check;
+            activate(keys[0]);
+        }
+        return { div, panels, footer, error, section, activate, reveal, start, focusLocation, get tab() { return keys[index]; },
+            dispose() {} };
+    }
     /** Build the shell without showing it so the existing settings owner can retain lifecycle/transaction control. */ // NEW
-    function create(ui, { garden = null, project = true, onTabChange } = {}) { // NEW
+    function create(ui, { garden = null, project = true, onTabChange, setup = false } = {}) { // NEW
         installStyles(); const div = element('div'); div.className = 'trellis-surfaces trellis-settings-dialog'; // NEW
         element('h2', 'Settings', div).className = 'trellis-settings-title'; // NEW
         const tabs = element('div', null, div); tabs.className = 'trellis-settings-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Settings'); // NEW
         const body = element('div', null, div); body.className = 'trellis-settings-body'; // NEW
         const error = element('div', null, body); error.className = 'trellis-settings-error'; error.setAttribute('role', 'alert'); error.hidden = true; // NEW
+        if (setup) return setupShell(ui, div, tabs, body, error, onTabChange, setup === 'garden');
         const panels = {}, buttons = {}, token = root.crypto.randomUUID(); let preferenceCleanup, deviceMaps, selected; // NEW
         for (const [key, label, enabled] of [['project', 'Project', project], ['garden', 'Garden', !!garden], ['preferences', 'User Preferences', true], ...(project && root.trellisMapStorage && root.TrellisMapStorage ? [['device','Device',true]] : [])]) { // NEW
             const tab = button(label, () => activate(key), 'mode'); tab.id = token + '-' + key; tab.dataset.settingsTab = key; tab.setAttribute('role', 'tab'); tab.disabled = !enabled; // NEW
@@ -241,17 +370,11 @@
             for (const name of Object.keys(panels)) { panels[name].hidden = name !== key; buttons[name].setAttribute('aria-selected', String(name === key)); buttons[name].tabIndex = name === key ? 0 : -1; root.Trellis?.ui?.applyButtonStyle?.(buttons[name], 'mode', { active: name === key }); } // NEW
             div.dataset.settingsTab = key; body.scrollTop = 0; onTabChange?.(key); // NEW
             if(key==='device' && !deviceMaps) { // NEW
-                const panel=section('device','Offline Maps'), prefs=root.TrellisPreferences.install(ui).bucket('map-climate',[],{pageId:'project'});
-                deviceMaps=root.TrellisMapStorage.create(ui,panel,()=>[],()=>{},()=>true);
+                const panel=section('device','Offline Maps');
+                deviceMaps=root.TrellisMapStorage.create(ui,panel,()=>[],()=>{},()=>true,false);
                 panel.querySelector('details').open=true;
-                const label=element('label',null,panel), weather=element('input',null,label);
-                weather.type='checkbox'; weather.checked=prefs.read('enabled',false)===true;
-                weather.onchange=()=>{prefs.patch({enabled:weather.checked});for(const other of div.querySelectorAll('.trellis-climate-consent')) {
-                    other.checked=weather.checked;if (!weather.checked) other.onchange();
-                }};
-                label.append(' Look up local climate with NASA POWER using rounded coordinates');
             }
-            if (key === 'preferences' && !preferenceCleanup) preferenceCleanup = mountPreferences(ui, panels.preferences, section); // NEW
+            if (key === 'preferences' && !preferenceCleanup) preferenceCleanup = mountPreferences(ui, panels.preferences, section);
         } // NEW
         function section(tab, title) { const group = element('section', null, panels[tab]); group.className = 'trellis-settings-section'; element('h3', title, group); return group; } // NEW
         function reveal(node) { const name = Object.keys(panels).find(key => panels[key].contains(node)); if (name) activate(name); } // NEW

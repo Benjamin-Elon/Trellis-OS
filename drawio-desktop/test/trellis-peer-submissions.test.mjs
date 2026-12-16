@@ -165,6 +165,53 @@ test('missing next slot stays pending and a cursor-write interruption never reap
     assert.equal((await stream.outcome(submission)).status, 'accepted'); // NEW
     assert.deepEqual(await f.coordinator.processPeers(), []); assert.equal((await f.coordinator.read()).sequence, 1); // NEW
 }); // NEW
+test('two signed gardeners cultivate separate community beds and cannot cross plots', async t => {
+    const escape = text => text.replaceAll('&','&amp;').replaceAll('"','&quot;');
+    const cell = (id, parent, attrs, x, width) => '<object id="' + id + '" ' + attrs +
+        '><mxCell vertex="1" parent="' + parent + '"><mxGeometry x="' + x + '" width="' + width +
+        '" height="80" as="geometry"/></mxCell></object>';
+    const bed = (id, x, userId) => cell(id,'garden','garden_bed="1" trellis_access_grants_json="' +
+        escape(JSON.stringify([{ userId, preset: 'gardener' }])) + '"',x,100);
+    const initial = xml('Initial').replace('peer&quot;,&quot;admin&quot;:true','peer&quot;,&quot;admin&quot;:false')
+        .replace('</root>', cell('garden','1','garden_module="1" trellis_owner_user_id="admin" trellis_references_json="' +
+            escape(JSON.stringify(globalThis.TrellisReferenceCore.newStore({}))) + '"',0,300) +
+            bed('east',0,'peer') + bed('west',150,'visitor') +
+            cell('board','garden','board_key="KANBAN_BOARD"',0,200) +
+            cell('lane','board','lane_key="TODO"',0,150) + '</root>');
+    const f = await fixture(t,6,{},initial), streams = { B: f.stream('B', f.B), C: f.stream('C', f.C) };
+    const submit = (deviceId,id,base,changed) => streams[deviceId].enqueue(signRecord({
+        schema: 6, shareId: 'garden', diagramId: 'diagram', deviceId, id, sessionId: 'window-'+deviceId,
+        userId: deviceId === 'B' ? 'peer' : 'visitor', kind: 'save', at: 1000,
+        ownerInventoryProtocol: 1, changeReviewProtocol: 1, ...diffObjects(base,changed)
+    },f[deviceId].privateKey));
+    const planting = (id,x) => cell(id+'-crop','garden','label="'+id+'" tiler_group="1" linkedTo="'+id+'-task" trellis_planting_bed="' +
+        escape(JSON.stringify(['',id])) + '"',x,50) +
+        cell(id+'-task','lane','kanban_card="1" linkedTo="'+id+'-crop" scheduler_rule_id="water"',0,100);
+    const [east,west] = await Promise.all([submit('B','east',initial,initial.replace('</root>',planting('east',10)+'</root>')),
+        submit('C','west',initial,initial.replace('</root>',planting('west',160)+'</root>'))]);
+    assert.deepEqual(await f.coordinator.processPeers(),[]);
+    for (const [id,receipt] of [['B',east],['C',west]]) {
+        const outcome = await streams[id].outcome(receipt);
+        assert.equal(outcome?.status,'accepted',JSON.stringify(outcome));
+    }
+    const saved = (await f.coordinator.read()).xml;
+    const other = saved.replace('label="west"','label="unauthorized"');
+    assert.notEqual(saved,other);
+    const denied = await submit('B','neighbor',saved,other);
+    await f.coordinator.processPeers();
+    assert.equal((await streams.B.outcome(denied)).status,'rejected');
+    const taskChange = saved.replace('linkedTo="west-crop"', 'linkedTo="west-crop" completed="1"');
+    const blocked = await submit('B','other-task',saved,taskChange);
+    const completed = await submit('C','own-task',saved,taskChange);
+    await f.coordinator.processPeers();
+    assert.equal((await streams.B.outcome(blocked)).status,'rejected');
+    assert.equal((await streams.C.outcome(completed)).status,'accepted');
+    const reopened = await f.create('C',f.C).read();
+    assert.equal(objects(reopened.xml).get('["","west-task"]').node.getAttribute('completed'),'1');
+    assert.equal(objects(reopened.xml).get('["","west-crop"]').label,'west');
+    assert.equal(objects(reopened.xml).get('["","east-crop"]').label,'east');
+});
+
 test('current permission failures and stale bases have durable distinct outcomes', async t => { // NEW
     const f = await fixture(t), visitor = f.stream('C', f.C), submission = await visitor.enqueue(f.proposal('unauthorized', 'Denied', 'visitor', f.C, 'C')); // NEW
     await f.coordinator.processPeers(); assert.equal((await visitor.outcome(submission)).status, 'rejected'); // NEW
@@ -472,3 +519,82 @@ for (const code of ['EXCHANGE_WANTED_CAPACITY', 'OWNER_WORKSPACE_REJECTED', 'EXC
     await assert.rejects(restarted.append(actor, 'workspace-command', { ...fields, workspace: { ...fields.workspace, intentHash: 'b'.repeat(64) } }), /reused/); // CHANGE
     assert.equal(attempts, 2); assert.equal((await f.coordinator.read()).sequence, 0); // CHANGE: rejected private proposals cannot advance the accepted canvas.
 }); // CHANGE
+
+test('one garden retains its schedule and permissions through offline saves and an interrupted handoff', async t => {
+    const { loadSchedulerHooks, makePlant, makeCity } = await import('./helpers/garden-scheduler-harness.cjs');
+    const hooks = loadSchedulerHooks(), core = hooks.sharedCore;
+    const plant = makePlant(hooks, { gdd_to_maturity: 30, days_germ: 0 });
+    const method = core.resolveMethodBehavior({ methodId: 'direct_sow.field', methodCategoryId: 'direct_sow' });
+    const [row] = hooks.computeScheduleResult(new core.ScheduleInputs({
+        plant, city: makeCity(hooks, 20), ...method, policy: core.PolicyFlags.fromResolvedBehavior(plant, method),
+        startISO: '2024-02-28', seasonStartYear: 2024, seasonEndISO: '2024-12-31',
+        dailyRatesMap: { 2: 10, 3: 10 }, harvestWindowDays: 7,
+        bedProfile: { sunExposure: 'unknown', windExposure: 'unknown' }
+    })).rows;
+    // Three daily increments of ten include February 29. The seven harvest days end March 7.
+    assert.deepEqual([row.sow, row.harvStart, row.harvEnd], ['2024-02-28', '2024-03-01', '2024-03-08']);
+    const initial = xml('East bed').replace('</root>',
+        '<object id="crop" label="Peas" trellis_owner_user_id="visitor" tiler_group="1">' +
+        '<mxCell vertex="1" parent="1"><mxGeometry width="180" height="90" as="geometry"/></mxCell></object></root>');
+    const f = await fixture(t, 6, {}, initial);
+    const scheduled = initial.replace('label="Peas"',
+        `label="Peas" sow_date="${row.sow}" harvest_start="${row.harvStart}" harvest_end="${row.harvEnd}"`);
+    const actor = { userId: 'admin', sessionId: 'local' };
+    const peers = { peerProposals: true, handoff: true, takeover: true };
+    const owner = f.create('A', f.A, { capabilities: peers, canvas: structuredClone(f.canvas) });
+    const stream = f.stream('C', f.C);
+    const queue = (id, base, next) => stream.enqueue(signRecord({
+        schema: 6, shareId: 'garden', diagramId: 'diagram', deviceId: 'C', userId: 'visitor',
+        sessionId: 'field', kind: 'save', id, at: 1000, ownerInventoryProtocol: 1,
+        changeReviewProtocol: 1, ...diffObjects(base, next)
+    }, f.C.privateKey));
+
+    // Each device edits a different object from the same offline base.
+    const planting = await queue('planting', initial, scheduled);
+    await owner.append(actor, 'save', { id: 'rename', ...diffObjects(initial, initial.replace('East bed', 'East plot')) });
+    assert.deepEqual(await owner.processPeers(), []);
+    assert.equal((await stream.outcome(planting)).status, 'accepted');
+    const base = (await owner.read()).xml;
+    const late = await queue('late', base, base.replace('label="Peas"', 'label="Beans"'));
+    const disabled = base.replace('visitor&quot;}', 'visitor&quot;,&quot;disabled&quot;:true}');
+    assert.notEqual(disabled, base);
+    await owner.append(actor, 'save', { id: 'disable', ...diffObjects(base, disabled) });
+    assert.deepEqual(await owner.processPeers(), []);
+    assert.equal((await stream.outcome(late)).status, 'rejected');
+
+    await owner.checkpoint();
+    const before = await owner.read();
+    const successor = f.create('B', f.B, {
+        canvas: structuredClone(f.canvas), capabilities: peers,
+        writeAtomic: async (file, data, options) => {
+            if (file.includes(path.sep + 'heads' + path.sep) && path.basename(file) === 'B.json') {
+                throw new Error('Interrupted successor head');
+            }
+            return writeAtomic(file, data, options);
+        }
+    });
+    const readiness = await successor.readyForCoordinator();
+    const transition = signRecord({
+        version: 1, kind: 'coordinator-transition', shareId: 'garden', diagramId: 'diagram',
+        parent: readiness.payload.parent, checkpointId: readiness.payload.checkpointId,
+        successorDeviceId: 'B', successorPublicKey: f.B.publicKey, authorDeviceId: 'A', mode: 'planned',
+        rank: coordinatorCandidates(f.canvas, before.xml).find(member => member.deviceId === 'B').rank,
+        readiness, projectAuthority: await owner.coordinationEvidence()
+    }, f.A.privateKey);
+    await assert.rejects(successor.adoptCoordinator(transition), /Interrupted successor head/);
+    const reopened = f.create('B', f.B, { canvas: structuredClone(f.canvas), capabilities: peers });
+    const recovered = await reopened.read();
+    assert.notEqual(recovered.epoch, before.epoch);
+    assert.deepEqual(await reopened.processPeers(), []);
+    const after = await reopened.read();
+    assert.equal(after.sequence, 3);
+    assert.equal(after.xml, before.xml);
+    const cells = objects(after.xml), crop = cells.get('["","crop"]').node;
+    assert.equal(cells.get(key).label, 'East plot');
+    assert.deepEqual(['label', 'sow_date', 'harvest_start', 'harvest_end'].map(name => crop.getAttribute(name)),
+        ['Peas', '2024-02-28', '2024-03-01', '2024-03-08']);
+    const policy = JSON.parse(cells.get('["","1"]').node.getAttribute('trellis_users_json'));
+    assert.equal(policy.users.find(user => user.id === 'visitor').disabled, true);
+    assert.equal((await reopened.receipt('planting')).sequence, 2);
+    assert.equal(await reopened.receipt('late'), null);
+});

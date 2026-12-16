@@ -34,13 +34,19 @@ test('desktop publisher reads a signed phone introduction and accepts only a two
             const archive = createMemberMessageArchive({ directory: scope.directory, writeImmutable });
             const prepared = await archive.prepare(scope.state, intent, scope.group, scope.members, Date.now());
             if (!prepared.duplicate) state.offerInquiries[id].archive = applyMemberMessageRecord(scope.state, prepared, scope.group, scope.members);
-            return { state: state.offerInquiries[id].archive };
+            return { state };
         } });
     alice.native.communities.current = async () => context();
     alice.options.communities.memberContexts = async () => [context()];
+    const open = alice.native.communities.open;
+    alice.native.communities.open = async () => { throw Error('Unreadable introduction'); };
+    const unreadable = (await alice.service.inbox({ refresh: true })).rows.find(row => row.kind === 'offer-inquiry');
+    assert.equal(unreadable.readable, false);
+    await assert.rejects(alice.service.answerInquiry({ ...unreadable, action: 'accept' }), /inquiry changed/);
+    alice.native.communities.open = open;
     const pending = (await alice.service.inbox({ refresh: true })).rows.filter(row => row.kind === 'offer-inquiry');
     assert.equal(pending.length, 1); assert.equal(pending[0].detail, 'I grow tomatoes.');
-    await alice.service.answerInquiry({ ...pending[0], action: 'accept' });
+    assert.deepEqual(await alice.service.answerInquiry({ ...pending[0], action: 'accept' }), { state: 'accepted' });
     const rows = (await alice.service.inbox({ refresh: true })).rows;
     assert.equal(rows.some(row => row.kind === 'offer-inquiry'), false);
     const thread = rows.find(row => row.label === 'Offer inquiry');
@@ -51,6 +57,49 @@ test('desktop publisher reads a signed phone introduction and accepts only a two
     const page = await createMemberMessageArchive({ directory: scope.directory, writeImmutable }).page(scope.state.memberMessagesRoot, thread.id);
     assert.equal((await phone.client.decrypt(page.messages[0].envelope)).text, 'Hello from desktop.');
     assert.equal(state.members.has(phone.account.identityId), false);
+});
+
+test('desktop drafts survive restart with encrypted photos, reject stale writers and clear only the queued revision', async t => {
+    const f = await fixture(t), [alice, bob] = f.profiles;
+    await alice.service.summary(); await bob.service.summary();
+    const args = { groupKey: f.groupKey, conversationId: memberConversationId(f.group), participants: null };
+    const photos = [{ dataUrl: messageJpeg, thumbnail: messageJpeg }];
+    const text = 'Private desktop caption';
+    const draft = change => alice.service.messageDraft({ ...args, change });
+    const first = await draft({ expected: null, text: '', photos });
+    const second = await draft({ expected: first.revision, text });
+    await assert.rejects(draft({ expected: first.revision, text: '', photos: [] }), /changed in another window/);
+    await assert.rejects(draft({ expected: second.revision, text, photos: [{ dataUrl: 'invalid' }] }), /Normalize/);
+    const dir = path.join(alice.options.directory, 'drafts');
+    const files = async () => (await fs.readdir(dir, { recursive: true })).filter(name => name.endsWith('.json'));
+    assert.equal((await files()).length, 3);
+    for (const name of await files()) {
+        const bytes = await fs.readFile(path.join(dir, name), 'utf8');
+        assert.ok(!bytes.includes(text) && !bytes.includes(messageJpeg));
+    }
+    await alice.service.stop(); alice.service = createMemberHubService(alice.options);
+    assert.deepEqual(await draft(), { ...second, text, photos });
+    assert.equal(await bob.service.messageDraft(args), null);
+    await assert.rejects(alice.service.messageDraft({ ...args, expectedIdentityId: 'bob' }), /identity changed/);
+    const submit = revision => alice.service.send({ ...args, text, photos, operationId: revision, draftRevision: revision });
+    const third = await draft({ expected: second.revision, text: text + '!' });
+    f.online();
+    await submit(second.revision);
+    assert.equal((await draft()).text, text + '!');
+    await draft({ expected: third.revision, text: '', photos: [] });
+    assert.equal(await draft(), null);
+    assert.equal((await files()).length, 0);
+    const last = await draft({ expected: null, text, photos });
+    await submit(last.revision);
+    assert.equal((await files()).length, 0);
+    assert.equal(await draft(), null);
+    // Leave the committed draft on disk to reproduce death before the cleanup call.
+    const interrupted = await draft({ expected: null, text, photos });
+    await alice.service.send({ ...args, text, photos, operationId: interrupted.revision });
+    assert.equal((await files()).length, 3);
+    await alice.service.stop(); alice.service = createMemberHubService(alice.options);
+    assert.equal(await draft(), null);
+    assert.equal((await files()).length, 0);
 });
 
 test('desktop photo-only messages preserve both encrypted objects during text edits and deny deleted downloads', async t => { // NEW

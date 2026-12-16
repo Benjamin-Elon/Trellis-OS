@@ -24,6 +24,27 @@ function fixture(t) { // CHANGE
 } // CHANGE
 const values = groups => Object.fromEntries(groups.map(group => [group.key, Array.from(group.options, item => item.value)])); // CHANGE
 
+test('timing ranks within planning sections and Year Plan priority only breaks equal fits', async t => {
+    const { makePlant, makeCity } = require('./helpers/garden-scheduler-harness.cjs');
+    const f = fixture(t), { hooks, garden } = f;
+    const crop = (plant_id, plant_name) => makePlant(hooks, { plant_id, plant_name, annual: 0, perennial: 1, lifespan_years: 2 });
+    const crops = [crop(1, 'Zebra'), crop(2, 'Apricot'), crop(3, 'Basil'), crop(4, 'Carrot')];
+    const context = { city: makeCity(hooks), moduleCell: garden, year: 2026 };
+    const derived = { mode: 'turnover', direction: 'after', sourceOccupancy: { startISO: '2026-04-01', endISO: '2026-08-01' },
+        candidatePlants: crops, metadataByPlantId: new Map() };
+    await hooks.chooseDerivedCrop(derived, context);
+    assert.equal(derived.selectedPlant.plant_id, 1);
+    assert.equal(derived.defaultPrimaryStartISO, '2026-08-01');
+    garden.children.push(planting(4, 12));
+    crops[0].lifespan_years = crops[1].lifespan_years = null;
+    await hooks.chooseDerivedCrop(derived, context);
+    assert.equal(derived.selectedPlant.plant_id, 3);
+    const planning = await hooks.readCropPlanningContext(garden, 2026);
+    const options = hooks.makeCropPickerOptions(crops, derived.initialScores);
+    const sections = hooks.buildPlanningStatusGroups(hooks.buildGroupedCropOptions(options), planning);
+    assert.deepEqual(values(sections), { planned: ['1'], present: ['4'], other: ['3', '2'] });
+});
+
 test('draft overrides published plan, including empty drafts, and crop versus variety membership is exact', async t => { // CHANGE
     const f = fixture(t); // CHANGE
     f.garden.children.push(planting(2, 12), planting(1, 12)); // CHANGE

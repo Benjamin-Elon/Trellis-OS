@@ -23,11 +23,17 @@ The [release checks and device procedure](field-community-release.md) separate a
 
 - Public inquiries use separate signed decisions and a two-party archive. The current offer owner can accept, decline or block. A pending request does not allow chat or attachments. The requester and addressed publisher device retain the accepted thread if the source is withdrawn. Public previews never contain inquiry records. Local tests exercise signed decisions, encrypted replies, replay and withdrawal. The current implementation addresses one approved device per participant. <!-- NEW -->
 
+The public catalog keeps the directory clock for ordering publications and withdrawals. Search and detail responses carry a separate `offerRevision` from verified publisher consent. Field binds the introduction to that revision so an unrelated directory update cannot invalidate contact with the publisher. Newly accepted conversations can be opened before either party sends a message.
+
+An accepted inquiry uses the same generic, opt-in notification path as other conversations. A tap resolves the conversation within the active identity. An unreadable introduction can be declined or blocked. When a current identity record removes an addressed device, that thread is excluded from the inbox and cannot receive new messages or grants through that device.
+
+Desktop composers save their text and photo selections per identity and conversation. The local protected manifest holds the keys for encrypted photos and thumbnails. The draft store has a 64 MiB budget per identity. A stale window cannot overwrite another revision. The durable outbox and receipts identify submitted drafts after a restart, so an interrupted cleanup does not recreate a sent draft.
+
 ## Remaining before the complete plan is ready
 
 - The local recovery workflow currently supports a single lost Android phone. Qualify document export, import and fresh transport installation on real devices. Reconcile device and password changes from all platforms before allowing recovery with multiple approved devices. Independently review the recovery trust model, key custody, freshness, rollback protection and upgrade behavior before any distribution. <!-- CHANGE -->
 - Physical invitation scanning, desktop-to-phone pairing qualification, revocation across independent networks and safe removal of computers from Profile. <!-- CHANGE -->
-- Test camera and gallery selection, expired photo transfers, cross-platform viewing and coordinator succession with photo objects on physical devices. Desktop selections before submission are currently session-only. Complete history grants for newly enrolled devices and physical notification tests. <!-- CHANGE -->
+- Test camera and gallery selection, expired photo transfers, cross-platform viewing and coordinator succession with photo objects on physical devices. Complete history grants for newly enrolled devices and physical notification tests.
 - Exercise Exchange freshness across service outages, physical inquiry controls, different publisher devices, independent worker relay, device removal and the desktop requester workflow. Review retention, blocking policy and malformed introductions before pilot use. <!-- CHANGE -->
 - Deployment qualification still requires independent hosting, abuse and load tests, handback during live traffic, physical Android lifecycle, separate-network delivery and the matching deployed HTTPS service. No production service was changed or published in this work. <!-- CHANGE -->
 

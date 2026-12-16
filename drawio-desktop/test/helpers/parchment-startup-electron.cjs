@@ -19,6 +19,11 @@ app.whenReady().then(async () => { // NEW
         for (const implementation of ['source', 'bundle', 'source-license', 'bundle-license']) { // CHANGE
             await win.loadURL(pathToFileURL(path.join(output, 'splash-' + implementation + '.html')).href); // CHANGE: use an encoded file URL for workspace paths containing spaces.
             const before = await run('(' + inspectSplash.toString() + ')()'); // NEW
+            if (implementation.endsWith('-license')) {
+                const options = await run(`[...document.querySelectorAll('.trellis-declaration input[type=radio]')].map(input => input.getBoundingClientRect().width)`);
+                assert.equal(options.length, 3);
+                assert.ok(options.every(width => width > 0 && width < 48));
+            }
             assert.equal(before.background, 'rgb(250, 247, 240)'); assert.equal(before.text, 'rgb(61, 53, 44)'); assert.equal(before.scheme, 'light'); // CHANGE: startup uses the current continuous ivory canvas token.
             assert.equal(before.inlineBase, ''); assert.ok(before.fields.every(field => field.background === 'rgb(255, 253, 250)' && field.text === 'rgb(61, 53, 44)')); // NEW
             assert.ok(contrastRatio(before.text, before.background) >= 4.5, 'startup text contrast'); // NEW
@@ -138,7 +143,7 @@ function assertViewport(geometry, checkCard = true) { // NEW
 /** Called inside Chromium to compare the entire visible form before and after shared styles install. */ // NEW
 function inspectSplash() { // NEW
     const shell = document.querySelector('.trellis-splash-dialog'), center = shell.querySelector('.trellis-splash-center'), css = getComputedStyle(shell); // NEW
-    return { background: css.backgroundColor, text: getComputedStyle(center).color, scheme: getComputedStyle(center).colorScheme, inlineBase: center.style.getPropertyValue('--trellis-surface-base'), fields: [...center.querySelectorAll('input:not([type=file]):not([type=checkbox]),select,textarea')].map(field => { const style = getComputedStyle(field); return { background: style.backgroundColor, text: style.color, border: style.borderColor, placeholder: getComputedStyle(field, '::placeholder').color }; }) }; // NEW
+    return { background: css.backgroundColor, text: getComputedStyle(center).color, scheme: getComputedStyle(center).colorScheme, inlineBase: center.style.getPropertyValue('--trellis-surface-base'), fields: [...center.querySelectorAll('input:not([type=file]):not([type=checkbox]):not([type=radio]),select,textarea')].map(field => { const style = getComputedStyle(field); return { background: style.backgroundColor, text: style.color, border: style.borderColor, placeholder: getComputedStyle(field, '::placeholder').color }; }) }; // NEW
 } // NEW
 
 /** Relative luminance of the opaque rgb colors measured from real controls. */ // NEW

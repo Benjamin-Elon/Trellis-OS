@@ -23,6 +23,36 @@ function fixture() { // CHANGE
     return { base, recipe, assignment, snapshot }; // CHANGE
 } // CHANGE
 
+test('catalog errors identify missing, invalid and conflicting IDs before publication', () => {
+    const { base } = fixture();
+    const put = items => C.putCatalog(base, recipesKind, { version: 1, items });
+    const id = 'starter_par_direct_sow.field_mature';
+    assert.throws(() => put([{ name: 'Parsnip' }]), /Missing item ID.*task_recipe_library_json.*Parsnip/);
+    assert.throws(() => put([{ id: '', name: 'Parsley' }]), /Missing item ID.*task_recipe_library_json.*Parsley/);
+    assert.throws(() => put([{ id: 17 }]), /Invalid item ID.*task_recipe_library_json.*17/);
+    assert.throws(() => put([{ id, name: 'Parsnip' }, { id, name: 'Parsley' }]),
+        /Duplicate item ID "starter_par_direct_sow\.field_mature" in task_recipe_library_json.*Parsnip.*Parsley/);
+    assert.equal(C.catalog(base, recipesKind).items.length, 2);
+});
+
+test('reopened gardens and templates keep edited legacy IDs and cleared defaults', () => {
+    const { base, recipe, assignment } = fixture();
+    const id = 'starter_tom_transplant.indoor_mature';
+    const edited = { ...recipe, id, name: 'My tomato care' };
+    const legacy = { ...assignment, id: 'default_' + id, recipeId: id };
+    const store = C.putCatalogBatch(base, {
+        [recipesKind]: { version: 1, items: [edited] },
+        [kind]: { version: 1, items: [legacy] }
+    });
+    const reopened = JSON.parse(JSON.stringify(store));
+    assert.deepEqual(C.catalog(reopened, kind).items, [legacy]);
+    assert.deepEqual(C.catalog(reopened, recipesKind).items, [edited]);
+    const cleared = C.putCatalog(reopened, kind, { version: 1, items: [] });
+    const template = C.template(cleared);
+    assert.deepEqual(C.catalog(template, recipesKind).items, [edited]);
+    assert.deepEqual(C.catalog(template, kind).items, []);
+});
+
 test('default assignments encode portable dependencies and enforce unique compatible contexts', () => { // CHANGE
     const { base, assignment } = fixture(), saved = C.putCatalog(base, kind, { version: 1, items: [assignment] }); // CHANGE
     assert.deepEqual(C.catalog(saved, kind).items, [assignment]); // CHANGE

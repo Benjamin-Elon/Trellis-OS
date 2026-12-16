@@ -125,6 +125,51 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('getComputedStyle(g.view.backgroundPageShape?.node||g.view.canvas.ownerSVGElement).backgroundColor'), 'rgb(32, 39, 41)'); assert.equal(await run('g.adaptiveColors'), 'none'); // NEW
         const defaultPage = await run('snapshot()'); await run('theme.setNightMode(false);theme.setNightMode(true);void 0'); assert.deepEqual(await run('snapshot()'), defaultPage); // NEW
         console.log('WORKSPACE_FILE_PAGES:passed'); // NEW
+
+        // Task cards use the lane's fill in the full board and explicit colors in the schedule.
+        await run(`(()=>{
+            theme.setNightMode(false);
+            const lane = (title, x, fill) => g.insertVertex(g.getDefaultParent(), null, title, x, 40, 230, 230,
+                'swimlane;startSize=40;fillColor=' + fill + ';');
+            window.upcoming = lane('UPCOMING (month)', 40, '#BAE6FD');
+            window.staged = lane('TODO (staged)', 290, '#E5E7EB');
+            const card = (parent, title, badge) => {
+                const value = mxUtils.createXmlDocument().createElement('object');
+                value.setAttribute('kanban_card', '1');
+                value.setAttribute('label', title + '<br/><span><b>' + badge + '</b> 13</span>');
+                return g.insertVertex(parent, null, value, 20, 60, 190, 90,
+                    'whiteSpace=wrap;html=1;fillColor=swimlane;fontStyle=1;rounded=1;');
+            };
+            window.task = card(upcoming, 'Check growth', 'Days to Start:');
+            window.todo = card(staged, 'Prepare site', 'Days Left:');
+            ui.actions.get('fitWindow').funct();
+            window.taskColors = cell => {
+                const badge = g.view.getState(cell).text.node.querySelector('span');
+                return [badge.parentElement, badge, badge.querySelector('b')].map(el => getComputedStyle(el).color);
+            };
+        })()`);
+        await frames();
+        const blackText = Array(3).fill('rgb(0, 0, 0)');
+        const taskSnapshot = await run('snapshot()');
+        for (const dark of [false, true, false]) {
+            await run('theme.setNightMode(' + dark + ');void 0'); await frames();
+            assert.deepEqual(await run('taskColors(task)'), blackText, 'Upcoming title and countdown');
+            assert.deepEqual(await run('taskColors(todo)'), blackText, 'Staged title and countdown');
+            assert.equal(await run('paint(task.id)'), 'rgb(186, 230, 253)');
+            assert.equal(await run('paint(todo.id)'), 'rgb(229, 231, 235)');
+            assert.deepEqual(await run('snapshot()'), taskSnapshot);
+            if (dark) await screenshot('midnight-tasks');
+        }
+        await run('theme.setNightMode(true);g.model.add(staged,task);void 0');
+        assert.deepEqual(await run('taskColors(task)'), blackText, 'Moved task');
+        for (const fill of ['#DDD6FE', '#C7D2FE', '#BBF7D0', '#E0F2FE', '#F8CECC', '#FFF2CC', '#D5E8D4', '#D1FAE5', '#A7F3D0', '#6EE7B7', '#F3F4F6']) {
+            await run('g.setCellStyles("fillColor","' + fill + '",[staged]);void 0');
+            assert.deepEqual(await run('taskColors(task)'), blackText, 'Inherited lane color ' + fill);
+        }
+        for (const fill of ['#F8CECC', '#FFF2CC', '#D5E8D4', '#F3F4F6']) {
+            await run('g.setCellStyles("fillColor","' + fill + '",[task]);void 0');
+            assert.deepEqual(await run('taskColors(task)'), blackText, 'Scheduled card ' + fill);
+        }
         console.log('WORKSPACE_APPEARANCE:passed'); win.destroy(); app.exit(0); // NEW
     } catch (error) { console.error(error.stack || error); win.destroy(); app.exit(1); } // NEW
     finally { clearTimeout(watchdog); } // NEW

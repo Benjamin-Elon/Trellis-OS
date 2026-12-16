@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import '../drawio/src/main/webapp/js/trellis-spatial.js';
+import '../drawio/src/main/webapp/js/trellis-localities.js';
+import '../drawio/src/main/webapp/js/trellis-map-hierarchy.js';
+
+const H=globalThis.TrellisMapHierarchy;
+const point=(lng=1,lat=2)=>({lng,lat});
+const garden=(lng,name='Garden')=>({a:point(lng),name});
+const local=(diagramId,mapGardens)=>({diagramId,name:diagramId,available:true,mapGardens});
+const published=(diagramId,...mapPreviews)=>({diagramId,name:diagramId,mapPreviews});
+const group=(id,...gardens)=>({id,name:id,gardens});
+const locate=lng=>({country:{id:'a',name:'Country'},region:{id:'b',name:'State'},city:{id:lng,name:'City '+lng}});
+const hierarchy=(s={})=>H.build({items:[],projects:[],communities:[],locate,...s},'open','My garden');
+
+test('one pin at every tier and no badge for garden leaves',()=>{
+    const levels=hierarchy({items:[garden(1)],communities:[group('A',published('open'))]});
+    assert.deepEqual(levels.map(nodes=>nodes[0].kind),['country','region','city','community','project','garden']);
+    assert.deepEqual(levels.map(nodes=>nodes[0].children.length),[1,1,1,1,1,0]);
+    assert.equal(H.details(levels[5][0]).action,'Zoom to garden');
+    assert.equal(H.details(levels[0][0]).count,'1 region');
+    assert.deepEqual(H.zooms.map(z=>H.level(z)),[0,1,2,3,4,5]);
+    assert.equal(H.level(10.1,2),2);
+    assert.equal(H.level(9.9,3),3);
+    assert.equal(H.level(9.7,3),2);
+});
+
+test('mixed city shows two communities plus three projects, without double counting',()=>{
+    const levels=hierarchy({items:[garden(1),{name:'Unplaced'}],
+        projects:[local('one',[point()]),local('two',[point()]),local('open',[point(2)]),
+            local('joined',[point(),point()]),local('departed',[]),{...local('blocked',[point()]),departing:true}],
+        communities:[group('A',published('joined',point(2))),group('B',published('remote',point()),published('joined',point(2)))]});
+    assert.equal(levels[2].length,1);
+    assert.equal(levels[2][0].children.length,5);
+    assert.equal(H.details(levels[2][0]).count,'2 communities · 3 independent projects');
+    assert.deepEqual(levels[3].map(n=>n.kind),['community','community','project','project','project']);
+    assert.equal(levels[4].length,5);
+    assert.equal(levels[5].length,6);
+    assert.equal(levels[5].filter(n=>n.published).length,1);
+    assert.equal(levels[4].find(n=>n.name==='joined').children.length,2);
+});
+
+test('a blocked replica never contributes its private coordinates while a community grant remains valid',()=>{
+    const state={projects:[local('member',[point(1)])],blocked:new Set(['member']),
+        communities:[group('A',published('member',{lng:4,lat:3,visibility:'approximate'}))]};
+    const tree=hierarchy(state);
+    assert.equal(tree[5].length,1);
+    assert.equal(tree[5][0].approximate,true);
+    assert.deepEqual(tree[5][0].coord,[4,3]);
+    state.communities[0].joined=false;
+    assert.equal(hierarchy(state)[5].length,0);
+});
+
+test('moving or withdrawing gardens changes only the relevant city branches',()=>{
+    const s={items:[garden(1),garden(2)],communities:[group('C',published('open',point(3)),published('R',point(1)))]};
+    let tree=hierarchy(s);
+    assert.deepEqual(tree[3].map(n=>n.children.length).sort(),[1,2]);
+    assert.equal(new Set(tree[3].map(n=>n.key)).size,2);
+    s.items[0].a=point(2);
+    s.communities[0].gardens[1].mapPreviews=[];
+    tree=hierarchy(s);
+    assert.equal(tree[2].length,1);
+    assert.equal(tree[4][0].children.length,2);
+    s.items=[];
+    assert.equal(hierarchy(s)[0].length,0);
+});
+
+test('approximate points stay rounded, date line bounds stay short and missing place names are explicit',()=>{
+    const single=hierarchy({communities:[group('A',published('p',{lng:11.9,lat:48.2,visibility:'approximate'}))]});
+    assert.deepEqual(single[5][0].coord,[11.9,48.2]);
+    const previews=[179.9,-179.9].map(lng=>({...point(lng),visibility:'approximate'}));
+    const tree=hierarchy({communities:[group('A',published('p',...previews))],locate:()=>({})});
+    assert.equal(tree[2][0].name,'Unassigned city');
+    assert.ok(Math.abs(Math.abs(tree[0][0].coord[0])-180)<.001);
+    assert.deepEqual(tree[5].map(n=>n.points[0][0]),[179.9,-179.9]);
+    assert.ok(tree[5].every(n=>H.details(n).count==='Approximate location'));
+});
+
+test('coincident pins are selectable including at viewport edges',()=>{
+    const points=H.layout(Array.from({length:18},()=>({x:2,y:1})),800,600);
+    for(const p of points) {
+        assert.ok(p.x>=20 && p.y>=20);
+        assert.ok(points.every(q=>p===q||Math.hypot(p.x-q.x,p.y-q.y)>=48));
+    }
+});
+
+test('shipped offline locality index separates border cities and covers rural and island points',()=>{
+    const data=gunzipSync(fs.readFileSync(new URL('../drawio/src/main/webapp/maps/localities.json.gz',import.meta.url)));
+    const resolve=globalThis.TrellisLocalities.resolver(JSON.parse(data));
+    const a=resolve(-79.08,43.09),b=resolve(-79.05,43.09);
+    assert.equal(a.country.id,'CAN');assert.equal(b.country.id,'USA');
+    assert.equal(a.city.name,b.city.name);assert.notEqual(a.city.id,b.city.id);
+    assert.equal(resolve(-107,42).region.name,'Wyoming');
+    assert.equal(resolve(179,-16.5).country.id,'FJI');
+    assert.deepEqual(resolve(0,0),{});
+});

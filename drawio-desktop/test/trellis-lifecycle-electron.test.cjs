@@ -4,18 +4,16 @@ const assert = require('node:assert/strict'); // NEW
 const fs = require('node:fs/promises'); // NEW
 const os = require('node:os'); // NEW
 const path = require('node:path'); // NEW
-const { spawn } = require('node:child_process'); // NEW
 const helper = path.join(__dirname, 'helpers/trellis-lifecycle-electron.cjs'); // NEW
 const profileRuns = new Map(); // NEW: profile teardown awaits every child even after an assertion fails.
-const { monitorOwnedShutdown, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('./helpers/electron-shutdown.cjs'); // NEW
+const { launchElectronFixture, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('./helpers/electron-shutdown.cjs'); // NEW
 
 /** Parent deadline requests normal Quit, then kills only its own recorded process tree. */ // NEW
 function launch(profile, mode = 'quit', forceColor, files = []) { // CHANGE: scope startup file arguments and color overrides to the child.
     const env = { ...process.env, TRELLIS_LIFECYCLE_PROFILE: profile, TRELLIS_LIFECYCLE_MODE: mode }; delete env.ELECTRON_RUN_AS_NODE; // NEW
     if (forceColor !== undefined) env.FORCE_COLOR = forceColor; // CHANGE: exercise both console formats without changing the parent environment.
-    const child = spawn(require('electron'), [helper, ...files, ...(mode === 'invite-file' ? [] : ['--no-sandbox'])], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); // CHANGE: invitation acceptance must run with the production Chromium sandbox.
+    const shutdown = launchElectronFixture([helper, ...files, ...(mode === 'invite-file' ? [] : ['--no-sandbox'])], { env, stdio: ['pipe', 'pipe', 'pipe'], requestStop: () => fs.writeFile(path.join(profile, String(child.pid) + '.quit'), '') }), { child } = shutdown; // CHANGE: invitation acceptance must run with the production Chromium sandbox.
     let output = '', stderr = '', closed = false; // CHANGE
-    const shutdown = monitorOwnedShutdown(child, { requestStop: () => fs.writeFile(path.join(profile, String(child.pid) + '.quit'), '') }); // NEW
     const readyWindows = new Set(), readinessWaiters = new Set(); // CHANGE: readiness and relaunch acknowledgements are independent signals.
     function settleReadiness() { // CHANGE: scanning complete lines also handles markers split across stdout chunks.
         for (const match of output.matchAll(/^LIFECYCLE_READY: (\d+)\r?\n/gm)) readyWindows.add(Number(match[1])); // CHANGE

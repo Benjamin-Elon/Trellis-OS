@@ -2,6 +2,12 @@
 
 Quickstart provides contextual workflow help and full creator/invitee walkthroughs. With a project open, use **Help → Quickstart** (Extras is used if the host has no Help menu), or open a supported workflow for automatic section guidance. The menu entry is available without a project; contextual question-mark buttons are removed. A dismissible walkthrough offer appears when a diagram opens until the current user finishes or checks **Don’t show automatically again**. Manual launching remains available after suppression or completion. <!-- CHANGE -->
 
+## Working from Map or Aerial
+
+Click or tap a blank area to open the module menu. For a new garden, adjust the proposed pin in Explore and choose **Create Garden**. Use **Cancel** to leave the project unchanged. A new garden includes its own Tasks, Team and Roadmap.
+
+Open those workspaces from the dashboard. Trellis temporarily shows Diagram. Choose **Garden** to return to the garden on the map. When working in a standalone module, use **Return to Map** or **Return to Aerial**.
+
 ## Automatic section guidance <!-- CHANGE -->
 
 Opening a supported section automatically opens its nonmodal Quickstart companion until that identity completes the section or disables automatic guidance. Closing only the companion dismisses it for that visit. Opening the mode again resumes unfinished guidance. Nested forms borrow their parent companion, and an unrelated section suspends the full walkthrough until its mode closes. Native drafts, field focus and undo history remain owned by their workflows. <!-- CHANGE -->
@@ -34,7 +40,7 @@ The walkthrough task shows its current stage and compact **Stage X of Y** progre
 
 **Management** appears in the offer/checklist when responsibilities are confirmed. Its branches reflect accepted project permissions, verified community administration and private owner-workspace authority. Project access guidance covers accounts, direct/inherited/team grants and incoming requests; community guidance covers administrators, admissions and directory reviews; business guidance covers inventories, seed listings/agreements and CSA enrollment/pickups. Project admin or coordinator rank does not confer business ownership, and garden ownership remains fixed. A person's private inventory remains theirs when no owned garden remains. Native services authorize every operation independently of the guide. <!-- NEW -->
 
-Existing managers establish a silent device-local baseline. Later received authority expansions produce one grouped nonmodal notice with **Show me how** and **Dismiss**, independently of **Show help**, walkthrough completion or general offer suppression. Native invitation acceptance can introduce management on a first visit, but only after the account and permissions appear in accepted policy. New self-created scopes and descendants already covered by authority do not produce notices. Retaining narrower access after administrator demotion is not an expansion. <!-- NEW -->
+Existing managers establish a silent device-local baseline. Later received authority expansions produce one grouped nonmodal notice with **Show me how** and **Dismiss**, independently of the automatic Quickstart preference and walkthrough completion. Native invitation acceptance can introduce management on a first visit, but only after the account and permissions appear in accepted policy. New self-created scopes and descendants already covered by authority do not produce notices. Retaining narrower access after administrator demotion is not an expansion. <!-- NEW -->
 
 Detection continues while the guide is closed. Project reads use accepted permission facts; community and inventory catalog reads run on relevant service invalidations or explicit management refresh, rather than on field edits. Incomplete reads preserve the confirmed baseline. Confirmed revocation removes obsolete notice targets and restricted guidance. Notices wait for blocking dialogs and do not take focus. Acknowledgements and baselines are local to each identity/device; another device starts independently. <!-- NEW -->
 
@@ -80,7 +86,7 @@ Floating Quickstart uses the standard Trellis control layer (`10020`), below top
 
 `Garden_Quickstart.js` installs `graph.__trellisQuickstart` and `Trellis.quickstart`. Its small integration API is `show()`, `close()`, `refresh()`, `capture()`, `record(stage, capture)`, `getCompanion(ownerElement)`, and `getState()`. Only successful user/device and community actions use `record`; practical garden milestones are read from the model and the saved Year Planner repository. Captures bind asynchronous results to the current identity, diagram, page, garden, year context generation, and are rejected after a context change. <!-- CHANGE -->
 
-`show({ section, context, launcher })` opens a standalone contextual section while preserving the full walkthrough. Retained named topics work without a project; an unnamed `show()` without a project leaves the current interaction unchanged. `context` may supply `projectId`, `pageId`, `gardenId`, `year`, `objectId`, `communityId`, `agreementId`, a human-readable `label`, and `ownerElement`. `getShowHelp()` and `setShowHelp(boolean)` own launcher visibility. `addHelp(header, sectionOrResolver, contextOrResolver)` binds an explicit header button, resolving dynamic module context at click time. <!-- NEW -->
+`show({ section, context, launcher })` opens a standalone contextual section while preserving the full walkthrough. Retained named topics work without a project; an unnamed `show()` without a project leaves the current interaction unchanged. `context` may supply `projectId`, `pageId`, `gardenId`, `year`, `objectId`, `communityId`, `agreementId`, a human-readable `label`, and `ownerElement`. Use `registerSurface(host, sectionResolver, contextResolver)` to register a dynamic workflow. The controller exposes `scriptUrl` for checking the loaded desktop plugin. Starting Electron again can focus an existing process. Save work and fully quit the app before checking a changed plugin in a fresh process.
 
 `recordPlantingAction(action, capture, {plantingId, view})` accepts native `overlay-view` and `occupancy-select` notifications. Captures include the source and successor IDs as well as the existing identity/document/page/garden/year generation. Only the active required lesson accepts action evidence. Native view availability comes from the planting overlay; bed membership and shared footprint come from the tiler and succession navigator. Manually created siblings drop inherited `allocation_*` provenance before applying explicitly supplied attributes. <!-- NEW -->
 
@@ -92,7 +98,7 @@ The graph owns the registration observer and native service subscriptions; `disp
 
 Inline Project/Preferences tabs and profile sections retain `data-quickstart-inline="1"` and native ownership markers without standalone topics or launchers. They do not take over their enclosing Settings guide. Reused Member hub hosts retain the original topic binding and show recovery if their declared section changes. <!-- NEW -->
 
-`js/trellis-quickstart-catalog.js` loads before narration and the plugin. Native workflow owners call `TrellisQuickstartCatalog.bindSurface(panel, section, context, header)` or reuse existing `data-quickstart-surface` / `data-quickstart-form` markers. The catalog’s `standalone` flag defaults to true. Crop/package pickers, invitation delivery and device pairing are internal definitions only: active parent guides can follow them, while direct named opens reject them without changing the current interaction. Retired native ownership markers remain valid without help. A lightweight registration observer adds one launcher per eligible owner and repairs headers rebuilt by their native workflow. Nested forms inherit their parent context. The guide never infers authority from button labels or reads credential values. `Trellis.users.getManagementSummary()` projects the current accepted permission snapshot without writing model or tutorial data. <!-- NEW -->
+`js/trellis-quickstart-catalog.js` loads before narration and the plugin. Native workflow owners call `TrellisQuickstartCatalog.bindSurface(panel, section, context, header)` or reuse existing `data-quickstart-surface` / `data-quickstart-form` markers. The catalog’s `standalone` flag defaults to true. Crop/package pickers, invitation delivery and device pairing are internal definitions only: active parent guides can follow them, while direct named opens reject them without changing the current interaction. Retired native ownership markers remain valid without help. The registration observer detects visits and class-based visibility changes while ignoring Quickstart’s own highlights. Nested forms inherit their parent context. The guide never infers authority from button labels or reads credential values. `Trellis.users.getManagementSummary()` projects the current accepted permission snapshot without writing model or tutorial data. <!-- NEW -->
 
 Workflow controls use `data-trellis-quickstart` semantic identifiers. Workflow containers use `data-quickstart-surface` with garden/year context where relevant. Year Planner fields reuse their existing `data-year-plan-field` and demand-line identifiers. The guide observes active surfaces while open and disconnects when closed. It never stores tutorial metadata in diagram XML or shared libraries.
 
@@ -131,11 +137,19 @@ Also run `node --test test/year-planner.test.cjs test/year-planner-dom.test.cjs 
 
 The focused Electron check uses native mouse and keyboard input with the real graph and Quickstart plugin, verifying movement, refresh stability, cancellation, dialog-relative movement, nested-picker ownership, Escape priority, persistent header access, position restoration, narrow windows, and unchanged graph contents and selection. It writes `.test-artifacts/quickstart-drag-electron.png`. <!-- NEW -->
 
-Production Electron smoke, using a temporary profile and test-only project:
+Run the three-screen regression check from the `drawio-desktop` directory in PowerShell. The Electron harness uses a temporary profile and a test project.
 
 ```powershell
 $env:TRELLIS_QUICKSTART_SMOKE = '1'
-node scripts/run-production-smoke.cjs
+$env:TRELLIS_QUICKSTART_SURFACES = '1'
+$env:TRELLIS_PHASE5_HIDDEN = '1'
+try {
+    & .\node_modules\electron\dist\electron.exe test/helpers/garden-home-production-electron.cjs
+} finally {
+    Remove-Item Env:TRELLIS_QUICKSTART_SMOKE, Env:TRELLIS_QUICKSTART_SURFACES, Env:TRELLIS_PHASE5_HIDDEN
+}
 ```
 
-The smoke covers actual plugin loading, the selection prerequisite, actual mouse dragging without graph changes, keyboard movement, saved position restoration, a narrow viewport, actual Garden Settings, Year Planner and nested crop-picker companions, Projects highlighting and project preselection, draft retention, repeated offers on reopening, suppression, and manual reopening. It writes screenshots and results under `.test-artifacts/garden-home-production/<process-id>`. Surrounding Year Planner, allocation, irrigation, references/settings, dashboard, and sharing regressions cover the reused native workflows. <!-- CHANGE -->
+The check records the plugin URL and screenshots in `.test-artifacts/garden-home-production/<process-id>`. It opens Settings, Irrigation and Year Planner, checks for one guide and zero legacy help buttons, and verifies that the dashboard leaves the Irrigation controls and guide visible. It also opens the crop picker and checks that Help → Quickstart stays with the picker until it closes.
+
+If an older question-mark button appears, save your work and fully quit the desktop app before running `npm start` in the intended checkout. A second launch can focus the existing window. Compare the running editor’s `graph.__trellisQuickstart.scriptUrl` with the local plugin path. Startup normalizes duplicate and outdated paths while respecting a previously disabled plugin.

@@ -121,7 +121,7 @@ export function createHostedPilot({ root, binaryRoot, fieldWorker, brokerUrl = '
         while (pending.length) { for (const item of await fs.readdir(pending.pop(), { withFileTypes: true })) { const filename = path.join(item.parentPath, item.name); if (item.isSymbolicLink()) throw new Error('Hosted storage contains an unsupported symbolic link.'); if (item.isDirectory()) pending.push(filename); else bytes += (await fs.stat(filename)).size; if (++count > 100000 || bytes > maxScopeBytes) throw new Error('Hosted scope storage limit exceeded.'); } } // NEW
     } // NEW
     /** Expiry stops serving even without a successor; only the private scoped replica is eventually removed. */ // NEW
-    async function tick() { // NEW
+    async function advance() {
         await initialize(); const status = []; // NEW
         for (const entry of entries.filter(item => item.activated && !item.deleted)) { // NEW
             const key = digest(canonical(entry.scope)); let runtime = workers.get(key), hosting = entry.observedHosting || entry.hosting; // NEW
@@ -139,7 +139,15 @@ export function createHostedPilot({ root, binaryRoot, fieldWorker, brokerUrl = '
                 runtime = await startEntry(entry); await runtime.poll(); // CHANGE
                 if (coverage.state === 'grace' && coverage.endsAt - now() <= 30000) { try { if (entry.scope.kind === 'project') await runtime.handoffCoordinators({ deadline: Date.now() + 1000 }); else await runtime.communities.current({ entry: entry.enrollment.entry, operation: 'handoff' }); } catch (error) { onDiagnostic({ scope: entry.scope, reason: error.message }); } } // NEW // NEW
                 const current = entry.scope.kind === 'project' ? await runtime.hostedProjectStatus() : await runtime.communities.current({ entry: entry.enrollment.entry, operation: 'snapshot' }).then(snapshot => ({ hosting: snapshot.state.coordination?.hosting, state: snapshot.pending ? 'catching-up' : 'verified' })); // NEW
-                if (current.hosting) { const accepted = verifyHosting(current.hosting, entry.scope); if (accepted.operatorPublicKey !== operator.publicKey || accepted.deviceId !== entry.hosting.offer.payload.deviceId) throw new Error('Accepted hosting authority changed.'); entry.observedHosting = current.hosting; await persist(); } // NEW
+                if (current.hosting) {
+                    const accepted = verifyHosting(current.hosting, entry.scope);
+                    if (accepted.operatorPublicKey !== operator.publicKey || accepted.deviceId !== entry.hosting.offer.payload.deviceId) throw new Error('Accepted hosting authority changed.');
+                    if (!entry.observedHosting || canonical(entry.observedHosting) !== canonical(current.hosting)) {
+                        const previous = entry.observedHosting;
+                        entry.observedHosting = current.hosting;
+                        try { await persist(); } catch (error) { entry.observedHosting = previous; throw error; }
+                    }
+                }
                 coverage = hostingCoverage(entry.observedHosting || entry.hosting, now()); status.push({ scope: entry.scope, ...coverage, synchronization: current.state }); // NEW
                 if (brokerUrl && entry.scope.kind === 'community' && current.hosting && coverage.accepting && current.state === 'verified') pollMobile(key, entry, runtime); // NEW
                 else await stopMobile(key);
@@ -151,7 +159,17 @@ export function createHostedPilot({ root, binaryRoot, fieldWorker, brokerUrl = '
             } // NEW
         } return status; // NEW
     } // NEW
-    async function close() { // CHANGE
+    // A slow poll must not race the next heartbeat or recreate a worker after shutdown.
+    let advancing, closing;
+    function tick() {
+        if (closing) return Promise.reject(new Error('Hosted pilot is shutting down.'));
+        return advancing ??= advance().finally(() => { advancing = undefined; });
+    }
+    function close() {
+        return closing ??= shutdown().finally(() => { closing = undefined; });
+    }
+    async function shutdown() {
+        if (advancing) await Promise.allSettled([advancing]);
         const stopped = await Promise.allSettled([...workers].map(async ([key, runtime]) => { // NEW
             await stopMobile(key); // NEW
             const entry = entries.find(item => digest(canonical(item.scope)) === key); // NEW

@@ -164,7 +164,8 @@ export function applyMemberMessageRecord(previous, messageRecord, group, members
 /** Point-indexed encrypted storage: a foreground page never enumerates lifetime message files. */ // NEW
 export function createMemberMessageArchive({ directory, writeImmutable }) { // NEW
     const archive = createExchangeArchive({ directory: path.join(directory, 'archive'), writeImmutable });
-    async function lookup(root, key) { const found = await archive.lookup(root, key); return { ...found, head: found.value ? await archive.readHead(found.value) : null }; }
+    // A newly accepted thread has no message root until its first signed send.
+    async function lookup(root = null, key) { const found = await archive.lookup(root, key); return { ...found, head: found.value ? await archive.readHead(found.value) : null }; }
     async function prepare(previous, intent, group, members, at) {
         const p = verifyMemberIntent(intent, group, members), root = previous.memberMessagesRoot || null;
         const [conversation, message, operation] = await Promise.all([lookup(root, memberKeys.conversation(p.conversationId)), lookup(root, memberKeys.message(p.messageId)), lookup(root, memberKeys.operation(p.operationId))]);

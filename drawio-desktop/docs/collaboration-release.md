@@ -1,12 +1,24 @@
 # Collaboration release execution
 
+The current contract uses garden protocol 6, community protocol 3 and contract revision 6. Follow the [controlled hosting procedure](hosted-coordination.md) and [local test suites](test-suite.md) for fresh qualification. Use matching client builds. Record source and dependency hashes for each run.
+
+## Release notes for shared task layouts
+
+**Update every collaborator's client before relying on shared layout changes.** Older clients can strip the shared size and visibility attributes when saving a project.
+
+- Resizing a scheduled card vertically in Week changes its duration. Dragging the side changes its lane width. Undo reverses a corner drag in one step.
+- Full card heights, lane widths and heights, lane visibility by mode, board heights and task module sizes are shared. Editors with access can change them. Existing document settings apply first, followed by the standard defaults. Previously saved personal sizes and visibility choices remain on the device and are ignored.
+- Each person can still switch Full/Week, pick dates, page through tasks, search and expand recurring tasks independently. Read acknowledgements remain personal.
+
+## Historical integration records
+
 Exchange/Inventories completion status and remaining work are authoritative in [inventories-exchange.md](inventories-exchange.md#authoritative-completion-checklist--phase-1). The Phase 1 source capture and focused/native checks do not replace complete collaboration, performance or release qualification. Earlier Exchange-related milestone lists and reports in this document are historical where superseded by that checklist. <!-- CHANGE -->
 
 Integration began from revision `dd2d6ba76daef18ef3215659f6a586d2eef60268` in the retained `collaboration-release` worktree, on branch `codex/collaboration-integration`. The combined implementation preserves main’s loading, settings, editor-draft and canvas improvements and enables peer delivery, communities, takeover, backup and handoff together under garden protocol 5 and community protocol 2. Historical candidates and reports remain retained. <!-- CHANGE -->
 
 ## Integration qualification <!-- CHANGE -->
 
-Current integration qualification uses protocol 5, one repetition, and five samples per operation. For each workload independently, average the three slowest finite nonnegative samples. Coordinator saves must average at most 5,000 ms; peer submission through verified durable acceptance at most 10,000 ms, with coordinator execution at most 5,000 ms; editor feedback at most 100 ms. There are two coordinator workloads and two real-Syncthing peer workloads (0/10,000 historical edits), plus one full-editor workload. Reports retain every sample, identify `statistic: "slowest-three-mean"`, and reject incompatible resume evidence. <!-- CHANGE -->
+The original integration qualification used protocol 5, one repetition, and five samples per operation. For each workload independently, average the three slowest finite nonnegative samples. Coordinator saves must average at most 5,000 ms; peer submission through verified durable acceptance at most 10,000 ms, with coordinator execution at most 5,000 ms; editor feedback at most 100 ms. There are two coordinator workloads and two real-Syncthing peer workloads (0/10,000 historical edits), plus one full-editor workload. Reports retain every sample, identify `statistic: "slowest-three-mean"`, and reject incompatible resume evidence. <!-- CHANGE -->
 
 The integration repairs final directory-state delivery by confirming Syncthing completion before peer removal. Fresh signed private grants can refresh a former member’s transport bootstrap without granting directory authority. Checkpoint verification permits a prospective role only when its exact object is authorized by the invitation account transition. Unconfirmed heartbeat nonces remain valid for their ten-second response window, and guided acceptance waits for verified coordination. Closing an unauthenticated session, or one without holds, queued requests, or presence publishes no release; correctly signed wrong-user slots receive durable rejection while invalid signatures still stop stream processing. Opening also resolves trusted previous projection filenames before verification, preserving rename/reopen behavior. Publication hints scan only exact newly durable files, and unchanged coordinator responses remain stable. <!-- CHANGE -->
 
@@ -51,7 +63,7 @@ Two native integration blockers remain: the directory-exit scenario times out wa
 
 ## November 6 implementation and acceptance
 
-The unpublished candidate enables all five collaboration capabilities together for garden protocol 5 and community protocol 2. Descendant reconciliation follows production parent advertisements, verifies historical decision chains using signed local page anchors, and shares a 32-decision read budget across each pass. Durable progress advances after acceptance or review, preserving retries after interruption. <!-- CHANGE -->
+The earlier unpublished candidate enabled all five collaboration capabilities together for garden protocol 5 and community protocol 2. Descendant reconciliation follows production parent advertisements, verifies historical decision chains using signed local page anchors, and shares a 32-decision read budget across each pass. Durable progress advances after acceptance or review, preserving retries after interruption. <!-- CHANGE -->
 
 Losing directory commands enter checkpointed shared review state. Current community administrators can page through inert command summaries, keep current state, or submit a fresh action against its current target. A redo and its resolution share one accepted decision. Review state survives handoff, and current authority is checked again on every read and resolution. <!-- CHANGE -->
 

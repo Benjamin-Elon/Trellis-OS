@@ -2,10 +2,12 @@
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
+import { communityLinkId, createDirectoryAccess } from './trellis-directory-access.js';
 import { createServiceWork } from './trellis-service-work.js'; // NEW
 import { writeAtomic } from './trellis-file-persistence.js'; // NEW
 import { parseGardenInvitation } from './trellis-garden-join-service.js'; // NEW
 import { canonical, digest } from './trellis-share-protocol.js'; // NEW
+import { permit } from './trellis-mail-protocol.js'; // NEW
 import { verifyInvitationRequester } from './trellis-invitation-request.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-exchange-protocol.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol, exchange = globalThis.TrellisExchangeProtocol; // NEW
@@ -19,6 +21,7 @@ export function createInvitationExchanges({ root, identities, communities, joins
     async function own() { if (!client) throw Error('The connection service is unavailable. Try again later.'); await identities.requireReadySession(); return identities.session(); } // NEW
     function check(session) { work.assertActive(); const current = identities.session(); if (!current || current.identityId !== session.identityId || current.generation !== session.generation) throw Error('Your identity changed. Reopen the invitation.'); } // NEW
     function view(value) { return { id: value.id, kind: value.kind, role: value.role, label: value.label, phase: value.phase, expiresAt: value.expiresAt, ...(value.invitation.diagramId ? { diagramId: value.invitation.diagramId } : {}), ...(value.link ? { link: value.link } : {}), ...(value.joinId ? { joinId: value.joinId } : {}), requests: value.role === 'owner' ? Object.values(value.requests || {}).map(item => ({ id: item.id, identityId: item.identityId, genesisHash: item.genesisHash, name: item.name, device: item.device, state: item.state })) : [] }; } // CHANGE
+    const directory = createDirectoryAccess({ client, communities, identities, fetch, now, save, load, check, view });
     async function existing(session, key) { // NEW
         await fs.mkdir(root, { recursive: true, mode: 0o700 }); // NEW
         for (const name of await fs.readdir(root)) if (/^[A-Za-z0-9_-]+\.json$/.test(name)) { try { const value = await load(name.slice(0, -5)); if (value.identityId === session.identityId && value.role === 'owner' && value.cacheKey === key && value.phase !== 'revoked') return value; } catch (error) { if (!/expired/.test(error.message)) throw error; } } // NEW
@@ -68,6 +71,7 @@ export function createInvitationExchanges({ root, identities, communities, joins
     async function pollValue(value, session) { // NEW
         if (value.identityId !== session.identityId) throw Error('This invitation belongs to another identity.'); // NEW
         if (value.phase === 'revoked') return view(value); // NEW
+        if (value.kind === 'community-directory') return directory.poll(value, session);
         if (value.role === 'owner') await client.publish(value.id, value.capability, value.bootstrapMessage); // NEW
         else await publish(value, value.peer, 'request-' + value.request.payload.id, { type: 'request', request: value.request }); // NEW
         const incoming = await client.read(value.id, value.capability, value.cursor || 0); check(session); // NEW
@@ -107,11 +111,40 @@ export function createInvitationExchanges({ root, identities, communities, joins
         return view(value); // NEW
     } // NEW
     return { // NEW
-        stop: options => work.stop(options, () => client?.stop()), // NEW
-        classify: input => { if (!client) throw Error('The connection service is unavailable.'); const parsed = exchange.parseLink(input.link, client.baseUrl); return { kind: parsed.kind, direction: parsed.direction }; }, // NEW
+        stop: options => { directory.stop(); return work.stop(options, () => client?.stop()); },
+        reviewCommunity: input => run(async () => directory.preview(input.link, await own())),
+        joinCommunity: input => run(async () => directory.accept(input, await own())), // NEW
+        classify: input => { if (communityLinkId(input.link)) return { kind: 'community-directory' }; if (!client) throw Error('The connection service is unavailable.'); const parsed = exchange.parseLink(input.link, client.baseUrl); return { kind: parsed.kind, direction: parsed.direction }; }, // NEW
         preview: input => run(async () => { const value = await openLink(input.link); work.assertActive(); return { kind: value.invitation.kind, label: value.label, email: value.email || '', expiresAt: value.invitation.expiresAt }; }), // CHANGE
-        createProject: (input, callerId) => run(async () => { const session = await own(), block = await readProjectInvitation(callerId, input, session); check(session); const info = parseGardenInvitation(block); return create(session, { version: 1, kind: 'project-invitation', block, shareId: info.shareId, diagramId: info.diagramId, label: info.label, expiresAt: Math.min(info.expiresAt, now() + 7 * 86400000) }, digest(canonical([info.shareId, info.inviteId, info.email, info.code || info.deviceSetup]))); }), // CHANGE
+        createProject: (input, callerId) => run(async () => { const session = await own(), block = await readProjectInvitation(callerId, input, session); check(session); const info = parseGardenInvitation(block); return create(session, { version: 1, kind: 'project-invitation', block, shareId: info.shareId, diagramId: info.diagramId, label: info.label, expiresAt: Math.min(info.expiresAt, now() + 7 * 86400000) }, digest(canonical([info.shareId, info.inviteId, info.email, info.code || info.deviceSetup, info.membershipVersion, info.expiresAt, info.coordinatorPublicKey]))); }), // CHANGE
         createCommunity: input => run(async () => { const session = await own(), result = await communities.membership({ communityId: input.communityId, operation: input.public ? 'public' : 'invite' }); check(session); return create(session, result.invitation, input.public ? digest(canonical(['community-public', result.invitation.entry.id, result.invitation.entry.genesisHash])) : null); }), // CHANGE
+        // NEW: the renderer cannot choose a sender, supply an arbitrary URL or read the owner capability.
+        reviewMail: (id, callerId, expected, hash) => run(async () => {
+            const session = await own(), value = await load(id);
+            check(expected);
+            if (value.identityId !== session.identityId || value.role !== 'owner' || value.phase === 'revoked')
+                throw Error('Only the current invitation owner can send email.');
+            const invite = value.invitation;
+            let to = '';
+            if (invite.kind === 'project-invitation') {
+                const saved = parseGardenInvitation(invite.block);
+                const block = await readProjectInvitation(callerId, { shareId: saved.shareId, inviteId: saved.inviteId, code: saved.code }, session);
+                const active = parseGardenInvitation(block);
+                for (const field of ['shareId', 'diagramId', 'inviteId', 'email', 'code', 'expiresAt', 'membershipVersion', 'coordinatorPublicKey'])
+                    if (active[field] !== saved[field]) throw Error('The project invitation changed. Prepare a new link.');
+                to = active.email;
+            } else {
+                const publicLink = invite.kind === 'community-public';
+                const result = await communities.membership({ communityId: invite.entry.id, operation: publicLink ? 'public' : 'review-mail',
+                    invitationId: invite.invitationId, genesisHash: invite.entry.genesisHash });
+                if (!result.ok || publicLink && result.invitation.entry.genesisHash !== invite.entry.genesisHash)
+                    throw Error('The community invitation changed.');
+            }
+            check(session);
+            const permission = hash ? await permit(client.baseUrl, value.id, value.owner, { action: 'authorize', binding: hash }) : {};
+            check(session);
+            return { link: value.link, kind: invite.kind, to, token: permission.token };
+        }),
         describe: input => run(async () => { const session = await own(), value = await load(input.id); if (value.identityId !== session.identityId) throw Error('This invitation belongs to another identity.'); return view(value); }), // NEW
         accept: input => run(async () => { // NEW
             const session = await own(), opened = await openLink(input.link); check(session); // NEW

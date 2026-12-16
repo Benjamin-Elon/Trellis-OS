@@ -3,9 +3,10 @@ window.TrellisNarrationRecordings = {
   "version": 1,
   "clips": [
     {
-      "text": "I solemnly affirm, with unnecessary ceremony and full awareness that this button did not appear by accident, that I have answered the Trellis license questions honestly, that I understand commercial use requires contacting the project owner, and that I will not pretend I missed this because the software was too polite.",
+      "text": "I solemnly affirm, with unnecessary ceremony and full awareness that this button did not appear by accident, that I have answered the Trellis license questions honestly, that I will obtain written permission whenever the license requires it, and that I will not pretend I missed this because the software was too polite.",
       "file": "clip-0001.mp3",
-      "duration": 21.8,
+      "duration": 21.384,
+      "bytes": 256941,
       "provenance": {
         "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
         "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
@@ -8230,6 +8231,76 @@ window.TrellisNarrationRecordings = {
       "file": "clip-0594.mp3",
       "duration": 8.45,
       "bytes": 102572,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open Seeds and choose Find seeds. Choose your community and check the crop, quantity and terms before requesting seeds.",
+      "file": "clip-0595.mp3",
+      "duration": 9.048,
+      "bytes": 108909,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "The grower must accept your request. Check My exchanges for the agreed quantities and your next step.",
+      "file": "clip-0596.mp3",
+      "duration": 7.128,
+      "bytes": 85869,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "In Farm shares, open My subscriptions for upcoming pickups and requests awaiting approval. Producers can open Manage farm shares to review requests and confirm pickups.",
+      "file": "clip-0597.mp3",
+      "duration": 12.936,
+      "bytes": 155565,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Offer seeds or Ask for seeds. Check your garden and stock, then review the community and public listing preview before publishing.",
+      "file": "clip-0598.mp3",
+      "duration": 9.888,
+      "bytes": 118989,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "My exchanges shows terms and the next required action. Check quantities before approval. Open Activity to see who needs to act.",
+      "file": "clip-0599.mp3",
+      "duration": 9.888,
+      "bytes": 118989,
       "provenance": {
         "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
         "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",

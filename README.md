@@ -1,6 +1,6 @@
 **TrellisOS — Build Systems That Grow.** A visual garden planning and management workspace that turns diagrams into coordinated, data-rich plans. <!-- CHANGE: TrellisOS branding and restored tagline. -->
 
-**Licensing:** TrellisOS is a mixed-license distribution. Upstream and third-party material keep their existing notices. Trellis's restricted source-available terms apply only to files under `drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/`; commercial use of those covered plugin files requires written approval. See [drawio-desktop/LICENSES.md](drawio-desktop/LICENSES.md). <!-- CHANGE: TrellisOS branding. -->
+**Licensing.** Under the [TrellisOS License](drawio-desktop/LICENSES.md), ordinary personal and commercial use is permitted. Publicly traded companies, their controlled entities and anyone acting for them need prior written permission for all covered use, including evaluation. Reuse, redistribution and hosting have specific limits. See the [values and permissions policy](drawio-desktop/PERMISSIONS.md), [service terms](drawio-desktop/SERVICES.md) and [licensing contact](mailto:Benjaminyelon@gmail.com?subject=TrellisOS%20licensing). Upstream and third-party rights remain separate.
 
 **Features:**
 
@@ -26,24 +26,33 @@
 - Ecological Landscapers
 - Plant Nurseries
 
-**To run this:**
+**Run TrellisOS locally**
 
-1. yarn install (in the root directory of this repo)
-2. yarn.cmd start (in the root directory of this repo runs the app. For debugging, use npm start --enable-logging.)
+Use Node.js 22.12 or newer and Yarn Classic. From the repository root, run
 
-**To Build The Project:** 
+```powershell
+Set-Location drawio-desktop
+yarn.cmd install --frozen-lockfile
+yarn.cmd start
+```
 
-In the root directory of this repo:
-1. yarn.cmd release:prepare
+On macOS or Linux, use `cd drawio-desktop` and `yarn` in place of `yarn.cmd`.
+
+**Test and release**
+
+From `drawio-desktop`, run `node scripts/audit-product.mjs A` for the focused data safety checks.
+The [product audit report](drawio-desktop/docs/product-risk-audit.md) lists the other campaigns and the remaining release checks.
+
+Reserve `yarn.cmd release:prepare` for maintainers preparing a release. It can commit the version, create a tag and push both to the remote repository. Use `yarn.cmd release:prepare --help` to review its options.
 
 
 **Getting started:**
 
-1. Install, Run or build the project.
-2. Go to **Settings → Extensions & Libraries → Plugins** and install the built-in plugins. <!-- CHANGE: updated menu location. -->
-3. Create modules --> team and garden modules
-4. Most actions are in the right click context menu.
-5. **Have Fun and contribute if you so desire!**
+1. Install or build TrellisOS and open **Home**.
+2. Open **Garden Projects** and follow the [Garden Quickstart](drawio-desktop/docs/garden-quickstart.md) to create your first garden.
+3. Right-click a garden or planting to see its available actions.
+
+Built-in plugins load automatically with fresh or empty settings. To restore a plugin in a custom configuration, open **Settings → Extensions & Libraries → Plugins**.
 
 I have big plans for this project.
 

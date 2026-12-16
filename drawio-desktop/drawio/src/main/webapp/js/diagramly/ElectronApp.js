@@ -172,11 +172,27 @@ mxStencilRegistry.allowEval = false;
 		} // NEW
 		App.pluginRegistry.gardenQuickstart = 'plugins/garden_planner_plugins/Garden_Quickstart.js'; // NEW: production also registers plugins outside the compiled web bundle.
 		if (App.publicPlugin.indexOf('gardenQuickstart') < 0) App.publicPlugin.push('gardenQuickstart'); // NEW
-		if (localStorage.getItem('.trellisQuickstartDefault.v1') == null) { // NEW: migrate existing profiles once, retaining deliberate subsequent removal.
-			plugins = (plugins || []).slice(); // NEW
-			if (!plugins.some(plugin => /(?:^|\/)Garden_Quickstart\.js$/.test(plugin) || plugin === 'gardenQuickstart')) plugins.push(App.pluginRegistry.gardenQuickstart); // NEW
-			mxSettings.setPlugins(plugins); mxSettings.save(); localStorage.setItem('.trellisQuickstartDefault.v1', '1'); // NEW
-		} // NEW
+		{
+			// Keep the first Quickstart slot, but always load the local script once. A missing slot
+			// after the first migration means the user deliberately disabled the plugin.
+			const installQuickstart = localStorage.getItem('.trellisQuickstartDefault.v1') == null;
+			const quickstartPath = App.pluginRegistry.gardenQuickstart;
+			let foundQuickstart = false;
+			const normalizedPlugins = [];
+			for (const plugin of plugins || []) {
+				if (plugin === 'gardenQuickstart' || /(?:^|[\\/])Garden_Quickstart\.js(?:[?#].*)?$/i.test(plugin)) {
+					if (!foundQuickstart) normalizedPlugins.push(quickstartPath);
+					foundQuickstart = true;
+				} else normalizedPlugins.push(plugin);
+			}
+			if (installQuickstart && !foundQuickstart) normalizedPlugins.push(quickstartPath);
+			if (installQuickstart || foundQuickstart && (plugins.length !== normalizedPlugins.length ||
+				plugins.some((plugin, index) => plugin !== normalizedPlugins[index] && plugin !== './' + normalizedPlugins[index]))) {
+				plugins = normalizedPlugins;
+				mxSettings.setPlugins(plugins); mxSettings.save();
+				localStorage.setItem('.trellisQuickstartDefault.v1', '1');
+			}
+		}
         if (localStorage.getItem('.trellisInventoriesDefault.v1') == null) { // NEW
             plugins = (plugins || []).slice(); // NEW
             if (!plugins.some(plugin => /(?:^|\/)Trellis_Inventories\.js$/.test(plugin) || plugin === 'trellisInventories')) plugins.push(App.pluginRegistry.trellisInventories); // NEW
@@ -184,68 +200,51 @@ mxStencilRegistry.allowEval = false;
         } // NEW
 		App.initPluginCallback();
 
-		if (plugins != null && plugins.length > 0)
+		// Settings already supply defaults for new profiles. The web default pass
+		// would otherwise re-enable removed plugins and duplicate desktop scripts.
+		App.desktopPluginsHandled = true;
+		const builtins = new Map(App.publicPlugin.map(id => [App.pluginRegistry[id], id]));
+		for (let i = 0; i < (plugins || []).length; i++)
 		{
-			// Workaround for body not defined if plugins are used in dev mode
-			if (urlParams['dev'] == '1')
+			let path = plugins[i];
+			if (typeof path !== 'string' || path.includes('..')) continue;
+			try
 			{
-				EditorUi.debug('App.main', 'Skipped plugins', plugins);
-			}
-			else
-			{
-				for (var i = 0; i < plugins.length; i++)
+				if (path === 'plantTiler') path = 'plantingGroup';
+				if (App.publicPlugin.includes(path)) path = App.pluginRegistry[path];
+				path = App.normalizePlantingPluginPath(path);
+				if (path.startsWith('/plugins/')) path = '.' + path;
+				else if (path.startsWith('plugins/')) path = './' + path;
+
+				if (path.startsWith('./plugins/'))
 				{
-					try
+					plugins[i] = path;
+					const id = builtins.get(path.slice(2));
+					if (id)
 					{
-						if (plugins[i].indexOf('..') >= 0)
-						{
-							continue;
-						}
-						else if (plugins[i].startsWith('/plugins/'))
-						{
-							plugins[i] = '.' + plugins[i];
-						}
-						else if (plugins[i].startsWith('plugins/'))
-						{
-							plugins[i] = './' + plugins[i];
-						}
-
-						// External plugins in App Data folder (Needs enabling plugins)
-						if (!plugins[i].startsWith('./plugins/'))
-						{
-							let pluginFile = await requestSync({
-								action: 'getPluginFile',
-								plugin: plugins[i]
-							});
-							
-							if (pluginFile != null)
-							{
-								plugins[i] = 'file://' + pluginFile;
-							}
-							else
-							{
-								continue; //skip not found files
-							}
-						}
-
-						try
-						{
-                            var inventoryId = App.inventoryPluginId(plugins[i]); // NEW
-                            if (inventoryId) App.loadInventoryPlugin(inventoryId); else mxscript(plugins[i]); // CHANGE
-						}
-						catch (e)
-						{
-							// ignore
-						}
-					}
-					catch (e)
-					{
-						// ignore
+						// All aliases share the registry loader's URL and dependency queue.
+						App.loadPlugins([id]);
+						continue;
 					}
 				}
+				else
+				{
+					if (urlParams['dev'] == '1') continue;
+					const pluginFile = await requestSync({ action: 'getPluginFile', plugin: path });
+					if (pluginFile == null) continue;
+					path = 'file://' + pluginFile;
+				}
+
+				if (App.pluginsLoaded[path]) continue;
+				App.pluginsLoaded[path] = true;
+				mxscript(path, null, null, null, true);
+			}
+			catch (error)
+			{
+				console.error('Error loading desktop plugin', error);
 			}
 		}
-		
+
 		//Remove old relaxed CSP and add strict one
 		var allMeta = document.getElementsByTagName('meta');
 

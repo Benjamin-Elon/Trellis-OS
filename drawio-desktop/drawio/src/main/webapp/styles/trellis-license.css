@@ -1,0 +1,65 @@
+.trellis-license-overview, .trellis-declaration, dialog.trellis-terms-review {
+    box-sizing: border-box;
+    font: 16px/1.5 system-ui, sans-serif;
+    text-align: left;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.trellis-license-overview h3 { font-size: 1.1em; margin: 1em 0 .25em; }
+.trellis-license-overview p, .trellis-declaration p { margin: .35em 0 .75em; }
+.trellis-license-overview summary, .trellis-declaration summary {
+    cursor: pointer;
+    padding: .55em 0;
+    font-weight: 600;
+}
+.trellis-terms details { border-top: 1px solid #afbeaa; }
+.trellis-terms > a { display: inline-block; padding: .6em 0; }
+.trellis-declaration {
+    margin: 1em 0;
+    padding: .5em 1em;
+    min-width: 0;
+    border: 1px solid #afbeaa;
+    border-radius: 10px;
+}
+.trellis-declaration legend { font-weight: 650; padding: 0 .35em; }
+.trellis-declaration label, label.trellis-license-affirmation {
+    display: flex;
+    align-items: flex-start;
+    gap: .65em;
+    margin: 0;
+    padding: .65em 0;
+    cursor: pointer;
+}
+.trellis-declaration label input[type=radio], label.trellis-license-affirmation input[type=checkbox] {
+    flex: none;
+    accent-color: #186038;
+    width: 1.2em;
+    height: 1.2em;
+    min-height: 0;
+    margin: .2em 0 0;
+}
+dialog.trellis-terms-review, dialog.trellis-terms-renewal {
+    width: min(700px, 94vw);
+    max-width: 94vw;
+    max-height: 90vh;
+    overflow: auto;
+    background: #fffdf6;
+    color: #203d2d;
+    border: 1px solid #afbeaa;
+    border-radius: 12px;
+    padding: clamp(16px, 4vw, 32px);
+}
+dialog.trellis-terms-review::backdrop { background: #14231b80; }
+dialog.trellis-terms-review button {
+    font: inherit;
+    color: inherit;
+    background: #edf4e9;
+    border: 1px solid #96ad90;
+    border-radius: 8px;
+    padding: .5em .85em;
+    cursor: pointer;
+}
+dialog.trellis-terms-review > button:first-child { float: right; margin: 0 0 .5em .5em; }
+dialog.trellis-terms-review h2 { margin-top: 0; }
+dialog.trellis-terms-renewal > label:not(.trellis-license-affirmation) { display: grid; }
+dialog.trellis-terms-renewal input { min-width: 0; }

@@ -24,7 +24,7 @@ import { createExchangeChannelClient } from '../src/main/trellis-exchange-channe
 import { createTradePreparation, tradeTermsDigest } from '../src/main/trellis-exchange-preparation.js'; // NEW
 import { applyOwnerTradeApproval, ownerCoverageDecision } from '../src/main/trellis-exchange-owner-approval.js'; // CHANGE
 import { referenceCore as R } from '../src/main/trellis-reference-database.js'; // NEW
-import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // NEW
+import { loopbackPeer, cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // NEW
 const E = globalThis.TrellisExchangeCore; // NEW
 const attribute = value => canonical(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;'); // NEW
 
@@ -33,7 +33,7 @@ for (const ownerModel of [false, true]) test('native private ' + (ownerModel ? '
     t.after(async () => { client?.cancel(); await client?.drain(); for (const runtime of runtimes) runtime.cancel(); await Promise.all(runtimes.map(runtime => runtime.drain())); await Promise.all(sources.map(source => source.store.flush())); await cleanupRuntimeServices(services, root); }); // NEW
     const references = R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }), cropRef = Object.keys(references.bindings)[0], seedStock = { version: 1, initialized: true, items: [{ cropRef, seeds: 100, unit: 'seed', seedsPerUnit: 1 }] }; // NEW
     for (const identityId of ['alice', 'bob']) { // NEW
-        let apiBase; const profile = path.join(root, 'native-' + identityId), daemon = createSyncthingService({ fetch: (url, options) => { apiBase = new URL(url).origin; return fetch(url, options); }, profilePath: profile, userDataPath: profile, documentsPath: path.join(root, identityId), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onListening: ({ deviceId, port }) => addresses.set(deviceId, ['tcp://127.0.0.1:' + port]), deviceAddresses: id => addresses.get(id) || ['dynamic'] }); // NEW
+        let apiBase; const profile = path.join(root, 'native-' + identityId), daemon = createSyncthingService({ fetch: (url, options) => { apiBase = new URL(url).origin; return fetch(url, options); }, profilePath: profile, userDataPath: profile, documentsPath: path.join(root, identityId), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, ...loopbackPeer(addresses) }); // NEW
         services.push(daemon); await runtimeOperation('start private ' + identityId, () => daemon.start()); // NEW
         const { deviceId } = await daemon.getTransportIdentity(), keys = JSON.parse(await fs.readFile(path.join(profile, 'signing-key.json'), 'utf8')), folderPath = path.join(root, 'source-' + identityId), garden = { diagramId: identityId + '-diagram', gardenId: 'garden' }, userId = identityId + '-user'; // NEW
         const canvas = { protocolVersion: 6, shareId: identityId + '-source', diagramId: garden.diagramId, folderPath, diagramPath: path.join(folderPath, 'Private.drawio'), filename: 'Private.drawio', coordinatorDeviceId: deviceId, coordinatorPublicKey: keys.publicKey, membershipVersion: 1, members: [{ deviceId, userId, publicKey: keys.publicKey }] }; // NEW

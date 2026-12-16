@@ -9,7 +9,7 @@ function createSchedulerOverlapFixture(t, options = {}) { // CHANGE
     const h = loadPlantTilerMxGraph({ window: options.window, phase: options.phase }); // CHANGE
     const state = { relationships: [{ relation_id: 12, source_plant_id: 1, companion_plant_id: 2, rating: 1 }], writes: [], lookups: [], lookup: null, taskCalls: 0 }; // CHANGE
     const methods = [ // CHANGE
-        { method_id: 'direct_sow.field', method_category_id: 'direct_sow', method_name: 'Field direct sow', tasks_required_json: '{}' }, // CHANGE
+        { method_id: 'direct_sow.field', method_category_id: 'direct_sow', method_name: 'Field direct sow', tasks_required_json: JSON.stringify(options.directTasks || {}) },
         { method_id: 'transplant.indoor', method_category_id: 'transplant', method_name: 'Indoor transplant', tasks_required_json: '{}' } // CHANGE
     ]; // CHANGE
     let plants, city, dialog, onClose; // CHANGE

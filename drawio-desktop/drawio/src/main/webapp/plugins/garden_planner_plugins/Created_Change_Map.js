@@ -12,7 +12,7 @@
  * Persistent attributes on each cell:
  * - createdAt      : epoch ms (write-once on insert if missing)
  * - lastEditedAt   : epoch ms (actual content edits; shared with object attribution) // CHANGE
- * - origStyle      : persisted original style string (write-once on first map apply; removed on restore)
+ * Map strokes are a local view; authored styles and diagram XML never contain map decoration.
  */
 
 Draw.loadPlugin(function (ui) {
@@ -30,7 +30,6 @@ Draw.loadPlugin(function (ui) {
 
   const ATTR_CREATED = 'createdAt';
   const ATTR_EDITED = 'lastEditedAt';
-  const ATTR_ORIG_STYLE = 'origStyle';
   const ATTR_HISTORY_ID = 'trellis_history_id';
   const ATTR_CREATED_BY = 'createdByUserId';
   const ATTR_EDITED_BY = 'lastEditedByUserId';
@@ -291,43 +290,6 @@ Draw.loadPlugin(function (ui) {
     const c1 = colors[Math.max(0, Math.min(n, i + 1))];
 
     return lerpColor(c0, c1, t);
-  }
-
-  function parseStyle(styleStr) {
-    const out = Object.create(null);
-    const s = styleStr || '';
-    const parts = s.split(';');
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i];
-      if (!p) continue;
-      const eq = p.indexOf('=');
-      if (eq < 0) out[p] = '';
-      else out[p.substring(0, eq)] = p.substring(eq + 1);
-    }
-    return out;
-  }
-
-  function styleToString(styleObj) {
-    const keys = Object.keys(styleObj);
-    keys.sort();
-    let s = '';
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      const v = styleObj[k];
-      s += (v === '' ? (k + ';') : (k + '=' + v + ';'));
-    }
-    return s;
-  }
-
-  function mergeStyle(baseStyleStr, overrides) {
-    const o = parseStyle(baseStyleStr);
-
-    if (overrides.strokeColor != null) o.strokeColor = String(overrides.strokeColor);
-    if (overrides.strokeWidth != null) o.strokeWidth = String(overrides.strokeWidth);
-    if (overrides.dashed != null) o.dashed = String(overrides.dashed);
-    if (overrides.strokeOpacity != null) o.strokeOpacity = String(overrides.strokeOpacity);
-
-    return styleToString(o);
   }
 
   function iterAllCells(fn) {
@@ -1216,24 +1178,44 @@ Draw.loadPlugin(function (ui) {
 
 
 
-  // -------------------- origStyle persist/restore --------------------
-
-  const NULL_STYLE_SENTINEL = '__NULL_STYLE__';
-
-  function ensureOrigStyle(cell) {
-    if (!shouldStyleCell(cell)) return;
-    const orig = cell.getAttribute(ATTR_ORIG_STYLE); // CHANGE: an empty saved style is distinct from a missing attribute.
-    if (orig != null) return;
-
-    const st = (typeof cell.getStyle === 'function') ? cell.getStyle() : (cell.style || null);
-    cell.setAttribute(ATTR_ORIG_STYLE, st == null ? NULL_STYLE_SENTINEL : String(st));
-  }
-
-  function baseStyleForApply(cell) {
-    const orig = cell.getAttribute(ATTR_ORIG_STYLE); // CHANGE: preserve explicit empty styles.
-    if (orig === NULL_STYLE_SENTINEL) return null;
-    return orig != null ? orig : ((cell.getStyle && cell.getStyle()) || null);
-  }
+  // Map decoration is owned by this graph, independently of authored style and Undo.
+  const mapStyles = new Map(); let mapDisposed = false; // CHANGE
+  const mapStyleKeys = ['strokeColor', 'strokeWidth', 'dashed', 'strokeOpacity']; // CHANGE
+  const getAuthoredStyle = graph.getCellStyle; // CHANGE
+  const getMapStyle = function (cell) { // CHANGE
+    const base = getAuthoredStyle.apply(this, arguments), override = mapStyles.get(cell); // CHANGE
+    const style = override ? Object.assign({}, base, override) : base; // CHANGE
+    // Visibility wins regardless of which plugin installed its wrapper first.
+    return graph.__trellisSuccessionVisibilityStyle?.(cell, style) || style; // CHANGE
+  }; // CHANGE
+  graph.getCellStyle = getMapStyle; // CHANGE
+  function invalidateMapStyle(cell) { // CHANGE
+    const view = graph.getView?.(), state = view?.getState?.(cell); // CHANGE
+    if (state) state.invalidStyle = true; // CHANGE
+    view?.invalidate?.(cell, false, false); // CHANGE
+  } // CHANGE
+  function setMapStyle(cell, values) { // CHANGE
+    mapStyles.set(cell, Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)]))); // CHANGE
+    invalidateMapStyle(cell); // CHANGE
+  } // CHANGE
+  const exportMapVariables = graph.getExportVariables; // CHANGE
+  const mapExportVariables = function () { // CHANGE
+    const page = ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute?.('id') || ''; // CHANGE
+    const rows = []; // CHANGE
+    for (const [cell] of mapStyles) if (model.getCell(cell.id) === cell) { // CHANGE
+      const style = graph.getCellStyle(cell); // CHANGE
+      rows.push({ id: String(cell.id), style: Object.fromEntries(mapStyleKeys.map(key => [key, style[key]]).filter(([, value]) => value != null)) }); // CHANGE
+    } // CHANGE
+    return { ...(exportMapVariables?.apply(this, arguments) || {}), __trellisChangeMapProjection: { [page]: rows } }; // CHANGE
+  }; // CHANGE
+  graph.getExportVariables = mapExportVariables; // CHANGE
+  const destroyMapGraph = graph.destroy; // CHANGE
+  graph.destroy = function () { // CHANGE
+    mapDisposed = true; clearMap(); // CHANGE
+    if (graph.getCellStyle === getMapStyle) graph.getCellStyle = getAuthoredStyle; // CHANGE
+    if (graph.getExportVariables === mapExportVariables) graph.getExportVariables = exportMapVariables; // CHANGE
+    return destroyMapGraph?.apply(this, arguments); // CHANGE
+  }; // CHANGE
 
   // -------------------- Scope + filtering --------------------
 
@@ -1385,6 +1367,8 @@ Draw.loadPlugin(function (ui) {
     const token = ++graph.__ccApplyToken;
 
     const scopeCells = collectScopeCells(graph.__ccScope);
+    const currentCells = new Set(scopeCells); // CHANGE
+    for (const cell of mapStyles.keys()) if (!currentCells.has(cell) || model.getCell(cell.id) !== cell) { mapStyles.delete(cell); invalidateMapStyle(cell); } // CHANGE
     const userScopedCells = filterCellsByUser(scopeCells, mode);
     const userFilterActive = !!resolveUserFilterId();
     const userScopedSet = new Set(userScopedCells.map(c => c.id));
@@ -1399,27 +1383,24 @@ Draw.loadPlugin(function (ui) {
     let i = 0;
 
     function step() {
-      if (token !== graph.__ccApplyToken || graph.__ccMode !== mode) return; // CHANGE: cancelled frames never own a transaction.
+      if (mapDisposed || token !== graph.__ccApplyToken || graph.__ccMode !== mode) return; // CHANGE: cancelled frames never own a transaction.
 
       const end = Math.min(scopeCells.length, i + APPLY_BATCH_SIZE);
 
-      const previousInternal = graph.__ccMapInternalChange; graph.__ccMapInternalChange = true; model.beginUpdate(); // CHANGE: presentation edits are scoped to this synchronous batch.
-      try { for (; i < end; i++) { // CHANGE
+      for (; i < end; i++) {
         const cell = scopeCells[i];
         if (model.getCell(cell.id) !== cell || !shouldStyleCell(cell)) continue; // CHANGE: a queued batch cannot mutate removed/replaced cells.
 
-        ensureOrigStyle(cell);
-        const base = baseStyleForApply(cell);
 
         if (userFilterActive && !userScopedSet.has(cell.id)) {
           const p0 = 0;
           const strokeWidth = widthFromP(cell, p0);
-          model.setStyle(cell, mergeStyle(base, {
+          setMapStyle(cell, { // CHANGE
             strokeColor: OUT_OF_RANGE_STYLE.strokeColor,
             dashed: OUT_OF_RANGE_STYLE.dashed,
             strokeOpacity: OUT_OF_RANGE_STYLE.strokeOpacity,
             strokeWidth: strokeWidth
-          }));
+          });
           continue;
         }
 
@@ -1428,12 +1409,12 @@ Draw.loadPlugin(function (ui) {
         if (ts == null) {
           const p0 = 0;
           const strokeWidth = widthFromP(cell, p0);
-          model.setStyle(cell, mergeStyle(base, {
+          setMapStyle(cell, { // CHANGE
             strokeColor: UNKNOWN_STYLE.strokeColor,
             dashed: UNKNOWN_STYLE.dashed,
             strokeOpacity: UNKNOWN_STYLE.strokeOpacity,
             strokeWidth: strokeWidth
-          }));
+          });
           continue;
         }
 
@@ -1441,12 +1422,12 @@ Draw.loadPlugin(function (ui) {
         if (slice.windowMs != null && !inRangeSet.has(cell.id)) {
           const p0 = 0;
           const strokeWidth = widthFromP(cell, p0);
-          model.setStyle(cell, mergeStyle(base, {
+          setMapStyle(cell, { // CHANGE
             strokeColor: OUT_OF_RANGE_STYLE.strokeColor,
             dashed: OUT_OF_RANGE_STYLE.dashed,
             strokeOpacity: OUT_OF_RANGE_STYLE.strokeOpacity,
             strokeWidth: strokeWidth
-          }));
+          });
           continue;
         }
 
@@ -1454,12 +1435,12 @@ Draw.loadPlugin(function (ui) {
         if (slice.tMin == null || slice.tMax == null) {
           const p0 = 0;
           const strokeWidth = widthFromP(cell, p0);
-          model.setStyle(cell, mergeStyle(base, {
+          setMapStyle(cell, { // CHANGE
             strokeColor: OUT_OF_RANGE_STYLE.strokeColor,
             dashed: OUT_OF_RANGE_STYLE.dashed,
             strokeOpacity: OUT_OF_RANGE_STYLE.strokeOpacity,
             strokeWidth: strokeWidth
-          }));
+          });
           continue;
         }
 
@@ -1468,10 +1449,9 @@ Draw.loadPlugin(function (ui) {
         const strokeColor = lerpColorRamp(COLOR_RAMP, p);
         const strokeWidth = widthFromP(cell, p);
 
-        model.setStyle(cell, mergeStyle(base, { strokeColor, strokeWidth, dashed: 0, strokeOpacity: 100 }));
-      } } finally { // CHANGE
-        try { model.endUpdate(); } finally { graph.__ccMapInternalChange = previousInternal; } // CHANGE: native notifications run while presentation attribution is active.
-      } // CHANGE
+        setMapStyle(cell, { strokeColor, strokeWidth, dashed: 0, strokeOpacity: 100 }); // CHANGE
+      }
+      graph.getView?.().validate?.();
 
       if (i < scopeCells.length) {
         requestAnimationFrame(step);
@@ -1486,33 +1466,16 @@ Draw.loadPlugin(function (ui) {
 
   function clearMap() {
     ++graph.__ccApplyToken; clearTimeout(graph.__ccApplyTimer); graph.__ccApplyTimer = null; // CHANGE: invalidate both queued frames and debounce work before restoring styles.
-    const scopeCells = collectScopeCells(SCOPE_DIAGRAM); // CHANGE: original styles may belong to a previously broader scope.
-
-    graph.__ccFiltered = [];
-    graph.__ccNavIndex = 0;
-    updateNavUI();
-
-    graph.__ccMapInternalChange = true;
-    model.beginUpdate();
-    try {
-      for (let i = 0; i < scopeCells.length; i++) {
-        const cell = scopeCells[i];
-        const orig = cell.getAttribute(ATTR_ORIG_STYLE); // CHANGE: empty styles also need restoration and marker removal.
-        if (orig == null) continue;
-
-        model.setStyle(cell, orig === NULL_STYLE_SENTINEL ? null : orig);
-        removeAttr(cell, ATTR_ORIG_STYLE);
-      }
-    } finally {
-      model.endUpdate();
-      graph.__ccMapInternalChange = false;
-      if (typeof graph.refresh === 'function') graph.refresh();
-    }
-
+    graph.__ccFiltered = []; graph.__ccNavIndex = 0; updateNavUI();
     graph.__ccMode = MODE_NONE;
+    for (const cell of mapStyles.keys()) invalidateMapStyle(cell); // CHANGE
+    mapStyles.clear(); // CHANGE
+    if (!mapDisposed) graph.getView?.().validate?.(); // CHANGE
   }
 
+
   function enableMode(mode) {
+    if (mapDisposed) return; // CHANGE
     if (graph.__ccMode !== MODE_NONE) clearMap();
     graph.__ccMode = mode;
     scheduleRefreshIfEnabled();

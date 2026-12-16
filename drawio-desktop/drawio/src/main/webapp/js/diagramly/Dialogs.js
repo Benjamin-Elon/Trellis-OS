@@ -435,33 +435,22 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 		phoneNumber: '+1 (236) 878 7411', // CHANGE
 		phone: 'tel:+12368787411', // CHANGE
 		patreon: 'https://patreon.com/Benjamin980?utm_medium=unknown&utm_source=join_link&utm_campaign=creatorshare_creator&utm_content=copyLink', // CHANGE
-		website: 'https://example.com', // NEW
+		website: 'https://mysterylawns.org', // NEW
 		issues: 'https://github.com/Benjamin-Elon/trellis-studio/issues', // CHANGE
 		releases: 'https://github.com/Benjamin-Elon/trellis-studio/releases', // CHANGE
 		repo: 'https://github.com/Benjamin-Elon/trellis-studio' // CHANGE
 	}; // NEW
 
-	var trellisLicenseVersion = '2'; // CHANGE
+	var licensing = window.TrellisPersonalLicense;
+	var trellisLicenseVersion = licensing.termsVersion; // CHANGE
 	var trellisLicenseKey = 'trellis.licenseWizard.v' + trellisLicenseVersion; // CHANGE
 	var trellisOathText = window.TrellisNarrationCatalog.text('oath'); // CHANGE: one authoritative oath transcript.
-	var trellisCheckboxText = 'I have listened to the oath, survived, and understand that my use of Trellis must match the path I selected.'; // NEW
-	var trellisAgreementBodyText = 'that people should have access to tools that increase shared regenerative capacity, and those who convert that shared capacity into private commercial value have a corresponding obligation to help sustain it. Written approval is still required before commercial use of Trellis plugin files.'; // NEW
-	var trellisCommercialObligationText = 'People should have access to tools that increase shared regenerative capacity, and those who convert that shared capacity into private commercial value have a corresponding obligation to help sustain it. Written approval is still required before commercial use of Trellis plugin files.'; // CHANGE
-	var trellisCommunityObligationItalicText = 'People should have access to tools that increase shared regenerative capacity.'; // NEW
-	var trellisCommercialApprovalText = 'Written approval is required before commercial use of Trellis plugin files.'; // NEW
-	var trellisLicensePaths = { // NEW
-		personal: { label: 'Personal / Noncommercial', detail: 'Home, hobby, and other noncommercial work.', contactGuidance: false }, // NEW
-		education: { label: 'Education / Nonprofit / Public-interest', detail: 'Teaching, learning, nonprofit, and public-interest work.', contactGuidance: false }, // NEW
-		commercial: { label: 'Commercial / Client / Company', detail: 'Company work, client deliverables, paid work, or business operations.', contactGuidance: true }, // NEW
-		unsure: { label: 'Not sure', detail: 'You are not sure which path applies yet.', contactGuidance: true } // NEW
-	}; // NEW
 	var trellisPortfolioProjects = [ // NEW
 		{ name: 'Mystery Lawn', role: 'Umbrella ecological cooperative', detail: 'The cooperative frame for regenerative projects, shared capacity, and community-level coordination.', url: trellisLinks.website }, // NEW
 		{ name: 'LifeCycler', role: 'Small-scale food infrastructure', detail: 'A vertical composter garden that turns food waste, water, and limited space into soil, harvests, and long-term resilience.', url: trellisLinks.website }, // NEW
 		{ name: 'TrellisOS', role: 'Planning and coordination layer', detail: 'A Draw.io-based support structure for gardens, teams, workflows, and local-first diagrams.', url: trellisLinks.repo } // NEW // CHANGE: TrellisOS branding.
 	]; // NEW
 	var trellisSavedWizard = readTrellisWizardRecord(); // CHANGE
-	var trellisSelectedPath = trellisSavedWizard != null ? trellisSavedWizard.path : null; // NEW
 	var trellisWizardComplete = trellisSavedWizard != null; // NEW
 	var trellisRevealTimer = null; // NEW
 	var trellisExitStatus = null; // NEW
@@ -527,11 +516,6 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 		return card; // NEW
 	} // NEW
 
-	function hasTrellisStoredText(value) // NEW
-	{ // NEW
-		return value != null && mxUtils.trim(String(value)) != ''; // NEW
-	} // NEW
-
 	function isTrellisNewEmailValid(value) // NEW
 	{ // NEW
 		var email = mxUtils.trim(String(value == null ? '' : value)); // NEW
@@ -540,9 +524,7 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 
 	function isTrellisWizardRecordValid(data) // NEW
 	{ // NEW
-		if (trellisPersonalAcceptance && data != null && data.version == '3') return data.termsVersion == '2' && hasTrellisStoredText(data.oathCompletedAt) && hasTrellisStoredText(data.name) && hasTrellisStoredText(data.signature) && hasTrellisStoredText(data.email); // NEW
-		var pathInfo = data != null ? trellisLicensePaths[data.path] : null; // NEW
-		return pathInfo != null && data.version == trellisLicenseVersion && data.contactGuidance === !!pathInfo.contactGuidance && hasTrellisStoredText(data.oathCompletedAt) && hasTrellisStoredText(data.name) && hasTrellisStoredText(data.signature) && hasTrellisStoredText(data.email) && mxUtils.trim(String(data.email)).indexOf('@') >= 0; // NEW
+		try { licensing.licenseRecord(data); return true; } catch (_) { return false; }
 	} // NEW
 
 	function readTrellisWizardRecord() // CHANGE
@@ -571,19 +553,6 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 		catch (e) // NEW
 		{ // NEW
 			return false; // CHANGE
-		} // NEW
-	} // NEW
-
-	function clearTrellisWizardRecord() // NEW
-	{ // NEW
-		if (trellisOptions) return; // NEW: changing one identity's license cannot erase another's acceptance.
-		try // NEW
-		{ // NEW
-			localStorage.removeItem(trellisLicenseKey); // NEW
-		} // NEW
-		catch (e) // NEW
-		{ // NEW
-			// Ignore storage failures while resetting the in-memory wizard state. // NEW
 		} // NEW
 	} // NEW
 
@@ -680,38 +649,7 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 		return row; // NEW
 	} // NEW
 
-	function createTrellisObligationNotice(pathInfo, obligationText) // CHANGE
-	{ // NEW
-		var notice = createTrellisElement('div', 'trellis-license-obligation'); // CHANGE
-		notice.style.cssText = 'font-size:12px;line-height:1.35;color:#3f4a3f;'; // NEW
-		if (obligationText != null) // NEW
-		{ // NEW
-			mxUtils.write(notice, obligationText); // NEW
-		} // NEW
-		else if (pathInfo != null && pathInfo.contactGuidance) // CHANGE
-		{ // NEW
-			mxUtils.write(notice, trellisCommercialObligationText); // CHANGE
-		} // NEW
-		else // NEW
-		{ // NEW
-			var sharedCapacity = createTrellisElement('span', 'trellis-license-obligation-italic', trellisCommunityObligationItalicText); // NEW
-			notice.appendChild(sharedCapacity); // NEW
-			notice.appendChild(document.createTextNode(' ')); // NEW
-			mxUtils.write(notice, trellisCommercialApprovalText); // NEW
-		} // NEW
-		return notice; // NEW
-	} // NEW
-
-	function getTrellisAgreementText(pathInfo, name, organization) // NEW
-	{ // NEW
-		var isCommercial = pathInfo != null && pathInfo.contactGuidance; // NEW
-		var partyValue = isCommercial ? organization : name; // NEW
-		var party = mxUtils.trim(String(partyValue == null ? '' : partyValue)); // CHANGE
-		var prefix = isCommercial ? 'We, ' + (party != '' ? party : '[Organization]') + ', agree' : 'I, ' + (party != '' ? party : '[Name]') + ', agree'; // NEW
-		return prefix + ' ' + trellisAgreementBodyText; // NEW
-	} // NEW
-
-	function createTrellisLicenseSupportLayout(licenseColumn, pathInfo, obligationText) // CHANGE
+	function createTrellisLicenseSupportLayout(licenseColumn)
 	{ // NEW
 		var panel = createTrellisElement('div', 'trellis-license-contact-panel'); // NEW
 		panel.style.cssText = 'box-sizing:border-box;text-align:left;'; // CHANGE
@@ -730,7 +668,6 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 		licenseColumn.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
 		panel.appendChild(licenseColumn); // NEW
 		panel.appendChild(contact); // NEW
-		panel.appendChild(createTrellisObligationNotice(pathInfo, obligationText)); // CHANGE
 		return panel; // NEW
 	} // NEW
 
@@ -746,11 +683,6 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 		wrap.appendChild(caption); // NEW
 		wrap.appendChild(input); // NEW
 		return { wrap: wrap, input: input }; // NEW
-	} // NEW
-
-	function getTrellisPathLabel(path) // NEW
-	{ // NEW
-		return trellisLicensePaths[path] != null ? trellisLicensePaths[path].label : 'Unknown path'; // NEW
 	} // NEW
 
 	function createTrellisStartCenter() // NEW
@@ -789,26 +721,18 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 			summary.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
 			var summaryHeading = createTrellisCardHeading('License'); // CHANGE
 			summaryHeading.style.cssText = 'font-weight:bold;font-size:13px;margin-bottom:6px;color:#2f3b2f;'; // NEW
-			var pathInfo = trellisLicensePaths[trellisSavedWizard.path]; // NEW
-			var organizationText = hasTrellisStoredText(trellisSavedWizard.organization) ? ' Project: ' + trellisSavedWizard.organization + '.' : ''; // NEW
-			var summaryCopy = createTrellisElement('div', null, trellisPersonalAcceptance ? 'Terms accepted by ' + trellisSavedWizard.name + ' using ' + trellisSavedWizard.email + '. Project use categories are recorded in Garden Settings.' : 'Path: ' + getTrellisPathLabel(trellisSavedWizard.path) + '. Signed by ' + trellisSavedWizard.name + ' using ' + trellisSavedWizard.email + '.' + organizationText); // CHANGE
-			summaryCopy.style.cssText = 'font-size:12px;line-height:1.35;color:#3f4a3f;'; // NEW
-			summary.appendChild(summaryHeading); // NEW
-			summary.appendChild(summaryCopy); // NEW
-			var change = mxUtils.button('Change license', function() // NEW
-			{ // NEW
-				if (trellisOptions && trellisOptions.onChange) { trellisOptions.onChange(); return; } // NEW
-				clearTrellisWizardRecord(); // NEW
-				resetTrellisActionReveal(); // NEW
-				trellisSavedWizard = null; // NEW
-				trellisSelectedPath = null; // NEW
-				trellisWizardComplete = false; // NEW
-				renderIntro(); // CHANGE
-			}); // NEW
-			change.className = 'geBtn'; // NEW
-			change.style.marginTop = '8px'; // NEW
-			summary.appendChild(change); // NEW
-			center.appendChild(createTrellisLicenseSupportLayout(summary, trellisPersonalAcceptance ? null : pathInfo, getTrellisAgreementText(trellisPersonalAcceptance ? null : pathInfo, trellisSavedWizard.name, trellisSavedWizard.organization))); // CHANGE
+			var summaryCopy = createTrellisElement('div', null, 'Terms accepted by ' + trellisSavedWizard.name + ' using ' + trellisSavedWizard.email + '.');
+			var review = mxUtils.button('License & Permissions', function() {
+				licensing.showReview(document, window.TrellisTerms, trellisSavedWizard, function() {
+					if (trellisOptions && trellisOptions.onChange) { trellisOptions.onChange(); return; }
+					resetTrellisActionReveal();
+					trellisWizardComplete = false;
+					renderOath();
+				});
+			});
+			review.className = 'geBtn';
+			summary.append(summaryHeading, summaryCopy, review);
+			center.appendChild(createTrellisLicenseSupportLayout(summary));
 			var status = createTrellisElement('div', 'trellis-license-status', 'Diagram options will be ready shortly.'); // CHANGE
 			status.style.cssText = 'margin-top:8px;color:#5f6a5f;font-size:12px;text-align:center;'; // NEW
 			trellisExitStatus = status; // CHANGE
@@ -824,7 +748,7 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 			if (trellisOnboarding) { // NEW
 				center.appendChild(createTrellisInfoSection('Why Trellis', 'Plan gardens, grow food, and coordinate the people and projects around them. Trellis is a support structure for shared regenerative capacity. Trellis is part of a nonprofit, decentralized cooperative. All net proceeds support community projects.')); // CHANGE: describe the cooperative mission without adding a user obligation to the oath.
 				center.appendChild(createTrellisInfoSection('Your identity', 'Your identity belongs to you and can connect across your devices. Personal acceptance travels with it; each garden’s use category stays in Garden Settings.')); // NEW
-				center.appendChild(createTrellisInfoSection('Before you begin', 'Read the personal terms and listen to the oath. Then choose your username, password, and home city. Keep your password somewhere safe.')); // NEW
+				center.appendChild(createTrellisInfoSection('Before you begin', 'Review the license and read or listen to the oath. Then choose your username, password, and home city. Keep your password somewhere safe.')); // NEW
 				var sections = center.querySelectorAll('.trellis-splash-section'); for (var index = 0; index < sections.length; index++) { sections[index].classList.add('trellis-onboarding-intro-section'); sections[index].appendChild(createTrellisInlineIcon(['sprout', 'person', 'book'][index])); } // NEW: reuse the inline icon mechanics.
 				introductionDetails = createTrellisElement('details', 'trellis-onboarding-details'); introductionDetails.appendChild(createTrellisElement('summary', null, 'About Trellis & support')); // NEW
 			} // NEW
@@ -839,7 +763,7 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 			} // NEW
 			projects.appendChild(projectGrid); // NEW
 			(introductionDetails || center).appendChild(projects); // CHANGE: retain the complete introduction in an expandable disclosure.
-			var support = createTrellisInfoSection('How to help', 'Commercial collaboration, issue reports, testing notes, gardening data, and feedback all help sustain the project. Code contributions require prior written permission so Trellis can keep publishing, modifying, redistributing, and commercially licensing covered plugin files.'); // CHANGE
+			var support = createTrellisInfoSection('How to help', 'Share feedback, gardening data or patches for review. We confirm contribution rights before accepting code. The public company permission requirement also applies to contributions.');
 			var supportLinks = createTrellisElement('div', 'trellis-support-links'); // NEW
 			supportLinks.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;'; // NEW
 			supportLinks.appendChild(createTrellisLink('Open GitHub issues', trellisLinks.issues)); // NEW
@@ -851,380 +775,143 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 			continueRow.style.cssText = 'margin-top:10px;text-align:center;'; // NEW
 			var continueButton = mxUtils.button(trellisOnboarding ? 'Continue to terms' : 'Continue to License', function() // NEW
 			{ // NEW
-				if (trellisPersonalAcceptance) renderOath(); else renderUsage(); // CHANGE: the identity accepts terms without selecting a project use category.
+				renderOath();
 			}); // NEW
 			continueButton.className = 'geBtn gePrimaryBtn trellis-intro-continue'; // NEW
 			continueRow.appendChild(continueButton); // NEW
 			center.appendChild(continueRow); // NEW
-			var status = createTrellisElement('div', 'trellis-license-status', trellisPersonalAcceptance ? 'Accept the terms for yourself on the next step. Project use is recorded separately.' : 'The license path and oath appear on the next step.'); // CHANGE
+			var status = createTrellisElement('div', 'trellis-license-status', 'Review the license and oath on the next step.');
 			status.style.cssText = 'margin-top:8px;color:#5f6a5f;font-size:12px;text-align:center;'; // NEW
 			trellisExitStatus = status; // NEW
 			center.appendChild(status); // NEW
 			if (trellisOnboarding) { if (window.Trellis && window.Trellis.ui && window.Trellis.ui.applyButtonStyle) window.Trellis.ui.applyButtonStyle(continueButton, 'open'); trellisOptions.onStage('introduction', [continueButton]); continueRow.remove(); } // NEW: retain the original event handler in the shell footer.
 		} // NEW
 
-		function renderUsage() // NEW
-		{ // NEW
-			center.innerHTML = ''; // NEW
-			writeHeader('Choose how you are using Trellis, then complete the oath to unlock diagram options.'); // NEW
-			var section = createTrellisInfoSection('Choose your path', 'This is an attention ritual, not an automatic approval system. Commercial and unsure paths will show support/contact guidance before the oath.'); // CHANGE
-			var choiceRow = createTrellisElement('div', null); // NEW
-			choiceRow.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;'; // NEW
-			function addChoice(path) // NEW
-			{ // NEW
-				var info = trellisLicensePaths[path]; // NEW
-				var choiceButton = document.createElement('button'); // NEW
-				choiceButton.className = 'geBtn trellis-license-choice'; // NEW
-				choiceButton.style.cssText = 'min-height:78px;padding:8px;border:1px solid #c8d2c8;border-radius:6px;background:#fff;text-align:left;white-space:normal;cursor:pointer;'; // NEW
-				var choiceTitle = createTrellisElement('div', null, info.label); // NEW
-				choiceTitle.style.cssText = 'font-weight:bold;margin-bottom:4px;color:#2f3b2f;'; // NEW
-				var choiceDetail = createTrellisElement('div', null, info.detail); // NEW
-				choiceDetail.style.cssText = 'font-size:11px;line-height:1.3;color:#4f5a4f;'; // NEW
-				choiceButton.appendChild(choiceTitle); // NEW
-				choiceButton.appendChild(choiceDetail); // NEW
-				mxEvent.addListener(choiceButton, 'click', function() // NEW
-				{ // NEW
-					trellisSelectedPath = path; // NEW
-					renderOath(); // NEW
-				}); // NEW
-				choiceRow.appendChild(choiceButton); // NEW
-			} // NEW
-			addChoice('personal'); // NEW
-			addChoice('education'); // NEW
-			addChoice('commercial'); // NEW
-			addChoice('unsure'); // NEW
-			section.appendChild(choiceRow); // NEW
-			center.appendChild(section); // NEW
-			var status = createTrellisElement('div', 'trellis-license-status', 'The oath must be completed before diagram options appear.'); // NEW
-			status.style.cssText = 'margin-top:8px;color:#5f6a5f;font-size:12px;text-align:center;'; // NEW
-			trellisExitStatus = status; // NEW
-			center.appendChild(status); // NEW
-		} // NEW
+		function renderOath()
+		{
+			center.replaceChildren();
+			writeHeader();
+			center.appendChild(licensing.overview(document, window.TrellisTerms));
+			var declaration = licensing.declarationForm(document);
+			center.appendChild(declaration.wrap);
 
-		function renderOath() // NEW
-		{ // NEW
-			center.innerHTML = ''; // NEW
-			writeHeader('The Grand Oath of Paying Attention'); // NEW
-			var pathInfo = trellisPersonalAcceptance ? { label: 'Personal acceptance', detail: 'You accept the terms for your identity. Set each project’s use category in Garden Settings.', contactGuidance: false } : trellisLicensePaths[trellisSelectedPath]; // CHANGE
-			var status = createTrellisElement('div', 'trellis-license-status', 'Play the oath aloud, fill the fields, check the box, then affirm.'); // NEW
-			status.style.cssText = 'margin-top:8px;color:#5f6a5f;font-size:12px;text-align:center;'; // NEW
-			trellisExitStatus = status; // NEW
-			var oathDone = false; // NEW
-			var speechFailures = 0; // NEW
-			var speechRequest = null; // CHANGE: playback identity rejects obsolete callbacks.
-			var speechPlaying = false; // NEW
-			var runawayX = 0; // NEW
-			var runawayY = 0; // NEW
-			var nonPointerRunaways = 0; // NEW
-			var lastPointerRunawayAt = 0; // NEW
-			var pointerRunawayDistance = 120; // NEW
-			var pointerRunawayDelay = 120; // NEW
-			var storageWarning = null; // NEW
-			var section = createTrellisInfoSection(trellisPersonalAcceptance ? 'Personal acceptance' : 'Selected path', pathInfo.label + '. ' + pathInfo.detail); // CHANGE
-			if (trellisOnboarding) { section.firstChild.textContent = 'Personal terms'; section.children[1].textContent = 'I agree ' + trellisAgreementBodyText; center.appendChild(section); } // NEW: show the complete existing terms before the transcript.
-			else center.appendChild(createTrellisLicenseSupportLayout(section, pathInfo)); // CHANGE
-			var oathSection = createTrellisInfoSection('Read aloud before proceeding', trellisOathText); // NEW
-			trellisSplashDialog.stopNarration = cancelSpeech; // NEW: dialog close releases its owned narration.
-			var playButton = mxUtils.button('Play Oath Aloud', function() // NEW
-			{ // NEW
-				playOath(); // NEW
-			}); // NEW
-			playButton.className = 'geBtn gePrimaryBtn'; // NEW
-			playButton.style.marginTop = '8px'; // NEW
-			oathSection.appendChild(playButton); // NEW
-			var overrideButton = mxUtils.button('Manual audio override', function() // NEW
-			{ // NEW
-				markOathDone('Manual audio override accepted. The ritual records this as heard.'); // NEW
-			}); // NEW
-			overrideButton.className = 'geBtn'; // NEW
-			overrideButton.style.cssText = 'display:none;margin-top:8px;margin-left:8px;'; // NEW
-			oathSection.appendChild(overrideButton); // NEW
-			center.appendChild(oathSection); // NEW
-			var nameField = createTrellisInput('Name', 'text'); // NEW
-			var emailField = createTrellisInput('Email', 'email'); // NEW
-			var organizationField = createTrellisInput(pathInfo.contactGuidance ? 'Organization / Legal entity' : 'Organization / Project (optional)', 'text'); // CHANGE
-			var signatureField = createTrellisInput('Signature', 'text'); // NEW
-			if (trellisOptions && trellisOptions.prefill) { for (var key in { name: 1, email: 1, organization: 1, signature: 1 }) { var fields = { name: nameField, email: emailField, organization: organizationField, signature: signatureField }; fields[key].input.value = String(trellisOptions.prefill[key] || ''); } } // NEW: previous details are a draft, never inherited acceptance.
-			var gateSection = createTrellisElement('div', trellisOnboarding ? 'trellis-onboarding-gate' : null); // CHANGE
-			var formSection = createTrellisInfoSection('Ceremonial paperwork', trellisOptions ? 'These fields are saved with your identity and synchronized with your connected devices.' : 'Fill these local-only fields. They are stored in this browser or desktop app profile with the completed oath.'); // CHANGE
-			if (trellisOnboarding) { // NEW
-				formSection.classList.add('trellis-onboarding-acceptance'); nameField.wrap.classList.add('trellis-onboarding-name'); emailField.wrap.classList.add('trellis-onboarding-email'); signatureField.wrap.classList.add('trellis-onboarding-signature'); // NEW
-				for (var field of [nameField, emailField, signatureField]) { field.input.setAttribute('aria-label', field.wrap.firstChild.textContent); field.input.required = true; } // NEW
-			} // NEW
-			formSection.appendChild(nameField.wrap); // NEW
-			formSection.appendChild(emailField.wrap); // NEW
-			if (!trellisPersonalAcceptance) formSection.appendChild(organizationField.wrap); // CHANGE: organisation declarations belong to a project.
-			formSection.appendChild(signatureField.wrap); // NEW
-			var agreementPreview = createTrellisElement('div', 'trellis-license-agreement-preview'); // NEW
-			agreementPreview.style.cssText = 'margin-top:10px;padding:8px 10px;border-left:3px solid #6f8f5f;background:#f7f9f4;font-size:12px;line-height:1.35;color:#2f3b2f;'; // NEW
-			formSection.appendChild(agreementPreview); // NEW
-			var checkboxWrap = createTrellisElement('label', null); // NEW
-			checkboxWrap.style.cssText = 'display:flex;align-items:flex-start;gap:7px;margin-top:10px;font-size:12px;line-height:1.35;color:#2f3b2f;'; // NEW
-			var oathCheckbox = document.createElement('input'); // NEW
-			oathCheckbox.setAttribute('type', 'checkbox'); // NEW
-			oathCheckbox.style.marginTop = '2px'; // NEW
-			checkboxWrap.appendChild(oathCheckbox); // NEW
-			checkboxWrap.appendChild(createTrellisElement('span', null, trellisPersonalAcceptance ? 'I have listened to the oath, understand the terms, and accept them for my Trellis identity. Project categories do not grant commercial approval.' : trellisCheckboxText)); // CHANGE
-			formSection.appendChild(checkboxWrap); // NEW
-			gateSection.appendChild(formSection); // NEW
-			center.appendChild(gateSection); // NEW
-			var buttonRow = createTrellisElement('div', null); // NEW
-			buttonRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:10px;min-height:44px;'; // CHANGE
-			var skipButton = mxUtils.button('Skip the Oath', function(evt) // NEW
-			{ // NEW
-				attemptSkipOath(evt); // NEW
-			}); // NEW
-			skipButton.className = 'geBtn trellis-skip-oath-decoy'; // NEW
-			skipButton.style.cssText = 'position:relative;transition:transform 120ms ease;'; // NEW
-			var affirmButton = mxUtils.button('I Affirm the Oath', function(evt) // NEW
-			{ // NEW
-				if (!isGateReady()) // NEW
-				{ // NEW
-					blockAffirmUntilReady(evt); if (trellisOnboarding && status.scrollIntoView) status.scrollIntoView({ block: 'nearest' }); // CHANGE: keep validation feedback visible when the content is scrolled.
-					return; // NEW
-				} // NEW
-				completeWizard(); // NEW
-			}); // NEW
-			affirmButton.className = 'geBtn gePrimaryBtn'; // NEW
-			affirmButton.style.cssText = 'position:relative;'; // CHANGE
-			mxEvent.addListener(gateSection, mxClient.IS_POINTER ? 'pointermove' : 'mousemove', function(evt) // NEW
-			{ // NEW
-				runAwayFromPointerProximity(evt); // NEW
-			}); // NEW
-			mxEvent.addListener(skipButton, 'focus', function(evt) // CHANGE
-			{ // NEW
-				tryNonPointerRunAway(evt); // CHANGE
-			}); // NEW
-			mxEvent.addListener(skipButton, 'touchstart', function(evt) // CHANGE
-			{ // NEW
-				tryNonPointerRunAway(evt); // CHANGE
-			}); // NEW
-			mxEvent.addListener(skipButton, 'keydown', function(evt) // CHANGE
-			{ // NEW
-				if (!isGateReady() && (evt.key == 'Enter' || evt.key == ' ' || evt.keyCode == 13 || evt.keyCode == 32)) // NEW
-				{ // NEW
-					tryNonPointerRunAway(evt); // CHANGE
-				} // NEW
-			}); // NEW
-			buttonRow.appendChild(skipButton); // NEW
-			if (!trellisOnboarding) buttonRow.appendChild(affirmButton); // CHANGE
-			if (trellisOnboarding) { buttonRow.className = 'trellis-onboarding-decoy-area'; gateSection.insertBefore(buttonRow, formSection); } else gateSection.appendChild(buttonRow); // CHANGE: the decoy owns a bounded area outside the fields and navigation.
-			var change = mxUtils.button('Change license', function() // CHANGE
-			{ // NEW
-				cancelSpeech(); if (trellisOnboarding) trellisOptions.prefill = { name: nameField.input.value, email: emailField.input.value, signature: signatureField.input.value }; // CHANGE: retain nonsecret drafts within the same attempt.
-				trellisSelectedPath = null; // NEW
-				if (trellisPersonalAcceptance) renderIntro(); else renderUsage(); // CHANGE
-			}); // NEW
-			change.className = 'geBtn'; // NEW
-			change.style.marginTop = '8px'; // NEW
-			center.appendChild(change); // NEW
-			center.appendChild(status); // NEW
-			status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); // NEW
-			if (trellisOnboarding) { // NEW
-				change.textContent = 'Back'; oathSection.classList.add('trellis-onboarding-transcript'); oathSection.appendChild(status); // NEW
-				if (window.Trellis && window.Trellis.ui && window.Trellis.ui.applyButtonStyle) { window.Trellis.ui.applyButtonStyle(change, 'neutral'); window.Trellis.ui.applyButtonStyle(affirmButton, 'add', { filled: true }); window.Trellis.ui.applyButtonStyle(playButton, 'open'); } // NEW
-				trellisOptions.onStage('oath', [change, affirmButton]); // NEW
-			} // NEW
+			var oathSection = createTrellisInfoSection('The Grand Oath of Paying Attention', trellisOathText);
+			var speechRequest = null, oathDone = false;
+			trellisSplashDialog.stopNarration = cancelSpeech;
+			var playButton = mxUtils.button('Listen to the oath', playOath);
+			var readButton = mxUtils.button('I have read the oath', function() {
+				cancelSpeech();
+				markOathDone('Oath read.');
+			});
+			playButton.className = readButton.className = 'geBtn';
+			var playback = createTrellisElement('p', null);
+			playback.setAttribute('role', 'status');
+			oathSection.classList.add('trellis-onboarding-transcript');
+			oathSection.append(playButton, readButton, playback);
+			center.appendChild(oathSection);
 
-			function updateStatus(message, error) // CHANGE
-			{ // NEW
-				status.innerHTML = ''; if (trellisOnboarding) status.dataset.feedbackTone = error ? 'error' : ''; // CHANGE
-				mxUtils.write(status, message); // NEW
-			} // NEW
+			var formSection = createTrellisInfoSection('Your signature', trellisOptions ?
+				'Your name, email, signature and declaration are saved with your identity and synced across your connected devices.' :
+				'Your name, email, signature and declaration are saved in this browser or desktop profile.');
+			formSection.classList.add('trellis-onboarding-acceptance');
+			var prefill = (trellisOptions ? trellisOptions.prefill : trellisSavedWizard) || {};
+			function field(key, label, type) {
+				var control = createTrellisInput(label, type);
+				control.wrap.classList.add('trellis-onboarding-' + key);
+				control.input.setAttribute('aria-label', label);
+				control.input.required = true;
+				control.input.maxLength = 1000;
+				control.input.value = prefill[key] || '';
+				formSection.appendChild(control.wrap);
+				return control.input;
+			}
+			var name = field('name', 'Name', 'text'), email = field('email', 'Email', 'email'), signature = field('signature', 'Signature', 'text');
+			var checkboxWrap = createTrellisElement('label', 'trellis-license-affirmation');
+			var oathCheckbox = document.createElement('input');
+			oathCheckbox.type = 'checkbox';
+			oathCheckbox.required = true;
+			checkboxWrap.append(oathCheckbox, createTrellisElement('span', null, licensing.affirmation));
+			formSection.appendChild(checkboxWrap);
+			var status = createTrellisElement('div', 'trellis-license-status');
+			status.setAttribute('role', 'alert');
+			center.append(formSection, status);
+			trellisExitStatus = status;
 
-			function updateAgreementPreview() // NEW
-			{ // NEW
-				agreementPreview.innerHTML = ''; // NEW
-				mxUtils.write(agreementPreview, getTrellisAgreementText(pathInfo, nameField.input.value, organizationField.input.value)); // NEW
-			} // NEW
+			var change = mxUtils.button('Back', function() {
+				cancelSpeech();
+				if (trellisOptions) trellisOptions.prefill = { name: name.value, email: email.value, signature: signature.value };
+				if (trellisSavedWizard) { trellisWizardComplete = true; renderSaved(true); }
+				else renderIntro();
+			});
+			var affirmButton = mxUtils.button('Accept and continue', completeWizard);
+			change.className = 'geBtn';
+			affirmButton.className = 'geBtn gePrimaryBtn';
+			if (trellisOnboarding) {
+				if (window.Trellis && window.Trellis.ui && window.Trellis.ui.applyButtonStyle) {
+					window.Trellis.ui.applyButtonStyle(change, 'neutral');
+					window.Trellis.ui.applyButtonStyle(affirmButton, 'add', { filled: true });
+				}
+				trellisOptions.onStage('oath', [change, affirmButton]);
+			} else center.append(change, affirmButton);
 
-			mxEvent.addListener(nameField.input, 'input', updateAgreementPreview); // NEW
-			mxEvent.addListener(organizationField.input, 'input', updateAgreementPreview); // NEW
-			updateAgreementPreview(); // NEW
+			function updateStatus(message, error) {
+				status.dataset.feedbackTone = error ? 'error' : '';
+				status.textContent = message;
+			}
 
-			function isCommercialOrganizationReady() // NEW
-			{ // NEW
-				return !pathInfo.contactGuidance || mxUtils.trim(organizationField.input.value) != ''; // NEW
-			} // NEW
+			function cancelSpeech() {
+				speechRequest = null;
+				window.TrellisNarration.stop(oathSection);
+			}
 
-			function isGateReady() // NEW
-			{ // NEW
-				return oathDone && mxUtils.trim(nameField.input.value) != '' && mxUtils.trim(signatureField.input.value) != '' && isTrellisNewEmailValid(emailField.input.value) && isCommercialOrganizationReady() && oathCheckbox.checked; // CHANGE
-			} // NEW
+			function markOathDone(message) {
+				oathDone = true;
+				playback.textContent = message;
+				updateStatus('');
+			}
 
-			function blockAffirmUntilReady(evt) // NEW
-			{ // NEW
-				if (oathDone) // NEW
-				{ // NEW
-					if (!isCommercialOrganizationReady()) // NEW
-					{ // NEW
-						updateStatus('Enter an organization name for commercial use before affirming.', true); // NEW
-					} // NEW
-					else if (!isTrellisNewEmailValid(emailField.input.value)) // CHANGE
-					{ // NEW
-						updateStatus('Enter a complete email address, for example name@example.com.', true); // NEW
-					} // NEW
-					else // NEW
-					{ // NEW
-						updateStatus('Complete the fields and checkbox before affirming.', true); // NEW
-					} // NEW
-					if (evt != null) // NEW
-					{ // NEW
-						mxEvent.consume(evt); // NEW
-					} // NEW
-					return; // NEW
-				} // NEW
-				updateStatus('The oath has to be heard before affirming. The skip button is the theatrical one.', true); // CHANGE
-				if (evt != null) // NEW
-				{ // NEW
-					mxEvent.consume(evt); // NEW
-				} // NEW
-			} // NEW
+			function playOath() {
+				cancelSpeech();
+				var request = speechRequest = {};
+				playback.textContent = 'Reading the oath aloud…';
+				window.TrellisNarration.play({
+					owner: oathSection, text: trellisOathText,
+					onEnd: function() {
+						if (speechRequest !== request) return;
+						speechRequest = null;
+						markOathDone('Oath heard.');
+					},
+					onError: function() {
+						if (speechRequest !== request) return;
+						cancelSpeech();
+						playback.textContent = 'Audio unavailable. Read the oath above or try listening again.';
+					}
+				});
+			}
 
-			function attemptSkipOath(evt) // NEW
-			{ // NEW
-				if (isGateReady()) // NEW
-				{ // NEW
-					updateStatus('The oath is ready. Use I Affirm the Oath to finish.'); // NEW
-					if (evt != null) mxEvent.consume(evt); // NEW
-					return; // NEW
-				} // NEW
-				tryNonPointerRunAway(evt); // NEW
-			} // NEW
+			function invalid(control, message) {
+				updateStatus(message, true);
+				control.focus();
+			}
 
-			function tryNonPointerRunAway(evt) // NEW
-			{ // NEW
-				if (isGateReady()) // CHANGE
-				{ // NEW
-					updateStatus('The oath is ready. Use I Affirm the Oath to finish.'); // NEW
-					return; // NEW
-				} // NEW
-				if (nonPointerRunaways < 3) // NEW
-				{ // NEW
-					nonPointerRunaways++; // NEW
-					runAway(evt); // CHANGE
-				} // NEW
-				else // NEW
-				{ // NEW
-					updateStatus('The skip button is out of hiding places. Finish the oath fields and use the real button.'); // CHANGE
-					if (evt != null) // NEW
-					{ // NEW
-						mxEvent.consume(evt); // NEW
-					} // NEW
-				} // NEW
-			} // NEW
-
-			function runAwayFromPointerProximity(evt) // NEW
-			{ // NEW
-				if (isGateReady() || evt == null || evt.clientX == null || evt.clientY == null) // CHANGE
-				{ // NEW
-					return; // NEW
-				} // NEW
-				var now = new Date().getTime(); // NEW
-				if (now - lastPointerRunawayAt >= pointerRunawayDelay && isPointerNearAffirmButton(evt)) // NEW
-				{ // NEW
-					lastPointerRunawayAt = now; // NEW
-					runAway(evt); // NEW
-				} // NEW
-			} // NEW
-
-			function isPointerNearAffirmButton(evt) // NEW
-			{ // NEW
-				if (skipButton.getBoundingClientRect == null) // CHANGE
-				{ // NEW
-					return false; // NEW
-				} // NEW
-				var rect = skipButton.getBoundingClientRect(); // CHANGE
-				var nearestX = Math.max(rect.left, Math.min(evt.clientX, rect.right)); // NEW
-				var nearestY = Math.max(rect.top, Math.min(evt.clientY, rect.bottom)); // NEW
-				var dx = evt.clientX - nearestX; // NEW
-				var dy = evt.clientY - nearestY; // NEW
-				return Math.sqrt(dx * dx + dy * dy) <= pointerRunawayDistance; // NEW
-			} // NEW
-
-			function runAway(evt) // CHANGE
-			{ // NEW
-				if (isGateReady()) // CHANGE
-				{ // NEW
-					return; // NEW
-				} // NEW
-				runawayX = (runawayX <= 0) ? 90 : -90; // NEW
-				runawayY = (runawayY <= 0) ? 18 : -18; // NEW
-				if (trellisOnboarding && buttonRow.clientWidth) { var room = Math.max(0, (buttonRow.clientWidth - skipButton.offsetWidth) / 2 - 8); runawayX = Math.max(-room, Math.min(room, runawayX)); } // NEW: clamp each move to the decoy area on narrow windows.
-				skipButton.style.transform = 'translate(' + runawayX + 'px,' + runawayY + 'px)'; // CHANGE
-				updateStatus('Nice try. The oath is short, and the skip button is unserious.'); // CHANGE
-				if (evt != null) // NEW
-				{ // NEW
-					mxEvent.consume(evt); // NEW
-				} // NEW
-			} // NEW
-
-			function markOathDone(message) // NEW
-			{ // NEW
-				cancelSpeech(); // NEW
-				oathDone = true; if (trellisOnboarding) skipButton.style.display = ''; // CHANGE
-				skipButton.style.transform = 'translate(0,0)'; // CHANGE
-				playButton.innerHTML = ''; // NEW
-				mxUtils.write(playButton, 'Replay Oath'); // NEW
-				updateStatus(message); // NEW
-			} // NEW
-
-			function showManualOverride() // NEW
-			{ // NEW
-				if (speechFailures >= 3) // NEW
-				{ // NEW
-					overrideButton.style.display = ''; // NEW
-				} // NEW
-			} // NEW
-
-			function countSpeechFailure(message) // NEW
-			{ // NEW
-				speechFailures++; // NEW
-				showManualOverride(); // NEW
-				updateStatus(message + (speechFailures >= 3 ? ' Manual override is now available.' : ' Try the reading again.'), true); // NEW
-			} // NEW
-
-			/** Cancel before releasing playback so late completion cannot satisfy the oath. */ // NEW
-			function cancelSpeech() { // CHANGE
-				speechRequest = null; speechPlaying = false; window.TrellisNarration.stop(oathSection); // CHANGE
-			} // CHANGE
-			function playOath() { // CHANGE
-				skipButton.style.display = 'none'; skipButton.style.transform = 'translate(0,0)'; // CHANGE
-				if (speechPlaying) { // CHANGE
-					cancelSpeech(); countSpeechFailure('The previous oath reading was interrupted.'); // CHANGE
-				} // CHANGE
-				var request = {}; speechRequest = request; speechPlaying = true; // CHANGE
-				updateStatus('Reading the oath aloud. The button is listening too.'); // CHANGE
-				window.TrellisNarration.play({ // CHANGE
-					owner: oathSection, text: trellisOathText, // CHANGE
-					onEnd: function() { // CHANGE
-						if (speechRequest !== request) return; // CHANGE
-						markOathDone('The oath has been heard. Complete the fields and checkbox, then affirm.'); // CHANGE
-					}, // CHANGE
-					onError: function() { // CHANGE
-						if (speechRequest !== request) return; // CHANGE
-						cancelSpeech(); countSpeechFailure('The oath reading failed before completion.'); // CHANGE
-					} // CHANGE
-				}); // CHANGE
-			} // CHANGE
-
-			function completeWizard() // NEW
-			{ // NEW
-				if (affirmButton.disabled) return; // NEW: a pending acceptance must not submit twice.
-				var record = { // NEW
-					path: trellisSelectedPath, // NEW
-					contactGuidance: !!pathInfo.contactGuidance, // NEW
-					name: mxUtils.trim(nameField.input.value), // NEW
-					email: mxUtils.trim(emailField.input.value), // NEW
-					organization: mxUtils.trim(organizationField.input.value), // NEW
-					signature: mxUtils.trim(signatureField.input.value), // NEW
-					oathCompletedAt: new Date().toISOString(), // NEW
-					version: trellisLicenseVersion // NEW
-				}; // NEW
-				if (trellisPersonalAcceptance) { record.version = '3'; record.termsVersion = '2'; delete record.path; delete record.contactGuidance; delete record.organization; } // NEW: separate format version from the unchanged terms version.
+			function completeWizard()
+			{
+				if (affirmButton.disabled) return;
+				if (declaration.error()) return invalid(declaration.wrap.querySelector(':checked') || declaration.wrap.querySelector('input'), declaration.error());
+				if (!oathDone) return invalid(readButton, 'Read or listen to the oath before continuing.');
+				if (!name.value.trim()) return invalid(name, 'Enter your name.');
+				if (!isTrellisNewEmailValid(email.value)) return invalid(email, 'Enter a valid email address.');
+				if (!signature.value.trim()) return invalid(signature, 'Enter your signature.');
+				if (!oathCheckbox.checked) return invalid(oathCheckbox, 'Confirm your declaration and acceptance.');
+				var record = {
+					name: name.value.trim(), email: email.value.trim(), signature: signature.value.trim(),
+					oathCompletedAt: new Date().toISOString(),
+					version: '3', termsVersion: trellisLicenseVersion, declaration: declaration.selected()
+				};
+				cancelSpeech();
 				if (trellisOptions && trellisOptions.onComplete) { // NEW
-					affirmButton.disabled = true; cancelSpeech(); if (trellisOnboarding) change.disabled = true; // CHANGE: navigation cannot replace a pending acceptance.
-					Promise.resolve().then(function() { return trellisOptions.onComplete(record); }).catch(function(error) { updateStatus(error.message, true); if (trellisOnboarding && status.scrollIntoView) status.scrollIntoView({ block: 'nearest' }); }).finally(function() { affirmButton.disabled = false; if (trellisOnboarding) change.disabled = false; }); return; // NEW: failed durable acceptance keeps the form and gate available.
+					affirmButton.disabled = change.disabled = true; // CHANGE: navigation cannot replace a pending acceptance.
+					Promise.resolve().then(function() { return trellisOptions.onComplete(record); }).catch(function(error) { updateStatus(error.message, true); if (trellisOnboarding && status.scrollIntoView) status.scrollIntoView({ block: 'nearest' }); }).finally(function() { affirmButton.disabled = change.disabled = false; }); return; // NEW: failed durable acceptance keeps the form and gate available.
 				} // NEW
 				var saved = saveTrellisWizardRecord(record); // NEW
 				trellisSavedWizard = record; // NEW

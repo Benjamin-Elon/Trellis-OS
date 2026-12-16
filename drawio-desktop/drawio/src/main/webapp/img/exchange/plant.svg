@@ -1,0 +1,28 @@
+<svg aria-hidden="true" viewBox="0 -4 100 88" stroke-linejoin="round" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg">
+<ellipse cx="50" cy="75" rx="36" ry="3" fill="#91734626">
+</ellipse>
+<path d="M22 43h56l-7 31H29Z" fill="#b86243" stroke="#98462b" stroke-width="1.4">
+</path>
+<path d="M30 47H58L56 74H33Z" fill="#da8051" stroke="none" stroke-width="1.4">
+</path>
+<g transform="translate(49 42) rotate(-57) scale(1.1)">
+<path d="M0 0Q-16-16-2-34Q13-21 0 0" fill="#608848" stroke="none" stroke-width="1.4">
+</path>
+<path d="M0 2-2-27m2 19-6-6m5 0 5-7" fill="none" stroke="#385f35" stroke-width="1">
+</path>
+</g>
+<g transform="translate(50 42) rotate(51) scale(1.1)">
+<path d="M0 0Q-16-16-2-34Q13-21 0 0" fill="#99b957" stroke="none" stroke-width="1.4">
+</path>
+<path d="M0 2-2-27m2 19-6-6m5 0 5-7" fill="none" stroke="#385f35" stroke-width="1">
+</path>
+</g>
+<g transform="translate(51 42) rotate(6) scale(1.01)">
+<path d="M0 0Q-16-16-2-34Q13-21 0 0" fill="#355636" stroke="none" stroke-width="1.4">
+</path>
+<path d="M0 2-2-27m2 19-6-6m5 0 5-7" fill="none" stroke="#385f35" stroke-width="1">
+</path>
+</g>
+<path d="M18 38H82V49H18Z" fill="#e89967" stroke="#91462e" stroke-width="1.4">
+</path>
+</svg>

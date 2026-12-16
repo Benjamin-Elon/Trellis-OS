@@ -60,176 +60,336 @@
             if (next) drop(next);
             render();
         };
-        pin.onlostpointercapture = () => { drag = null; render(); };
+        pin.onlostpointercapture = pin.onpointercancel = () => { drag = null; render(); };
+        pin.addEventListener('trellis-cancel-drag',pin.onpointercancel);
         return {render,dispose(){pin.remove();base.remove();}};
     }
 
     /** Mount the existing offline map only when the Settings tab is actually visible. */
-    function preview(ui, parent, point, drop) {
-        const frame = element(parent,'div',null,'trellis-location-map');
+    function preview(ui, parent, point, drop, initialMode='Map') {
+        let mode=initialMode;
+        const disclosure = element(parent,'details');
+        const summary = element(disclosure,'summary','Show map');
+        const frame = element(disclosure,'div',null,'trellis-location-map');
         const host = element(frame,'div'), controls = element(frame,'div');
         const note = element(frame,'small');
-        let engine, storage, pins, loading = false, closed = false;
+        let engine, storage, pins, gestures, loading = false, closed = false;
         button(controls,'+',()=>engine?.map.zoomIn()).setAttribute('aria-label','Zoom in');
         button(controls,'−',()=>engine?.map.zoomOut()).setAttribute('aria-label','Zoom out');
         function focus() {
             const p = point();
-            frame.hidden = !p;
+            disclosure.hidden = !p || mode==='Diagram';
             if (p && engine) engine.map.jumpTo({center:[p.lng,p.lat],zoom:17});
         }
         async function resize() {
-            if (closed || !frame.clientWidth || frame.hidden) return;
+            if (closed || disclosure.hidden || !disclosure.clientWidth) return;
+            // Check street coverage only for a visible pin, before mounting an empty map.
+            if (!storage) {
+                storage = root.TrellisMapStorage.create(ui,document.createDocumentFragment(),()=>[],change=>{
+                    if (closed) return;
+                    if (storage.streetZoom()) disclosure.open = true;
+                    engine?.refresh(change);
+                },()=>!closed,true);
+            }
+            if (!disclosure.open || !frame.clientWidth) return;
             if (engine) { engine.map.resize(); pins.render(); return; }
             if (loading) return;
             loading = true;
             try {
-                storage = root.TrellisMapStorage.create(ui,document.createDocumentFragment(),()=>[],()=>engine?.refresh(),()=>!closed,true);
                 const created = await root.TrellisMap.create(host,storage,()=>{});
                 if (closed) { created.dispose(); return; }
                 engine = created;
-                engine.setMode('Map');
+                gestures=root.TrellisGestures.install({box:host,host,overlay:frame,map:engine.map});
+                engine.setMode(mode);
                 pins = markers(frame, engine.map, point, null, drop);
                 engine.map.on('move',pins.render);
                 focus();
                 pins.render();
                 note.textContent = storage.streetZoom() ? 'Local map' : 'Import a local map in Explore for street detail.';
-            } catch { note.textContent = 'Preview unavailable. Use Explore or advanced settings.'; }
+            } catch { note.textContent = 'Preview unavailable. Use Explore or enter coordinates manually.'; }
         }
+        disclosure.ontoggle = ()=>{
+            summary.textContent = disclosure.open ? 'Hide map' : 'Show map';
+            if (disclosure.open) void resize();
+        };
         let pendingResize; // CHANGE: keep map layout out of ResizeObserver delivery.
         const observer = new ResizeObserver(()=>{
             if (!pendingResize && !closed) pendingResize=root.requestAnimationFrame(()=>{pendingResize=0;void resize();});
         });
-        observer.observe(frame);
+        observer.observe(disclosure);
         focus();
-        return {focus,render:()=>pins?.render(),dispose(){
-            closed = true; if(pendingResize) root.cancelAnimationFrame(pendingResize); observer.disconnect(); pins?.dispose(); engine?.dispose(); storage?.dispose();
+        return {focus,render:()=>pins?.render(),setMode(next){mode=next;focus();disclosure.open=mode!=='Diagram';if(!disclosure.hidden){engine?.setMode(mode);void resize();}},dispose(){
+            closed = true; if(pendingResize) root.cancelAnimationFrame(pendingResize); observer.disconnect(); gestures?.dispose(); pins?.dispose(); engine?.dispose(); storage?.dispose();
         }};
     }
 
     /** A renderer has one cancellable provider job. Queue the two tabs rather than cancelling one another. */
     let queue = Promise.resolve();
+    function cityPoint(city) {
+        const point=S.anchor({v:1,lat:city?.latitude,lng:city?.longitude,bearing:0});
+        return point && {...point,approximate:true,label:city.city_name};
+    }
+    function gardenAttributes(point, state) {
+        return {[S.key]:point ? JSON.stringify(point) : null, [L.GARDEN]:state ? JSON.stringify(state) : null};
+    }
     function create(ui, parent, options = {}) {
-        const {cell, external, creating, editable = true} = options;
-        const saved = L.gardenRecord(cell), previous = L.address(ui), key = S.key;
-        const original = attr(cell,key), baseline = attr(cell,L.GARDEN);
-        const project = () => options.project ? options.project.place : previous;
-        const inherited = () => options.project?.climate || L.read(ui);
-        let useProject = !!cell && !!project() && (saved.useProject ?? (!original && !!(creating || external))); // CHANGE
-        let place = cell ? saved.address || null : previous;
-        let anchor = cell ? S.anchor(original) : S.anchor(place);
-        let climate = cell && saved.local ? L.read(ui,cell) : null;
+        const {cell, external, creating, editable = true, initialAnchor, setupGarden, explore, draft} = options;
+        // A new garden has no model cell until the user confirms placement.
+        const garden = !!cell || !!initialAnchor;
+        const previous = L.address(ui), key = S.key;
+        const target = cell || setupGarden;
+        let saved = L.gardenRecord(cell), original = attr(target,key), baseline = attr(target,L.GARDEN);
+        const project = () => options.project ? options.project.startingPoint : previous || cityPoint(initial?.city);
+        const initial = L.read(ui);
+        const inherited = () => options.project ? options.project.current : initial;
+        const {cityRow} = options;
+        let exact = !cityRow || !!previous || !!creating;
+        let useProject = !!cell && (saved.useProject ?? (!original && !!(creating || external && project())));
+        // Inheritance is a starting point. Do not relocate an existing saved pin on a project edit.
+        let follow = useProject && !original, approximate = !!saved.approximate;
+        let place = garden ? saved.address || null : previous;
+        let anchor = garden ? S.anchor(original) : S.anchor(place);
+        const lookups = draft?.lookups || new Map();
+        let climate = null;
+        if (cell && saved.local) climate = L.read(ui,cell);
+        if (!garden && anchor && L.weatherSource(initial)) climate = initial;
+        if (climate) lookups.set([climate.city.latitude,climate.city.longitude].join('/'),climate);
+        let usingFallback = !!anchor && !climate && !garden;
+        let pendingGrid = null;
         let changed = false, disposed = false, ticket = 0, active, busy = false, failed = false, unselected = false;
         let invalid = false;
-        if (cell && !anchor && useProject) anchor = S.anchor(project());
+        if (follow) { anchor=S.anchor(project()); approximate=!!project()?.approximate; }
+        // Fork the form's draft. Only completed weather lookups are shared across Cancel.
+        function snapshot() {
+            return {anchor, place, climate, useProject, follow, approximate, changed, usingFallback, lookups};
+        }
+        function restore(value) {
+            ({anchor, place, climate, useProject, follow, approximate, changed, usingFallback} = value);
+        }
+        if (draft) restore(draft);
+        if (draft && !anchor && project()) {
+            anchor = S.anchor(project());
+            approximate = !!project().approximate;
+            useProject = follow = changed = true;
+        }
         if (external && !anchor) {
             const c = external.map.getCenter();
             anchor = S.anchor({v:1,lat:c.lat,lng:S.wrap(c.lng),bearing:0});
+            if (draft) changed = true;
         }
         const wrap = element(parent,'div',null,'trellis-location');
-        const label = element(wrap,'label'), check = element(label,'input');
-        check.type = 'checkbox';
-        label.append(' Use project address');
-        const shared = element(wrap,'div');
-        const search = element(wrap,'div',null,'trellis-location-search');
+        let cityMode, exactMode, warning;
+        if (cityRow) {
+            const modes = element(wrap,'div',null,'trellis-mode-toggle trellis-location-modes');
+            modes.setAttribute('role','group');
+            modes.setAttribute('aria-label','Project location');
+            cityMode = button(modes,'City only',()=>selectMode(false));
+            exactMode = button(modes,'Exact location',()=>selectMode(true));
+            if (previous) {
+                warning = element(wrap,'small','Saving will remove the project’s address and map pin. Existing garden pins will stay in place.','trellis-location-warning');
+                warning.setAttribute('role','status');
+            }
+        }
+        const fields = element(wrap,'div',null,'trellis-location-fields');
+        const compact = explore || draft;
+        let label, check, shared, precision, custom;
+        if (garden) {
+            label = element(fields,'label');
+            check = element(label,'input');
+            check.type = 'checkbox';
+            label.append(' Use project location');
+            if (compact) custom = element(fields,'strong','Custom garden location');
+            shared = element(fields,'div');
+            precision = element(fields,'small','Approximate location — city center. Drag the pin or enter coordinates to refine it.');
+        }
+        const manualFields = compact ? element(fields,'details',null,'trellis-location-manual') : fields;
+        if (compact) {
+            element(manualFields,'summary','Enter an address or coordinates');
+            manualFields.hidden = !editable;
+        }
+        const title = setupGarden && element(fields,'label','Address');
+        const search = element(manualFields,'div',null,'trellis-location-search');
         const query = element(search,'input');
+        if (title) title.htmlFor = query.id = 'trellis-setup-address';
         query.placeholder = 'Address or place name';
-        query.setAttribute('aria-label',cell ? 'Garden address' : 'Project address');
+        query.setAttribute('aria-label',garden ? 'Garden address' : 'Project address');
         query.maxLength = 240;
         button(search,'Search',lookup);
         const undoSearch = button(search,'Discard search',()=>{
             cancel(); unselected = false; matches.replaceChildren(); status.textContent = '';
             render();
-            if (changed && !climate && !failed) generate();
+            if (changed && !climate && !failed && !usingFallback) generate();
         });
-        const matches = element(wrap,'div',null,'trellis-location-results');
-        const status = element(wrap,'small');
+        const matches = element(manualFields,'div',null,'trellis-location-results');
+        const status = element(manualFields,'small');
         status.setAttribute('role','status');
-        const privacy = element(wrap,'small','Search sends this text to Photon · © OpenStreetMap contributors. Climate uses a rounded point with NASA POWER.');
-        // NEW: Consent for weather is independent of map imagery and address search.
-        const consent=root.TrellisPreferences?.install(ui)?.bucket('map-climate',[],{pageId:'project'});
-        const consentLabel=element(wrap,'label'), weather=element(consentLabel,'input');
-        weather.type='checkbox'; weather.className='trellis-climate-consent';
-        weather.checked=consent?.read('enabled',false)===true;
-        consentLabel.append(' Look up climate with NASA POWER for this project on this device');
-        weather.onchange=()=>{
-            consent?.patch({enabled:weather.checked});
-            if (!weather.checked) { cancel(); failed=false; status.textContent=''; render(); }
-            else if (changed && anchor) generate();
-        };
+        if (!garden) element(fields,'small','Your address and pin are shared with project members.');
+        const privacy = element(manualFields,'small','Search sends text to Photon · © OpenStreetMap contributors. NASA POWER uses rounded coordinates.');
         const point = () => anchor;
-        const drop = editable ? p => change(p,false) : null;
+        const drop = editable ? p => {
+            if (same(anchor,p)) return;
+            change(p,false);
+            options.onDrop?.(anchor);
+        } : null;
         const map = external ? markers(external.host,external.map,point,project,drop)
-            : root.TrellisMap && root.ResizeObserver ? preview(ui,wrap,point,drop) : null;
-        if (external) element(wrap,'small','Drag the pin to the centre of the garden.');
-        const advanced = element(wrap,'details');
-        element(advanced,'summary','Advanced location settings');
-        function field(title,limit) {
-            const line = element(advanced,'label',title);
+            : !garden && !setupGarden && root.TrellisMap && root.TrellisMapStorage && root.ResizeObserver ? preview(ui,fields,point,drop) : null;
+        const note = !garden && !setupGarden && element(fields,'small','New gardens start here. Existing garden pins stay in place.');
+        if (external && !draft) element(fields,'small',options.onDrop ?
+            'Drag the pin to the centre of the garden. Releasing it saves the new location automatically.' :
+            'Drag the pin to the centre of the garden.');
+        if (draft) element(fields,'small','Drag the pin to the center of the garden. Choose Use this location to return to the form.');
+        const advanced = compact ? manualFields : element(fields,'details');
+        if (!compact) element(advanced,'summary','Enter coordinates manually');
+        function field(title,limit,parent=advanced) {
+            const line = element(parent,'label',title);
             const input = element(line,'input');
             input.setAttribute('aria-label',title);
             Object.assign(input,{type:'number',step:'any',min:-limit,max:limit});
             input.onchange = manual;
             return input;
         }
-        const lat = field('Latitude',85.05112878), lng = field('Longitude',180), bearing = cell && field('Bearing °',180);
-        if (cell) element(advanced,'small','Bearing is clockwise from true north.');
+        const lat = field('Latitude',85.05112878), lng = field('Longitude',180), bearing = garden && field('Bearing °',180,draft ? fields : advanced);
+        if (garden) element(advanced,'small','Bearing is clockwise from true north.');
         if (external) button(advanced,'Use map centre',()=>{
             const c = external.map.getCenter();
             change({v:1,lat:c.lat,lng:S.wrap(c.lng),bearing:anchor?.bearing || 0},true);
         });
-        const clear = !cell && button(advanced,'Remove address',()=>{
-            place = null; change(null,true);
-        });
-        const climateBox = options.climateBox || wrap;
-        const info = element(climateBox,'div',null,'trellis-climate-info');
+        if (cityRow) wrap.append(cityRow.wrap);
+        const line = element(wrap,'div',null,'trellis-climate-line');
+        const info = element(line,'span',null,'trellis-climate-info');
         info.setAttribute('role','status');
-        const retry = button(climateBox,'Retry climate',()=>generate());
-        const fallback = button(climateBox,cell ? inherited() ? 'Use project climate' : 'Save pin only' : 'Use selected city climate',()=>{
-            failed = false; climate = null; status.textContent = ''; render();
+        const retry = button(line,'Retry',()=>generate());
+        const fallback = button(line,'Use city climate',()=>{
+            cancel();
+            failed = false; usingFallback = true; climate = null; status.textContent = '';
+            renderClimate();
+            options.onChange?.();
         });
-        const data = element(climateBox,'details');
-        element(data,'summary','View climate data');
+        const frost = setupGarden && element(wrap,'dl',null,'trellis-setup-frost');
+        const data = element(wrap,'details',null,'trellis-climate-data');
+        element(data,'summary',setupGarden ? 'View climate details' : 'View climate data');
         const detail = element(data,'div');
-        if (!cell) element(wrap,'small','The saved address is shared with project members.');
-        if (!editable) for (const input of parent.querySelectorAll('.trellis-location input,.trellis-location button')) input.disabled = true;
+        let pick, reset, placement;
+        if (explore && editable) {
+            const actions = element(wrap,'div',null,'trellis-location-actions');
+            pick = button(actions,'Edit in Explore',openExplore);
+            pick.setAttribute('aria-haspopup','dialog');
+            reset = button(actions,'Reset to project location',()=>{ check.checked = true; check.onchange(); });
+            wrap.append(manualFields);
+        }
+        if (setupGarden) element(wrap,'small','Your first garden will use this location. You can adjust its position later in Explore.');
+        if (!editable) for (const input of wrap.querySelectorAll('input,button')) input.disabled = true;
+
+        function selectMode(next) {
+            if (!editable || exact === next) return;
+            cancel();
+            exact = next;
+            matches.replaceChildren();
+            status.textContent = '';
+            renderClimate();
+            if (exact && changed && !unselected && !invalid && !climate && !failed && !usingFallback) generate();
+            data.open = false;
+            options.onChange?.();
+        }
+        function currentClimate() {
+            if (garden) return climate || inherited();
+            if (exact && climate) return climate;
+            return options.cityClimate ? options.cityClimate() : initial;
+        }
 
         function render() {
-            label.hidden = !cell || !project();
-            check.checked = useProject;
-            shared.hidden = !useProject;
-            shared.textContent = useProject ? project()?.label || 'Project pin' : '';
-            search.hidden = useProject;
+            if (garden) {
+                label.hidden = !editable || !(creating || project() || useProject);
+                precision.hidden = !approximate || !anchor;
+                check.checked = useProject;
+                if (compact) {
+                    const city = inherited()?.city;
+                    const cityName = [city?.city_name,city?.region_name,city?.country_name].filter(Boolean).join(', ');
+                    const start = project();
+                    const atProject = anchor && anchor.lat===start?.lat && anchor.lng===start?.lng;
+                    const location = place?.label || (atProject && useProject && (approximate ? cityName : start?.label));
+                    custom.hidden = !anchor || useProject;
+                    shared.textContent = anchor ? location || [anchor.lat,anchor.lng].map(n=>n.toFixed(6)+'°').join(', ') : 'No garden location set';
+                    precision.textContent = 'Approximate location · City center';
+                    if (pick) {
+                        pick.textContent = anchor ? 'Edit in Explore' : 'Place in Explore';
+                        reset.hidden = useProject || !start;
+                    }
+                } else {
+                    shared.hidden = !useProject;
+                    shared.textContent = useProject ? (project()?.label || (anchor ? 'Project pin' : 'Choose a project location first.')) : '';
+                }
+            }
+            search.hidden = useProject && !compact;
+            if (note) note.hidden = !anchor;
             privacy.hidden = !editable;
             undoSearch.hidden = !unselected;
-            query.value = place?.label || '';
-            lat.value = anchor?.lat ?? ''; lng.value = anchor?.lng ?? '';
-            if (bearing) bearing.value = anchor?.bearing ?? 0;
-            if (clear) clear.hidden = !anchor;
-            retry.hidden = fallback.hidden = !failed;
-            const current = climate || inherited();
-            info.textContent = failed ? 'Local climate unavailable. Retry or choose a fallback.' : busy ? 'Loading weather history…' :
-                climate ? '✓ Local climate ready · '+climate.city.city_name : cell && current ? '✓ Using project climate' :
-                !cell && current && place ? 'Project climate · '+current.city.city_name : '';
-            data.hidden = !current;
+            if (!unselected) query.value = place?.label || '';
+            if (!invalid) {
+                lat.value = anchor?.lat ?? ''; lng.value = anchor?.lng ?? '';
+                if (bearing) bearing.value = anchor?.bearing ?? 0;
+            }
+            renderClimate();
+            map?.render();
+        }
+        function renderClimate() {
+            fields.hidden = !exact;
+            if (cityRow) {
+                for (const mode of [cityMode,exactMode]) {
+                    const active = (mode === exactMode) === exact;
+                    mode.setAttribute('aria-pressed',String(active));
+                    root.Trellis?.ui?.applyButtonStyle?.(mode,'mode',{compact:true,active});
+                }
+                if (warning) warning.hidden = exact;
+                cityRow.wrap.hidden = exact && !failed && !usingFallback;
+                cityRow.label.textContent = exact ? 'Fallback city' : 'City';
+            }
+            const loading = exact && !!pendingGrid;
+            const unavailable = exact && failed;
+            const incomplete = setupGarden && exact && (unselected || invalid);
+            const current = unavailable || loading || incomplete || (exact && !garden && !anchor) ? null : currentClimate();
+            retry.hidden = !editable || unselected || !(unavailable || (exact && usingFallback));
+            fallback.hidden = !(loading || unavailable) || !editable || unselected;
+            fallback.textContent = garden ? inherited() ? 'Use project climate' : 'Save pin only' : 'Use city climate';
+            info.textContent = unavailable ? 'Local climate unavailable' : loading ? '⟳ Retrieving local climate…' :
+                !current ? '' : setupGarden ? (!exact ? '✓ Climate ready' : climate ? '✓ Local climate ready' : '✓ Using city climate') :
+                !exact ? '✓ Climate ready · '+current.city.city_name :
+                climate ? '✓ Local climate ready · '+climate.city.city_name :
+                garden ? '✓ Using project climate' : '✓ Using '+current.city.city_name+' city climate';
+            line.hidden = !info.textContent && fallback.hidden && retry.hidden;
+            data.hidden = !current || (compact && !climate);
+            if (frost) {
+                frost.hidden = !current;
+                frost.replaceChildren();
+            }
             detail.replaceChildren();
-            if (current) {
+            if (!data.hidden) {
                 const c = current.city;
-                element(detail,'p',[c.city_name,c.region_name,c.country_name].filter(Boolean).join(', '));
+                if (!setupGarden) element(detail,'p',[c.city_name,c.region_name,c.country_name].filter(Boolean).join(', '));
                 if (c.gdd_annual != null) element(detail,'p','Annual growing degree days: '+c.gdd_annual+' (base '+c.gdd_base_c+' °C)');
                 const frostDate = day => day > 0 && day <= 365 ? new Date(Date.UTC(2001,0,day)).toLocaleDateString(undefined,{timeZone:'UTC',month:'short',day:'numeric'}) : 'No estimate';
-                element(detail,'p','Last spring frost: '+frostDate(c.last_spring_frost_doy)+' · First fall frost: '+frostDate(c.first_fall_frost_doy));
+                if (frost) {
+                    for (const [name,day] of [['Last spring frost',c.last_spring_frost_doy],['First fall frost',c.first_fall_frost_doy]]) {
+                        const item = element(frost,'div');
+                        element(item,'dt',name);
+                        element(item,'dd',frostDate(day));
+                    }
+                } else element(detail,'p','Last spring frost: '+frostDate(c.last_spring_frost_doy)+' · First fall frost: '+frostDate(c.first_fall_frost_doy));
                 const table = element(detail,'table');
                 for (const [title, key] of [['Month',null],['Low °C','avg_monthly_low_c'],['High °C','avg_monthly_high_c']]) {
                     const tr = element(table,'tr');
                     element(tr,'th',title);
                     for (let i=1;i<=12;i++) element(tr,'td',String(key ? c[key+i] ?? '–' : i));
                 }
-                if (c.city_id >= 1000000000) element(detail,'p','10 years of NASA POWER history. Grid estimates can differ from garden conditions.');
+                const source = L.weatherSource(current);
+                if (source) {
+                    const years = source.history ? source.history.startYear+'–'+source.history.endYear : '10 years';
+                    element(detail,'p','NASA POWER · '+years+'. Regional estimates can differ from garden conditions.');
+                }
             }
-            map?.render();
         }
         function cancel() {
-            ticket++; busy = false;
+            ticket++; busy = false; pendingGrid = null;
             if (active) void root.trellisCityData?.cancel?.({requestId:active})?.catch(()=>{});
             active = null;
         }
@@ -237,6 +397,7 @@
             cancel();
             const version = ticket;
             busy = true;
+            if (method === 'climate') pendingGrid = grid(anchor);
             queue = queue.then(async()=>{
                 if (version !== ticket || disposed) return;
                 try {
@@ -244,109 +405,203 @@
                     if (!root.trellisCityData?.[method]) throw Error('Online locations require Trellis Desktop.');
                     const result = await root.trellisCityData[method]({...payload,requestId});
                     if (version !== ticket || disposed) return;
-                    busy = false; active = null; done(result);
+                    busy = false; active = null; pendingGrid = null; done(result);
                 } catch (error) {
                     if (version !== ticket || disposed) return;
-                    busy = false; active = null;
-                    if (method === 'climate') { failed = true; render(); }
-                    status.textContent = error.message;
+                    busy = false; active = null; pendingGrid = null;
+                    if (method === 'climate') { failed = true; renderClimate(); options.onValidation?.(); }
+                    else status.textContent = error.message;
                 }
             });
         }
         function lookup() {
-            if (!editable || query.value.trim().length < 3) { status.textContent = 'Enter at least three characters.'; return; }
+            if (!exact || !editable || query.value.trim().length < 3) { status.textContent = 'Enter at least three characters.'; return; }
             unselected = true;
             undoSearch.hidden = false;
             matches.replaceChildren();
             status.textContent = 'Searching…';
             request('address',{query:query.value},({matches:rows})=>{
-                status.textContent = rows.length ? 'Choose a result.' : 'No matches. Try a nearby place or use advanced settings.';
+                status.textContent = rows.length ? 'Choose a result.' : 'No matches. Try a nearby place or enter coordinates manually.';
                 for (const row of rows) button(matches,row.label,()=>{
                     place = row; useProject = false;
                     change({v:1,lat:row.lat,lng:row.lng,bearing:anchor?.bearing || 0},true);
                 });
             });
+            renderClimate();
         }
         query.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); lookup(); } };
         query.oninput = ()=>{
             cancel(); matches.replaceChildren(); status.textContent = '';
             unselected = query.value !== (place?.label || '');
             undoSearch.hidden = !unselected;
-            if (!unselected && changed && !climate && !failed) generate();
+            if (!unselected && changed && !climate && !failed && !usingFallback) generate();
+            else renderClimate();
         };
         function generate() {
-            failed = false; status.textContent = '';
-            if (!anchor || cell && grid(anchor) === grid(project())) {
+            if (!exact || !editable) return;
+            failed = usingFallback = false; status.textContent = '';
+            if (!anchor || garden && grid(anchor) === grid(project())) {
                 climate = null; render(); return;
             }
-            if (climate && grid(anchor) === grid({lat:climate.city.latitude,lng:climate.city.longitude})) { render(); return; }
-            climate = null;
-            if (!weather.checked) {render();return;} // NEW: a pin can be saved without contacting a provider.
-            const [lat,lng] = grid(anchor).split('/').map(Number);
+            const area = grid(anchor);
+            const [lat,lng] = area.split('/').map(Number);
+            climate = lookups.get(area) || L.savedWeather(ui,cell,lat,lng);
+            if (climate) { render(); return; }
             request('climate',{lat,lng},result=>{
                 climate = L.generated(options.store(), result, place);
-                status.textContent = '10 years of NASA POWER history. Existing planting dates stay the same.';
-                render();
+                lookups.set(area,climate);
+                changed = true;
+                renderClimate();
                 options.onChange?.();
             });
             render();
+            options.onValidation?.();
         }
-        function change(value, focus) {
-            if (!editable) return;
+        function change(value, focus, inherit=false) {
+            if (!editable || !exact) return;
+            options.onInput?.();
             const next = S.anchor(value);
             invalid = !!value && !next;
-            if (invalid) { status.textContent = 'Check latitude (±85.05112878°), longitude and bearing. Garden placement uses a flat map.'; return; }
-            const refresh = grid(next) !== grid(anchor) || !changed || unselected;
-            cancel(); matches.replaceChildren(); unselected = false;
+            if (invalid) { cancel(); renderClimate(); status.textContent = 'Check latitude (±85.05112878°), longitude and bearing. Garden placement uses a flat map.'; return; }
+            if(garden && !inherit) {
+                useProject=false; follow=false; approximate=false;
+                if (!focus || next?.lat !== place?.lat || next?.lng !== place?.lng) place=null;
+            }
+            const keepRequest = pendingGrid && pendingGrid === grid(next);
+            if (!keepRequest) cancel();
+            matches.replaceChildren(); unselected = false; status.textContent = '';
             changed = true; anchor = next;
-            if (!cell) place = next ? {...place,...next} : null;
-            if (refresh || !climate) generate(); else render();
+            if (!garden) place = next ? {...place,...next} : null;
+            if (keepRequest) render(); else generate();
             if (focus) {
-                if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:18});
+                if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:external.zoom?.() ?? 18});
                 else map?.focus();
             }
             options.onChange?.();
         }
         function manual() {
             const p = {v:1,lat:lat.valueAsNumber,lng:lng.valueAsNumber,bearing:bearing ? bearing.valueAsNumber : 0};
-            if (cell && anchor && anchor.lat === p.lat && anchor.lng === p.lng && Number.isFinite(p.bearing) && Math.abs(p.bearing)<=180) {
+            // A manually moved point no longer represents the previously selected address.
+            if (setupGarden && S.anchor(p) && (anchor?.lat !== p.lat || anchor?.lng !== p.lng)) place = null;
+            if (garden && anchor && anchor.lat === p.lat && anchor.lng === p.lng && Number.isFinite(p.bearing) && Math.abs(p.bearing)<=180) {
+                options.onInput?.();
                 anchor = S.anchor(p); changed = true; invalid = false; return;
             }
             change(p,true);
         }
-        check.onchange = ()=>{
-            useProject = check.checked;
+        if (check) check.onchange = ()=>{
+            useProject = follow = check.checked;
             place = null; climate = null;
-            change(useProject ? {...project(),bearing:anchor?.bearing || 0} : anchor,true);
-            if (!useProject) query.focus();
+            if(useProject) {
+                approximate=!!project()?.approximate;
+                change(project() ? {...project(),bearing:anchor?.bearing || 0} : null,true,true);
+            } else {
+                cancel(); failed=false; changed=!!anchor; render();
+            }
+            if (!useProject) {
+                if (compact) manualFields.open = true;
+                query.focus();
+            } else if (compact) manualFields.open = false;
         };
         function syncProject() {
-            if (!changed && !original && creating) {
-                useProject = !!project(); anchor = S.anchor(project()); map?.focus();
+            if (follow && !unselected) {
+                const point=project();
+                anchor=point ? S.anchor({...point,bearing:anchor?.bearing || 0}) : null;
+                approximate=!!point?.approximate;
+                map?.focus();
             }
-            if (!project()) useProject = false;
             if (!unselected) render();
         }
+        function stale() {
+            return original!==attr(target,key) || baseline!==attr(target,L.GARDEN) || !same(previous,L.address(ui));
+        }
+        async function openExplore() {
+            if (placement || disposed || !editable) return;
+            try {
+                validate();
+                explore.check();
+                const controller = ui.editor.graph.__trellisGeographic || root.TrellisGeographic?.install(ui);
+                if (!controller?.pickLocation) throw Error('Explore is unavailable. Enter an address or coordinates instead.');
+                placement = new AbortController();
+                pick.disabled = true;
+                const result = await controller.pickLocation({
+                    name:explore.name(), cell:explore.cell, signal:placement.signal,
+                    check() {
+                        explore.check();
+                        if (disposed || stale()) throw Error('Location changed. Reopen the editor.');
+                    },
+                    mount(parent,external) {
+                        return create(ui,parent,{cell,creating,project:options.project,store:options.store,external,draft:snapshot()});
+                    }
+                });
+                if (disposed || !result) return;
+                explore.check();
+                validate();
+                restore(result);
+                manualFields.open = false;
+                status.textContent = '';
+                render();
+                options.onChange?.();
+            } catch (error) {
+                if (!disposed) explore.error(error.message);
+            } finally {
+                if (placement && !disposed) {
+                    pick.disabled = false;
+                    pick.focus({preventScroll:true});
+                }
+                placement = null;
+            }
+        }
         function validate() {
-            if (disposed || !same(previous,L.address(ui)) || original !== attr(cell,key) || baseline !== attr(cell,L.GARDEN))
+            if (disposed || stale())
                 throw Error('Location changed. Reopen the editor.');
+            if (changed && explore?.cell) explore.check();
+            if (!exact) return;
+            if (compact && (unselected || invalid)) manualFields.open = true;
             if (unselected) throw Error('Choose a search result or discard the search.');
             if (busy || failed) throw Error('Wait for the local climate, retry or choose a fallback.');
-            if (cell && changed && !anchor) throw Error('Select a garden location before saving.');
+            if (garden && changed && !anchor) throw Error('Select a garden location before saving.');
             if (invalid || anchor && (!lat.validity.valid || !lng.validity.valid || !lat.value || !lng.value || bearing && (!bearing.validity.valid || !bearing.value)))
                 throw Error('Check latitude, longitude and bearing.');
+            if (cityRow && !anchor) throw Error('Choose an address or enter coordinates before saving.');
         }
         function attributes(remove = false) {
             if (!anchor && !remove) throw Error('Select a garden location before saving.');
             const history = climate && !remove ? L.record(climate,saved.climate) : saved.climate;
-            const state = {useProject:!remove && useProject, address:remove || useProject ? null : place, local:!remove && !!climate, climate:history};
-            return {...(remove ? {trellis_geographic_publication:null} : {}),[key]:remove ? null : JSON.stringify(anchor), [L.GARDEN]:remove && !history ? null : JSON.stringify(state)};
+            const state = {useProject:!remove && useProject, approximate:!remove && approximate, address:remove || useProject ? null : place, local:!remove && !!climate, climate:history};
+            return {...(remove ? {trellis_geographic_publication:null} : {}), ...gardenAttributes(remove ? null : anchor, remove && !history ? null : state)};
         }
-        render();
-        if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:18});
-        return {wrap,validate,attributes,syncProject,render:()=>map?.render(),get place(){return place;},
-            get climate(){return climate;},get changed(){return changed || !!(creating && anchor);},
-            dispose(){disposed = true; cancel(); map?.dispose();}};
+        // Resolve at commit so Back, mode changes and fallback weather use the final project point.
+        function initialGardenAttributes() {
+            if (!setupGarden || original || baseline) return {};
+            const point = exact ? anchor : cityPoint(currentClimate()?.city);
+            if (!point) return {};
+            return gardenAttributes(S.anchor(point), {useProject:true, approximate:!exact, address:null, local:false, climate:null});
+        }
+        // An open Explore form can commit several independent drops. Advance the
+        // conflict check only after the model accepted the complete transaction.
+        function acceptSaved() {
+            original=attr(cell,key);
+            baseline=attr(cell,L.GARDEN);
+            saved=L.gardenRecord(cell);
+            changed=false;
+        }
+        if (initialAnchor) change(initialAnchor,false);
+        else render();
+        if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:external.zoom?.() ?? 18});
+        return {wrap,validate,attributes,initialGardenAttributes,syncProject,acceptSaved,snapshot,render:()=>map?.render(),get place(){return exact ? place : null;},
+            get validating(){return busy;},get unavailable(){return failed;},
+            get stale(){return stale();},
+            get startingPoint(){return exact ? place : cityPoint(currentClimate()?.city);},
+            get point(){return invalid || unselected ? null : anchor;},
+            cityChanged(){
+                if (exact && failed) { failed = false; usingFallback = true; }
+                renderClimate();
+                options.onChange?.();
+            },
+            get current(){return currentClimate();},
+            get climate(){return exact ? climate : null;},get changed(){return exact ? changed || !!(creating && anchor) : !!previous;},
+            dispose(){disposed = true; placement?.abort(); cancel(); map?.dispose();}};
     }
-    root.TrellisLocationEditor = {create};
+    root.TrellisLocationEditor = {create,preview};
 })(window);

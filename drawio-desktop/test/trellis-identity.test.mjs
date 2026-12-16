@@ -197,7 +197,7 @@ test('concurrent signed profile snapshots converge by the existing time and id o
 }); // NEW
 test('personal acceptance follows its identity across pairing and cannot authorize a different person', async t => { // NEW
     const a = await fixture(t, 'personal-license'), b = await fixture(t, 'personal-license-peer'); // NEW
-    const personal = { version: '3', termsVersion: '2', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }; // NEW
+    const personal = { version: '3', termsVersion: '3', declaration: 'ordinary', name: 'Alice', email: 'alice@example.test', signature: 'Alice', oathCompletedAt: '2026-11-25T00:00:00Z' }; // NEW
     const alice = await a.service.create({ username: 'Alice', password: 'first-password', homeCityId: testHomeCity.cityId, license: personal }); // NEW
     const connected = await pair(a, b); await b.service.unlock({ identityId: connected.identityId, password: 'first-password' }); assert.deepEqual((await b.service.getStartupState()).license, personal); // NEW
     await a.service.lock(); assert.deepEqual(await a.service.getStartupState(), { session: null, licenseStatus: 'required', license: null }); // NEW
@@ -744,3 +744,37 @@ test('corrupt native preferences use defaults without changing credentials or re
     const a=await fixture(t,'corrupt-native-preferences'), created=await a.service.create({username:'Alice',password:'first-password',homeCityId:testHomeCity.cityId,license:testLicense}); const file=path.join(a.service.identityRoot(created.session.identityId),'device-preferences.json'); await fs.writeFile(file,'{corrupt'); // NEW
     assert.deepEqual(await a.service.devicePreferences(created.session),{}); assert.equal(await fs.readFile(file,'utf8'),'{corrupt'); assert.equal(a.service.session().identityId,created.session.identityId); await a.service.devicePreferences({...created.session,patch:{spellcheck:true}}); assert.equal((await a.service.devicePreferences(created.session)).spellcheck,true); // NEW
 }); // NEW
+
+test('superseded signatures require fresh acceptance without replacing the identity or its history', async t => {
+    const f = await fixture(t, 'terms-upgrade');
+    const { session } = await f.service.create({ username: 'Returning user', password: 'first-password', homeCityId: testHomeCity.cityId, license: testLicense });
+    const { identityId } = session, state = await f.service.state(identityId);
+    const key = await p.unlockPassword(state.genesis.payload.credential, 'first-password', identityId + ':' + state.genesis.payload.id);
+    const device = JSON.parse(await fs.readFile(path.join(f.root, identityId, 'device.json'), 'utf8'));
+    const signer = await p.open(device.vault, key, identityId + ':' + device.deviceId);
+    key.fill(0);
+    const directory = path.join(f.service.metadataRoot(identityId), 'licenses');
+    const filename = path.join(directory, (await fs.readdir(directory))[0]);
+    const { payload } = JSON.parse(await fs.readFile(filename, 'utf8'));
+    const previous = { ...testLicense, termsVersion: '2' };
+    delete previous.declaration;
+    const oldRecord = await p.sign({ ...payload, license: previous }, signer);
+    await fs.writeFile(filename, JSON.stringify(oldRecord));
+    const { hasCurrentLicense } = await import('../android-companion/www/field-identity.js');
+    assert.equal(await hasCurrentLicense(state, { license: oldRecord }), false);
+    assert.equal((await f.service.getStartupState()).licenseStatus, 'required');
+    await assert.rejects(f.service.requireReadySession(), /license/);
+    for (const license of [previous, { ...testLicense, version: '2' }, { ...testLicense, declaration: 'public-pending' }, { ...testLicense, declaration: undefined }]) {
+        await assert.rejects(f.service.acceptLicense({ ...session, license }), /license/);
+    }
+    const current = { ...testLicense, declaration: 'public-authorized' };
+    await f.service.acceptLicense({ ...session, license: current });
+    assert.deepEqual((await f.service.getStartupState()).license, current);
+    assert.deepEqual(JSON.parse(await fs.readFile(filename, 'utf8')), oldRecord);
+    const records = await fs.readdir(directory);
+    assert.equal(records.length, 2);
+    const latest = JSON.parse(await fs.readFile(path.join(directory, records.find(name => name !== path.basename(filename))), 'utf8'));
+    assert.equal(await hasCurrentLicense(state, { license: latest }), true);
+    latest.payload.license.declaration = 'ordinary';
+    await assert.rejects(hasCurrentLicense(state, { license: latest }), /signature/);
+});

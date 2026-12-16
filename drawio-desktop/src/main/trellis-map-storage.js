@@ -108,7 +108,7 @@ async function download(file,tile,current) {
 }
 
 /** The browser process supplies the authenticated scope. Access checks run again after asynchronous reads. */
-export async function mapStorage({base,scope,current,choose},method,input={}) {
+export async function mapStorage({base,scope,current,choose,inventory},method,input={}) {
     if (!scope || !current()) throw Error('Open a saved project to use regional maps.');
     const dir = path.join(base,sha(scope));
     await fs.mkdir(dir,{recursive:true});
@@ -120,7 +120,7 @@ export async function mapStorage({base,scope,current,choose},method,input={}) {
             let bytes=0;
             for (const id of await fs.readdir(dir)) {
                 if (!/^[a-f0-9]{64}\.(png|pbf|pmtiles|mbtiles)$/.test(id)) continue;
-                const file=path.join(dir,id), info=await fs.stat(file);
+                const file=path.join(dir,id), info=inventory?.get(id)??await fs.stat(file);
                 bytes += info.size;
                 if (id.endsWith('.png') || id.endsWith('.pbf')) continue; // CHANGE
                 const header=id.endsWith('.pmtiles') ? await range(file,99,3) : null;

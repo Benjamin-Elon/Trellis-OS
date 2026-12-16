@@ -45,11 +45,11 @@ export async function verifyGeographicPeers({owner,admin,reader,outside,eventual
     const row=async peer=>(await listing(peer)).find(c=>c.id===communityId)?.gardens.find(p=>p.diagramId===diagramId);
     const source = () => owner.daemon.communities.garden({shareId:project.entry.shareId,readOnly:true});
     const bootstrap = (await source()).bootstrap.payload.data.entry;
-    async function converge(label,expected) {
+    async function converge(label,expected,coordinator=owner) {
         let previous,observedGroup;
 
         await eventually(label,async()=>{
-            refreshDirectories([owner,reader]); // CHANGE: maintenance is separate from accepted-head reads.
+            refreshDirectories([...new Set([coordinator,owner,reader])]);
             const group=(await listing(reader)).find(c=>c.id===communityId);
             observedGroup=group;
             const p=group?.gardens.find(g=>g.diagramId===diagramId);
@@ -88,27 +88,37 @@ export async function verifyGeographicPeers({owner,admin,reader,outside,eventual
     await publish(owner,project,'exact');
     const exact=[{lat:48.234,lng:11.861,visibility:'exact'}];
     await converge('reader receives exact consent',exact);
+    const superseded = (await source()).proof;
     await directoryRefreshes.get(reader)?.task;
     await reader.daemon.setPaused({paused:true});
     await publish(owner,project,null);
     await owner.communities.refresh(owner.identityId);
-    reader.communities.close();
-    await reader.daemon.stop();
-    await reader.daemon.start();
-    reader.communities=createGardenCommunityService({identities:reader.identities,library:reader.library});
-    const offline=(await listing(reader)).find(c=>c.id===communityId);
-    assert.equal(offline.mapStatus,'offline');
-    await render(offline,exact[0],true);
-    assert.deepEqual(offline.gardens.find(p=>p.diagramId===diagramId).mapPreviews,exact);
+    async function restartOffline(expected) {
+        reader.communities.close();
+        await reader.daemon.stop();
+        await reader.daemon.start();
+        reader.communities=createGardenCommunityService({identities:reader.identities,library:reader.library});
+        const offline=(await listing(reader)).find(c=>c.id===communityId);
+        assert.equal(offline.mapStatus,'offline');
+        await render(offline,expected[0],true);
+        assert.deepEqual(offline.gardens.find(p=>p.diagramId===diagramId).mapPreviews,expected);
+    }
+    await restartOffline(exact);
     await reader.daemon.setPaused({paused:false});
     await converge('withdrawal replaces retained offline pin',[]);
+    // Re-deliver a genuine older signature through the same evidence intake used by directory maintenance.
+    await owner.daemon.communities.current({entry:bootstrap,operation:'evidence',proof:superseded});
+    await owner.daemon.poll();
+    const replay = await owner.daemon.communities.current({entry:bootstrap,operation:'snapshot'});
+    assert.deepEqual(replay.state.evidence.get(project.entry.shareId).payload.mapPreviews||[],[]);
+    assert.deepEqual((await row(reader)).mapPreviews,[]);
     await publish(owner,project,'approximate');
     await converge('republished approximate pin',[{lat:48.2,lng:11.9,visibility:'approximate'}]);
     await directoryRefreshes.get(reader)?.task;
     await reader.daemon.setPaused({paused:true});
     await owner.communities.detachGarden({communityId,diagramId});
-    const approximate=(await listing(reader)).find(c=>c.id===communityId);
-    await render(approximate,{lat:48.2,lng:11.9,visibility:'approximate'},true);
+    const approximate=[{lat:48.2,lng:11.9,visibility:'approximate'}];
+    await restartOffline(approximate);
     await reader.daemon.setPaused({paused:false});
     await eventually('detach clears publication',async()=>{
         refreshDirectories([owner,reader]);
@@ -141,16 +151,24 @@ export async function verifyGeographicPeers({owner,admin,reader,outside,eventual
         return JSON.parse(gardenCell(view.state).getAttribute(grantKey)||'null')?.generation===generation && view;
     },120000,40000);
     const access=mapAccess(privateMap.state,admin.identityId,true);
-    assert.ok(access.allowed.size>0);
+    const allowed=globalThis.TrellisSpatial.coverage(access.gardens);
+    assert.ok(allowed.size>0);
     // NEW: use real native authorization and disk state with a synthetic provider. No external network.
     const baseDir=path.join(admin.identities.identityRoot(admin.identityId),'map-acceptance');
     const maps=createMapManager({aerial:async()=>({max:24,credit:'test',tile:async()=>Buffer.from('fixture')})});
+    let cleared=false;
+    admin.hooks.revoke=async id=>{
+        assert.equal(id,diagramId);
+        await maps.revoke(baseDir,admin.identityId,id);
+        cleared=true;
+    };
     const request=(method,payload)=>maps.request({base:baseDir,identity:admin.identityId,current:()=>true,
         access:async()=>mapAccess((await admin.daemon.mapDocument(1,other.path)).state,admin.identityId,true)
     },method,payload);
-    await request('configure',{network:'unmetered',aerial:true});
+    await request('configure',{network:'unmetered',aerial:true,streets:false});
     await eventually('administrator caches authorised imagery',async()=>(await request('list')).status.includes('checked'));
-    const tile=access.gardens[0].tiles.at(-1);
+    const tile=globalThis.TrellisSpatial.tiles(access.gardens[0],'aerial').at(-1);
+    assert.ok(allowed.has(tile.join('/')));
     assert.equal((await request('tile',{tile})).toString(),'fixture');
     assert.equal(JSON.parse(gardenCell(privateMap.state).getAttribute(anchorKey)).lng,11.861);
     await assert.rejects(admin.edit(other,state=>gardenCell(state).setAttribute(anchorKey,
@@ -169,29 +187,45 @@ export async function verifyGeographicPeers({owner,admin,reader,outside,eventual
     await reader.daemon.setPaused({paused:true});
     await handoff(owner,admin,other);
     await admin.edit(other,state=>gardenCell(state).removeAttribute(grantKey),base);
+    await eventually('successor signs withdrawal',async()=>{
+        await admin.daemon.poll();
+        const info=await admin.daemon.communities.garden({shareId});
+        return info?.proof?.signature && !info.proof.payload.mapPreviews?.length;
+    });
     await render((await listing(reader)).find(c=>c.id===communityId),exact[0],true);
     await reader.daemon.setPaused({paused:false});
-    await converge('administrator withdrawal',[]);
+    await converge('administrator withdrawal',[],admin);
     await handoff(admin,owner,project);
 
-    // NEW: remove the account in the accepted project roster while its device can still receive the change.
+    // The removed device must learn the denial even after the project folder has closed.
+    await directoryRefreshes.get(admin)?.task;
+    await admin.daemon.setPaused({paused:true});
     owner.daemon.setContext('runtime',{diagramPath:project.path,diagramId,userId:project.entry.workerId});
     const accepted=await owner.daemon.collaborationAction('runtime',{shareId,kind:'history-state'});
     await owner.edit(project,state=>{
         const member=state.store.users.find(user=>user.id===other.entry.workerId);
         member.disabled=true;
     },accepted.xml);
+    await owner.daemon.poll();
+    await admin.daemon.setPaused({paused:false});
     await eventually('revoked administrator loses private maps',async()=>{
         await admin.daemon.poll();
         try {
             const view=await admin.daemon.mapDocument(1,other.path);
             mapAccess(view.state,admin.identityId,true);
             return false;
-        } catch(error){return error.revoked===true && error.projectId===diagramId;}
+        } catch(error){return cleared && error.revoked===true && error.projectId===diagramId;}
     },120000,40000);
+    assert.ok(!(await fs.readdir(baseDir,{recursive:true})).some(file=>/\.(png|pbf|json)$/.test(file)));
     for(const method of ['list','tile','resume']) await assert.rejects(request(method,{tile}),{revoked:true});
     assert.ok(!(await fs.readdir(baseDir,{recursive:true})).some(file=>/\.(png|pbf|json)$/.test(file)));
+    await publish(owner,project,'approximate');
+    await converge('remaining community member receives new preview',approximate);
+    await directoryRefreshes.get(reader)?.task;
+    await reader.daemon.setPaused({paused:true});
     await owner.communities.detachGarden({communityId,diagramId:entry.entry.diagramId});
+    await restartOffline(approximate);
+    await reader.daemon.setPaused({paused:false});
     await eventually('community departure clears directory access',async()=>{
         refreshDirectories([owner,reader]);
         const group=(await listing(reader)).find(c=>c.id===communityId);

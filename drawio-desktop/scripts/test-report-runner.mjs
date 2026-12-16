@@ -322,13 +322,13 @@ const HEAVY_BUDGET_MINUTES = Object.freeze({ // NEW: reviewed limits from serial
 /** Keep heavyweight fixtures, native windows and daemon owners in separate serial groups. */ // CHANGE
 export function planTestLanes(testArgs, files, defaultDiscovery = false) { // CHANGE
 	const serialRuntime = /(?:trellis-(?:[\w-]+-runtime|save-stress|phase5-recovery|garden-communities|syncthing|proof-native))\.test\.mjs$/; // CHANGE: crash sweeps, directory benchmarks and service handoff timing need the same isolated resource window as daemon owners.
-	const native = /(?:-electron|(?:^|\/)(?:splash-dialog|trellis-file-opening|trellis-identity-gate))\.test\.cjs$/; // CHANGE: legacy mixed files also launch real Electron windows.
+	const native = /(?:-electron|(?:^|\/)(?:splash-dialog|trellis-file-opening|trellis-identity-gate|planting-image-benchmark-resume|trellis-ui-cleanup-renderer))\.test\.cjs$/; // CHANGE: legacy mixed files also launch real Electron windows.
 	if (!defaultDiscovery) return [{ name: 'selected', testArgs: ['--test-concurrency=1', ...testArgs] }]; // CHANGE: explicit paths, globs and filter arguments pass through intact.
 	const flags = testArgs.filter(arg => !DEFAULT_TEST_PATTERNS.includes(arg)); // CHANGE
 	const lanes = { ordinary: [], heavy: [], native: [], runtime: [] }; // CHANGE
 	for (const file of [...files].sort()) { // CHANGE
 		const normalized = normalizeSlashes(file); // CHANGE
-		if (serialRuntime.test(normalized)) lanes.runtime.push(file);
+		if (serialRuntime.test(normalized) || /trellis-field-(?:worker|processing)\.test\.mjs$/.test(normalized)) lanes.runtime.push(file);
 		else if (native.test(normalized)) lanes.native.push(file);
 		else if (Object.hasOwn(HEAVY_BUDGET_MINUTES, path.posix.basename(normalized))) lanes.heavy.push(file); // NEW
 		else lanes.ordinary.push(file);

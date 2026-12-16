@@ -40,6 +40,10 @@
         ].join('\n'); // CHANGE
         const heading = node('div', null, panel, 'tr-bar'), title = node('div', null, heading); node('h2', 'Task recipes', title); node('div', garden.getAttribute?.('garden_name') || garden.getAttribute?.('label') || 'Garden', title, 'tr-muted'); node('div', null, heading, 'tr-spacer'); button('Close', () => requestClose(), heading, 'close'); // CHANGE
         root.TrellisQuickstartCatalog?.bindSurface(panel, 'recipes', { gardenId: garden.id }, heading); // NEW
+        panel.__trellisQuickstartView = {
+            isStepApplicable: id => id === 'choose' || !!api.access(garden).create,
+            validateGroup: id => id !== 'definition' || !!draft?.name.trim() && !!draft.plantId && !!draft.methodIds.length && !!draft.template.rules.length && !compatibilityFailed && !draft.methodIds.some(key => methodReports.get(key)?.compatible === false)
+        };
         const tabs = node('div', null, panel, 'trellis-dialog-tabs'), currentTab = button('This Garden', () => changeTab('current'), tabs), otherTab = button('import recipes', () => changeTab('other'), tabs); node('div', null, tabs, 'tr-spacer'); const newButton = button('+ New recipe', () => transition(() => newRecipe()), tabs, 'add'); // CHANGE: only navigation buttons opt in; New recipe remains an action.
         tabs.style.paddingInline = '12px'; currentTab.classList.add('trellis-dialog-tab'); otherTab.classList.add('trellis-dialog-tab'); // NEW
         const prompt = node('div', null, panel); prompt.hidden = true; const feedback = node('div', '', panel, 'tr-feedback'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite'); // CHANGE
@@ -128,7 +132,9 @@
             if (!disposed && selected === entry) graph.__trellisQuickstart?.completeTask?.(learning); // NEW: initial loading and refreshes carry no user navigation capability.
         } // CHANGE
         async function newRecipe() { // CHANGE
+            const learning = graph.__trellisQuickstart?.captureTask?.('inspect:choose');
             tab = 'current'; prefillNewRecipe = true; selected = null; copyReview = null; ruleEditor = null; draft = { name: '', plantId: null, plantName: '', methodIds: [], growthStageKeys: ['mature'], growthStageLabels: ['Mature'], template: { version: 2, rules: [] } }; baseline = 'null'; savedDraft = fingerprint(draft); resetMethodDrafts(); renderList(); await renderEditor(); // CHANGE
+            if (!disposed && !selected && draft && !editorLoading) graph.__trellisQuickstart?.completeTask?.(learning);
         } // CHANGE
         /** Render compatibility and the complete schedule, keeping source gardens read-only. */ // CHANGE
         async function renderEditor(prepared = null) { // CHANGE

@@ -2881,6 +2881,9 @@ class TrellisSeederTests(unittest.TestCase):
             "openai_reasoning_effort": "low",
         })
         with closing(sqlite3.connect(self.db_path)) as conn:
+            # Exercise the missing-GDD repair on a deliberately incomplete temporary copy.
+            conn.execute("UPDATE Plants SET gdd_to_maturity=NULL WHERE plant_name='Garlic'")
+            conn.commit()
             garlic = conn.execute("SELECT plant_id FROM Plants WHERE plant_name='Garlic'").fetchone()
             self.assertIsNotNone(garlic)
             previous = conn.execute("SELECT plant_id FROM Plants WHERE plant_id < ? ORDER BY plant_id DESC LIMIT 1", [garlic[0]]).fetchone()
@@ -2917,6 +2920,9 @@ class TrellisSeederTests(unittest.TestCase):
             "openai_reasoning_effort": "low",
         })
         with closing(sqlite3.connect(self.db_path)) as conn:
+            # Exercise the missing-GDD repair on a deliberately incomplete temporary copy.
+            conn.execute("UPDATE Plants SET gdd_to_maturity=NULL WHERE plant_name='Garlic'")
+            conn.commit()
             garlic = conn.execute("SELECT plant_id FROM Plants WHERE plant_name='Garlic'").fetchone()
             self.assertIsNotNone(garlic)
             previous = conn.execute("SELECT plant_id FROM Plants WHERE plant_id < ? ORDER BY plant_id DESC LIMIT 1", [garlic[0]]).fetchone()

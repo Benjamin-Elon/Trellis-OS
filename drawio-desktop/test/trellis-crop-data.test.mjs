@@ -36,11 +36,11 @@ function service(t, options = {}) {
 }
 
 test('exported contract and deterministic profiles/templates stay in parity with Python', () => {
-    const check = spawnSync('python', ['scripts/export-crop-contract.py', '--check'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+    const check = spawnSync(process.env.PYTHON || 'python', ['scripts/export-crop-contract.py', '--check'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
     assert.equal(check.status, 0, check.stderr || check.stdout);
     const data = { row: crop().row, methods };
     const script = 'import sys,json;sys.path.insert(0,"scripts");from trellis_seed.generic_varieties import generic_maturity_varieties_for_plant;from trellis_seed.generator import build_task_template_from_method;v=json.load(sys.stdin);print(json.dumps({"profiles":generic_maturity_varieties_for_plant(v["row"]),"templates":[build_task_template_from_method(m) for m in v["methods"]]}))';
-    const result = spawnSync('python', ['-c', script], { cwd: new URL('..', import.meta.url), input: JSON.stringify(data), encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr);
+    const result = spawnSync(process.env.PYTHON || 'python', ['-c', script], { cwd: new URL('..', import.meta.url), input: JSON.stringify(data), encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr);
     const expected = JSON.parse(result.stdout);
     assert.deepEqual(core.maturityProfiles(data.row), expected.profiles.map(({ plant_name, ...profile }) => profile));
     assert.deepEqual(core.taskTemplate(methods[0]).rules, expected.templates[0].rules);
@@ -178,6 +178,40 @@ function writeVisual(f, name) { // NEW
     for (const theme of ['parchment', 'midnight']) fs.writeFileSync(new URL(`${name}-${theme}.html`, dir), `<!doctype html><html data-trellis-dialog-theme="${theme}"><head><meta charset="utf-8"><style>${css} body{margin:16px;font:13px Arial;background:${theme === 'parchment' ? '#faf7f0' : '#202729'}} .usl-plant-editor{margin:auto;border:1px solid var(--trellis-surface-border);border-radius:6px;max-height:calc(100vh - 32px)!important}</style></head><body>${copy.outerHTML}</body></html>`); // NEW
 } // NEW
 
+test('illustration opt-out, failed generation, individual retry and save stay in the editor', async t => {
+    const f = await editorFixture(t);
+    const requests=[], stored=[];
+    const roles=['seedling','growing','harvest','thumbnail'];
+    f.w.TrellisCropArt={roles};
+    f.w.TrellisCropSheet={split:async (src,n)=>n===1?['retry'] : roles};
+    f.w.trellisCropData.illustrate=async input=>{
+        requests.push(input);
+        if(requests.length===1)throw Error('Image quota');
+        return 'sheet';
+    };
+    f.w.trellisShare={storeCropArtwork: async ({images})=>{stored.push(images);return {}}};
+    const basics=[...f.doc.querySelectorAll('.usl-plant-editor-section')].find(section=>section.textContent.includes('Basics'));
+    basics.querySelector('input').value='New crop';
+    const check = [...f.doc.querySelectorAll('label')].find(el=>el.textContent==='Generate crop illustrations').querySelector('input');
+    assert.equal(check.checked,true);
+    check.checked=false;
+    f.button('Generate crop data').click();
+    await until(()=>f.doc.querySelector('[data-crop-generated]'));
+    assert.equal(requests.length,0);
+    check.checked=true;
+    f.button('Generate crop data').click();
+    await until(()=>f.doc.body.textContent.includes('Image quota'));
+    f.button('Generate illustrations').click();
+    await until(()=>f.button('Retry growing'));
+    f.button('Retry growing').click();
+    await until(()=>requests.length===3 && !f.button('Save plant').disabled);
+    assert.equal(requests[2].role,'growing');
+    assert.equal(stored.length,0);
+    f.button('Save plant').click();
+    await f.pending;
+    assert.equal(stored[0].growing,'retry');
+    assert.equal(stored[0].harvest,'harvest');
+});
 test('single generation supports editable extras, comparisons and a save through the existing action', async t => { // NEW
     const f = await editorFixture(t); // NEW
     // Resolve the existing bound name control by its label rather than a test-only adapter. // NEW
@@ -203,10 +237,15 @@ test('closing the editor cancels work and rejects late UI results without SQL wr
 
 test('actual editor updates an existing crop through comparison review without changing its ID', async t => { // NEW
     const f = await editorFixture(t, { createExisting: true }), old = f.db.prepare("SELECT * FROM Plants WHERE plant_name='Existing desktop crop'").get(); // NEW
+    const check = [...f.doc.querySelectorAll('label')].find(el=>el.textContent==='Generate crop illustrations').querySelector('input');
+    assert.equal(check.checked, false);
+    let imageRequests = 0;
+    f.w.trellisCropData.illustrate = async () => { imageRequests++; };
     f.w.trellisCropData.generate = async input => { const value = bundle(input.name); value.crop.row.days_maturity = 80; return value; }; // NEW
     f.button('Update crop data').click(); await until(() => f.doc.querySelector('[data-crop-generated]')); // NEW
     assert.match(f.doc.querySelector('[data-crop-bundle-review]').textContent, /Before generation/); // NEW
     f.button('Save plant').click(); const saved = await f.pending; // NEW
+    assert.equal(imageRequests, 0);
     assert.equal(saved.plant_id, old.plant_id); assert.equal(saved.days_maturity, 80); // NEW
     assert.equal(f.db.prepare('SELECT count(*) AS n FROM Plants WHERE plant_id=?').get(old.plant_id).n, 1); // NEW
 }); // NEW

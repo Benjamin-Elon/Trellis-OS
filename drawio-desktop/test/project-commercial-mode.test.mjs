@@ -17,6 +17,27 @@ function fixture(t, record = null) { // NEW
     if (record) node.setAttribute(A.ATTR, JSON.stringify(record)); f.graph.model.setValue(f.graph.getDefaultParent(), node); f.undoManager.clear(); // NEW
     return { ...f, A: f.window.TrellisProjectLicense }; // NEW
 } // NEW
+test('starter cards read the creator preference and only write the chosen project mode on apply', t => {
+    const f = fixture(t), w = f.window, license = f.A;
+    const pref = license.preferenceField(f.ui);
+    assert.equal(pref.input.value, 'personal');
+    pref.input.value = 'commercial'; pref.save();
+    const host = w.document.createElement('div');
+    w.document.body.append(host);
+    const draft = license.settings(f.ui, (text, field) => {
+        const wrap = w.document.createElement('label'); wrap.append(text, field); host.append(wrap); return { wrap };
+    }, true, host);
+    assert.equal(host.querySelector(':checked').value, 'commercial');
+    const org = host.querySelector('input[type=text]');
+    org.value = 'Test grower';
+    host.querySelector('[value=personal]').click();
+    assert.equal(org.parentElement.hidden, true);
+    assert.equal(license.read(f.ui), null);
+    draft.validate(); draft.apply();
+    assert.equal(license.read(f.ui).category, 'personal');
+    assert.equal(license.read(f.ui).organization, '');
+    assert.equal(license.preferenceField(f.ui).input.value, 'commercial');
+});
 function settings(f, creating = false) { // NEW
     const host = f.window.document.createElement('div'); f.window.document.body.append(host); // NEW
     const labels = [], draft = f.A.settings(f.ui, (label, control) => { labels.push(label); host.append(control); }, creating); // CHANGE
@@ -58,7 +79,7 @@ test('both toggle directions confirm before changing drafts, and neither writes 
     assert.deepEqual(s.labels, ['Project use:', 'Project organisation (optional):', 'License guidance:']); assert.equal(s.host.querySelectorAll('[aria-label="Project use"]').length, 1); assert.equal(s.host.querySelector('input[readonly]'), null); // NEW
     s.on.click(); assert.equal(s.off.getAttribute('aria-pressed'), 'true'); assert.equal(f.A.read(f.ui), null); assert.throws(() => s.draft.validate(), /confirmation/); // CHANGE
     confirmations.shift().no(); assert.equal(s.off.getAttribute('aria-pressed'), 'true'); // CHANGE
-    s.on.click(); const enable = confirmations.shift(); assert.match(enable.message, /does not grant commercial approval/); enable.yes(); // NEW
+    s.on.click(); const enable = confirmations.shift(); assert.match(enable.message, /changes the project’s commercial features/); enable.yes(); // NEW
     assert.equal(s.on.getAttribute('aria-pressed'), 'true'); assert.equal(f.A.read(f.ui), null); // CHANGE
     s.off.click(); const disable = confirmations.shift(); assert.match(disable.message, /preserved/); disable.no(); assert.equal(s.on.getAttribute('aria-pressed'), 'true'); // CHANGE
     s.off.click(); confirmations.shift().yes(); assert.equal(s.off.getAttribute('aria-pressed'), 'true'); // CHANGE

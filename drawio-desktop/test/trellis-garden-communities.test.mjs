@@ -155,6 +155,80 @@ test('the production Exchange adapter publishes through real authenticated accep
     assert.equal((await service.command(withdrawal)).state, 'accepted'); assert.equal((await service.command(withdrawal)).state, 'accepted'); assert.equal((await service.list({ communityId: community.communityId })).discovery.offers.length, 0); // NEW
     await f.identities.lock(); await assert.rejects(service.list({ communityId: community.communityId }), /Log in/); // NEW
 }); // NEW
+for (const admission of ['request', 'open']) test('public directory handoff survives restart and installs only community membership (' + admission + ')', async t => {
+    const { createPublicCatalog } = await import('../src/main/trellis-public-catalog.js');
+    const { createPublicProofVerifier } = await import('../src/main/trellis-public-proof.js');
+    const { createExchangeHttpServer, createExchangeBroker } = await import('../src/main/trellis-exchange-broker.js');
+    const { createMobileGateway } = await import('../src/main/trellis-mobile-gateway.js');
+    const { createInvitationExchanges } = await import('../src/main/trellis-invitation-exchanges.js');
+    const owner = await fixture(t, 'Owner', [testHomeCity]), visitor = await fixture(t, 'Visitor', [testHomeCity]);
+    await visitor.identities.saveProfile({ ...visitor.identities.session(), profile: { displayName: 'Visitor' } });
+    const garden = await owner.garden();
+    const { communityId } = await owner.communities.create({ diagramId: garden.entry.diagramId, name: 'Orchard',
+        homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' } });
+    const manage = (operation, data = {}) => owner.communities.membership({ operation, communityId, ...data });
+    await manage('policy', { policy: { admission, inviters: 'administrators' } });
+    await manage('publication', { listed: true });
+    // One slot forces each durable result to be acknowledged before the next step.
+    const catalog = createPublicCatalog({ root: path.join(owner.root, 'catalog'), maxRequests: 1,
+        authorizePublication: createPublicProofVerifier({ directory: path.join(owner.root, 'verification') }) });
+    const broker = await createExchangeBroker({ root: path.join(owner.root, 'broker') });
+    const server = createExchangeHttpServer({ broker, catalog });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const options = { baseUrl: 'http://127.0.0.1:' + server.address().port, allowLoopback: true,
+        protect: text => text, unprotect: text => text };
+    const gateway = createMobileGateway({ ...options, identities: owner.identities, communities: owner.communities,
+        directory: path.join(owner.root, 'gateway'), onError: error => { throw error; } });
+    let time = Date.now();
+    const start = () => createInvitationExchanges({ ...options, root: path.join(visitor.root, 'requests'),
+        identities: visitor.identities, communities: visitor.communities, now: () => time });
+    let app = start();
+    try {
+        await gateway.poll();
+        const link = 'https://mysterylawns.org/communities/' + communityId;
+        const review = await app.reviewCommunity({ link });
+        assert.equal(review.admission, admission);
+        await assert.rejects(app.joinCommunity({ ...review, link, identityId: owner.identityId }), /changed/);
+        assert.equal(app.classify({ link: 'trellis://community/' + communityId }).kind, 'community-directory');
+        await assert.rejects(app.reviewCommunity({ link: link + '?secret=123' }));
+        await assert.rejects(app.joinCommunity({ ...review, link, admission: 'invitation' }), /changed/);
+        const queued = await app.joinCommunity({ ...review, link });
+        assert.equal(queued.phase, 'queued');
+        assert.equal((await app.joinCommunity({ ...review, link })).id, queued.id);
+        const poll = () => { time += 31000; return app.poll({ id: queued.id }); };
+        await poll();
+        await app.stop();
+        app = start();
+        await gateway.poll();
+        if (admission === 'request') {
+            assert.equal((await poll()).phase, 'pending');
+            const { requests } = await manage('status');
+            assert.equal(requests.length, 1);
+            assert.equal(requests[0].identityId, visitor.identityId);
+            await manage('decide', { requestId: requests[0].id, approved: true });
+            await poll();
+            await gateway.poll();
+        }
+        assert.equal((await poll()).phase, 'admitted');
+        await poll();
+        await gateway.poll();
+        assert.equal((await poll()).phase, 'admitted');
+        await deliverChannel(owner, visitor, 'community', communityId);
+        assert.equal((await poll()).phase, 'joined');
+        assert.equal((await app.reviewCommunity({ link })).phase, 'joined');
+        assert.equal((await visitor.daemon.listCanvases()).length, 0);
+        await manage('publication', { listed: false });
+        await gateway.poll();
+        await assert.rejects(app.reviewCommunity({ link }), /unavailable/);
+    } finally {
+        await app.stop();
+        await gateway.stop();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        await broker.stop();
+    }
+});
+
 async function fixture(t, username = 'Alice', cities = [], options = { capabilities: testCapabilities }) { // CHANGE
     const profile = fixtureProfile(t, 'garden-community'); // CHANGE
     const capabilities = { ...testCapabilities, ...options.capabilities }; // CHANGE: omitted fixture capabilities must not inherit changing release defaults.

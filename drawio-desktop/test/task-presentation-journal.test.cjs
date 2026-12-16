@@ -2,7 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'); // CHANGE
 const { loadPlantTilerMxGraph } = require('./helpers/plant-tiler-mxgraph-harness.cjs'); // CHANGE
 const webapp = path.resolve(__dirname, '../drawio/src/main/webapp'); // CHANGE
-function fixture(t, withBoard = true, cardCount = 1) { // CHANGE
+function fixture(t, withBoard = true, cardCount = 1, layout = {}) { // CHANGE
     const h = loadPlantTilerMxGraph(), { graph, window: w, ui } = h; t.after(() => h.close()); // CHANGE
     graph.getCompositeParent = cell => cell; ui.handleError = error => { throw error; }; // CHANGE
     const value = attrs => { const node=w.mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([key,text])=>node.setAttribute(key,String(text)));return node; }; // CHANGE
@@ -10,7 +10,7 @@ function fixture(t, withBoard = true, cardCount = 1) { // CHANGE
     graph.insertVertex(unrelated,'other-child','Child',10,40,50,20); // CHANGE
     let board, lane, card; // CHANGE
     if (withBoard) { // CHANGE
-        board=graph.insertVertex(null,'board',value({board_key:'KANBAN_BOARD',label:'Tasks'}),0,0,700,500,'swimlane;startSize=28;collapsible=1;'); // CHANGE
+        board=graph.insertVertex(null,'board',value({board_key:'KANBAN_BOARD',label:'Tasks',...layout}),0,0,700,500,'swimlane;startSize=28;collapsible=1;'); // CHANGE
         lane=graph.insertVertex(board,'lane',value({lane_key:'TODO',status:'TODO',label:'TODO'}),20,40,200,420,'swimlane;startSize=40;'); // CHANGE
         card=graph.insertVertex(lane,'card',value({kanban_card:'1',title:'Water',label:'Water'}),20,60,160,80,'rounded=1;');
         for(let index=1;index<cardCount;index++)graph.insertVertex(lane,'card-'+index,value({kanban_card:'1',title:'Task '+index,label:'Task '+index}),20,60+index*90,160,80,'rounded=1;'); // CHANGE // CHANGE
@@ -103,8 +103,8 @@ test('failed task rendering rolls back its own changes and allows the next refre
 
 
 test('paging and generated lane replay preserve personal anchors and canonical task data', async t => { // CHANGE
-    const h=fixture(t,true,18),{graph,window:w}=h;await h.turn();h.undoManager.clear();const before=h.ui.getFileData(); // CHANGE
-    graph.__trellisTaskManager.views.patch(h.board,{task_full_lane_height:'300',task_visible_lane_keys_json:JSON.stringify({schemaVersion:1,FULL:['TODO']})});graph.setSelectionCell(h.board);await h.turn(); // CHANGE
+    const h=fixture(t,true,18,{task_full_lane_height:'300',task_visible_lane_keys_json:JSON.stringify({schemaVersion:1,FULL:['TODO']})}),{graph,window:w}=h;await h.turn();h.undoManager.clear();const before=h.ui.getFileData(); // CHANGE
+    graph.setSelectionCell(h.board);await h.turn(); // CHANGE
     const pager=w.document.querySelector('.trellis-task-lane-pager[data-lane-id="lane"]'),selector=pager?.querySelector('select');assert.ok(selector&&selector.options.length>1,'fixture must exercise real pagination'); // CHANGE
     pager.querySelector('[aria-label="Next page"]').click();await h.turn();const anchor=graph.__trellisTaskManager.views.read(h.lane).task_page_anchor_card_id;assert.ok(anchor); // CHANGE
     const visible=()=>graph.model.getChildren(h.lane).filter(cell=>graph.model.isVisible(cell)).map(cell=>cell.id);const page=visible(); // CHANGE

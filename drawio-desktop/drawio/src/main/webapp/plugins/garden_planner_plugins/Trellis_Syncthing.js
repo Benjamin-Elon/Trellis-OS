@@ -241,6 +241,7 @@ Draw.loadPlugin(function (ui) {
         return editor; // NEW
     } // NEW
     function startBackground() { // NEW
+        if (sharingDisposed) return; // CHANGE
         const current = file(); if (!isCollaborative() || backgroundFile === current || !window.TrellisBackgroundSaving || !bridge.activityAction) return; // NEW
         clearSaveStatus(); background?.dispose(); backgroundFile = current; resetObjectBaselines(); current.autosaveDelay = window.TrellisBackgroundSaving.QUIET_PERIOD_MS; current.maxAutosaveDelay = Infinity; // CHANGE
         const generation = contextGeneration, shareId = info.shareId, expectedUserId = context().userId; // CHANGE
@@ -378,6 +379,7 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
     let boundContext = null; // NEW
     async function synchronizeContext() {
+        if (sharingDisposed) return; // CHANGE: all readiness callers share this native watch/context ownership boundary.
         const current = file(), generation = contextGeneration;
         if (ui.watchFile && current) await ui.watchFile(current);
         if (file() !== current || generation !== contextGeneration) return; // CHANGE: an old observer cannot bind its replacement.
@@ -400,23 +402,33 @@ Draw.loadPlugin(function (ui) {
     /** Opening accepts a classified read-only/login state; starter initialization remains authenticated. */ // NEW
     function settleOpeningReady(error) { // NEW
         for (const entry of openingWaiters) { // NEW
-            const stale = file() !== entry.file || contextGeneration !== entry.generation || context().userId !== entry.actor; // NEW
+            const stale = file() !== entry.file || !entry.waitingLogin && (contextGeneration !== entry.generation || context().userId !== entry.actor); // CHANGE
+            if (entry.waitingLogin && !sharingDisposed && !stale) continue; // CHANGE: login restoration establishes the actor; disposal and file replacement still settle immediately.
             if (!error && !stale && (classifiedFile !== entry.file || entry.actor && isCollaborative() && (!graph.__trellisSharedPolicy || explicitMode && viewIdentity !== entry.actor))) continue; // NEW
             openingWaiters.delete(entry); // NEW
             if (error || stale) entry.reject(error || new Error('The user or document changed during opening.')); else entry.resolve(); // NEW
         } // NEW
     } // NEW
     async function whenOpenReady() { // NEW
-        const current = file(); await users()?.whenLoginRestored?.(); // NEW
-        if (file() !== current) throw new Error('The garden changed during opening.'); // NEW
+        if (sharingDisposed) throw new Error('The sharing editor has closed.'); // CHANGE
+        const current = file(); // CHANGE
         return new Promise((resolve, reject) => { // NEW
-            const entry = { file: current, generation: contextGeneration, actor: context().userId, resolve, reject }; openingWaiters.add(entry); // NEW
-            settleOpeningReady(); if (openingWaiters.has(entry)) void refresh(); // NEW
+            const entry = { file: current, waitingLogin: true, resolve, reject }; openingWaiters.add(entry); // CHANGE: own the waiter before awaiting login.
+            Promise.resolve().then(() => { // CHANGE
+                if (!openingWaiters.has(entry)) return; // CHANGE
+                if (sharingDisposed || file() !== current) throw new Error('The garden changed during opening.'); // CHANGE
+                return users()?.whenLoginRestored?.(); // CHANGE
+            }).then(() => { // CHANGE
+                if (!openingWaiters.has(entry)) return; // CHANGE
+                if (sharingDisposed || file() !== current) throw new Error('The garden changed during opening.'); // CHANGE
+                entry.waitingLogin = false; entry.generation = contextGeneration; entry.actor = context().userId; // CHANGE: retain the existing post-login actor binding.
+                settleOpeningReady(); if (openingWaiters.has(entry)) void refresh(); // CHANGE
+            }).catch(error => { if (openingWaiters.delete(entry)) reject(error); }); // CHANGE
         }); // NEW
     } // NEW
-    function invalidateDocumentReady() { // NEW: obsolete waiters fail immediately, even if their old request never returns.
-        if (documentReady && !documentReady.settled) { documentReady.settled = true; documentReady.reject(new Error('The user or document changed during initialization.')); } // NEW
-        documentReady = null; settleOpeningReady(); // CHANGE
+    function invalidateDocumentReady(error) { // NEW: obsolete waiters fail immediately, even if their old request never returns.
+        if (documentReady && !documentReady.settled) { documentReady.settled = true; documentReady.reject(error || new Error('The user or document changed during initialization.')); } // NEW
+        documentReady = null; settleOpeningReady(error); // CHANGE
     } // NEW
     function settleDocumentReady(error) { // NEW
         settleOpeningReady(error); // NEW: completion is independent of stricter starter authentication and history import.
@@ -427,8 +439,28 @@ Draw.loadPlugin(function (ui) {
         entry.settled = true; // NEW
         if (error) { entry.error = error; entry.reject(error); } else entry.resolve({ file: entry.file, userId: entry.actor, diagramId: context().diagramId, generation: entry.generation, managed: !!info?.managed }); // NEW
     } // NEW
-    function whenDocumentReady() { // NEW
-        const current = file(), actor = context().userId; // NEW
+    // A successful open can outlive a rejected starter edit. Re-read the
+    // coordinator's accepted policy on Retry without replacing the open model.
+    async function refreshStarterPermissions(current, actor, generation) {
+        const active = () => !sharingDisposed && file() === current && current.__trellisStarterSetup &&
+            contextGeneration === generation && context().userId === actor;
+        const changed = new Error('The project or signed-in user changed. Reopen the project from Garden Projects.');
+        if (!active()) throw changed;
+        await refresh();
+        if (!active()) throw changed;
+        if (!isCollaborative()) throw new Error('Project permissions are unavailable. Reopen the project from Garden Projects.');
+        const result = await coordinate({ kind: 'get' });
+        if (!active() || !result) throw changed;
+        if (result.ok === false) throw new Error(result.reason || 'Could not refresh project permissions. Retry garden setup.');
+        return { file: current, userId: actor, diagramId: context().diagramId, generation, managed: true };
+    }
+    function whenDocumentReady(options) {
+        if (sharingDisposed) return Promise.reject(new Error('The sharing editor has closed.')); // CHANGE
+        const current = file(), actor = context().userId;
+        if (options?.retryStarter && current?.__trellisStarterSetup && documentReady?.settled && !documentReady.error &&
+            documentReady.file === current && documentReady.generation === contextGeneration && documentReady.actor === actor) {
+            return refreshStarterPermissions(current, actor, contextGeneration);
+        }
         if (documentReady && !documentReady.error && documentReady.file === current && documentReady.generation === contextGeneration && (documentReady.actor === null || documentReady.actor === actor)) return documentReady.promise; // NEW
         invalidateDocumentReady(); // CHANGE
         const entry = { file: current, generation: contextGeneration, actor: null, settled: false }; // NEW
@@ -450,15 +482,15 @@ Draw.loadPlugin(function (ui) {
         refreshFinished = new Promise(resolve => { finishRefresh = resolve; }); // NEW
         try {
             await synchronizeContext();
-            if (file() !== openedFile || generation !== contextGeneration) return; // NEW
+            if (sharingDisposed || file() !== openedFile || generation !== contextGeneration) return; // NEW
             const current = context();
             if (!current.diagramPath) { info = null; lastStatus = null; classifiedFile = openedFile; settleDocumentReady(); announce(); return; } // CHANGE
             const result = await bridge.getStatus();
-            if (file() !== openedFile || generation !== contextGeneration) return; // NEW
+            if (sharingDisposed || file() !== openedFile || generation !== contextGeneration) return; // NEW
             const entry = (result.canvases || []).find(canvas => pathKey(canvas.diagramPath) === pathKey(current.diagramPath)); // CHANGE
             if (!entry) { if (classifiedFile !== openedFile || !info?.managed) info = null; lastStatus = null; classifiedFile = openedFile; settleDocumentReady(); announce(); return; } // CHANGE: an owner temporarily missing its known project reports uncertainty, not sharing disabled.
             const nextInfo = await bridge.getSyncthingShareInfo({ diagramPath: current.diagramPath }); // CHANGE
-            if (file() !== openedFile || generation !== contextGeneration) return; // CHANGE
+            if (sharingDisposed || file() !== openedFile || generation !== contextGeneration) return; // CHANGE
             const assetContextChanged = info?.assetBaseUrl !== nextInfo.assetBaseUrl; info = nextInfo; if (file() && (info.managed || info.localOnly)) file().__trellisDisableDrafts = true; // CHANGE
              graph.__trellisProjectFormat = info.managed ? 2 : 1; window.TrellisContentPolicy?.setAssetBase(info?.assetBaseUrl); // CHANGE
             if (assetContextChanged) refreshManagedImages(); // CHANGE: unchanged context must not refresh the complete graph.
@@ -468,7 +500,7 @@ Draw.loadPlugin(function (ui) {
             if (isCollaborative() && (collaborationBaseline == null || explicitMode && viewIdentity !== current.userId) && current.userId) { // CHANGE: each authenticated user restores their remembered objects.
                 const opened = file(); collaborationBaseline = opened.data; observedXml = collaborationBaseline; // NEW
                 const baseline = await coordinate({ kind: explicitMode ? 'open-view' : 'get' }); // CHANGE
-                if (!baseline || file() !== opened || generation !== contextGeneration) return; collaborationBaseline = baseline.xml; adoptActivity(baseline.collaboration); // CHANGE: initialization cannot replace a newer independent ownership observation.
+                if (sharingDisposed || !baseline || file() !== opened || generation !== contextGeneration) return; collaborationBaseline = baseline.xml; adoptActivity(baseline.collaboration); // CHANGE: initialization cannot replace a newer independent ownership observation.
                 if (explicitMode) { // NEW
                     viewIdentity = current.userId;
                     if (baseline.xml !== opened.data && !identityJoinInProgress) applyRemote(baseline.xml, opened); // CHANGE: retain the just-proven account mutation until its explicit claim and save.
@@ -478,12 +510,13 @@ Draw.loadPlugin(function (ui) {
             settleDocumentReady(); // NEW: history may depend on readiness; resolve before importing history.
             startBackground(); // NEW: begin independent services only after the document/user baseline is initialized.
             await importNewHistory();
-            announce();
-        } catch (err) { failure = err; status(err.message + (explicitMode && /Remembered view unavailable/.test(err.message) ? ' Use Extras → Recover Remembered View.' : '')); } // CHANGE
-        finally { refreshing = false; finishRefresh(); if (generation === contextGeneration) settleDocumentReady(failure); } // CHANGE
+            if (!sharingDisposed && generation === contextGeneration && file() === openedFile) announce(); // CHANGE
+        } catch (err) { failure = err; if (!sharingDisposed && generation === contextGeneration && file() === openedFile) status(err.message + (explicitMode && /Remembered view unavailable/.test(err.message) ? ' Use Extras → Recover Remembered View.' : '')); } // CHANGE
+        finally { refreshing = false; finishRefresh(); if (!sharingDisposed && generation === contextGeneration) settleDocumentReady(failure); } // CHANGE
     }
     /** Invalidate rendered managed images only when their base or download availability changes. */ // CHANGE
     function refreshManagedImages() { // CHANGE
+        if (sharingDisposed) return; // CHANGE
         const states = graph.view?.states?.getValues?.(); // CHANGE
         if (!states) { graph.refresh?.(); return; } // CHANGE: compatibility with older graph integrations.
         let invalidated = false; // CHANGE
@@ -491,7 +524,8 @@ Draw.loadPlugin(function (ui) {
         if (invalidated) graph.view.validate(); // CHANGE
     } // CHANGE
     /** Apply native differences while keeping decoded incoming pages separate from live model objects. */ // CHANGE
-    function applyRemote(xml, current, stat, savedDraft) { // CHANGE: patch from a captured save when newer local edits exist.
+    function applyRemote(xml, current, stat, savedDraft) {
+        if (sharingDisposed) return; // CHANGE: patch from a captured save when newer local edits exist.
         if (graph.__trellisLocalView && !graph.__trellisLocalView.isApplying()) return graph.__trellisLocalView.apply(() => applyRemote(xml, current, stat, savedDraft)); // NEW: restores and reopen preserve personal folds.
         const oldUsersInternal = graph.__trellisUsersInternalChange;
         graph.__trellisSharingApplying = true;
@@ -585,7 +619,7 @@ Draw.loadPlugin(function (ui) {
         await releaseUnpinnedHolds(); // NEW: handing off a saved invitation must not leave its account/grant objects held by the sender.
         if (file() !== current || contextGeneration !== generation || info?.shareId !== shareId) throw new Error('The project changed before preparing the invitation.'); // NEW
         timings({ phase: 'invitation', durationMs: window.performance.now() - started }); // NEW
-        return { ...result.emailDraft, body: ['You are invited to a Trellis garden project.', '', 'Open this link in Trellis and review it using your own identity:', block.link, '', 'Requests and approval replies are delivered automatically.'].join('\n') }; // CHANGE
+        return block; // CHANGE: reuse the exact exchange and its native QR code across all delivery options.
     } // CHANGE
     /** Validate retained email/copy text without saving again or changing the invitation code. */ // NEW
     async function validateInvite(result) { // NEW
@@ -627,14 +661,17 @@ Draw.loadPlugin(function (ui) {
         return entry; // CHANGE: main-process transport assigns the published parent directly, without traversing private revision history.
     }
     async function importNewHistory() {
-        if (!info || !info.managed || importRunning || !history() || !history().importShared) return;
+        if (sharingDisposed || !info || !info.managed || importRunning || !history() || !history().importShared) return; // CHANGE
         importRunning = true;
+        const capturedInfo = info, capturedFile = file(), generation = contextGeneration, owner = history(); // CHANGE
+        const current = () => !sharingDisposed && generation === contextGeneration && info === capturedInfo && file() === capturedFile && history() === owner; // CHANGE
         try {
-            const capturedInfo = info, result = await bridge.importHistory({ shareId: info.shareId }); // CHANGE: indexed transport heads replace lifetime receipt arrays.
-            if (info !== capturedInfo) return; // NEW
+            const result = await bridge.importHistory({ shareId: capturedInfo.shareId }); // CHANGE: indexed transport heads replace lifetime receipt arrays.
+            if (!current()) return; // CHANGE
             if (result.generation && result.generation !== graph.__ccImportedHistoryGeneration) { publishedIds.clear(); queuedHistory.clear(); graph.__ccImportedHistoryGeneration = result.generation; } // CHANGE
-            if (history().refreshStorage) await history().refreshStorage(); // CHANGE: background import does not reload the entire timeline.
-            for (const entry of result.entries || []) { await history().importShared(entry); rememberPublished(entry.revision.id); } // CHANGE
+            if (owner.refreshStorage) await owner.refreshStorage(); // CHANGE: background import does not reload the entire timeline.
+            if (!current()) return; // CHANGE: storage refresh can settle after native destruction.
+            for (const entry of result.entries || []) { await owner.importShared(entry); if (!current()) return; rememberPublished(entry.revision.id); } // CHANGE: an obsolete importer cannot dispatch the next entry or update the retired baseline/UI.
             if (remoteBaselinePending && (result.entries || []).length && file() && !file().isModified() && history().applyRemoteBaseline) { // NEW: never replace the baseline after local work has begun.
                 remoteBaselinePending = !history().applyRemoteBaseline();
             }
@@ -1969,7 +2006,7 @@ Draw.loadPlugin(function (ui) {
     }
     function adoptPolicy(state) { // NEW: Users reads effective policy without rewriting stale content or acquiring editing holds.
         if (state?.policyDelta && Number.isSafeInteger(graph.__trellisSharedPolicy?.policyRevision) && state.policyRevision <= graph.__trellisSharedPolicy.policyRevision) return false; // CHANGE: repeated status snapshots cannot request the predecessor of an already applied delta.
-        if (state?.policyDelta && !state.policy) { const previous = graph.__trellisSharedPolicy, delta = state.policyDelta; if (!previous || previous.policyHash !== delta.baseHash) { void coordinate({ kind: 'get' }).catch(error => status(error.message)); return false; } const cells = new Map(previous.cells); for (const key of delta.removed) cells.delete(key); for (const cell of delta.cells) cells.set(cell.key, cell); state = { ...state, policy: { store: delta.store, teams: delta.teams, cells: [...cells.values()] } }; } // CHANGE: a missing predecessor requests a full policy without applying an unbound delta.
+        if (state?.policyDelta && !state.policy) { const previous = graph.__trellisSharedPolicy, delta = state.policyDelta; if (!previous || previous.policyHash !== delta.baseHash) { void coordinate({ kind: 'get' }).catch(error => status(error.message)); return false; } const cells = new Map(previous.cells); for (const key of delta.removed) cells.delete(key); for (const cell of delta.cells) cells.set(cell.key, cell); state = { ...state, policy: { plotPolicy: delta.plotPolicy, store: delta.store, teams: delta.teams, cells: [...cells.values()] } }; } // CHANGE: a missing predecessor requests a full policy without applying an unbound delta.
         if (!explicitMode || !state?.policy) return;
         if (state.actorUserId && state.actorUserId !== context().userId || state.sessionId && localSessionId && state.sessionId !== localSessionId) return false; // CHANGE
         const previousRevision = graph.__trellisSharedPolicy?.policyRevision; // CHANGE
@@ -2139,7 +2176,7 @@ Draw.loadPlugin(function (ui) {
     });
     ui.editor.addListener('pageSelected', () => { closeSyncPopover(); renderBadges(); }); // CHANGE: navigation also retires the detached status surface.
     const destroySharingGraph = graph.destroy; graph.destroy = function () { // CHANGE
-        if (!sharingDisposed) { sharingDisposed = true; window.clearInterval(collaborationTimer); unsubscribeStatus?.(); unsubscribeActivity?.(); sharingDisposers.splice(0).reverse().forEach(dispose => dispose()); background?.dispose(); closeObjectPopover(); closeSyncPopover(); badgeLayer?.remove(); } // CHANGE
+        if (!sharingDisposed) { sharingDisposed = true; contextGeneration++; invalidateDocumentReady(new Error('The sharing editor has closed.')); info = null; classifiedFile = null; window.clearInterval(collaborationTimer); unsubscribeStatus?.(); unsubscribeActivity?.(); sharingDisposers.splice(0).reverse().forEach(dispose => dispose()); background?.dispose(); closeObjectPopover(); closeSyncPopover(); badgeLayer?.remove(); } // CHANGE
         return destroySharingGraph?.apply(this, arguments); // CHANGE
     }; // NEW: release detached controls and document listeners even without a dashboard.
     ui.editor.addListener('fileLoaded', () => { closeSyncPopover(); window.TrellisContentPolicy?.resetDocument(); contextGeneration++; modelRevision++; holdEditors?.reset(); resetFrozenEditors(); localSessionId = null; labelEditorRegistration = null; unsavedActions.length = 0; discardingTargets.clear(); discardQueue = Promise.resolve(); discardFailure = null; retryDiscard = null; saveFence = Promise.resolve(); // CHANGE

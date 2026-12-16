@@ -98,6 +98,7 @@ function loadPlugin(options = {}) {
         container: document.getElementById("graph"),
         popupMenuHandler: {},
         view: { getState: target => ({ x: target.geometry.x, y: target.geometry.y, width: target.geometry.width, height: target.geometry.height }), addListener() {} },
+        getCellStyle(cell) { return Object.fromEntries(String(cell.style || "").split(";").filter(token => token.includes("=")).map(token => token.split("="))); },
         getModel() { return model; },
         getDefaultParent() { return layer; },
         getSelectionCells() { return []; },
@@ -233,7 +234,7 @@ test('clearing a map restores cells outside a subsequently selected scope', t =>
     assert.ok(h.layer.children.every(cell => cell.style === 'fillColor=#fff;')); // NEW
 }); // NEW
 
-test('map restoration preserves an explicitly empty original style', t => { // NEW
+test('map clearing preserves an authored empty style', t => { // NEW
     const h = batchedMapFixture(t); h.cell.style = ''; h.start(); while (h.frames.length) h.frames.shift()(); h.renderer.clear(); // NEW
     assert.equal(h.cell.style, ''); // NEW
 }); // NEW
@@ -787,9 +788,9 @@ test("user map filter dims nonmatching cells when time slicing is disabled", asy
     harness.graph.__ccUserFilter = "user:alice";
     harness.context.window.Trellis.history._test.components.ChangeMapRenderer.enable("createdmap");
     await settle();
-    assert.match(harness.cell.style, /strokeOpacity=100/);
-    assert.match(cellB.style, /strokeColor=#c7c7cc/);
-    assert.match(cellB.style, /strokeOpacity=25/);
+    assert.equal(harness.graph.getCellStyle(harness.cell).strokeOpacity, '100');
+    assert.equal(harness.graph.getCellStyle(cellB).strokeColor, '#c7c7cc');
+    assert.equal(harness.graph.getCellStyle(cellB).strokeOpacity, '25');
 });
 
 test("domain plugins declare semantic history transactions and restore listeners", () => {

@@ -4,7 +4,18 @@ FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libdrm2 libxss1 libxtst6 libatk-bridge2.0-0 fonts-liberation fonts-noto-color-emoji ca-certificates openssl util-linux python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/trellis-hosted-pilot
 COPY . .
-RUN node scripts/hosted-local-integrity.mjs && corepack enable && corepack prepare yarn@1.22.22 --activate && yarn install --frozen-lockfile --non-interactive --production=false && chown root:root node_modules/electron/dist/chrome-sandbox && chmod 4755 node_modules/electron/dist/chrome-sandbox && chmod 755 vendor/syncthing/linux-*/syncthing && useradd --uid 10001 --create-home trellis && useradd --uid 10002 --create-home trellis-broker && mkdir /var/lib/trellis-hosted-pilot /var/lib/trellis-exchange-broker && chown trellis /var/lib/trellis-hosted-pilot && chown trellis-broker /var/lib/trellis-exchange-broker && chmod 700 /var/lib/trellis-hosted-pilot /var/lib/trellis-exchange-broker
+# The pinned Node image ships Yarn Classic. Fail closed if the base image changes.
+RUN node scripts/hosted-local-integrity.mjs && test "$(yarn --version)" = "1.22.22"
+RUN --mount=type=cache,target=/usr/local/share/.cache/yarn yarn install --frozen-lockfile --non-interactive --production=false
+# Electron 45 exposes installation as a separate command after package resolution.
+RUN --mount=type=cache,target=/root/.cache/electron node node_modules/electron/install.js \
+    && chown root:root node_modules/electron/dist/chrome-sandbox \
+    && chmod 4755 node_modules/electron/dist/chrome-sandbox \
+    && chmod 755 vendor/syncthing/linux-*/syncthing
+RUN useradd --uid 10001 --create-home trellis && useradd --uid 10002 --create-home trellis-broker \
+    && mkdir /var/lib/trellis-hosted-pilot /var/lib/trellis-exchange-broker \
+    && chown trellis /var/lib/trellis-hosted-pilot && chown trellis-broker /var/lib/trellis-exchange-broker \
+    && chmod 700 /var/lib/trellis-hosted-pilot /var/lib/trellis-exchange-broker
 USER trellis
 ENTRYPOINT ["node", "scripts/hosted-container.mjs"]
 CMD ["scripts/hosted-pilot.mjs", "serve", "--data", "/var/lib/trellis-hosted-pilot"]

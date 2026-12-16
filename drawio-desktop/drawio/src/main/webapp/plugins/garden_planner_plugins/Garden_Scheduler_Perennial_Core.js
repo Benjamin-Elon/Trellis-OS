@@ -40,6 +40,7 @@
         );
         const timeline = {
             sow: new Date(startDate),
+            establishment: new Date(startDate),
             germ: null,
             transplant: null,
             maturity: null,

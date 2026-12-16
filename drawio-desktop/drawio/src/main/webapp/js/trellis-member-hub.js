@@ -71,11 +71,49 @@
         function hide() { return leave(hideNow); } // CHANGE
         /** User dismissal restores focus; workflow handoffs use hide without moving it. */ // CHANGE
         function close() { return leave(() => { const anchor = options.anchor; hideNow(); anchor?.focus({ preventScroll: true }); }); } // CHANGE
+        const storedDrafts = new Map(), changedPhotos = new Set();
         function reset() { disposeProfile(); releaseEdit(); clearTimeout(editTimer); // CHANGE
+            storedDrafts.clear(); changedPhotos.clear();
             generation++; identitySequence++; request++; summarySequence++; initialChecking = false; retryTask = null; sourceHintPending = false; exitPrompt?.finish(false, false); drafts.clear(); photoDrafts.clear(); keptDrafts.clear(); submissions.clear(); directoryState = null; directoryReturn = false; editStarts.clear(); identity = null; selected = null; page = null; summary = null; options = {}; editing = null; busy = false; view = 'account'; expanded = false; lastEditingFocus = null; body?.replaceChildren(); header?.replaceChildren(); if (status) status.textContent = ''; panel?.remove(); panel = body = header = status = sourceView = messagesControl = refreshControl = null; visible = false; updateAnchors(); publishSummary(); } // CHANGE
         /** A conversation can contain both an unsent message and an inline correction. */ // CHANGE
         function activeDraftKeys() { return view === 'conversation' ? [selected?.id, editing?.draftKey, selected && nameKey(selected.id), selected && renameKey(selected.id)].filter(Boolean) : []; } // CHANGE
-        function draftChanged(key) { return drafts.has(key) && drafts.get(key) !== (keptDrafts.get(key) ?? ''); } // CHANGE
+        function draftChanged(key) { return changedPhotos.has(key) || drafts.has(key) && drafts.get(key) !== (keptDrafts.get(key) ?? ''); }
+        async function restoreDraft(result, token, scope) {
+            const key = result.conversationId;
+            if (!service.messageDraft || !result.canSend || storedDrafts.has(key)) return;
+            const args = conversationInput({ participants: result.participants });
+            const saved = await service.messageDraft(args);
+            if (scope !== generation || token !== request || !visible) return;
+            const photos = saved?.photos || [];
+            storedDrafts.set(key, { args, revision: saved?.revision ?? null, photos, text: saved?.text || '' });
+            if (saved) {
+                drafts.set(key, saved.text); keptDrafts.set(key, saved.text); photoDrafts.set(key, photos);
+            }
+        }
+        // Serialize changes and skip intermediate keystrokes. Only send image bytes
+        // across IPC when the immutable selection has actually changed.
+        async function saveDraft(key, discard = false) {
+            const state = storedDrafts.get(key);
+            if (!state) return;
+            const text = discard ? '' : drafts.get(key) || '';
+            const photos = discard ? [] : photoDrafts.get(key) || state.photos;
+            const ticket = state.ticket = {};
+            const pending = state.pending;
+            state.pending = (async () => {
+                if (pending) await pending.catch(() => {});
+                if (state.ticket !== ticket || storedDrafts.get(key) !== state) return;
+                if (text === state.text && photos === state.photos) return;
+                const change = { expected: state.revision, text, ...(photos === state.photos ? {} : { photos }) };
+                const result = await service.messageDraft({ ...state.args, change });
+                Object.assign(state, { text, photos, revision: result.revision });
+            })();
+            await state.pending;
+            return state.revision;
+        }
+        function autosave(key) {
+            const scope = generation;
+            void saveDraft(key).catch(error => { if (scope === generation && selected?.id === key) report(error); });
+        }
         function savingWork() { return busy || editing?.saving || profileController?.isSaving(); } // CHANGE
         function needsExitDecision() { return exitPrompt || savingWork() || view === 'profile' && profileController?.isDirty() || activeDraftKeys().some(draftChanged); } // CHANGE
         /** Resolve the decision before mutating navigation or releasing the current editor. */ // CHANGE
@@ -93,7 +131,7 @@
             const scope = generation, focus = lastEditingFocus?.isConnected ? lastEditingFocus : document.activeElement, selection = focus?.selectionStart == null ? null : [focus.selectionStart, focus.selectionEnd]; // CHANGE
             const overlay = node('div', null, 'trellis-member-exit-overlay'), dialog = node('section', null, 'trellis-member-exit-prompt'); // CHANGE
             dialog.setAttribute('role', 'alertdialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-label', 'Unsaved changes'); // CHANGE
-            const description = node('p', profileDirty ? 'Save your profile changes before leaving?' : 'Keep your unfinished message text before leaving?'); // CHANGE
+            const description = node('p', profileDirty ? 'Save your profile changes before leaving?' : 'Keep your unfinished message and photos before leaving?');
             const controls = node('div', null, 'trellis-member-controls'); dialog.append(description, controls); overlay.append(dialog); // CHANGE
             const submitted = keys.some(key => submissions.has(key)); // CHANGE
             if (submitted) description.textContent += ' A submitted message may already be saved or sent; its confirmation must be retained.'; // CHANGE
@@ -109,12 +147,29 @@
                     if (profileDirty) { // CHANGE
                         const saved = await profileController.save(); if (exitPrompt !== prompt || scope !== generation) return; // CHANGE
                         if (!saved || profileController.isDirty()) { prompt.finish(false); return; } // CHANGE
-                    } else for (const key of keys) if (drafts.has(key)) keptDrafts.set(key, drafts.get(key)); // CHANGE
+                    } else {
+                        try {
+                            for (const key of keys) if (!submissions.has(key)) await saveDraft(key);
+                        } catch (error) { prompt.finish(false); if (scope === generation) report(error); return; }
+                        if (scope !== generation) return;
+                        for (const key of keys) {
+                            if (drafts.has(key)) keptDrafts.set(key, drafts.get(key));
+                            changedPhotos.delete(key);
+                        }
+                    }
                     prompt.finish(true); // CHANGE
                 }, undefined, 'add'); // CHANGE
                 const resume = button('Continue editing', () => { if (!saving) prompt.finish(false); }, undefined, 'close'); // CHANGE
-                const discard = button('Discard', () => { // CHANGE
-                    if (saving || submitted) return; for (const key of keys) { drafts.delete(key); keptDrafts.delete(key); } prompt.finish(true); // CHANGE
+                const discard = button('Discard', async () => {
+                    if (saving || submitted) return;
+                    saving = true;
+                    try { for (const key of keys) await saveDraft(key, true); }
+                    catch (error) { prompt.finish(false); if (scope === generation) report(error); return; }
+                    if (scope !== generation) return;
+                    for (const key of keys) {
+                        drafts.delete(key); keptDrafts.delete(key); photoDrafts.delete(key); changedPhotos.delete(key); storedDrafts.delete(key);
+                    }
+                    prompt.finish(true);
                 }, undefined, 'danger', { title: 'Discard this unsaved profile or message edit and continue.' }); discard.disabled = submitted; controls.append(keep, resume, discard); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                 exitPrompt = prompt; header.inert = body.inert = true; panel.append(overlay); resume.focus({ preventScroll: true }); // CHANGE
             }); // CHANGE
@@ -402,7 +457,7 @@
                         card.append(node('strong', row.label), node('p', row.detail));
                         if (!row.available) card.append(node('small', 'Offer changed or withdrawn'));
                         for (const action of ['accept','decline','block']) {
-                            if (action === 'accept' && !row.available) continue;
+                            if (action === 'accept' && (!row.available || row.readable === false)) continue;
                             card.append(button(action[0].toUpperCase() + action.slice(1), () => void perform(async () => {
                                 if (action === 'block' && !root.confirm('Block future inquiries from this person?')) return;
                                 const result = await service.answerInquiry(credentials({ groupKey: row.groupKey, id: row.id, requestId: row.requestId, action }));
@@ -478,6 +533,8 @@
                 const previous = page?.conversationId === selected.id ? page : null, result = await service.conversation(credentials({ groupKey: selected.groupKey, conversationId: selected.id, participants: selected.participants, ...(previous ? { sinceVersion: previous.version } : {}), ...(older ? { after: older } : {}) })); // CHANGE
                 if (token !== request || scope !== generation || !visible) return;
                 if (previous && !result.historyReset) { const merged = new Map(previous.messages.map(message => [message.id, message])); for (const message of [...result.messages, ...(result.updates || [])]) merged.set(message.id, message); result.messages = [...merged.values()].sort((a, b) => (a.ordinal || a.acceptedAt) - (b.ordinal || b.acceptedAt)); if (!older) result.next = previous.next; } // CHANGE
+                await restoreDraft(result, token, scope);
+                if (token !== request || scope !== generation || !visible) return;
                 const naming = renameKey(selected.id), pendingName = submissions.get(naming); // NEW
                 if (pendingName) { const outcome = await service.operationStatus(credentials({ operationId: pendingName.operationId })); if (token !== request || scope !== generation || !visible) return; if (outcome.state === 'accepted') { submissions.delete(naming); drafts.delete(naming); keptDrafts.delete(naming); } else if (['rejected', 'cancelled'].includes(outcome.state)) { submissions.delete(naming); report(Error(outcome.reason || 'The name could not be saved. Your draft is retained.')); } } // NEW
                 page = result; page.acknowledged = result.readThrough || 0; selected = { ...selected, kind: 'conversation', participants: result.participants, label: result.label || selected.label }; renderConversation(); if (result.historyReset) status.textContent = 'Conversation updated. Reload older messages as needed.'; // CHANGE
@@ -524,20 +581,24 @@
                 photos.forEach((photo, index) => {
                     const preview = node('img'); preview.src = photo.thumbnail; preview.width = 90; preview.alt = 'Unsent photo';
                     tray.append(preview, button('Remove photo', () => {
-                        if (submissions.has(draftKey)) return;
-                        photos.splice(index, 1); draw();
+                        if (busy || submissions.has(draftKey)) return;
+                        if (scope !== generation || selected?.id !== draftKey) return;
+                        photoDrafts.set(draftKey, photos.filter((_, i) => i !== index));
+                        changedPhotos.add(draftKey); autosave(draftKey); draw();
                     }));
                 });
             }
             picker.addEventListener('change', () => void perform(async () => {
                 try {
-                    const photos = photoDrafts.get(draftKey) || [];
+                    const photos = [...(photoDrafts.get(draftKey) || [])];
                     if (photos.length + picker.files.length > 3) throw Error('Choose up to three photos.');
                     for (const file of picker.files) {
                         const photo = await root.TrellisObservationPhotos.normalize(file);
                         if (scope !== generation || selected?.id !== draftKey || submissions.has(draftKey)) return;
-                        photos.push(photo); photoDrafts.set(draftKey, photos);
+                        photos.push(photo);
                     }
+                    photoDrafts.set(draftKey, photos);
+                    changedPhotos.add(draftKey); autosave(draftKey);
                     draw();
                 } finally { picker.value = ''; }
             }));
@@ -701,12 +762,42 @@
                 root.TrellisQuickstartCatalog?.bindControls({ 'message-composer': input }); // NEW
                  input.placeholder = 'Write a message…';
                 const draftKey = selected.id; input.readOnly = submissions.has(draftKey); input.value = drafts.get(draftKey) || ''; // CHANGE
-                input.addEventListener('input', () => drafts.set(draftKey, input.value));
+                input.addEventListener('input', () => {
+                    if (scope !== generation || submissions.has(draftKey)) return;
+                    drafts.set(draftKey, input.value); autosave(draftKey);
+                });
                 input.addEventListener('compositionstart', () => { composing = true; }); input.addEventListener('compositionend', () => { composing = false; schedule(); }); // NEW
                 const send = button(submissions.has(draftKey) ? 'Confirm send' : 'Send', () => form.requestSubmit(), 'trellis-member-send', 'add', { title: submissions.has(draftKey) ? 'Confirm the outcome of the original message send.' : 'Send the composed message to this conversation.' }); form.append(input, send); // CHANGE: shared button contract. // CHANGE: P2 tooltip scope and prerequisites.
                 attachPhotos(form, draftKey); form.append(send); // CHANGE: Send remains the last stop in the keyboard focus cycle.
                 form.addEventListener('submit', event => { event.preventDefault(); const text = input.value, photos = photoDrafts.get(draftKey); if (!text.trim() && !photos?.length || scope !== generation || selected?.id !== conversationId) return; const original = selected.id; // CHANGE
-                     void perform(async () => { const name = drafts.get(nameKey(original)); const attempt = submissions.get(draftKey) || { text, ...(photos?.length ? { photos: [...photos] } : {}), operationId: root.crypto.randomUUID(), ...(!page.latestOrdinal && selected.participants && name?.trim() ? { name: name.trim() } : {}) }; submissions.set(draftKey, attempt); input.readOnly = true; const args = conversationInput(attempt); try { await service.send(args); } catch (error) { if (scope === generation && ['MEMBER_MESSAGE_REJECTED', 'MEMBER_IDENTITY_CHANGED'].includes(error.code)) { submissions.delete(draftKey); input.readOnly = false; } else send.textContent = 'Confirm send'; throw error; } if (scope !== generation) return; submissions.delete(draftKey); photoDrafts.delete(draftKey); drafts.delete(draftKey); keptDrafts.delete(draftKey); drafts.delete(nameKey(original)); keptDrafts.delete(nameKey(original)); if (selected?.id === original) { await loadConversation(); } }); }); // CHANGE
+                    void perform(async () => {
+                        const name = drafts.get(nameKey(original));
+                        input.readOnly = true;
+                        try {
+                            let attempt = submissions.get(draftKey);
+                            if (!attempt) {
+                                const revision = await saveDraft(draftKey);
+                                if (scope !== generation || selected?.id !== original) return;
+                                attempt = { text, ...(photos?.length ? { photos: [...photos] } : {}),
+                                    operationId: revision || root.crypto.randomUUID(), ...(revision ? { draftRevision: revision } : {}),
+                                    ...(!page.latestOrdinal && selected.participants && name?.trim() ? { name: name.trim() } : {}) };
+                                submissions.set(draftKey, attempt);
+                            }
+                            await service.send(conversationInput(attempt));
+                        } catch (error) {
+                            if (scope !== generation) return;
+                            if (!submissions.has(draftKey) || ['MEMBER_MESSAGE_REJECTED', 'MEMBER_IDENTITY_CHANGED'].includes(error.code)) {
+                                submissions.delete(draftKey); input.readOnly = false;
+                            } else send.textContent = 'Confirm send';
+                            throw error;
+                        }
+                        if (scope !== generation) return;
+                        submissions.delete(draftKey); storedDrafts.delete(draftKey); changedPhotos.delete(draftKey);
+                        photoDrafts.delete(draftKey); drafts.delete(draftKey); keptDrafts.delete(draftKey);
+                        drafts.delete(nameKey(original)); keptDrafts.delete(nameKey(original));
+                        if (selected?.id === original) await loadConversation();
+                    });
+                });
                 input.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); } }); detail.append(form);
             }
             const listRows = inbox?.rows?.filter(row => row.groupKey === selected.groupKey) || []; if (!listRows.some(row => row.id === selected.id)) listRows.unshift(selected); renderLayout(listRows, detail); // CHANGE
@@ -785,8 +876,11 @@
         } // NEW
         document.addEventListener('keydown', guardKeys, true); document.addEventListener('keydown', containGuideTab, true); document.addEventListener('pointerdown', outsidePointer, true); document.addEventListener('click', outsideClick, true); document.addEventListener('focusin', rememberEditingFocus, true); // CHANGE
         (ui.destroyFunctions ||= []).push(() => { disposed = true; reset(); clearTimeout(timer); root.removeEventListener('resize', position); root.removeEventListener('focus', schedule); document.removeEventListener('keydown', guardKeys, true); document.removeEventListener('keydown', containGuideTab, true); document.removeEventListener('pointerdown', outsidePointer, true); document.removeEventListener('click', outsideClick, true); document.removeEventListener('focusin', rememberEditingFocus, true); }); // CHANGE
-        service.onStatus(schedule); root.trellisIdentity.onLocked(reset); root.trellisIdentity.onStatus(status => void identityChanged(status)); root.addEventListener('resize', position); root.addEventListener('focus', schedule);
-        service.onOpen?.(target => { if (identity?.identityId === target.identityId) { if (target.workflow?.kind === 'change-rejection') void perform(() => openWorkflow(target.workflow)); else void open({ ...target, view: 'conversation' }); } }); // CHANGE
+        const offStatus = service.onStatus(schedule), offLock = root.trellisIdentity.onLocked(reset);
+        const offIdentity = root.trellisIdentity.onStatus(status => void identityChanged(status));
+        root.addEventListener('resize', position); root.addEventListener('focus', schedule);
+        const offOpen = service.onOpen?.(target => { if (identity?.identityId === target.identityId) { if (target.workflow?.kind === 'change-rejection') void perform(() => openWorkflow(target.workflow)); else void open({ ...target, view: 'conversation' }); } });
+        ui.destroyFunctions.push(() => { offStatus?.(); offLock?.(); offIdentity?.(); offOpen?.(); });
         const controller = { open, bind, hide, subscribeSummary, subscribeSourceStatus, retrySources, refresh: refreshSummary, getState: () => ({ view, expanded, visible, conversationId: selected?.id }) }; instances.set(ui, controller); // CHANGE
         void identityChanged(); return controller;
     }

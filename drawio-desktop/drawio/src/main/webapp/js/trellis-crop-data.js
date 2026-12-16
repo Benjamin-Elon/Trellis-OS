@@ -29,6 +29,11 @@
         const sources = input(evidence, 'Shared sources (optional, one per line)', 'textarea'); // CHANGE
         const notes = input(evidence, 'Shared notes (optional)', 'textarea'); // CHANGE
         const templateLabel = node('label', null, panel), templates = node('input', null, templateLabel); templates.type = 'checkbox'; templateLabel.appendChild(doc.createTextNode('Include task templates'));
+        const artLabel = node('label', null, panel), illustrations = node('input', null, artLabel);
+        illustrations.type = 'checkbox';
+        artLabel.appendChild(doc.createTextNode('Generate crop illustrations'));
+        const cost = node('small', 'Additional API charges apply for each crop and retry. Updates keep existing images unless you enable generation.', panel);
+        let artMode = null;
         const actions = node('div', null, panel); actions.className = 'trellis-crop-controls';
         const generate = button('Generate crop data', generateAll, 'add'), cancel = button('Cancel generation', () => { stop(); status.textContent = 'Generation cancelled. Completed results remain available; nothing has been saved.'; renderQueue(); }, 'close'); actions.append(generate, cancel);
         const status = node('p', '', panel); status.setAttribute('role', 'status'); status.style.whiteSpace = 'pre-line';
@@ -69,13 +74,22 @@
                 comparisons.set(field, { label, wrapper, styles, title, description, refresh }); field.addEventListener('input', refresh); refresh(); // CHANGE
             }
         }
+        function syncMode() {
+            const artKey = mode === 'batch' ? mode : String(adapter.plantId() || 'new');
+            if (artKey !== artMode) {
+                illustrations.checked = mode === 'batch' || !adapter.plantId();
+                artMode = artKey;
+            }
+        }
         function enable() {
             const generationBlocked = busy || saving || stale || !!keyNotice && !keyNotice.canGenerate(); const generationReason = stale ? 'Reopen the crop editor because its profile or editing authority changed.' : saving ? 'Wait for the crop save to finish.' : busy ? 'Wait for the current crop generation to finish.' : keyNotice && !keyNotice.canGenerate() ? 'Set up the required API key before generating crop data.' : ''; generate.title = generationReason || 'Generate reviewable crop data; results are not saved until you save them.'; cancel.title = saving ? 'Wait for the crop save to finish.' : !busy ? 'There is no crop generation to cancel.' : 'Stop generation; completed results remain available and nothing is saved.'; retry.title = generationReason || (!entries.some(entry => entry.error && !entry.exists) ? 'There are no failed crops to retry.' : 'Retry only the failed crops.'); // NEW: manual editing, list review and saving do not depend on credentials. // CHANGE: P2 tooltip scope and prerequisites.
             generate.disabled = suggest.disabled = generationBlocked; retry.disabled = generationBlocked || !entries.some(entry => entry.error && !entry.exists); // CHANGE
             for (const control of review.querySelectorAll('[data-crop-generation-action]')) control.disabled = generationBlocked; // NEW
             reviewList.disabled = busy || saving || stale; // NEW
             cancel.disabled = !busy || saving; tabSingle.disabled = tabBatch.disabled = busy || saving || stale;
-            for (const el of [request, names, sources, notes, templates]) el.disabled = busy || saving || stale;
+            syncMode();
+            artLabel.hidden = cost.hidden = !bridge.illustrate;
+            for (const el of [request, names, sources, notes, templates, illustrations]) el.disabled = busy || saving || stale;
             for (const el of extras.querySelectorAll('[data-crop-request-input]')) el.disabled = busy || saving || stale; // NEW: generation uses a stable reviewed request.
             adapter.lockSelectors(mode === 'batch' || busy || saving || stale);
             adapter.lockFields?.(mode === 'single' && busy || saving || stale); // NEW
@@ -156,6 +170,28 @@
             if (!entry.bundle) { node('p', entry.exists ? 'This crop already exists; batches only add new crops.' : 'Generate this entry to review its crop data.', meta); return; }
             const bundle = entry.bundle;
             if (entry.saved) { node('p', 'Saved to the garden reference draft.', meta); return; }
+            if (bridge.illustrate) {
+                const review = details('Crop illustrations');
+                review.open = !!entry.images || !!entry.artError;
+                if (entry.artError) node('p', entry.artError, review);
+                node('small', 'Each generation or retry uses a paid image request.', review);
+                const row = node('div', null, review);
+                row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0';
+                const retry = (parent, title, role) => {
+                    const control = button(title, () => retryArt(entry, role), 'open');
+                    control.dataset.cropGenerationAction = 'true'; parent.appendChild(control);
+                };
+                if (entry.images) for (const role of root.TrellisCropArt.roles) {
+                    const block = node('div', null, row), img = node('img', null, block);
+                    img.width = img.height = 76; img.alt = role; img.style.display = 'block'; img.src = entry.images[role];
+                    retry(block, 'Retry ' + role, role);
+                }
+                retry(review, entry.images ? 'Regenerate set' : 'Generate illustrations');
+                if (entry.images) {
+                    const discard = button('Discard new artwork', () => { delete entry.images; delete entry.artwork; renderExtras(entry); enable(); }, 'close');
+                    discard.dataset.cropGenerationAction = 'true'; review.appendChild(discard);
+                }
+            }
             const warnings = details(`Sources and estimates${bundle.warnings.length ? ` — ${bundle.warnings.length} warnings` : ''}`);
             for (const message of bundle.warnings) node('p', message, warnings);
             node('p', `Generated ${bundle.provenance.generatedAt}. Estimated crop values; source links were not fetched.`, warnings);
@@ -245,9 +281,25 @@
                             const previous = item.original?.templates?.find(value => value.method_id === template.method_id); // NEW
                             if (template.instructionsUnavailable && previous) template.template = C.clone(previous.template); // NEW
                         } // NEW
-                        item.bundle = bundle; item.checked = true; // CHANGE
-                        if (mode === 'single') { await adapter.apply(bundle); compare(before); renderExtras(item); }
-                        else if (!selected || selected === item) { selected = item; await adapter.apply(bundle); renderExtras(item); }
+                        item.bundle = bundle; item.checked = true;
+                        delete item.images; delete item.artwork; item.artError = '';
+                        if (mode === 'single') { await adapter.apply(bundle); compare(before); }
+                        else if (!selected || selected === item) { selected = item; await adapter.apply(bundle); }
+                        if (version !== epoch) break;
+                        if (active() === item) { renderExtras(item); enable(); }
+                        if (illustrations.checked && bridge.illustrate) {
+                            try {
+                                const src = await bridge.illustrate({ requestId, name: item.name, perennial: !!bundle.crop.row.perennial });
+                                if (version !== epoch) break;
+                                await acceptArt(item, src, version);
+                            } catch (error) {
+                                if (version !== epoch) break;
+                                item.artError = 'Artwork unavailable. You can retry or save the crop without it. ' + error.message;
+                                bundle.warnings.push(item.artError);
+                            }
+                            if (version !== epoch) break;
+                            if (active() === item) renderExtras(item);
+                        }
                     } catch (error) { if (version !== epoch) break; item.error = error.message; }
                     finally { item.running = false; }
                     renderQueue();
@@ -256,6 +308,26 @@
             } catch (error) { showError(error.message); busy = false; }
             finally { for (const item of targets) item.running = false; enable(); }
             } finally { if (generationLoading === loadingScope) generationLoading = null; if (loadingScope) await loadingScope.finish().catch(() => {}); } // CHANGE
+        }
+        async function acceptArt(item, src, version, role) {
+            const edge = role ? 1 : 2, images = await root.TrellisCropSheet.split(src, edge, edge);
+            if (version !== epoch) return;
+            guard();
+            item.images = role ? { ...item.images, [role]: images[0] }
+                : Object.fromEntries(root.TrellisCropArt.roles.map((key, i) => [key, images[i]]));
+            if (item.artError) item.bundle.warnings = item.bundle.warnings.filter(value => value !== item.artError);
+            item.artError = ''; delete item.artwork;
+        }
+        async function retryArt(item, role) {
+            if (busy || saving || stale) return;
+            saveActive();
+            await perform('illustrate', { name: item.bundle.crop.row.plant_name, perennial: !!item.bundle.crop.row.perennial, role }, async src => {
+                const version = epoch;
+                await acceptArt(item, src, version, role);
+                if (version !== epoch) return;
+                if (active() === item) renderExtras(item);
+                renderQueue(); status.textContent = 'Review illustrations before saving.';
+            });
         }
         async function retryExtra(item, step) {
             const loadingScope = root.TrellisLoading?.begin('crop-generation', { owner: panel }); // NEW: explicit work owns temporary background scheduling.
@@ -280,12 +352,25 @@
         keyNotice = ui?.actions?.get?.('trellisApiKeys') && ui.__trellisApiKeysUI?.installNotice({ container: panel, kind: 'crop', isActive: () => { guard(); return true; }, onChange: enable, focusTarget: () => generate }); // NEW
         enable();
         return {
+            syncMode,
             handlesSave: () => mode === 'batch' || !!single?.bundle,
             async save() {
                 guard(); if (busy || saving) throw new Error('Wait for generation or cancel it before saving.'); saveActive(); clearError(); // CHANGE
                 const selectedEntries = mode === 'batch' ? entries.filter(item => item.checked && item.bundle && !item.exists && !item.saved) : [single];
                 saving = true; enable();
-                try { const result = await C.saveBundles(context, selectedEntries, adapter.methods, guard); for (const item of selectedEntries) item.saved = true; clearComparisons(); renderExtras(active()); renderQueue(); return result; }
+                try {
+                    for (const item of selectedEntries) {
+                        if (!item.images || item.artwork) continue;
+                        guard();
+                        const current = root.Trellis?.sharing?.context?.();
+                        try {
+                            item.artwork = await root.trellisShare.storeCropArtwork({ images: item.images, diagramId: current?.diagramId, documentGeneration: current?.documentGeneration });
+                        } catch (err) {
+                            throw Error('Could not store artwork for ' + item.name + '. Retry saving or discard new artwork to save just the crop. ' + err.message);
+                        }
+                        guard();
+                    }
+                    const result = await C.saveBundles(context, selectedEntries, adapter.methods, guard); for (const item of selectedEntries) item.saved = true; clearComparisons(); renderExtras(active()); renderQueue(); return result; }
                 finally { saving = false; enable(); }
             },
             load() { stop(); if (mode === 'single') { single = null; clearComparisons(); extras.replaceChildren(); } },

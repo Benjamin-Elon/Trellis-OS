@@ -38,6 +38,47 @@ test('backup readiness requires a fresh matching nonce and expires independently
     await backup.pulse(f.state); for (let i = 0; i < 80 && !owner.readyDevices().length; i++) { await new Promise(resolve => setTimeout(resolve, 10)); await owner.pulse(f.state); } assert.deepEqual(owner.readyDevices(), ['B']); // NEW
 }); // NEW
 
+test('shutdown keeps the last eligible offer only within its deadline', async t => {
+    const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path');
+    const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js');
+    const { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js');
+    for (const outcome of ['delayed', 'expired', 'cancelled', 'fallback']) {
+        const f = fixture(), folder = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-shutdown-offer-'));
+        f.canvas.folderPath = folder;
+        t.after(() => fs.rm(folder, { recursive: true, force: true }));
+        let time = 0;
+        const publications = [];
+        const store = {
+            snapshot: async () => f.state,
+            checkpoint: async () => {},
+            coordinationPosition: async () => ({ epoch: f.state.epoch, sequence: f.state.sequence, hash: f.state.headHash, checkpointId: f.checkpointId }),
+            beginCoordinatorHandoff: async record => publications.push(record.payload.successorDeviceId)
+        };
+        const controller = createCoordinatorController({
+            canvas: f.canvas, deviceId: 'A', keys: f.pairs.A, store, writeAtomic, writeImmutable,
+            monotonic: () => time, now: () => 100000 + time
+        });
+        const devices = new Set(outcome === 'fallback' ? ['B', 'C'] : ['B']);
+        const root = path.join(folder, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.garden, 'coordination');
+        const offer = async () => JSON.parse(await fs.readFile(path.join(root, 'offers/A.json'), 'utf8')).payload;
+        await controller.requestHandoff(devices, undefined, { deadline: 130000 });
+        const first = await offer();
+        assert.equal(first.successorDeviceId, 'B');
+        time = 11000;
+        await controller.tick(devices);
+        assert.equal((await offer()).successorDeviceId, outcome === 'fallback' ? 'C' : 'B');
+        assert.equal(controller.status().draining, true, outcome);
+        if (outcome === 'expired') time = 30000;
+        if (outcome === 'cancelled') controller.cancel();
+        const successor = f.canvas.members.find(member => member.deviceId === 'B');
+        const ready = coordinatorReadiness(f.canvas, f.state, f.checkpointId, successor, f.pairs.B.privateKey);
+        await writeAtomic(path.join(root, 'ready', first.id + '.json'), JSON.stringify(ready));
+        await controller.tick(devices);
+        assert.deepEqual(publications, outcome === 'delayed' ? ['B'] : [], outcome);
+        if (outcome === 'expired' || outcome === 'cancelled') assert.equal(controller.status().draining, false);
+    }
+});
+
 test('an unanswered withdrawal offer tries the next candidate and a late abandoned reply cannot transfer authority', async t => { // NEW
     const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path'); // NEW
     const { createCoordinatorController } = await import('../src/main/trellis-coordinator-controller.js'), { writeAtomic, writeImmutable } = await import('../src/main/trellis-syncthing-service.js'); // NEW

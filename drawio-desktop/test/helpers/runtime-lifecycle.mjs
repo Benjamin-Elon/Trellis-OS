@@ -3,6 +3,19 @@ import fs from 'node:fs/promises'; // CHANGE
 import os from 'node:os'; // CHANGE
 import path from 'node:path'; // CHANGE
 
+/** Run real peers with discovery disabled. A scenario owns its address book.
+ * TCP can be diagnosed separately without changing readiness or cleanup checks.
+ */
+export function loopbackPeer(addresses, protocol = process.env.TRELLIS_TEST_LOOPBACK_PROTOCOL || 'quic') {
+    if (!['quic', 'tcp'].includes(protocol)) throw new Error('Expected a quic or tcp loopback protocol.');
+    return {
+        loopbackOnly: true,
+        loopbackProtocol: protocol,
+        onListening: ({ deviceId, port }) => addresses.set(deviceId, [protocol + '://127.0.0.1:' + port]),
+        deviceAddresses: id => addresses.get(id) || ['dynamic']
+    };
+}
+
 /** Label a single awaited workflow step, including startup calls before convergence polling begins. */ // CHANGE
 export async function runtimeOperation(label, operation, timeoutMs = 60000) { // CHANGE
     const started = Date.now(); let timer, outcome = 'failed'; console.log('RUNTIME_OPERATION:', JSON.stringify({ label, phase: 'started', at: started })); // CHANGE

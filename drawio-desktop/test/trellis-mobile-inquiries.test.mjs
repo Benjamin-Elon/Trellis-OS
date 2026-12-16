@@ -7,10 +7,28 @@ import { decideInquiry, inquiryId, inquiryInbox, inquiryScope } from '../src/mai
 import { createMemberMessageArchive, applyMemberMessageRecord, memberConversationId } from '../src/main/trellis-member-messages.js'; // NEW
 import { writeImmutable } from '../src/main/trellis-file-persistence.js'; // NEW
 import { attentionCount } from '../android-companion/www/field-community.js'; // NEW
+import { communityStorage } from '../android-companion/www/field-community-store.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { requiredCoordinatorExtensions } from '../src/main/trellis-coordinator-policy.js';
+
+test('a nonmember resumes their introduction after restart without polling departed empty inboxes', async () => {
+    const { db, nativeCall, session, client } = await phoneParticipant('http://127.0.0.1');
+    const store = communityStorage(db, nativeCall, session);
+    const initial = await store.load(), saved = structuredClone(initial);
+    const listing = communityId => ({ anchor: 'anchor', entry: { communityId } });
+    saved.communities.gone = { listing: listing('gone'), status: 'left' };
+    saved.inquiries = {
+        gone: { listing: listing('gone'), rows: [] },
+        offer: { listing: listing('offer'), rows: [], refreshAfter: Date.now() }
+    };
+    await store.commit(initial, saved, () => {});
+    await client.refreshPending();
+    await client.refreshPending();
+    const jobs = Object.values((await client.view()).requests);
+    assert.deepEqual(jobs.map(job => [job.operation, job.listing.entry.communityId]), [['inquiry-inbox', 'offer']]);
+});
 
 test('public inquiries bind one request and publisher, survive withdrawal and never grant membership', async t => { // CHANGE
     const wire = globalThis.TrellisMobileCommunity, identity = globalThis.TrellisIdentityProtocol;
@@ -54,6 +72,13 @@ test('public inquiries bind one request and publisher, survive withdrawal and ne
     const withdrawn = { ...accepted.state, publications: {} };
     const [history] = inquiryInbox(withdrawn, requester, sender.endpoint);
     assert.equal(history.status, 'accepted'); assert.equal(history.available, false);
+    const revoked = { ...withdrawn, explicitMembers: { ...withdrawn.explicitMembers, [requester]: { devices: [] } } };
+    assert.throws(() => decideInquiry({ ...state, explicitMembers: revoked.explicitMembers }, anchor, first), /device was removed/);
+    assert.throws(() => decideInquiry({ ...pending.state, explicitMembers: revoked.explicitMembers }, anchor, accept), /device was removed/);
+    assert.deepEqual(inquiryInbox(revoked, requester, sender.endpoint), []);
+    assert.deepEqual(inquiryInbox(revoked, publisher, recipient.endpoint), []);
+    assert.throws(() => inquiryScope(revoked, anchor, id, 'unused'), /device was removed/);
+    assert.deepEqual(inquiryInbox({ ...withdrawn, archived: true }, requester, sender.endpoint), []);
     assert.equal(decideInquiry(withdrawn, anchor, accept).duplicate, true);
     assert.throws(() => decideInquiry({ ...pending.state, publications: {} }, anchor, accept), /withdrawn/);
     assert.throws(() => decideInquiry({ ...state, exchangeListings: {} }, anchor, first), /withdrawn/);

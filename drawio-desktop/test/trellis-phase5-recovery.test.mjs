@@ -11,6 +11,7 @@ import {createExchangeOrigin} from '../src/main/trellis-exchange-origin.js'; // 
 import {tradeTermsDigest} from '../src/main/trellis-exchange-preparation.js'; // NEW
 import {canonical,digest} from '../src/main/trellis-share-protocol.js'; // NEW
 import {writeImmutable} from '../src/main/trellis-syncthing-service.js'; // NEW
+import { proofInputReferences } from '../src/main/trellis-proof-input.js';
 const WORKER_TIMEOUT_MS=30000,BOUNDARY_TIMEOUT_MS=3*WORKER_TIMEOUT_MS+10000; // CHANGE: independently bound the crash worker, retry and verification for every discovered boundary.
 const worker=fileURLToPath(new URL('./helpers/phase5-crash-worker.mjs',import.meta.url)); // NEW
 async function configuration(f,extra={}){ // NEW
@@ -48,7 +49,17 @@ async function seedFixture(t){ // CHANGE: share only accepted setup between inde
  const request={kind:'command',operationId:permit.operationId,termsDigest,command}; // NEW
  return {f,agreement,termsDigest,permit,config,request,line}; // NEW
 } // NEW
-function receiveCommand(f,agreement,termsDigest,permit,certificate,line){return {kind:'receive',garden:f.bob.garden,actorIdentityId:'bob',reservationId:permit.reservationId,agreementId:agreement.id,termsDigest,source:{...certificate,line},lines:[{sourceIndex:0,cropRef:f.cropRef,varietyRef:'',seeds:20}]};} // NEW
+async function receiveCommand(f,agreement,termsDigest,permit,certificate,line){
+ // The receipt includes the earlier permit as well as current evidence. Stage the sender's
+ // signed records before isolating the recipient, as the live Exchange transport does.
+ const scope = { kind: 'project', id: f.alice.canvas.shareId };
+ for (const ref of proofInputReferences(certificate)) {
+     if (ref.kind === 'record' && ref.scope.kind === scope.kind && ref.scope.id === scope.id) {
+         await f.bob.store.retainProof(ref, f.alice.store.proofRepository, [{ scope }]);
+     }
+ }
+ return {kind:'receive',garden:f.bob.garden,actorIdentityId:'bob',reservationId:permit.reservationId,agreementId:agreement.id,termsDigest,source:{...certificate,line},lines:[{sourceIndex:0,cropRef:f.cropRef,varietyRef:'',seeds:20}]};
+}
 test('owner seed debit and receipt survive actual process crashes without a second physical stock effect',{timeout:120000},async t=>{ // CHANGE
  const {f,agreement,termsDigest,permit,config,request,line}=await seedFixture(t); // NEW
  await execute(t,f,config,{method:'source',request,operationId:permit.operationId,fault:'before-acceptance'}); // NEW
@@ -57,7 +68,7 @@ test('owner seed debit and receipt survive actual process crashes without a seco
  assert.equal((await execute(t,f,config,{method:'stock'})).stock.items[0].seeds,80); // NEW
  const recovered=await execute(t,f,config,{method:'source',request:{kind:'lookup',operationId:permit.operationId,termsDigest}});assert.equal(recovered.state,'accepted'); // NEW
  const retried=await execute(t,f,config,{method:'source',request});assert.deepEqual(retried.certificate.receipt,recovered.certificate.receipt); // NEW
- const receipt=receiveCommand(f,agreement,termsDigest,permit,recovered.certificate,line); // CHANGE
+ const receipt=await receiveCommand(f,agreement,termsDigest,permit,recovered.certificate,line);
  await execute(t,f,config,{method:'receipt',identityId:'bob',command:receipt,operationId:'physical-receipt',fault:'after-acceptance'}); // NEW
  const before=await execute(t,f,config,{method:'stock',identityId:'bob'});assert.equal(before.stock.items[0].seeds,120); // NEW
  await execute(t,f,config,{method:'receipt',identityId:'bob',command:receipt,operationId:'physical-receipt'});const after=await execute(t,f,config,{method:'stock',identityId:'bob'});assert.equal(after.sequence,before.sequence);assert.equal(after.stock.items[0].seeds,120); // NEW
@@ -76,5 +87,5 @@ test('CSA confirmation survives actual process loss before reply and retains fro
  assert.deepEqual(after.season.allocations,before.season.allocations);assert.deepEqual(after.season.enrollments.enrollment.collections,before.season.enrollments.enrollment.collections);assert.deepEqual(after.season.enrollments.enrollment.quote,before.season.enrollments.enrollment.quote); // NEW
 }); // NEW
 test('seed source recovery covers before and after every durable writer boundary',async t=>{const {f,config,request,permit}=await seedFixture(t);await sweep(t,f,config,{method:'source',request,operationId:permit.operationId},async boundary=>assert.equal((await execute(boundary,f,config,{method:'stock'})).stock.items[0].seeds,80));}); // CHANGE: each durable boundary owns its worker/retry/verification deadline instead of sharing one expanding aggregate timeout.
-test('seed receipt recovery covers before and after every durable writer boundary',async t=>{const {f,config,request,agreement,termsDigest,permit,line}=await seedFixture(t),accepted=await execute(t,f,config,{method:'source',request}),command=receiveCommand(f,agreement,termsDigest,permit,accepted.certificate,line);await sweep(t,f,config,{method:'receipt',identityId:'bob',command,operationId:'physical-receipt'},async boundary=>assert.equal((await execute(boundary,f,config,{method:'stock',identityId:'bob'})).stock.items[0].seeds,120));}); // CHANGE: each durable boundary owns its worker/retry/verification deadline instead of sharing one expanding aggregate timeout.
+test('seed receipt recovery covers before and after every durable writer boundary',async t=>{const {f,config,request,agreement,termsDigest,permit,line}=await seedFixture(t),accepted=await execute(t,f,config,{method:'source',request}),command=await receiveCommand(f,agreement,termsDigest,permit,accepted.certificate,line);await sweep(t,f,config,{method:'receipt',identityId:'bob',command,operationId:'physical-receipt'},async boundary=>assert.equal((await execute(boundary,f,config,{method:'stock',identityId:'bob'})).stock.items[0].seeds,120));}); // CHANGE: each durable boundary owns its worker/retry/verification deadline instead of sharing one expanding aggregate timeout.
 test('CSA collection recovery covers before and after every durable writer boundary',async t=>{const {f,config,data}=await collectionFixture(t);await sweep(t,f,config,{method:'csa',operationId:'original-confirmation',data},async boundary=>assert.equal((await execute(boundary,f,config,{method:'csa-read'})).season.pickups[0].frozen,true));}); // CHANGE: each durable boundary owns its worker/retry/verification deadline instead of sharing one expanding aggregate timeout.

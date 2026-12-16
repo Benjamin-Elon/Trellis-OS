@@ -22,7 +22,7 @@ import { createExchangeActivityIndex } from '../src/main/trellis-exchange-activi
 import { createExchangeVault } from '../src/main/trellis-exchange-vault.js'; // NEW
 import { createCoordinatorController } from '../src/main/trellis-coordinator-controller.js'; // NEW
 import { canonical, digest, signRecord } from '../src/main/trellis-share-protocol.js'; // NEW
-import { cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
+import { loopbackPeer, cleanupRuntimeServices, runtimeOperation, waitForRuntime } from './helpers/runtime-lifecycle.mjs'; // CHANGE
 
 test('native mixed Activity synchronizes linked devices and fences revoked recipients across succession and departure', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 360000 }, async t => { // NEW
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'trellis-activity-native-')), project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'), peers={},services=[],runtimes=[],clients=[],addresses=new Map(); // NEW
@@ -30,7 +30,7 @@ test('native mixed Activity synchronizes linked devices and fences revoked recip
  t.after(()=>console.log('ACTIVITY_NATIVE_DIAGNOSTICS:',JSON.stringify({lastError,lastDiagnostics}))); // NEW
  t.after(async()=>{clearInterval(timer);for(const client of clients)client.cancel();await Promise.all(clients.map(client=>client.drain()));seedOwner?.cancel();await seedTask?.catch(()=>{});for(const runtime of runtimes)runtime.cancel();await Promise.all(runtimes.map(runtime=>runtime.drain()));await cleanupRuntimeServices(services,root,{retainProfile:!complete});}); // NEW
  for(const name of ['alice','bob','successor','bob2']){ // NEW
-  let apiBase;const profile=path.join(root,name),daemon=createSyncthingService({fetch:(url,options)=>{apiBase=new URL(url).origin;return fetch(url,options);},profilePath:profile,userDataPath:profile,documentsPath:path.join(profile,'documents'),binaryRoot:path.join(project,'vendor/syncthing'),setStartup:async()=>{},onListening:({deviceId,port})=>addresses.set(deviceId,['tcp://127.0.0.1:'+port]),deviceAddresses:id=>addresses.get(id)||['dynamic']}); // CHANGE
+  let apiBase;const profile=path.join(root,name),daemon=createSyncthingService({fetch:(url,options)=>{apiBase=new URL(url).origin;return fetch(url,options);},profilePath:profile,userDataPath:profile,documentsPath:path.join(profile,'documents'),binaryRoot:path.join(project,'vendor/syncthing'),setStartup:async()=>{},...loopbackPeer(addresses)}); // CHANGE
   services.push(daemon);await daemon.start();const {deviceId}=await daemon.getTransportIdentity(),keys=JSON.parse(await fs.readFile(path.join(profile,'signing-key.json'),'utf8')); // CHANGE
   const api=async endpoint=>{const key=await fs.readFile(path.join(profile,'api-key'),'utf8'),response=await fetch(apiBase+'/rest/'+endpoint,{method:'POST',headers:{'X-API-Key':key}});await response.text();if(!response.ok)throw Error('Native metadata scan failed: '+response.status);}; // NEW
   peers[name]={deviceId,keys,daemon,api}; // NEW

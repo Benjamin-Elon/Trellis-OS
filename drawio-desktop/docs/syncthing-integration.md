@@ -128,6 +128,35 @@ with an email and effective access. This reuses the existing membership and requ
 the same authenticated Trellis identity. <!-- CHANGE --> Ordinary invitation resends invalidate device replies carrying the old
 token fingerprint. New Users invitations still expire after 14 days.
 
+## Community garden plots
+
+Select a bed and grant **Gardener** access to a person or team. This also applies to
+existing bed grants. Review current assignments before upgrading a shared project.
+Members can see the garden and work on every planting in their assigned beds,
+including crops started by a previous gardener. A bed assignment gives no right
+to move or resize the bed, change access, or configure the board. Organizers keep
+ownership of the bed. Independent permissions on the garden or board still apply.
+
+Use **Schedule Planting** to generate tasks or **Add bed task…** in the bed's
+context menu to add a manual backlog item. A task shared between plots requires
+access to all of them. Reassigning the bed transfers cultivation rights without
+changing creator credits. Review the access rows for other sources of access,
+including team assignments and garden-wide grants.
+
+Plantings remain children of the garden. The editor records a page and bed ID in
+`trellis_planting_bed` as part of placement. Both the editor and coordinator check
+the physical crop locations against the bed, including rotation. For older groups
+without a link, one unambiguous bed must contain all crop centers or, when there
+are no individual circles, the whole planting frame. An organizer must resolve
+overlaps, stale links and split placements before a bed grant can apply. There is
+no bulk conversion of files or grants.
+
+Upgrade participating editors and coordinators together. The signed peer
+compatibility record and interactive permission policy advertise `plotPolicy: 1`.
+An incompatible peer head fails validation. An editor without a matching accepted
+policy cannot use a bed grant to schedule on the shared board. Existing garden
+Gardener grants still require separate board access to generate tasks.
+
 ## Membership
 
 Each garden project has a fixed coordinator device and pinned Ed25519 public key.

@@ -158,8 +158,27 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         const snapshot = await read(value); if (snapshot.pending || snapshot.state.archived || !snapshot.state.members.has(input.identityId) || !value.canvas.members.some(member => member.deviceId === deviceId() && member.userId === input.identityId)) throw proofError('PROOF_SCOPE', 'Current community membership is required to read this display asset.'); // NEW
         const bytes = await retainImage(value, snapshot, input); // NEW
         if (bytes) { const garden = snapshot.state.gardens.find(row => row.anchor.diagramId === input.diagramId), photo = snapshot.state.evidence.get(garden.anchor.shareId).payload.projectImages[input.slot]; if (bytes.mime !== photo.mimeType || bytes.width !== photo.width || bytes.height !== photo.height) throw proofError('INVALID_PROOF', 'Display image bytes differ from their signed dimensions.'); return { mimeType: bytes.mime, dataUrl: 'data:' + bytes.mime + ';base64,' + bytes.bytes.toString('base64') }; } // NEW
-        const filename = path.join(value.directory, 'current-v' + SYNC_PROTOCOL.community, 'asset-requests', safeId(deviceId()) + '.json'), existing = await optional(filename), previous = existing && verifyRecord(existing, keys().publicKey) ? existing.payload.images || [] : [], images = [...previous.filter(image => image.ref.hash !== input.ref.hash), { diagramId: input.diagramId, slot: input.slot, ref: input.ref, nonce: makeId() }].slice(-30); // NEW
-        const request = signRecord({ schema: SYNC_PROTOCOL.community, kind: 'community-image-requests', communityId: value.entry.id, deviceId: deviceId(), identityId: input.identityId, images }, keys().privateKey); await writeAtomic(filename, canonical(request)); await announceFiles(value.canvas, [filename]); return { pending: true, ref: input.ref }; // NEW
+        // A polling reader must leave the signed file stable long enough to replicate.
+        // Only reuse a request we published in this session, after the same scope and
+        // membership checks above. A later retry gets a new nonce to wake the publisher.
+        const filename = path.join(value.directory, 'current-v' + SYNC_PROTOCOL.community, 'asset-requests', safeId(deviceId()) + '.json');
+        const existing = await optional(filename);
+        const previous = existing && verifyRecord(existing, keys().publicKey) && existing.payload.identityId === input.identityId ? existing.payload.images || [] : [];
+        const pending = value.pendingImages || (value.pendingImages = new Map());
+        const prior = pending.get(input.ref.hash);
+        if (prior && monotonic() - prior.sentAt < 10000 && previous.some(image =>
+            image.nonce === prior.nonce && image.diagramId === input.diagramId && image.slot === input.slot && canonical(image.ref) === canonical(input.ref))) {
+            return { pending: true, ref: input.ref };
+        }
+        const nonce = makeId();
+        const images = [...previous.filter(image => image.ref.hash !== input.ref.hash), { diagramId: input.diagramId, slot: input.slot, ref: input.ref, nonce }].slice(-30);
+        const request = signRecord({ schema: SYNC_PROTOCOL.community, kind: 'community-image-requests', communityId: value.entry.id, deviceId: deviceId(), identityId: input.identityId, images }, keys().privateKey);
+        await writeAtomic(filename, canonical(request));
+        await announceFiles(value.canvas, [filename]);
+        pending.delete(input.ref.hash);
+        pending.set(input.ref.hash, { nonce, sentAt: monotonic() });
+        if (pending.size > 30) pending.delete(pending.keys().next().value);
+        return { pending: true, ref: input.ref };
     } // NEW
     /** Each directory reuses the durable device uptime journal and exact known signed slots. */ // NEW
     let serviceUptime; // NEW
@@ -169,9 +188,15 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
         await serviceUptime.tick(true); // NEW: sample between five-minute publications so scheduler gaps cannot become fabricated downtime. // NEW
         const folder = path.join(value.directory, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.community, 'coordination', 'uptime'); // NEW
         if (!value.uptimeAt || Date.now() - value.uptimeAt >= 300000) { const report = await serviceUptime.report(value.canvas), filename = path.join(folder, safeId(deviceId()) + '.json'); await writeAtomic(filename, JSON.stringify(report)); await announceFiles(value.canvas, [filename]); value.uptimeAt = Date.now(); } // NEW
-        if (value.canvas.coordinatorDeviceId !== deviceId()) return; // NEW
-        let accepted = 0; // NEW
-        for (const candidate of communityCoordinatorCandidates(value.canvas, snapshot.state)) { // NEW
+        if (value.canvas.coordinatorDeviceId !== deviceId()) return;
+        const candidates = communityCoordinatorCandidates(value.canvas, snapshot.state);
+        // On restart the local head can still name us after a hosted takeover.
+        // Keep sampling, but don't advance that head with telemetry before the
+        // replica answers a fresh signed challenge for the incumbent epoch.
+        const backup = candidates.find(candidate => candidate.source === 'hosted' && candidate.deviceId !== deviceId());
+        if (backup && !value.controller.readyDevices().includes(backup.deviceId)) return;
+        let accepted = 0;
+        for (const candidate of candidates) {
             if (accepted >= 10) break; const report = await optional(path.join(folder, safeId(candidate.deviceId) + '.json')); // NEW
             if (!report || report.payload?.sequence <= snapshot.state.coordination.reports?.[candidate.deviceId]?.payload.sequence) continue; // NEW
             const current = await read(value), record = signRecord({ schema: SYNC_PROTOCOL.community, id: 'uptime-' + digest(canonical(report)), kind: 'coordination', communityId: value.entry.id, clock: current.state.clock + 1, parents: current.state.heads, authorDeviceId: deviceId(), actorIdentityId: null, evidenceHashes: [], data: { operation: 'report', at: Date.now(), report } }, keys().privateKey); // NEW

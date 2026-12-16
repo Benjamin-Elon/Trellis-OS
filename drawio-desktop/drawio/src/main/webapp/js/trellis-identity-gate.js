@@ -16,7 +16,7 @@
     /** Informational progress never offers a route around acceptance. */ // NEW
     function progress(controller, step) { // NEW
         const indicator = node('ol', null, 'trellis-identity-progress'); indicator.setAttribute('aria-label', 'Create identity progress'); // NEW
-        for (const [index, label] of ['Personal terms & oath', 'Identity & password'].entries()) { const item = node('li', label); item.dataset.step = String(index + 1); if (index + 1 === step) item.setAttribute('aria-current', 'step'); if (index + 1 < step) item.dataset.complete = 'true'; indicator.append(item); } controller.heading.before(indicator); // CHANGE
+        for (const [index, label] of ['License & oath', 'Identity & password'].entries()) { const item = node('li', label); item.dataset.step = String(index + 1); if (index + 1 === step) item.setAttribute('aria-current', 'step'); if (index + 1 < step) item.dataset.complete = 'true'; indicator.append(item); } controller.heading.before(indicator); // CHANGE
     } // NEW
     function view(controller, name, title) { controller.panel.dataset.onboardingScreen = name; if (title) { controller.heading.textContent = title; controller.overlay.setAttribute('aria-label', title); } controller.body.scrollTop = 0; } // NEW
     function feedback(host, error) { host.textContent = error?.message || error || ''; host.setAttribute('data-feedback-tone', error ? 'error' : ''); if (error) host.scrollIntoView?.({ block: 'nearest' }); } // CHANGE: footer submissions must reveal feedback inside the scrolling body.
@@ -64,6 +64,10 @@
         }); // NEW
         for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'dblclick', 'keypress', 'keyup']) overlay.addEventListener(type, event => event.stopPropagation()); // NEW
         const retainFocus = event => { if (!overlay.contains(event.target)) panel.focus(); }; document.addEventListener('focusin', retainFocus, true); controller.removeFocus = () => document.removeEventListener('focusin', retainFocus, true); // NEW: background plugin callbacks cannot move keyboard focus outside the gate.
+        // Startup can wait for authentication before the editor reaches its own splash handoff.
+        // The identity panel is ready to take focus, including during credential discovery.
+        const startup = document.querySelector('#geInfo.trellis-startup-splash');
+        if (startup) root.TrellisStartupSplash?.ready(startup, controller.ui);
         if (!waitForVisuals) void controller.loading?.pauseForInput('identity-input'); // NEW
         panel.focus(); return body; // NEW
     } // NEW
@@ -98,10 +102,17 @@
     } // NEW
     async function complete(controller, state) { // NEW
         if (!state.session || state.licenseStatus !== 'accepted') throw new Error('Login and license acceptance must finish before continuing.'); // NEW
-        if (state.profileRequired) return showProfile(controller, state); // NEW: license acceptance and every startup route share the same profile gate.
-        const version = controller.version, epoch = controller.sessionEpoch; // NEW
-        await root.TrellisPreferences?.prepareSession(controller.ui, state.session); // CHANGE: optional preference failures never retain authentication.
-        if (version !== controller.version || epoch !== controller.sessionEpoch) return; // NEW
+        const version = controller.version, epoch = controller.sessionEpoch;
+        const pending = controller.newProjectPreference;
+        if (pending || !state.profileRequired) {
+            await root.TrellisPreferences?.prepareSession(controller.ui, state.session);
+            if (version !== controller.version || epoch !== controller.sessionEpoch) return;
+            if (pending && pending.owner.identityId === state.session.identityId && pending.owner.generation === state.session.generation) {
+                root.TrellisProjectLicense.projectDefaults(controller.ui)?.patch({ commercial: pending.commercial });
+            }
+            controller.newProjectPreference = null;
+        }
+        if (state.profileRequired) return showProfile(controller, state);
         controller.session = state.session; controller.ready = true; controller.logoutNotice = null; controller.ui.__trellisIdentityLicense = state.license; // CHANGE
         const home = controller.ui.__trellisGardenHome; if (home) home.session = state.session; // NEW
         removeScreen(controller); void controller.loading?.finish(); controller.loading = null; // CHANGE
@@ -138,8 +149,8 @@
             revealLogin(controller); const body = controller.body, formHost = node('div', null, 'trellis-home-panel'), status = node('p'); status.setAttribute('role', 'status'); body.append(formHost, status); // NEW
             if (controller.logoutNotice) { const notice = node('p', controller.logoutNotice); notice.setAttribute('role', 'status'); formHost.before(notice); } // CHANGE
             const alternatives = node('div', null, 'trellis-identity-gate-actions'); alternatives.append(action('Create identity', () => showLicense(controller, true), 'add'), action('Connect existing identity', () => showConnect(controller))); body.append(alternatives, node('p', 'Your identity works offline on this device.', 'trellis-home-muted')); // CHANGE
-            const information = node('details', null, 'trellis-home-panel'); information.append(node('summary', 'License information & support'), node('p', 'Each person accepts the Trellis terms using their own identity. A project’s use category is recorded separately in Garden Settings. Written approval is still required before commercial use of Trellis plugin files.')); // CHANGE
-            for (const [label, href] of [['Explore Trellis', 'https://github.com/Benjamin-Elon/trellis-studio'], ['Contact Benjamin', 'mailto:Benjaminelon@gmail.com']]) { const link = node('a', label); link.href = href; link.target = '_blank'; link.rel = 'noopener'; information.append(link, document.createTextNode(' ')); } // CHANGE
+            const information = node('details', null, 'trellis-home-panel'); information.append(node('summary', 'License information & support'), node('p', 'Each person accepts the Trellis terms using their own identity. A project’s use category is recorded separately in Garden Settings. Ordinary commercial work is allowed. Written approval is required for publicly traded companies, their controlled entities and anyone acting for them, including for evaluation.')); // CHANGE
+            for (const [label, href] of [['Explore Trellis', 'https://github.com/Benjamin-Elon/trellis-studio'], ['Contact us about licensing', 'mailto:Benjaminyelon@gmail.com?subject=TrellisOS%20licensing']]) { const link = node('a', label); link.href = href; link.target = '_blank'; link.rel = 'noopener'; information.append(link, document.createTextNode(' ')); } // CHANGE
             body.append(information); controller.footer.append(action('Quit Trellis', () => root.electron.request({ action: 'exit' }), 'close')); // CHANGE: logged-out information contains no saved signer's details.
             if (!identities.length) { view(controller, 'login', 'Welcome to Trellis'); controller.header.querySelector('.trellis-identity-gate-intro').textContent = 'Your garden planning starts with your own identity.'; formHost.append(node('h2', 'Let’s get you started'), node('p', 'No identity is installed on this device. Create one or connect an existing identity to get started.')); alternatives.querySelector('button').focus(); return; } // CHANGE
             root.TrellisGardenHome.mountIdentityLogin(formHost, data.identities, { status, onBusy: busy => { controller.busy = busy; if (version === controller.version) { controller.panel.querySelectorAll('.trellis-identity-gate-actions button,.trellis-identity-gate-footer button,.trellis-identity-password button').forEach(control => { control.disabled = busy; }); if (!busy && status.textContent) status.scrollIntoView?.({ block: 'nearest' }); } }, onCancel: () => showLogin(controller), onSuccess: result => { controller.ui.__trellisGardenHome.persistenceWarning = result?.persistenceWarning || null; return refresh(controller); } }); // CHANGE
@@ -150,14 +161,41 @@
     } // NEW
     /** Reuse the complete existing oath ritual; only its storage and completion destination change. */ // NEW
     function showLicense(controller, creating, changing = false) { // NEW
-        const body = screen(controller, 'Welcome to Trellis', creating ? 'A little introduction before you create your identity.' : 'Complete personal acceptance for this identity and its connected devices.'), version = controller.version, owner = controller.session; view(controller, 'introduction'); if (creating) progress(controller, 1); // CHANGE
+        const renewing = !creating && !changing;
+        const title = renewing ? 'Updated License & Terms' : creating ? 'Welcome to Trellis' : 'License & oath';
+        const introduction = renewing
+            ? 'Trellis has updated its licensing terms. Please review and accept the updated terms to continue using your existing identity. Your gardens and account information will be preserved.'
+            : creating ? 'A support structure for projects that grow food, people, and shared capacity.' : 'Review the license for this identity and its connected devices.';
+        const body = screen(controller, title, introduction), version = controller.version, owner = controller.session;
+        view(controller, 'introduction');
+        if (creating) progress(controller, 1);
         const leave = action(changing ? 'Cancel' : creating ? 'Back to log in' : 'Log out', async () => { // NEW
-            if (controller.busy) return; controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null; // CHANGE
+            if (controller.busy) return; controller.draftCommercial = false; controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null;
             if (changing) { removeScreen(controller); return; } if (creating) return showLogin(controller); // NEW
             try { await root.trellisIdentity.lock(); } catch (error) { feedback(message, error); } // NEW
         }, 'close'), message = node('p'); message.setAttribute('role', 'status'); // NEW
-        const wizard = new root.SplashDialog(controller.ui, { personalAcceptance: true, onboarding: true, license: null, prefill: controller.draftLicense || (!creating ? controller.ui.__trellisIdentityLicense : null), onStage: (stage, controls) => { // CHANGE: presentation moves the original controls without replacing their handlers.
-            if (version !== controller.version) return; view(controller, stage, stage === 'oath' ? 'Personal terms & oath' : 'Welcome to Trellis'); controller.footer.replaceChildren(...(stage === 'oath' ? controls : [leave, ...controls])); controller.header.querySelector('.trellis-identity-gate-intro').textContent = stage === 'oath' ? 'Read the terms, listen to the oath, and accept them for your identity.' : 'A support structure for projects that grow food, people, and shared capacity.'; controller.heading.tabIndex = -1; controller.heading.focus(); // NEW
+        // Keep the shared wizard mounted so its footer handlers survive stage changes.
+        const signedIn = node('p', 'Signed in as ' + (owner?.username || ''), 'trellis-home-panel');
+        const wizardHost = node('div');
+        const preference = creating && root.TrellisProjectLicense?.preferenceField?.(controller.ui, true);
+        const defaults = node('div', null, 'trellis-home-panel');
+        if (preference) {
+            preference.input.value = controller.draftCommercial ? 'commercial' : 'personal';
+            preference.input.addEventListener('change', () => { controller.draftCommercial = preference.input.value === 'commercial'; });
+            defaults.append(preference.label, node('p', 'Personal includes garden and household planning. Commercial adds sales and CSA tools. You can change this default on this device in User Preferences. It is separate from your signature.', 'trellis-home-muted'));
+        }
+        function renderStage(stage) {
+            defaults.hidden = stage !== 'oath';
+            wizardHost.hidden = !creating && stage === 'introduction';
+            signedIn.hidden = !wizardHost.hidden;
+        }
+        const wizard = new root.SplashDialog(controller.ui, { personalAcceptance: true, onboarding: true, license: null, prefill: controller.draftLicense || (!creating ? controller.ui.__trellisIdentityLicense : null), onStage: (stage, controls) => {
+            if (version !== controller.version) return;
+            view(controller, stage, stage === 'oath' && !renewing ? 'License & oath' : title);
+            renderStage(stage);
+            controller.footer.replaceChildren(...(stage === 'oath' ? controls : [leave, ...controls]));
+            controller.header.querySelector('.trellis-identity-gate-intro').textContent = stage === 'oath' ? 'Review the terms and read or listen to the oath.' : introduction;
+            controller.heading.tabIndex = -1; controller.heading.focus();
         }, onComplete: async license => { // CHANGE: never prefill a new identity from installation-wide or another identity's details.
             if (version !== controller.version) return; // NEW
             if (creating) { controller.draftLicense = license; showCreate(controller); return; } // NEW
@@ -168,23 +206,42 @@
                 if (changing) { controller.ui.hideDialog(); controller.ui.showSplash(true); } // NEW
             } finally { controller.busy = false; } // NEW
         } }); // NEW
-        controller.wizard = wizard; wizard.container.dataset.identityOnboarding = 'true'; body.append(wizard.container); const actions = wizard.container.querySelector('.trellis-splash-actions'); if (actions) actions.hidden = true; // NEW
-        body.append(message); // CHANGE
+        controller.wizard = wizard; wizard.container.dataset.identityOnboarding = 'true';
+        const actions = wizard.container.querySelector('.trellis-splash-actions'); if (actions) actions.hidden = true;
+        wizardHost.append(wizard.container);
+        body.append(signedIn, wizardHost, message);
+        if (preference) body.append(defaults);
+        renderStage(controller.panel.dataset.onboardingScreen);
     } // NEW
     function showCreate(controller) { // NEW
         const body = screen(controller, 'Create your identity', 'Step 2 of 2 · Identity & password'), home = controller.ui.__trellisGardenHome, status = node('p'); status.setAttribute('role', 'status'); // NEW
         view(controller, 'creation'); progress(controller, 2); // NEW
-        body.append(node('p', '✓ Personal terms & oath complete', 'trellis-identity-license-complete')); // CHANGE: the identity has no project category.
+        body.append(node('p', '✓ License & oath complete', 'trellis-identity-license-complete')); // CHANGE: the identity has no project category.
         const form = node('form', null, 'trellis-home-panel trellis-home-form'), username = field('Username'), password = field('Password', 'password'), confirm = field('Confirm password', 'password'), city = root.TrellisGardenHome.homeCityField(home, controller.draftCity, { onChange: selected => { controller.draftCity = selected; } }), keep = root.TrellisGardenHome.keepLoggedInField(); form.id = 'trellis-identity-create'; // CHANGE
         city.wrap.querySelector('.trellis-city-picker').addEventListener('toggle', () => { if (city.wrap.querySelector('details').open) city.wrap.scrollIntoView?.({ block: 'nearest' }); }); // NEW
         username.control.required = password.control.required = confirm.control.required = true; username.control.maxLength = 80; username.control.autocomplete = 'username'; password.control.autocomplete = confirm.control.autocomplete = 'new-password'; // NEW
-        username.control.value = controller.draftUsername || ''; form.append(username.wrap, password.wrap, confirm.wrap, city.wrap, keep.wrap, node('p', 'Keep your password somewhere safe. You will use it to connect other devices.', 'trellis-home-muted')); // NEW
+        const signerName = controller.draftLicense.name.trim(); // NEW
+        username.control.defaultValue = signerName.length <= username.control.maxLength ? signerName : ''; // NEW: never truncate a long name into a different username.
+        if (controller.draftUsername != null) username.control.value = controller.draftUsername; // NEW
+        form.append(username.wrap, password.wrap, confirm.wrap, city.wrap, keep.wrap, node('p', 'Keep your password somewhere safe. You will use it to connect other devices.', 'trellis-home-muted')); // CHANGE
         passwordVisibility(password.control); passwordVisibility(confirm.control); // NEW
         const create = action('Create identity', null, 'add', { filled: true }); create.type = 'submit'; create.setAttribute('form', form.id); create.classList.add('trellis-identity-primary'); // CHANGE
-        body.append(form, status); const back = action('Back', () => { if (!controller.busy) { controller.draftUsername = username.control.value; controller.draftKeep = keep.control.checked; password.control.value = confirm.control.value = ''; showLicense(controller, true); } }, 'neutral'), cancel = action('Cancel', () => { if (!controller.busy) { controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null; password.control.value = confirm.control.value = ''; showLogin(controller); } }, 'close'); controller.footer.append(back, cancel, create); if (controller.draftKeep != null) keep.control.checked = controller.draftKeep; // CHANGE
+        body.append(form, status); const back = action('Back', () => { // CHANGE
+            if (controller.busy) return; // NEW
+            controller.draftUsername = username.control.value === username.control.defaultValue ? null : username.control.value; // NEW: follow corrections to the signer name until the username is edited.
+            controller.draftKeep = keep.control.checked; password.control.value = confirm.control.value = ''; showLicense(controller, true); // CHANGE
+        }, 'neutral'), cancel = action('Cancel', () => { if (!controller.busy) { controller.draftCommercial = false; controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null; password.control.value = confirm.control.value = ''; showLogin(controller); } }, 'close'); controller.footer.append(back, cancel, create); if (controller.draftKeep != null) keep.control.checked = controller.draftKeep; // CHANGE
         form.addEventListener('submit', event => { // NEW
             event.preventDefault(); if (!form.reportValidity()) return; if (password.control.value !== confirm.control.value) { feedback(status, 'The passwords do not match.'); confirm.control.focus(); return; } // NEW
-            void submit(controller, status, async () => { const result = await root.trellisIdentity.create({ username: username.control.value, password: password.control.value, homeCityId: city.value(), license: controller.draftLicense, keepLoggedIn: keep.control.checked }); password.control.value = confirm.control.value = ''; home.persistenceWarning = result?.persistenceWarning || null; controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null; controller.session = result?.session || await root.trellisIdentity.getSession(); }, () => refresh(controller)); // CHANGE: committed creation resumes through the same readiness check as a later login.
+            void submit(controller, status, async () => {
+                const result = await root.trellisIdentity.create({ username: username.control.value, password: password.control.value, homeCityId: city.value(), license: controller.draftLicense, keepLoggedIn: keep.control.checked });
+                password.control.value = confirm.control.value = '';
+                home.persistenceWarning = result?.persistenceWarning || null;
+                controller.draftLicense = controller.draftUsername = controller.draftCity = controller.draftKeep = null;
+                controller.session = result?.session || await root.trellisIdentity.getSession();
+                if (controller.draftCommercial && controller.session) controller.newProjectPreference = { owner: controller.session, commercial: true };
+                controller.draftCommercial = false;
+            }, () => refresh(controller));
         }); username.control.focus(); // NEW
     } // NEW
     /** Saving or retrying a profile never calls identity creation again. */ // NEW
@@ -192,7 +249,8 @@
         const body = screen(controller, 'Your personal profile', 'Choose your display name to finish setup. Photo and other details are optional.'), version = controller.version, session = controller.session, status = node('p'); view(controller, 'profile'); status.setAttribute('role', 'status'); body.append(status); // CHANGE
         controller.footer.append(action('Quit Trellis', () => { if (!controller.busy) root.electron.request({ action: 'exit' }); }, 'close')); // CHANGE
         try { // NEW
-            const initial = await root.TrellisProfileUI.defaults(session), nameChoices = await root.TrellisProfileUI.nameOptions(session, startup); if (version !== controller.version) return; // CHANGE
+            const nameChoices = await root.TrellisProfileUI.nameOptions(session, startup); // CHANGE
+            const initial = await root.TrellisProfileUI.defaults(session, startup.license?.email); if (version !== controller.version) return; // CHANGE
             const fields = controller.profileFields = root.TrellisProfileUI.editor(body, initial, { nameChoices }), save = action('Save profile', null, 'add'); // CHANGE
             body.append(node('p', 'These details sync to your connected devices and are shared with linked projects.')); // CHANGE
             save.addEventListener('click', () => { if (version !== controller.version) return; const profile = (() => { try { return fields.value(); } catch (error) { feedback(status, error); } })(); if (!profile) return; void submit(controller, status, () => root.trellisIdentity.saveProfile({ identityId: session.identityId, generation: session.generation, profile }), () => { root.TrellisProfileUI.changed(session); return refresh(controller); }); }); controller.footer.append(save); // CHANGE
@@ -234,6 +292,7 @@
         controller.openingVersion = (controller.openingVersion || 0) + 1; controller.pendingOpen = false; // NEW: duplicate already-signed-out events above preserve the first login intent; actual identity loss cancels it.
         const hadProject = !!ui.getCurrentFile(); controller.logoutNotice = value.reason === 'logout' ? 'You are logged out.' : (value.reason === 'device-revoked' ? 'This device was removed from your identity.' : value.reason === 'password-changed' ? 'Your identity password changed on another device.' : 'You were logged out.') + (hadProject ? ' Unsaved changes were discarded.' : ' Log in to continue.'); // NEW
         const returnHome = !controller.pending; if (returnHome) { controller.pending = new Promise(resolve => { controller.resolve = resolve; }); void controller.pending.then(() => { if (!controller.pendingOpen && !ui.getCurrentFile()) ui.showSplash(true); }); } // NEW
+        document.querySelector('dialog.trellis-terms-review')?.close();
         controller.ready = false; controller.session = null; controller.draftLicense = controller.draftUsername = null; ui.__trellisIdentityLicense = null; screen(controller, 'Trellis is locked', 'Log in to continue. Unsaved changes have been discarded.'); // NEW
         controller.losingSession = (async () => { try { await discardCurrent(controller); if (ui.__trellisGardenHome) ui.__trellisGardenHome.session = null; await refresh(controller); } catch (error) { controller.discardError = error; showDiscardFailure(controller); } finally { controller.losingSession = null; } })(); // NEW
         return controller.losingSession; // NEW

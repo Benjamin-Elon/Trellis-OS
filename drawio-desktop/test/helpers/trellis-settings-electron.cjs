@@ -23,6 +23,8 @@ app.whenReady().then(async () => { // NEW
             const actions=new Map();window.ui=Object.assign(new mxEventSource(),{editor:Object.assign(new mxEventSource(),{graph}),actions:{addAction(id,fn){const action={funct:fn};actions.set(id,action);return action},get:id=>actions.get(id)},menus:{get:()=>null},getCurrentFile:()=>({getTitle:()=> 'Settings fixture',isEditable:()=>true}),handleError(error){throw error},setStatus(){},dialogs:[]}); // NEW
             ui.showDialog=(node,width,height,modal,closable,onClose)=>{const frame=document.createElement('div');frame.className='geDialog trellis-surfaces';frame.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;width:'+width+'px;height:'+height+'px;max-width:calc(100vw - 40px);border:1px solid var(--trellis-surface-border,#D7CBBA);border-radius:6px;box-shadow:0 10px 35px #0002;background:var(--trellis-surface-canvas,#F6F2EA);z-index:2000000000';frame.append(node);document.body.append(frame);ui.dialogs.push({frame,onClose});ui.dialog={container:frame};}; // NEW
             ui.hideDialog=()=>{const dialog=ui.dialogs.pop();dialog?.frame.remove();dialog?.onClose?.();ui.dialog=ui.dialogs.length?{container:ui.dialogs.at(-1).frame}:null}; // NEW
+            const fixtureFile=ui.getCurrentFile();
+            ui.getCurrentFile=()=>fixtureFile;
             window.Draw={loadPlugin:fn=>fn(ui)};window.Editor={moveImage:''}; // NEW
             graph.__trellisUsers={isEnabled:()=>true,isAdmin:()=>true,getCurrentUser:()=>({id:'admin',admin:true}),getDiagramKey:()=> 'settings-fixture',getAccessSummary:cell=>({ownerCellId:cell.id,ownerUserId:'admin'}),effectiveCapabilitiesForCell:()=>[],canManagePlanting:()=>true};Trellis.users=graph.__trellisUsers; // NEW
             window.trellisReferenceDatabase={request:(method,payload)=>require('electron').ipcRenderer.invoke('settings-reference',method,payload)}; // NEW
@@ -30,6 +32,12 @@ app.whenReady().then(async () => { // NEW
             window.trellisGardenLibrary={cities:async()=>({cities:window.cityRows.map(row=>({cityId:String(row.city_id),name:row.city_name,country:row.country_name,region:row.region_name}))}),getReferenceCity:async()=>({city:{cityId:String(projectCity.city_id),name:projectCity.city_name,country:projectCity.country_name,region:projectCity.region_name}}),setReferenceCity:async()=>({})};void 0; // NEW
         `); // NEW
         for (const name of ['trellis-reference-core', 'trellis-reference-drafts', 'trellis-project-location', 'trellis-project-license', 'trellis-popup', 'trellis-settings', 'trellis-garden-home', 'trellis-quickstart-catalog', 'trellis-narration-catalog', 'trellis-narration']) await load('js/' + name + '.js'); // NEW
+        await run("document.head.appendChild(document.createElement('style')).textContent=" + JSON.stringify(fs.readFileSync(path.join(webapp, 'maps/canvas.css'), 'utf8')) + ';void 0;');
+        await load('js/trellis-spatial.js');
+        await load('js/trellis-map-storage.js');
+        await load('js/trellis-gestures.js');
+        await load('js/trellis-map.js');
+        await load('js/trellis-location-editor.js');
         for (const name of ['Planting_Group', 'Garden_References', 'Garden_Quickstart']) await load('plugins/garden_planner_plugins/' + name + '.js'); // NEW
         await run(`(async()=>{ // NEW
             const node=mxUtils.createXmlDocument().createElement('object');for(const [key,value]of Object.entries({garden_module:'1',garden_name:'Garden',label:'Garden',trellis_owner_user_id:'admin',trellis_reference_pending:'1'}))node.setAttribute(key,value); // NEW
@@ -39,6 +47,16 @@ app.whenReady().then(async () => { // NEW
             TrellisProjectLocation.write(ui,TrellisProjectLocation.capture(projectCity.city_id,graph.__trellisReferences.read(garden)));TrellisProjectLicense.write(ui,{version:1,category:'personal',organization:''});graph.setSelectionCell(garden);await graph.__trellisSettings.open({garden,tab:'project'}); // NEW
         })()`); // NEW
         fs.mkdirSync(output, { recursive: true }); // NEW
+        assert.deepEqual(await run(`(()=>{
+            const modes = document.querySelectorAll('.trellis-location-modes button');
+            const visible = selector => !!document.querySelector(selector).getClientRects().length;
+            const state = () => [visible('[data-trellis-quickstart=settings-city]'),visible('[aria-label="Project address"]')];
+            const city = state();
+            modes[1].click();
+            const exact = state();
+            modes[0].click();
+            return [city,exact,state()];
+        })()`), [[true,false],[false,true],[true,false]]);
         assert.deepEqual(await run("[...document.querySelector('[data-trellis-quickstart=settings-bed-width]').closest('section').querySelectorAll('input[type=checkbox]')].map(input=>[input.checked,input.nextElementSibling.disabled,input.nextElementSibling.value])"), [[true,false,'0.45'],[true,false,'0.75'],[true,false,'1']]); // CHANGE: fresh forms load enabled presets before reading draft controls.
         assert.equal(await run("document.querySelectorAll('[aria-label=\"Project use\"] button').length"), 2); assert.equal(await run("document.querySelector('[aria-label=\"Project use\"]').getAttribute('role')"), 'group'); // CHANGE
         await run("window.commercialConfirmations=[];ui.confirm=(message,yes,no)=>commercialConfirmations.push({message,yes,no});window.commercialButtons=[...document.querySelector('[aria-label=\"Project use\"]').querySelectorAll('button')];commercialButtons[1].focus();void 0;"); // CHANGE
@@ -54,7 +72,7 @@ app.whenReady().then(async () => { // NEW
         for (const tab of ['project', 'garden', 'preferences', 'project']) { // NEW
             await run(`document.querySelector('[role=tab][data-settings-tab=${tab}]').click();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`); // NEW
             if (tab === 'preferences') { for (let i = 0; i < 100 && !await run("!!document.querySelector('.trellis-settings-location')"); i++) await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(await run("!!document.querySelector('.trellis-settings-location')"), true); } // NEW
-            if (tab === 'garden') assert.deepEqual(await run("[...document.querySelector('[role=tabpanel]:not([hidden])').querySelectorAll('h3')].map(node=>node.textContent)"), ['Shared garden settings', 'Display units', 'Your layout defaults']); // CHANGE
+            if (tab === 'garden') assert.deepEqual(await run("[...document.querySelector('[role=tabpanel]:not([hidden])').querySelectorAll('h3')].map(node=>node.textContent)"), ['Shared garden settings', 'Garden location', 'Display units', 'Your layout defaults']);
             if (tab === 'preferences') { // NEW
                 assert.equal(await run("!!document.querySelector('[role=tabpanel]:not([hidden]) [aria-label=\"Display units\"]')"), false); // CHANGE: units live only in Garden.
                 assert.deepEqual(await run("[...document.querySelectorAll('[data-performance-setting]')].map(input=>[input.dataset.performanceSetting,input.value,input.disabled])"), [['perPlanting','200',false],['total','1000',false],['expandedGroups','2',false]]); // NEW
@@ -66,7 +84,25 @@ app.whenReady().then(async () => { // NEW
             await new Promise(resolve => setTimeout(resolve, 100)); // NEW: wait for the hidden compositor's next frame before recording it.
             fs.writeFileSync(path.join(output, tab + '-settings.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
         } // NEW
-        await run("document.querySelector('[data-settings-tab=project]').click();window.projectPicker=document.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-picker');projectPicker.open=true;window.citySearch=projectPicker.querySelector('input');citySearch.value='Canada';citySearch.dispatchEvent(new Event('input'));void 0;"); // CHANGE
+        assert.deepEqual(await run(`(async()=>{
+            document.querySelector('.trellis-location-modes button:last-child').click();
+            const input=document.querySelector('[aria-label="Project address"]');
+            const wrapper=input.closest('.trellis-location');
+            window.trellisCityData={
+                address:async()=>({matches:[{label:'Langley, British Columbia, Canada',city:'Langley',lat:49.105,lng:-122.66}]}),
+                climate:async({lat,lng})=>({city:{...projectCity,latitude:lat,longitude:lng},monthly:[],provenance:{source:'nasa-power'}})
+            };
+            input.value='Langley';input.nextElementSibling.click();
+            await new Promise(resolve=>setTimeout(resolve,0));
+            wrapper.querySelector('.trellis-location-results button').click();
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const preview=wrapper.querySelector('.trellis-location-map').parentElement;
+            delete window.trellisCityData;
+            return [preview.hidden,preview.open,preview.querySelector('summary').textContent,wrapper.querySelector('.trellis-climate-info').textContent];
+        })()`),[false,false,'Show map','✓ Local climate ready · Langley']);
+        await new Promise(resolve=>setTimeout(resolve,150));
+        fs.writeFileSync(path.join(output,'exact-location.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+        await run("document.querySelector('.trellis-location-modes button:first-child').click();window.projectPicker=document.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-picker');projectPicker.open=true;window.citySearch=projectPicker.querySelector('input');citySearch.value='Canada';citySearch.dispatchEvent(new Event('input'));void 0;");
         for (let i = 0; i < 100 && !await run("!!projectPicker.querySelector('.trellis-city-tree button')"); i++) await new Promise(resolve => setTimeout(resolve, 20)); // CHANGE
         assert.equal(await run("!!projectPicker.querySelector('.trellis-city-tree details details button')"), true); // CHANGE
         for (const night of [false, true]) { // CHANGE
@@ -146,6 +182,8 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('unitsControl().value'),'imperial'); // CHANGE
         assert.deepEqual(await run('pathState()'),[[true,false,'1.969'],[false,true,'2.461'],[true,false,'3.937']]); // CHANGE
         await run('ui.hideDialog();void 0;'); // CHANGE
+        await load('js/trellis-geographic.js');
+        await require('./garden-location-picker.cjs')({run,win,output,webapp});
         await require('./settings-save-feedback.cjs')({ run, win, output }); // NEW: ordinary Settings waits for persistence and retains applied settings across Retry/cancellation.
         await require('./first-save-feedback.cjs')({ run, win, output }); // NEW: native focus and failure recovery run against the production initial-save controller and Settings form.
         clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); console.log('TABBED_SETTINGS:passed'); app.exit(0); // CHANGE: report completion after renderer and database cleanup.

@@ -1,7 +1,7 @@
 {
   "name": "trellis-studio",
   "productName": "TrellisOS",
-  "version": "2.7.0",
+  "version": "2.8.0-rc.1",
   "drawioBaseVersion": "29.0.3",
   "description": "TrellisOS: Build Systems That Grow",
   "exports": "./src/main/electron.js",
@@ -60,7 +60,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Benjamin-Elon/trellis-studio.git"
+    "url": "git+https://github.com/Benjamin-Elon/Trellis-OS.git"
   },
   "keywords": [
     "diagram",
@@ -70,9 +70,9 @@
   "author": "Benjamin Elon",
   "license": "SEE LICENSE IN LICENSES.md",
   "bugs": {
-    "url": "https://github.com/Benjamin-Elon/trellis-studio/issues"
+    "url": "https://github.com/Benjamin-Elon/Trellis-OS/issues"
   },
-  "homepage": "https://github.com/Benjamin-Elon/trellis-studio",
+  "homepage": "https://github.com/Benjamin-Elon/Trellis-OS",
   "dependencies": {
     "@babel/parser": "^7.28.6",
     "@babel/traverse": "^7.28.6",

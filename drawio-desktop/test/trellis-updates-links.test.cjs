@@ -54,9 +54,9 @@ function loadPlugin(options = {}) {
             return Promise.resolve(Object.assign({
                 productName: "TrellisOS", // CHANGE: TrellisOS branding.
                 version: "1.1.2",
-                repoUrl: "https://github.com/Benjamin-Elon/trellis-studio",
-                releasesUrl: "https://github.com/Benjamin-Elon/trellis-studio/releases",
-                issuesUrl: "https://github.com/Benjamin-Elon/trellis-studio/issues",
+                repoUrl: "https://github.com/Benjamin-Elon/Trellis-OS",
+                releasesUrl: "https://github.com/Benjamin-Elon/Trellis-OS/releases",
+                issuesUrl: "https://github.com/Benjamin-Elon/Trellis-OS/issues",
                 isPackaged: true,
                 canCheckForUpdates: true
             }, options.appInfo || {}));
@@ -149,7 +149,7 @@ test("Trellis updates plugin registers Help action and opens dialog", async () =
         tag_name: "v1.1.3",
         name: "Trellis 1.1.3",
         published_at: "2026-06-27T00:00:00Z",
-        html_url: "https://github.com/Benjamin-Elon/trellis-studio/releases/tag/v1.1.3",
+        html_url: "https://github.com/Benjamin-Elon/Trellis-OS/releases/tag/v1.1.3",
         body: "One useful change for gardeners."
     }];
     const mxUtils = {
@@ -294,7 +294,7 @@ test("Trellis updates integration is registered, default-loaded, and bridged", (
     assert.match(preloadSource, /action: 'getTrellisSyncthingShareInfo'/);
     assert.match(preloadSource, /action: 'openTrellisEmailDraft'/);
     assert.match(electronSource, /case 'getTrellisAppInfo':/);
-    assert.match(electronSource, /const trellisReleasesApiUrl = 'https:\/\/api\.github\.com\/repos\/Benjamin-Elon\/trellis-studio\/releases\?per_page=10';/);
+    assert.match(electronSource, /const trellisReleasesApiUrl = 'https:\/\/api\.github\.com\/repos\/Benjamin-Elon\/Trellis-OS\/releases\?per_page=10';/);
     assert.match(electronSource, /const trellisReleasesTimeoutMs = 15000;/);
     assert.match(electronSource, /async function getTrellisReleases\(\) \{/);
     assert.match(electronSource, /fetch\(trellisReleasesApiUrl/);

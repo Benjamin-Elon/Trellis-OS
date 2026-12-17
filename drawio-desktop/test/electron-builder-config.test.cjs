@@ -151,7 +151,7 @@ test('TrellisOS display names preserve existing launch and installer paths', () 
     const metadata = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')); // CHANGE
     assert.equal(metadata.name, 'trellis-studio'); // CHANGE: internal package identity stays stable.
     assert.equal(metadata.productName, 'TrellisOS'); // CHANGE
-    assert.equal(metadata.repository.url, 'git+https://github.com/Benjamin-Elon/trellis-studio.git'); // CHANGE
+    assert.equal(metadata.repository.url, 'git+https://github.com/Benjamin-Elon/Trellis-OS.git'); // CHANGE
     for (const fileName of getBuilderConfigNames()) { // CHANGE
         const config = readBuilderConfig(fileName); // CHANGE
         assert.equal(config.executableName, 'Trellis Studio', `${fileName} must pin the legacy executable/bundle basename`); // CHANGE

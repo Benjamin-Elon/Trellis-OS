@@ -1,4 +1,4 @@
-export function disableUpdate()
+export function disableUpdate(version)
 {
-	return false;
+	return /-rc\.\d+$/.test(version);
 }

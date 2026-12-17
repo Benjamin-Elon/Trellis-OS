@@ -12,7 +12,7 @@ function exec(cmd, args) {
     console.log('Running',path.basename(cmd));
     const capture = ['plutil','lipo'].includes(cmd);
     const result = execFileSync(cmd, args, { encoding:'utf8', timeout:180000, windowsHide:true,
-        stdio:['ignore', capture ? 'pipe' : 'inherit','inherit'] });
+        stdio:cmd === 'msiexec.exe' ? 'ignore' : ['ignore', capture ? 'pipe' : 'inherit','inherit'] });
     return result?.trim();
 }
 
@@ -38,7 +38,7 @@ function windowsInstall(artifact, format, directory) {
     if (format === 'portable') return { executable:artifact, remove: () => {} };
     const root = path.join(directory,'installation');
     const msi = format === 'msi';
-    if (msi) exec('msiexec.exe', ['/i',artifact,'/qn','/norestart','APPLICATIONFOLDER=' + root]);
+    if (msi) exec('msiexec.exe', ['/i',artifact,'/qn','/norestart','APPLICATIONFOLDER=' + root,'/log',path.join(directory,'install.log')]);
     else exec(artifact, ['/S','/D=' + root]);
     const exe = 'Trellis Studio.exe';
     const install = [root, ...['Trellis Studio','TrellisOS','trellis-studio'].map(name => path.join(process.env.ProgramFiles,name))]
@@ -46,7 +46,7 @@ function windowsInstall(artifact, format, directory) {
     assert.ok(install, 'Installed executable is missing');
     const executable = path.join(install,exe);
     return { executable, resources:path.join(install,'resources'), async remove() {
-        if (msi) exec('msiexec.exe',['/x',artifact,'/qn','/norestart']);
+        if (msi) exec('msiexec.exe',['/x',artifact,'/qn','/norestart','/log',path.join(directory,'remove.log')]);
         else {
             const uninstaller = fs.readdirSync(install).find(name => /^Uninstall .*\.exe$/i.test(name));
             assert.ok(uninstaller);
@@ -79,7 +79,9 @@ async function main() {
     let saved;
     for (const reopen of [false,true]) {
         assert.equal(hash(artifact),report.sha256);
+        console.log(reopen ? 'Reinstalling' : 'Installing',format);
         const app = install();
+        console.log('Installed',format);
         try {
             if (app.resources) {
                 const checks = await checkArchive(app.resources, app.executable);
@@ -92,7 +94,7 @@ async function main() {
             }
             await smoke(app.executable,directory,reopen);
             if (!reopen) saved = hash(document);
-        } finally { await app.remove(); }
+        } finally { await app.remove(); console.log('Removed',format); }
         assert.equal(hash(document),saved);
     }
     report.accepted = true;

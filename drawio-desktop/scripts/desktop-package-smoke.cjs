@@ -96,6 +96,13 @@ async function smoke(executable, directory, reopen) {
         }
     } catch (error) {
         console.error('Package startup or document operation failed:', error.message);
+        for (const stream of ['stdout.log', 'stderr.log']) {
+            const log = path.join(fixture.directory, stream);
+            if (fs.existsSync(log)) {
+                const failures = fs.readFileSync(log,'utf8').match(/(?:ERR_[A-Z_]+|MODULE_NOT_FOUND|[A-Za-z]+Error:)/g) || [];
+                console.error(stream, [...new Set(failures)]);
+            }
+        }
         throw error;
     } finally {
         const { exit } = await fixture.stop();

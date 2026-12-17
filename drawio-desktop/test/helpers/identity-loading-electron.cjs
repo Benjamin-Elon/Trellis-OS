@@ -34,6 +34,11 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('!!document.querySelector(".trellis-identity-gate form")'), false); // NEW
         assert.equal(await run('document.querySelector(".trellis-splash-backdrop").classList.contains("trellis-splash-has-image")'), true); // NEW
         assert.equal(await run('document.querySelector(".trellis-splash-brand-mark").getBoundingClientRect().height'), 80); // NEW
+        // Headless Windows often defaults to reduced motion. Exercise both media
+        // values explicitly without changing any desktop accessibility settings.
+        win.webContents.debugger.attach('1.3');
+        await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+        assert.equal(await run('matchMedia("(prefers-reduced-motion: no-preference)").matches'), true);
         const animation = await run(`(()=>{ // NEW
             const heading=document.querySelector('.trellis-identity-gate h1'),dots=[...heading.querySelectorAll('.trellis-identity-loading-dots>span')],animations=heading.getAnimations({subtree:true}); // NEW
             animations.forEach(animation=>animation.pause()); // NEW
@@ -45,7 +50,7 @@ app.whenReady().then(async () => { // NEW
         assert.deepEqual(animation.samples.map(sample => sample.dots), [['visible', 'hidden', 'hidden'], ['visible', 'visible', 'hidden'], ['visible', 'visible', 'visible']]); // NEW
         assert.equal(new Set(animation.samples.map(sample => sample.x + ':' + sample.width)).size, 1); // NEW
         await capture('loading-desktop'); // NEW
-        win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); // NEW
+        await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); // NEW
         assert.deepEqual(await run('[...document.querySelectorAll(".trellis-identity-loading-dots>span")].map(dot=>({visibility:getComputedStyle(dot).visibility,animation:getComputedStyle(dot).animationName}))'), Array.from({ length: 3 }, () => ({ visibility: 'visible', animation: 'none' }))); // NEW
         await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] }); win.webContents.debugger.detach(); // NEW
         for (const [width, height, zoom] of [[360, 640, 1], [1280, 720, 1.25]]) { // NEW

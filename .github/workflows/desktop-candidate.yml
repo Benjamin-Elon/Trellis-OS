@@ -75,9 +75,14 @@ jobs:
       - name: Build only this package without publishing
         run: yarn electron-builder --config electron-builder-${{ matrix.config }}.json --${{ matrix.os }} ${{ matrix.format }} --${{ matrix.arch }} --publish never --config.directories.output=dist/qualification ${{ runner.os == 'Windows' && '--config.npmRebuild=false' || '' }} ${{ matrix.format == 'portable' && '--config.compression=store' || '' }}
       - name: Inspect and exercise installed desktop
+        timeout-minutes: 12
         if: runner.os != 'Linux'
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          # NSIS portable extracts the executable into TEMP. Avoid Windows 8.3
+          # aliases that differ from Chromium's canonical file URL.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: node scripts/qualify-native-package.cjs ${{ matrix.format }} ${{ matrix.arch }}
       - name: Inspect Linux binaries, archive, notices and sandbox settings
         if: runner.os == 'Linux'

@@ -73,7 +73,7 @@ jobs:
         if: runner.os == 'Windows'
         run: node -e "const db = require('better-sqlite3')(':memory:'); console.log(db.prepare('select sqlite_version()').get()); db.close()"
       - name: Build only this package without publishing
-        run: yarn electron-builder --config electron-builder-${{ matrix.config }}.json --${{ matrix.os }} ${{ matrix.format }} --${{ matrix.arch }} --publish never --config.directories.output=dist/qualification ${{ runner.os == 'Windows' && '--config.npmRebuild=false' || '' }}
+        run: yarn electron-builder --config electron-builder-${{ matrix.config }}.json --${{ matrix.os }} ${{ matrix.format }} --${{ matrix.arch }} --publish never --config.directories.output=dist/qualification ${{ runner.os == 'Windows' && '--config.npmRebuild=false' || '' }} ${{ matrix.format == 'portable' && '--config.compression=store' || '' }}
       - name: Inspect and exercise installed desktop
         if: runner.os != 'Linux'
         env:
@@ -136,6 +136,15 @@ jobs:
       - run: npm ci --prefix android-companion --ignore-scripts --no-audit --no-fund
       - run: node node_modules/electron/install.js
       - run: node scripts/prepare-syncthing.mjs
+      # Windows runner TEMP may use RUNNER~1. Keep proof containment and
+      # file URL checks strict by staging fixtures at their real path.
+      - name: Use the canonical runner temporary directory
+        shell: pwsh
+        run: |
+          $canonical = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
+          if ($LASTEXITCODE -or !$canonical) { throw 'Cannot resolve runner temp' }
+          "TEMP=$canonical" >> $env:GITHUB_ENV
+          "TMP=$canonical" >> $env:GITHUB_ENV
       - name: Run campaign against the frozen checkout
         run: node scripts/audit-product.mjs ${{ matrix.campaign }}
       - name: Retain summarized evidence

@@ -22,5 +22,9 @@ dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080
   trap cleanup EXIT
   timeout 30s bash -c "until gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher --method org.freedesktop.DBus.Peer.Ping; do sleep 0.3; done"
   printf "%s" "fixture" | timeout 30s secret-tool store --label="Trellis package readiness" application trellis-package
-  node scripts/qualify-linux-package.cjs "$FORMAT" dist/qualification .test-artifacts/linux-package-runtime
+  if [[ "$FORMAT" == invitation ]]; then
+    node scripts/test-report-runner.mjs --out-dir .test-artifacts/linux-qualification/report -- --test-name-pattern="cold and running production editors review invitation files" test/trellis-lifecycle-electron.test.cjs 2>&1 | tee .test-artifacts/linux-qualification/tests.log
+  else
+    node scripts/qualify-linux-package.cjs "$FORMAT" dist/qualification .test-artifacts/linux-package-runtime
+  fi
 ' > .test-artifacts/linux-package-runtime/driver.log 2>&1

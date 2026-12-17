@@ -6,7 +6,15 @@ const { execFileSync } = require('node:child_process');
 const { checkArchive, smoke } = require('./desktop-package-smoke.cjs');
 const { until } = require('./qualify-linux-package.cjs');
 const hash = file => require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const exec = (cmd, args) => execFileSync(cmd, args, { encoding:'utf8', timeout:180000, windowsHide:true }).trim();
+function exec(cmd, args) {
+    // Installers can pass their console handles to long-lived Windows services.
+    // Only plutil and lipo have output consumed by this driver.
+    console.log('Running',path.basename(cmd));
+    const capture = ['plutil','lipo'].includes(cmd);
+    const result = execFileSync(cmd, args, { encoding:'utf8', timeout:180000, windowsHide:true,
+        stdio:['ignore', capture ? 'pipe' : 'inherit','inherit'] });
+    return result?.trim();
+}
 
 function macInstall(artifact, format, directory) {
     const app = path.join(directory, 'Trellis Studio.app');

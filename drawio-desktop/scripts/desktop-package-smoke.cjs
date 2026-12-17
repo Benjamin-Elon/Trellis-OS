@@ -94,6 +94,9 @@ async function smoke(executable, directory, reopen) {
             await wait('!packageUi.getCurrentFile().isModified() && !packageUi.getCurrentFile().savingFile', 'save');
             assert.notEqual(hash(document), before);
         }
+    } catch (error) {
+        console.error('Package startup or document operation failed:', error.message);
+        throw error;
     } finally {
         const { exit } = await fixture.stop();
         renderer?.close();

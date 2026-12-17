@@ -208,7 +208,7 @@ app.whenReady().then(async () => {
         await run("f.crop.value.removeAttribute('harvest_window_days'); void 0");
 
         phase('narrow and touch layouts');
-        win.setSize(480, 940);
+        win.setContentSize(470, 940); // Stay inside the narrow breakpoint at fractional Windows scaling.
         await run("document.documentElement.dataset.trellisDialogTheme = 'midnight'; f.waitFor(() => innerWidth <= 480)");
         await settle();
         await move(radish + ' .trellis-scheduling-label'); await expectActions('radish');

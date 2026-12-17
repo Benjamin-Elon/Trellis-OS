@@ -41,7 +41,10 @@ function windowsInstall(artifact, format, directory) {
     if (msi) exec('msiexec.exe', ['/i',artifact,'/qn','/norestart','APPLICATIONFOLDER=' + root,'/log',path.join(directory,'install.log')]);
     else exec(artifact, ['/S','/D=' + root]);
     const exe = 'Trellis Studio.exe';
-    const install = [root, ...['Trellis Studio','TrellisOS','trellis-studio'].map(name => path.join(process.env.ProgramFiles,name))]
+    // WiX can redirect the per-user installation to LocalAppData.
+    const destinations = [process.env.ProgramFiles, path.join(process.env.LOCALAPPDATA, 'Programs')];
+    const names = ['Trellis Studio', 'TrellisOS', 'trellis-studio'];
+    const install = [root, ...destinations.flatMap(parent => names.map(name => path.join(parent, name)))]
         .find(dir => fs.existsSync(path.join(dir,exe)));
     assert.ok(install, 'Installed executable is missing');
     const executable = path.join(install,exe);
@@ -72,17 +75,27 @@ async function main() {
     const report = { commit:process.env.GITHUB_SHA, platform:process.platform, arch, format, filename:files[0],
         sha256:hash(artifact), signedForDistribution:false, accepted:false };
     const persist = () => fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(report,null,2) + '\n');
-    persist();
+    const stage = name => { report.stage = name; persist(); };
+    stage('prepared');
     const directory = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'trellis-qualification-'));
     const install = () => mac ? macInstall(artifact,format,directory) : windowsInstall(artifact,format,directory);
     const document = path.join(directory, 'RC garden.drawio');
     let saved;
     for (const reopen of [false,true]) {
         assert.equal(hash(artifact),report.sha256);
+        report.reopen = reopen;
+        stage('install');
         console.log(reopen ? 'Reinstalling' : 'Installing',format);
-        const app = install();
+        let app;
+        try { app = install(); }
+        catch (error) {
+            report.error = error.status ? 'Installer exit ' + error.status : 'Installed application could not be located or validated';
+            persist();
+            throw error;
+        }
         console.log('Installed',format);
         try {
+            stage('inspect');
             if (app.resources) {
                 const checks = await checkArchive(app.resources, app.executable);
                 if (reopen) assert.deepEqual(checks,report.archive);
@@ -92,13 +105,15 @@ async function main() {
                 const root = path.join(out, 'win-arm64-unpacked');
                 report.unpackedBuild = await checkArchive(path.join(root,'resources'),path.join(root,'Trellis Studio.exe'));
             }
+            stage('runtime');
             await smoke(app.executable,directory,reopen);
             if (!reopen) saved = hash(document);
+            stage('remove');
         } finally { await app.remove(); console.log('Removed',format); }
         assert.equal(hash(document),saved);
     }
     report.accepted = true;
-    persist();
+    stage('complete');
     console.log(JSON.stringify(report));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

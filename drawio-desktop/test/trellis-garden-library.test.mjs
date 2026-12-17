@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { projectAuthorityRecord } from '../src/main/trellis-coordinator-policy.js'; // NEW
 import { readProjectAuthority } from '../src/main/trellis-project-proof-authority.js'; // NEW
 import { readRegistrations } from './helpers/project-registry.mjs'; // NEW
@@ -259,9 +260,13 @@ test('dialog listing benchmark reports cold warm and long-history work', { skip:
             const start = performance.now(); try { return await original.apply(this, args); } finally { if (counter === 'naming' || counter === 'verification') counts[counter + 'Ms'] += performance.now() - start; } // NEW
         }); // NEW
     } // NEW
-    observeJournalReads(t, () => counts.historyReads++);
+    // Long renames can overlap the daemon's five-second background poll.
+    // Attribute journal reads to the list operation and its async descendants.
+    const listing = new AsyncLocalStorage();
+    t.after(() => listing.disable());
+    observeJournalReads(t, () => { if (listing.getStore()) counts.historyReads++; });
     async function measure(label) { // NEW
-        for (const key of Object.keys(counts)) counts[key] = 0; const start = performance.now(); const result = await f.library.list(); // NEW
+        for (const key of Object.keys(counts)) counts[key] = 0; const start = performance.now(); const result = await listing.run(true, () => f.library.list()); // NEW
         t.diagnostic(JSON.stringify({ label, milliseconds: +(performance.now() - start).toFixed(1), gardens: result.gardens.length, ...counts })); // NEW
         assert.equal(result.gardens.length, 1);
         assert.equal(counts.historyReads, 0, label);

@@ -21,9 +21,13 @@ function setup() { // NEW
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1440, height: 900, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: true } }), run = code => win.webContents.executeJavaScript(code); // NEW
     async function capture(name) { // NEW
-        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
-        await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // NEW: flush the hidden compositor before saving the current presentation.
-        fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+        // After a resize the offscreen compositor may still have the previous
+        // surface. Wait for a fresh paint before taking the screenshot.
+        const painted = new Promise(resolve => win.webContents.once('paint', (_event, _dirty, image) => resolve(image)));
+        win.webContents.invalidate();
+        const image = await painted;
+        assert.ok(!image.isEmpty(), name);
+        fs.writeFileSync(path.join(output, name + '.png'), image.toPNG());
     } // NEW
     try { // NEW
         const html = path.join(output, 'loading.html'); // NEW

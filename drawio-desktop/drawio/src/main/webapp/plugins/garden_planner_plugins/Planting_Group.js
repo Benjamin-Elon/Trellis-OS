@@ -12605,7 +12605,26 @@ Draw.loadPlugin(function (ui) {
         function invalidateVisibleArtwork() { if (enabled) for (const state of view.states.getValues()) if (isTilerGroup(state.cell)) invalidate(state.cell); } // NEW: retry scale-dependent overlap and resolved appearance when their context changes.
         listen(view, mxEvent.SCALE, invalidateVisibleArtwork); listen(view, mxEvent.SCALE_AND_TRANSLATE, invalidateVisibleArtwork); // NEW
         listen(ui, 'darkModeChanged', invalidateVisibleArtwork); // NEW: native light-dark colors update through CSS without a graph refresh.
-        if (window.addEventListener) { window.addEventListener('resize', syncDensity); cleanups.push(() => window.removeEventListener('resize', syncDensity)); } // NEW
+        if (window.addEventListener) {
+            // Chromium can fire resize before devicePixelRatio changes on a monitor switch.
+            let densityFrame = null;
+            const resized = () => {
+                syncDensity();
+                if (densityFrame == null && enabled && format === 'png') {
+                    densityFrame = window.requestAnimationFrame(() => {
+                        densityFrame = window.requestAnimationFrame(() => {
+                            densityFrame = null;
+                            syncDensity();
+                        });
+                    });
+                }
+            };
+            window.addEventListener('resize', resized);
+            cleanups.push(() => {
+                window.removeEventListener('resize', resized);
+                if (densityFrame != null) window.cancelAnimationFrame(densityFrame);
+            });
+        }
         if (window.matchMedia) { // NEW: monitor transitions can change DPR without a diagram zoom.
             let query; // NEW
             const changed = () => { syncDensity(); query?.removeEventListener?.('change', changed); query = window.matchMedia('(resolution: ' + displayDensity() + 'dppx)'); query.addEventListener?.('change', changed); }; // NEW

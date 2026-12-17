@@ -581,6 +581,7 @@ app.whenReady().then(async () => { // NEW
             await verifyFieldGroups(win, run, settle, mouse); // NEW
             console.log('Native Quickstart field group checks passed'); // NEW
         } else if (process.argv.includes('--refresh-input')) { // NEW
+            win.webContents.focus(); // Native select popups need focused web contents in a hidden window.
             await verifyRefreshInput(win, run, mouse); // CHANGE
             console.log('Native Quickstart refresh input checks passed'); // NEW
         } else { // NEW

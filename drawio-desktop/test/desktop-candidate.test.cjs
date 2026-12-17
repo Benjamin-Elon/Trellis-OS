@@ -1,0 +1,37 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const root = path.resolve(__dirname, '..');
+
+test('release candidate disables update discovery in the packaged app', async () => {
+    const { disableUpdate } = await import('../src/main/disableUpdate.js');
+    assert.equal(disableUpdate('2.8.0-rc.1'), true);
+    assert.equal(disableUpdate('2.8.0-rc.10'), true);
+    assert.equal(disableUpdate('2.8.0'), false);
+    assert.match(fs.readFileSync(path.join(root,'src/main/electron.js'),'utf8'), /disUpPkg\(app\.getVersion\(\)\)/);
+});
+
+test('candidate CI is branch-only, nonpublishing, native, and retains only reports', () => {
+    const file = fs.readFileSync(path.join(root,'../.github/workflows/desktop-candidate.yml'),'utf8');
+    const workflow = require('js-yaml').load(file);
+    assert.deepEqual(workflow.permissions, {contents:'read'});
+    assert.deepEqual(workflow.on,{push:{branches:['codex/desktop-2.8.0-rc.1']}});
+    const {packages} = workflow.jobs;
+    assert.equal(packages.strategy['fail-fast'],false);
+    assert.doesNotMatch(file,/--publish always|gh release|git tag|--no-sandbox|release:prepare|secrets\./);
+    assert.match(file,/--publish never/);
+    const matrix = packages.strategy.matrix.include;
+    assert.equal(matrix.length,18);
+    assert.equal(new Set(matrix.map(row=>row.runner+' '+row.format)).size,18);
+    for (const row of matrix) {
+        const config = require('../electron-builder-' + row.config + '.json');
+        assert.ok(config[row.os].target.some(entry=>entry.target === row.format && entry.arch.includes(row.arch)));
+        assert.ok((config[row.os].fileAssociations || config.fileAssociations).some(entry=>entry.ext === 'trellis-invite'));
+    }
+    const uploads = packages.steps.filter(step=>step.uses?.startsWith('actions/upload-artifact'));
+    assert.equal(uploads.length,1);
+    for (const file of uploads[0].with.path.trim().split('\n')) {
+        assert.match(file,/^drawio-desktop\/(dist\/qualification|\.test-artifacts\/linux-package-runtime)\/(manifest|result)\.json$/);
+    }
+});

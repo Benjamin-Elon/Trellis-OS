@@ -40,9 +40,19 @@ jobs:
           - { runner: ubuntu-26.04-arm, arch: arm64, config: linux-mac, os: linux, format: AppImage }
           - { runner: ubuntu-26.04-arm, arch: arm64, config: linux-mac, os: linux, format: deb }
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
+      # Only the desktop and its workflow fixtures belong to this candidate.
+      # Avoid submodule operations on the unrelated website gitlink.
+      - name: Check out exact desktop source
+        shell: bash
+        working-directory: .
+        run: |
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout init --cone
+          git sparse-checkout set drawio-desktop .github
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -62,12 +72,16 @@ jobs:
         run: yarn electron-builder --config electron-builder-${{ matrix.config }}.json --${{ matrix.os }} ${{ matrix.format }} --${{ matrix.arch }} --publish never --config.directories.output=dist/qualification
       - name: Inspect and exercise installed desktop
         if: runner.os != 'Linux'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node scripts/qualify-native-package.cjs ${{ matrix.format }} ${{ matrix.arch }}
       - name: Inspect Linux binaries, archive, notices and sandbox settings
         if: runner.os == 'Linux'
         run: node scripts/inspect-linux-packages.cjs dist/qualification ${{ matrix.format }}
       - name: Exercise installed Ubuntu package
         if: runner.os == 'Linux' && matrix.format != 'rpm'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash scripts/qualify-ubuntu-session.sh ${{ matrix.format }}
       - name: Report scope
         if: matrix.format == 'rpm'

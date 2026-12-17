@@ -35,3 +35,19 @@ test('candidate CI is branch-only, nonpublishing, native, and retains only repor
         assert.match(file,/^drawio-desktop\/(dist\/qualification|\.test-artifacts\/linux-package-runtime)\/(manifest|result)\.json$/);
     }
 });
+
+test('a modified ASAR payload cannot qualify even when its header and file length match', async t => {
+    const asar = require('@electron/asar');
+    const { verifyIntegrity } = require('../scripts/inspect-desktop-archive.cjs');
+    const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'trellis-archive-'));
+    t.after(() => fs.rmSync(directory,{recursive:true,force:true}));
+    const source = path.join(directory,'source'), file = path.join(directory,'app.asar');
+    fs.mkdirSync(source);
+    fs.writeFileSync(path.join(source,'test.js'),'module.exports = 1;');
+    await asar.createPackage(source,file);
+    assert.equal(verifyIntegrity(file),1);
+    const bytes = fs.readFileSync(file);
+    bytes[bytes.length - 1] ^= 1;
+    fs.writeFileSync(file,bytes);
+    assert.throws(() => verifyIntegrity(file), /Corrupted ASAR entry/);
+});

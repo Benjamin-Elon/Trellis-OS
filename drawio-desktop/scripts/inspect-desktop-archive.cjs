@@ -11,7 +11,25 @@ const guides = [
     'docs/task-recipes.md'
 ];
 
+/** Verify each packed file against the integrity hash calculated before the archive was written. */
+function verifyIntegrity(archive) {
+    const {createHash} = require('node:crypto');
+    let verified = 0;
+    for (const name of asar.listPackage(archive)) {
+        const filename = name.replace(/^[/\\]/,'');
+        const entry = asar.statFile(archive,filename,false);
+        if (entry.files || entry.link || entry.unpacked) continue;
+        assert.equal(entry.integrity?.algorithm, 'SHA256', 'Missing SHA-256 for ' + filename);
+        const actual = createHash('sha256').update(asar.extractFile(archive,filename)).digest('hex');
+        assert.equal(actual,entry.integrity.hash,'Corrupted ASAR entry: ' + filename);
+        verified++;
+    }
+    assert.ok(verified,'Empty ASAR');
+    return verified;
+}
+
 function inspectArchive(archive) {
+    const verified = verifyIntegrity(archive);
     const entries = asar.listPackage(archive).map(name => name.split(path.sep).join('/').replace(/^\//, ''));
     assert.deepEqual(entries.filter(name => name.startsWith('docs/')).sort(), guides, 'Packaged guides changed');
     const files = [...guides, 'LICENSE', 'LICENSES.md', 'PERMISSIONS.md', 'SERVICES.md', 'drawio/LICENSE',
@@ -30,8 +48,8 @@ function inspectArchive(archive) {
             assert.equal(JSON.parse(asar.extractFile(archive, path.normalize(entry))).version, metadata.dependencies[name], entry);
         }
     }
-    return { checkedFiles: files.length, dependencies: Object.keys(metadata.dependencies).length };
+    return { verified, checkedFiles: files.length, dependencies: Object.keys(metadata.dependencies).length };
 }
 
-module.exports = { inspectArchive };
+module.exports = { inspectArchive, verifyIntegrity };
 if (require.main === module) console.log(inspectArchive(path.resolve(process.argv[2])));

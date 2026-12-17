@@ -22,6 +22,10 @@ module.exports = async function packageSyncthing(context) {
     if (platform !== 'win32') await fs.chmod(path.join(target, filename), 0o755);
     if (platform === 'darwin' && process.platform === 'darwin') { // NEW: pin program contents across release code signing.
         const { unsignedMacHash } = await import('../src/main/trellis-binary-integrity.js');
+        // Normalise the verified upstream executable's Mach-O signature allocation
+        // before taking the stripped hash. The final app signer replaces this seal.
+        require('node:child_process').execFileSync('/usr/bin/codesign',
+            ['--force', '--sign', '-', '--timestamp=none', path.join(target, filename)]);
         manifest.unsignedMacSha256 = await unsignedMacHash(path.join(target, filename));
         await fs.writeFile(path.join(target, 'manifest.json'), JSON.stringify(manifest, null, 2));
         const signing = context.packager.platformSpecificBuildOptions;

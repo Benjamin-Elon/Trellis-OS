@@ -68,8 +68,12 @@ jobs:
         run: |
           node -e "require('node:assert/strict').equal(process.arch,'${{ matrix.arch }}'); console.log(process.version,process.platform,process.arch)"
           node scripts/prepare-syncthing.mjs
+      # better-sqlite3 13 ships Node-API binaries for both Windows architectures.
+      - name: Exercise the pinned Windows SQLite prebuild
+        if: runner.os == 'Windows'
+        run: node -e "const db = require('better-sqlite3')(':memory:'); console.log(db.prepare('select sqlite_version()').get()); db.close()"
       - name: Build only this package without publishing
-        run: yarn electron-builder --config electron-builder-${{ matrix.config }}.json --${{ matrix.os }} ${{ matrix.format }} --${{ matrix.arch }} --publish never --config.directories.output=dist/qualification
+        run: yarn electron-builder --config electron-builder-${{ matrix.config }}.json --${{ matrix.os }} ${{ matrix.format }} --${{ matrix.arch }} --publish never --config.directories.output=dist/qualification ${{ runner.os == 'Windows' && '--config.npmRebuild=false' || '' }}
       - name: Inspect and exercise installed desktop
         if: runner.os != 'Linux'
         env:

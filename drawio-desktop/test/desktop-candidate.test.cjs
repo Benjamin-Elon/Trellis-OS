@@ -51,3 +51,18 @@ test('a modified ASAR payload cannot qualify even when its header and file lengt
     fs.writeFileSync(file,bytes);
     assert.throws(() => verifyIntegrity(file), /Corrupted ASAR entry/);
 });
+
+test('Linux inspection loads and rejects binaries from the wrong architecture', t => {
+    const { assertNative } = require('../scripts/inspect-linux-packages.cjs');
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'trellis-elf-'));
+    t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+    const file = path.join(dir,'binary');
+    const header = Buffer.alloc(64);
+    header.write('7f454c4602',0,'hex');
+    header.writeUInt16LE(process.arch === 'arm64' ? 183 : 62,18);
+    fs.writeFileSync(file,header);
+    assertNative(file);
+    header.writeUInt16LE(process.arch === 'arm64' ? 62 : 183,18);
+    fs.writeFileSync(file,header);
+    assert.throws(() => assertNative(file));
+});

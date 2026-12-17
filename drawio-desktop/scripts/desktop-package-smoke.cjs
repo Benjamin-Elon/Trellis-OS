@@ -18,9 +18,13 @@ async function checkArchive(resources, binary) {
     const checks = inspectArchive(archive);
     assert.equal(JSON.parse(asar.extractFile(archive, 'package.json')).version, metadata.version);
     for (const file of ['src/main/electron.js', 'src/main/disableUpdate.js', 'drawio/src/main/webapp/index.html']) {
-        assert.deepEqual(asar.extractFile(archive, path.normalize(file)), fs.readFileSync(file));
+        assert.ok(asar.extractFile(archive, path.normalize(file)).equals(fs.readFileSync(file)), file);
     }
     const target = process.platform + '-' + process.arch;
+    if (process.platform === 'win32') {
+        const binding = path.join('node_modules/better-sqlite3/prebuilds', target + '.node');
+        assert.equal(hash(path.join(resources, 'app.asar.unpacked', binding)), hash(binding));
+    }
     const transport = path.join(resources, 'syncthing', target);
     const manifest = JSON.parse(fs.readFileSync(path.join(transport, 'manifest.json')));
     assert.equal(manifest.arch, process.arch);

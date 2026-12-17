@@ -74,4 +74,4 @@ async function main() { // NEW
     console.log(JSON.stringify(packages)); // NEW
 } // NEW
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; }); // NEW
-module.exports = { assertX64 }; // NEW
+module.exports = { assertNative }; // NEW

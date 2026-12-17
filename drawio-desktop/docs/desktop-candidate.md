@@ -22,6 +22,8 @@ npm run test:full -- --out-dir .test-artifacts/qualification
 node scripts/audit-product.mjs
 ```
 
+For unattended Windows runs, set `TRELLIS_PHASE5_HIDDEN=1` before running the suite. The supported production fixtures use Chromium offscreen rendering and emulate focus. Record this choice in the report and check foreground window behavior separately. Set `TRELLIS_PACKAGED_FIELD_EXE` to the verified candidate executable to include the packaged worker tests.
+
 Use separate source directories for tests and packaging. Do not change the source tree while electron-builder reads it. Use the workflow's explicit architecture and format with `--publish never`. For Windows use the lockfile's Node-API SQLite binary and verify its hash in the installed resources. Never run `release:prepare` or the publishing scripts for this round.
 
 ## Platform checks

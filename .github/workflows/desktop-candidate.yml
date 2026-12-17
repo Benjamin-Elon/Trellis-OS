@@ -102,3 +102,48 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: warn
+  audit:
+    name: Windows campaign ${{ matrix.campaign }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        campaign: [A, B, C, D, E, N]
+    steps:
+      # Only the desktop and its workflow fixtures belong to this candidate.
+      # Avoid submodule operations on the unrelated website gitlink.
+      - name: Check out exact desktop source
+        shell: bash
+        working-directory: .
+        run: |
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout init --cone
+          git sparse-checkout set drawio-desktop .github
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements-icons.txt
+      - run: npm install -g yarn@1.22.22 --force
+      - run: yarn install --frozen-lockfile --ignore-scripts --non-interactive
+      - run: npm ci --prefix android-companion --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/electron/install.js
+      - run: node scripts/prepare-syncthing.mjs
+      - name: Run campaign against the frozen checkout
+        run: node scripts/audit-product.mjs ${{ matrix.campaign }}
+      - name: Retain summarized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-${{ matrix.campaign }}-${{ github.sha }}
+          path: drawio-desktop/.test-artifacts/product-risk/*/summary.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

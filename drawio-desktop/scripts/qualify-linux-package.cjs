@@ -43,6 +43,18 @@ function command(executable, args, output) { // NEW
     const log = fs.openSync(output, 'a'); // NEW
     try { return execFileSync(executable, args, { stdio: ['ignore', log, log], timeout: 180000 }); } finally { fs.closeSync(log); } // NEW
 } // NEW
+/** The identity gate may be ready before startup finishes restoring the previous file. */
+async function openDocument(run, document) {
+    const filename = JSON.stringify(document);
+    const settled = '!packageUi.spinner?.active && !packageUi.__trellisCheckingDrafts && !window.__trellisClosing && !packageUi.__trellisGardenOpening && !packageUi.__trellisOpenOperation && !packageUi.openingFile';
+    await until(() => run(settled), 'Startup file discovery');
+    await run('packageUi.hideDialog();true');
+    const opened = await run('TrellisGardenHome.openRequested(packageUi, {path:' + filename + '})');
+    assert.equal(opened, true, 'The editor declined the native file request');
+    await until(() => run(settled + ' && packageUi.getCurrentFile()?.fileObject?.path===' + filename), 'Native diagram opening');
+    await run('(' + require('../test/helpers/diagram-view.cjs') + ')(packageUi.editor.graph)');
+}
+
 async function qualify(format, packagesDirectory, output) { // NEW
     assert.equal(process.platform, 'linux'); assert.ok(['x64', 'arm64'].includes(process.arch)); assert.ok(['AppImage', 'deb', 'rpm'].includes(format)); // NEW
     assert.notEqual(process.getuid(), 0, 'The packaged application must run as an ordinary user'); // NEW
@@ -64,10 +76,10 @@ async function qualify(format, packagesDirectory, output) { // NEW
     const policyValues = () => Object.fromEntries(['apparmor_restrict_unprivileged_userns', 'unprivileged_userns_clone'].filter(name => fs.existsSync('/proc/sys/kernel/' + name)).map(name => [name, fs.readFileSync('/proc/sys/kernel/' + name, 'utf8').trim()])); // NEW
     const initialPolicy = policyValues(); // NEW
     /** Start the original artifact as a normal user and connect only to its renderer debugger. */ // NEW
-    async function launch() { // NEW
+    async function launch(reopen = false) { // NEW
         const stale = findPort(process.env.XDG_CONFIG_HOME); if (stale) fs.rmSync(stale); // NEW
         const log = fs.openSync(path.join(output, 'application.log'), 'a'); // NEW
-        const fixture = launchElectronFixture(['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--disable-gpu', document], { env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined }, executable, packaged: true, detached: true, stdio: ['ignore', log, log],
+        const fixture = launchElectronFixture(['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--disable-gpu'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined }, executable, packaged: true, detached: true, stdio: ['ignore', log, log],
             requestStop: async () => { if (!state.exited && state.renderer) await state.renderer.evaluate('packageUi.actions.get("exit").funct();true'); },
             kill: child => process.kill(-child.pid, 'SIGKILL') }); // NEW
         const state = { child: fixture.child, fixture, exited: false, sessions: [], forced: false }; current = state;
@@ -83,13 +95,13 @@ async function qualify(format, packagesDirectory, output) { // NEW
         const processes = (await state.browser.send('SystemInfo.getProcessInfo')).processInfo.filter(process => process.type === 'renderer'); assert.ok(processes.length); // NEW
         const sandbox = processes.map(process => { const status = fs.readFileSync('/proc/' + process.id + '/status', 'utf8'), args = fs.readFileSync('/proc/' + process.id + '/cmdline', 'utf8'); assert.doesNotMatch(args, /--no-sandbox|--disable-setuid-sandbox/); const seccomp = Number(status.match(/^Seccomp:\s*(\d+)/m)?.[1]); assert.equal(seccomp, 2); const appArmor = fs.readFileSync('/proc/' + process.id + '/attr/current', 'utf8').trim(); if (format === 'AppImage') { assert.match(appArmor, /^trellis-os-appimage(?:\s|\/)/); assert.doesNotMatch(appArmor, /unprivileged_userns/); } return { pid: process.id, seccomp, noNewPrivileges: Number(status.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]), appArmor }; }); // CHANGE: verify policy inheritance through the FUSE runtime into the real renderer.
         assert.equal(await run('typeof require'), 'undefined'); record('packaged-startup', { info, url: page.url, sandbox }); // NEW
-        await run('(async()=>{if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:"Package Test",password:"isolated-package-test-password",keepLoggedIn:true,license:{version:"3",termsVersion: "3", declaration: "ordinary",oathCompletedAt:new Date().toISOString(),name:"Package Test",signature:"Package Test",email:"package@example.test"}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:"Package Test"}});}return true;})()'); // NEW
+        if (reopen) assert.ok(await run('trellisIdentity.getSession().then(Boolean)'), 'Identity did not survive restart');
+        else await run('(async()=>{if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:"Package Test",password:"isolated-package-test-password",keepLoggedIn:true,license:{version:"3",termsVersion: "3", declaration: "ordinary",oathCompletedAt:new Date().toISOString(),name:"Package Test",signature:"Package Test",email:"package@example.test"}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:"Package Test"}});}return true;})()'); // NEW
         await require('../test/helpers/identity-onboarding.cjs').resumeIdentity(run, (expression, label) => until(() => run(expression), label), 'packageUi');
         record('identity-prepared'); // NEW
         await until(() => run('!!window.packageUi && TrellisIdentityGate.isReady(packageUi) && !packageUi.openingFile'), 'Packaged identity login'); // NEW
         const cities = await run('trellisGardenLibrary.cities().then(result=>result.cities.length)'); assert.ok(cities > 0); record('native-sqlite-and-identity', { cities }); // NEW
-        await run('packageUi.hideDialog();TrellisGardenHome.openPath(packageUi,' + JSON.stringify(document) + ')'); // NEW
-        await until(() => run('packageUi.getCurrentFile()?.fileObject?.path===' + JSON.stringify(document)), 'Native diagram opening'); // NEW
+        await openDocument(run, document);
         return state; // NEW
     } // NEW
     /** Normal Quit must complete before success; forced cleanup remains a recorded failure. */ // NEW
@@ -147,7 +159,7 @@ async function qualify(format, packagesDirectory, output) { // NEW
         await stop(first, true); assert.equal(hash(document), savedHash); // NEW
         if (format !== 'AppImage') { packageAction('reinstall', 'reinstall.log'); record('same-version-reinstall', { documentPreserved: hash(document) === savedHash }); } // NEW
         else { const relocated = path.join(profile, 'TrellisOS relocated.AppImage'); fs.copyFileSync(artifact, relocated); assert.equal(hash(relocated), item.sha256); command('sudo', ['bash', path.join(integrationDirectory, 'install.sh'), relocated], path.join(output, 'appimage-update.log')); assert.equal(hash('/opt/trellis-os-appimage/Trellis-OS.AppImage'), item.sha256); assert.deepEqual(policyValues(), initialPolicy); record('relocated-source-reinstalled', { sha256: hash(relocated), installedPathUnchanged: true }); } // CHANGE: moving a downloaded update does not broaden or invalidate the fixed installed profile.
-        const second = await launch(); // NEW
+        const second = await launch(true); // NEW
         await until(() => second.renderer.evaluate('!!packageUi.editor.graph.model.getCell("package-marker")'), 'Saved graph after package restart'); // NEW
         await stop(second, true); assert.equal(hash(document), savedHash); record('reopen', { savedCellRecovered: true, documentPreserved: true }); // NEW
         report.accepted = true; // NEW
@@ -161,4 +173,4 @@ async function qualify(format, packagesDirectory, output) { // NEW
     return report; // NEW
 } // NEW
 if (require.main === module) qualify(process.argv[2], path.resolve(process.argv[3]), path.resolve(process.argv[4])).then(report => { process.exitCode = report.accepted ? 0 : 1; setTimeout(() => process.exit(process.exitCode), 1000).unref(); }).catch(error => { console.error(error); process.exitCode = 1; }); // CHANGE: the diagnostic CDP client cannot keep the job alive after application retirement and synchronous evidence writes.
-module.exports = { DebugSession, until, findPort }; // NEW
+module.exports = { DebugSession, until, findPort, openDocument }; // NEW

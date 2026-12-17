@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { launchElectronFixture } = require('../test/helpers/electron-shutdown.cjs');
-const { DebugSession, until, findPort } = require('./qualify-linux-package.cjs');
+const { DebugSession, until, findPort, openDocument } = require('./qualify-linux-package.cjs');
 const { inspectArchive } = require('./inspect-desktop-archive.cjs');
 const crypto = require('node:crypto');
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -54,8 +54,8 @@ async function smoke(executable, directory, reopen) {
     const document = path.join(directory, 'RC garden.drawio');
     if (!reopen) fs.writeFileSync(document, '<mxfile><diagram id="rc"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>', {flag:'wx'});
     const before = hash(document);
-    let renderer, browser, ended = false;
-    const fixture = launchElectronFixture(['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--disable-gpu', document], {
+    let renderer, browser, ownedPort, endpoint, ended = false;
+    const fixture = launchElectronFixture(['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--disable-gpu'], {
         executable, packaged:true, env:process.env,
         requestStop: async () => { if (renderer) await renderer.evaluate('packageUi.actions.get("exit").funct();true'); }
     });
@@ -65,7 +65,9 @@ async function smoke(executable, directory, reopen) {
             if (ended) throw Object.assign(Error('Package exited before startup'), { fatal:true });
             return portFile();
         }, 'debugger', 45000);
-        const [port, route] = fs.readFileSync(file,'utf8').trim().split(/\r?\n/);
+        ownedPort = file;
+        endpoint = fs.readFileSync(file,'utf8');
+        const [port, route] = endpoint.trim().split(/\r?\n/);
         browser = await DebugSession.connect('ws://127.0.0.1:' + port + route);
         const page = await until(async () => (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find(p => p.type === 'page' && p.url.includes('index.html')), 'editor');
         renderer = await DebugSession.connect(page.webSocketDebuggerUrl);
@@ -83,9 +85,7 @@ async function smoke(executable, directory, reopen) {
         await require('../test/helpers/identity-onboarding.cjs').resumeIdentity(run, wait, 'packageUi');
         await wait('!packageUi.openingFile', 'file readiness');
         assert.ok(await run('trellisGardenLibrary.cities().then(r => r.cities.length > 0)'));
-        const filename = JSON.stringify(document);
-        await run('packageUi.hideDialog();TrellisGardenHome.openPath(packageUi,' + filename + ')');
-        await wait('packageUi.getCurrentFile()?.fileObject?.path===' + filename, 'document path');
+        await openDocument(run, document);
         if (reopen) {
             await wait('!!packageUi.editor.graph.model.getCell("package-marker")', 'saved graph');
         } else {
@@ -101,6 +101,9 @@ async function smoke(executable, directory, reopen) {
         assert.equal(exit.forced, false);
         assert.equal(exit.code, 0);
         assert.equal(exit.signal, null);
+        // Chromium leaves its port marker on disk after a clean quit. Remove only
+        // the marker from this exact session once the fixture has confirmed exit.
+        if (ownedPort && fs.existsSync(ownedPort) && fs.readFileSync(ownedPort,'utf8') === endpoint) fs.unlinkSync(ownedPort);
     }
     if (reopen) assert.equal(hash(document), before);
     console.log(JSON.stringify({ reopen, documentSha256: hash(document), cleanExit:true }));

@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict'); // NE
 const { verifyReport, linuxSkips, invitationName } = require('../scripts/check-linux-qualification.cjs'); // NEW
 /** Build an isolated report fixture matching the existing runner's public output. */ // NEW
 function report(group) { // NEW
-    const passed = group === 'focused' ? 68 : 1; // NEW
+    const passed = group === 'focused' ? 71 : 1; // NEW
     const tests = Array.from({ length: passed }, (_, index) => ({ name: group === 'focused' ? 'Focused check ' + index : invitationName, status: 'passed' })); // NEW
     if (group === 'focused') tests.push(...linuxSkips.map(name => ({ name, status: 'skipped' }))); // NEW
     return { status: 'passed', counts: { tests: tests.length, passed, failed: 0, skipped: tests.length - passed, cancelled: 0, todo: 0 }, files: [{ tests }] }; // NEW

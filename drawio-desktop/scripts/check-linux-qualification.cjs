@@ -18,8 +18,8 @@ function verifyReport(group, report) { // NEW
     const counts = report.counts, tests = report.files.flatMap(file => file.tests); // NEW
     for (const name of ['failed', 'cancelled', 'todo']) assert.equal(counts[name], 0, name + ' tests are not accepted'); // NEW
     const expectedSkips = group === 'focused' ? linuxSkips : []; // NEW
-    assert.equal(counts.tests, group === 'focused' ? 74 : 1, 'Unexpected or missing tests'); // NEW
-    assert.equal(counts.passed, group === 'focused' ? 68 : 1, 'Unexpected passing test count'); // NEW
+    assert.equal(counts.tests, group === 'focused' ? 77 : 1, 'Unexpected or missing tests'); // NEW
+    assert.equal(counts.passed, group === 'focused' ? 71 : 1, 'Unexpected passing test count'); // NEW
     assert.equal(counts.skipped, expectedSkips.length, 'Unexpected skip count'); // NEW
     assert.deepEqual(tests.filter(test => test.status === 'skipped').map(test => test.name).sort(), [...expectedSkips].sort(), 'Unexpected skipped tests'); // NEW
     assert.equal(tests.length, counts.tests, 'Every counted test needs an individual result'); // NEW

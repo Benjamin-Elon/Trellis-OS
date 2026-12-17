@@ -2343,7 +2343,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     let gardenCreationOpen = false;
-    function startGardenCreation(point, { location, onClose } = {}) {
+    function startGardenCreation(point, { location, footprint, onClose } = {}) {
         if (gardenCreationOpen || plantingDisposed) return false;
         const file = ui.getCurrentFile?.(), page = ui.currentPage, root = model.getRoot();
         const preferences = window.TrellisPreferences.install(ui);
@@ -2382,6 +2382,7 @@ Draw.loadPlugin(function (ui) {
             // A detached attribute reader lets the location editor use a placed pin without a diagram cell.
             const pin = window.TrellisLocationEditor.create(ui, shell.section('garden', 'Garden location'), {
                 cell: { getAttribute: key => location?.[key] }, creating:true, store:() => project.references,
+                footprint, units:()=>layout.unitsSel.value,
                 explore: {
                     name: () => name.value.trim() || 'New garden',
                     check() {
@@ -2443,8 +2444,8 @@ Draw.loadPlugin(function (ui) {
                         configureGarden(cell) {
                             const size = defaultGardenDimensionsCmForUnits(units);
                             const geometry = model.getGeometry(cell).clone();
-                            geometry.width = cmToGraphUnits(size.widthCm);
-                            geometry.height = cmToGraphUnits(size.lengthCm);
+                            geometry.width = pin.footprint?.width ?? cmToGraphUnits(size.widthCm);
+                            geometry.height = pin.footprint?.height ?? cmToGraphUnits(size.lengthCm);
                             model.setGeometry(cell, geometry);
                             prepared.apply(cell);
                             setCellAttrsNoTxn(model, cell, { garden_name:label, label });
@@ -2470,7 +2471,10 @@ Draw.loadPlugin(function (ui) {
                 pin.dispose();
                 shell.dispose();
                 if (!current()) return;
-                if (onClose) onClose(created);
+                if (onClose) {
+                    if (created) graph.__trellisModules?.clusters?.focusGarden?.(created);
+                    onClose(created);
+                }
                 else if (created) selectAndZoomToGarden(created);
             }
             div.addEventListener('keydown', event => {
@@ -2667,8 +2671,12 @@ Draw.loadPlugin(function (ui) {
         let cityClimate;
         const climateStatus = document.createElement('small'); cityRow.wrap.appendChild(climateStatus);
         /** Saved records can differ from the active snapshot until an administrator confirms Settings. */ // NEW
-        function refreshClimateStatus() { // NEW
+        // Selection and City Manager changes both refresh this captured catalog.
+        // Hold checks also run on search keystrokes and must not reproject weather.
+        let reviewedClimate;
+        function refreshClimateStatus() {
             const selected = selectedCityRow(), captured = selected && L.capture(selected.city_id, projectCatalog), pending = captured && !L.sameClimate(projectLocation, captured); // NEW
+            reviewedClimate = { cityId: String(citySel.value), catalog: projectCatalog, pending: !!pending };
             cityClimate = L.canEdit(ui) ? captured : projectLocation;
             climateStatus.hidden = !pending || !projectLocation || String(selected.city_id) !== curCityId;
             climateStatus.textContent = climateStatus.hidden ? '' : 'Edited city data takes effect when a project administrator clicks OK.';
@@ -2686,10 +2694,12 @@ Draw.loadPlugin(function (ui) {
                     (!moduleCell.getAttribute('trellis_geographic_publication') ||
                         moduleCell.getAttribute('trellis_owner_user_id') === openingActor);
                 gardenPin = editor.create(ui,location,{store,cell:moduleCell,project:projectPin,creating,editable:canEditPin(),
+                    units:()=>layout.unitsSel.value,
                     explore: {
                         cell:moduleCell, name:() => gardenNameInput.value.trim() || curGardenName,
-                        check() {
-                            if (!openingCurrent() || !settingsCurrent() || !canEditPin() || sharedApplied || settingsSaving ||
+                        check({committing=false}={}) {
+                            // Block concurrent pickers while allowing the active save to revalidate its own draft.
+                            if (!openingCurrent() || !settingsCurrent() || !canEditPin() || sharedApplied || (settingsSaving && !committing) ||
                                 !model.contains(moduleCell) || JSON.stringify(L.read(ui)) !== JSON.stringify(projectLocation))
                                 throw Error('Garden access or project location changed. Reopen Settings.');
                         },
@@ -2738,6 +2748,7 @@ Draw.loadPlugin(function (ui) {
         function climateChanged() {
             if (!projectReviewed || !L.canEdit(ui) || projectPin?.climate) return false;
             if (String(citySel.value)!==curCityId) return true;
+            if (reviewedClimate?.cityId === curCityId && reviewedClimate.catalog === projectCatalog) return !!curCityId && reviewedClimate.pending;
             return !!curCityId && !L.sameClimate(projectLocation,L.capture(citySel.value,projectCatalog));
         }
         function hasSharedChanges() { return !sharedApplied && (creating || projectPin?.changed || gardenPin?.changed || licenseChanged() || climateChanged() || moduleCell && (gardenNameInput.value.trim() !== curGardenName || layout.margin() !== curModuleExternalMargin)); } // NEW
@@ -2858,23 +2869,40 @@ Draw.loadPlugin(function (ui) {
             if (window.TrellisProjectLocation && JSON.stringify(window.TrellisProjectLocation.read(ui)) !== JSON.stringify(projectLocation)) { showError("The project city changed. Reopen Garden Settings."); return false; } // NEW
             try { if (preparedReferences) preparedReferences.replaceStore(L.includeCity(preparedReferences.store, nextLocation)); preparedReferences?.finalize(chosenCityId); } catch (error) { showError(error.message); return false; } // NEW: bind the first snapshot to the reviewed city before writing the garden.
 
+            let beds;
+            try {
+                beds=window.TrellisGardenPlacement?.prepare(graph,gardenPin?.footprint);
+                if (beds===null) return false;
+            } catch (error) { showError(error.message); return false; }
+            let locationAttributes;
+            const verifyPlacement = () => {
+                if (moduleCell && (gardenPin?.footprint || locationAttributes))
+                    window.TrellisGardenPlacement.verify(moduleCell,gardenPin?.footprint,locationAttributes);
+            };
             const apply = () => { // CHANGE: garden initialization, geometry and settings have one rollback boundary.
+            gardenPin?.validate({committing:true});
             model.beginUpdate(); // CHANGE
+            const start=model.currentEdit.changes.length;
             try {
                 const geo = moduleCell && model.getGeometry(moduleCell); // CHANGE
-                if (geo && initialGardenDimsCm) { // CHANGE: existing gardens retain exact dimensions, including when units change.
+                if (gardenPin?.footprint && (!geo || !graph.__trellisModules?.applyGardenFootprint))
+                    throw Error('Garden resizing is unavailable. Reopen the garden and retry.');
+                if (geo && gardenPin?.footprint) graph.__trellisModules.applyGardenFootprint(moduleCell,gardenPin.footprint);
+                else if (geo && initialGardenDimsCm) { // CHANGE: existing gardens retain exact dimensions, including when units change.
                     const nextGeo = geo.clone ? geo.clone() : new mxGeometry(geo.x, geo.y, geo.width, geo.height); // CHANGE
                     nextGeo.width = cmToGraphUnits(initialGardenDimsCm.widthCm); // CHANGE
                     nextGeo.height = cmToGraphUnits(initialGardenDimsCm.lengthCm); // CHANGE
                     model.setGeometry(moduleCell, nextGeo); // CHANGE
                 } // CHANGE
+                beds?.apply();
                 if (locationChanged && nextLocation) L.write(ui, nextLocation, projectPin?.place); // CHANGE
                 if (licenseChanged()) projectLicense.apply(); // NEW: category, city and garden settings share native undo and rollback.
                 preparedReferences?.apply(); // CHANGE: complete initialization after sizing, within the same undoable transaction.
                 if (moduleCell) { // NEW: project-only entry never writes garden defaults.
+                locationAttributes = starter ? projectPin?.initialGardenAttributes() : gardenPin?.changed ? gardenPin.attributes() : null;
                 setCellAttrsNoTxn(model, moduleCell, {
                     garden_name: chosenGardenName,
-                    ...(starter ? projectPin?.initialGardenAttributes() : gardenPin?.changed ? gardenPin.attributes() : {}),
+                    ...locationAttributes,
                     label: chosenGardenName,
                     // CHANGE: the project metadata owns the city; modules keep only their own settings.
                     // CHANGE: display units and creation presets are saved only in the personal bucket.
@@ -2882,15 +2910,19 @@ Draw.loadPlugin(function (ui) {
                 // CHANGE: personal path defaults are persisted after the shared transaction.
                 // CHANGE: path snap presets are personal; the actual authored paths remain shared. // NEW
                 setGardenModuleExternalMargin(moduleCell, chosenModuleExternalMargin); // NEW
+                verifyPlacement();
                 } // NEW
+            } catch (error) {
+                for (const change of model.currentEdit.changes.splice(start).reverse()) change.execute();
+                throw error;
             } finally {
                 model.endUpdate();
             }
             }; // CHANGE
             const context = graph.__trellisEditContext || window.TrellisEditContext?.install(ui); // CHANGE
-            const settingsCells = moduleCell ? [moduleCell] : []; if (locationChanged && window.TrellisProjectLocation) settingsCells.push(window.TrellisProjectLocation.metadata(ui).cell); if (licenseChanged()) settingsCells.push(window.TrellisProjectLicense.metadata(ui).cell); // CHANGE: claim each actual metadata object, including off-page declarations.
+            const settingsCells = moduleCell ? [moduleCell,...(beds?.cells || [])] : []; if (locationChanged && window.TrellisProjectLocation) settingsCells.push(window.TrellisProjectLocation.metadata(ui).cell); if (licenseChanged()) settingsCells.push(window.TrellisProjectLicense.metadata(ui).cell); // CHANGE: claim each actual metadata object, including off-page declarations.
             const applySettings = () => { // NEW: both save paths retain the existing transaction and field-locking mechanics.
-                if (context?.apply) context.apply({ cells: settingsCells, manualSources: settingsCells, includeAncestors: false, editor: settingsHold, finalize: () => graph.refresh(moduleCell) }, apply); else { apply(); graph.refresh(moduleCell); } // CHANGE
+                if (context?.apply) context.apply({ cells: settingsCells, manualSources: settingsCells, includeAncestors: false, editor: settingsHold, finalize: () => { graph.refresh(moduleCell); verifyPlacement(); } }, apply); else { apply(); graph.refresh(moduleCell); } // CHANGE
                 sharedApplied = true; for (const section of [generalSection,projectSection,gardenSection,projectPin?.wrap,gardenPin?.wrap].filter(Boolean)) for (const input of section.querySelectorAll('input,select,button')) input.disabled=true; // CHANGE
             }; // NEW
             if (!starter) return persistGardenSettings(saveOptions, applySettings); // NEW
@@ -3005,6 +3037,7 @@ Draw.loadPlugin(function (ui) {
 
     function selectAndZoomToGarden(moduleCell) { // NEW
         if (!moduleCell || !isGardenModule(moduleCell)) return; // NEW
+        graph.__trellisModules?.clusters?.focusGarden?.(moduleCell);
         if (graph.setSelectionCell) graph.setSelectionCell(moduleCell); // NEW
         zoomGardenToViewport(moduleCell); // NEW
     } // NEW
@@ -3240,7 +3273,7 @@ Draw.loadPlugin(function (ui) {
 
             const host = ensureOverlayHost();
             if (host) host.appendChild(toolbar);
-            graph.__trellisOverlayVisibility?.mark(toolbar); // NEW: informational overlays must not obstruct manipulation.
+            graph.__trellisOverlayVisibility?.mark(toolbar, 'selection');
             return toolbar;
         }
 
@@ -3297,7 +3330,9 @@ Draw.loadPlugin(function (ui) {
             if (!pending || !isPlainPrimaryMouseEvent(evt) || !isSimpleAnchorClick(evt)) return false; // CHANGE
             if (!target || target.mode !== "bed" || target.bedCell !== pending) return false; // CHANGE
             if (gardenSettingsOverlaySuppressed || isIrrigationModeActiveForOverlay() || isTeamPermissionModeActiveForOverlay()) return false; // CHANGE
-            setHiddenBed(manuallyHiddenBedCell === pending ? null : pending); // CHANGE
+            const controls = graph.__trellisOverlayVisibility?.geographic;
+            if (controls) controls.toggleSelection();
+            else setHiddenBed(manuallyHiddenBedCell === pending ? null : pending);
             return true; // CHANGE
         } // CHANGE
 
@@ -3345,7 +3380,9 @@ Draw.loadPlugin(function (ui) {
             pendingSelectedModuleToggle = null;
             if (!pending || !isSimpleAnchorClick(evt)) return false;
             if (getSingleSelectedGardenModule() !== pending) return false;
-            manuallyHiddenModuleCell = manuallyHiddenModuleCell === pending ? null : pending;
+            const controls = graph.__trellisOverlayVisibility?.geographic;
+            if (controls) controls.toggleSelection();
+            else manuallyHiddenModuleCell = manuallyHiddenModuleCell === pending ? null : pending;
             return true;
         }
 
@@ -3504,6 +3541,20 @@ Draw.loadPlugin(function (ui) {
             toolbar.style.display = "flex";
             toolbar.style.left = Math.round(viewPt.x + OFFSET_PX) + "px";
             toolbar.style.top = Math.round(viewPt.y + OFFSET_PX) + "px";
+            const viewport = graph.__trellisOverlayViewport;
+            const chip = viewport && activeOverlayMode === "bed" && graph.__gardenScaleController?.getDimensionAnchor?.(activeBedCell);
+            if (chip) {
+                // Keep the usual click offset until the toolbar reaches the measurement row.
+                // Measure once while laying out the controls, never during preview frames.
+                const width = toolbar.offsetWidth, height = toolbar.offsetHeight;
+                viewport.track(toolbar, project => {
+                    const point = project(viewPt.x, viewPt.y), bed = project(chip.x, chip.y);
+                    const left = point.x + OFFSET_PX, top = point.y + OFFSET_PX;
+                    const overChip = left < bed.x + chip.width / 2 && left + width > bed.x - chip.width / 2;
+                    const limit = bed.y + chip.gap - height - 4;
+                    viewport.move(toolbar, left, overChip ? Math.min(top, limit) : top);
+                });
+            } else viewport?.pin(toolbar, viewPt.x, viewPt.y);
         }
 
         function syncToolbarState() {
@@ -3632,7 +3683,7 @@ Draw.loadPlugin(function (ui) {
         graph.getView().addListener(mxEvent.SCALE, scheduleRefresh);
         graph.getView().addListener(mxEvent.TRANSLATE, scheduleRefresh);
         graph.getView().addListener(mxEvent.SCALE_AND_TRANSLATE, scheduleRefresh);
-        graph.getView().addListener(mxEvent.REPAINT, function () { if (!gardenSettingsOverlaySuppressed && toolbar && toolbar.style.display !== "none") positionToolbar(); });
+        graph.getView().addListener(mxEvent.REPAINT || 'repaint', function () { if (!gardenSettingsOverlaySuppressed && toolbar && toolbar.style.display !== "none") positionToolbar(); });
         graph.getModel().addListener(mxEvent.UNDO, scheduleRefresh);
         graph.getModel().addListener(mxEvent.REDO, scheduleRefresh);
         listenPlantingDom(window, "resize", scheduleRefresh); // CHANGE
@@ -3646,7 +3697,12 @@ Draw.loadPlugin(function (ui) {
 
     /** Project and personal entry points share the garden form's existing transition/overlay guards. */ // NEW
     window.TrellisProjectLicense?.install(ui); // NEW: initialize project policy after ordinary as well as library file openings.
-    graph.__trellisSettings = { createGarden:startGardenCreation, open: async (options = {}) => { // NEW
+    graph.__trellisSettings = { createGarden:startGardenCreation,
+        gardenDimensions(units) {
+            const size=defaultGardenDimensionsCmForUnits(units || 'metric');
+            return {width:cmToGraphUnits(size.widthCm),height:cmToGraphUnits(size.lengthCm)};
+        },
+        open: async (options = {}) => {
         const selected = graph.getSelectionCell?.(), garden = options.garden || (options.tab !== 'preferences' && selected && isGardenModule(selected) ? selected : null); // NEW
         if (openGardenSettingsDialogWithOverlaySuppressed) return openGardenSettingsDialogWithOverlaySuppressed(garden, null, null, options); // NEW
         return showGardenSettingsDialog(ui, graph, garden, null, false, null, options); // NEW
@@ -3717,10 +3773,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function isGardenModule(cell) {
-        return (
-            isModule(cell) &&
-            getXmlAttr(cell, "garden_module", "") === "1"
-        );
+        return isModule(cell) && (window.TrellisSpatial?.garden?.(cell) ?? getXmlAttr(cell, "garden_module", "") === "1");
     }
 
     installGardenModuleOverlay();
@@ -4177,6 +4230,11 @@ Draw.loadPlugin(function (ui) {
             line.className = 'trellis-path-snap-segment'; // CHANGE
             line.style.cssText = `position:absolute;left:${from.x}px;top:${from.y}px;width:${Math.hypot(to.x - from.x, to.y - from.y)}px;height:0;border-top:2px solid var(--trellis-blue-border,#2563eb);transform-origin:0 0;transform:rotate(${Math.atan2(to.y - from.y, to.x - from.x)}rad);`; // CHANGE
             root.appendChild(line); // CHANGE
+            graph.__trellisOverlayViewport?.track(line, (project, ratio) => {
+                const point = project(from.x, from.y);
+                line.style.left = point.x + 'px'; line.style.top = point.y + 'px';
+                line.style.width = Math.hypot(to.x - from.x, to.y - from.y) * ratio + 'px';
+            });
             appendBadge(root, moduleCell, Object.assign({}, candidate, { band: { x: (candidate.segment.from.x + candidate.segment.to.x) / 2, y: (candidate.segment.from.y + candidate.segment.to.y) / 2, w: 0, h: 0 } }), units); // CHANGE
         } // CHANGE
 
@@ -4188,6 +4246,7 @@ Draw.loadPlugin(function (ui) {
             band.className = PATH_SNAP_BAND_CLASS; // NEW
             band.style.cssText = `position:absolute;left:${Math.round(vr.x)}px;top:${Math.round(vr.y)}px;width:${Math.max(1, Math.round(vr.w))}px;height:${Math.max(1, Math.round(vr.h))}px;background:rgba(37,99,235,0.14);border:1px solid rgba(37,99,235,0.50);box-sizing:border-box;`; // NEW
             root.appendChild(band); // NEW
+            graph.__trellisOverlayViewport?.box(band, vr.x, vr.y, vr.w, vr.h);
         } // NEW
 
         function appendBadge(root, moduleCell, candidate, units) {
@@ -4200,6 +4259,7 @@ Draw.loadPlugin(function (ui) {
             badge.textContent = formatPathDistanceLabelFromUnits(candidate.gap, units) + snapLabel; // NEW
             badge.style.cssText = `position:absolute;left:${Math.round(vr.x + vr.w / 2)}px;top:${Math.round(vr.y + vr.h / 2)}px;transform:translate(-50%,-50%);max-width:160px;padding:3px 6px;border-radius:4px;border:1px solid ${candidate.activeSnap ? "var(--trellis-blue-border,#2563eb)" : "var(--trellis-control-border,#6b7280)"};background:${candidate.activeSnap ? "rgba(239,246,255,0.98)" : "color-mix(in srgb,var(--trellis-surface-base,#fff) 96%,transparent)"};color:${candidate.activeSnap ? "var(--trellis-blue,#1d4ed8)" : "var(--trellis-surface-ink,#374151)"};box-shadow:0 1px 4px rgba(0,0,0,0.14);white-space:nowrap;`; // NEW
             root.appendChild(badge); // NEW
+            graph.__trellisOverlayViewport?.pin(badge, vr.x + vr.w / 2, vr.y + vr.h / 2);
         } // NEW
 
         function refreshOverlay() {
@@ -4240,7 +4300,7 @@ Draw.loadPlugin(function (ui) {
         graph.getView().addListener(mxEvent.SCALE, scheduleOverlayRefresh); // NEW
         graph.getView().addListener(mxEvent.TRANSLATE, scheduleOverlayRefresh); // NEW
         graph.getView().addListener(mxEvent.SCALE_AND_TRANSLATE, scheduleOverlayRefresh); // NEW
-        graph.getView().addListener(mxEvent.REPAINT, scheduleOverlayRefresh); // NEW
+        if (mxEvent.REPAINT) graph.getView().addListener(mxEvent.REPAINT, scheduleOverlayRefresh); // NEW
         listenPlantingDom(window, "resize", scheduleOverlayRefresh); // NEW
         for (const name of ['keydown', 'keyup']) listenPlantingDom(window, name, event => { // CHANGE
             if (event.key === 'Alt' || event.key === 'AltGraph') { lastBedPathSnapPointerEvent = event; scheduleOverlayRefresh(); } // CHANGE: releasing Alt without moving the pointer must also release the bypass.
@@ -7811,7 +7871,7 @@ Draw.loadPlugin(function (ui) {
             return geo; // CHANGE
         } // CHANGE
 
-        function finalize(edit) { // CHANGE
+        function finalize(edit, placement=false) { // CHANGE
             const units = snapshots.get(edit); // CHANGE
             if (!units || applying) return; // CHANGE
             snapshots.delete(edit); // CHANGE
@@ -7821,6 +7881,7 @@ Draw.loadPlugin(function (ui) {
             }); // CHANGE
             const denied = active.map(snapshot => deniedMember(snapshot, !nearlySameNumber(angle(snapshot.unit.bed, live), snapshot.rotation))).find(Boolean); // CHANGE
             if (denied) { // CHANGE
+                if (placement) throw Error('Access to the bed or its contents changed.');
                 // Roll back before publication; an empty edit produces no undo entry or partial save.
                 applying = true; // CHANGE
                 try { for (let i = edit.changes.length - 1; i >= 0; i--) edit.changes[i].execute(); edit.changes.length = 0; } // CHANGE
@@ -8020,7 +8081,67 @@ Draw.loadPlugin(function (ui) {
             handler.__trellisBedPreview.update(snapshot => ({ delta: (handler.currentAlpha || 0) - snapshot.rotation })); // CHANGE
         } // CHANGE
 
-        graph.__trellisBedTransforms = { resolve, canCarry, isCarried, isPreviewing, createPreview, previewMove, previewRotation, clearHandlerPreview, beginGestureCommit, endGestureCommit: previous => { gestureSnapshots = previous; } }; // CHANGE
+        // Capture membership before any garden edge or bed moves. A combined
+        // move/resize must carry members using the old bed size, then refit.
+        function preparePlacement(edits, footprint) {
+            const cells=new Set(), resized=[], impact=[];
+            const access=graph.__trellisUsers;
+            function requireAccess(cell) {
+                if (!model.contains(cell) || graph.__trellisSharing?.isPendingCell?.(cell) ||
+                    access?.canReadCell?.(cell)===false || access?.canEditCell?.(cell)===false)
+                    throw Error('The bed or its contents are unavailable. Check access and reopen placement.');
+            }
+            for (const [bed,b] of edits) {
+                const snapshot=capture(bed,live);
+                if (!snapshot || deniedMember(snapshot,b.rotation!==snapshot.rotation))
+                    throw Error('You need permission to edit this bed and its contents.');
+                cells.add(bed);
+                for (const member of snapshot.records.keys()) cells.add(member);
+                const old=snapshot.geometry;
+                if (old.width===b.width && old.height===b.height) continue;
+                const fit=buildBedResizeSnapshot(bed,true);
+                if (!fit) throw Error('Cannot verify the planting layout for this bed.');
+                resized.push(fit);
+                for (const {assembly} of fit.assemblyTargets) cells.add(assembly);
+                for (const {tg} of fit.targets) cells.add(tg);
+                if (fit.targets.length) {
+                    const format=n=>graph.__gardenScaleController?.formatLengthFromUnits(n,bed) || Math.round(n)+' cm';
+                    const size=r=>format(r.width)+' × '+format(r.height);
+                    const label=bed.getAttribute('label') || 'Bed';
+                    impact.push(label+' ('+size(old)+' → '+size(b)+') · '+fit.targets.length+' fitted planting group'+(fit.targets.length===1?'':'s'));
+                }
+            }
+            for (const cell of cells) requireAccess(cell);
+            if (impact.length && !window.confirm(impact.join('\n')+'\n\nRefitting these plantings can change their layout and plant count. Resize and refit?')) return null;
+            return {cells:[...cells],apply(){
+                for (const cell of cells) requireAccess(cell);
+                for (const [bed,b] of edits) {
+                    const old=model.getGeometry(bed);
+                    const resized=old.width!==b.width || old.height!==b.height;
+                    const dx=resized ? b.moveX : b.x-b.parentX-old.x-(bed.parent===footprint.garden?footprint.dx:0);
+                    const dy=resized ? b.moveY : b.y-b.parentY-old.y-(bed.parent===footprint.garden?footprint.dy:0);
+                    if (dx || dy) {
+                        const geo=old.clone();
+                        geo.translate(dx,dy);
+                        model.setGeometry(bed,geo);
+                    }
+                    setCellRotationDeg(bed,b.rotation);
+                }
+                finalize(model.currentEdit,true);
+                for (const [bed,b] of edits) {
+                    const geo=model.getGeometry(bed);
+                    if (geo.width===b.width && geo.height===b.height) continue;
+                    const next=geo.clone();
+                    next.x=b.x-b.parentX-(bed.parent===footprint.garden?footprint.dx:0);
+                    next.y=b.y-b.parentY-(bed.parent===footprint.garden?footprint.dy:0);
+                    next.width=b.width; next.height=b.height;
+                    model.setGeometry(bed,next);
+                }
+                if (resized.length) refitGroupsForResizedBeds(resized,{source:'placement',inTransaction:true});
+            }};
+        }
+
+        graph.__trellisBedTransforms = { preparePlacement, resolve, canCarry, isCarried, isPreviewing, createPreview, previewMove, previewRotation, clearHandlerPreview, beginGestureCommit, endGestureCommit: previous => { gestureSnapshots = previous; } }; // CHANGE
 
         if (!mxGraphHandler.prototype.__trellisBedPreviewInstalled) { // CHANGE
             mxGraphHandler.prototype.__trellisBedPreviewInstalled = true; // CHANGE
@@ -8673,7 +8794,7 @@ Draw.loadPlugin(function (ui) {
         return { capacity, actual, disabledN }; // CHANGE: capacity is now in-bounds before disabled slots.
     }
 
-    function buildBedResizeSnapshot(bed) {
+    function buildBedResizeSnapshot(bed, includeHidden=false) {
         if (!bed || !isGardenBed(bed)) return null;
         const model = graph.getModel();
         const parent = model.getParent(bed);
@@ -8683,7 +8804,7 @@ Draw.loadPlugin(function (ui) {
         const targets = [];
         const assemblyTargets = [];
         const bedId = bed.id || (bed.getId && bed.getId()) || "";
-        const children = graph.getChildVertices(parent) || [];
+        const children = includeHidden ? (model.getChildren(parent) || []).filter(c=>model.isVertex(c)) : graph.getChildVertices(parent) || [];
         for (const child of children) {
             if (isIrrigationBedAssembly(child) && child.getAttribute(BED_AUTO_FIT_ATTR) !== "0") {
                 const geometryBed = resolveBedForAssemblyGeometry(parent, child, null);
@@ -9038,6 +9159,10 @@ Draw.loadPlugin(function (ui) {
                 background: 'color-mix(in srgb,var(--trellis-surface-base,#fff) 88%,transparent)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', // CHANGE: the usable footprint's top edge delineates header space.
             }); // CHANGE
             host.appendChild(title); // CHANGE: an upright title may extend beyond the frame without changing planting geometry.
+            if (graph.__trellisOverlayViewport) {
+                title.style.fontSize = 'max(var(--preview-title-min),' + Number(row.groupLabelFontPx || 12) * rect.scale + 'px)';
+                title.style.minHeight = 'calc(var(--preview-title-min) * 1.5)';
+            }
         } // CHANGE
 
         function appendFrame(host, row, bedFrame = false) { // CHANGE
@@ -9087,6 +9212,7 @@ Draw.loadPlugin(function (ui) {
                 } // CHANGE
             } // CHANGE
             host.appendChild(frame); // CHANGE
+            if (graph.__trellisOverlayViewport) frame.style.borderWidth = 'var(--preview-stroke)';
             if (!bedFrame) appendTitle(host, row, groupRect); // CHANGE: summaries center in the usable footprint; titles stay at the original header anchor.
         } // CHANGE
 
@@ -9118,11 +9244,19 @@ Draw.loadPlugin(function (ui) {
             }); // CHANGE
             circle.textContent = dot.label || ''; // CHANGE
             host.appendChild(circle); // CHANGE
+            if (graph.__trellisOverlayViewport) {
+                circle.style.borderWidth = 'var(--preview-stroke)';
+                circle.style.minWidth = circle.style.minHeight = 'var(--preview-diameter)';
+                circle.style.left = rect.x + 'px'; circle.style.top = rect.y + 'px';
+                circle.style.transform = 'translate(-50%,-50%)';
+                circle.style.fontSize = 'max(var(--preview-font-min),' + Number(dot.fontPx || 10) * rect.scale + 'px)';
+            }
         } // CHANGE
 
         /** Removes only this owner's DOM. Saved-shape visibility remains the editor's responsibility. */ // CHANGE
         function clear(ownerId) { // CHANGE
             const entry = owners.get(ownerId); // CHANGE
+            if (entry?.node) graph.__trellisOverlayViewport?.forget(entry.node);
             if (entry && entry.node && entry.node.parentNode) entry.node.parentNode.removeChild(entry.node); // CHANGE: suspended owners retain input without a DOM node.
             owners.delete(ownerId); // CHANGE
             graph.__trellisPlantingPreviewHistory?.refreshActions(); // CHANGE: suspended registrations affect command availability too.
@@ -9146,13 +9280,25 @@ Draw.loadPlugin(function (ui) {
                 if (!row.summaryText) (row.circles || []).forEach(dot => appendCircle(host, dot, row.tone)); // CHANGE
             } // CHANGE
             layer.appendChild(host); owners.set(ownerId, { node: host, input }); // CHANGE
+            // One transform per preview owner, even for a dense planting.
+            host.style.transformOrigin = '0 0';
+            graph.__trellisOverlayViewport?.track(host, (project, ratio) => {
+                const origin = project(0, 0);
+                host.style.transform = 'translate(' + origin.x + 'px,' + origin.y + 'px) scale(' + ratio + ')';
+                host.style.setProperty('--preview-stroke', 2 / ratio + 'px');
+                host.style.setProperty('--preview-diameter', 4 / ratio + 'px');
+                host.style.setProperty('--preview-font-min', 6 / ratio + 'px');
+                host.style.setProperty('--preview-title-min', 8 / ratio + 'px');
+            });
             graph.__trellisPlantingPreviewHistory?.refreshActions(); // CHANGE
             return host; // CHANGE
         } // CHANGE
 
         /** Own redraws independently of overlay panels so a view refresh cannot clear another workflow. */ // CHANGE
-        function refresh() { // CHANGE
-            for (const [ownerId, entry] of Array.from(owners)) draw(ownerId, entry.input); // CHANGE
+        function refresh(dynamicOnly = false) {
+            for (const [ownerId, entry] of Array.from(owners)) {
+                if (!dynamicOnly || typeof entry.input.resolveInput === 'function') draw(ownerId, entry.input);
+            }
         } // CHANGE
 
         return { render: draw, clear, refresh, hasOwner: ownerId => owners.has(ownerId) }; // CHANGE: query retained input rather than rendered DOM.
@@ -11590,12 +11736,15 @@ Draw.loadPlugin(function (ui) {
             if (host && state && state.shape && state.shape.node && state.shape.node.getBoundingClientRect) { // CHANGE: migrated planting overlay.
                 const hostRect = host.getBoundingClientRect(); // CHANGE: migrated planting overlay.
                 const cellRect = state.shape.node.getBoundingClientRect(); // CHANGE: migrated planting overlay.
-                return { // CHANGE: migrated planting overlay.
+                const live = { // CHANGE: migrated planting overlay.
                     x: cellRect.left - hostRect.left + (host.scrollLeft || 0), // CHANGE: migrated planting overlay.
                     y: cellRect.top - hostRect.top + (host.scrollTop || 0), // CHANGE: migrated planting overlay.
-                    w: cellRect.width, // CHANGE: migrated planting overlay.
-                    h: cellRect.height // CHANGE: migrated planting overlay.
+                    width: cellRect.width, // CHANGE: migrated planting overlay.
+                    height: cellRect.height // CHANGE: migrated planting overlay.
                 }; // CHANGE: migrated planting overlay.
+                const vp = graph.__trellisOverlayViewport;
+                const box = vp ? vp.anchor(live)(vp.camera(false)) : live;
+                return { x: box.x, y: box.y, w: box.width, h: box.height };
             } // CHANGE: migrated planting overlay.
             const center = getCellCenter(source); // CHANGE: migrated planting overlay.
             return center ? { x: center.x - center.w / 2, y: center.y - center.h / 2, w: center.w, h: center.h } : null; // CHANGE: migrated planting overlay.
@@ -11636,6 +11785,18 @@ Draw.loadPlugin(function (ui) {
             entry.panelTop = top; // CHANGE: migrated planting overlay.
             entry.panel.style.left = left + 'px'; // CHANGE: migrated planting overlay.
             entry.panel.style.top = top + 'px'; // CHANGE: migrated planting overlay.
+            // Keep the row offset fixed while the source switches between top and centre alignment.
+            entry.panelPosition = (project, ratio) => {
+                const p = project(sourceBounds.x, sourceBounds.y);
+                return { x: p.x - PANEL_GAP - PANEL_SIDE_OFFSET - panelWidth,
+                    y: p.y + Math.max(0, (sourceBounds.h * ratio - panelHeight) / 2) };
+            };
+            graph.__trellisOverlayViewport?.track(entry.panel, (project, ratio) => {
+                const point = entry.panelPosition(project, ratio);
+                entry.panelLeft = point.x; entry.panelTop = point.y;
+                entry.panel.style.left = point.x + 'px';
+                entry.panel.style.top = point.y + 'px';
+            });
             return true; // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
@@ -11660,7 +11821,6 @@ Draw.loadPlugin(function (ui) {
                 entry.lines.delete(cardId); // CHANGE: migrated planting overlay.
                 return; // CHANGE: migrated planting overlay.
             } // CHANGE: migrated planting overlay.
-
             const itemC = itemCenterFromRow(entry, row); // CHANGE: migrated planting overlay.
             const dstC = getCellCenter(card); // CHANGE: migrated planting overlay.
             if (!itemC || !dstC) { // CHANGE: migrated planting overlay.
@@ -11686,7 +11846,7 @@ Draw.loadPlugin(function (ui) {
                 poly = new mxPolyline(points, stroke, 2); // CHANGE: migrated planting overlay.
                 poly.dialect = graph.dialect; // CHANGE: migrated planting overlay.
                 poly.init(pane); // CHANGE: migrated planting overlay.
-                graph.__trellisOverlayVisibility?.mark(poly.node); // NEW: informational overlays must not obstruct manipulation.
+                graph.__trellisOverlayVisibility?.mark(poly.node, 'selection');
                 poly.redraw(); // CHANGE: migrated planting overlay.
                 if (poly.node) { // CHANGE: migrated planting overlay.
                     poly.node.style.pointerEvents = 'none'; // CHANGE: migrated planting overlay.
@@ -11694,6 +11854,18 @@ Draw.loadPlugin(function (ui) {
                 } // CHANGE: migrated planting overlay.
                 entry.lines.set(cardId, poly); // CHANGE: migrated planting overlay.
             } // CHANGE: migrated planting overlay.
+            if (graph.__trellisOverlayViewport && entry.panelPosition && poly.node) {
+                const rowX = itemC.x - entry.panelLeft, rowY = itemC.y - entry.panelTop;
+                const paths = Array.from(poly.node.querySelectorAll('path'));
+                graph.__trellisOverlayViewport.track(poly.node, (project, ratio) => {
+                    const panel = entry.panelPosition(project, ratio);
+                    const source = { x: panel.x + rowX, y: panel.y + rowY, w: itemC.w, h: itemC.h };
+                    const target = { ...project(dstC.x, dstC.y), w: dstC.w * ratio, h: dstC.h * ratio };
+                    const a = anchorOnSide(source, sideToward(source, target), .5);
+                    const b = anchorOnSide(target, sideToward(target, source), .5);
+                    for (const path of paths) path.setAttribute('d', 'M ' + a.x + ' ' + a.y + ' L ' + b.x + ' ' + b.y);
+                });
+            }
         } // CHANGE: migrated planting overlay.
 
         function refreshLines(entry) { // CHANGE: migrated planting overlay.
@@ -11744,10 +11916,10 @@ Draw.loadPlugin(function (ui) {
                     entry.panel.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
                     applyPanelStyle(entry.panel); // CHANGE: migrated planting overlay.
                     panelHost.appendChild(entry.panel); // CHANGE: migrated planting overlay.
-                    graph.__trellisOverlayVisibility?.mark(entry.panel); // NEW: informational overlays must not obstruct manipulation.
+                    graph.__trellisOverlayVisibility?.mark(entry.panel, 'selection');
                 } else if (entry.panel.parentNode !== panelHost) { // CHANGE: migrated planting overlay.
                     panelHost.appendChild(entry.panel); // CHANGE: migrated planting overlay.
-                    graph.__trellisOverlayVisibility?.mark(entry.panel); // NEW: informational overlays must not obstruct manipulation.
+                    graph.__trellisOverlayVisibility?.mark(entry.panel, 'selection');
                 } // CHANGE: migrated planting overlay.
                 while (entry.panel.firstChild) entry.panel.removeChild(entry.panel.firstChild); // CHANGE: migrated planting overlay.
                 entry.visibleItems = []; // CHANGE: migrated planting overlay.
@@ -11782,10 +11954,10 @@ Draw.loadPlugin(function (ui) {
                 entry.panel.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
                 applyPanelStyle(entry.panel); // CHANGE: migrated planting overlay.
                 panelHost.appendChild(entry.panel); // CHANGE: migrated planting overlay.
-                graph.__trellisOverlayVisibility?.mark(entry.panel); // NEW: informational overlays must not obstruct manipulation.
+                graph.__trellisOverlayVisibility?.mark(entry.panel, 'selection');
             } else if (entry.panel.parentNode !== panelHost) { // CHANGE: migrated planting overlay.
                 panelHost.appendChild(entry.panel); // CHANGE: migrated planting overlay.
-                graph.__trellisOverlayVisibility?.mark(entry.panel); // NEW: informational overlays must not obstruct manipulation.
+                graph.__trellisOverlayVisibility?.mark(entry.panel, 'selection');
             } // CHANGE: migrated planting overlay.
 
             while (entry.panel.firstChild) entry.panel.removeChild(entry.panel.firstChild); // CHANGE: migrated planting overlay.
@@ -11952,19 +12124,27 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
 
     /** Share fixed-screen-size anchors on the planting's rotated logical header corners. */ // NEW
-    function plantingHeaderAnchor(group, state, side, width, height) { // NEW
-        const scale = graph.view.scale || 1, x = state.x + (graph.panDx || 0), y = state.y + (graph.panDy || 0); // NEW
-        const inset = width / 2 + 2, center = { x: x + state.width / 2, y: y + state.height / 2 }; // NEW
-        return rotatePointAround({ x: side === 'left' ? x + inset : x + state.width - inset, y: y + Math.max(height / 2 + 2, groupLabelMetrics(group).bandPx * scale / 2) }, center, previewStyleRotationDeg(graph, group)); // NEW
+    function plantingHeaderAnchor(group, state, side, width, height, offsetY = 0, scale = graph.view.scale || 1) {
+        const x = state.x + (graph.panDx || 0), y = state.y + (graph.panDy || 0); // NEW
+        const center = { x: x + state.width / 2, y: y + state.height / 2 };
+        const inset = width / 2 + 2;
+        const headerY = Math.max(height / 2 + 2, groupLabelMetrics(group).bandPx * scale / 2);
+        const left = side === 'left' ? inset : state.width - Math.min(inset, state.width / 2);
+        const top = side === 'left' ? headerY : Math.min(headerY + offsetY, state.height - height / 2);
+        return rotatePointAround({ x: x + left, y: y + top }, center, previewStyleRotationDeg(graph, group));
     } // NEW
+
+    function selectedPlantingGroup() {
+        const selected = graph.getSelectionCells?.() || [];
+        return selected.length === 1 ? findTilerGroupAncestor(graph, selected[0]) : null;
+    }
 
     /** A DOM control is anchored to the rotated header but painted upright and omitted from graph exports. */ // NEW
     function createPlantingDetailControl() { // NEW
         let button = null, target = null; // NEW
         function hide() { target = null; if (button) button.style.display = 'none'; } // NEW
         function refresh() { // NEW
-            const selected = graph.getSelectionCells ? graph.getSelectionCells() : []; // NEW
-            const group = selected.length === 1 ? findTilerGroupAncestor(graph, selected[0]) : null; // NEW
+            const group = selectedPlantingGroup();
             const state = group && graph.view.getState(group), users = window.Trellis && window.Trellis.users; // NEW
             if (!state || !graph.isCellVisible(group) || graph.isMouseDown || (users && users.isTeamPermissionModeActive && users.isTeamPermissionModeActive())) { hide(); return; } // CHANGE: read-only users can change their own presentation.
             if (!button) { // NEW
@@ -11981,7 +12161,7 @@ Draw.loadPlugin(function (ui) {
                     refresh(); // NEW
                 }); // NEW
                 layer.appendChild(button); // NEW
-                graph.__trellisOverlayVisibility?.mark(button); // NEW: informational overlays must not obstruct manipulation.
+                graph.__trellisOverlayVisibility?.mark(button, 'selection');
             } // NEW
             target = group; // NEW
             const collapsed = isCollapsedLOD(group), admission = collapsed ? plantCircleAdmission(group) : { ok: true }; // NEW
@@ -11990,6 +12170,12 @@ Draw.loadPlugin(function (ui) {
             button.disabled = !admission.ok; button.title = admission.ok ? action : action + ': ' + admission.reason; // NEW
             const anchor = plantingHeaderAnchor(group, state, 'left', 22, 20); // CHANGE
             Object.assign(button.style, { display: 'block', left: Math.round(anchor.x - 11) + 'px', top: Math.round(anchor.y - 10) + 'px' }); // NEW
+            const { x, y, width, height } = state;
+            graph.__trellisOverlayViewport?.track(button, (project, ratio, scale) => {
+                const box = { ...project(x, y), width: width * ratio, height: height * ratio };
+                const point = plantingHeaderAnchor(group, box, 'left', 22, 20, 0, scale);
+                graph.__trellisOverlayViewport.move(button, point.x - 11, point.y - 10);
+            });
         } // NEW
         return { refresh, hide }; // NEW
     } // NEW
@@ -12447,7 +12633,16 @@ Draw.loadPlugin(function (ui) {
         const entries = new Map(), outlines = new Map(), listeners = [], painted = new WeakMap(); // CHANGE: unchanged rendered glyphs retain their native paint and text caches.
         const sessionOutlines = new WeakMap(); // NEW: unidentified diagrams cannot share preferences merely because their cell IDs match.
         const labels = { planned: 'Planned', seed: 'Seed', growing: 'Growing', harvest: 'Harvest window', complete: 'Complete', establishing: 'Establishing', established: 'Established', unavailable: 'Progress unavailable' }; // NEW
-        const colors = { seed: '#fb923c', growing: '#fde047', harvest: '#86efac', establishing: '#fde047', established: '#86efac' }; // NEW
+        const orange = [251, 146, 60], yellow = [253, 224, 71], green = [134, 239, 172];
+        function mixColor(from, to, fraction) {
+            return 'rgb(' + from.map((channel, i) => Math.round(channel + (to[i] - channel) * fraction)).join(', ') + ')';
+        }
+        function badgeColor(growth) {
+            if (growth.stage === 'complete' || growth.stage === 'unavailable') return null;
+            const early = growth.transplantFraction ?? growth.germinationFraction;
+            if (early != null) return mixColor(orange, yellow, early);
+            return mixColor(yellow, green, growth.maturationFraction ?? growth.readinessFraction);
+        }
         let scheduled = false, disposed = false, revision = 0, rolloverTimer = null, circlePreview = null; // CHANGE
         const todayISO = () => { const date = new Date(); return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'); }; // NEW
         const attributes = cell => Object.fromEntries(Array.from(cell?.value?.attributes || []).map(attr => [attr.name, attr.value])); // NEW
@@ -12527,7 +12722,20 @@ Draw.loadPlugin(function (ui) {
             if (state.stage === 'complete') return 'Completed'; // CHANGE: completed plantings need only their final status in the tooltip and accessible label.
             const overall = state.overallPercentage == null ? 'unavailable' : state.overallPercentage + '%'; // CHANGE
             const remaining = state.daysUntilCompletion == null ? 'unavailable' : state.daysUntilCompletion; // CHANGE
-            return 'Overall harvest readiness: ' + overall + '\nCurrent stage: ' + description(cell) + '\nDays until completion: ' + remaining + '\nTarget harvest diameter: ' + Math.round(diameter * 10) / 10 + ' cm' + (state.reason ? '\n' + state.reason : ''); // CHANGE: readiness leads, followed by stage progress and the calendar countdown.
+            const lines = [];
+            if (state.transplantPercentage != null) lines.push('Transplant progress: ' + state.transplantPercentage + '%');
+            if (state.bedGrowthPercentage != null) lines.push('In-bed growth: ' + state.bedGrowthPercentage + '%');
+            if (state.transplantPercentage != null) {
+                lines.push('Scheduled transplant: ' + cell.getAttribute('transplant_date'), 'Days until transplant: ' + state.daysUntilTransplant);
+            }
+            if (state.stage === 'harvest') lines.push('Harvest window: ' + state.percentage + '%');
+            else {
+                lines.push('Overall harvest readiness: ' + overall, 'Current stage: ' + description(cell));
+                if (state.daysUntilHarvest != null) lines.push('Days until harvest: ' + state.daysUntilHarvest);
+            }
+            lines.push('Days until completion: ' + remaining, 'Target harvest diameter: ' + Math.round(diameter * 10) / 10 + ' cm');
+            if (state.reason) lines.push(state.reason);
+            return lines.join('\n');
         } // NEW
         function updateDetail(node, cell) { node.textContent = description(cell) + ' (estimated)'; node.title = tooltip(cell); } // NEW
         function showGrowthPreview(cell) { // CHANGE
@@ -12623,7 +12831,43 @@ Draw.loadPlugin(function (ui) {
             for (let current = cell; current; current = model.getParent(current)) if (!graph.isCellVisible(current)) return false; // NEW
             return !!graph.view?.getState?.(cell); // NEW
         } // NEW
-        function refreshGroup(cell, entry, artSettings) { // NEW
+        // Work in view pixels, using mxGraph's cached upright title bounds without forcing DOM layout.
+        function badgeLayout(cell, state, growth, selectedGroup, scale = graph.view.scale || 1) {
+            if (state.width < 10 || state.height < 10) return null;
+            const title = state.text?.boundingBox;
+            const toggle = cell === selectedGroup && plantingHeaderAnchor(cell, state, 'left', 22, 20, 0, scale);
+            function fit(width, height, label, offsetY = 0) {
+                if (state.height < height) return null;
+                const anchor = plantingHeaderAnchor(cell, state, 'right', width, height, offsetY, scale);
+                const left = Math.round(anchor.x - width / 2), top = Math.round(anchor.y - height / 2);
+                const overlaps = (x, y, w, h) => left < x + w + 2 && left + width + 2 > x &&
+                    top < y + h + 2 && top + height + 2 > y;
+                if (title?.width > 0 && title.height > 0 &&
+                    overlaps(title.x + (graph.panDx || 0), title.y + (graph.panDy || 0), title.width, title.height)) return null;
+                if (toggle && overlaps(Math.round(toggle.x - 11), Math.round(toggle.y - 10), 22, 20)) return null;
+                return { left, top, width, height, label };
+            }
+            const main = growth.bedGrowthPercentage ?? growth.overallPercentage;
+            const readiness = main == null ? '—' : main + '%';
+            if (state.width >= 200) {
+                let label = readiness;
+                if (growth.transplantPercentage != null) label = growth.transplantPercentage + '% · ' + readiness;
+                else if (growth.stage === 'harvest') label += ' · ' + growth.percentage + '%';
+                const full = fit(label === readiness ? 40 : 72, 22, label);
+                if (full) return full;
+            }
+            if (state.width >= 100) {
+                const compact = fit(36, 18, readiness);
+                if (compact) return compact;
+            }
+            // A long title or the selected planting's toggle can occupy the entire corner.
+            for (let offset = 0; offset < state.height; offset += 10) {
+                const dot = fit(10, 10, '', offset);
+                if (dot) return dot;
+            }
+            return null;
+        }
+        function refreshGroup(cell, entry, artSettings, selectedGroup) {
             const state = graph.view?.getState?.(cell); // NEW
             if (!state || !visible(cell)) { if (entry.badge) entry.badge.style.display = 'none'; return; } // NEW
             const children = graph.getChildVertices(cell) || [];
@@ -12655,26 +12899,50 @@ Draw.loadPlugin(function (ui) {
                     attachPaint(childState.shape, childState); attachLabel(childState.text, childState); renderer.redraw(childState, true); painted.set(childState, signature); // CHANGE: changed growth still redraws before the next paint.
                 } // NEW
             } // NEW
+            const growth = estimate(cell);
+            if (growth.beforeStart || growth.stage === 'planned') {
+                if (entry.badge) entry.badge.style.display = 'none';
+                return;
+            }
             const layer = ensureGraphOverlayHtmlLayer('annotation'); // NEW
             if (!layer) return; // NEW
             if (!entry.badge) { // NEW
                 entry.badge = document.createElement('span'); entry.badge.dataset.trellisGrowthBadge = cell.id; // NEW
-                entry.badge.style.cssText = 'position:absolute;height:30px;box-sizing:border-box;border:1px solid var(--trellis-control-border,#6b7280);border-radius:999px;display:flex;align-items:center;justify-content:center;white-space:nowrap;font:700 11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);pointer-events:auto;'; // CHANGE
+                entry.badge.style.cssText = 'position:absolute;box-sizing:border-box;border:1px solid var(--trellis-control-border,#6b7280);border-radius:999px;display:flex;align-items:center;justify-content:center;white-space:nowrap;font:700 11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);pointer-events:auto;';
                 ['mousedown', 'pointerdown', 'click', 'dblclick'].forEach(name => entry.badge.addEventListener(name, event => event.stopPropagation())); // NEW
                 layer.appendChild(entry.badge); // NEW
                 graph.__trellisOverlayVisibility?.mark(entry.badge); // NEW: informational overlays must not obstruct manipulation.
             } // NEW
-            const growth = estimate(cell), harvesting = growth.stage === 'harvest', width = harvesting ? 84 : 48; // CHANGE: fixed screen-size pills reserve room for both harvest measures.
-            const anchor = plantingHeaderAnchor(cell, state, 'right', width, 30); // CHANGE
-            const label = growth.overallPercentage == null ? '—' : growth.overallPercentage + '%' + (harvesting ? ' · ' + growth.percentage + '%' : ''); // CHANGE
+            const layout = badgeLayout(cell, state, growth, selectedGroup);
+            if (!layout) { entry.badge.style.display = 'none'; return; }
+            const { left, top, width, height, label } = layout;
             if (entry.badge.textContent !== label) entry.badge.textContent = label;
             const title = tooltip(cell);
             if (entry.badge.title !== title) { entry.badge.title = title; entry.badge.setAttribute('aria-label', title); } // CHANGE: name both measures even when the pill omits their labels.
-            Object.assign(entry.badge.style, { display: 'flex', width: width + 'px', background: colors[growth.stage] || 'var(--trellis-surface-header,#e5e7eb)', left: Math.round(anchor.x - width / 2) + 'px', top: Math.round(anchor.y - 15) + 'px' }); // CHANGE
+            const color = badgeColor(growth);
+            Object.assign(entry.badge.style, {
+                display: 'flex', width: width + 'px', height: height + 'px', left: left + 'px', top: top + 'px',
+                background: color || 'var(--trellis-surface-header,#e5e7eb)',
+                color: color ? '#111827' : 'var(--trellis-surface-ink,#111827)'
+            });
+            const { x, y, width: w, height: h } = state;
+            const titleBounds = state.text?.boundingBox;
+            const titleBox = titleBounds && { ...titleBounds };
+            graph.__trellisOverlayViewport?.track(entry.badge, (project, ratio, scale) => {
+                const box = { ...project(x, y), width: w * ratio, height: h * ratio };
+                if (titleBox) box.text = { boundingBox: { ...project(titleBox.x, titleBox.y), width: titleBox.width * ratio, height: titleBox.height * ratio } };
+                const next = badgeLayout(cell, box, growth, selectedGroup, scale);
+                entry.badge.style.visibility = next ? '' : 'hidden';
+                if (!next) return;
+                if (entry.badge.textContent !== next.label) entry.badge.textContent = next.label;
+                entry.badge.style.width = next.width + 'px'; entry.badge.style.height = next.height + 'px';
+                graph.__trellisOverlayViewport.move(entry.badge, next.left, next.top);
+            });
         } // NEW
         function refresh() { // NEW
             scheduled = false; if (disposed) return; // NEW
             const core = window.USL?.scheduler?.sharedCore, date = todayISO(), live = new Set(), artSettings = new Map(); // NEW
+            const selectedGroup = selectedPlantingGroup();
             const renderedCells = graph.__trellisModules?.clusters?.renderedCells() || Object.values(model.cells || {}); // CHANGE: cluster-aware refreshes visit rendered plantings; standalone hosts retain their existing badge lifecycle.
             for (const cell of renderedCells) { // CHANGE
                 if (!isTilerGroup(cell)) continue; live.add(cell.id); // NEW
@@ -12694,7 +12962,7 @@ Draw.loadPlugin(function (ui) {
                         entry.state = core.calculatePlantGrowthState(attributes(cell), context || {}, date); schedule(); // NEW
                     }).catch(() => { /* Keep the documented date-based fallback on unavailable reference data. */ }); // NEW
                 } // NEW
-                refreshGroup(cell, entry, artSettings); // NEW
+                refreshGroup(cell, entry, artSettings, selectedGroup);
             } // NEW
             for (const [id, entry] of entries) if (!live.has(id)) { entry.badge?.remove(); entries.delete(id); } // NEW
         } // NEW
@@ -12716,7 +12984,14 @@ Draw.loadPlugin(function (ui) {
             else invalidate();
         });
         listen(graph.getSelectionModel?.(), mxEvent.CHANGE, schedule); // NEW
-        [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE, mxEvent.UP, mxEvent.DOWN].forEach(name => listen(graph.view, name, schedule)); // NEW
+        // Only a change in scale can cross the icon/detail and title-fit thresholds.
+        // A pure translation uses the already registered badge geometry.
+        function cameraChanged(_, event) {
+            if (!graph.__trellisOverlayViewport || event?.getProperty?.('previousScale') !== graph.view.scale) schedule();
+        }
+        [mxEvent.SCALE, mxEvent.SCALE_AND_TRANSLATE].forEach(name => listen(graph.view, name, cameraChanged));
+        listen(graph.view, mxEvent.TRANSLATE, () => { if (!graph.__trellisOverlayViewport) schedule(); });
+        [mxEvent.UP, mxEvent.DOWN].forEach(name => listen(graph.view, name, schedule));
         [mxEvent.REFRESH, mxEvent.PAN].forEach(name => listen(graph, name, schedule)); // NEW
         listen(graph, 'trellisClustersChanged', schedule); // NEW: remove badges when their rendering neighborhood leaves the canvas.
         listen(ui.editor, 'fileLoaded', schedule); // NEW: re-evaluate persisted identities when another diagram opens.
@@ -12728,7 +13003,6 @@ Draw.loadPlugin(function (ui) {
             if (event.key == null) outlines.clear(); else outlines.delete(event.key); schedule(); // NEW
         } // NEW
         if (window.addEventListener) { window.addEventListener('storage', reloadGrowthPreferences); listeners.push(() => window.removeEventListener('storage', reloadGrowthPreferences)); } // NEW
-        if (graph.container) { graph.container.addEventListener('scroll', schedule); listeners.push(() => graph.container.removeEventListener('scroll', schedule)); } // NEW
         function armRollover() { // NEW
             if (!window.setTimeout) return; // NEW: lightweight non-browser graph hosts do not own browser timers.
             const now = new Date(), next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1); // NEW
@@ -12770,6 +13044,12 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         let restoringHistory = false; // CHANGE
         const detailControl = createPlantingDetailControl(); // NEW
+        listen(graph, mxEvent.CLICK, (_sender, event) => {
+            const controls = graph.__trellisOverlayVisibility?.geographic;
+            if (!controls) return;
+            const cell = event.getProperty('cell'), group = selectedPlantingGroup();
+            if (group && cell && findTilerGroupAncestor(graph, cell) === group) controls.activate('selection');
+        });
         function syncSelection() { // CHANGE
             if (disposed || restoringHistory) return; // CHANGE // CHANGE
             if (graph.__trellisSchedulingMode?.isActive()) { detailControl.hide(); taskScheduleOverlay.clear(); return; } // CHANGE
@@ -12814,14 +13094,20 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
 
         let viewRefreshPending = false; // CHANGE
-        function onViewChange() { // CHANGE
+        let refreshDraft = false;
+        function onViewChange(_sender, event) {
+            const name = event?.getName?.();
+            if (name && [mxEvent.REFRESH, mxEvent.UP, mxEvent.DOWN].includes(name)) refreshDraft = true;
             if (disposed || viewRefreshPending) return; // CHANGE // CHANGE: coalesce graph refresh, zoom and scroll notifications after view validation.
             viewRefreshPending = true; // CHANGE
             const schedule = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : (callback => setTimeout(callback, 0)); // CHANGE
             viewRefreshToken = schedule(() => { // CHANGE
                 if (disposed) return; // CHANGE // CHANGE
                 viewRefreshPending = false; // CHANGE
-                plantingPreview.refresh(); taskScheduleOverlay.refreshView(); // CHANGE: redraw ghosts without rebuilding the spacing form.
+                if (!graph.__trellisOverlayViewport || graph.__trellisSchedulingMode?.isActive() || graph.__trellisGeographic?.active?.()) plantingPreview.refresh();
+                else if (refreshDraft) plantingPreview.refresh(true);
+                refreshDraft = false;
+                taskScheduleOverlay.refreshView(); // CHANGE: redraw ghosts without rebuilding the spacing form.
                 detailControl.refresh(); // NEW
             }); // CHANGE
         } // CHANGE
@@ -12846,7 +13132,8 @@ Draw.loadPlugin(function (ui) {
                 setTimeout(() => { if (!disposed && (!model.contains || model.contains(cell)) && graph.getSelectionCell() === cell) syncSelection(); }, 0); // CHANGE
             }); // CHANGE
         } // CHANGE
-        if (graph.container && graph.container.addEventListener) listen(graph.container, 'scroll', onViewChange, true); // CHANGE
+        // Inner panel scroll has its own line refresh. Canvas scroll moves the panel,
+        // its links, preview and source together, without changing any anchors.
         if (graph.addMouseListener) graph.addMouseListener({ mouseDown: () => { if (!graph.__trellisOverlayVisibility) detailControl.hide(); }, mouseMove() {}, mouseUp: onViewChange }); // CHANGE: a press retains controls until manipulation starts.
         listen(graph, 'trellisOverlayVisibilityChanged', (_sender, event) => { // NEW
             if (!event.getProperty('suppressed')) { taskScheduleOverlay.refreshView(); detailControl.refresh(); } // NEW: reposition in place to preserve drafts.

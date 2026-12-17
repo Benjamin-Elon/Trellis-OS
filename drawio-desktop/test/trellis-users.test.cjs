@@ -1175,6 +1175,26 @@ test("team permission mode renders linked scopes and applies team radio grants",
     assert.equal(harness.document.querySelector(".trellis-team-permission-overlay"), null);
 });
 
+test('assignment teams use stable IDs and live primary and secondary membership including empty teams', () => {
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
+    const module = appendChild(h.layer, makeXmlCell(h.document, 'people', { label: 'People', team_module: '1' }));
+    const team = appendChild(module, makeTeamSectionCell(h, users, 'alpha', 'Field', {trellis_team_id:'crew'}));
+    const other = appendChild(module, makeTeamSectionCell(h, users, 'beta', 'Propagation'));
+    appendChild(module, makeTeamSectionCell(h, users, 'empty', 'Harvest'));
+    appendChild(module, makeTeamSectionCell(h, users, 'unused', 'Unassigned', {trellis_team_unassigned:'1'}));
+    const role = appendChild(team, new TestCell('alice', makeXmlCell(h.document, 'role-value', { label:'Alice' }).value, 'role_card=1;'));
+    linkCells(role, other);
+    const teams = () => Array.from(users.assignmentTeams([{cell:role,id:role.id,eligible:true}],module), item => [item.id, ...item.ids]);
+    assert.deepEqual(teams(), [['crew','alice'],['empty'],['beta','alice']]);
+    other.setAttribute('trellis_team_archived','1');
+    assert.deepEqual(teams(), [['crew','alice'],['empty']]);
+    role.setAttribute('trellis_role_inactive','1');
+    assert.deepEqual(teams(), [['crew'],['empty']]);
+    role.setAttribute('trellis_role_inactive','0');
+    other.setAttribute('trellis_team_archived','0');
+    assert.deepEqual(teams(), [['crew','alice'],['empty'],['beta','alice']]);
+});
+
 test('role permissions distinguish direct from inherited access and reject stale reviews', () => {
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
     identityFixture.seedProject(users, 'Alice');
@@ -2148,6 +2168,7 @@ test("gardener grant allows only owned linked or created manual task edits", () 
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: ownedLinked, attribute: "trellis_details_html" }), true); // NEW
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: otherLinked, attribute: "trellis_details_html" }), false); // NEW
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: ownedLinked, attribute: "task_assignee_role_ids_json" }), false);
+    assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: ownedLinked, attribute: "task_assignee_team_ids_json" }), false);
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: board, attribute: "task_view_mode" }), false);
     assert.equal(users._test.changeAllowed({ constructor: { name: "mxCellAttributeChange" }, cell: lane, attribute: "lane_key" }), false);
 });

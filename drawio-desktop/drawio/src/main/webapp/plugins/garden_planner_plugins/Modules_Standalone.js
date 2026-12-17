@@ -460,7 +460,7 @@ Draw.loadPlugin(function (ui) {
 
     // ---- Helpers for module typing ----                                               
     function isGardenModule(cell) {
-        return !!cell && getXmlFlag(cell, "garden_module");
+        return window.TrellisSpatial?.garden?.(cell) ?? (!!cell && getXmlFlag(cell, "garden_module"));
     }
 
     function isTeamModule(cell) {
@@ -648,8 +648,7 @@ Draw.loadPlugin(function (ui) {
         if (evt && evt.preventDefault) evt.preventDefault();
     }
 
-    function cellPageBounds(cell) {
-        const g = model.getGeometry(cell);
+    function cellPageBounds(cell, g = model.getGeometry(cell)) {
         if (!g || g.relative) return null;
         let x = Number(g.x) || 0;
         let y = Number(g.y) || 0;
@@ -761,6 +760,8 @@ Draw.loadPlugin(function (ui) {
     let creationPlacement = null; // CHANGE: only creation suppresses peer displacement; movement and resize keep their existing mechanics.
     function enforceModuleExternalMarginsFor(seedCells, opts) {
         const options = opts || {};
+        const bounds = options.bounds || cellPageBounds;
+        const translate = options.translate || translateModuleGeometry;
         const seeds = (seedCells || []).filter(function (cell) { return isModule(cell) && model.getParent(cell) === graph.getDefaultParent() && !creationPlacement?.existing.has(cell); }); // CHANGE
         if (!seeds.length || graph.__trellisModuleExternalMarginEnforcing) return;
         const modules = allTopLevelModules().filter(cell => !creationPlacement?.existing.has(cell)); // CHANGE: creation may arrange its own starter roots, never pre-existing modules.
@@ -776,18 +777,18 @@ Draw.loadPlugin(function (ui) {
             for (let pass = 0; pass < maxPasses && frontier.length; pass++) {
                 const movedThisPass = [];
                 frontier.forEach(function (anchor) {
-                    const anchorRect = cellPageBounds(anchor);
+                    const anchorRect = bounds(anchor);
                     if (!anchorRect) return;
                     modules.forEach(function (candidate) {
                         const candidateId = cellId(candidate);
                         if (!candidateId || candidate === anchor || seedIds.has(candidateId) || excludedIds.has(candidateId)) return;
-                        const candidateRect = cellPageBounds(candidate);
+                        const candidateRect = bounds(candidate);
                         if (!candidateRect) return;
                         const margin = modulePairExternalMargin(anchor, candidate);
                         const preferred = options.vector || relativePushVector(anchorRect, candidateRect);
                         const delta = vectorExternalMarginDelta(anchorRect, candidateRect, margin, preferred)
                             || shortestExternalMarginDelta(anchorRect, candidateRect, margin);
-                        if (delta && translateModuleGeometry(candidate, delta.dx, delta.dy)) movedThisPass.push(candidate);
+                        if (delta && translate(candidate, delta.dx, delta.dy)) movedThisPass.push(candidate);
                     });
                 });
                 frontier = movedThisPass;
@@ -854,12 +855,13 @@ Draw.loadPlugin(function (ui) {
 
     function enforceExternalMarginsForBoundsChange(cell, previousGeo, nextGeo) {
         if (!isModule(cell) || !previousGeo || !nextGeo) return;
-        if (nextGeo.x < previousGeo.x - EPS) enforceModuleExternalMarginsFor([cell], { vector: { x: nextGeo.x - previousGeo.x, y: 0 } }); // NEW
-        if (nextGeo.y < previousGeo.y - EPS) enforceModuleExternalMarginsFor([cell], { vector: { x: 0, y: nextGeo.y - previousGeo.y } }); // NEW
+        const bounds = candidate => cellPageBounds(candidate, candidate === cell ? nextGeo : undefined);
+        if (nextGeo.x < previousGeo.x - EPS) enforceModuleExternalMarginsFor([cell], { bounds, vector: { x: nextGeo.x - previousGeo.x, y: 0 } }); // NEW
+        if (nextGeo.y < previousGeo.y - EPS) enforceModuleExternalMarginsFor([cell], { bounds, vector: { x: 0, y: nextGeo.y - previousGeo.y } }); // NEW
         const rightDelta = (nextGeo.x + nextGeo.width) - (previousGeo.x + previousGeo.width);
         const bottomDelta = (nextGeo.y + nextGeo.height) - (previousGeo.y + previousGeo.height);
-        if (rightDelta > EPS) enforceModuleExternalMarginsFor([cell], { vector: { x: rightDelta, y: 0 } }); // NEW
-        if (bottomDelta > EPS) enforceModuleExternalMarginsFor([cell], { vector: { x: 0, y: bottomDelta } }); // NEW
+        if (rightDelta > EPS) enforceModuleExternalMarginsFor([cell], { bounds, vector: { x: rightDelta, y: 0 } }); // NEW
+        if (bottomDelta > EPS) enforceModuleExternalMarginsFor([cell], { bounds, vector: { x: 0, y: bottomDelta } }); // NEW
         const pulled = pullExternalMarginNeighborsForShrink(cell, previousGeo, nextGeo); // NEW
         if (pulled.length) enforceModuleExternalMarginsFor(pulled, { excludeCells: [cell] }); // NEW
     }
@@ -1325,7 +1327,12 @@ Draw.loadPlugin(function (ui) {
     function syncChangedRoleCardSummaries(event) { // NEW
         if (syncingRoleCardSummaries) return; // NEW
         const changes = event?.getProperty?.("changes") || event?.getProperty?.("edit")?.changes; // CHANGE: BEFORE_UNDO still owns the originating native edit.
-        if (!changes || changes.some(change => typeof mxRootChange !== "undefined" && change instanceof mxRootChange)) return syncAllRoleCardSummaries(); // NEW
+        if (!changes || changes.some(change => typeof mxRootChange !== "undefined" && change instanceof mxRootChange)) {
+            // Loading an authenticated project must not resize another member's
+            // role or rewrite their profile in the next author's transaction.
+            if (graph.__trellisSharingApplying || graph.getDefaultParent()?.getAttribute?.('trellis_users_json')) return;
+            return syncAllRoleCardSummaries();
+        } // NEW
         const roles = new Set(); // NEW
         function addAncestor(cell) { // NEW
             for (let current = cell; current; current = model.getParent(current)) { // NEW
@@ -2341,6 +2348,30 @@ Draw.loadPlugin(function (ui) {
             return originalIsValidDropTarget ? originalIsValidDropTarget.apply(this, arguments) : true;
         };
 
+        // Compute the entire displacement cascade in display coordinates without
+        // opening a document transaction or moving any child geometry.
+        function movePersonalModules(layout, cells, dx, dy) {
+            layout.load();
+            const targets = new Map();
+            const point = cell => targets.get(cell) || layout.offset(cell);
+            function translate(cell, x, y) {
+                if (Math.abs(x) < EPS && Math.abs(y) < EPS) return false;
+                const previous = point(cell);
+                targets.set(cell, { x: previous.x + x, y: previous.y + y });
+                return true;
+            }
+            function bounds(cell) {
+                const rect = cellPageBounds(cell);
+                if (!rect) return null;
+                const delta = point(cell);
+                return { ...rect, x: rect.x + delta.x, y: rect.y + delta.y };
+            }
+            cells.forEach(cell => translate(cell, dx, dy));
+            if (!targets.size) return;
+            enforceModuleExternalMarginsFor(cells, { vector: { x: dx, y: dy }, bounds, translate, manageUpdate: false });
+            layout.commit(targets);
+        }
+
         if (typeof graph.moveCells === "function" && !graph.__trellisProtectedContainerClampInstalled) {
             graph.__trellisProtectedContainerClampInstalled = true;
             const originalMoveCells = graph.moveCells;
@@ -2353,6 +2384,15 @@ Draw.loadPlugin(function (ui) {
                 if (target && movable.some(function (cell) { return isModule(cell) && !isAllowedModuleParentForCell(cell, target); })) args[4] = null; // CHANGE: illegal module drops move but do not reparent.
                 if (target && movable.some(function (cell) { const container = getClampContainer(cell); return container && target !== container && !isValidRoleCardTeamSectionDropTarget(target, cell); })) args[4] = null; // CHANGE
                 const adjusted = clampedMoveDelta(movable, Number(dx) || 0, Number(dy) || 0);
+                const layout = graph.__trellisLocalView?.moduleLayout;
+                if (!clone && layout?.available() && (!args[4] || args[4] === graph.getDefaultParent()) &&
+                    !graph.__trellisSharingApplying && !graph.__trellisLocalViewChanging && !creationPlacement) {
+                    const roots = model.getTopmostCells(movable);
+                    if (roots.length && roots.every(layout.eligible)) {
+                        movePersonalModules(layout, roots, adjusted.dx, adjusted.dy);
+                        return movable;
+                    }
+                }
                 args[1] = adjusted.dx;
                 args[2] = adjusted.dy;
                 return originalMoveCells.apply(this, args);
@@ -2378,7 +2418,13 @@ Draw.loadPlugin(function (ui) {
                 const b = getAbsBounds(cell);
                 if (!b) return;
 
-                const containing = modules.filter(m => rectInsideModule(b, m));
+                // A new root pasted over a personal layout arrives in displayed page
+                // coordinates. Convert it once into the chosen parent's local space.
+                const layout = graph.__trellisLocalView?.moduleLayout;
+                const containing = modules.filter(m => {
+                    const shift = layout?.displacement(m);
+                    return rectInsideModule(shift ? { ...b, x: b.x - shift.x, y: b.y - shift.y } : b, m);
+                });
                 if (containing.length === 0) return;
 
                 containing.sort((a, b2) => {
@@ -2400,8 +2446,9 @@ Draw.loadPlugin(function (ui) {
                             : 0;
 
                         const g2 = g.clone();
-                        g2.x = b.x - mg.x;
-                        g2.y = b.y - (mg.y + headerH);
+                        const shift = layout?.displacement(targetModule);
+                        g2.x = b.x - mg.x - (shift?.x || 0);
+                        g2.y = b.y - (mg.y + headerH) - (shift?.y || 0);
                         model.setGeometry(cell, g2);
                     }
                 }
@@ -2921,7 +2968,7 @@ Draw.loadPlugin(function (ui) {
         if (context && context.current()?.kind !== 'generated-content') return context.scope('generated-content', () => placeCreatedModules(existing, requested)); // NEW: final placement, including Roadmap completion, cannot reserve generated companions.
         const roots = allTopLevelModules().filter(cell => !existing.has(cell)); if (!roots.length) return; // CHANGE
         roots.forEach((cell, index) => enforceModuleExternalMarginsFor([cell], { manageUpdate: false, excludeCells: roots.slice(0, index + 1) })); // CHANGE: finalize starter spacing after late team/board sizing, then translate the cluster as a unit.
-        const bounds = roots.map(cellPageBounds).filter(Boolean); // CHANGE
+        const bounds = roots.map(cell => cellPageBounds(cell)).filter(Boolean); // CHANGE
         if (bounds.length !== roots.length || bounds.some(rect => ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite))) throw new Error('The new module has invalid placement bounds.'); // CHANGE
         const left = Math.min(...bounds.map(rect => rect.x)), top = Math.min(...bounds.map(rect => rect.y)), width = Math.max(...bounds.map(rect => rect.x + rect.w)) - left, height = Math.max(...bounds.map(rect => rect.y + rect.h)) - top; // CHANGE
         const gap = Math.max(...roots.map(cell => getModuleExternalMarginValue(cell))), obstacles = [...existing].map(cell => ({ ...cellPageBounds(cell), gap: Math.max(gap, getModuleExternalMarginValue(cell)) })).filter(rect => Number.isFinite(rect.x) && Number.isFinite(rect.y)); // CHANGE
@@ -3281,7 +3328,12 @@ Draw.loadPlugin(function (ui) {
         }
 
         function hideOverlay() {
-            if (overlay) overlay.style.display = "none";
+            if (overlay) {
+                graph.__trellisOverlayViewport?.forget(overlay);
+                overlay.style.translate = "";
+                overlay.style.display = "none";
+            }
+            if (mapHost) graph.__trellisOverlayVisibility?.geographic?.release('creation');
             mapHost = null;
         }
 
@@ -3360,16 +3412,19 @@ Draw.loadPlugin(function (ui) {
             div.style.display = "flex";
             div.style.left = "0px";
             div.style.top = "0px";
-            const width = div.offsetWidth || 150;
             const height = div.offsetHeight || 92;
-            const scrollLeft = host.scrollLeft || 0;
             const scrollTop = host.scrollTop || 0;
-            const maxLeft = scrollLeft + Math.max(0, (host.clientWidth || width) - width - OFFSET_PX);
             const maxTop = scrollTop + Math.max(0, (host.clientHeight || height) - height - OFFSET_PX);
-            const left = Math.max(scrollLeft, Math.min(maxLeft, Math.round(containerPoint.x + OFFSET_PX)));
+            let left = Math.round(containerPoint.x + OFFSET_PX);
+            if (mapHost) {
+                const width = div.offsetWidth || 150;
+                const start = host.scrollLeft || 0;
+                left = Math.max(start, Math.min(left, start + (host.clientWidth || width) - width - OFFSET_PX));
+            }
             const top = Math.max(scrollTop, Math.min(maxTop, Math.round(containerPoint.y + OFFSET_PX)));
             div.style.left = left + "px";
             div.style.top = top + "px";
+            if (!mapHost) graph.__trellisOverlayViewport?.pin(div, containerPoint.x, containerPoint.y, true);
         }
 
         function showOverlay(anchor) {
@@ -3383,6 +3438,8 @@ Draw.loadPlugin(function (ui) {
 
         graph.__trellisModules.showCreationOverlay = (host, point) => {
             if (isOverlayVisible()) { hideOverlay(); return; }
+            const controls = graph.__trellisOverlayVisibility?.geographic;
+            if (controls && !controls.activate('creation', hideOverlay)) return;
             mapHost = host;
             showOverlay({ model: point, container: point });
         };
@@ -3455,7 +3512,7 @@ Draw.loadPlugin(function (ui) {
         }
         listenModuleDom(document, "keydown", function (evt) { if (evt && evt.key === "Escape") hideOverlay(); }); // CHANGE
         if (window && window.addEventListener) listenModuleDom(window, "trellisTeamPermissionModeChanged", function (evt) { if (evt && evt.detail && evt.detail.active) hideOverlay(); }); // NEW
-        moduleDisposers.push(function () { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; }); // CHANGE
+        moduleDisposers.push(function () { hideOverlay(); if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); overlay = null; }); // CHANGE
     }
 
     //  Role cards, menus, layouts etc… remain as you have them.
@@ -3627,11 +3684,15 @@ Draw.loadPlugin(function (ui) {
 
         function moduleContainsPoint(moduleCell, point) {
             const geo = graph.getCellGeometry(moduleCell);
+            const shift = graph.__trellisLocalView?.moduleLayout?.displacement(moduleCell);
+            if (point && shift) point = { x: point.x - shift.x, y: point.y - shift.y };
             return !!geo && !!point && point.x >= geo.x && point.x <= geo.x + geo.width && point.y >= geo.y && point.y <= geo.y + geo.height;
         }
 
         function cellContainsPagePoint(cell, point) {
-            const bounds = cellPageBounds(cell); // NEW
+            const bounds = cellPageBounds(cell);
+            const shift = graph.__trellisLocalView?.moduleLayout?.displacement(cell);
+            if (point && shift) point = { x: point.x - shift.x, y: point.y - shift.y }; // NEW
             return !!bounds && !!point && point.x >= bounds.x && point.x <= bounds.x + bounds.w && point.y >= bounds.y && point.y <= bounds.y + bounds.h; // NEW
         }
 
@@ -3657,7 +3718,8 @@ Draw.loadPlugin(function (ui) {
         }
 
         function moduleOverlayAnchor(cell) {
-            return { model: fallbackRoleCardPoint(cell), container: cellContainerPoint(cell) };
+            const point = cellContainerPoint(cell);
+            return { model: fallbackRoleCardPoint(cell), container: graph.__trellisOverlayViewport?.fromView(point) || point };
         }
 
         function overlayAnchorForCell(cell) {
@@ -3674,7 +3736,10 @@ Draw.loadPlugin(function (ui) {
             div.style.display = "flex";
             div.style.left = "0px";
             div.style.top = "0px";
-            const point = anchor.container;
+            const viewport = graph.__trellisOverlayViewport;
+            if (viewport && !anchor.project) anchor.project = viewport.anchor(anchor.container);
+            const point = anchor.project && viewport ? anchor.project(viewport.camera()) : anchor.container;
+            viewport?.pin(div, point.x, point.y, true);
             const left = Math.round(point.x + OFFSET_PX); // CHANGE: selected team module overlays intentionally do not clamp to the viewport
             const top = Math.round(point.y + OFFSET_PX); // CHANGE: selected team module overlays intentionally do not clamp to the viewport
             div.style.left = left + "px";
@@ -3922,9 +3987,9 @@ Draw.loadPlugin(function (ui) {
             const view = graph.getView();
             if (view.addListener) {
                 const reposition = () => {
-                    pendingClick = lastClickAnchor = null;
+                    pendingClick = null;
                     summaries?.position();
-                    if (currentTeamContext && isOverlayVisible()) positionOverlay(moduleOverlayAnchor(currentTeamContext.cell));
+                    if (currentTeamContext && isOverlayVisible()) positionOverlay(overlayAnchorForCell(currentTeamContext.cell));
                 };
                 view.addListener(mxEvent.SCALE, reposition);
                 view.addListener(mxEvent.TRANSLATE, reposition);
@@ -4068,6 +4133,43 @@ Draw.loadPlugin(function (ui) {
         getGardenModuleMinimumSize: function (moduleCell) {
             return getModuleMinOuterSize(moduleCell);
         },
+        // Caller owns the edit transaction. Shift local origins exactly once so the
+        // contents stay put when the west or north edge of the footprint moves.
+        applyGardenFootprint(moduleCell, footprint) {
+            const geometry=model.getGeometry(moduleCell);
+            if (!footprint || !geometry || !isGardenModule(moduleCell))
+                throw Error('Cannot resize this garden. Reopen the garden and retry.');
+            const {width,height,dx=0,dy=0}=footprint;
+            const previous=window.TrellisSpatial.gardenBounds(moduleCell);
+            if (!dx && !dy && previous.width===width && previous.height===height) return;
+            const display=geometry.clone();
+            // A folded module can have moved since its last expansion. Resolve the
+            // actual expanded origin using the same centre as native unfolding.
+            if (moduleCell.collapsed && isCenterStableFoldModule(moduleCell)) centerAlternateBoundsOnGeometry(display);
+            const next=window.TrellisSpatial.gardenBounds(moduleCell,display);
+            const before=next.clone();
+            next.x+=dx; next.y+=dy;
+            next.width=width; next.height=height;
+            if (next!==display) {
+                const centered=isCenterStableFoldModule(moduleCell);
+                display.x=next.x+(centered ? (width-display.width)/2 : 0);
+                display.y=next.y+(centered ? (height-display.height)/2 : 0);
+            } else if (isCenterStableFoldModule(moduleCell)) centerAlternateBoundsOnGeometry(display);
+            // The structure guard checks containment in the new local frame.
+            model.setGeometry(moduleCell,display,footprint);
+            if (!display.equals(model.getGeometry(moduleCell)))
+                throw Error('Garden bounds were rejected. Check that all contents fit and retry.');
+            if (dx || dy) for(const child of model.getChildren(moduleCell) || []) {
+                const g=model.getGeometry(child);
+                if (!g || g.relative && !child.edge) continue;
+                const moved=g.clone();
+                moved.translate(-dx,-dy);
+                model.setGeometry(child,moved);
+                if (!moved.equals(model.getGeometry(child)))
+                    throw Error('A garden object could not be repositioned. Check access and retry.');
+            }
+            enforceExternalMarginsForBoundsChange(moduleCell,before,next);
+        },
         getModuleMargin: function (moduleCell, defaultPx) {
             return getModuleMarginValue(moduleCell, defaultPx);
         },
@@ -4206,6 +4308,8 @@ Draw.loadPlugin(function (ui) {
         function origin(cell) { // NEW
             let x = 0, y = 0; // NEW
             for (let current = cell; current; current = model.getParent(current)) { // NEW
+                const shift = graph.__trellisLocalView?.moduleLayout?.offset(current);
+                if (shift) { x += shift.x; y += shift.y; }
                 const geo = model.getGeometry(current); // NEW
                 if (geo) { x += Number(geo.x) || 0; y += Number(geo.y) || 0; } // NEW
             } // NEW
@@ -4315,7 +4419,8 @@ Draw.loadPlugin(function (ui) {
             if (!group) return; // NEW
             const changedAnchor = group.last !== member || lastModule !== member; // NEW
             usage.set(cellId(member), ++clock); group.used = clock; group.last = member; lastModule = member; // NEW
-            if (isGardenModule(member)) { // CHANGE: retain last-garden startup without per-city memory.
+            // Restoring personal folds can expand several gardens in storage order.
+            if (isGardenModule(member) && !graph.__trellisLocalView?.isRestoringFolds?.()) {
                 try { const key = preferenceKey(); if (key) window.localStorage.setItem(key, cellId(member)); } catch (_) { /* Navigation remains usable without storage. */ } // CHANGE
             } // CHANGE
             if (changedAnchor) neighborhoodDirty = true; // NEW
@@ -4350,7 +4455,10 @@ Draw.loadPlugin(function (ui) {
             model.beginUpdate(); // NEW
             normalizing = true; // NEW
             try { // NEW
-                nativeFold.call(graph, cells, true, false, false); // NEW
+                const collapse = () => nativeFold.call(graph, cells, true, false, false);
+                const view = graph.__trellisLocalView;
+                if (view?.automaticFold) view.automaticFold(collapse);
+                else collapse();
                 cells.forEach(cell => graph.view.invalidate(cell)); // NEW
                 if (transient && edit && model.currentEdit === edit) edit.changes.splice(start); // NEW
                 neighborhoodDirty = true; // NEW
@@ -4435,6 +4543,42 @@ Draw.loadPlugin(function (ui) {
             touch(cell); // CHANGE
             publish(true); // CHANGE
         } // CHANGE
+        /** Only explicit navigation closes other gardens. Shared workspaces can join
+         * multiple gardens into one rendering cluster, so use direct links in either direction. */
+        function focusGarden(garden) {
+            syncPending();
+            if (!live(garden) || !isGardenModule(garden) || !getCluster(garden)) return false;
+            const view = graph.__trellisLocalView || window.TrellisLocalView?.install(ui);
+            // A partial editor without personal folding must never turn navigation into a document edit.
+            if (!view?.automaticFold) { revealCell(garden); return true; }
+            const destination = cellId(garden);
+            const linked = new Set(), keep = new Set();
+            const close = [], open = [];
+            for (const other of gardens) {
+                if (other !== garden && !graph.isCellCollapsed(other)) close.push(other);
+                for (const id of records.get(cellId(other)).links) {
+                    linked.add(id);
+                    if (other === garden) keep.add(id);
+                }
+            }
+            if (graph.isCellCollapsed(garden)) open.push(garden);
+            for (const [id, { cell, links, garden: isGarden }] of records) {
+                if (isGarden || !(isTaskModule(cell) || isTeamModule(cell) || isRoadmapModule(cell))) continue;
+                if (keep.has(id) || links.includes(destination)) {
+                    if (graph.isCellCollapsed(cell) && view.wasAutoFolded(cell)) open.push(cell);
+                } else if (!graph.isCellCollapsed(cell) && (linked.has(id) || links.some(link => records.get(link)?.garden))) {
+                    close.push(cell);
+                }
+            }
+            if (close.length || open.length) {
+                view.automaticFold(() => {
+                    if (close.length) graph.foldCells(true, false, close);
+                    if (open.length) graph.foldCells(false, false, open);
+                });
+            }
+            revealCell(garden);
+            return true;
+        }
         function listen(source, event, callback) { // NEW
             if (!source || !source.addListener) return; // NEW
             source.addListener(event, callback); listeners.push(() => source.removeListener(callback)); // NEW
@@ -4448,6 +4592,7 @@ Draw.loadPlugin(function (ui) {
         } // NEW
 
         reset(); // NEW
+        listen(graph, 'trellisModuleLayoutChanged', () => { neighborhoodDirty = true; publish(false); });
         const initial = graph.getSelectionCells && graph.getSelectionCells()[0]; // NEW
         if (initial) touch(initial); // NEW
         normalize(initial ? [getCluster(initial)] : [], true); // NEW
@@ -4555,7 +4700,8 @@ Draw.loadPlugin(function (ui) {
         function restoreUserPreference() { // NEW
             if (preferenceKey() === preference) return; // NEW
             preference = preferenceKey(); // NEW
-            const focus = resolveFocus(graph.getSelectionCells()[0]); // CHANGE
+            // A selection left on the canvas belongs to the previous account.
+            const focus = resolveFocus();
             if (focus) touch(focus); // CHANGE
             neighborhoodDirty = true; normalize(focus ? [getCluster(focus)] : [], true); publish(true); // CHANGE
         } // NEW
@@ -4572,7 +4718,7 @@ Draw.loadPlugin(function (ui) {
             records.clear(); usage.clear(); clusters = []; gardens = []; rendered.clear(); // CHANGE
         } // NEW
         listen(graph, mxEvent.DESTROY, dispose); // NEW
-        return { getCluster, revealCell, resolveFocus, // CHANGE
+        return { getCluster, revealCell, focusGarden, resolveFocus,
             gardenLabel: cell => { const entry = records.get(cellId(cell)); return entry ? entry.label : plainCellLabel(cell, "Garden Module"); }, // NEW
             hasModules: () => records.size > 0, // NEW
             listModules: () => Array.from(records.values(), entry => entry.cell), // NEW: shared module index for rendering-only projection consumers.

@@ -106,14 +106,7 @@ async function initialize() { // NEW
     await until('!!document.querySelector(".trellis-identity-gate:not([inert]) [data-onboarding-screen=login]")', 'login screen');
     await run(`trellisGardenLibrary.cities().then(catalog => trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Focus Test',password:'focus-test-password',license:{version:'3',termsVersion: '3', declaration: 'ordinary',oathCompletedAt:new Date().toISOString(),name:'Focus Test',signature:'Focus Test',email:'focus@example.test'}})).then(result=>trellisIdentity.saveProfile({...result.session,profile:{displayName:'Focus Test'}})).then(()=>true)`, 'create licensed identity and required profile'); // CHANGE: complete fixture setup through the authenticated bridge before opening projects.
     // Re-enter login to read the persisted session unless startup already accepted it.
-    const gateButton = (screen, label) => `[...document.querySelectorAll('.trellis-identity-gate [data-onboarding-screen="${screen}"] button')].find(button=>button.textContent===${JSON.stringify(label)} && !button.disabled && !button.closest("[inert]"))`;
-    const authenticated = '(!!window.focusUi && TrellisIdentityGate.isReady(focusUi))';
-    for (const [screen, label] of [['login', 'Connect existing identity'], ['connection', 'Back to log in']]) {
-        const control = gateButton(screen, label);
-        await until(authenticated + ' || !!' + control, screen + ' actions');
-        await run('if (!' + authenticated + ') ' + control + '?.click(); void 0;', label);
-    }
-    await until('!!window.focusUi', 'authenticated editor callback');
+    await require('./identity-onboarding.cjs').resumeIdentity(run, until, 'focusUi');
     if (!foreground && process.env.TRELLIS_PHASE5_HIDDEN !== '1') { win.webContents.debugger.attach('1.3'); await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); } // CHANGE: hidden regression runs need a focusable Chromium surface; foreground qualification remains unmodified. // CHANGE: the normal login read observes the newly created session.
     await until('TrellisIdentityGate.isReady(focusUi) && !focusUi.openingFile', 'licensed startup ready'); // CHANGE
     await run(`(async()=>{const session=await trellisIdentity.getSession();await trellisIdentity.saveProfile({identityId:session.identityId,generation:session.generation,profile:{displayName:'Focus Test'}});})()`, 'explicit fixture public name'); // CHANGE: project labels use reviewed profile names, never an implicit private username.
@@ -267,12 +260,15 @@ async function verifyInputs(pass) { // NEW
     console.log('CITY_PICKER_MEASURES:', JSON.stringify(await run(`[gardenSearch().closest('.trellis-city-popup'),...gardenSearch().closest('.trellis-city-popup').querySelectorAll('.trellis-city-tree,.trellis-city-tree details,.trellis-city-tree summary,.trellis-city-tree button')].map(node=>({tag:node.tagName,kind:node.className,width:node.getBoundingClientRect().width,client:node.clientWidth,scroll:node.scrollWidth,inline:node.style.cssText,box:getComputedStyle(node).boxSizing,min:getComputedStyle(node).minWidth,margin:getComputedStyle(node).margin}))`))); // CHANGE: retain bounded, nonprivate layout diagnostics for native overflow failures.
     assert.deepEqual(await run(`(()=>{const popup=gardenSearch().closest('.trellis-city-popup'),tree=popup.querySelector('.trellis-city-tree'),bounds=popup.getBoundingClientRect();return {fits:tree.scrollWidth<=tree.clientWidth+1,insideViewport:bounds.left>=0&&bounds.right<=innerWidth,retryHidden:[...popup.querySelectorAll('button[hidden]')].every(button=>getComputedStyle(button).display==='none')};})()`), { fits: true, insideViewport: true, retryHidden: true }); // CHANGE: verify the inspected popup does not clip results or expose hidden retry controls.
     fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'city-picker-' + pass + '.png'), (await win.webContents.capturePage()).toPNG()); // CHANGE
-    await key('Down'); assert.equal(await run('document.activeElement.closest(".trellis-city-tree")!=null'), true); await key('Enter'); assert.equal(await run('gardenSearch().closest(".trellis-city-picker").open'), false); // CHANGE: activate a real result with native keyboard events.
+    await key('Down');
+    const cityResult = await run('({active:!!document.activeElement.closest(".trellis-city-tree"),tag:document.activeElement.tagName,className:document.activeElement.className,open:gardenSearch().closest(".trellis-city-picker").open})');
+    assert.equal(cityResult.active, true, JSON.stringify(cityResult)); await key('Enter'); assert.equal(await run('gardenSearch().closest(".trellis-city-picker").open'), false); // CHANGE: activate a real result with native keyboard events.
     assert.equal(await run('settingsBody.isConnected'), true); // NEW
     await click('[data-focus-city]'); await key('Escape'); // NEW
     assert.equal(await run('settingsBody.isConnected'), true, 'Escape closes only the city picker, not Garden Settings'); // NEW
     assert.equal(await run('gardenSearch().closest(".trellis-city-picker").open'), false); // CHANGE
-    assert.equal(await run('document.activeElement.hasAttribute("data-focus-city")'), true); // NEW
+    const cityFocus = await run('({restored:document.activeElement.hasAttribute("data-focus-city"),tag:document.activeElement.tagName,role:document.activeElement.getAttribute("role"),className:document.activeElement.className,attached:!!document.querySelector("[data-focus-city]")})');
+    assert.equal(cityFocus.restored, true, JSON.stringify(cityFocus)); // NEW
     await click(await markButton('Edit city data...', 'manage')); await until('focusUi.dialogs.length===2', 'setup City Manager'); // CHANGE
     await run(`[...focusUi.dialog.container.querySelectorAll('label')].find(node=>node.textContent==='City name:').nextElementSibling.setAttribute('data-focus-manager','1');void 0;`); // CHANGE
     await replaceText('[data-focus-manager]', 'Unsaved setup city'); assert.equal(await run('document.querySelector("[data-focus-manager]").value'), 'Unsaved setup city'); // CHANGE
@@ -331,7 +327,7 @@ async function finish(code) { // NEW
         } // NEW
     } catch (error) { console.error('Diagnostic capture:', error.message); } // NEW
     function cleanupResponse(...args) { // CHANGE: approve only known cleanup actions for this disposable profile.
-        const options = args.at(-1), response = options?.buttons?.findIndex(label => label === 'Discard Changes' || label === 'Quit anyway'); // CHANGE
+        const options = args.at(-1), response = options?.buttons?.findIndex(label => label === 'Discard Changes' || label === 'Quit anyway' || (code !== 0 && label === 'Close Anyway' && options.message === 'Trellis could not check whether the current document has unsaved changes. Close anyway?')); // CHANGE
         if (!(response >= 0)) throw new Error('Unexpected cleanup dialog: ' + JSON.stringify(options)); // CHANGE
         return response; // CHANGE
     } // CHANGE

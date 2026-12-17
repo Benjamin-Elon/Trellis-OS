@@ -756,11 +756,17 @@ Draw.loadPlugin(function (ui) {
         }
     }
 
-    function createWorkspaceHandle(cell) {
+    // A placement draft needs the same control without starting a live workspace drag.
+    graph.__trellisCreateModuleHandle = function () {
         const handle = document.createElement('button');
         handle.dataset.trellisButtonException = 'drag-handle'; // CHANGE: preserve the documented drag-handle control geometry.
         styleWorkspaceHandle(handle);
         addWorkspaceHandleIcon(handle);
+        return handle;
+    };
+
+    function createWorkspaceHandle(cell) {
+        const handle = graph.__trellisCreateModuleHandle();
         handle.setAttribute('aria-label', workspaceHandleTitle(cell));
         handle.setAttribute('title', workspaceHandleTitle(cell));
         mxEvent.addListener(handle, 'mousedown', function (evt) {
@@ -805,6 +811,7 @@ Draw.loadPlugin(function (ui) {
         if (!bounds) return false;
         handle.style.left = Math.round(bounds.x - WORKSPACE_HANDLE_SIZE - WORKSPACE_HANDLE_GAP - 2) + 'px';
         handle.style.top = Math.round(bounds.y - WORKSPACE_HANDLE_SIZE - WORKSPACE_HANDLE_GAP - 2) + 'px';
+        graph.__trellisOverlayViewport?.pin(handle, bounds.x, bounds.y);
         handle.setAttribute('aria-label', workspaceHandleTitle(cell));
         handle.setAttribute('title', workspaceHandleTitle(cell));
         return true;
@@ -1024,6 +1031,7 @@ Draw.loadPlugin(function (ui) {
         div.style.top = Math.round(pt.y + 8) + 'px';
         host.appendChild(div);
         workspaceCalloutDiv = div;
+        graph.__trellisOverlayViewport?.pin(div, pt.x, pt.y);
         graph.__trellisOverlayVisibility?.mark(div); // NEW: informational overlays must not obstruct manipulation.
         window.clearTimeout(workspaceCalloutTimer); workspaceCalloutTimer = window.setTimeout(function () { // CHANGE
             if (div.parentNode) div.parentNode.removeChild(div);
@@ -1045,6 +1053,7 @@ Draw.loadPlugin(function (ui) {
 
     const selectionModel = graph.getSelectionModel && graph.getSelectionModel();
     addRefreshListener(selectionModel, mxEvent.CHANGE || 'change');
+    addRefreshListener(graph, 'trellisModuleLayoutChanged');
     addRefreshListener(graph, mxEvent.CELLS_MOVED || 'cellsMoved');
     addRefreshListener(graph, mxEvent.CELLS_RESIZED || 'cellsResized');
     addRefreshListener(graph, mxEvent.CELLS_TOGGLED || 'cellsToggled');

@@ -19,12 +19,13 @@
         }
         for (const p of projects) if (!blocked?.has(p.diagramId) && !p.departing && p.available && Array.isArray(p.mapGardens))
             sources.set(p.diagramId,{name:p.name,points:p.mapGardens});
-        sources.set(id,{name:title,points:blocked?.has(id)?[]:items.filter(i=>i.a).map(i=>({...i.a,name:i.name,item:i}))});
+        if (!blocked?.has(id)) sources.set(id,{name:title,points:items.filter(i=>i.a).map(i=>({...i.a,name:i.name,item:i}))});
         const tree={key:'',children:new Map()},levels=kinds.map(()=>[]);
         function child(parent,depth,key,name) {
             const part=JSON.stringify([depth,key]);
             if (!parent.children.has(part)) {
                 const node={key:parent.key+'/'+part,depth,kind:kinds[depth],name,children:new Map(),points:[]};
+                node.context=parent.name ? [parent.name,parent.context].filter(Boolean).join(' · ') : '';
                 parent.children.set(part,node);
                 levels[depth].push(node);
             }
@@ -41,6 +42,7 @@
                 for (const [depth,place] of [area.country,area.region,area.city].entries()) {
                     const label=place?.name || 'Unassigned '+kinds[depth];
                     parent=child(parent,depth,place?.id??null,depth===2 && place?'Near '+label:label);
+                    if (depth<2 && place) parent.placeId=place.id;
                     path.push(parent);
                 }
                 if (community) {
@@ -49,9 +51,12 @@
                 }
                 const project=child(parent,4,diagramId,source.name);
                 project.independent=!community;
-                project.current=diagramId===id;
-                const garden=child(project,5,i,point.name||source.name+' · Garden '+(i+1));
+                project.current=diagramId===id && !blocked?.has(diagramId);
+                const identity=item?.key ?? (item?.cell?.id!=null ?
+                    [item.page?.getId?.()??item.page?.id??'',item.cell.id] : [source.published?'public':'saved',i,lng,lat]);
+                const garden=child(project,5,identity,point.name||source.name+' · Garden '+(i+1));
                 garden.item=item;
+                if (!source.published && !item && point.corners?.length===4) garden.corners=point.corners;
                 garden.published=!!source.published;
                 garden.approximate=point.visibility==='approximate';
                 for (const node of [...path,project,garden]) node.points.push([lng,lat]);
@@ -83,30 +88,35 @@
         const name=labels[node.depth].toLowerCase(),plural=node.depth===1?'cities':name+'s';
         return {type,count:amount(n,name,plural),action:'Zoom to '+(n===1?name:plural)};
     }
-    // Search successive square rings. Never merge overlapping markers into a synthetic level.
+    // Layout is a projection of one level. Membership and drill-down counts
+    // remain properties of the original hierarchy, never of a screen cluster.
     function layout(pins,w,h) {
-        const used=new Map(),step=48;
-        const key=(x,y)=>Math.floor(x/step)+','+Math.floor(y/step);
-        function free(x,y) {
-            for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++) {
-                const p=used.get(key(x+i*step,y+j*step));
-                if (p && Math.abs(p.x-x)<step && Math.abs(p.y-y)<step) return false;
+        const size=40,grid=new Map(),positions=new Map(),markers=[];
+        const key=(x,y)=>Math.floor(x/size)+','+Math.floor(y/size);
+        for (const pin of pins) {
+            const x=Math.max(22,Math.min(w-26,pin.x)),y=Math.max(22,Math.min(h-22,pin.y));
+            // Another marker can appear on the opposite side of an existing
+            // group. Reuse the first assignment for coincident entries.
+            const point=x+','+y;
+            let hit=positions.get(point);
+            for(let i=-1;i<=1 && !hit;i++) for(let j=-1;j<=1;j++) {
+                const p=grid.get(key(x+i*size,y+j*size));
+                if (p && Math.abs(p.x-x)<size && Math.abs(p.y-y)<size) { hit=p; break; }
             }
-            return true;
+            if (hit) {positions.set(point,hit);hit.nodes.push(pin.node);continue;}
+            const marker={...pin,x,y,nodes:[pin.node]};
+            positions.set(point,marker);
+            grid.set(key(x,y),marker);
+            markers.push(marker);
         }
-        for (const p of pins) {
-            const cx=Math.max(22,Math.min(w-26,p.x)),cy=Math.max(22,Math.min(h-22,p.y));
-            let found=false;
-            for(let r=0;r<=Math.ceil(Math.max(w,h)/step)&&!found;r++) {
-                for(let i=-r;i<=r&&!found;i++) for(let j=-r;j<=r;j++) {
-                    if(Math.max(Math.abs(i),Math.abs(j))!==r) continue;
-                    const x=cx+i*step,y=cy+j*step;
-                    if(x<20||x>w-22||y<20||y>h-20||!free(x,y)) continue;
-                    p.x=x;p.y=y;used.set(key(x,y),p);found=true;break;
-                }
+        for (const p of markers) {
+            p.hideLabel=p.x>w-145;
+            for(let i=0;i<=5 && !p.hideLabel;i++) for(let j=-1;j<=1;j++) {
+                const q=grid.get(key(p.x+i*size,p.y+j*size));
+                if (q && q.x>p.x && q.x-p.x<165 && Math.abs(q.y-p.y)<32) {p.hideLabel=true;break;}
             }
         }
-        return pins;
+        return markers;
     }
     root.TrellisMapHierarchy={build,level,zooms,details,layout};
 })(typeof window==='undefined'?globalThis:window);

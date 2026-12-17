@@ -3,8 +3,29 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { parse } = require('@babel/parser'), traverse = require('@babel/traverse').default;
 const webapp = path.resolve(__dirname, '../drawio/src/main/webapp');
 const source = fs.readFileSync(path.join(webapp, 'js/trellis-field-runtime.js'), 'utf8');
-let snapshot;
-traverse(parse(source), { FunctionDeclaration({ node }) { if (node.id?.name === 'snapshot') snapshot = source.slice(node.start, node.end); } });
+let snapshot, workerRoles, assignedToWorker;
+traverse(parse(source), { FunctionDeclaration({ node }) { if (node.id?.name === 'workerRoles') workerRoles = source.slice(node.start, node.end); if (node.id?.name === 'assignedToWorker') assignedToWorker = source.slice(node.start, node.end); if (node.id?.name === 'snapshot') snapshot = source.slice(node.start, node.end); } });
+
+test('field worker reassesses live team membership for export and incoming changes', () => {
+    const role = {id:'r', trellis_role_user_id:'worker'};
+    const task = {task_assignee_team_ids_json:'["crew"]'};
+    let inherited = [role];
+    const context = vm.createContext({
+        attr: (item, name) => item?.[name] || '', parse: (value, fallback) => value ? JSON.parse(value) : fallback,
+        model: {getCell: id => id === role.id ? role : null},
+        graph: {__trellisTaskManager: {resolveTaskAssignments: () => ({inherited})}}
+    });
+    vm.runInContext(workerRoles + '\n' + assignedToWorker, context);
+    assert.equal(context.assignedToWorker(task, 'worker'), true);
+    assert.equal(context.assignedToWorker(task, 'other'), false);
+    inherited = [];
+    assert.equal(context.assignedToWorker(task, 'worker'), false);
+    task.task_assignee_role_ids_json = '["r"]';
+    inherited = [role];
+    assert.equal(context.workerRoles(task, 'worker').length, 1);
+    inherited = [];
+    assert.equal(context.assignedToWorker(task, 'worker'), true);
+});
 
 for (const deniedBoard of [false, true]) test('field agenda export preserves canonical dates and omits denied metadata: ' + deniedBoard, async () => { // NEW
     const value = attrs => ({ getAttribute: key => attrs[key] ?? null });
@@ -21,7 +42,7 @@ for (const deniedBoard of [false, true]) test('field agenda export preserves can
         root: { crypto, trellisIdentity: { getSession: async () => ({ identityId: 'identity' }) } }, identitySession: async () => ({ identityId: 'identity' }), session: null, observations: null, // CHANGE: worker and desktop share the same read-only session boundary.
         cells: () => [mine, denied, other, followup], attr: (item, key) => item?.value.getAttribute(key) || '', parse: (text, fallback) => { try { return JSON.parse(text || 'null') || fallback; } catch { return fallback; } },
         users: () => ({ getCurrentUser: () => ({ id: 'worker', portableIdentityId: 'identity', name: 'Maya' }), canMoveTask: () => true, canEditTaskDetails: () => true, getDiagramKey: () => 'garden' }),
-        assignedToWorker: item => item === mine || item === denied, readable, linkedPlantingGroups: () => [], model: { getCell: id => id === 'role' ? role : null },
+        workerRoles: item => item === mine || item === denied ? [role] : [], readable, linkedPlantingGroups: () => [], model: { getCell: id => id === 'role' ? role : null },
         graph: { __trellisLocalView: { canonical(operation) { readingCanonical = true; mine.value = canonical; try { return operation(); } finally { readingCanonical = false; mine.value = displayed; } } }, __trellisTaskManager: { fieldScheduleForTasks(items) {
             assert.equal(readingCanonical, true); assert.deepEqual(items, [mine]);
             return { tasks: new Map([[mine, agenda]]), breaks: [{ cell: pause, ...agenda }, { cell: hiddenPause, ...agenda }] };

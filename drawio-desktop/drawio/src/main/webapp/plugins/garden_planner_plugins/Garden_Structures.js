@@ -44,6 +44,7 @@ Draw.loadPlugin(function (ui) { // NEW
                 if (!occupied.some(other => box.left < other.right + 4 && box.right > other.left - 4 && box.top < other.bottom + 4 && box.bottom > other.top - 4)) break; // NEW
             } // NEW
             occupied.push(box); node.style.left = x + 'px'; node.style.top = y + 'px'; node.style.transform = 'translate(-50%,-50%) rotate(' + angle + 'rad)'; // NEW
+            graph.__trellisOverlayViewport?.pin(node, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
         }); // NEW
     } // NEW
 
@@ -122,7 +123,7 @@ Draw.loadPlugin(function (ui) { // NEW
         return [cx + x * Math.cos(angle) - y * Math.sin(angle), cy + x * Math.sin(angle) + y * Math.cos(angle)]; // NEW
     } // NEW
 
-    function inside(points, garden, geometry = model.getGeometry(garden)) { // NEW
+    function inside(points, garden, geometry = window.TrellisSpatial?.gardenBounds?.(garden) || model.getGeometry(garden)) { // NEW
         return !!geometry && points.every(p => p[0] >= -EPS && p[1] >= -EPS && p[0] <= geometry.width + EPS && p[1] <= geometry.height + EPS); // NEW
     } // NEW
 
@@ -211,7 +212,7 @@ Draw.loadPlugin(function (ui) { // NEW
             panel.appendChild(button('Remove Structure', 'danger', () => { if (editable(cell)) graph.removeCells([cell]); }, "Remove this structure from the garden.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         } // NEW
         const status = document.createElement('div'); status.className = 'trellis-structure-status'; status.setAttribute('role', 'status'); panel.appendChild(status); // NEW
-        graph.container.appendChild(panel); graph.__trellisOverlayVisibility?.mark(panel); // NEW
+        graph.container.appendChild(panel); graph.__trellisOverlayVisibility?.mark(panel, session ? undefined : 'selection');
         window.TrellisQuickstartCatalog?.bindControls({ 'structure-dimensions': status, 'structure-commit': Array.from(panel.querySelectorAll('button')) }); // NEW: semantic guide targets retain native behavior.
     } // NEW
 
@@ -226,6 +227,7 @@ Draw.loadPlugin(function (ui) { // NEW
         if (cell !== panelCell || !panel || panel.dataset.editing !== String(!!session)) { buildPanel(cell); panel.dataset.editing = String(!!session); } // NEW
         panel.style.display = 'flex'; // NEW
         panel.style.left = Math.round(state.x + state.width + 8) + 'px'; panel.style.top = Math.round(state.y + 8) + 'px'; // NEW
+        graph.__trellisOverlayViewport?.pin(panel, state.x + state.width, state.y);
         if (document.activeElement !== nameInput) nameInput.value = cell.getAttribute('label') || 'Structure'; // NEW
         nameInput.disabled = !!session || !editable(cell); // NEW
         const error = session ? draftError(session) : ''; // NEW
@@ -244,6 +246,7 @@ Draw.loadPlugin(function (ui) { // NEW
         const points = (draft.previewPoints || draft.points).map(p => screenPoint(draft, p)); points.push(points[0]); // NEW
         if (!draft.preview) { draft.preview = new mxPolyline(points, '#2563eb', 2); draft.preview.isDashed = true; draft.preview.pointerEvents = false; draft.preview.svgStrokeTolerance = 0; draft.preview.init(graph.view.getOverlayPane()); draft.preview.node.style.pointerEvents = 'none'; } // NEW
         draft.preview.points = points; draft.preview.redraw(); // NEW
+        graph.__trellisOverlayViewport?.guide(draft.preview.node);
         refreshLengthLabels(); // NEW: custom corner handles update physical measurements during the gesture.
     } // NEW
 
@@ -403,7 +406,7 @@ Draw.loadPlugin(function (ui) { // NEW
 
     /** Guard model entry points so programmatic transforms share native gesture containment. Undo uses native changes. */ // NEW
     const setGeometry = model.setGeometry; // NEW
-    model.setGeometry = function (cell, geometry) { // NEW
+    model.setGeometry = function (cell, geometry, placement) {
         if (!committing && geometry && isStructure(cell)) { // NEW
             try { if (![geometry.x, geometry.y, geometry.width, geometry.height].every(Number.isFinite) || geometry.width <= EPS || geometry.height <= EPS || !inside(footprint(cell, geometry), model.getParent(cell))) return model.getGeometry(cell); } catch (_) { return model.getGeometry(cell); } // NEW
         } // NEW
@@ -412,9 +415,19 @@ Draw.loadPlugin(function (ui) { // NEW
             for (const child of model.getChildVertices(cell)) { // NEW
                 if (!isStructure(child)) continue; // NEW
                 let points; try { points = footprint(child); } catch (_) { const g = model.getGeometry(child); points = [[g.x + g.width, g.y + g.height]]; } // NEW
-                minWidth = Math.max(minWidth, ...points.map(p => p[0])); minHeight = Math.max(minHeight, ...points.map(p => p[1])); // NEW
+                // Placement shifts children after the garden itself, in the same transaction.
+                const dx = placement?.garden === cell ? placement.dx : 0;
+                const dy = placement?.garden === cell ? placement.dy : 0;
+                minWidth = Math.max(minWidth, ...points.map(p => p[0] - dx));
+                minHeight = Math.max(minHeight, ...points.map(p => p[1] - dy));
             } // NEW
-            if (geometry.width < minWidth || geometry.height < minHeight) { geometry = geometry.clone(); geometry.width = Math.max(geometry.width, minWidth); geometry.height = Math.max(geometry.height, minHeight); } // NEW
+            const bounds = window.TrellisSpatial?.gardenBounds?.(cell, geometry) || geometry;
+            if (bounds.width < minWidth || bounds.height < minHeight) {
+                geometry = geometry.clone();
+                const expanded = window.TrellisSpatial?.gardenBounds?.(cell, geometry) || geometry;
+                expanded.width = Math.max(expanded.width, minWidth);
+                expanded.height = Math.max(expanded.height, minHeight);
+            } // NEW
         } // NEW
         if ((isStructure(cell) || isGarden(cell)) && geometry && model.getGeometry(cell)?.equals(geometry)) return model.getGeometry(cell); // NEW: rejected native resizes must not create no-op undo entries.
         return setGeometry.call(this, cell, geometry); // NEW
@@ -489,7 +502,10 @@ Draw.loadPlugin(function (ui) { // NEW
             const evt = me.getEvent(), source = mxEvent.getSource(evt); // NEW
             if (!pending || pending.moved || session || structureModeSuppressed() || !plainClick(evt) || overlayControl(evt) || !source || !graph.container.contains(source)) return; // NEW
             if (Math.hypot(mxEvent.getClientX(evt) - pending.x, mxEvent.getClientY(evt) - pending.y) >= 4 || graph.getSelectionCount() !== 1 || graph.getSelectionCell() !== pending.cell || me.getCell() !== pending.cell) return; // NEW
-            hiddenCell = hiddenCell === pending.cell ? null : pending.cell; refresh(); // NEW: commit dismissal before a queued repaint can reveal the panel.
+            const controls = graph.__trellisOverlayVisibility?.geographic;
+            if (controls) controls.toggleSelection();
+            else hiddenCell = hiddenCell === pending.cell ? null : pending.cell;
+            refresh();
         } // CHANGE
     }; // NEW
     graph.addMouseListener(mouse); disposers.push(() => graph.removeMouseListener(mouse)); // NEW

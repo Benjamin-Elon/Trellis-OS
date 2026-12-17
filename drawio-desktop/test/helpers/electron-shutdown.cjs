@@ -99,7 +99,10 @@ function launchElectronFixture(argv, options = {}) {
     const args = [...argv], index = args.findIndex(value => !value.startsWith('-'));
     if (!worker && !packaged && index < 0) throw Error('Electron fixture requires a helper entry point');
     const helper = packaged ? 'linux-package' : worker ? 'trellis-field-worker' : path.resolve(cwd, args[index]);
-    if (!worker && !packaged) args[index] = path.join(path.dirname(helper), 'electron-fixture-main.cjs');
+    // Frozen tests use their adjacent bootstrap. Never look for a bootstrap beside an external preview.
+    if (!worker && !packaged) args[index] = options.preview
+        ? require.resolve('./electron-preview-main.cjs')
+        : path.join(path.dirname(helper), 'electron-fixture-main.cjs');
     const root = artifactRoot || path.join(cwd, '.test-artifacts', 'electron-runs');
     fs.mkdirSync(root, { recursive: true });
     const directory = fs.mkdtempSync(path.join(root, path.basename(helper, '.cjs') + '-'));
@@ -109,6 +112,8 @@ function launchElectronFixture(argv, options = {}) {
     save(directory, 'failure.json', { incomplete: true, stage: 'launch', message: 'No final fixture result. Check lifecycle.json for the last confirmed state.' });
     const environment = { ...env, TRELLIS_FIXTURE_LOG_DIR: directory, TRELLIS_FIXTURE_ENTRY: helper,
         TRELLIS_FIXTURE_LIFECYCLE: JSON.stringify(lifecycle) };
+    const previewProfile = options.preview && path.resolve(directory, 'profile');
+    if (previewProfile) environment.TRELLIS_PREVIEW_PROFILE = previewProfile;
     delete environment.ELECTRON_RUN_AS_NODE;
     guardConsole();
     const files = ['stdout.log', 'stderr.log'].map(name => path.join(directory, name));
@@ -164,6 +169,14 @@ function launchElectronFixture(argv, options = {}) {
     }
     const result = monitor.result.then(exit => {
         Object.assign(lifecycle, exit, { confirmedClose: true, cancelled });
+        // Keep unconfirmed profiles with their evidence. Never remove a profile selected by the script.
+        if (previewProfile) {
+            try { fs.rmSync(previewProfile, { recursive: true, force: true, maxRetries: 5 }); }
+            catch (error) {
+                ioError ||= error;
+                recordFailure(error, 'preview profile cleanup', {}, directory);
+            }
+        }
         const [stdout, stderr] = buffers.map(chunks => Buffer.concat(chunks).toString());
         const failed = exit.code !== 0 || exit.signal || exit.forced || exit.timedOut || cancelled || ioError ||
             hasFailure(directory);

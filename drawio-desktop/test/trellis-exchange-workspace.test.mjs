@@ -16,6 +16,20 @@ async function harness(t) { // NEW
     document.querySelector('#entry').focus(); await window.TrellisInventories.openExchange(); await settle(); return { window, document, fixture, button, field, change, tab, settle }; // NEW
 } // NEW
 
+test('seed and farm share forms follow currency changes until a draft is in progress', async t => {
+    const h = await harness(t);
+    const update = currency => h.window.dispatchEvent(new h.window.CustomEvent('trellisCurrencyChanged',
+        {detail:{identityId:h.fixture.identity,currency}}));
+    update('JPY');
+    assert.equal(h.field('Original currency').value,'JPY');
+    assert.equal(h.field('Price per pickup').step,'1');
+    assert.equal(h.field('Original currency (three-letter code)').value,'JPY');
+    h.button('Offer seeds').click();
+    await h.change('Original currency','GBP');
+    update('KWD');
+    assert.equal(h.field('Original currency').value,'GBP');
+    assert.equal(h.field('Original currency (three-letter code)').value,'JPY');
+});
 test('Home routes to the matching pickup, discovery and seed screens without issuing commands', async t => {
     const h = await harness(t), home = h.document.querySelector('.exchange-home');
     assert.equal(h.tab('Home').getAttribute('aria-selected'), 'true');

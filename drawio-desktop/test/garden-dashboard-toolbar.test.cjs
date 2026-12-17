@@ -158,7 +158,7 @@ function dashboardContextHarness() {
         dashboardDisposed: false, MODULE_CURRENT_YEAR_ATTR: "current_year", // NEW
         ui: { getCurrentFile() { return {}; } },
         ensureViewportToolbar() { return context.toolbar; }, // NEW
-        toolbar: { leftControls: { style: {} }, returnButton: { style: {} }, mapReturn: { style: {} }, availabilityNote: {} },
+        toolbar: { leftControls: { style: {} }, returnButton: { style: {} }, availabilityNote: {} },
         window: { TrellisPreferences: { gardenView: () => ({ getYear: garden => Number(garden.attrs.fixturePersonalYear || 2026) }) }, Trellis: { users: { getEligibleShareScopes(cells) {
             shareSelections.push(cells);
             return { ok: cells.length > 0, reason: cells.length ? "" : "Select a scope" };
@@ -422,6 +422,7 @@ test("garden dashboard toolbar is mounted to the graph viewport and sized from t
     const text = viewportToolbarSource();
     const fullSource = source();
     assert.match(text, /wrap\.className = "trellis-garden-dashboard-toolbar"/);
+    assert.doesNotMatch(fullSource, /trellis-dashboard-map-return|Return to (?:Map|Aerial)/);
     assert.match(fullSource, /trellis-graph-control-layer/);
     assert.match(text, /function getViewportToolbarContainer\(\)/);
     assert.match(text, /return graph && graph\.container;/);
@@ -910,8 +911,8 @@ test("garden dashboard hides garden tools outside Garden workspace", () => { // 
     const text = viewportToolbarSource();
     const fullSource = source();
     assert.match(fullSource, /const WORKSPACE_DISABLED_TITLE = "Return to Garden workspace before using garden tools\.";/);
-    assert.match(text, /const gardenToolsDisabled = activeWorkspace === "tasks" \|\| activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
-    assert.match(text, /const yearControlsDisabled = activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
+    assert.match(text, /const gardenToolsDisabled = !!graph\.__trellisGeographic\?\.active\(\) \|\| activeWorkspace === "tasks" \|\| activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
+    assert.match(text, /const yearControlsDisabled = !!graph\.__trellisGeographic\?\.active\(\) \|\| activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
     assert.match(text, /setGardenActionControlsDisabled\(entry, gardenToolsDisabled, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
     assert.match(text, /setYearActionControlsDisabled\(entry, yearControlsDisabled, yearControlsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
     assert.match(text, /\[entry\.planBtn, entry\.equipmentBtn, entry\.irrigationBtn, entry\.recipesBtn, entry\.allocateBtn\]/); // CHANGE

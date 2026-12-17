@@ -159,6 +159,11 @@
             const bounds = core.panelBounds(cellState, entry.preferences); // NEW
             entry.panel.style.left = bounds.x + 'px'; entry.panel.style.top = bounds.y + 'px'; // NEW
             entry.panel.style.width = bounds.width + 'px'; entry.panel.style.height = bounds.height + 'px'; // NEW
+            graph.__trellisOverlayViewport?.track(entry.panel, (project, ratio) => {
+                const box = core.panelBounds({ ...project(cellState.x, cellState.y), width: cellState.width * ratio,
+                    height: cellState.height * ratio }, entry.preferences);
+                graph.__trellisOverlayViewport.move(entry.panel, box.x, box.y);
+            });
             for (const button of entry.arrows.children) { const pressed = button.dataset.side === entry.preferences.side; button.setAttribute('aria-pressed', String(pressed)); button.style.background = pressed ? 'var(--trellis-blue-soft,#dbeafe)' : 'var(--trellis-surface-base,#fff)'; } // NEW
         } // NEW
         /** Change stacking without detaching a focused editor or the target of an in-flight pointer gesture. */ // NEW
@@ -310,6 +315,12 @@
             const alertStatus = status.activeAlerts === null ? 'Alert status unavailable' : status.activeAlerts + ' active alert' + (status.activeAlerts === 1 ? '' : 's'); // CHANGE
             badge.title = 'Show or hide details for ' + title(cell) + '. ' + (status.hasDetails ? 'Extra details available' : 'No extra details') + '. ' + commentStatus + '. ' + alertStatus + '.'; badge.setAttribute('aria-label', badge.title); // CHANGE
             badge.style.left = bounds.x + 'px'; badge.style.top = bounds.y + 'px'; // CHANGE
+            const anchor = cellBounds(cell), edge = model().isEdge(cell);
+            if (anchor) graph.__trellisOverlayViewport?.track(badge, (project, ratio) => {
+                const point = project(anchor.x, anchor.y);
+                const x = edge ? point.x - 10 : point.x + Math.max(4, anchor.width * ratio - 24);
+                graph.__trellisOverlayViewport.move(badge, x, point.y + (edge ? -24 : 4));
+            });
         } // NEW
         function refresh() { // NEW
             if (disposed) return; refreshTimer = null; // NEW
@@ -435,8 +446,8 @@
             requestRefresh(); // NEW
         }); // NEW
         for (const name of [mxEvent.UNDO, mxEvent.REDO]) listen(ui.editor.undoManager, name, () => { for (const entry of entries.values()) if (!entry.frozen && exists(entry)) { entry.editor.innerHTML = entry.draft.reload(); entry.error = null; } requestRefresh(); }); // CHANGE
-        for (const name of [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE]) listen(graph.view, name, requestRefresh); // NEW
-        listen(graph, mxEvent.PAN, requestRefresh); listen(graph.container, 'scroll', requestRefresh, true); // NEW
+        if (!graph.__trellisOverlayViewport) for (const name of [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE]) listen(graph.view, name, requestRefresh); // NEW
+        listen(graph, mxEvent.PAN, requestRefresh); if (!graph.__trellisOverlayViewport) listen(graph.container, 'scroll', requestRefresh, true); // NEW
         listen(graph, 'trellisManagedSaveCompleted', () => { root.TrellisDetailsComments.reconcileSaved(graph); requestRefresh(); }); // NEW
         listen(root, 'resize', requestRefresh, true); // NEW
         listen(root, 'trellisUsersSessionChanged', () => { toolbar.deactivate(); requestRefresh(); }, true); // NEW

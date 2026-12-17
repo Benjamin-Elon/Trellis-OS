@@ -129,8 +129,25 @@
         const panHandler = graph.panningHandler; let panning = false; // NEW
         const followPan = () => popup.reposition(), endPan = () => { panning = false; popup.reposition(); }; // NEW
         let panConnected = false, retired = false; // NEW
-        function disconnectPan() { if (!panConnected) return; panConnected = false; panHandler?.removeListener?.(followPan); panHandler?.removeListener?.(endPan); } // NEW
-        function connectPan() { if (panConnected || retired) return; panConnected = true; panHandler?.addListener?.(root.mxEvent?.PAN || 'pan', followPan); panHandler?.addListener?.(root.mxEvent?.PAN_END || 'panEnd', endPan); } // NEW
+        const viewEvents = [root.mxEvent?.SCALE, root.mxEvent?.TRANSLATE, root.mxEvent?.SCALE_AND_TRANSLATE].filter(Boolean);
+        function disconnectPan() {
+            if (!panConnected) return;
+            panConnected = false;
+            panHandler?.removeListener?.(followPan);
+            panHandler?.removeListener?.(endPan);
+            graph.removeListener?.(followPan);
+            graph.view?.removeListener?.(followPan);
+        }
+        function connectPan() {
+            if (panConnected || retired) return;
+            panConnected = true;
+            panHandler?.addListener?.(root.mxEvent?.PAN || 'pan', followPan);
+            panHandler?.addListener?.(root.mxEvent?.PAN_END || 'panEnd', endPan);
+            if (graph.__trellisOverlayViewport) {
+                graph.addListener('zoomPreview', followPan);
+                for (const event of viewEvents) graph.view.addListener(event, followPan);
+            }
+        }
         // Retained drafts stay registered; their movement subscriptions exist only while visible. // NEW
         const openPopup = popup.open, hidePopup = popup.hide, disposePopup = popup.dispose; // NEW
         popup.open = () => { const result = openPopup(); if (result !== false) connectPan(); return result; }; // NEW

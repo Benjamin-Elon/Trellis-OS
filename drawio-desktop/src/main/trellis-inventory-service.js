@@ -77,7 +77,15 @@ export function createInventoryService({ identities, library, communities }) { /
             const inventory = seedState(context), plans = context.workspace.value.plans; // CHANGE
             const protection = seeds.planningStatus(inventory, plans, context.workspaceReferences); // CHANGE
             const equipment = globalThis.TrellisOwnerWorkspaceCore.equipmentView(context.workspace.value, context.workspaceReferences); // CHANGE
-            return { garden: input.garden, owner: context.workspace.owner, revision: context.workspace.revision, drafts: context.workspace.value.drafts, seeds: inventory, ...protection, // CHANGE: unknown plan protection never becomes freely available stock.
+            const equipmentGardens = context.state.cells.filter(cell =>
+                cell.node.getAttribute('trellis_owner_user_id') === context.user.id && cell.node.hasAttribute(referenceCore.ATTR) &&
+                (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')
+            ).map(cell => ({
+                diagramId: input.garden.diagramId, gardenId: cell.id,
+                pageId: context.state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || '',
+                name: cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id
+            }));
+            return { garden: input.garden, equipmentGardens, owner: context.workspace.owner, revision: context.workspace.revision, drafts: context.workspace.value.drafts, seeds: inventory, ...protection, // CHANGE: unknown plan protection never becomes freely available stock.
                 equipment, // CHANGE
                 taskTypes: context.references ? referenceCore.mergeOperational(context.references, 'task_type_registry_json', context.workspace.value.taskTypes) : context.workspace.value.taskTypes, // CHANGE
                 capabilities: context.references ? referenceCore.mergeOperational(context.references, 'equipment_capability_registry_json', context.workspace.value.capabilities) : context.workspace.value.capabilities, // CHANGE
@@ -95,6 +103,35 @@ export function createInventoryService({ identities, library, communities }) { /
         }); // CHANGE
     } // CHANGE
     function saveSeeds(input) { return writeWorkspace(input, { kind: 'seeds.save', items: input.items }); } // CHANGE
+    // Detached editors have no graph. Publish only the reviewed reference batch through
+    // the same signed collaboration transaction as a Garden references proposal.
+    async function approveEquipment(input) {
+        return access(input.garden, async context => {
+            const { user, cell, workspace, references: base, workspaceReferences, canvas, state } = context;
+            if (!input.garden.gardenId || !workspace || !base || cell.node.getAttribute('trellis_owner_user_id') !== user.id)
+                throw Error('Only the selected garden owner may approve equipment definitions.');
+            if (workspace.revision !== input.baseRevision || base.current !== input.manifest)
+                throw Error('The inventory or garden changed. Refresh the review before approving.');
+            const C = referenceCore;
+            const {updates} = C.equipmentChanges(base, workspaceReferences, input.catalogs);
+            if (!Object.keys(updates).length) return {ok: true};
+            const target = {diagramId: input.garden.diagramId, pageId: input.garden.pageId || '', gardenId: cell.id};
+            const {request, decision, store} = C.equipmentApproval(base, updates, user.id, target);
+            const log = JSON.parse(cell.node.getAttribute(C.PROPOSALS) || '{"version":1,"requests":[],"decisions":[]}');
+            log.requests.push(request);
+            log.decisions.push(decision);
+            C.logValid(log);
+            cell.node.setAttribute(C.PROPOSALS, JSON.stringify(log));
+            const digest = crypto.createHash('sha256').update(C.canonical(store)).digest('hex');
+            cell.node.setAttribute(C.ATTR, JSON.stringify({version: 2, digest}));
+            assertSession(context.login);
+            const result = await context.daemon.collaborationAction(context.caller, {
+                shareId: canvas.shareId, kind: 'save', references: {[digest]: store}, baseXml: context.accepted.xml, xml: state.document.serialize()
+            });
+            if (!result.ok) throw Error(result.reason || 'Equipment definitions could not be saved. Try again.');
+            return {ok: true};
+        });
+    }
     function saveEquipment(input) { // CHANGE
         if (!input.catalogs || Object.keys(input.catalogs).some(key => !['equipment_inventory_json', 'task_type_registry_json', 'equipment_capability_registry_json'].includes(key))) throw new Error('Unsupported equipment catalog.'); // CHANGE
         return writeWorkspace(input, { kind: 'equipment.save', definitionGarden: input.garden, equipment: input.catalogs.equipment_inventory_json, ...(input.catalogs.task_type_registry_json ? { taskTypes: input.catalogs.task_type_registry_json } : {}), ...(input.catalogs.equipment_capability_registry_json ? { capabilities: input.catalogs.equipment_capability_registry_json } : {}) }); // CHANGE
@@ -234,5 +271,5 @@ export function createInventoryService({ identities, library, communities }) { /
         const published = withdrawn ? { ...prior.catalogue, withdrawn: true, revision: catalogue.revision } : { ...catalogue, communityId: input.communityId }; // CHANGE: withdrawal never exposes products edited after returning to project-only scope.
         return communities.publishExchange({ communityId: input.communityId, operationId: input.operationId || 'catalogue-' + crypto.createHash('sha256').update(JSON.stringify([catalogue.id, published])).digest('hex'), advertisement: { id: catalogue.id, type: 'catalogue', garden: input.garden, listing: { id: catalogue.id, communityId: input.communityId, garden: input.garden, owner: login.identityId, name: catalogue.name, catalogue: published } } }); // NEW
     } // NEW
-    return { list, read, saveSeeds, saveEquipment, savePlan, procurementRead, procurementCommand, procurementCatalogues, procurementPublish, access, exchangeCommand, privateRoutes, privateRequest, activityRow, submitAgreement, agreementSubmission, withdrawAgreementSubmission, projectCsa, csaPreview }; // CHANGE
+    return { list, read, saveSeeds, approveEquipment, saveEquipment, savePlan, procurementRead, procurementCommand, procurementCatalogues, procurementPublish, access, exchangeCommand, privateRoutes, privateRequest, activityRow, submitAgreement, agreementSubmission, withdrawAgreementSubmission, projectCsa, csaPreview }; // CHANGE
 } // NEW

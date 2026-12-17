@@ -510,6 +510,16 @@ export function createIdentityService(options) {
             return protocol.sign({ ...value, schema: 1, id: id(), identityId: active.identityId, author: active.deviceId, kind, time: now(), identityHeads: current.heads }, active.privateKey); // NEW: callers cannot override signature context.
         }); // NEW
     }
+    /** Keep the private ledger key inside the active identity. Never expose this method over IPC. */
+    function contributionVault(session, operation, context, value) {
+        return run(async () => {
+            if (!active || session.identityId !== active.identityId || session.generation !== loginGeneration) throw Error('Reopen Contributions after signing in.');
+            const scope = 'trellis-contributions:v1:' + active.identityId + ':' + context;
+            if (operation === 'seal') return protocol.seal(value, active.vaultKey, scope);
+            if (operation === 'open') return protocol.open(value, active.vaultKey, scope);
+            throw Error('Invalid contribution vault operation.');
+        });
+    }
     /** Main-process-only archive encryption shares the existing vault across paired devices. */ // NEW
     async function communityArchive(method, value, context) { // NEW
         return run(async () => { // NEW
@@ -595,5 +605,5 @@ export function createIdentityService(options) {
         }); // NEW
     } // NEW
     async function finishEnrollment(input) { return run(async () => { const current = await requireSessionState(), entry = index.find(entry => entry.id === current.identityId && entry.requestId === input.requestId && entry.deviceId === active.deviceId); if (!entry) throw Error('Enrollment receipt belongs to another installed device.'); await fs.rm(path.join(root, 'requests', validId(input.requestId) + '.json'), { force: true }); return { ok: true }; }); } // NEW
-    return { finishEnrollment, publicAuthority, taskReadState, devicePreferences, getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, cropDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
+    return { contributionVault, finishEnrollment, publicAuthority, taskReadState, devicePreferences, getProfile, saveProfile, getStartupState, requireReadySession, acceptLicense, communityArchive, initialize, list, create, unlock, lock, session, requireSession, state, changePassword, createPairRequest, approvePairRequest, importSetup, removeDevice, refresh, transport, metadataRoot, identityRoot, signAction, apiKeys, cityDataKey, cropDataKey, onChange: listener => events.on('change', listener) }; // CHANGE
 }

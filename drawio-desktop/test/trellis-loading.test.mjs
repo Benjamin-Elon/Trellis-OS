@@ -39,10 +39,21 @@ test('pending input notifies once on minimize, stays minimized, and rejects stal
     f.request('finish', operation); f.notifications[1].emit('click'); assert.equal(f.window.restored, 1); f.controller.dispose(); // NEW
 }); // NEW
 
+test('a blocked navigation leaves the current document able to open Settings', () => {
+    const f = fixture();
+    const opening = f.request('begin', { kind: 'garden-open' });
+    f.contents.emit('did-start-navigation', {}, 'file:///blocked.html', false, true);
+    f.contents.emit('did-fail-load', {}, -3, 'Aborted', 'file:///blocked.html', true);
+    f.request('finish', opening);
+    f.request('finish', f.request('begin', { kind: 'garden-settings' }));
+    assert.equal(f.contents.throttled, true);
+    f.controller.dispose();
+});
+
 test('navigation, failed page load and renderer death retire capabilities and bootstrap ownership', () => { // NEW
     for (const event of ['navigation', 'failure', 'crash', 'destroyed']) { // NEW
         const f = fixture(), operation = f.request('begin', { kind: 'garden-open' }); f.window.minimized = true; f.request('pause', { ...operation, prompt: 'login' }); // NEW
-        if (event === 'navigation') { f.contents.emit('did-start-navigation', {}, 'file:///index.html', false, true); f.reconnect('second'); } // NEW
+        if (event === 'navigation') { f.contents.emit('did-start-navigation', {}, 'file:///index.html', false, true); f.contents.emit('did-navigate', {}, 'file:///index.html'); f.reconnect('second'); } // NEW
         if (event === 'failure') f.contents.emit('did-fail-load', {}, -2, 'Failed', 'file:///index.html', true); // NEW
         if (event === 'crash') f.contents.emit('render-process-gone'); // NEW
         if (event === 'destroyed') { f.contents.dead = true; f.contents.emit('destroyed'); } // NEW

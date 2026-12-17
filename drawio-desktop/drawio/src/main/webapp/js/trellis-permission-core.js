@@ -929,14 +929,26 @@
     // Reconstruct only missing insertions. Never grant deletion rights on an accepted object. // NEW
     const cancellations = new Set(); // NEW
     if (options.pendingHistoryKeys?.size) { // NEW
-      const creation = transitionContext(after, before, actor, at, { policy }); // NEW
-      for (const effect of creation.effects) { // NEW
-        const cell = effect.after; // NEW
-        if (effect.before || !cell || !options.pendingHistoryKeys.has(cell.key) || policy.cells[cell.key]) continue; // NEW
-        if (cell.root || cell.layer || cell.attributes[OWNER] && cell.attributes[OWNER] !== actor) continue; // NEW
-        const ancestry = chain(before, cell.key), accepted = ancestry.findIndex(parent => policy.cells[parent.key]); // NEW
-        if (accepted < 1 || ancestry.slice(0, accepted).some(parent => after.cells[parent.key] || !options.pendingHistoryKeys.has(parent.key))) continue; // NEW
-        if (validateObjectChange(creation, effect).allowed) cancellations.add(cell.key); // NEW
+      // Reconstruct pending ancestors only in the forward permission check.
+      // They remain untouched in the proposed undo and confer no authority.
+      const pending = options.pendingHistoryKeys;
+      const prior = snapshot({ ...after, cells: Object.values(after.cells).filter(cell => !pending.has(cell.key) || policy.cells[cell.key]) });
+      const creation = transitionContext(prior, before, actor, at, { policy });
+      const valid = new Map();
+      function verified(cell) {
+        if (!valid.has(cell.key)) {
+          const retained = after.cells[cell.key];
+          valid.set(cell.key, pending.has(cell.key) && !cell.root && !cell.layer &&
+            (!retained || equal(retained, cell)) &&
+            (!cell.attributes[OWNER] || cell.attributes[OWNER] === actor) &&
+            validateObjectChange(creation, { key: cell.key, after: cell }).allowed);
+        }
+        return valid.get(cell.key);
+      }
+      for (const { key, before: cell, after: retained } of effects) {
+        if (!cell || retained || !pending.has(key) || policy.cells[key]) continue;
+        const ancestry = chain(before, key), accepted = ancestry.findIndex(parent => policy.cells[parent.key]);
+        if (accepted > 0 && ancestry.slice(0, accepted).every(verified)) cancellations.add(key);
       } // NEW
     } // NEW
     const removed = new Set(effects.filter(effect => effect.before && !effect.after && (cancellations.has(effect.key) || can('delete', effect.key))).map(effect => effect.before.id)); // CHANGE
@@ -1111,7 +1123,7 @@
     if (!structure && (navigationCleanup || derived)) return decision(true); // NEW
     if (type(old, 'task') && plotTask(policy,actor,policy,old) && plotTask(policy,actor,after,next) &&
         content.every(name => TASK_DETAILS.has(name) || TASK_WORKFLOW.has(name) ||
-          ['linkedTo','badge','badges_html','base_start','base_end','task_assignee_role_ids_json'].includes(name))) return decision(true);
+          ['linkedTo','badge','badges_html','base_start','base_end','task_assignee_role_ids_json','task_assignee_team_ids_json'].includes(name))) return decision(true);
     if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name)) && can('moveTask', key)) return decision(true); // NEW: completion and reopening use the existing task-movement permission.
     if (!structure && type(old, 'task') && content.length && content.every(name => TASK_WORKFLOW.has(name) && can('moveTask', key) || TASK_DETAILS.has(name) && can('editTaskDetails', key))) return decision(true); // NEW: quantity corrections and completion may share one save; each field still requires its existing permission.
     if (content.length && !(content.every(name => name === 'trellis_comments_json') && can('reportObservation', key) || (type(old, 'task') ? content.every(name => TASK_DETAILS.has(name)) && can('editTaskDetails', key) || can('manageContent', key) : planting ? can('managePlanting', key) : can('edit', key)))) return decision(false, 'You cannot change this object content.'); // NEW

@@ -110,6 +110,9 @@ app.whenReady().then(async () => { // CHANGE
                 for(const width of [900,320]) { // CHANGE
                     graph.container.style.width=width+'px';graph.view.scaleAndTranslate(1.1,0,0);graph.container.scrollLeft=500;graph.container.scrollTop=150; // CHANGE
                     const panel=api.showAllocationPreview(input);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); // CHANGE
+                    const bedRect=graph.view.getState(bed).shape.node.getBoundingClientRect(), panelRect=panel.getBoundingClientRect();
+                    const delta=panelRect.left+panelRect.width/2-bedRect.left-bedRect.width/2;
+                    if (Math.abs(delta)>2) throw Error('Allocation panel center drift at width '+width+': '+delta);
                     const host=panel.querySelector('[data-allocation-spacing-host]'), bounds=host.getBoundingClientRect(); // CHANGE
                     checks.push({width,fieldsFit:[...fields].every(field=>{const rect=field.getBoundingClientRect();return rect.left>=bounds.left-1&&rect.right<=bounds.right+1;}),mounted:host.firstChild===body,applyHidden:[...body.querySelectorAll('button')].find(button=>button.textContent==='Apply').style.display==='none'}); // CHANGE
                     fields[0].focus();fields[0].value='12';graph.view.scaleAndTranslate(0.9,5,5);graph.container.scrollLeft+=30;graph.container.scrollTop+=20; // CHANGE

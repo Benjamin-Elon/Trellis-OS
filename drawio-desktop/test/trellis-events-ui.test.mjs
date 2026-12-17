@@ -22,6 +22,18 @@ async function harness(t, options = {}) { // NEW
     return { w, native, fixture, calls, button, field, wait, click, fill };
 }
 
+test('new events require a currency when unresolved and retain a manually entered price currency', async t => {
+    const h = await harness(t);
+    const change = currency => h.w.dispatchEvent(new h.w.CustomEvent('trellisCurrencyChanged',
+        {detail:{identityId:h.fixture.identity, currency}}));
+    change(null);
+    await h.click('Events'); await h.click('New event'); await h.wait(()=>h.field('Currency'));
+    assert.equal(h.field('Currency').value, '');
+    h.fill('Currency','KWD');
+    assert.equal(h.field('Price per occurrence').step, '0.001');
+    change('CAD');
+    assert.equal(h.field('Currency').value, 'KWD');
+});
 test('course editing uses explicit saves, guards unsaved exits, and schedules a dated offering', async t => { // NEW
     const h = await harness(t); await h.click('New course'); await h.wait(() => h.field('Course title'));
     h.fill('Course title', 'Growing together'); h.fill('Session title', 'Design the beds');
@@ -30,6 +42,7 @@ test('course editing uses explicit saves, guards unsaved exits, and schedules a 
     await h.wait(() => h.button('Schedule offering') && !h.button('Schedule offering').disabled);
     h.fill('Course title', 'Unsaved title'); assert.equal(h.button('Schedule offering').disabled, true);
     await h.click('Save draft'); await h.wait(() => !h.button('Schedule offering').disabled); await h.click('Schedule offering'); await h.wait(() => h.field('Start date'));
+    assert.equal(h.field('Currency').value,'USD');
     h.fill('Start date', '2027-03-06'); assert.equal(h.field('End date').value, '2027-03-06'); h.fill('Public venue / joining information', 'Teaching garden');
     await h.click('Save draft'); await h.wait(() => h.button('Publish offering'));
     const offering = (await h.native.service.list({ scope: 'manage', projectId: 'project' })).rows.find(row => row.kind === 'offering'); assert.equal(offering.courseRevision, 2); assert.equal(offering.occurrences.length, 1);

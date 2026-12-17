@@ -1,9 +1,25 @@
 import test from 'node:test'; // NEW
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import os from 'node:os'; // NEW
 import { countryCurrency, createExchangeRates } from '../src/main/trellis-exchange-rates.js'; // NEW
+test('every home country in the bundled city database has its expected currency', () => {
+    const expected = {
+        Argentina: 'ARS', Australia: 'AUD', Brazil: 'BRL', Canada: 'CAD', Chile: 'CLP', China: 'CNY',
+        Denmark: 'DKK', Egypt: 'EGP', France: 'EUR', Germany: 'EUR', India: 'INR', Ireland: 'EUR',
+        Israel: 'ILS', Italy: 'EUR', Japan: 'JPY', Kenya: 'KES', Mexico: 'MXN', Morocco: 'MAD',
+        Netherlands: 'EUR', 'New Zealand': 'NZD', Peru: 'PEN', Singapore: 'SGD', 'South Africa': 'ZAR',
+        'South Korea': 'KRW', Spain: 'EUR', Sweden: 'SEK', Taiwan: 'TWD', Thailand: 'THB', Türkiye: 'TRY',
+        'United Arab Emirates': 'AED', 'United Kingdom': 'GBP', 'United States': 'USD'
+    };
+    const db = new DatabaseSync(new URL('../trellis_database/Trellis_database.sqlite', import.meta.url), { readOnly: true });
+    try {
+        const countries = db.prepare('SELECT DISTINCT country_name FROM Cities').all();
+        assert.deepEqual(Object.fromEntries(countries.map(({country_name}) => [country_name, countryCurrency(country_name)])), expected);
+    } finally { db.close(); }
+});
 async function directory(t) { // NEW
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-rates-')); // NEW
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-rates-')); await fs.rm(root, { recursive: true, force: true }); }); // NEW

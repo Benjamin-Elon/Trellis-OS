@@ -13,6 +13,21 @@ function assertPlantingSlots(group, expected = Number(group.getAttribute('plant_
     assert.equal(Number(group.getAttribute('plant_count_actual')), expected); // NEW
 } // NEW
 
+test('browsing Occupancy follows its center beyond both edges and back', async t => {
+    const f = fixture(t);
+    await f.openMode();
+    const { container, view } = f.graph;
+    const { context, occupancy } = f.owner().getSession();
+    const initial = view.translate.x;
+    for (const delta of [0, 2000, -2000, 0]) {
+        view.translate.x = initial + delta;
+        container.scrollLeft = 100;
+        f.owner().show(f.bed);
+        const center = (context.bounds.x + context.bounds.width / 2 + view.translate.x) * view.scale;
+        assert.ok(Math.abs(parseFloat(occupancy.style.left) + parseFloat(occupancy.style.width) / 2 + container.scrollLeft - center) < 1);
+    }
+});
+
 test('occupancy clears whichever painted header or planting panel is higher and ignores hidden panels', async t => { // CHANGE
     const f = fixture(t); await f.openMode(f.crop); const state = f.owner().getSession(), bed = f.graph.view.getState(f.bed), entry = f.graph.__trellisPlantingGroup.overlay.registry.get(f.crop.id); // CHANGE
     assert.ok(entry?.panel); const before = f.snapshot(); // CHANGE

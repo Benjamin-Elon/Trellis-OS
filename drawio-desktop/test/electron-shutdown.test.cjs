@@ -91,22 +91,43 @@ test('a diagnostic write failure cannot interrupt cleanup', () => {
     assert.throws(() => stream.write('original'), /disk full/);
 });
 
-test('Electron test entry points go through the supervised launcher', () => {
+function bypassesLauncher(source, name = '') {
+    // A Node driver may inspect the Electron package yet launch Node via process.execPath.
+    const mainProcess = name.startsWith('test/helpers/') || /\b(?:BrowserWindow|app\.whenReady)\b/.test(source);
+    const aliases = new Set(['electron', 'electronPath', 'electronExecutable']);
+    for (const match of source.matchAll(/\b(\w+)\s*=\s*require\(\s*['"]electron['"]\s*\)|\bimport\s+(\w+)\s+from\s+['"]electron['"]/g)) {
+        aliases.add(match[1] || match[2]);
+    }
+    for (const [, target] of source.matchAll(/\b(?:spawn|execFile|exec)(?:Sync)?\s*\(\s*([^,\n]+)/g)) {
+        if (aliases.has(target.trim()) || /require\(\s*['"]electron['"]/.test(target) ||
+            /(?:^['"\x60]|[\\/\s])electron(?:\.exe|\.cmd)?(?:['"\x60]|\s)/i.test(target) ||
+            (mainProcess && target.trim() === 'process.execPath' && /require\(['"]electron['"]\)/.test(source))) return true;
+    }
+    return /\b_?electron\.launch\s*\(/.test(source);
+}
+
+test('preview launch check catches direct, imported and shell Electron commands', () => {
+    const call = (method, args) => method + '(' + args + ')';
+    for (const source of [
+        call('spawn', "require('electron'), args"),
+        "import binary from 'electron'; " + call('execFile', 'binary, [script]'),
+        call('execSync', "'npx electron preview.cjs'"),
+        call('spawnSync', "'node_modules/electron/dist/electron.exe', args"),
+        call('_electron.launch', '{ args }')
+    ]) assert.ok(bypassesLauncher(source), source);
+    assert.ok(!bypassesLauncher(call('spawn', "process.execPath, ['scripts/run-electron-preview.cjs', script]")));
+});
+
+test('Electron test and preview entry points go through the supervised launcher', () => {
     const fs = require('node:fs'), path = require('node:path');
     const root = path.resolve(__dirname, '..'), violations = [];
-    for (const dir of ['test', 'scripts']) {
+    for (const dir of ['test', 'scripts', 'tools']) {
+        if (dir === 'tools' && !fs.existsSync(path.join(root, dir))) continue;
         for (const relative of fs.readdirSync(path.join(root, dir), { recursive: true })) {
             const name = dir + '/' + relative.replaceAll('\\', '/');
-            if (!/\.[cm]?js$/.test(name) || name === 'test/helpers/electron-shutdown.cjs') continue;
+            if (!/\.[cm]?[jt]s$/.test(name) || name === 'test/helpers/electron-shutdown.cjs') continue;
             const source = fs.readFileSync(path.join(root, name), 'utf8');
-            const aliases = [...source.matchAll(/\b(\w+)\s*=\s*require\(\s*['"]electron['"]\s*\)/g)].map(match => match[1]);
-            const launches = source.matchAll(/\b(?:spawn|execFile)(?:Sync)?\s*\(\s*([^,\n]+)/g);
-            for (const [, target] of launches) {
-                if (/require\(\s*['"]electron['"]|^['"]electron(?:\.exe)?['"]/.test(target) ||
-                    aliases.includes(target.trim()) || (name.startsWith('test/helpers/') && target.trim() === 'process.execPath' && source.includes("require('electron')"))) {
-                    violations.push(name);
-                }
-            }
+            if (bypassesLauncher(source, name)) violations.push(name);
         }
     }
     assert.deepEqual(violations, []);

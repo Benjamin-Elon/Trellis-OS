@@ -46,6 +46,15 @@ async function fixture(t, deviceIds = ['alice', 'bob']) { // CHANGE
 async function selectedProof(coordinator, entry, selection = {}, ref) { // NEW
     const repository = await coordinator.proofRepositoryFor(entry); return readCommunityProof(ref || await coordinator.current({ entry, operation: 'proof', selection }), entry, { repository }); // NEW
 } // NEW
+test('Exchange discovery can start and resume with an empty reference directory', async t => {
+    const { owner } = await fixture(t);
+    for (let pass = 0; pass < 2; pass++) {
+        const directories = await owner.exchangeReferences();
+        assert.equal(directories.length, 1);
+        assert.deepEqual(directories[0].references, []);
+    }
+});
+
 async function exchangeReferenceFixture(t) { // NEW
     const f = await fixture(t), proof = signRecord({ ...f.proof.payload, revision: 2, exchangeScopes: [{ identityId: f.alice.identityId, pageId: '', gardenId: 'module', capabilities: ['manage_seed_exchange'] }] }, f.alice.keys.privateKey); // NEW
     await f.owner.current({ entry: f.entry, operation: 'evidence', proof }); await f.owner.refresh(); // NEW

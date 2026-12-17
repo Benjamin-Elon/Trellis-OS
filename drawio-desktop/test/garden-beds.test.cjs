@@ -87,7 +87,9 @@ function loadPlugin(options = {}) {
         getSelectionModel() { return { addListener() {} }; },
         view: {
             getState: cell => graph.__states.get(cell),
-            addListener() {}
+            listeners: new Map(),
+            addListener(name, listener) { this.listeners.set(name,listener); },
+            fire(name) { this.listeners.get(name)?.(this, {}); }
         },
         addListener() {},
         addMouseListener(listener) { mouseListeners.push(listener); } // NEW
@@ -645,6 +647,56 @@ test("selected bed overlay escape reverts and blank user names keep prefix only"
     input = getOverlayNameInput(getSelectedBedOverlays(graph)[0]);
     assert.equal(input.value, "");
     assert.equal(input.placeholder, "Name this bed…"); // NEW
+});
+
+test("scroll and camera changes retain the focused bed draft without scanning or refreshing beds", () => {
+    for (const count of [2, 20, 100]) {
+        const { api, bed, graph, window, document, model, moduleCell } = loadPlugin();
+        for (let i=2; i<count; i++) appendChild(moduleCell, makeXmlCell(document, "bed"+i, { garden_bed: "1" }));
+        graph.getSelectionCells = () => [bed];
+        api._test.syncSelectedBedOverlays();
+        const overlay = getSelectedBedOverlays(graph)[0], input = getOverlayNameInput(overlay);
+        input.focus();
+        input.value = "Unfinished";
+        input.setSelectionRange(1, 4);
+        const writes = model.valuesWritten;
+        let refreshes = 0, scans = 0;
+        graph.refresh = () => refreshes++;
+        const getRoot = model.getRoot.bind(model);
+        model.getRoot = () => { scans++; return getRoot(); };
+        graph.container.dispatchEvent(new window.Event("scroll"));
+        graph.__states.get(bed).x += 28;
+        const before = parseFloat(overlay.style.left);
+        for (const event of ["scale", "translate", "scaleAndTranslate"]) graph.view.fire(event);
+        assert.equal(parseFloat(overlay.style.left), before + 28);
+        assert.equal(scans, 0);
+        assert.equal(refreshes, 0);
+        model.fire("change");
+        assert.equal(document.activeElement, input);
+        assert.equal(input.value, "Unfinished");
+        assert.equal(input.selectionStart, 1);
+        assert.equal(input.selectionEnd, 4);
+        assert.equal(model.valuesWritten, writes);
+        window.close();
+    }
+});
+
+test("a personal unit change updates rendered bed labels in one validation without model edits", () => {
+    const { api, bed, bed2, moduleCell, graph, window, model, ui } = loadPlugin();
+    api.writeBedConditions(bed, { bedType: "raised_bed", bedHeightCm: 45.72, userBedName: "East" });
+    const writes = model.valuesWritten, invalid = [];
+    let validations = 0;
+    graph.view.states = { getValues: () => [bed, bed2, moduleCell].map(cell => ({ cell })) };
+    graph.view.invalidate = (cell, recurse, edges) => invalid.push([cell.id, recurse, edges]);
+    graph.view.validate = () => validations++;
+    const settings = window.TrellisPreferences.install(ui).bucket("display",[],{ global:true });
+    settings.patch({units:"imperial"});
+    assert.deepEqual(invalid, [["bed",false,false],["bed2",false,false]]);
+    assert.equal(graph.convertValueToString(bed), "Raised bed (18 in) - East");
+    settings.patch({units:"imperial"});
+    assert.equal(validations, 1);
+    assert.equal(model.valuesWritten, writes);
+    window.close();
 });
 
 test("selected bed overlay position is not clamped to the viewport", () => {

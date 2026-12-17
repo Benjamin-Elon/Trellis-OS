@@ -2,42 +2,56 @@
 
 Choose **Diagram**, **Map** or **Aerial** in View options or Settings → User Preferences → Appearance. The setting belongs to the current user on this computer. The two geographic views share the same camera. Return to Diagram to use your local page arrangement and canvas colours.
 
-During setup, **Exact location** lets you search for an address or enter coordinates. Choose **City only** to start at the approximate city center. Check the estimated frost dates or expand **View climate details** for monthly temperatures and growing degree days. Your first garden starts at the project location and uses its climate. You can adjust the garden pin in Explore after saving.
+During setup, **Exact location** lets you search for an address or enter coordinates. Choose **City only** to start at the approximate city center. Check the estimated frost dates or expand **View climate details** for monthly temperatures and growing degree days. Your first garden starts at the project location and uses its climate. You can adjust the garden outline in Explore after saving.
 
 The workspace opens in your saved view, or **Aerial** if you have never chosen one. If setup was interrupted, reopen the same project in **Garden Projects** to finish it.
 
 ## Navigating the canvas
 
-Zoom out in Diagram to see the selected garden on the last Map or Aerial view you used. Trellis starts with Aerial if you have never chosen either view. The switch happens below half the zoom needed to fit the garden, its contents and linked Tasks, Team and Roadmap modules in the canvas. Select one garden with a location to use this shortcut.
+Zooming keeps you in your current view. In Diagram, zoom out until the active garden, its contents and its linked Tasks, Team and Roadmap modules fit in the viewport. If no garden is active, fit the whole page’s content. Panning won’t hide the shortcut.
 
-Zoom in over a garden in the open project to return to Diagram at 65% of that workspace’s fit scale. The gap between the two thresholds keeps small zoom adjustments from switching views repeatedly. Aim the pointer or the midpoint of a pinch at the garden. Zoom buttons and keyboard shortcuts use the canvas centre. Where gardens overlap, the selected garden takes priority, followed by the closest garden centre.
+Choose **Switch to Aerial** or **Switch to Map** in the lower-right corner to see the active garden’s location. If there’s no active garden or it has no location, the map shows the project overview. Use the arrow beside the button to choose either view. Trellis remembers your choice on this computer, starting with Aerial, and leaves your startup view unchanged.
 
-The garden keeps its position on screen and the linked modules reappear in their diagram positions. Automatic changes leave your saved canvas preference alone. Fit, panning and resizing keep the current view. Automatic switching pauses while you place or edit a pin.
+When you open a garden from a pin, Trellis remembers your map position and zoom. Zoom out in Diagram until the workspace fits, then use the same lower-right switch to return. It defaults to the view you came from. Choose the other view from the arrow menu to see the same position on that layer.
 
-Choose **Tasks**, **Team** or **Roadmap** to open the selected garden’s workspace in Diagram. Choose **Garden** to return to the same map position, zoom and bearing. The garden picker focuses another located garden or opens an unlocated garden in Diagram. **Return to Map** or **Return to Aerial** also works when a standalone module is selected. Choosing a canvas view yourself ends the temporary switch.
+Choose **Tasks**, **Team** or **Roadmap** to open the selected garden’s workspace in Diagram. Choose **Garden** to return to the same map position and zoom. The garden picker focuses another located garden or opens an unlocated garden in Diagram. For a standalone module, zoom out until the page content fits and use the lower-right switch. **View options** is available at any zoom. Choosing a canvas view there ends the temporary switch.
 
-Click or tap empty space to open the creation menu. Drag to pan. Choose **Create a new garden** to start a pin at the click, or use the dashboard creation button to start at the map centre. Adjust the pin and bearing in Explore, then choose **Continue** to open the garden wizard. **Cancel** discards the draft. Creating a regular module or a standalone team, task or roadmap workspace opens Diagram and places it near the centre of the restored viewport.
+Click or tap empty space to open the creation menu. Drag to pan. Choose **Create a new garden** to center the garden on the click, or use the dashboard creation button to start at the map centre. Move, resize or rotate the outline, then choose **Continue** to open the garden wizard. **Cancel** discards the draft. Creating a regular module or a standalone team, task or roadmap workspace opens Diagram and places it near the centre of the restored viewport.
 
-In Diagram, Map and Aerial, slide two fingers together to pan in any direction. Spread them apart to zoom in or pinch them together to zoom out. A mouse wheel scrolls the canvas. Hold **Ctrl** while scrolling to zoom at the pointer. These gestures also work over map pins and in the location preview.
+Map and Aerial always keep north at the top, including while you place a garden and when you reopen a project. Rotating a garden turns its outline, beds and contents together on the map. The garden stays upright in Diagram.
 
-Use one finger to drag an editable object or location pin. Adding a second finger cancels the drag and navigates the canvas. Scroll inside Explore or a details panel to read it without moving the map.
+In Diagram, Map and Aerial, slide two fingers together to pan in any direction. Spread them apart to zoom in or pinch them together to zoom out. A mouse wheel scrolls the canvas. Hold **Ctrl** while scrolling to zoom. On a flat map, zoom follows the pointer or the midpoint of your pinch. As the globe comes into view, zoom stays centered on the screen. You can still pan while pinching. These gestures also work over map pins and in the location preview.
+
+Use one finger to drag an editable object, location pin or garden handle. Adding a second finger cancels the drag and navigates the canvas. Scroll inside Explore or a details panel to read it without moving the map.
+
+Map and Aerial use the same camera. They show read-only previews of garden contents. Open a garden in Diagram to edit it. Placement and explicit community sharing are the only changes you can save from Explore. If a graphics reset requires switching to the flat map, the location draft and camera stay open. Losing access discards the affected draft and removes private previews.
 
 ## Placing and editing
 
 1. New projects start with **Exact location** selected. Search for an address or enter coordinates to set a shared starting pin for new gardens. Choose **City only** to use a city's climate offline. To change the location later, open **Settings → Project → Project location**. Choose **Show map** to check the pin if street detail is unavailable. Switching back to **City only** removes the shared project address and pin when an administrator clicks **OK**. Existing garden pins stay in place.
-2. In the new garden wizard or **Settings → Garden**, choose **Edit in Explore** or **Place in Explore**. A new garden started in Diagram uses the project location by default. A city center is marked approximate. Drag the pin, search for an address or enter coordinates. Bearing is clockwise from true north. **Use this location** returns to the form with the proposed position. **Cancel** or **Escape** returns without changing the draft. Save with **Create Garden** or **OK**. You can also expand **Enter an address or coordinates** directly in the form or choose **Reset to project location**.
-3. When you choose **Edit** or **Place** directly in Explore, each drop saves automatically after validation. **Saving…** means the new position is still a preview. If the climate lookup fails, retry or choose the available fallback. **Cancel** discards only an unsaved change. After **Saved** appears, drag again or choose **Done**. Undo reverses one saved move at a time. Use **Save location** for manual edits. Moving a garden leaves the project pin and diagram coordinates unchanged.
-4. For a new garden, choose **Continue** after placing the pin. Review the garden details and layout defaults, then select **Create Garden** to return to the new garden in Map or Aerial. Canceling setup restores the prior view.
-4. Select the garden in Explore to work on it. Other gardens are read-only representations.
-5. Drag empty space to pan or use the middle mouse button. Choose a different project in **Explore** to open it.
+2. In the new garden wizard or **Settings → Garden**, choose **Edit in Explore** or **Place in Explore**. A new garden starts at the project location by default. A city center is approximate. Open **Location details** to search for an address or enter coordinates if the map lacks detail.
+3. Drag the garden or an existing bed to move it. Click or tap a bed to select it, or select the outline or unused garden area to switch back to the garden. Use the draw.io handles to resize or rotate the selection. Arrow keys nudge it, and **Shift** makes larger steps. Garden resizing preserves the beds inside it. **Fit** brings the outline back into view.
+4. Choose **Use this location** to bring the proposed position, bearing and size back to the form. Save with **Create Garden** or **OK**. **Cancel** or **Escape** in Explore returns to the form without changing its draft.
+5. For an existing garden in Map or Aerial, choose **Adjust location** on a garden pin, or **Edit** or **Place** in Explore. **Save location** moves the view to the saved garden and opens its pin details. If a climate lookup fails, open **Location details** to retry or choose a fallback. **Cancel** or **Escape** discards the preview and restores the previous view. Undo reverses the entire saved adjustment in one step. The project location stays the same.
+6. When starting a garden on the map, choose **Continue** after placing the outline. Review the garden details and select **Create Garden** to return to Map or Aerial. Canceling setup restores the prior view.
+
+Moving or rotating a bed carries its plantings and linked irrigation with it. Resizing can refit plantings and change plant counts. Review the affected beds and confirm the refit when saving, or decline to keep working on the draft. Use Diagram to add or delete beds and to inspect or edit plantings.
 
 ## Exploring pins
 
-Map and Aerial share six levels. Zoom in from **country → region or state → city → community → project → garden**. Each badge counts the pins one step below it, even when there is only one. A green garden pin has no badge.
+Map and Aerial share six levels. Zoom in from **country → region or state → city → community → project → garden**. On an individual pin, a badge counts the pins one step below it, even when there is only one. A single garden has no badge.
+
+When markers overlap, one marker shows the number of locations at the current level. Open it to choose from one list organized by type, including **Communities**, **Projects** and **Gardens**. With six or more entries, search by name or parent location. Use the arrow keys to browse results, Enter to select and Escape to return to the marker. **All locations** takes you back from a location’s details. Nearby locations separate as you zoom in. Locations at identical coordinates stay together at that level.
 
 A city shows blue community groups and brown independent projects together. For example, **5** can mean **2 communities · 3 independent projects**. Choosing a community reveals its projects. Choosing an independent project goes directly to its gardens. If a community or project spans multiple cities, each city counts only the gardens mapped there.
 
-Hover or focus a pin to preview its details. Click or tap to keep them open. Choose **Zoom to** to reveal the next level, then **Zoom to garden** on an individual garden to focus it. Pins at the same spot spread apart with lines back to their locations. Pan to see surrounding pins at the same level. Zoom manually to resume automatic level changes. Click the pin again, click outside the details or press Escape to dismiss them.
+Map and Aerial show each garden as a read-only preview with its own pin. Zooming into a project leaves all gardens unselected. Beds and other physical features remain visible. Plantings and Occupancy stay hidden, including while you adjust a location. Select the garden name in Explore to focus the camera. Choose **Open garden** to work in Diagram.
+
+**Zoom to** frames the selected country or state using its offline boundary, including Alaska and Hawaii for the US. Cities and communities show their mapped locations. Projects and individual gardens use the full garden footprints where available, including rotated and folded gardens. The map leaves a small margin around the selection and keeps it clear of the map controls. Published pins use only the location shared by the owner.
+
+Clicking empty space opens the creation menu. Press Escape to dismiss it.
+
+Hover over a pin to preview its details when no menu is open. Click, tap or move keyboard focus to a pin to switch from an open menu to pin details. Click or tap to keep the details open. Choose **Zoom to** to reveal the next level. Read-only garden pins offer **Zoom to garden** to focus the camera in Map or Aerial. Choose **Open garden** on the pin to work in Diagram. To come back, zoom out until the lower-right switch appears and choose **Switch to Map** or **Switch to Aerial**. Pan to see surrounding pins at the same level. Zoom manually to resume automatic level changes. Click the pin again, click outside the details or press Escape to dismiss them.
 
 The map uses the open project's live positions, permitted saved positions from other downloaded projects and verified community publications. Other projects remain read-only. Only placed gardens contribute to counts. Approximate published locations stay approximate. No local positions are published by browsing.
 

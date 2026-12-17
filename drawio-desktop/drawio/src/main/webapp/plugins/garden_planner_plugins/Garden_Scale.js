@@ -240,6 +240,7 @@ Draw.loadPlugin(function (ui) {
         const left = `${Math.round(bb.x + bb.width / 2)}px`, top = `${Math.round(bb.y + bb.height + CHIP_Y_OFFSET)}px`; // CHANGE
         if (entry.div.style.left !== left) entry.div.style.left = left; // CHANGE: unchanged view notifications must not dirty layout.
         if (entry.div.style.top !== top) entry.div.style.top = top; // CHANGE
+        graph.__trellisOverlayViewport?.pin(entry.div, bb.x + bb.width / 2, bb.y + bb.height);
         entry.placement = { centerX: parseFloat(left), bottom: parseFloat(top) + OVERLAY_LINE_HEIGHT + 2 * OVERLAY_PADDING_Y }; // NEW: graph-container coordinates, matching the rendered chip.
         return true;
     }
@@ -405,6 +406,13 @@ Draw.loadPlugin(function (ui) {
     graph.__gardenScaleController = {
         formatLengthFromUnits: (length, cell) => formatLengthCm(unitsToCm(length), resolveUnitSystem(cell)), // NEW: share physical edge measurements with structure labels.
         getOverlayPlacement, // NEW: attribution consumes the existing chip's placement rather than duplicating selection rules.
+        getDimensionAnchor(cell) {
+            const placement = getOverlayPlacement(cell);
+            if (!placement) return null;
+            const div = overlaysByCellId.get(getCellId(cell)).div;
+            return { x: placement.centerX, y: parseFloat(div.style.top) - CHIP_Y_OFFSET,
+                width: div.offsetWidth, gap: CHIP_Y_OFFSET };
+        },
         getHandlerTargetCell,
         isResizeHandleIndex,
         markResizeTarget,
@@ -438,6 +446,7 @@ Draw.loadPlugin(function (ui) {
         syncOverlaysToSelection();
     });
 
+    graph.addListener('trellisModuleLayoutChanged', refreshOverlayPositions);
     graph.view.addListener(mxEvent.SCALE, function () {
         refreshOverlayPositions();
     });
@@ -447,12 +456,6 @@ Draw.loadPlugin(function (ui) {
     graph.view.addListener(mxEvent.SCALE_AND_TRANSLATE, function () {
         refreshOverlayPositions();
     });
-
-    if (graph.container && graph.container.addEventListener) {
-        graph.container.addEventListener("scroll", function () {
-            refreshOverlayPositions();
-        }, { passive: true });
-    }
 
     model.addListener(mxEvent.CHANGE, function () {
         refreshOverlayPositions();

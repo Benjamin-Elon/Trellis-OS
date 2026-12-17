@@ -45,6 +45,34 @@ async function fixture(t, quietClock) { // CHANGE
     profileReady(); // NEW
     return { ...h, users, file, bridge, errors, replies, activityCalls, recoveryCalls, held, save, settle, key: cell => JSON.stringify([ui.currentPage?.getId?.() || '', String(cell.id)]), badges: () => [...w.document.querySelectorAll('[data-object-key]')].map(node => ({ key: node.dataset.objectKey, text: node.textContent })), observe(extra) { onActivity({ ...info, collaboration: activity(extra) }); }, create: (type, point = { x: 1000, y: 1000 }) => graph.__trellisModules.createModuleAtPoint(point, type), heartbeat() { onActivity({ ...info, collaboration: activity() }); }, status(state) { onStatus([{ ...info, state: 'upToDate', collaboration: state }]); }, blockSave() { let release; gate = { promise: new Promise(resolve => { release = resolve; }) }; return () => { release(); gate = null; }; }, getPendingSave: () => pendingSave, failSave(value) { failure = value; }, policy }; // CHANGE
 } // CHANGE
+test('a linked garden move and its history never request editor holds or publish changes', async t => {
+    const h = await fixture(t);
+    const garden = h.create('garden');
+    await settle(); await h.save(); await settle();
+    const { graph, undo, ui } = h;
+    const roots = graph.__trellisModules.clusters.getCluster(garden).roots;
+    assert.ok(roots.length >= 3);
+    const xml = ui.getFileData(), calls = h.activityCalls.length, saves = h.replies.length;
+    const badges = h.badges(), holds = [...h.held.keys()];
+    const x = graph.view.getState(garden).origin.x;
+    undo.clear();
+    graph.moveCells(roots, 80, 20);
+    await settle();
+    assert.equal(undo.history.length, 1);
+    assert.equal(graph.view.getState(garden).origin.x, x + 80);
+    undo.undo(); await settle();
+    assert.equal(graph.view.getState(garden).origin.x, x);
+    undo.redo(); await settle();
+    assert.equal(graph.view.getState(garden).origin.x, x + 80);
+    assert.equal(ui.getFileData(), xml);
+    assert.equal(h.file.isModified(), false);
+    assert.equal(h.replies.length, saves);
+    assert.deepEqual(h.activityCalls.slice(calls).filter(call => call.kind === 'claim'), []);
+    assert.deepEqual([...h.held.keys()], holds);
+    assert.deepEqual(h.badges(), badges);
+    assert.deepEqual(h.errors, []);
+});
+
 /** Exercise the real occupancy button and the native planting/task transaction against the same unpublished garden. */ // NEW
 test('schedule from an unpublished bed and garden without a project save', async t => { // NEW
     const h = await fixture(t, { options: { now: () => 0 } }), { graph, ui, w, users } = h; // CHANGE: keep autosave in its quiet period even on slow runners.

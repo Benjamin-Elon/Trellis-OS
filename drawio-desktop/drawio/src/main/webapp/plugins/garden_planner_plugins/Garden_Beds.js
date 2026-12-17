@@ -1045,10 +1045,9 @@ Draw.loadPlugin(function (ui) {
     }
 
     function createBedNameInput(entry) {
-        const initialName = readBedConditions(entry.cell).userBedName || "";
         const input = document.createElement("input");
         input.type = "text";
-        input.value = initialName;
+        input.value = entry.savedName;
         input.setAttribute("aria-label", "Bed name (optional)"); // CHANGE
         input.placeholder = "Name this bed…"; // NEW
         input.style.boxSizing = "border-box";
@@ -1072,7 +1071,7 @@ Draw.loadPlugin(function (ui) {
                 if (input.blur) input.blur();
                 stopAndPreventGraphDomEvent(evt);
             } else if (evt.key === "Escape") {
-                input.value = initialName;
+                input.value = entry.savedName;
                 stopAndPreventGraphDomEvent(evt);
             }
         });
@@ -1088,15 +1087,27 @@ Draw.loadPlugin(function (ui) {
     }
 
     function renderSelectedBedOverlay(entry) {
-        entry.div.innerHTML = "";
-        const nameInput = createBedNameInput(entry); // CHANGE: retain the existing editor in both overlay presentations.
-        entry.div.appendChild(nameInput); // CHANGE
-        if (isAllocationModeActiveForBedOverlay()) { // CHANGE: allocation needs bed identity without competing condition controls.
+        const compact = isAllocationModeActiveForBedOverlay();
+        const rows = compact ? [] : buildOverlayRows(getDisplayBedConditions(entry.cell));
+        const name = readBedConditions(entry.cell).userBedName || "";
+        if (!entry.input) {
+            entry.savedName = name;
+            entry.input = createBedNameInput(entry);
+            entry.div.appendChild(entry.input);
+        } else if (entry.savedName !== name) {
+            if (entry.input.value === entry.savedName || document.activeElement !== entry.input) entry.input.value = name;
+            entry.savedName = name;
+        }
+        const signature = JSON.stringify([compact, rows]);
+        if (entry.signature === signature) return;
+        entry.signature = signature;
+        // Keep the editor connected so a context refresh cannot blur and commit a draft.
+        while (entry.div.lastChild !== entry.input) entry.div.lastChild.remove();
+        entry.input.style.marginBottom = compact ? "0px" : "6px";
+        if (compact) {
             entry.div.style.width = OVERLAY_MIN_WIDTH + "px"; // CHANGE
-            nameInput.style.marginBottom = "0px"; // CHANGE
             return; // CHANGE
         } // CHANGE
-        const rows = buildOverlayRows(getDisplayBedConditions(entry.cell));
         const layout = estimateSelectedBedOverlayLayout(rows);
         entry.div.style.width = layout.width + "px";
         const button = bedButton("Set Bed Conditions", function () { showConditionEditorDialog(entry.cell); }, "open", { title: "Edit the selected bed's growing conditions and season-extension effects." }); // CHANGE
@@ -1178,12 +1189,14 @@ Draw.loadPlugin(function (ui) {
         const top = Math.round(state.y + ((state.height || 0) - overlayHeight) / 2); // CHANGE: selected bed overlays intentionally do not clamp to the viewport
         entry.div.style.left = left + "px";
         entry.div.style.top = top + "px";
+        graph.__trellisOverlayViewport?.pin(entry.div, state.x, state.y + state.height / 2);
         return true;
     }
 
     function removeSelectedBedOverlay(cellId) {
         const entry = selectedBedOverlays.get(cellId);
         if (!entry) return;
+        graph.__trellisOverlayViewport?.forget?.(entry.div);
         if (entry.div && entry.div.parentNode) entry.div.parentNode.removeChild(entry.div);
         selectedBedOverlays.delete(cellId);
     }
@@ -1201,8 +1214,15 @@ Draw.loadPlugin(function (ui) {
 
     /** Refresh derived labels without editing values, history, attribution or collaboration. */ // CHANGE
     function syncGeneratedBedLabels() { // CHANGE
-        if (!model.getRoot) return; // CHANGE
-        visitModelCells(model.getRoot(), cell => { if (isGardenBed(cell)) graph.refresh?.(cell); }); // CHANGE
+        // Model edits already invalidate the affected cells in mxGraph. A change in
+        // personal units is the exception. Revalidate existing states together.
+        let dirty = false;
+        for (const state of graph.view?.states?.getValues?.() || []) {
+            if (!isGardenBed(state.cell)) continue;
+            graph.view.invalidate(state.cell, false, false);
+            dirty = true;
+        }
+        if (dirty) graph.view.validate();
     } // CHANGE
     const convertLabel=graph.convertValueToString; // NEW
     graph.convertValueToString=function (cell) { // NEW
@@ -1215,7 +1235,15 @@ Draw.loadPlugin(function (ui) {
         const page=window.TrellisPreferences.install(ui).context().pageId; // NEW
         return {...(exportVariables?.apply(this,arguments)||{}),__trellisBedLabels:{[page]:labels}}; // NEW
     }; // NEW
-    const unsubscribeUnits=window.TrellisPreferences?.install(ui).subscribe(reason => { if (reason.identity || 'storage' in reason || reason.changed?.includes('"display"')) {syncGeneratedBedLabels(); refreshSelectedBedOverlaysSoon();} }); // NEW
+    let labelUnits = window.TrellisPreferences?.units(ui);
+    const unsubscribeUnits = window.TrellisPreferences?.install(ui).subscribe(reason => {
+        if (!(reason.identity || reason.reset || 'storage' in reason || reason.changed?.includes('"display"'))) return;
+        const units = window.TrellisPreferences.units(ui);
+        if (units === labelUnits) return;
+        labelUnits = units;
+        syncGeneratedBedLabels();
+        refreshSelectedBedOverlaysSoon();
+    });
 
 
     /** Read live mode state so replacement and reopening cannot retain a compact overlay. */ // CHANGE
@@ -1319,7 +1347,7 @@ Draw.loadPlugin(function (ui) {
             if (!entry) {
                 entry = { cell: bed, div: createSelectedBedOverlay() };
                 graph.container.appendChild(entry.div);
-                graph.__trellisOverlayVisibility?.mark(entry.div); // NEW: informational overlays must not obstruct manipulation.
+                graph.__trellisOverlayVisibility?.mark(entry.div, 'selection');
                 selectedBedOverlays.set(id, entry);
             }
             entry.cell = bed;
@@ -1335,7 +1363,11 @@ Draw.loadPlugin(function (ui) {
     function refreshSelectedBedOverlaysSoon() {
         if (bedsDisposed || refreshSelectedBedOverlaysSoon.pending) return; // CHANGE
         refreshSelectedBedOverlaysSoon.pending = true;
-        bedRefreshTimer = setTimeout(function () { refreshSelectedBedOverlaysSoon.pending = false; if (!bedsDisposed) { syncGeneratedBedLabels(); syncSelectedBedOverlays(); } }, 0); // CHANGE
+        bedRefreshTimer = setTimeout(function () { refreshSelectedBedOverlaysSoon.pending = false; if (!bedsDisposed) syncSelectedBedOverlays(); }, 0);
+    }
+
+    function positionBedPanels() {
+        if (!bedsDisposed && !graph.__trellisOverlayViewport) selectedBedOverlays.forEach(positionSelectedBedOverlay);
     }
 
     graph.addListener && graph.addListener('trellisOverlayVisibilityChanged', function (_sender, event) { // NEW
@@ -1346,11 +1378,9 @@ Draw.loadPlugin(function (ui) {
     if (selectionModel && selectionModel.addListener) selectionModel.addListener(mxEvent.CHANGE, refreshSelectedBedOverlaysSoon);
     graph.addListener && graph.addListener("trellisBedOverlayVisibilityChanged", syncSelectedBedOverlays); // CHANGE: synchronize both panels immediately; standalone Garden_Beds defaults to visible.
     if (graph.view && graph.view.addListener) {
-        graph.view.addListener(mxEvent.SCALE, refreshSelectedBedOverlaysSoon);
-        graph.view.addListener(mxEvent.TRANSLATE, refreshSelectedBedOverlaysSoon);
-        graph.view.addListener(mxEvent.SCALE_AND_TRANSLATE, refreshSelectedBedOverlaysSoon);
+        for (const event of [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE].filter(Boolean))
+            graph.view.addListener(event, positionBedPanels);
     }
-    if (graph.container && graph.container.addEventListener) graph.container.addEventListener("scroll", refreshSelectedBedOverlaysSoon, { passive: true });
     if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("trellisIrrigationModeChanged", refreshSelectedBedOverlaysSoon);
     if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("trellisInteractionModeChanged", refreshSelectedBedOverlaysSoon); // CHANGE: restore conditions even when selection does not change.
     function bedPermissionChanged(evt) { if (evt?.detail?.active) clearSelectedBedOverlays(); else refreshSelectedBedOverlaysSoon(); } // CHANGE
@@ -1363,8 +1393,8 @@ Draw.loadPlugin(function (ui) {
         for (const name of ["trellisIrrigationModeChanged", "trellisInteractionModeChanged"]) window.removeEventListener(name, refreshSelectedBedOverlaysSoon); // CHANGE
         window.removeEventListener("trellisTeamPermissionModeChanged", bedPermissionChanged); // CHANGE
         for (const name of ["mouseup", "pointerup", "pointercancel", "blur"]) window.removeEventListener(name, finishSelectedBedOverlayDrag); // CHANGE
-        graph.container?.removeEventListener("scroll", refreshSelectedBedOverlaysSoon); // CHANGE
-        [model, selectionModel, graph.view].forEach(source => source?.removeListener?.(refreshSelectedBedOverlaysSoon)); // CHANGE
+        graph.view?.removeListener?.(positionBedPanels);
+        [model, selectionModel].forEach(source => source?.removeListener?.(refreshSelectedBedOverlaysSoon));
         return destroyBedsGraph.apply(this, arguments); // CHANGE
     }; // CHANGE
 

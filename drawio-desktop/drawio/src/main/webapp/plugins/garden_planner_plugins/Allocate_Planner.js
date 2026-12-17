@@ -299,7 +299,7 @@ Draw.loadPlugin(function (ui) {
                     top: rect.top - hostRect.top + Number(host.scrollTop || 0),
                     width: rect.width,
                     height: rect.height,
-                    scale: Number((graphView() || {}).scale) || 1
+                    rendered: true, scale: Number((graphView() || {}).scale) || 1
                 };
             }
         }
@@ -2120,6 +2120,7 @@ Draw.loadPlugin(function (ui) {
             if (!node || !rect) return false;
             node.style.left = Math.round(rect.left + 6) + "px";
             node.style.top = Math.round(rect.top + 6) + "px";
+            graph.__trellisOverlayViewport?.pin(node, rect.left, rect.top, !!rect.rendered);
             return true;
         } // CHANGE: bed badges stay pinned inside the bed's rendered top-left corner.
 
@@ -2809,7 +2810,7 @@ Draw.loadPlugin(function (ui) {
                     if (view.removeListener) view.removeListener(viewRefresh);
                 });
             } // CHANGE: zoom/pan/repaint only reposition existing Allocate overlays.
-            if (graph.container && graph.container.addEventListener) {
+            if (!graph.__trellisOverlayViewport && graph.container && graph.container.addEventListener) {
                 graph.container.addEventListener("scroll", viewRefresh);
                 state.cleanups.push(function () { if (graph.container && graph.container.removeEventListener) graph.container.removeEventListener("scroll", viewRefresh); });
             } // CHANGE: graph-container scroll keeps DOM badges glued to their rendered beds.

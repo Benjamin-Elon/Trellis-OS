@@ -67,7 +67,20 @@ module.exports = async function gardenLoading({ window, until, profile, output }
         assert.deepEqual(heldAccess,{loader:true,focus:true,graphEnabled:false,user:false,accessOverlay:false,denied:false}); // CHANGE: the actual native access guard remains strict. // NEW
         fs.writeFileSync(path.join(output, 'garden-access-checking.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
         accessIpc.removeListener('rendererReq', holdAccess); accessIpc.on('rendererReq', accessHandler); accessReplies.splice(0).forEach(reply => reply()); releaseIdentityStatuses(); // CHANGE
-        await wait(`loadingResult!==null`, 'garden membership IPC restored'); assert.equal(await run('loadingResult'), true); // NEW
+        try {
+            await wait('loadingResult!==null', 'garden membership IPC restored');
+            assert.equal(await run('loadingResult'), true);
+        } catch (error) {
+            const readiness = await run(`(() => {
+                const users = Trellis.users, sharing = Trellis.sharing;
+                return { membership: users.membershipState()?.state, loggedIn: users.isLoggedIn(),
+                    actor: !!sharing.context().userId, managed: !!sharing.getInfo()?.managed,
+                    status: sharing.getStatus()?.state, policy: !!smokeUi.editor.graph.__trellisSharedPolicy,
+                    loader: !!document.querySelector('.trellis-garden-loading'), dialogs:smokeUi.dialogs?.length };
+            })()`);
+            console.error('Membership restore readiness', JSON.stringify(readiness));
+            throw error;
+        } // NEW
         assert.equal(await run(`Trellis.users.isLoggedIn()&&!document.querySelector('.trellis-users-access-overlay,.trellis-garden-loading')&&!accessDenialSeen`), true); // NEW
     } finally { // NEW
         accessIpc.removeListener('rendererReq', holdAccess); if (!accessIpc.listeners('rendererReq').includes(accessHandler)) accessIpc.on('rendererReq', accessHandler); accessReplies.splice(0).forEach(reply => reply()); releaseIdentityStatuses(); // CHANGE

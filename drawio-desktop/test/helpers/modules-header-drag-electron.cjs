@@ -15,6 +15,8 @@ async function initialize(win) { // NEW
     const run = script => win.webContents.executeJavaScript(script); // NEW
     await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
     await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // NEW
+    const { historyScripts } = require('./garden-structures-harness.cjs');
+    for (const script of historyScripts()) await run(script + '\nvoid 0;');
     await run(`
         window.errors=[];window.prompts=[];window.alerts=[];window.cleanupCalls=[];
         window.addEventListener('error',event=>errors.push(event.message));
@@ -26,10 +28,20 @@ async function initialize(win) { // NEW
         graph.convertValueToString=cell=>cell.getAttribute?.('label') || String(cell.value || '');
         window.confirm=message=>{prompts.push(String(message));return false;};
         window.alert=message=>alerts.push(String(message));
-        window.Draw={loadPlugin:callback=>callback({editor:{graph,addListener(){}},actions:{get:()=>null,addAction:()=>({})},alert:window.alert})};
+        window.undo=new mxUndoManager();
+        graph.container.tabIndex=0;
+        graph.getCompositeParents=cells=>cells;
+        window.ui=installStructureHistoryUi(graph,undo);
+        ui.editor.addListener=()=>{};ui.alert=window.alert;
+        window.keys=ui.createKeyHandler(ui.editor);
+        window.Draw={loadPlugin:callback=>callback(ui)};
         window.frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         void 0;
     `); // NEW
+    for (const name of ['trellis-personal-preferences.js', 'trellis-local-view.js']) {
+        await run(fs.readFileSync(path.join(webapp, 'js', name), 'utf8'));
+    }
+    await run('TrellisLocalView.install(ui);void 0');
     for (const name of ['Modules_Standalone.js', 'Deep_Click_Through.js']) { // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
     } // NEW
@@ -43,7 +55,7 @@ async function initialize(win) { // NEW
         window.child=graph.insertVertex(moduleCell,'module-content','Content',30,55,60,25);
         graph.setSelectionCell(moduleCell);graph.view.validate();
         window.snapshot=()=>{
-            const geo=graph.getCellGeometry(moduleCell);
+            const geo=graph.view.getState(moduleCell).origin;
             return {x:geo.x,y:geo.y,collapsed:graph.isCellCollapsed(moduleCell),
                 moduleExists:graph.model.getCell(moduleCell.id)===moduleCell,
                 childExists:graph.model.getCell(child.id)===child,childParent:graph.model.getParent(child)===moduleCell,
@@ -71,6 +83,7 @@ async function verifyHeaders(win, run, collapsed) { // NEW
     await run(`graph.foldCells(${collapsed},false,[moduleCell]);graph.setSelectionCell(moduleCell);frames()`); // NEW
     const before = await run('snapshot()'); // NEW
     const cleanupStart = await run('cleanupCalls.length'); // NEW
+    const baseline = await run('mxUtils.getXml(new mxCodec().encode(graph.model))');
     const positions = []; // NEW
     for (let pass = 0; pass < 2; pass += 1) { // NEW
         const start = await run(`(()=>{
@@ -93,6 +106,17 @@ async function verifyHeaders(win, run, collapsed) { // NEW
         assert.deepEqual(state.errors, []); // NEW
         previous = state; // NEW
     } // NEW
+    assert.equal(await run('mxUtils.getXml(new mxCodec().encode(graph.model))'), baseline);
+    async function shortcut(keyCode) {
+        await run('graph.container.focus();void 0;');
+        for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode, modifiers: ['control'] });
+        await run('frames()');
+    }
+    await shortcut('Z');
+    assert.deepEqual(await run('snapshot()'), positions[0]);
+    await shortcut('Y');
+    assert.deepEqual(await run('snapshot()'), positions[1]);
+    assert.equal(await run('mxUtils.getXml(new mxCodec().encode(graph.model))'), baseline);
     assert.equal(cleanup.length, 2, 'each native header drag must reach parent cleanup'); // NEW
     cleanup.forEach(call => assert.deepEqual(call, { ids: [], includeEdges: false, handle: false })); // NEW
 } // NEW
@@ -150,7 +174,18 @@ app.whenReady().then(async () => { // NEW
         const run = await initialize(win); // NEW
         await verifyHeaders(win, run, false); // NEW
         await verifyHeaders(win, run, true); // NEW
-        await verifyHandle(win, run); // NEW
+        await verifyHandle(win, run);
+        const before = await run('graph.container.focus();snapshot()');
+        const original = await run('moduleCell.geometry.x');
+        for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Right' });
+        // Native arrow nudges are batched for 400 ms.
+        await run('new Promise(resolve=>setTimeout(resolve,550))');
+        const nudged = await run('snapshot()');
+        assert.deepEqual(nudged.errors, []);
+        assert.equal(nudged.x, before.x + 1);
+        assert.equal(await run('moduleCell.geometry.x'), original);
+        await run('ui.actions.get("undo").funct();frames()');
+        assert.deepEqual(await run('snapshot()'), before); // NEW
         await verifyParentCleanup(run); // NEW
         console.log('Native module header, handle, and cleanup checks passed'); // NEW
     } finally { // NEW

@@ -5,6 +5,7 @@
     const pinchTolerance=4; // CSS pixels of separation change before zoom begins.
     const wheelPixelsPerZoomLevel=200; // A 100-pixel wheel step changes the map zoom by 0.5.
 
+
     function diagramMove(graph, from, to, factor) {
         const box=graph.container, view=graph.view;
         const scale=Math.max(.01,Math.min(160,view.scale*factor));
@@ -15,23 +16,34 @@
             box.scrollLeft=(x+view.translate.x)*scale-to.x;
             box.scrollTop=(y+view.translate.y)*scale-to.y;
         }
-        view.scaleAndTranslate(scale,(box.scrollLeft+to.x)/scale-x,(box.scrollTop+to.y)/scale-y);
+        const tx=(box.scrollLeft+to.x)/scale-x, ty=(box.scrollTop+to.y)/scale-y;
+        if (scale!==view.scale || Math.abs(tx-view.translate.x)>1e-9 || Math.abs(ty-view.translate.y)>1e-9)
+            view.scaleAndTranslate(scale,tx,ty);
     }
 
     function mapMove(map,box,from,to,factor) {
         const cx=box.clientWidth/2,cy=box.clientHeight/2;
-        const zoom=map.getZoom()+Math.log2(factor);
-        if (map.panBy) {
-            // MapLibre resolves the anchor and offset together, including on the globe.
+        const current=map.getZoom(),zoom=current+Math.log2(factor);
+        if (map.capabilities?.usesGlobe?.(current,zoom)) {
+            // Off-center easeTo offsets on the globe accumulate latitude error on every event.
+            // Use only the pointer/midpoint displacement at the north-up center's local scale.
+            const dx=from.x-to.x,dy=from.y-to.y;
+            if (!dx && !dy) return map.jumpTo({zoom});
+            const {lng,lat}=map.getCenter(),S=root.TrellisSpatial;
+            const scale=S.scale(lat,current);
+            const center=S.forward({lng,lat,bearing:0},dx/scale,dy/scale);
+            map.jumpTo({center,zoom});
+        } else if (map.capabilities?.offsetZoom ?? !!map.panBy) {
+            // Keep the pointer or pinch midpoint anchored on flat maps.
             map.easeTo({center:map.unproject([from.x,from.y]),offset:[to.x-cx,to.y-cy],zoom,duration:0});
         } else {
             // Software projection is linear in screen coordinates, including at nonzero bearing.
-            const ratio=2**(Math.max(0,Math.min(25,zoom))-map.getZoom());
+            const ratio=2**(Math.max(0,Math.min(25,zoom))-current);
             map.jumpTo({center:map.unproject([from.x-(to.x-cx)/ratio,from.y-(to.y-cy)/ratio]),zoom});
         }
     }
 
-    function install({box,graph,host,overlay,map,enabled=()=>true,onBlankTap,onZoom,onNativeZoom}) {
+    function install({box,graph,host,overlay,map,enabled=()=>true,onBlankTap}) {
         const events=new AbortController(), touches=new Map();
         const on=(node,name,fn)=>node.addEventListener(name,fn,{capture:true,passive:false,signal:events.signal});
         const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
@@ -43,14 +55,32 @@
             if (map) mapMove(map,box,from,to,factor);
             else diagramMove(graph,from,to,factor);
         };
+        // Send the first step immediately. Accumulate fractional deltas from faster
+        // devices until the next frame, including reversals and momentum.
+        let wheelFrame=0, wheelX=0, wheelY=0;
+        function cancelWheel() {
+            if (wheelFrame) cancelAnimationFrame(wheelFrame);
+            wheelFrame=wheelX=wheelY=0;
+        }
+        function panWheel(dx,dy) {
+            const p={x:box.clientWidth/2,y:box.clientHeight/2};
+            move(p,{x:p.x-dx,y:p.y-dy});
+        }
+        function flushWheel(time) {
+            const x=wheelX,y=wheelY;
+            cancelWheel();
+            if ((x || y) && enabled() && !graph?.__trellisSchedulingMode?.isActive()) {
+                if (time!=null) wheelFrame=requestAnimationFrame(flushWheel);
+                panWheel(x,y);
+            }
+        }
         function wheel(e) {
             if (e.defaultPrevented) return;
             // Diagram already supports native scrolling, trackpad pinch and editor shortcuts.
             const zoom=e.ctrlKey || e.altKey || graph?.isZoomWheelEvent?.(e);
-            if (!map && (zoom || graph.scrollbars)) {
-                if (zoom && e.deltaY) onNativeZoom?.(e.deltaY<0,local(e));
-                return;
-            }
+            if (zoom && wheelFrame) flushWheel();
+            if (host && !map) return stop(e);
+            if (!map && (zoom || graph.scrollbars)) return;
             stop(e);
             const dx=e.deltaX*(e.deltaMode===1?16:e.deltaMode===2?box.clientWidth:1);
             const dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?box.clientHeight:1);
@@ -58,18 +88,23 @@
                 const p=local(e);
                 if (dy) {
                     move(p,p,2**Math.max(-1,Math.min(1,-dy/wheelPixelsPerZoomLevel)));
-                    onZoom?.(dy<0,p);
                 }
             } else if (dx || dy) {
-                const p={x:box.clientWidth/2,y:box.clientHeight/2};
                 const horizontal=e.shiftKey && !dx;
-                move(p,{x:p.x-(horizontal?dy:dx),y:p.y-(horizontal?0:dy)});
+                const x=horizontal?dy:dx,y=horizontal?0:dy;
+                if (wheelFrame) {
+                    wheelX+=x;
+                    wheelY+=y;
+                } else {
+                    wheelFrame=requestAnimationFrame(flushWheel);
+                    panWheel(x,y);
+                }
             }
         }
 
         // Single touches can belong to the editor. Once two fingers take over, keep
         // navigation in control until both lift so the last finger cannot drag an object.
-        let first,owned=false,multi=false,frame=0,previous,pinching=false,mouse,lastZoom;
+        let first,owned=false,multi=false,frame=0,previous,pinching=false,mouse;
         const stationary=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<=4;
         const objectAt=(e,p)=>graph && box.contains(e.target) && graph.getCellAt(p.x+box.scrollLeft,p.y+box.scrollTop);
         // The editable graph and the browse map share Diagram's four-pixel click threshold.
@@ -108,8 +143,6 @@
             const factor=pinching?next.span/previous.span:1;
             if (factor!==1 || next.point.x!==previous.point.x || next.point.y!==previous.point.y)
                 move(previous.point,next.point,factor);
-            if (factor!==1) lastZoom={inward:factor>1,point:next.point};
-            else if (lastZoom) lastZoom.point=next.point;
             previous={point:next.point,span:pinching?next.span:previous.span};
         }
         function cancelDrag() {
@@ -122,7 +155,7 @@
             graph.panningHandler?.reset();
         }
         function reset() {
-            lastZoom=null;
+            cancelWheel();
             mouse=null;
             cancelAnimationFrame(frame);
             frame=0;
@@ -135,11 +168,15 @@
             owned=multi=pinching=false;
         }
         function down(e) {
+            if (wheelFrame) flushWheel();
+            // Native fold buttons sit outside the cell, where hit testing can report blank canvas.
+            if (e.target.closest('[data-trellis-fold]')) return;
+            if (host && !map) return;
             if (e.pointerType!=='touch') return onBlankTap && mouseDown(e);
             const id=e.pointerId,p=local(e);
             if (!touches.size) {
                 suppressed.clear();
-                const marker=e.target.closest('.trellis-location-pin,.trellis-map-pin');
+                const marker=e.target.closest('.trellis-location-pin,.trellis-map-pin,.trellis-placement-graph');
                 const overGraph=graph && box.contains(e.target);
                 const object=overGraph && map && objectAt(e,p);
                 owned=!!map && !marker && !object;
@@ -194,11 +231,8 @@
             } else if (e.type!=='pointerup') cancelDrag();
             touches.delete(e.pointerId);
             if (!touches.size || e.type!=='pointerup') {
-                // Release all captures before the controller swaps canvas hosts.
-                const zoom=e.type==='pointerup' && lastZoom;
                 first=null;
                 reset();
-                if (zoom) onZoom?.(zoom.inward,zoom.point);
             } else if (touches.size===2) {
                 previous=sample();
                 pinching=false;
@@ -211,7 +245,8 @@
             // Scheduling owns preview gestures on a fixed surface, including over a live map.
             if (graph?.__trellisSchedulingMode?.isActive()) return;
             if (target.closest('.trellis-scheduling-canvas')) return;
-            const pin=target.closest('.trellis-map-pin,.trellis-location-pin');
+            const pin=target.closest('.trellis-map-pin,.trellis-location-pin,.trellis-placement-graph');
+            if (e.type==='pointerdown' && e.pointerType!=='touch' && pin?.matches('.trellis-placement-graph')) return;
             if (e.currentTarget===overlay && !pin) return;
             if (!pin && target.closest('input,select,textarea,[contenteditable="true"],[role="dialog"]') && !host?.contains(target)) return;
             if (e.type==='wheel') wheel(e);
@@ -223,11 +258,16 @@
         }
         // MapLibre's dragPan also consumes TouchEvents. Pointer events above own touch here.
         if (host) for (const name of ['touchstart','touchmove','touchend','touchcancel'])
-            on(host,name,e=>e.stopPropagation());
+            on(host,name,e=>{
+                // Chromium can take over an in-progress pan for viewport zoom
+                // and cancel both pointers. Map and picker gestures own this surface.
+                if (e.cancelable && enabled()) e.preventDefault();
+                e.stopPropagation();
+            });
         on(root,'pointermove',drag);
         for (const name of ['pointerup','pointercancel','lostpointercapture']) on(root,name,end);
         on(root,'blur',e=>{if (e.target===root) reset();});
-        return {reset,dispose(){reset();events.abort();}};
+        return {reset,setMap(engineMap){cancelWheel();map=engineMap;},dispose(){reset();events.abort();}};
     }
     root.TrellisGestures={install};
 })(window);

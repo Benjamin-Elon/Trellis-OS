@@ -58,16 +58,18 @@ export function createLoadingController({ window, Notification, onError = () => 
         else { closeNotification(operation); operations.delete(input.id); } // NEW
         policy(); // NEW
     } // NEW
-    const navigation = (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) startDocument(); }; // NEW
+    // Renderer navigations can still be vetoed in will-navigate. Only a committed
+    // main-frame navigation replaces the live document and its loading session.
+    const navigation = () => startDocument();
     const failed = (_event, code, _description, _url, mainFrame) => { if (mainFrame && code !== -3) clear(); }; // NEW
     const crashed = () => clear(); // NEW
     const visibilityEvents = ['minimize', 'restore', 'hide', 'show']; // NEW
     for (const event of visibilityEvents) window.on(event, visibility); // NEW
-    contents.on('did-start-navigation', navigation); contents.on('did-fail-load', failed); contents.on('render-process-gone', crashed); // NEW
+    contents.on('did-navigate', navigation); contents.on('did-fail-load', failed); contents.on('render-process-gone', crashed); // NEW
     function dispose() { // NEW
         if (closed) return; clear(); closed = true; // NEW
         for (const event of visibilityEvents) window.removeListener(event, visibility); // NEW
-        contents.removeListener('did-start-navigation', navigation); contents.removeListener('did-fail-load', failed); contents.removeListener('render-process-gone', crashed); // NEW
+        contents.removeListener('did-navigate', navigation); contents.removeListener('did-fail-load', failed); contents.removeListener('render-process-gone', crashed); // NEW
         window.removeListener('closed', dispose); contents.removeListener('destroyed', dispose); // NEW
     } // NEW
     window.once('closed', dispose); contents.once('destroyed', dispose); // NEW

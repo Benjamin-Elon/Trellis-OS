@@ -4,7 +4,11 @@ Equipment is configured once per garden, then matched to actual task types and p
 
 ## User workflow
 
-Choose **My tools → + Add tool** to search the [illustrated catalogue](equipment-catalogue.md), filter by work category and tool type, preview a tool or add several tools to the wishlist. Choose a picture for a custom tool with **Choose illustration**. Shared projects use **Review definitions** for new definitions before saving private inventory.
+Choose **My tools → + Add tool** to search the [illustrated catalogue](equipment-catalogue.md), filter by work category and tool type, preview a tool or add several tools to the wishlist. Choose a picture for a custom tool with **Choose illustration**. In shared projects, **Save**, **Save & Close** and **Commit changes** check every tool against your gardens’ accepted definitions. From project inventory, choose the destination garden if you own several. A single eligible garden is selected automatically.
+
+New tools and edits to shared definitions appear together with any affected tasks or capabilities. Choose **Review details** to inspect changes, **Back to editing** to keep the draft, or **Approve & save** to accept the batch and save your inventory. **Review definitions** remains available for a separate Garden references review.
+
+Ownership, availability, quantity, costs, storage and personal notes stay private. Changing those fields or removing a tool from inventory needs no approval. Removing a tool keeps its definition available for later use. If a save fails after approval, keep the editor open and retry **Save**. Trellis checks what was accepted before asking for approval again.
 
 Quantity defaults to one for older tools. Each entry represents identical units with one status, storage location and service history. Use **Tool actions → Duplicate** when units need separate dates or locations. Maintenance time, cost and replacement price are per unit. The overview scales annual maintenance and replacement reserves by quantity. A year-based interval of six months (0.5 years) counts twice a year. Next service uses whole calendar months from the last maintenance date, clamping to the end of shorter months. Season, task and hours-used intervals have no inferred date. Quantity has no effect on reservations, crew requirements or work time.
 
@@ -40,9 +44,19 @@ Explicit task quantities take precedence, including zero. Otherwise the resolver
 
 Only saved selected tools affect workload estimates. The best non-stackable rule is combined with explicitly stackable rules using the existing multiplier limits. Each usable selected tool contributes setup and cleanup once, including tools without an efficiency rule. Crew count never divides the estimate. Unmet availability, crew, and scale requirements are explained.
 
-Saving a type, tool set, or quantity recalculates estimated hours where a supported rate and quantity exist. Otherwise the existing hours remain and the overlay explains why they were not recalculated. Planning-only value changes do not trigger board repair, change dates, repack bookings, or resize scheduled durations. Reconciliation preserves occurrence choices and recalculates authored equipment estimates.
+Saving a task type, tool set, or quantity updates the estimate. When no estimate can be calculated, the planning panel retains the previous hours with an explanation. Week view uses a 60-minute fallback for a new booking without a usable estimate.
+
+## Week view and task duration
+
+Drag the top, bottom, or a corner of a scheduled card to preview its time range and duration. The start comes from the tasks above it. The duration snaps to the nearest 15 minutes with a 15-minute minimum. Dragging a side changes only the lane width.
+
+A manual resize applies to that occurrence, even after moving it to another day. When the quantity changes, Trellis scales the work portion from the original resize and adds setup and cleanup once. For example, a 60-minute booking for 100 plants with 15 minutes of overhead becomes 105 minutes for 200 plants. Changing the unit, task type, complexity, selected tools, or effective time rules replaces the manual adjustment with a fresh estimate. Older bookings retain their saved duration until an input changes.
+
+Saving a change to the planting or task updates unfinished bookings that depend on it. Later cards shift within the same day in their existing order, with the usual warning for work past closing time. Completed tasks and breaks keep their durations. Undo restores the edit and its scheduling changes together. Field agendas use the same calculation.
 
 ## Persistence and API
+
+- A manual Week resize stores `schedule_duration_baseline_json` on the task. It records the task identity, quantity and unit, booked minutes, fixed minutes, and the estimation inputs used to recognize changes. The estimator returns `fixedHours` alongside `workHours` and `estimatedHours`.
 
 - `relevantTaskTypes` stores direct **Helps with** links. Equipment definitions with `taskTypeLinksVersion: 1` treat that list as authoritative, including an explicit empty list.
 - The internal `normalizePlanningEquipment(record, taskTypes)` compatibility helper converts unmarked definitions in memory by combining existing links, time-rule types, and historical capability matches against the same scoped registry. It does not write the graph. Explicit saves and imports persist the links and marker through the existing reference-acceptance flow.

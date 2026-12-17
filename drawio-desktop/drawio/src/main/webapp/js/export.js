@@ -768,7 +768,7 @@ function render(data)
 		}
 		
 		// Parses XML into graph
-		var renderingXml = extras && extras.globalVars && (extras.globalVars.__trellisChangeMapProjection || extras.globalVars.__trellisBedLabels || extras.globalVars.__trellisYearProjection || extras.globalVars.__trellisTaskProjection || extras.globalVars.__trellisRoadmapProjection || extras.globalVars.__trellisDetailsProjection || extras.globalVars.__trellisPlantingProjection || extras.globalVars.__trellisProfileProjection) ? xmlDoc.cloneNode(true) : xmlDoc; // CHANGE: display projections never contaminate canonical embedded XML.
+		var renderingXml = extras && extras.globalVars && (extras.globalVars.__trellisModuleLayout || extras.globalVars.__trellisChangeMapProjection || extras.globalVars.__trellisBedLabels || extras.globalVars.__trellisYearProjection || extras.globalVars.__trellisTaskProjection || extras.globalVars.__trellisRoadmapProjection || extras.globalVars.__trellisDetailsProjection || extras.globalVars.__trellisPlantingProjection || extras.globalVars.__trellisProfileProjection) ? xmlDoc.cloneNode(true) : xmlDoc; // CHANGE: display projections never contaminate canonical embedded XML.
 		var codec = new mxCodec(renderingXml); // CHANGE
 		var model = graph.getModel();
 		codec.decode(renderingXml.documentElement, model); // CHANGE
@@ -776,6 +776,7 @@ function render(data)
 		if (window.TrellisLocalView && extras && extras.globalVars) window.TrellisLocalView.applyPlantingProjection(graph, extras.globalVars.__trellisPlantingProjection, currentPageId); // CHANGE
         if (window.TrellisLocalView && extras && extras.globalVars) window.TrellisLocalView.applyTaskProjection(graph, extras.globalVars.__trellisTaskProjection, currentPageId);
         if (window.TrellisLocalView && extras && extras.globalVars) window.TrellisLocalView.applyLabelProjection(graph, extras.globalVars.__trellisBedLabels, currentPageId); // NEW // CHANGE
+        window.TrellisLocalView?.applyModuleLayout(graph, extras?.globalVars?.__trellisModuleLayout, currentPageId);
         for (const id of extras?.globalVars?.__trellisYearProjection?.[currentPageId || ''] || []) { const cell=graph.model.getCell(id); if (cell) graph.model.setVisible(cell,false); } // NEW // NEW // NEW: restore local detail only in the isolated rendering model.
 		if (window.TrellisRoadmapRenderer && extras && extras.globalVars) window.TrellisRoadmapRenderer.applyProjection(graph, extras.globalVars.__trellisRoadmapProjection, currentPageId); // NEW: modify only the isolated rendering model, preserving embedded source XML.
 		if (window.TrellisDetailsCore && extras && extras.globalVars) window.TrellisDetailsCore.applyProjection(graph, extras.globalVars.__trellisDetailsProjection, currentPageId); // NEW

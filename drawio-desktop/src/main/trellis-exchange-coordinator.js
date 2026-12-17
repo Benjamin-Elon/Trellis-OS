@@ -61,7 +61,12 @@ export function createExchangeCoordinator({ identities, communities, inventories
         if (['readInbox', 'notificationPreferences'].includes(operation?.kind) && activitySupported()) return { supported: true, authorized: true, online: true, workflows: workflows() }; // NEW
         if (operation?.kind === 'ackActivity' && !activitySupported()) return { supported: false, authorized: false, online: false, workflows: workflows(), reason: 'Activity is unavailable in this build.' }; // NEW
         if (operation?.target && (PRIVATE_COMMANDS.has(operation.kind) || operation.kind === 'lookupOperation')) { // NEW
-            const supported = privateSupported() && (operation.kind !== 'trade.accept' || typeof inventories.exchangeCommand === 'function'), authorized = supported && (await privateReferences(session, safeId(operation.target))).length > 0; // NEW
+            const supported = privateSupported() && (operation.kind !== 'trade.accept' || typeof inventories.exchangeCommand === 'function');
+            let unavailable = false;
+            const authorized = supported && (await privateReferences(session, safeId(operation.target), () => { unavailable = true; })).length > 0;
+            // An incomplete catalog cannot establish a denial. Keep the command
+            // blocked and report the same unresolved route as privateRequest.
+            if (!authorized && unavailable) fail('EXCHANGE_ACCESS_UNAVAILABLE', 'The current authorized garden route is unavailable.');
             return { supported, authorized, online: authorized, workflows: workflows(), reason: authorized ? '' : 'The current authorized agreement garden is unavailable.' }; // NEW
         } // NEW
         if ((operation?.kind === 'lookupOperation' || operation?.kind === 'trade.request.withdraw') && operation.data?.garden && requestsSupported()) { // CHANGE

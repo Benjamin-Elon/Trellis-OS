@@ -1123,6 +1123,7 @@ dialog.trellis-directory-review { box-sizing:border-box;width:min(560px,94vw);pa
 .trellis-profile-editor .trellis-profile-form .trellis-avatar-wrap{margin:4px 0 0;} /* CHANGE */
 .trellis-profile-editor .trellis-profile-sharing{margin:4px 0 0;font-size:12px;line-height:1.35;overflow-wrap:anywhere;} /* CHANGE */
 .trellis-profile-editor .trellis-profile-footer{display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:10px;margin-top:10px;border-top:1px solid var(--trellis-surface-border,#d3dac8);} /* CHANGE */
+.trellis-settings-body .trellis-profile-footer>button{scroll-margin-block:4px;}
 .trellis-profile-footer>button{flex-shrink:0;width:100%;}.trellis-profile-footer p{margin:0;overflow-wrap:anywhere;}.trellis-profile-save-status:empty{display:none;}.trellis-profile-footer [hidden]{display:none!important;} /* CHANGE */
 .trellis-profile-publication{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;}.trellis-profile-publication details{width:100%;}.trellis-profile-publication summary{cursor:pointer;}.trellis-profile-publication ul{max-height:90px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin:6px 0 0;padding-left:20px;} /* CHANGE */
 .trellis-profile-editor[data-profile-layout=panel]{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;}.trellis-member-body.trellis-profile-editor[data-profile-layout=panel]{padding:0;gap:0;} /* CHANGE */

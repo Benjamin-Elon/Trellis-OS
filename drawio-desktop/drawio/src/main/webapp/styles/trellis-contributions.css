@@ -1,0 +1,35 @@
+.tc-contributions {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tc-contributions .tc-columns {display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,3fr);gap:18px;align-items:start}
+.tc-contributions .tc-stack {display:grid;min-width:0;gap:12px;align-content:start}
+.tc-contributions .tc-stack > * {margin:0;min-width:0}
+.trellis-exchange-workspace .tc-contributions :is(.tc-stack,.tc-line) > :is(h3,h4) {margin:0}
+.trellis-exchange-workspace .tc-contributions button.exchange-primary:not(:disabled) {background:var(--trellis-blue,#2256bc)!important;color:var(--trellis-surface-base,#fffdfa)!important}
+.tc-contributions .tc-line,.tc-contributions .tc-ratebox {display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center}
+.tc-contributions .tc-ratebox {background:linear-gradient(120deg,var(--trellis-surface-base,#fffdfa),color-mix(in srgb,var(--trellis-surface-base,#fffdfa),#91b366 16%))}
+.tc-contributions .tc-big,.tc-contributions output {font-size:1.65em;line-height:1.2;font-weight:700}
+.tc-contributions .tc-months {padding:10px;gap:3px}
+.tc-contributions .tc-months h4 {padding:6px}
+.tc-contributions .tc-months .tc-line {gap:4px}
+.tc-contributions .exchange-illustration {width:62px;height:62px;object-fit:contain;flex:none}
+.tc-contributions .tc-ratebox .exchange-illustration {width:76px;height:76px}
+.tc-contributions .tc-toggle {display:inline-flex;gap:6px;align-items:center;border:none!important;background:transparent!important;padding:0!important;text-align:left}
+.tc-contributions .tc-toggle .exchange-illustration {width:36px;height:36px}
+.tc-contributions .tc-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:16px}
+.tc-contributions .tc-example {padding:16px;background:var(--trellis-surface-inset,#f2ece2);border-radius:6px}
+.tc-contributions label {display:grid;align-content:start;gap:8px}
+.tc-contributions input {width:100%;min-width:0}
+.trellis-exchange-workspace .tc-contributions input[type=range] {accent-color:var(--trellis-blue-border,#1c4bde);padding:0;min-height:32px;cursor:pointer;margin:0}
+.tc-contributions .exchange-workspace-table :is(th,td) {vertical-align:middle}
+.tc-contributions .exchange-workspace-table :is(th,td):not(:first-child) {text-align:right;white-space:nowrap}
+.tc-contributions .tc-entry {background:var(--trellis-surface-chrome,#faf7f1);font-size:.92em}
+.tc-contributions tfoot {font-weight:bold}
+.tc-contributions .tc-error {color:var(--trellis-red,#b91c1c)}
+.tc-contributions p:empty {display:none}
+.tc-contributions .tc-line > * {min-width:0}
+.tc-contributions .exchange-table-scroll {min-width:0}
+@media(max-width:860px){
+    .tc-contributions .tc-columns {grid-template-columns:1fr}
+    .tc-contributions .tc-rate-editor > :last-child {grid-row:1}
+    .tc-contributions .tc-months {grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+    .tc-contributions .tc-months h4 {grid-column:1/-1}
+}

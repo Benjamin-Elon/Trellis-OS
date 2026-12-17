@@ -155,10 +155,62 @@
 `; // NEW
         document.head.append(style); // NEW
     } // NEW
+    function currencyControls(parent, preference, saveChoice) {
+        const { country, automatic, override, codes } = preference;
+        const names = new Intl.DisplayNames(undefined, { type: 'currency' });
+        const options = codes.map(code => [code, code + ' — ' + names.of(code)]);
+        const info = automatic ? country + ' · ' + automatic + ' (' + names.of(automatic) + ')' :
+            (country || 'No home country') + ' · Choose a currency manually or update your reference city.';
+        element('p', info, parent).className = 'trellis-settings-note';
+        const row = element('div', null, parent);
+        row.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px';
+        const search = element('input', null, row), select = element('select', null, row);
+        search.type = 'search';
+        search.placeholder = 'Search currencies';
+        search.setAttribute('aria-label', 'Search currencies');
+        search.style.cssText = 'min-width:0;flex:1 1 130px';
+        select.setAttribute('aria-label', 'Preferred currency');
+        select.style.cssText = 'min-width:0;flex:2 1 245px';
+        const save = button('Save currency', async () => {
+            search.disabled = select.disabled = save.disabled = true;
+            try { await saveChoice(select.value || null); }
+            catch (error) { message.textContent = error.message; }
+            finally { search.disabled = select.disabled = false; update(); }
+        }, 'add');
+        row.append(save);
+        const message = element('p', null, parent);
+        message.setAttribute('role', 'status');
+        message.className = 'trellis-settings-note';
+        const update = () => {
+            save.disabled = select.selectedIndex < 0 || (!automatic && !select.value) || (select.value || null) === override;
+        };
+        function filter() {
+            const query = search.value.trim().toLocaleLowerCase();
+            const selected = select.value || override || '';
+            select.replaceChildren();
+            if (!query) {
+                const auto = element('option', automatic ? 'Automatic — based on home country' : 'Choose a currency', select);
+                auto.value = '';
+                auto.disabled = !automatic;
+            }
+            for (const [code, label] of options) {
+                if (label.toLocaleLowerCase().includes(query)) element('option', label, select).value = code;
+            }
+            select.value = selected;
+            if (select.selectedIndex < 0 && select.length) select.selectedIndex = 0;
+            message.textContent = !select.length ? 'No matching currencies.' :
+                'Your choice syncs across linked desktops. Existing prices and payments stay in their original currencies.';
+            update();
+        }
+        search.addEventListener('input', filter);
+        select.addEventListener('change', update);
+        filter();
+        return message;
+    }
     /** Mount the existing preference controllers; never write personal choices to the graph. */ // NEW
     function mountPreferences(ui, panel, section) { // NEW
         const cleanups = [], controls = [], quickstart = ui.editor.graph.__trellisQuickstart || root.Trellis?.quickstart, theme = root.Trellis?.ui?.dialogTheme; // NEW
-        element('p', 'Performance and other toggles save immediately. Cancel does not undo them. Use Save profile or Save reference city for those sections.', panel).className = 'trellis-settings-note'; // CHANGE: include immediate performance saves while retaining explicit profile/location actions.
+        element('p', 'Performance and other toggles save immediately. Cancel does not undo them. Save your profile, reference city and currency in their own sections.', panel).className = 'trellis-settings-note';
         if (root.TrellisProjectLicense?.preferenceField) {
             const defaults = section('preferences', 'New projects');
             const preference = root.TrellisProjectLicense.preferenceField(ui);
@@ -200,15 +252,47 @@
         for (const event of ['trellisDialogThemeChanged', 'trellisQuickstartPreferencesChanged', 'trellisQuickstartHelpChanged', 'trellisUsersSessionChanged']) { root.addEventListener(event, refresh); cleanups.push(() => root.removeEventListener(event, refresh)); } // NEW
         const location = section('preferences', 'Location'), content = element('div', null, location), status = element('p', 'Loading personal reference city…', location); status.className = 'trellis-settings-note'; status.setAttribute('role', 'status'); // NEW
         root.TrellisQuickstartCatalog?.bindControls({ 'preferences-location': location }); // CHANGE
+        const currency = element('div', null, section('preferences', 'Currency'));
+        let currencyVersion = 0;
+        async function loadCurrency(version, changed = false) {
+            const token = ++currencyVersion;
+            const active = () => !disposed && version === generation && token === currencyVersion;
+            function show(preference) {
+                currency.replaceChildren();
+                const message = currencyControls(currency, preference, async override => {
+                    if (!active()) return;
+                    const saved = await root.trellisGardenLibrary.setCurrencyPreference({ identityId: owner, generation: identityGeneration, override });
+                    if (!active()) return;
+                    show(saved).textContent = 'Currency saved · ' + (saved.currency || 'Choose a currency manually.');
+                    notify(saved);
+                });
+                return message;
+            }
+            function notify({ currency }) {
+                root.dispatchEvent(new CustomEvent('trellisCurrencyChanged', { detail: { identityId: owner, currency } }));
+            }
+            try {
+                const preference = await root.trellisGardenLibrary.getCurrencyPreference();
+                if (!active()) return;
+                show(preference);
+                if (changed) notify(preference);
+            } catch (error) {
+                if (!active()) return;
+                currency.textContent = error.message;
+                currency.append(button('Retry currency', () => loadCurrency(version, changed)));
+            }
+        }
         if (root.trellisInviteMail && root.TrellisInvitations?.mailSettings) root.TrellisInvitations.mailSettings(section('preferences', 'Invitation email')); // NEW
         if (root.TrellisProfileUI && root.trellisIdentity?.getProfile) { const profile = section('preferences', 'Personal profile'); root.TrellisQuickstartCatalog?.bindControls({ 'preferences-profile': profile }); cleanups.push(root.TrellisProfileUI.mountSettings(profile, { ui })); } // CHANGE
         let disposed = false, generation = 0, owner, identityGeneration; // NEW
         /** Async reads and saves stay bound to the identity that opened this preference form. */ // NEW
         async function loadLocation() { // NEW
             const version = ++generation; content.replaceChildren(); // NEW
+            currency.replaceChildren();
             try { // NEW
                 const session = await root.trellisIdentity?.getSession?.(); if (disposed || version !== generation) return; owner = session?.identityId; identityGeneration = session?.generation; // NEW
                 if (!owner || !root.trellisGardenLibrary || !root.TrellisGardenHome?.homeCityField) { status.textContent = 'Log in to set your personal reference city.'; return; } // NEW
+                void loadCurrency(version);
                 const result = await root.trellisGardenLibrary.getReferenceCity(); if (disposed || version !== generation) return; // NEW
                 const state = { session }, field = root.TrellisGardenHome.homeCityField(state, result.city); field.wrap.firstChild.textContent = 'Personal reference city'; content.className = 'trellis-settings-location'; content.append(field.wrap); // NEW
                 element('p', "Used to find nearby projects. This does not change the project's growing location.", content).className = 'trellis-settings-note'; // NEW
@@ -219,6 +303,7 @@
                         if (disposed || version !== generation || active?.identityId !== owner || active?.generation !== identityGeneration) throw new Error('The active user changed. Reopen User Preferences.'); // NEW
                         await root.trellisGardenLibrary.setReferenceCity({ cityId }); if (disposed || version !== generation) return; // NEW
                         status.textContent = 'Reference city saved.'; root.dispatchEvent(new CustomEvent('trellisReferenceCityChanged')); // NEW
+                        void loadCurrency(version, true);
                     } catch (error) { if (!disposed && version === generation) status.textContent = error.message; } finally { if (!disposed) save.disabled = false; } // NEW
                 }, 'add'); content.append(save); status.textContent = ''; // NEW
             } catch (error) { // NEW

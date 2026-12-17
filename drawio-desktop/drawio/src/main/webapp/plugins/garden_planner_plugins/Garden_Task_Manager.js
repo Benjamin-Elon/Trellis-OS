@@ -32,7 +32,8 @@ const TASK_SCHEDULER_DATES_LOCKED_ATTR = 'scheduler_dates_locked';
 const TASK_MANUAL_STAGED_ATTR = 'manual_staged';
 const TASK_BACKLOG_SOURCE_LANE_ATTR = 'task_backlog_source_lane'; // NEW: derived placement provenance, never user backlog membership.
 const TASK_SCHEDULE_START_MINUTE_ATTR = 'schedule_start_minute'; // NEW: derived from stacked day-lane order
-const TASK_SCHEDULE_DURATION_MINUTES_ATTR = 'schedule_duration_minutes'; // NEW: derived from card height
+const TASK_SCHEDULE_DURATION_MINUTES_ATTR = 'schedule_duration_minutes';
+const TASK_DURATION_BASELINE_ATTR = 'schedule_duration_baseline_json';
 const TASK_FULL_CARD_HEIGHT_ATTR = 'task_full_card_height'; // NEW: full-view visual card height, separate from week schedule duration
 const TASK_SCHEDULE_BREAK_ATTR = 'schedule_break'; // NEW: real stacked card that reserves schedule time
 const TASK_SCHEDULE_ORDER_ATTR = 'schedule_order'; // NEW: preserves day stack order across week navigation
@@ -44,6 +45,7 @@ const TASK_NON_DAY_LANE_WIDTHS_ATTR = 'task_non_day_lane_widths_json'; // NEW: u
 const TASK_FULL_LANE_HEIGHT_ATTR = 'task_full_lane_height'; // NEW: user-resized full-mode lane height
 const TASK_WEEK_BOARD_HEIGHTS_ATTR = 'task_week_board_heights_json'; // NEW: user-resized week-mode board heights keyed by week start
 const TASK_VISIBLE_LANE_KEYS_ATTR = 'task_visible_lane_keys_json'; // NEW: per-board lane visibility, scoped by task view mode
+const TASK_ASSIGNEE_TEAM_IDS_ATTR = 'task_assignee_team_ids_json';
 const TASK_ASSIGNEE_ROLE_IDS_ATTR = 'task_assignee_role_ids_json'; // NEW: canonical role-card ids assigned to a task
 const TASK_PAGE_ANCHOR_ATTR = 'task_page_anchor_card_id'; // NEW: authoritative persisted page position for non-day lanes
 const TASK_VIEW_MODES = ['FULL', 'WEEK']; // CHANGE: Day mode now normalizes to Week
@@ -737,7 +739,7 @@ function getWeekTimeScaleOffsetPx(dayWindow, timeScale) {
 
 function defaultScheduleDurationFromHours(value) {
     const hours = Number(value);
-    if (!Number.isFinite(hours) || hours <= 0) return 60;
+    if (value == null || String(value).trim() === '' || !Number.isFinite(hours) || hours < 0) return 60;
     return Math.max(SCHEDULE_MINUTE_SNAP, snapScheduleMinutes(hours * 60, 60));
 }
 
@@ -745,15 +747,26 @@ function isScheduleBreakSource(source) {
     return String(readAttributeValue(source, TASK_SCHEDULE_BREAK_ATTR) || '') === '1';
 }
 
-function resolveStackScheduleDuration(record) {
-    const source = record && record.source;
-    const existingDuration = snapScheduleMinutes(readAttributeValue(source, TASK_SCHEDULE_DURATION_MINUTES_ATTR), null);
-    const rawHeight = Number(record && record.height);
-    const hasUsableHeight = Number.isFinite(rawHeight) && rawHeight > 0;
-    const heightDuration = hasUsableHeight ? schedulePxToMinutes(rawHeight) : null;
-    if (existingDuration) return existingDuration; // CHANGE: physical schedule data does not depend on personal geometry.
-    if (isScheduleBreakSource(source)) return 30; // CHANGE
-    return defaultScheduleDurationFromHours(readAttributeValue(source, 'task_estimated_hours')) || heightDuration || 60;
+// Always scale from the user's original booking, never from the rounded display height.
+function manualScheduleMinutes(baseline, inputs) {
+    if (!baseline || !inputs || baseline.task !== inputs.task || baseline.signature !== inputs.signature ||
+        baseline.unit !== inputs.unit || !Number.isFinite(baseline.minutes) || baseline.minutes <= 0) return null;
+    if (baseline.quantity === inputs.quantity) return baseline.minutes;
+    if (!(baseline.quantity > 0) || !Number.isFinite(inputs.quantity) || !Number.isFinite(baseline.fixed)) return null;
+    const work = Math.max(0, baseline.minutes - baseline.fixed);
+    return Math.max(SCHEDULE_MINUTE_SNAP, snapScheduleMinutes(baseline.fixed + work * inputs.quantity / baseline.quantity, null));
+}
+
+function resolveStackScheduleDuration({ source, inputs, changed = false }) {
+    const booked = snapScheduleMinutes(readAttributeValue(source, TASK_SCHEDULE_DURATION_MINUTES_ATTR), null);
+    if (isScheduleBreakSource(source)) return booked || 30;
+    if (isCompletedPlanningTask(source)) return booked || defaultScheduleDurationFromHours(readAttributeValue(source, 'task_estimated_hours'));
+    const baseline = parseJsonObject(readAttributeValue(source, TASK_DURATION_BASELINE_ATTR));
+    const manual = manualScheduleMinutes(baseline, inputs);
+    if (manual != null) return manual;
+    if (booked && !changed && (!baseline || !inputs)) return booked;
+    const hours = inputs ? inputs.hours : readAttributeValue(source, 'task_estimated_hours');
+    return defaultScheduleDurationFromHours(hours);
 }
 
 function buildStackSchedulePlan(records, dayWindow) {
@@ -864,7 +877,7 @@ function serializeTaskAssigneeRoleIds(value) { // NEW: one stable persisted repr
 }
 
 function hasTaskAssignees(source) {
-    return normalizeTaskAssigneeRoleIds(readAttributeValue(source, TASK_ASSIGNEE_ROLE_IDS_ATTR)).length > 0;
+    return [TASK_ASSIGNEE_ROLE_IDS_ATTR, TASK_ASSIGNEE_TEAM_IDS_ATTR].some(key => normalizeTaskAssigneeRoleIds(readAttributeValue(source, key)).length > 0);
 }
 
 function buildCardNotePatch(source, note) { // NEW: empty notes remove only the user annotation attribute
@@ -1074,13 +1087,14 @@ function planTaskAssignmentReplacement(existingRecords, tasks) { // NEW: full re
     existing.forEach(record => {
         const source = record && (record.source || record);
         const roleIds = normalizeTaskAssigneeRoleIds(readAttributeValue(source, TASK_ASSIGNEE_ROLE_IDS_ATTR));
+        const teamIds = normalizeTaskAssigneeRoleIds(readAttributeValue(source, TASK_ASSIGNEE_TEAM_IDS_ATTR));
         const instructionOverride = readAttributeValue(source, TASK_INSTRUCTION_OVERRIDE_ATTR); // CHANGE
         if (isCompletedPlanningTask(source)) { retainMissing.push(record); return; } // NEW
         const planningAttributes = preservedPlanningAttributes(source); // NEW
         const hasPlanning = Object.keys(readTaskPlanningOverride(source)).length > 0 || readAttributeValue(source, 'task_equipment_ids') != null || readAttributeValue(source, 'task_quantity_value') != null; // NEW
-        if (!roleIds.length && instructionOverride == null && !hasPlanning) return; // CHANGE: full replacement also preserves local instruction edits.
+        if (!roleIds.length && !teamIds.length && instructionOverride == null && !hasPlanning) return; // CHANGE: full replacement also preserves local instruction edits.
         const key = existingKey(record);
-        if (key && existingCounts.get(key) === 1 && incomingCounts.get(key) === 1) preserved.push({ key, roleIds, ...(Object.keys(planningAttributes).length ? { planningAttributes } : {}), ...(instructionOverride != null ? { instructionOverride } : {}) }); // CHANGE
+        if (key && existingCounts.get(key) === 1 && incomingCounts.get(key) === 1) preserved.push({ key, roleIds, ...(teamIds.length ? { teamIds } : {}), ...(Object.keys(planningAttributes).length ? { planningAttributes } : {}), ...(instructionOverride != null ? { instructionOverride } : {}) }); // CHANGE
         else retainMissing.push(record); // NEW: unsafe mappings remain explicit instead of silently losing user assignments
     });
     return { preserved, retainMissing };
@@ -1870,8 +1884,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     const WEEK_BOARD_TOP_MARGIN = 20; // NEW: replaces schedule-lane stackBorder so hour origin and resize math match
     const TASK_ACTION_OVERLAY_EXTRA_Y = 3; // CHANGE: nudges selected card/lane action overlays below handles
     const TASK_ACTION_OVERLAY_EXTRA_X = 20; // CHANGE: shifts selected task action overlays 10 px to the right
-    const TASK_MODULE_CURSOR_OVERLAY_OFFSET_X = 8; // NEW: match selected team module cursor overlay offset
-    const TASK_MODULE_CURSOR_OVERLAY_OFFSET_Y = 8; // NEW: match selected team module cursor overlay offset
+    const TASK_CURSOR_OVERLAY_GAP = 8;
     const TASK_BOARD_HEADER_OVERLAY_EXTRA_X = 20; // CHANGE: shifts the board-level task controls 10 px right
     const SCHEDULE_CARD_HORIZONTAL_INSET = 10; // CHANGE: day lanes own card x and width with fixed side gutters
 
@@ -1997,6 +2010,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return originalTaskExtendParent.apply(this, arguments);
     };
 
+    function getTaskAssigneeTeamIds(card) {
+        return normalizeTaskAssigneeRoleIds(getAttr(card, TASK_ASSIGNEE_TEAM_IDS_ATTR));
+    }
+
     function getTaskAssigneeRoleIds(card) {
         return normalizeTaskAssigneeRoleIds(getAttr(card, TASK_ASSIGNEE_ROLE_IDS_ATTR));
     }
@@ -2090,8 +2107,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return { id, cell: roleCard, name, roleTitle, cardTitle: getCellDisplayText(roleCard), imageSource: liveAvatar?.linked ? liveAvatar.imageSource : getStyleImageSource(avatar), eligible }; // CHANGE
     }
 
-    function getBoardRoleRoster(board) { // CHANGE
-        const context = boardRoleContext(board), candidateIds = new Set(context.directIds); // NEW
+    function getBoardRoleRoster(board, context = boardRoleContext(board)) {
+        const candidateIds = new Set(context.directIds);
         if (context.team) { // NEW
             const sections = taskModulesApi().teamSectionsInModule(context.team); // NEW
             for (const parent of [context.team, ...sections]) { // NEW
@@ -2113,6 +2130,41 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }).sort((left, right) => (left.eligible === right.eligible ? 0 : (left.eligible ? 1 : -1)) // NEW: warnings remain visible in compact stacks
             || left.roleTitle.localeCompare(right.roleTitle, undefined, { sensitivity: 'base' })
             || left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }) || left.id.localeCompare(right.id));
+    }
+
+    // Cache only within one render or query. Membership edits take effect on the next read.
+    function assignmentRoster(board, cache) {
+        if (cache?.has(board)) return cache.get(board);
+        const context = boardRoleContext(board);
+        const roster = getBoardRoleRoster(board, context);
+        const byId = new Map(roster.map(profile => [profile.id, profile]));
+        const users = graph.__trellisUsers || window.Trellis?.users;
+        const teams = (users?.assignmentTeams?.(roster, context.team) || []).map(team => {
+            const members = team.ids.map(id => byId.get(id)).filter(Boolean);
+            return { ...team, team: true, eligible: true, cell: model.getCell(team.cellId), members,
+                roleTitle: members.length ? members.length + (members.length === 1 ? ' member' : ' members') : 'No eligible members' };
+        });
+        const result = { roster, teams, teamsById: new Map(teams.map(team => [team.id, team])) };
+        cache?.set(board, result);
+        return result;
+    }
+
+    function unavailableTeam(id) {
+        const cell = (graph.__trellisUsers || window.Trellis?.users)?.teamSectionForId?.(id);
+        return { id, cell, name: cell && getCellDisplayText(cell) || 'Unavailable team (' + id + ')',
+            team: true, eligible: false, members: [], roleTitle: 'Unavailable' };
+    }
+
+    function resolveTaskAssignments(card, board = findBoardAncestor(card), cache) {
+        const direct = resolveCardAssigneeProfiles(card, board);
+        const teamIds = getTaskAssigneeTeamIds(card);
+        const roster = teamIds.length && board ? assignmentRoster(board, cache) : null;
+        const teams = teamIds.map(id => roster?.teamsById.get(id) || unavailableTeam(id));
+        const inherited = new Map();
+        for (const team of teams) for (const member of team.members) inherited.set(member.id, member);
+        const effective = new Map(inherited);
+        for (const profile of direct) if (profile.eligible) effective.set(profile.id, profile);
+        return { direct, teams, inherited: [...inherited.values()], effective: [...effective.values()] };
     }
 
     function roundedGeometryValue(value) {
@@ -2478,17 +2530,66 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return records.map(record => record.cell);
     }
 
+    // Read the same saved selection as the planning panel, without ranking every candidate.
+    function scheduleInputs(card, planning) {
+        const equipment = graph.__trellisEquipment;
+        const overrides = readTaskPlanningOverride(card.value);
+        const type = overrides.taskTypeId || getAttr(card, 'task_type_id');
+        let context = planning?.context, estimate = planning?.estimate;
+        if (!context && type && equipment?.resolvePlanningContext) {
+            try {
+                context = equipment.resolvePlanningContext(card);
+                estimate = equipment.estimatePlanningSelection(context, equipment.readEquipmentIds(context.equipmentIds) || []);
+            } catch (_) {
+                // References may be unavailable while a document is being opened.
+                return null;
+            }
+        }
+        const explicit = getAttr(card, 'task_quantity_value');
+        const quantity = context?.quantity?.value ?? (explicit != null && explicit !== '' ? Number(explicit) : null);
+        const unit = context?.quantity?.unit || getAttr(card, 'task_quantity_basis') || context?.taskType?.defaultQuantityBasis || null;
+        const complexity = getAttr(card, 'task_complexity') || 'normal';
+        const selection = context ? context.equipmentIds : getAttr(card, 'task_equipment_ids');
+        const ids = equipment?.readEquipmentIds?.(selection) || [];
+        const effect = estimate?.equipmentEffect;
+        const fixed = (estimate?.fixedHours || 0) * 60;
+        const signature = JSON.stringify([
+            context?.sources?.map(cell => cell.id).sort() || [...getLinkSet(card)].filter(id => isTilerGroup(model.getCell(id))).sort(),
+            getAttr(card, 'scheduler_task_key'), type, complexity, context?.taskType?.baseHoursPerUnit?.[unit],
+            context?.taskType?.complexityModifiers?.[complexity] ?? 1, ids.slice().sort(),
+            estimate?.selectedEquipment?.map(tool => tool.id).sort(), effect?.hoursMultiplier, fixed
+        ]);
+        return { task: card.id, unit, quantity, signature, fixed,
+            hours: estimate ? estimate.estimatedHours : getAttr(card, 'task_estimated_hours') };
+    }
+
+    let lastScheduleInputs = new WeakMap();
+    function scheduleRecord(card) {
+        const inputs = isScheduleBreakCard(card) || isCompletedPlanningTask(card.value) ? null : scheduleInputs(card);
+        if (inputs && renderingTaskView) lastScheduleInputs.set(card, inputs);
+        return { id: card.id, cell: card, source: card.value, inputs };
+    }
+
+    function sameScheduleInputs(a, b) {
+        return a && b && a.signature === b.signature && a.unit === b.unit && a.quantity === b.quantity;
+    }
+
+    // Only rewrite existing bookings. A new task's automatic duration is derived when scheduled.
+    function updatedBooking(card, inputs) {
+        const raw = getAttr(card, TASK_DURATION_BASELINE_ATTR);
+        if (!inputs || (!raw && !getAttr(card, TASK_SCHEDULE_DURATION_MINUTES_ATTR)) ||
+            isScheduleBreakCard(card) || isCompletedPlanningTask(card.value) || !canChangeLayout(card)) return {};
+        const board = findBoardAncestor(card);
+        if (board && !canChangeLayout(board)) return {};
+        const attributes = {
+            [TASK_SCHEDULE_DURATION_MINUTES_ATTR]: resolveStackScheduleDuration({ source: card.value, inputs, changed: true })
+        };
+        if (raw && manualScheduleMinutes(parseJsonObject(raw), inputs) == null) attributes[TASK_DURATION_BASELINE_ATTR] = null;
+        return attributes;
+    }
+
     function getLaneScheduleRecords(board, lane, laneKey) {
-        return getOrderedScheduleLaneCards(board, lane, laneKey).map((card, index) => {
-            const geo = model.getGeometry(card);
-            return {
-                id: card.id,
-                cell: card,
-                source: card.value,
-                fallbackIndex: index,
-                height: geo ? geo.height : SCHEDULE_MIN_CARD_HEIGHT
-            };
-        });
+        return getOrderedScheduleLaneCards(board, lane, laneKey).map((card, fallbackIndex) => ({ ...scheduleRecord(card), fallbackIndex }));
     }
 
     function computeWeekLaneHeight(board, lanes, laneKey) {
@@ -2863,7 +2964,11 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const laneKey = getAttr(card ? model.getParent(cell) : cell, 'lane_key');
         const mode = board && getBoardViewMode(board);
         const owner = preferences.context();
+        const scheduled = card && mode === 'WEEK' && isWeekDayLane(laneKey);
+        const startMinute = scheduled ? getAttr(cell, TASK_SCHEDULE_START_MINUTE_ATTR) : null;
+        const inputs = scheduled && !isScheduleBreakCard(cell) && !isCompletedPlanningTask(cell.value) ? scheduleInputs(cell) : null;
         const signature = JSON.stringify([
+            startMinute, inputs, getAttr(cell, TASK_DURATION_BASELINE_ATTR),
             owner.actor, owner.generation, owner.documentId, owner.pageId, mode, laneKey,
             (graph.__trellisUsers || window.Trellis?.users)?.getCurrentUser?.()?.id,
             getAttr(board, TASK_VISIBLE_LANE_KEYS_ATTR), getAttr(cell, TASK_FULL_CARD_HEIGHT_ATTR),
@@ -2872,7 +2977,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             getAttr(cell, TASK_SCHEDULE_ORDER_ATTR), getAttr(cell, TASK_WORKFLOW_STATE_ATTR),
             getAttr(board, TASK_WORK_HOURS_WEEK_OVERRIDES_ATTR), getAttr(board, TASK_WORK_HOURS_DEFAULTS_ATTR)
         ]);
-        return { cell, board, module, card, laneKey, mode, old: old.clone(), root: model.getRoot(), signature };
+        return { cell, board, module, card, laneKey, mode, old: old.clone(), root: model.getRoot(), signature, startMinute, inputs };
     }
 
     function resizeStillCurrent(snapshot) {
@@ -2882,7 +2987,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return current && current.board === board && current.signature === signature && geometryMatchesRounded(old, current.old);
     }
 
-    function applyTaskResize({ cell, board, module, card, old, mode, laneKey, next }) {
+    function applyTaskResize({ cell, board, module, card, old, mode, laneKey, next, inputs }) {
         const widthChanged = roundedGeometryWidth(old) !== roundedGeometryWidth(next);
         const heightChanged = roundedGeometryHeight(old) !== roundedGeometryHeight(next);
         if (module) {
@@ -2904,7 +3009,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }
         if (card) {
             if (!heightChanged) return;
-            if (scheduled) writeLayoutValue(cell, TASK_SCHEDULE_DURATION_MINUTES_ATTR, schedulePolicy.schedulePxToMinutes(next.height));
+            if (scheduled) {
+                const minutes = schedulePolicy.schedulePxToMinutes(next.height);
+                if (minutes === schedulePolicy.schedulePxToMinutes(old.height)) return;
+                const attributes = { [TASK_SCHEDULE_DURATION_MINUTES_ATTR]: minutes };
+                if (inputs) attributes[TASK_DURATION_BASELINE_ATTR] = JSON.stringify({ ...inputs, minutes });
+                model.setValue(cell, cloneCardValueWithAttributes(cell, attributes));
+            }
             else if (!isScheduleBreakCard(cell)) writeLayoutValue(cell, TASK_FULL_CARD_HEIGHT_ATTR,
                 Math.max(DEFAULT_TASK_CARD_HEIGHT, normalizeTaskCardHeight(next.height, DEFAULT_TASK_CARD_HEIGHT)));
         } else if (scheduled && (heightChanged || old.y !== next.y)) {
@@ -2932,11 +3043,25 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (create) graph.createVertexHandler = function (state) {
             const handler = create.apply(this, arguments);
             if (!handler || taskDisposed || !isTaskResizeTarget(state.cell)) return handler;
-            const start = handler.start, up = handler.mouseUp, resizeCell = handler.resizeCell;
+            const start = handler.start, up = handler.mouseUp, resizeCell = handler.resizeCell, updateHint = handler.updateHint;
             let gesture, releasing;
             handler.start = function (x, y, index) {
                 gesture = index >= 0 && index <= 7 ? captureTaskResize(this.state.cell) : null;
                 return start.apply(this, arguments);
+            };
+            handler.updateHint = function () {
+                updateHint?.apply(this, arguments);
+                if (!gesture || !this.hint || !this.unscaledBounds || this.index == null || this.index === 3 || this.index === 4) return;
+                const minutes = schedulePolicy.schedulePxToMinutes(this.unscaledBounds.height);
+                const range = formatScheduleTimeRange(gesture.startMinute, minutes);
+                if (!range) return;
+                const hours = Math.floor(minutes / 60), remainder = minutes % 60;
+                const duration = [hours && hours + 'h', remainder && remainder + 'm'].filter(Boolean).join(' ');
+                const title = this.hint.ownerDocument.createElement('strong');
+                title.textContent = range.replace('-', ' – ');
+                this.hint.replaceChildren(title, this.hint.ownerDocument.createElement('br'), duration);
+                this.hint.style.textAlign = 'center';
+                this.hint.style.left = this.bounds.x + Math.round((this.bounds.width - this.hint.clientWidth) / 2) + 'px';
             };
             handler.resizeCell = function (cell) {
                 if (!releasing || releasing.cell !== cell) return resizeCell.apply(this, arguments);
@@ -4001,7 +4126,11 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 for (const [key, value] of Object.entries(attributionByTaskKey?.get(schedulerTaskKey) || {})) setAttrNoUndo(card, key, value); // NEW: recreation retains an unambiguous logical task's original creator.
                 if (instructionOverridesByTaskKey && instructionOverridesByTaskKey.has(schedulerTaskKey)) setAttrNoUndo(card, TASK_INSTRUCTION_OVERRIDE_ATTR, instructionOverridesByTaskKey.get(schedulerTaskKey)); // CHANGE
                 const preservedAssignees = schedulerTaskKey && assignmentIdsByTaskKey && assignmentIdsByTaskKey.get ? assignmentIdsByTaskKey.get(schedulerTaskKey) : null;
-                if (preservedAssignees && preservedAssignees.length) setAttrNoUndo(card, TASK_ASSIGNEE_ROLE_IDS_ATTR, serializeTaskAssigneeRoleIds(preservedAssignees), true);
+                if (preservedAssignees) {
+                    const { roleIds, teamIds } = preservedAssignees;
+                    if (roleIds?.length) setAttrNoUndo(card, TASK_ASSIGNEE_ROLE_IDS_ATTR, serializeTaskAssigneeRoleIds(roleIds), true);
+                    if (teamIds?.length) setAttrNoUndo(card, TASK_ASSIGNEE_TEAM_IDS_ATTR, serializeTaskAssigneeRoleIds(teamIds), true);
+                }
 
                 if (grp) linkNewTask(grp, card); // CHANGE
                 refreshSelectedToolEstimate(card); // NEW: restored choices use the current saved task context.
@@ -4165,7 +4294,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (diff && !diff.legacyReplace && !diff.creates.length && !diff.updates.length && !diff.removes.length && !diff.missing.length) return source.records.map(record => ({ cellId: record.card.id, title: getAttr(record.card, 'title') })); // NEW: no-op regeneration must not recreate objects or advance attribution.
             const attributionByTaskKey = replacementTaskAttribution(source?.records || [], normalizedTasks); // NEW
             const preservation = planTaskAssignmentReplacement(source && source.records, normalizedTasks);
-            const assignmentIdsByTaskKey = new Map(preservation.preserved.map(entry => [entry.key, entry.roleIds]));
+            const assignmentIdsByTaskKey = new Map(preservation.preserved.map(entry => [entry.key, entry]));
             const instructionOverridesByTaskKey = new Map(preservation.preserved.filter(entry => entry.instructionOverride != null).map(entry => [entry.key, entry.instructionOverride])); // CHANGE
             const planningByTaskKey = new Map(preservation.preserved.map(entry => [entry.key, entry.planningAttributes])); // NEW
             const preserveCardIds = new Set(preservation.retainMissing.map(record => String(record.card && (record.card.id || (record.card.getId && record.card.getId())) || '')));
@@ -4534,10 +4663,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function getWeekScheduleHeightForCard(card) {
-        const duration = schedulePolicy.snapScheduleMinutes(getAttr(card, TASK_SCHEDULE_DURATION_MINUTES_ATTR), null)
-            || schedulePolicy.defaultScheduleDurationFromHours(getAttr(card, 'task_estimated_hours'))
-            || 60;
-        return schedulePolicy.scheduleMinutesToPx(duration);
+        return schedulePolicy.scheduleMinutesToPx(resolveStackScheduleDuration(scheduleRecord(card)));
     }
 
     function applyCardHeightForLaneTransition(card, sourceLaneKey, targetLaneKey) {
@@ -5220,6 +5346,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     let repairTimer = null;
     const taskOverlayGestureElements = [];
     const taskOverlayGestureRefreshers = new Set();
+    // Standalone plugin hosts can omit the Trellis desktop runtime.
+    const overlayViewport = window.TrellisOverlayViewport?.install(graph) || {
+        camera: () => ({ scale: graph.view.scale || 1 }),
+        fromView: value => value, fromModel: value => value, anchor: point => () => point,
+        follow(node, bounds, place) { place(bounds, graph.view.scale || 1); },
+        move(node, x, y) { node.style.left = Math.round(x) + 'px'; node.style.top = Math.round(y) + 'px'; },
+        forget() {}
+    };
     let taskOverlayGestureActive = false;
     let taskOverlayGestureRefreshScheduled = false;
     const userResizedWeekDayLaneKeys = new Set(); // NEW: separates deliberate hour edits from automatic swimlane geometry changes
@@ -5272,7 +5406,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     function skipsCardPlacementRepair(change) { // CHANGE
         const before = change.previous, after = change.cell?.value; // CHANGE
         if (!isKanbanCard(change.cell) || !before?.getAttribute || !after?.getAttribute) return false; // CHANGE
-        const fields = new Set([TASK_FULL_CARD_HEIGHT_ATTR, TASK_SCHEDULE_DURATION_MINUTES_ATTR, 'task_type_id', 'task_equipment_ids', 'task_planning_override_json', 'task_quantity_basis', 'task_quantity_value', 'task_estimated_hours', 'task_equipment_estimate_note']); // CHANGE
+        const fields = new Set([TASK_FULL_CARD_HEIGHT_ATTR, TASK_SCHEDULE_DURATION_MINUTES_ATTR, TASK_DURATION_BASELINE_ATTR, 'task_type_id', 'task_equipment_ids', 'task_planning_override_json', 'task_quantity_basis', 'task_quantity_value', 'task_estimated_hours', 'task_equipment_estimate_note']);
         const names = new Set([...Array.from(before.attributes, attribute => attribute.name), ...Array.from(after.attributes, attribute => attribute.name)]); // CHANGE
         const changed = [...names].filter(name => before.getAttribute(name) !== after.getAttribute(name)); // CHANGE
         return changed.some(name => fields.has(name)) && changed.every(name => fields.has(name) || name === 'lastEditedAt' || name === 'lastEditedByUserId'); // CHANGE
@@ -5535,8 +5669,70 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
     if (!preferences || !window.TrellisLocalView) installWeekDayLaneResizeOriginGuard();
 
+    // Join the native edit after the tiler has finished changing counts and geometry.
+    // Undo/redo replay the resulting values without recalculating against a half-restored planting.
+    function updateScheduleBookings(_sender, event) {
+        if (taskDisposed || renderingTaskView || graph.__trellisLocalViewChanging || graph.__trellisSharingApplying ||
+            graph.__trellisLocalView?.isApplying?.() || graph.__trellisLocalView?.isChanging?.()) return;
+        const edit = event.getProperty('edit');
+        const sources = new Map(), tasks = new Map();
+        const catalogs = new Set();
+        for (const change of edit.changes) {
+            const { cell, previous } = change;
+            if (!cell || !previous || (!previous.getAttribute && !change.geometry) || model.getCell(cell.id) !== cell) continue;
+            const changed = (...keys) => previous.getAttribute && keys.some(key => previous.getAttribute(key) !== getAttr(cell, key));
+            if (isKanbanCard(cell)) {
+                if (changed('task_type_id', 'task_equipment_ids', 'task_complexity', 'task_quantity_basis',
+                    'task_quantity_value', 'task_planning_override_json', 'trellis_reference_pin', 'scheduler_task_key', LINK_ATTR) && !tasks.has(cell)) {
+                    tasks.set(cell, previous);
+                }
+            } else if (getAttr(cell, 'tiler_group') === '1' || getAttr(cell, 'garden_bed') === '1') {
+                const size = sources.get(cell.id) || {};
+                size.count ||= changed('plant_count_actual', 'plant_count');
+                size.area ||= (change.geometry && (previous.width !== change.geometry.width || previous.height !== change.geometry.height)) ||
+                    changed('spacing_cm', 'spacing_x_cm', 'spacing_y_cm', 'plant_count_actual', 'disabled_plants');
+                size.rules ||= changed('trellis_reference_pin');
+                if (size.count || size.area || size.rules) sources.set(cell.id, size);
+            } else if (changed('trellis_references_json', 'equipment_inventory_json', 'task_type_registry_json')) catalogs.add(cell);
+        }
+        if (sources.size || catalogs.size) {
+            for (const cell of Object.values(model.cells || {})) {
+                if (!isKanbanCard(cell) || tasks.has(cell)) continue;
+                if ([...getLinkSet(cell)].some(id => sources.has(id)) ||
+                    (catalogs.size && catalogs.has(graph.__trellisEquipment?.planningGarden?.(cell)))) tasks.set(cell, null);
+            }
+        }
+        for (const [card, previous] of tasks) {
+            if (!canEditTaskPlanning(card) || isScheduleBreakCard(card) || !canChangeLayout(card)) continue;
+            const inputs = scheduleInputs(card);
+            if (!inputs) continue;
+            const before = previous ? scheduleInputs(Object.assign(Object.create(card), { value: previous })) : lastScheduleInputs.get(card);
+            lastScheduleInputs.set(card, inputs);
+            const baseline = parseJsonObject(getAttr(card, TASK_DURATION_BASELINE_ATTR));
+            if (sameScheduleInputs(before, inputs) && (!baseline || manualScheduleMinutes(baseline, inputs) != null)) continue;
+            if (!previous && !before && !baseline) {
+                const derived = !getAttr(card, 'task_quantity_value');
+                const relevant = [...getLinkSet(card)].some(id => {
+                    const size = sources.get(id);
+                    return size?.rules || (derived && (inputs.unit === 'plants' && size?.count || inputs.unit === 'm2' && size?.area));
+                });
+                if (!relevant && !(catalogs.size && inputs.hours != null && Number(inputs.hours) !== Number(getAttr(card, 'task_estimated_hours')))) continue;
+            }
+            const attributes = updatedBooking(card, inputs);
+            if (inputs.hours != null) attributes.task_estimated_hours = inputs.hours;
+            if (Object.keys(attributes).some(key => getAttr(card, key) !== (attributes[key] == null ? null : String(attributes[key])))) {
+                model.setValue(card, cloneCardValueWithAttributes(card, attributes));
+            }
+        }
+    }
+    if (mxEvent.BEFORE_UNDO) {
+        model.addListener(mxEvent.BEFORE_UNDO, updateScheduleBookings);
+        taskDisposers.push(() => model.removeListener(updateScheduleBookings));
+    }
+
     model.addListener(mxEvent.CHANGE, function (_sender, evt) {
         const edit = evt.getProperty('edit');
+        if (edit?.undone || edit?.redone) lastScheduleInputs = new WeakMap();
         const changes = collectChangedKanbanCards(edit);
         scheduleKanbanRepair(changes.cards, changes.boards, changes.invalidPlacements, changes.laneWidthChanges, changes.laneHourChanges, changes.fullLaneHeightChanges, changes.weekBoardHeightChanges); // CHANGE: defer mutation out of CHANGE event
     });
@@ -5911,7 +6107,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function clearTransientUnseenHighlights() {
-        transientUnseenHighlightOverlays.forEach(overlay => { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); });
+        transientUnseenHighlightOverlays.forEach(overlay => { overlayViewport.forget(overlay); overlay.remove(); });
         transientUnseenHighlightOverlays.clear();
     }
 
@@ -5919,10 +6115,12 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const host = overlay && overlay.parentNode;
         const bounds = getCellVisualBounds(card, host);
         if (!bounds) return false;
-        overlay.style.left = Math.max(0, Math.round(bounds.x - 3)) + 'px';
-        overlay.style.top = Math.max(0, Math.round(bounds.y - 3)) + 'px';
-        overlay.style.width = Math.max(0, Math.round(bounds.width + 6)) + 'px';
-        overlay.style.height = Math.max(0, Math.round(bounds.height + 6)) + 'px';
+        overlayViewport.follow(overlay, bounds, box => {
+            overlay.style.left = Math.round(box.x - 3) + 'px';
+            overlay.style.top = Math.max(0, Math.round(box.y - 3)) + 'px';
+            overlay.style.width = Math.round(box.width + 6) + 'px';
+            overlay.style.height = Math.round(box.height + 6) + 'px';
+        });
         return true;
     }
 
@@ -6244,7 +6442,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         for (const [board, days] of requested) for (const day of days) { // NEW
             const records = collectBoardCards(board).filter(({ card, laneKey }) => // NEW
                 getAttr(card, TASK_ASSIGNED_DAY_ATTR) === day && (isScheduleBreakCard(card) || getEffectiveWorkflowState(card.value, laneKey) !== 'STAGED') // NEW
-            ).map(({ card }, index) => ({ id: card.id, cell: card, source: card.value, fallbackIndex: index })); // NEW
+            ).map(({ card }, index) => ({ ...scheduleRecord(card), fallbackIndex: index }));
             records.sort((a, b) => compareDateScopedScheduleOrderRecords(a, b, day)); // NEW
             const weekStart = getTaskWeekStartISO(day), dayIndex = Math.round((parseTaskCalendarISO(day).dayNumber - parseTaskCalendarISO(weekStart).dayNumber)); // NEW
             const hours = schedulePolicy.resolveWeekWorkHours(getAttr(board, TASK_WORK_HOURS_DEFAULTS_ATTR), getAttr(board, TASK_WORK_HOURS_WEEK_OVERRIDES_ATTR), weekStart); // NEW
@@ -6641,19 +6839,27 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (!selected.length || raw.length !== selected.length || selected.some(isScheduleBreakCard)) return null;
         const board = findBoardAncestor(selected[0]);
         if (!board || getBoardViewMode(board) !== 'WEEK' || selected.some(card => findBoardAncestor(card) !== board)) return null;
-        return { board, cards: selected, roster: getBoardRoleRoster(board) };
+        return { board, cards: selected, ...assignmentRoster(board) };
     }
 
-    function applyTaskAssignmentSets(cards, nextIdsByCard) { // NEW: one undoable transaction for single or bulk assignment
+    function applyTaskAssignmentSets(cards, nextIdsByCard, nextTeamsByCard) { // NEW: one undoable transaction for single or bulk assignment
         const context = getAssignmentSelectionContext(cards);
         if (!context || !nextIdsByCard || typeof nextIdsByCard.get !== 'function') return 0;
-        const changes = context.cards.map(card => ({ card, serialized: serializeTaskAssigneeRoleIds(nextIdsByCard.get(card)) }))
-            .filter(entry => entry.serialized !== serializeTaskAssigneeRoleIds(getTaskAssigneeRoleIds(entry.card)));
+        const changes = [];
+        for (const card of context.cards) {
+            const attributes = {};
+            for (const [key, next] of [[TASK_ASSIGNEE_ROLE_IDS_ATTR, nextIdsByCard], [TASK_ASSIGNEE_TEAM_IDS_ATTR, nextTeamsByCard]]) {
+                if (!next?.has(card)) continue;
+                const serialized = serializeTaskAssigneeRoleIds(next.get(card));
+                if (serialized !== serializeTaskAssigneeRoleIds(getAttr(card, key))) attributes[key] = serialized;
+            }
+            if (Object.keys(attributes).length) changes.push({ card, attributes });
+        }
         if (!changes.length) return 0; // NEW: a no-op draft creates no undo transaction
         return runTrellisHistoryTransaction({ category: "Assignments", action: "assign", origin: "Garden_Task_Manager", title: "Update task assignments", affectedCellIds: historyCellIds(changes.map(entry => entry.card)) }, function () {
             model.beginUpdate();
             try {
-                changes.forEach(entry => model.setValue(entry.card, cloneCardValueWithAttributes(entry.card, { [TASK_ASSIGNEE_ROLE_IDS_ATTR]: entry.serialized })));
+                changes.forEach(entry => model.setValue(entry.card, cloneCardValueWithAttributes(entry.card, entry.attributes)));
             } finally {
                 model.endUpdate();
             }
@@ -6856,6 +7062,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const existingIds = equipment.readEquipmentIds(Object.prototype.hasOwnProperty.call(existing, 'equipmentIds') ? existing.equipmentIds : getAttr(card, 'task_equipment_ids')) || []; // NEW
             if (patch.equipmentIds.some(id => !existingIds.includes(id) && !result.context.inventory.some(eq => eq.id === id))) throw new Error('A selected tool is unavailable in an affected task’s reference version.'); // CHANGE
         } // NEW
+        const inputs = scheduleInputs(detached, result);
+        if (!sameScheduleInputs(scheduleInputs(card), inputs)) Object.assign(attributes, updatedBooking(card, inputs));
         if (result.estimate.estimatedHours != null) attributes.task_estimated_hours = String(result.estimate.estimatedHours); // CHANGE
         attributes.task_equipment_estimate_note = result.estimate.estimatedHours == null ? 'Previous estimate retained: ' + result.estimate.problems.join(' ') : result.estimate.problems.join(' ') || null; // CHANGE
         return { card, next: cloneCardValueWithAttributes(card, attributes) };
@@ -7202,24 +7410,30 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     } // NEW
 
     // Include off-page and year-hidden work. Opening the list never switches board views.
-    function teamWorkload(roles) {
+    function teamWorkload(roles, requestedTeams = []) {
+        const teamIds = new Set(requestedTeams), cache = new Map();
         const ids = new Set(roles.map(cellId)), today = todayISO(), result = [];
         const users = graph.__trellisUsers || window.Trellis?.users;
         const visit = cell => {
             if (isKanbanCard(cell)) {
                 if (isScheduleBreakCard(cell) || isCompletedPlanningTask(cell.value)) return;
-                const assignees = getTaskAssigneeRoleIds(cell).filter(id => ids.has(id));
-                if (!assignees.length || users?.canReadCell?.(cell) === false) return;
+                const direct = getTaskAssigneeRoleIds(cell).filter(id => ids.has(id));
+                const assignedTeams = getTaskAssigneeTeamIds(cell);
+                if ((!direct.length && !assignedTeams.length) || users?.canReadCell?.(cell) === false) return;
                 const board = findBoardAncestor(cell);
                 if (!board || getEffectiveWorkflowState(cell.value, getAttr(model.getParent(cell), 'lane_key')) === 'DONE') return;
+                const teams = assignedTeams.length ? resolveTaskAssignments(cell, board, cache).teams
+                    .filter(team => team.eligible && (!teamIds.size || teamIds.has(team.id))) : [];
+                const assignees = [...new Set([...direct, ...teams.flatMap(team => team.ids.filter(id => ids.has(id)))])];
+                if (!assignees.length && !teams.some(team => teamIds.has(team.id))) return;
                 const date = [TASK_ASSIGNED_DAY_ATTR, 'end', 'start'].map(key => getAttr(cell, key)).find(parseTaskCalendarISO) || '';
                 result.push({ card: cell, title: getAttr(cell, 'title') || 'Task', board: getAttr(board, 'label') || 'Task board',
-                    date, overdue: !!date && date < today, assignees });
+                    date, overdue: !!date && date < today, assignees, direct, teams });
                 return;
             }
             for (const child of immediateChildren(cell)) visit(child);
         };
-        if (ids.size) visit(model.getRoot());
+        if (ids.size || teamIds.size) visit(model.getRoot());
         return result.sort((a, b) => (a.date || 'z').localeCompare(b.date || 'z') || a.title.localeCompare(b.title));
     }
 
@@ -7228,7 +7442,16 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         createPlotTask,
         fieldScheduleForTasks, // NEW: read-only agenda projection shared with the Android exporter.
         listPlanningTasks: listEquipmentPlanningTasks, gardenForTask: gardenForPlanningTask, canEditTaskPlanning, taskPlanningSeriesInfo, applyTaskPlanningChange, // NEW
-        validPlanningAssigneeIds: card => resolveCardAssigneeProfiles(card, findBoardAncestor(card)).filter(profile => profile.eligible).map(profile => profile.id), // NEW
+        resolveTaskAssignments,
+        validPlanningAssigneeIds(card) {
+            // A single person may hold distinct roles on linked boards.
+            const crew = new Map();
+            for (const profile of resolveTaskAssignments(card).effective) {
+                const userId = getAttr(profile.cell, 'trellis_role_user_id');
+                crew.set(userId ? 'user:' + userId : 'role:' + profile.id, profile.id);
+            }
+            return [...crew.values()];
+        },
         getRepeatLinkVisibility, revealLinkedTaskOccurrence, // NEW: late-bound connector policy and normal task navigation
         createRoadmapTaskInBoard, getBoardRoleRoster, linkRoadmapAssigneesToBoard, // NEW
         listBoardsInTaskModule: function (moduleCell) { const boards = findBoardsIn(moduleCell); return [boards.main].concat(boards.secondary).filter(Boolean).map(board => ({ id: String(board.id), name: getAttr(board, 'label') || graph.convertValueToString(board), role: board === boards.main ? 'main' : 'secondary' })); }, // NEW
@@ -7305,7 +7528,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 return { x: rect.left - hostRect.left + (host.scrollLeft || 0), y: rect.top - hostRect.top + (host.scrollTop || 0), width: rect.width, height: rect.height, source: 'domRect' };
             }
         }
-        return { x: Number(state.x) || 0, y: Number(state.y) || 0, width: Number(state.width) || 0, height: Number(state.height) || 0, source: 'mxCellState' };
+        return { ...overlayViewport.fromView(state), source: 'mxCellState' };
     }
 
     function getCellVisualBounds(cell, host) {
@@ -7326,7 +7549,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             }
             cur = model.getParent ? model.getParent(cur) : null;
         }
-        return width > 0 || height > 0 ? { x, y, width, height, source: 'geometry' } : null;
+        return width > 0 || height > 0 ? { ...overlayViewport.fromModel({ x, y, width, height }), source: 'geometry' } : null;
     }
 
     function getCellStateBounds(cells, host) {
@@ -7357,7 +7580,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const topBase = bounds.y;
         const yOffset = Number.isFinite(Number(extraY)) ? Number(extraY) : 0;
         const xOffset = Number.isFinite(Number(extraX)) ? Number(extraX) : 0;
-        element.style.left = Math.max(0, Math.round(left + xOffset)) + 'px';
+        element.style.left = Math.round(left + xOffset) + 'px';
         if (below) element.style.top = Math.max(0, Math.round(topBase + bounds.height + 6 + yOffset)) + 'px';
         else if (above) element.style.top = Math.max(0, Math.round(topBase - element.offsetHeight - 6 - yOffset)) + 'px';
         else element.style.top = Math.max(0, Math.round(topBase + yOffset)) + 'px';
@@ -7367,7 +7590,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     function positionDomOverlayFromCellState(element, cell, below, above, extraY, extraX) {
         const state = graph.view && graph.view.getState ? graph.view.getState(cell) : null;
         const hostBounds = getStateHostBounds(cell, state, element && element.parentNode);
-        return positionDomOverlayFromBounds(element, hostBounds, below, above, extraY, extraX);
+        if (!hostBounds) return false;
+        const height = above ? element.offsetHeight : 0;
+        overlayViewport.follow(element, hostBounds, box => {
+            const y = below ? box.y + box.height + 6 + extraY : box.y - height - 6 - extraY;
+            overlayViewport.move(element, box.x + extraX, Math.max(0, y));
+        });
+        return true;
     }
 
     function positionDomOverlayFromCellStateUnclamped(element, cell, below, above, extraY, extraX) {
@@ -7442,6 +7671,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function unregisterTaskOverlayGestureElement(element) {
+        overlayViewport.forget(element);
         const index = taskOverlayGestureElements.indexOf(element);
         if (index >= 0) taskOverlayGestureElements.splice(index, 1);
     }
@@ -7536,14 +7766,16 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
     function addGraphViewRefreshListener(refresh) {
         if (!refresh) return;
-        if (graph.view && graph.view.addListener) {
-            graph.view.addListener(mxEvent.SCALE, refresh);
-            graph.view.addListener(mxEvent.TRANSLATE, refresh);
-            graph.view.addListener(mxEvent.SCALE_AND_TRANSLATE, refresh);
+        if (!graph.__trellisOverlayViewport) {
+            for (const name of [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE].filter(Boolean)) graph.view.addListener(name, refresh);
+            listenTaskDom(graph.container, 'scroll', refresh, false);
+        }
+        // mxGraph treats an undefined event name as a wildcard. Some builds
+        // omit REPAINT, in which case this would rebuild controls on every pinch.
+        if (mxEvent.REPAINT && graph.view && graph.view.addListener) {
             graph.view.addListener(mxEvent.REPAINT, refresh);
         }
         if (model.addListener) model.addListener(mxEvent.CHANGE, refresh);
-        if (graph.container && graph.container.addEventListener) graph.container.addEventListener('scroll', refresh, { passive: true });
     }
 
     function setPagingSelectionCells(cells) {
@@ -7707,10 +7939,15 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const bounds = getCellVisualBounds(state.lane, host);
         const geo = state.lane && (state.lane.getGeometry ? state.lane.getGeometry() : state.lane.geometry);
         if (!bounds || !geo || bounds.width <= 0 || bounds.height <= 0) return false;
-        const effectiveScale = Math.min(bounds.width / Math.max(1, Number(geo.width) || bounds.width), bounds.height / Math.max(1, Number(geo.height) || bounds.height));
         const measured = node.element.getBoundingClientRect ? node.element.getBoundingClientRect() : null;
         const pagerWidth = Math.max(1, Math.round(Number(node.element.offsetWidth) || (measured && measured.width) || 168));
         const pagerHeight = Math.max(1, Math.round(Number(node.element.offsetHeight) || (measured && measured.height) || 28));
+        overlayViewport.follow(node.element, bounds, box => placeLanePager(node, box, geo, pagerWidth, pagerHeight));
+        return true;
+    }
+
+    function placeLanePager(node, bounds, geo, pagerWidth, pagerHeight) {
+        const effectiveScale = Math.min(bounds.width / Math.max(1, Number(geo.width) || bounds.width), bounds.height / Math.max(1, Number(geo.height) || bounds.height));
         const fitScale = Math.max(0.001, Math.min(1, Math.max(0, (bounds.width - 8) / pagerWidth), Math.max(0, (bounds.height - 4) / pagerHeight))); // CHANGE: low zoom scales the retained controls instead of hiding them
         const scaledWidth = pagerWidth * fitScale;
         const scaledHeight = pagerHeight * fitScale;
@@ -7724,7 +7961,6 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         node.element.style.top = Math.round(maxTop >= minTop ? Math.max(minTop, Math.min(maxTop, idealTop)) : bounds.y + 2) + 'px';
         node.element.style.transformOrigin = 'top center';
         node.element.style.transform = 'translateX(-50%) scale(' + fitScale.toFixed(3) + ')';
-        return true;
     }
 
     function installLanePagerOverlay() {
@@ -7800,6 +8036,11 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const bounds = getCellVisualBounds(lane, host);
         const geo = lane && (lane.getGeometry ? lane.getGeometry() : lane.geometry);
         if (!bounds || !geo || bounds.width <= 0 || bounds.height <= 0) return false;
+        overlayViewport.follow(node.element, bounds, box => placeStagedSearch(node, box, geo));
+        return true;
+    }
+
+    function placeStagedSearch(node, bounds, geo) {
         const effectiveScale = Math.min(bounds.width / Math.max(1, Number(geo.width) || bounds.width), bounds.height / Math.max(1, Number(geo.height) || bounds.height));
         const width = Math.max(80, Math.min(240, Math.round(bounds.width - 12)));
         const height = 28;
@@ -7812,7 +8053,6 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         node.element.style.top = Math.round(bounds.y + Math.max(2, 6 * effectiveScale)) + 'px';
         node.element.style.transformOrigin = 'top center';
         node.element.style.transform = 'translateX(-50%) scale(' + fitScale.toFixed(3) + ')';
-        return true;
     }
 
     function installWeekStagedSearchOverlay() {
@@ -7886,14 +8126,19 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     function makeRoleAvatarNode(profile, size, onClick) {
-        const button = document.createElement('button');
+        const button = document.createElement(onClick === null ? 'span' : 'button');
         button.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
         button.type = 'button';
         button.className = 'trellis-task-assignee-avatar';
         button.setAttribute('aria-label', 'Go to ' + profile.name + ' — ' + profile.roleTitle);
         button.title = profile.name + ' — ' + profile.roleTitle + (profile.eligible ? '' : ' (unavailable)');
         button.style.cssText = 'box-sizing:border-box;width:' + size + 'px;height:' + size + 'px;min-width:' + size + 'px;border-radius:50%;border:' + (profile.eligible ? '1px solid var(--trellis-surface-base,#fff)' : '2px solid #D97706') + ';padding:0;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;color:#fff;font:bold ' + Math.max(8, Math.round(size * 0.45)) + 'px Arial,sans-serif;line-height:1;background:' + roleAvatarColor(profile.id) + ';cursor:' + (profile.cell ? 'pointer' : 'default') + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        button.textContent = roleInitials(profile.name);
+        if (profile.team) {
+            button.classList.add('trellis-task-team-badge');
+            button.style.background = '#2563eb';
+            button.setAttribute('aria-label', 'Show assignments for ' + profile.name);
+            button.innerHTML = '<svg viewBox="0 0 24 24" width="90%" height="90%" fill="currentColor" aria-hidden="true"><circle cx="12" cy="7" r="4"/><circle cx="4" cy="9" r="2.6"/><circle cx="20" cy="9" r="2.6"/><path d="M5 21v-3a7 6 0 0 1 14 0v3zM0 18v-2q0-4 6-3-2 2-2 5zm24 0v-2q0-4-6-3 2 2 2 5z"/></svg>';
+        } else button.textContent = roleInitials(profile.name);
         if (profile.imageSource) {
             const image = document.createElement('img');
             image.alt = '';
@@ -7903,9 +8148,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             button.appendChild(image);
             window.TrellisSplashEnhancements?.decoratePhotoFrame?.(button, { shape: 'circle', nativeBorder: true, statusBorder: !profile.eligible }); // NEW: retain the existing compact geometry and unavailable-role warning border.
         }
+        if (onClick === null) { button.setAttribute('aria-hidden', 'true'); return button; }
         button.addEventListener('mousedown', consumeDomEvent);
         button.addEventListener('mouseup', consumeDomEvent);
-        button.addEventListener('click', function (evt) { consumeDomEvent(evt); if (profile.cell && onClick) onClick(profile); });
+        button.addEventListener('click', function (evt) { consumeDomEvent(evt); if (onClick && (profile.cell || profile.team)) onClick(profile); });
         return button;
     }
 
@@ -7928,7 +8174,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
     function navigateToRoleProfile(profile) {
         const roleCard = profile && profile.cell;
-        if (!roleCard || !model.getCell(profile.id)) return;
+        if (!roleCard || model.getCell(cellId(roleCard)) !== roleCard) return;
         model.beginUpdate();
         try {
             let current = roleCard;
@@ -7943,43 +8189,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (graph.scrollCellToVisible) graph.scrollCellToVisible(roleCard, true);
     }
 
-    let assigneeNamesPopover = null;
-    function closeAssigneeNamesPopover() {
-        if (assigneeNamesPopover && assigneeNamesPopover.parentNode) assigneeNamesPopover.parentNode.removeChild(assigneeNamesPopover);
-        assigneeNamesPopover = null;
-    }
-
-    function showAssigneeNamesPopover(anchor, profiles) {
-        closeAssigneeNamesPopover();
-        const host = ensureTaskControlOverlayHost();
-        if (!host) return;
-        const popover = document.createElement('div');
-        popover.className = 'trellis-task-assignee-names-popover';
-        popover.classList.add('trellis-surfaces'); // NEW: detached people picker inherits the personal dialog palette.
-        popover.setAttribute('role', 'dialog');
-        popover.setAttribute('aria-label', 'Assigned people');
-        popover.style.cssText = 'position:absolute;min-width:220px;max-width:320px;max-height:260px;overflow:auto;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:5px;box-shadow:0 3px 12px rgba(0,0,0,.22);pointer-events:auto;font:12px Arial,sans-serif;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        profiles.forEach(profile => {
-            const row = document.createElement('div');
-            row.style.cssText = 'width:100%;display:flex;gap:7px;align-items:center;border:0;background:transparent;text-align:left;padding:4px;cursor:' + (profile.cell ? 'pointer' : 'default') + ';';
-            row.appendChild(makeRoleAvatarNode(profile, 24, function (target) { closeAssigneeNamesPopover(); navigateToRoleProfile(target); }));
-            const text = document.createElement('button');
-            text.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
-            text.type = 'button';
-            text.disabled = !profile.cell;
-            text.textContent = profile.name + ' — ' + profile.roleTitle + (profile.eligible ? '' : ' (unavailable)');
-            text.style.cssText = 'flex:1;border:0;background:transparent;padding:0;text-align:left;font:12px Arial,sans-serif;cursor:' + (profile.cell ? 'pointer' : 'default') + ';';
-            text.addEventListener('click', function (evt) { consumeDomEvent(evt); if (profile.cell) { closeAssigneeNamesPopover(); navigateToRoleProfile(profile); } });
-            row.appendChild(text);
-            popover.appendChild(row);
-        });
-        host.appendChild(popover);
-        const hostRect = host.parentNode && host.parentNode.getBoundingClientRect ? host.parentNode.getBoundingClientRect() : { left: 0, top: 0 };
-        const anchorRect = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 0, bottom: 0 };
-        popover.style.left = Math.max(0, Math.round(anchorRect.left - hostRect.left)) + 'px';
-        popover.style.top = Math.max(0, Math.round(anchorRect.bottom - hostRect.top + 4)) + 'px';
-        assigneeNamesPopover = popover;
-    }
+    let editBadgeAssignments;
 
     function installWeekAssigneeBadgeLayer() {
         if (graph.__trellisTaskAssigneeBadgesInstalled || !document || !document.createElement) return;
@@ -8011,8 +8221,63 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             stack.appendChild(collapse);
         }
 
-        function renderCardBadge(card, board) {
-            const profiles = resolveCardAssigneeProfiles(card, board);
+        function renderTeamDetails(stack, card, board, assignment) {
+            stack.classList.add('trellis-task-assignee-names-popover', 'trellis-surfaces');
+            stack.setAttribute('role', 'dialog');
+            stack.setAttribute('aria-label', 'Assigned to');
+            stack.style.cssText += 'width:270px;max-width:calc(100vw - 16px);max-height:min(320px,60vh);overflow:auto;align-items:stretch;transform:none;font:12px Arial,sans-serif;color:var(--trellis-surface-ink,#111);padding:6px;';
+            const title = document.createElement('strong');
+            title.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:3px';
+            title.textContent = 'Assigned to';
+            appendAssigneeCollapsePill(title, requestRefresh);
+            title.lastChild.textContent = '×';
+            stack.appendChild(title);
+            function entry(profile, heading) {
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.dataset.trellisButtonException = 'avatar';
+                row.style.cssText = 'display:flex;align-items:center;gap:5px;text-align:left;border:0;background:transparent;color:inherit;padding:4px;overflow-wrap:anywhere;cursor:pointer;font:inherit;';
+                if (heading) { row.dataset.trellisSurface = 'inset'; row.style.fontWeight = '700'; }
+                else row.style.paddingLeft = '18px';
+                const image = makeRoleAvatarNode(profile, 20, null);
+                row.append(image, profile.name + ' · ' + profile.roleTitle);
+                row.disabled = !profile.cell;
+                row.addEventListener('click', evt => {
+                    consumeDomEvent(evt);
+                    collapseExpandedAssigneeCard(requestRefresh);
+                    navigateToRoleProfile(profile);
+                });
+                stack.appendChild(row);
+            }
+            for (const team of assignment.teams) {
+                entry(team, true);
+                team.members.forEach(member => entry(member, false));
+            }
+            if (assignment.direct.length) {
+                const label = document.createElement('strong');
+                label.textContent = 'Direct assignments';
+                label.style.padding = '4px';
+                stack.appendChild(label);
+                assignment.direct.forEach(profile => entry(profile, false));
+            }
+            if (getBoardViewMode(board) === 'WEEK' && graph.isCellEditable?.(card) !== false) {
+                const edit = document.createElement('button');
+                edit.type = 'button';
+                edit.textContent = 'Edit assignments';
+                applyTaskButtonStyle(edit, 'open', { compact: true });
+                edit.style.alignSelf = 'flex-end';
+                edit.addEventListener('click', evt => {
+                    consumeDomEvent(evt);
+                    collapseExpandedAssigneeCard(requestRefresh);
+                    editBadgeAssignments?.(card);
+                });
+                stack.appendChild(edit);
+            }
+        }
+
+        function renderCardBadge(card, board, cache) {
+            const assignment = resolveTaskAssignments(card, board, cache);
+            const profiles = [...assignment.teams, ...assignment.direct];
             const cardId = String(card && card.id || '');
             if (!profiles.length || !cardId) { if (expandedAssigneeCardId === cardId) expandedAssigneeCardId = ''; return; }
             const state = graph.view && graph.view.getState ? graph.view.getState(card) : null;
@@ -8023,12 +8288,15 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             stack.className = expanded ? 'trellis-task-assignee-stack trellis-task-assignee-stack-expanded' : 'trellis-task-assignee-stack';
             stack.title = profiles.map(profile => profile.name + ' — ' + profile.roleTitle + (profile.eligible ? '' : ' (unavailable)')).join('\n');
             stack.style.cssText = expanded ? 'position:absolute;display:flex;flex-direction:column;gap:3px;align-items:flex-end;pointer-events:auto;left:' + Math.round(bounds.x + bounds.width - 4) + 'px;top:' + Math.round(bounds.y + 2) + 'px;transform:translateX(-100%);box-sizing:border-box;padding:3px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#6B7280);border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.18);z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';' : 'position:absolute;display:flex;align-items:center;pointer-events:auto;left:' + Math.round(bounds.x + bounds.width - 4) + 'px;top:' + Math.round(bounds.y + 2) + 'px;transform:translateX(-100%);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-            profiles.slice(0, expanded ? profiles.length : 3).forEach((profile, index) => {
-                const avatar = expanded ? makeRoleAssigneePillNode(profile, navigateToRoleProfile) : makeRoleAvatarNode(profile, 16, navigateToRoleProfile);
+            const details = expanded && assignment.teams.length > 0;
+            const expand = () => { expandedAssigneeCardId = cardId; requestRefresh(); };
+            if (details) renderTeamDetails(stack, card, board, assignment);
+            else profiles.slice(0, expanded ? profiles.length : 3).forEach((profile, index) => {
+                const avatar = expanded ? makeRoleAssigneePillNode(profile, navigateToRoleProfile) : makeRoleAvatarNode(profile, 16, profile.team ? expand : navigateToRoleProfile);
                 if (!expanded && index) avatar.style.marginLeft = '-4px';
                 stack.appendChild(avatar);
             });
-            if (expanded) appendAssigneeCollapsePill(stack, requestRefresh);
+            if (expanded && !details) appendAssigneeCollapsePill(stack, requestRefresh);
             if (!expanded && profiles.length > 3) {
                 const more = document.createElement('button');
                 more.dataset.trellisButtonException = 'avatar'; // CHANGE: preserve the documented avatar control geometry.
@@ -8043,11 +8311,25 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 stack.appendChild(more);
             }
             layer.appendChild(stack);
+            overlayViewport.follow(stack, bounds, box => {
+                if (details) {
+                    const { scrollTop, clientHeight } = graph.container;
+                    const right = box.x + box.width + 6;
+                    const bottom = scrollTop + clientHeight - stack.offsetHeight - 4;
+                    overlayViewport.move(stack, right, Math.max(scrollTop + 4, Math.min(box.y, bottom)));
+                } else {
+                    const compactTeam = !expanded && assignment.teams.length && (box.height < 60 || box.width < 155);
+                    stack.style.transform = compactTeam ? 'none' : 'translateX(-100%)';
+                    overlayViewport.move(stack, box.x + box.width + (compactTeam ? 6 : -4), box.y + 2);
+                }
+            }, !!details);
         }
 
         function refresh() {
+            const cache = new Map();
             const expectedExpandedCardId = expandedAssigneeCardId;
             let renderedExpandedCard = false;
+            Array.from(layer.children).forEach(overlayViewport.forget);
             layer.innerHTML = '';
             if (isTeamPermissionModeActiveForTaskOverlay()) { layer.style.display = 'none'; return; } // NEW
             if (taskOverlayGestureActive) { layer.style.display = 'none'; return; }
@@ -8056,8 +8338,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 if (!cell) return;
                 if (isBoardCell(cell) && ['WEEK', 'FULL'].indexOf(getBoardViewMode(cell)) >= 0) {
                     collectBoardCards(cell).forEach(entry => {
-                        if (!isScheduleBreakCard(entry.card) && getTaskAssigneeRoleIds(entry.card).length) {
-                            renderCardBadge(entry.card, cell);
+                        if (!isScheduleBreakCard(entry.card) && hasTaskAssignees(entry.card.value)) {
+                            renderCardBadge(entry.card, cell, cache);
                             renderedExpandedCard = renderedExpandedCard || (!!expectedExpandedCardId && String(entry.card && entry.card.id || '') === expectedExpandedCardId);
                         }
                     });
@@ -8075,6 +8357,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         graph.addListener('linksChanged', requestRefresh);
         listenTaskDom(window, 'trellisHistoryAfterRestore', requestRefresh); // CHANGE
         listenTaskDom(window, 'trellisRoleAvatarsChanged', requestRefresh); // NEW: profile photos refresh the assignee badge layer without touching task edits.
+        listenTaskDom(document, 'mousedown', evt => {
+            if (expandedAssigneeCardId && !layer.contains(evt.target) && layer.querySelector('.trellis-task-assignee-names-popover')) collapseExpandedAssigneeCard(requestRefresh);
+        }, true);
         listenTaskDom(document, 'keydown', function (evt) { if (expandedAssigneeCardId && (evt.key === 'Escape' || evt.keyCode === 27)) { consumeDomEvent(evt); collapseExpandedAssigneeCard(requestRefresh); } }); // CHANGE
         requestRefresh();
     }
@@ -8352,6 +8637,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         }
 
         function clearOverlay() {
+            overlayViewport.forget(overlay);
             overlay.style.display = 'none';
             overlay.innerHTML = '';
         }
@@ -8359,12 +8645,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         function addHourMark(fragment, labelWidth, gridLeft, gridWidth, y, minute, isBoundary) {
             const line = document.createElement('div');
             line.className = 'trellis-task-week-time-grid-line';
-            line.style.cssText = 'position:absolute;left:' + Math.round(gridLeft) + 'px;top:' + Math.round(y) + 'px;width:' + Math.round(gridWidth) + 'px;border-top:1px solid ' + (isBoundary ? 'var(--trellis-surface-border,#CBD5E1)' : 'var(--trellis-surface-border,#E5E7EB)') + ';height:0;'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            line.style.cssText = 'position:absolute;left:' + gridLeft + 'px;top:' + y + 'px;width:' + gridWidth + 'px;border-top:1px solid ' + (isBoundary ? 'var(--trellis-surface-border,#CBD5E1)' : 'var(--trellis-surface-border,#E5E7EB)') + ';height:0;transform-origin:0 0;transform:scaleY(var(--hour-inverse));';
             fragment.appendChild(line);
             const label = document.createElement('div');
             label.className = 'trellis-task-week-time-label';
             label.textContent = formatScheduleClockMinute(minute);
-            label.style.cssText = 'position:absolute;left:0;top:' + Math.max(0, Math.round(y - 7)) + 'px;width:' + Math.round(labelWidth) + 'px;text-align:right;white-space:nowrap;';
+            // Keep the text at its natural width even when the gutter is very narrow.
+            label.style.cssText = 'position:absolute;left:' + labelWidth + 'px;top:' + y + 'px;width:max-content;white-space:nowrap;transform-origin:right top;transform:translateX(-100%) scale(var(--hour-inverse)) translateY(' + (y ? -7 : 0) + 'px);';
             fragment.appendChild(label);
         }
 
@@ -8380,7 +8667,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const timeScale = schedulePolicy.buildWeekTimeScale(getBoardWeekWorkHours(board));
             if (!timeScale.active) { clearOverlay(); return; }
             const boardBounds = getCellVisualBounds(board, host);
-            const viewScale = graph.view && Number(graph.view.scale) > 0 ? Number(graph.view.scale) : 1;
+            const viewScale = overlayViewport.camera().scale;
             const firstGeo = model.getGeometry(firstLane);
             const lastGeo = model.getGeometry(lastLane);
             if (!boardBounds || !firstGeo || !lastGeo) { clearOverlay(); return; }
@@ -8389,10 +8676,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const gridLeft = labelWidth + scaledGap;
             const gridWidth = Math.max(0, ((Number(lastGeo.x) || 0) + (Number(lastGeo.width) || 0) - (Number(firstGeo.x) || 0)) * viewScale);
             const gridHeight = schedulePolicy.scheduleMinuteOffsetToPx(timeScale.durationMinutes) * viewScale;
-            const overlayLeft = boardBounds.x + ((Number(firstGeo.x) || 0) * viewScale) - labelWidth - scaledGap;
-            const overlayTop = boardBounds.y + ((BOARD_LANE_Y + WEEK_BOARD_TOP_MARGIN) * viewScale);
-            overlay.style.left = Math.round(overlayLeft) + 'px';
-            overlay.style.top = Math.round(overlayTop) + 'px';
+            const gutterX = (Number(firstGeo.x) || 0) - WEEK_TIME_RULER_WIDTH - LANE_GAP;
+            overlay.style.transformOrigin = '0 0';
+            overlayViewport.follow(overlay, boardBounds, (box, scale) => {
+                overlayViewport.move(overlay, box.x + gutterX * scale, box.y + (BOARD_LANE_Y + WEEK_BOARD_TOP_MARGIN) * scale);
+                overlay.style.transform = 'scale(' + (scale / viewScale) + ')';
+                overlay.style.setProperty('--hour-inverse', String(viewScale / scale));
+            });
             overlay.style.width = Math.round(labelWidth + scaledGap + gridWidth) + 'px';
             overlay.style.height = Math.round(gridHeight + 16) + 'px';
             overlay.style.display = 'block';
@@ -8551,6 +8841,80 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     function showTaskManagerDialog(node, width, height, modal, closable, editorSpec) { return taskDialogs.showTaskManagerDialog(node, width, height, modal, closable, editorSpec); } // CHANGE
     function elevateTaskManagerDialog() { return taskDialogs.elevateTaskManagerDialog(); }
 
+    function taskContainerPointForEvent(evt, fallbackX, fallbackY) {
+        const x = evt?.clientX ?? fallbackX;
+        const y = evt?.clientY ?? fallbackY;
+        if (x == null || y == null) return null;
+        const container = graph.container;
+        const rect = container.getBoundingClientRect();
+        return {
+            x: x - rect.left + container.scrollLeft,
+            y: y - rect.top + container.scrollTop
+        };
+    }
+
+    // Capture before native selection and reject the whole gesture once it becomes a drag.
+    function bindTaskOverlayClick(overlay, canStart, onClick, { onCancel, allowParentSelection = false } = {}) {
+        let pending = null;
+
+        function plainClick(evt) {
+            return !!evt && (evt.button == null || evt.button === 0) && !evt.ctrlKey && !evt.metaKey && !evt.shiftKey && !evt.altKey && Number(evt.detail || 1) <= 1;
+        }
+
+        function cancel() {
+            if (!pending) return;
+            pending = null;
+            onCancel?.();
+        }
+
+        function capture(_sender, event) {
+            if (event.getProperty('eventName') !== mxEvent.MOUSE_DOWN) return;
+            cancel();
+            const me = event.getProperty('event'), evt = me?.getEvent();
+            const cell = taskOverlayMouseEventCell(me);
+            if (!cell || !plainClick(evt) || !canStart(cell) || isTeamPermissionModeActiveForTaskOverlay()) return;
+            if (!graph.container.contains(evt.target) || overlay.contains(evt.target) || graph.__trellisOverlayVisibility?.isSuppressed()) return;
+            if (evt.target.closest?.('input, select, textarea, button, [contenteditable="true"]')) return;
+            pending = { cell, x: evt.clientX, y: evt.clientY };
+        }
+
+        function track(evt) {
+            if (pending && Math.hypot(evt.clientX - pending.x, evt.clientY - pending.y) >= 4) cancel();
+        }
+
+        function finish(_sender, me) {
+            if (!pending) return;
+            const evt = me?.getEvent();
+            if (!plainClick(evt) || taskOverlayMouseEventCell(me) !== pending.cell) return cancel();
+            // Selection can redraw the lane and detach the original SVG target before mouseUp.
+            // The event path still identifies the graph that received the release.
+            if (!graph.container.contains(evt.target) && !evt.composedPath?.().includes(graph.container)) return cancel();
+            if (overlay.contains(evt.target) || isTeamPermissionModeActiveForTaskOverlay() || graph.__trellisOverlayVisibility?.isSuppressed()) return cancel();
+            track(evt);
+            if (!pending) return;
+            const { cell } = pending;
+            pending = null;
+            onClick(cell, evt);
+        }
+
+        graph.addListener(mxEvent.FIRE_MOUSE_EVENT, capture);
+        graph.addMouseListener({ mouseDown() {}, mouseMove(_sender, me) { track(me.getEvent()); }, mouseUp: finish });
+        graph.getSelectionModel().addListener(mxEvent.CHANGE, () => {
+            if (!pending) return;
+            const cells = getSelectionCellsList();
+            if (cells.length === 1 && (cells[0] === pending.cell || (allowParentSelection && cells[0] === model.getParent(pending.cell)))) return;
+            cancel();
+        });
+        [mxEvent.CELLS_MOVED, mxEvent.CELLS_RESIZED, mxEvent.ESCAPE].forEach(name => graph.addListener(name, cancel));
+        graph.addListener('trellisOverlayVisibilityChanged', (_sender, event) => { if (event.getProperty('suppressed')) cancel(); });
+        graph.panningHandler?.addListener?.(mxEvent.PAN_START, cancel);
+        ['pointercancel', 'touchcancel'].forEach(name => listenTaskDom(document, name, cancel, true));
+        ['mouseup', 'pointerup'].forEach(name => listenTaskDom(document, name, evt => { if (!graph.container.contains(evt.target)) cancel(); }, true));
+        listenTaskDom(document, 'keydown', evt => { if (evt.key === 'Escape' || evt.keyCode === 27) cancel(); }, true);
+        listenTaskDom(window, 'blur', cancel);
+        return () => pending?.cell;
+    }
+
     function installSelectedDayLaneActionOverlay() {
         if (graph.__trellisTaskDayLaneOverlayInstalled || !document || !document.createElement) return;
         graph.__trellisTaskDayLaneOverlayInstalled = true;
@@ -8603,10 +8967,33 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const closeDayBtn = add('Close Day', ctx => taskCommands.closeSelectedWeekDay(ctx.board, ctx.lane), 'danger');
         closeDayBtn.title = "Close the selected empty day to scheduled work."; // CHANGE: explicit action tooltip.
 
+        let clickAnchor = null;
+
+        function besidePoint(point, size, start, extent) {
+            const after = point + TASK_CURSOR_OVERLAY_GAP;
+            const end = start + extent;
+            if (!extent || point < start || point > end || after + size <= end) return after;
+            return Math.max(start, point - TASK_CURSOR_OVERLAY_GAP - size);
+        }
+
+        function positionAtClick() {
+            const container = graph.container;
+            const height = overlay.offsetHeight;
+            overlayViewport.follow(overlay, clickAnchor.project(overlayViewport.camera()), point => {
+                const x = point.x + TASK_CURSOR_OVERLAY_GAP;
+                const y = besidePoint(point.y, height, container.scrollTop, container.clientHeight);
+                overlayViewport.move(overlay, x, y);
+            }, true);
+        }
+
         function refresh() {
-            if (isTeamPermissionModeActiveForTaskOverlay()) { overlay.style.display = 'none'; return; } // NEW
-            const ctx = selectedDayLaneContext();
-            if (!ctx) { overlay.style.display = 'none'; return; }
+            const ctx = isTeamPermissionModeActiveForTaskOverlay() ? null : selectedDayLaneContext();
+            if (!ctx || clickAnchor?.lane !== ctx.lane) clickAnchor = null;
+            if (!ctx || (!clickAnchor && pendingLane() === ctx.lane)) {
+                overlayViewport.forget(overlay);
+                overlay.style.display = 'none';
+                return;
+            }
             ensureBoardPlanningDefaults(ctx.board);
             const hasVisibleCards = selectedWeekDayHasVisibleCards(ctx.lane);
             const isClosed = !!ctx.dayWindow.closed;
@@ -8615,13 +9002,30 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             openDayBtn.style.display = hasVisibleCards || !isClosed ? 'none' : '';
             closeDayBtn.style.display = hasVisibleCards || isClosed ? 'none' : '';
             overlay.style.display = 'flex';
-            if (!positionDomOverlayFromCellState(overlay, ctx.lane, true, false, TASK_ACTION_OVERLAY_EXTRA_Y, TASK_ACTION_OVERLAY_EXTRA_X)) overlay.style.display = 'none';
+            if (clickAnchor) positionAtClick();
+            else if (!positionDomOverlayFromCellState(overlay, ctx.lane, true, false, TASK_ACTION_OVERLAY_EXTRA_Y, TASK_ACTION_OVERLAY_EXTRA_X)) overlay.style.display = 'none';
         }
 
         const requestRefresh = createDeferredTaskOverlayRefresh(refresh);
-        graph.getSelectionModel().addListener(mxEvent.CHANGE, requestRefresh);
+        const pendingLane = bindTaskOverlayClick(overlay, cell => isWeekDayLane(getAttr(cell, 'lane_key')), (lane, evt) => {
+            // draw.io cycles a repeated swimlane click to its parent. Keep this click on the day.
+            const board = model.getParent(lane);
+            if (isBoardCell(board) && getBoardViewMode(board) === 'WEEK' && graph.getSelectionCell() === board) {
+                graph.setSelectionCell(lane);
+            }
+            // mxGraph may complete selection after mouseUp. Validate it in the deferred refresh.
+            const point = taskContainerPointForEvent(evt);
+            clickAnchor = point && { lane, project: overlayViewport.anchor(point) };
+            requestRefresh();
+        }, { onCancel: requestRefresh, allowParentSelection: true });
+        graph.getSelectionModel().addListener(mxEvent.CHANGE, () => {
+            const cells = getSelectionCellsList();
+            if (cells.length !== 1 || cells[0] !== clickAnchor?.lane) clickAnchor = null;
+            requestRefresh();
+        });
         bindTeamPermissionModeOverlayRefresh(requestRefresh); // NEW
         addGraphViewRefreshListener(requestRefresh);
+        listenTaskDom(window, 'resize', requestRefresh);
         requestRefresh();
     }
 
@@ -8721,18 +9125,6 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             return isPlainPrimaryMouseEvent(evt) || !!(evt && ((mxEvent.isPopupTrigger && mxEvent.isPopupTrigger(evt)) || evt.button === 2)); // NEW
         }
 
-        function taskContainerPointForEvent(evt, fallbackX, fallbackY) {
-            const rawX = evt && evt.clientX != null ? evt.clientX : fallbackX;
-            const rawY = evt && evt.clientY != null ? evt.clientY : fallbackY;
-            if (rawX == null || rawY == null) return null;
-            const anchorHost = graph.container || host || (overlay && overlay.parentNode) || null;
-            const rect = anchorHost && anchorHost.getBoundingClientRect ? anchorHost.getBoundingClientRect() : { left: 0, top: 0 };
-            return {
-                x: (Number(rawX) || 0) - (Number(rect.left) || 0) + (anchorHost ? Number(anchorHost.scrollLeft) || 0 : 0),
-                y: (Number(rawY) || 0) - (Number(rect.top) || 0) + (anchorHost ? Number(anchorHost.scrollTop) || 0 : 0)
-            };
-        }
-
         function taskModelPointForEvent(me, evt, fallbackX, fallbackY) {
             if (evt && graph.getPointForEvent) {
                 try {
@@ -8756,7 +9148,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
         function fallbackAnchorForTaskModule(taskModule) {
             const state = graph.view && graph.view.getState ? graph.view.getState(taskModule) : null;
-            if (state) return { model: { x: state.x, y: state.y }, container: { x: state.x, y: state.y } };
+            if (state) return { model: { x: state.x, y: state.y }, container: overlayViewport.fromView(state) };
             const geo = graph.getCellGeometry ? graph.getCellGeometry(taskModule) : (model.getGeometry ? model.getGeometry(taskModule) : null);
             return { model: { x: geo ? geo.x : 0, y: geo ? geo.y : 0 }, container: { x: geo ? geo.x : 0, y: geo ? geo.y : 0 } };
         }
@@ -8769,10 +9161,12 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
         function positionTaskModuleOverlay(taskModule, anchor) {
             if (anchor && anchor.container) {
-                const offsetX = anchor.source === 'cursor' ? TASK_MODULE_CURSOR_OVERLAY_OFFSET_X : TASK_ACTION_OVERLAY_EXTRA_X;
-                const offsetY = anchor.source === 'cursor' ? TASK_MODULE_CURSOR_OVERLAY_OFFSET_Y : TASK_ACTION_OVERLAY_EXTRA_Y;
-                overlay.style.left = Math.round(anchor.container.x + offsetX) + 'px'; // CHANGE: selected task module overlays intentionally do not clamp to the viewport
-                overlay.style.top = Math.round(anchor.container.y + offsetY) + 'px'; // CHANGE: selected task module overlays intentionally do not clamp to the viewport
+                const offsetX = anchor.source === 'cursor' ? TASK_CURSOR_OVERLAY_GAP : TASK_ACTION_OVERLAY_EXTRA_X;
+                const offsetY = anchor.source === 'cursor' ? TASK_CURSOR_OVERLAY_GAP : TASK_ACTION_OVERLAY_EXTRA_Y;
+                const point = anchor.project ? anchor.project(overlayViewport.camera()) : anchor.container;
+                overlayViewport.follow(overlay, point, box => {
+                    overlayViewport.move(overlay, box.x + offsetX, box.y + offsetY);
+                });
                 return true;
             }
             return positionDomOverlayFromCellStateUnclamped(overlay, taskModule, true, false, TASK_ACTION_OVERLAY_EXTRA_Y, TASK_ACTION_OVERLAY_EXTRA_X);
@@ -8781,6 +9175,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         function rememberTaskModuleCursorAnchor(taskModule, anchor) {
             if (!anchor || anchor.source !== 'cursor' || !taskModuleContainsPoint(taskModule, anchor.model)) return null;
             lastClickAnchor = { model: { x: anchor.model.x, y: anchor.model.y }, container: { x: anchor.container.x, y: anchor.container.y }, source: 'cursor' };
+            lastClickAnchor.project = overlayViewport.anchor(lastClickAnchor.container);
             return lastClickAnchor;
         }
 
@@ -8885,7 +9280,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     // Shared presentation services retain Task Manager behavior and keep model commands separate. // NEW
-    graph.__trellisTaskUi = Object.freeze({ ensureControlHost: ensureTaskControlOverlayHost, getCellVisualBounds, positionDomOverlayFromBounds, makeRoleAvatarNode, makeNameInput, showDialog: showTaskManagerDialogImpl, applyButtonStyle: applyTaskButtonStyle }); // NEW
+    graph.__trellisTaskUi = Object.freeze({ overlayViewport, ensureControlHost: ensureTaskControlOverlayHost, getCellVisualBounds, positionDomOverlayFromBounds, makeRoleAvatarNode, makeNameInput, showDialog: showTaskManagerDialogImpl, applyButtonStyle: applyTaskButtonStyle }); // NEW
 
     function installSelectedCardActionOverlay() {
         if (graph.__trellisTaskCardOverlayInstalled || !document || !document.createElement) return;
@@ -8915,57 +9310,26 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         let assignmentPicker = null;
         let assignmentPickerSignature = '';
         let manuallyHiddenCard = null; // NEW: dismissal belongs to this single selection, independently of drag suppression.
-        let pendingCardToggle = null; // NEW
 
         function singleSelectedCard() { // NEW
             const cells = getSelectionCellsList(); // NEW
             return cells.length === 1 && isKanbanCard(cells[0]) ? cells[0] : null; // NEW
         } // NEW
 
-        function isPlainCardClick(evt) { // NEW
-            return !!evt && (evt.button == null || evt.button === 0) && !evt.ctrlKey && !evt.metaKey && !evt.shiftKey && !evt.altKey && Number(evt.detail || 1) <= 1; // NEW
-        } // NEW
-
-        /** Capture before native selection so the first click opens rather than dismisses a card. */ // NEW
-        function captureCardToggle(_sender, event) { // NEW
-            if (event.getProperty('eventName') !== mxEvent.MOUSE_DOWN) return; // NEW
-            pendingCardToggle = null; // NEW
-            const me = event.getProperty('event'), evt = me && me.getEvent(); // NEW
-            const card = singleSelectedCard(); // NEW
-            if (!card || !isPlainCardClick(evt) || isTeamPermissionModeActiveForTaskOverlay() || assignmentPicker) return; // NEW
-            if (!graph.container.contains(evt.target) || overlay.contains(evt.target)) return; // NEW
-            if (evt.target.closest?.('input, select, textarea, button, [contenteditable="true"]')) return; // NEW
-            if (taskOverlayMouseEventCell(me) !== card || graph.__trellisOverlayVisibility?.isSuppressed()) return; // NEW
-            pendingCardToggle = { card, x: evt.clientX, y: evt.clientY }; // NEW
-        } // NEW
-
-        function cancelCardToggle() { pendingCardToggle = null; } // NEW
-
-        /** Latch movement: moving away and returning to the press is still a drag. */ // NEW
-        function trackCardToggleMovement(evt) { // NEW
-            if (pendingCardToggle && Math.hypot(evt.clientX - pendingCardToggle.x, evt.clientY - pendingCardToggle.y) >= 4) cancelCardToggle(); // NEW
-        } // NEW
-
-        function finishCardToggle(_sender, me) { // NEW
-            const evt = me && me.getEvent(); // NEW
-            if (!evt) { cancelCardToggle(); return; } // NEW
-            trackCardToggleMovement(evt); // NEW
-            const pending = pendingCardToggle; // NEW
-            cancelCardToggle(); // NEW: duplicate or cancelled releases cannot toggle again.
-            if (!pending || !isPlainCardClick(evt) || singleSelectedCard() !== pending.card || taskOverlayMouseEventCell(me) !== pending.card) return; // NEW
-            if (!graph.container.contains(evt.target) || overlay.contains(evt.target) || isTeamPermissionModeActiveForTaskOverlay() || graph.__trellisOverlayVisibility?.isSuppressed()) return; // NEW
-            manuallyHiddenCard = manuallyHiddenCard === pending.card ? null : pending.card; // NEW
-            refresh(); // NEW: commit immediately; deferred refreshes must observe the same dismissal.
-        } // NEW
+        function toggleCardActions(card) {
+            if (singleSelectedCard() !== card) return;
+            manuallyHiddenCard = manuallyHiddenCard === card ? null : card;
+            refresh();
+        }
 
         function refreshCardSelection() { // NEW
             const card = singleSelectedCard(); // NEW
             if (manuallyHiddenCard !== card) manuallyHiddenCard = null; // NEW: reset synchronously, including leave-and-return before a deferred refresh.
-            if (pendingCardToggle && pendingCardToggle.card !== card) cancelCardToggle(); // NEW
             requestRefresh(); // NEW
         } // NEW
 
         function closeAssignmentPicker(restoreActions) {
+            overlayViewport.forget(assignmentPicker);
             assignmentPicker?.__popup?.dispose(); assignmentPicker?.__draftEditor?.dispose(); // NEW
             if (assignmentPicker && assignmentPicker.parentNode) assignmentPicker.parentNode.removeChild(assignmentPicker);
             assignmentPicker = null;
@@ -8976,8 +9340,11 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
         function positionAssignmentPickerFromBounds(picker, bounds) {
             if (!picker || !bounds) return false;
-            picker.style.left = Math.max(0, Math.round(bounds.x + TASK_ACTION_OVERLAY_EXTRA_X)) + 'px';
-            picker.style.top = Math.max(0, Math.round(bounds.y + bounds.height + 6 + TASK_ACTION_OVERLAY_EXTRA_Y)) + 'px';
+            overlayViewport.follow(picker, bounds, box => {
+                if (picker.__popup) picker.__popup.reposition();
+                else overlayViewport.move(picker, box.x + TASK_ACTION_OVERLAY_EXTRA_X,
+                    Math.max(0, box.y + box.height + 6 + TASK_ACTION_OVERLAY_EXTRA_Y));
+            }, true);
             return true;
         }
 
@@ -8987,9 +9354,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             context.cards.forEach(card => resolveCardAssigneeProfiles(card, context.board).forEach(profile => profileById.set(profile.id, profile)));
             return [
                 context.board.id || '',
-                JSON.stringify(window.Trellis?.users?.assignmentTeams?.(context.roster) || []),
+                JSON.stringify(context.teams.map(team => [team.id, team.cellId, team.name, team.ids])),
                 Array.from(getLinkSet(context.board)).sort().join(','),
-                context.cards.map(card => String(card.id || '') + ':' + serializeTaskAssigneeRoleIds(getTaskAssigneeRoleIds(card))).join('|'),
+                context.cards.map(card => JSON.stringify([card.id, getTaskAssigneeRoleIds(card), getTaskAssigneeTeamIds(card)])).join('|'),
                 Array.from(profileById.values()).sort((a, b) => a.id.localeCompare(b.id)).map(profile => [profile.id, profile.name, profile.roleTitle, profile.cardTitle, profile.imageSource, profile.eligible ? '1' : '0'].join('~')).join('|')
             ].join('||');
         }
@@ -8998,14 +9365,15 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const row = document.createElement('div');
             row.className = 'trellis-task-assignee-picker-row';
             row.setAttribute('data-search-text', (profile.name + ' ' + profile.roleTitle + ' ' + profile.cardTitle).toLowerCase());
-            row.style.cssText = 'display:grid;grid-template-columns:28px minmax(120px,1fr) auto;gap:6px;align-items:center;padding:3px 2px;';
+            row.style.cssText = 'display:grid;grid-template-columns:28px minmax(0,1fr) auto;overflow-wrap:anywhere;gap:6px;align-items:center;padding:3px 2px;';
             row.appendChild(makeRoleAvatarNode(profile, 24, navigateToRoleProfile));
             const label = document.createElement('div');
             const name = document.createElement('div');
             name.textContent = profile.name;
             name.style.fontWeight = '700';
             const title = document.createElement('div');
-            title.textContent = profile.roleTitle;
+            title.className = 'trellis-task-assignee-title';
+            title.textContent = profile.roleTitle.replace(/\s+/g, ' ').trim();
             title.style.cssText = 'font-size:11px;color:var(--trellis-surface-muted,#4B5563);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             label.appendChild(name); label.appendChild(title); row.appendChild(label);
             const controlHost = document.createElement('div');
@@ -9036,7 +9404,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const rosterIds = new Set(context.roster.map(profile => profile.id));
             const profileById = new Map(context.roster.map(profile => [profile.id, profile]));
             context.cards.forEach(card => resolveCardAssigneeProfiles(card, context.board).forEach(profile => profileById.set(profile.id, profile)));
-            if (!profileById.size) return;
+            if (!profileById.size && !context.teams.length && !context.cards.some(card => getTaskAssigneeTeamIds(card).length)) return;
             closeAssignmentPicker(false);
             const picker = document.createElement('div');
             picker.className = 'trellis-task-assignee-picker';
@@ -9047,170 +9415,186 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             picker.addEventListener('mousedown', consumeDomEvent);
             const search = document.createElement('input');
             search.type = 'search';
-            search.placeholder = 'Search people or roles';
-            search.setAttribute('aria-label', 'Search people or roles');
+            search.placeholder = 'Search people, teams or roles';
+            search.setAttribute('aria-label', 'Search people, teams or roles');
             search.style.cssText = 'box-sizing:border-box;width:100%;margin-bottom:5px;padding:4px 6px;font:12px Arial,sans-serif;';
             picker.appendChild(search);
             const list = document.createElement('div');
             list.style.cssText = 'overflow:auto;min-height:40px;';
             picker.appendChild(list);
-            const drafts = new Map();
-            const assignmentControls = new Map();
-            let selectingTeam = false;
+            const users = graph.__trellisUsers || window.Trellis?.users;
             const single = context.cards.length === 1;
-            const groups = [];
-            const unavailable = Array.from(profileById.values()).filter(profile => !rosterIds.has(profile.id));
-            if (unavailable.length) groups.push({ label: 'Unavailable assignments', warning: true, profiles: unavailable });
-            const eligibleGroups = new Map();
-            context.roster.forEach(profile => {
-                const key = profile.roleTitle.replace(/\s+/g, ' ').trim().toLowerCase();
-                if (!eligibleGroups.has(key)) eligibleGroups.set(key, { label: profile.roleTitle, profiles: [] });
-                const group = eligibleGroups.get(key);
-                if (profile.roleTitle.localeCompare(group.label, undefined, { sensitivity: 'base' }) < 0) group.label = profile.roleTitle;
-                group.profiles.push(profile);
-            });
-            Array.from(eligibleGroups.values()).sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })).forEach(group => groups.push(group));
+            const drafts = new Map(), rows = [], sections = [];
+            const assignedTeams = new Set(context.cards.flatMap(getTaskAssigneeTeamIds));
+            const missingTeams = [...assignedTeams].filter(id => !context.teamsById.has(id)).map(unavailableTeam);
+            const roleTeams = new Map();
+            for (const team of context.teams) for (const member of team.members) {
+                if (!roleTeams.has(member.id)) roleTeams.set(member.id, []);
+                roleTeams.get(member.id).push(team);
+            }
 
-            groups.forEach(group => {
+            // A role has one draft, even when it appears in multiple sections.
+            function draftFor(item) {
+                const key = (item.team ? 'team:' : 'role:') + item.id;
+                if (!drafts.has(key)) {
+                    const read = item.team ? getTaskAssigneeTeamIds : getTaskAssigneeRoleIds;
+                    const original = new Set(context.cards.filter(card => read(card).includes(item.id)));
+                    const existing = original.size > 0;
+                    drafts.set(key, { item, original, selected: existing, existing, savedExisting: existing,
+                        all: item.eligible && original.size === context.cards.length, controls: [] });
+                }
+                return drafts.get(key);
+            }
+            function includesCard(draft, card) {
+                return single ? draft.selected : draft.all || (draft.existing && draft.original.has(card));
+            }
+            function addControls(host, item) {
+                const draft = draftFor(item);
+                function changed(input) {
+                    if (item.team && input.checked) {
+                        const section = sections.find(group => group.team === item);
+                        if (section) { section.expanded = true; filterGroups(); }
+                    }
+                    refreshDraft();
+                }
+                const control = makeLabeledCheckbox(single ? (item.team ? 'Assign team' : 'Direct') : 'Existing');
+                const all = !single && makeLabeledCheckbox('All cards');
+                draft.controls.push({ control, all });
+                control.input.setAttribute('aria-label', item.name + ' ' + control.label.textContent);
+                control.input.addEventListener('change', () => {
+                    if (single) draft.selected = control.input.checked;
+                    else draft.existing = control.input.checked;
+                    changed(control.input);
+                });
+                host.appendChild(control.label);
+                if (all) {
+                    all.input.setAttribute('aria-label', item.name + ' All cards');
+                    all.input.addEventListener('change', () => {
+                        draft.all = all.input.checked;
+                        if (draft.all) { draft.savedExisting = draft.existing; draft.existing = true; }
+                        else draft.existing = draft.savedExisting;
+                        changed(all.input);
+                    });
+                    host.appendChild(all.label);
+                }
+            }
+
+            function addSection(label, profiles, team, unavailable = false) {
+                if (!team && !profiles.length && !unavailable) return;
                 const section = document.createElement('section');
                 section.className = 'trellis-task-assignee-picker-group';
-                section.dataset.trellisSurface = 'inset'; // NEW: shared surface hierarchy.
+                section.dataset.trellisSurface = 'inset';
                 const heading = document.createElement('div');
-                heading.textContent = group.label;
-                heading.style.cssText = 'margin-top:4px;padding:3px 2px;border-bottom:1px solid var(--trellis-surface-border,#D1D5DB);font-weight:700;color:' + (group.warning ? 'var(--trellis-warning,#B45309)' : 'var(--trellis-surface-ink,#111)') + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+                heading.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 2px;border-bottom:1px solid var(--trellis-surface-border,#D1D5DB);';
+                const toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.dataset.trellisButtonException = 'avatar';
+                toggle.style.cssText = 'flex:1;min-width:0;text-align:left;border:0;padding:2px;background:transparent;font:inherit;font-weight:700;overflow-wrap:anywhere;cursor:pointer;color:' +
+                    (unavailable ? 'var(--trellis-warning,#B45309)' : 'var(--trellis-surface-ink,#111)');
+                const group = { section, toggle, label, team, rows: [], expanded: !team || assignedTeams.has(team.id) };
+                sections.push(group);
+                toggle.disabled = !profiles.length;
+                if (toggle.disabled) toggle.style.cursor = 'default';
+                toggle.addEventListener('click', () => { group.expanded = !group.expanded; filterGroups(); });
+                heading.appendChild(toggle);
+                if (team) addControls(heading, team);
                 section.appendChild(heading);
-                group.profiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)).forEach(profile => {
-                    const assignedCards = context.cards.filter(card => getTaskAssigneeRoleIds(card).indexOf(profile.id) >= 0);
-                    if (single) {
-                        const draft = { selected: assignedCards.length === 1 };
-                        drafts.set(profile.id, draft);
-                        appendPickerProfileRow(section, profile, function (controlHost) {
-                            const assignment = makeLabeledCheckbox('Assigned');
-                            assignmentControls.set(profile.id, assignment.input);
-                            assignment.input.checked = draft.selected;
-                            assignment.input.addEventListener('change', function () { draft.selected = assignment.input.checked; });
-                            controlHost.appendChild(assignment.label);
-                        });
-                    } else {
-                        const initiallyExisting = assignedCards.length > 0;
-                        const initiallyAll = assignedCards.length === context.cards.length;
-                        const canAdd = rosterIds.has(profile.id);
-                        const draft = { existing: initiallyExisting, all: canAdd && initiallyAll, savedExisting: initiallyExisting, canAdd, originalIds: new Set(assignedCards.map(card => card.id)) };
-                        drafts.set(profile.id, draft);
-                        appendPickerProfileRow(section, profile, function (controlHost) {
-                            const existing = makeLabeledCheckbox('Existing');
-                            const all = makeLabeledCheckbox('All cards');
-                            assignmentControls.set(profile.id, all.input);
-                            function sync() {
-                                existing.input.checked = draft.existing;
-                                existing.input.disabled = draft.all || !initiallyExisting;
-                                all.input.checked = draft.all;
-                                all.input.disabled = !draft.canAdd;
-                            }
-                            existing.input.addEventListener('change', function () { draft.existing = existing.input.checked; });
-                            all.input.addEventListener('change', function () {
-                                if (all.input.checked) { draft.savedExisting = draft.existing; draft.all = true; draft.existing = true; }
-                                else { draft.all = false; draft.existing = draft.savedExisting; }
-                                sync();
-                            });
-                            sync();
-                            controlHost.appendChild(existing.label); controlHost.appendChild(all.label);
-                        });
-                    }
-                });
-                list.appendChild(section);
-            });
-
-            const users = window.Trellis?.users;
-            const teams = users?.assignmentTeams?.(context.roster) || [];
-            if (teams.length) {
-                const tools = document.createElement('div');
-                tools.style.cssText = 'display:flex;gap:6px;margin:0 0 6px;align-items:center';
-                const select = document.createElement('select');
-                select.style.cssText = 'flex:1;min-width:0';
-                select.setAttribute('aria-label', 'Eligible team members');
-                for (const team of teams) {
-                    const option = document.createElement('option');
-                    option.textContent = team.name + ' (' + team.ids.length + ')';
-                    select.appendChild(option);
+                if (team && !profiles.length) {
+                    const warning = document.createElement('div');
+                    warning.style.cssText = 'padding:3px 0 4px 18px;color:var(--trellis-warning,#a04714);font-size:11px';
+                    warning.textContent = '⚠ No eligible members';
+                    section.appendChild(warning);
                 }
-                const add = document.createElement('button');
-                add.type = 'button';
-                add.textContent = 'Add team';
-                add.title = 'Select current eligible team members for every selected task. Existing assignments are kept.';
-                applyTaskButtonStyle(add, 'add', { compact: true });
-                add.addEventListener('click', () => {
-                    selectingTeam = true;
-                    try {
-                        for (const id of teams[select.selectedIndex].ids) {
-                            const control = assignmentControls.get(id);
-                            if (control && !control.checked && !control.disabled) control.click();
-                        }
-                    } finally { selectingTeam = false; }
-                    list.dispatchEvent(new window.Event('change'));
-                });
-                tools.append(select, add);
-                picker.insertBefore(tools, list);
+                for (const profile of profiles.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))) {
+                    const row = appendPickerProfileRow(section, profile, host => addControls(host, profile));
+                    row.style.paddingLeft = '14px';
+                    const source = document.createElement('span');
+                    source.style.cssText = 'color:var(--trellis-accent,#2563b8);font-weight:600';
+                    row.querySelector('.trellis-task-assignee-title').appendChild(source);
+                    const entry = { row, profile, source };
+                    group.rows.push(entry);
+                    rows.push(entry);
+                }
+                list.appendChild(section);
             }
-            if (users?.taskAccessWarnings) {
-                const warning = document.createElement('div');
-                warning.style.cssText = 'color:var(--trellis-warning,#a04714);padding:4px;max-height:70px;overflow:auto';
-                const updateWarnings = () => {
-                    if (selectingTeam) return;
-                    const assignments = context.cards.map(card => ({
-                        card, roles: context.roster.filter(profile => {
-                            const draft = drafts.get(profile.id);
-                            return single ? draft.selected : draft.all || (draft.existing && draft.originalIds.has(card.id));
-                        }).map(profile => profile.cell)
-                    }));
-                    warning.textContent = users.taskAccessWarnings(assignments).join(' · ');
-                    warning.hidden = !warning.textContent;
-                };
-                list.addEventListener('change', updateWarnings);
-                picker.appendChild(warning);
-                updateWarnings();
-            }
+
+            for (const team of context.teams) addSection(team.name + ' (' + team.members.length + ')', team.members, team);
+            addSection('Unassigned', context.roster.filter(profile => !roleTeams.has(profile.id)));
+            const unavailable = [...profileById.values()].filter(profile => !rosterIds.has(profile.id));
+            if (unavailable.length || missingTeams.length) addSection('Unavailable assignments', [...unavailable, ...missingTeams], null, true);
+
             const emptySearch = document.createElement('div');
-            emptySearch.textContent = 'No matching people';
-            emptySearch.style.cssText = 'display:none;padding:12px;text-align:center;color:var(--trellis-surface-muted,#6B7280);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            emptySearch.textContent = 'No matching people, teams or roles';
+            emptySearch.style.cssText = 'padding:12px;text-align:center;color:var(--trellis-surface-muted,#6B7280)';
             list.appendChild(emptySearch);
-            search.addEventListener('input', function () {
+            function filterGroups() {
                 const query = search.value.trim().toLowerCase();
-                let anyVisible = false;
-                Array.from(list.querySelectorAll('.trellis-task-assignee-picker-group')).forEach(section => {
-                    let sectionVisible = false;
-                    Array.from(section.querySelectorAll('.trellis-task-assignee-picker-row')).forEach(row => {
-                        const visible = !query || String(row.getAttribute('data-search-text') || '').indexOf(query) >= 0;
-                        row.style.display = visible ? 'grid' : 'none';
-                        sectionVisible = sectionVisible || visible;
-                    });
-                    section.style.display = sectionVisible ? '' : 'none';
-                    anyVisible = anyVisible || sectionVisible;
-                });
-                emptySearch.style.display = anyVisible ? 'none' : 'block';
-            });
+                let visible = false;
+                for (const group of sections) {
+                    const match = group.label.toLowerCase().includes(query);
+                    const expanded = !!query || group.expanded;
+                    group.toggle.textContent = (group.rows.length ? (expanded ? '▾ ' : '▸ ') : '　') + (group.team ? '👥 ' : '') + group.label;
+                    group.toggle.setAttribute('aria-expanded', String(expanded));
+                    let show = match;
+                    for (const { row } of group.rows) {
+                        const found = match || row.dataset.searchText.includes(query);
+                        row.style.display = expanded && found ? 'grid' : 'none';
+                        show ||= found;
+                    }
+                    group.section.style.display = show ? '' : 'none';
+                    visible ||= show;
+                }
+                emptySearch.style.display = visible ? 'none' : 'block';
+                picker.__popup?.reposition();
+            }
+            search.addEventListener('input', filterGroups);
+            const warning = document.createElement('div');
+            warning.style.cssText = 'color:var(--trellis-warning,#a04714);padding:4px;max-height:70px;overflow:auto';
+            picker.appendChild(warning);
+            function refreshDraft() {
+                for (const draft of drafts.values()) for (const { control, all } of draft.controls) {
+                    control.input.checked = single ? draft.selected : draft.existing;
+                    control.input.disabled = !single && (draft.all || !draft.original.size);
+                    if (all) {
+                        all.input.checked = draft.all;
+                        all.input.disabled = !draft.item.eligible;
+                    }
+                }
+                for (const { row, profile, source } of rows) {
+                    const via = profile.team ? [] : (roleTeams.get(profile.id) || []).filter(team =>
+                        context.cards.some(card => includesCard(draftFor(team), card)));
+                    source.textContent = via.length ? ' · via ' + via.map(team => team.name).join(', ') : '';
+                    row.style.background = via.length ? 'rgba(59,130,246,.09)' : '';
+                }
+                warning.textContent = users?.taskAccessWarnings?.(context.cards.map(card => ({
+                    card, roles: context.roster.filter(profile => includesCard(draftFor(profile), card) ||
+                        roleTeams.get(profile.id)?.some(team => includesCard(draftFor(team), card))).map(profile => profile.cell)
+                }))).join(' · ') || '';
+                warning.hidden = !warning.textContent;
+                picker.__popup?.reposition();
+            }
+            refreshDraft();
+            filterGroups();
 
             const footer = document.createElement('div');
             footer.style.cssText = 'display:flex;justify-content:flex-end;gap:6px;margin-top:6px;padding-top:5px;border-top:1px solid var(--trellis-surface-border,#D1D5DB);'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel'; applyTaskButtonStyle(cancel, 'close', { compact: true }); // CHANGE: assignment cancellation uses the red outline.
             const apply = document.createElement('button'); apply.type = 'button'; apply.textContent = 'Apply'; applyTaskButtonStyle(apply, 'neutral', { compact: true });
-            apply.title = "Apply the chosen role assignments to the selected task cards."; // CHANGE: explicit action tooltip.
+            apply.title = "Apply the chosen team and individual assignments to the selected task cards."; // CHANGE: explicit action tooltip.
             cancel.addEventListener('click', function (evt) { consumeDomEvent(evt); closeAssignmentPicker(); });
             function saveAssignments() { // NEW: Apply and the existing editor decision share this domain command.
                 const liveContext = getAssignmentSelectionContext(selectedKanbanCards());
                 if (!liveContext || assignmentContextSignature(liveContext) !== assignmentPickerSignature) { return false; }
-                const nextIdsByCard = new Map();
-                liveContext.cards.forEach(card => {
-                    const next = new Set(getTaskAssigneeRoleIds(card));
-                    drafts.forEach((draft, id) => {
-                        if (single) { if (draft.selected) next.add(id); else next.delete(id); return; }
-                        if (draft.all) next.add(id);
-                        else if (draft.originalIds.has(card.id)) { if (draft.existing) next.add(id); else next.delete(id); }
-                        else next.delete(id);
-                    });
-                    nextIdsByCard.set(card, Array.from(next));
-                });
-                taskCommands.applyTaskAssignmentSets(liveContext.cards, nextIdsByCard); // CHANGE
+                const nextIdsByCard = new Map(), nextTeamsByCard = new Map();
+                for (const card of liveContext.cards) {
+                    const ids = [], teams = [];
+                    for (const draft of drafts.values()) {
+                        if (includesCard(draft, card)) (draft.item.team ? teams : ids).push(draft.item.id);
+                    }
+                    nextIdsByCard.set(card, ids);
+                    nextTeamsByCard.set(card, teams);
+                }
+                taskCommands.applyTaskAssignmentSets(liveContext.cards, nextIdsByCard, nextTeamsByCard);
                 return true; // NEW
             } // NEW
             apply.addEventListener('click', function (evt) { consumeDomEvent(evt); if (picker.__draftEditor?.guarded) void picker.__draftEditor.commit().then(ok => { if (ok) closeAssignmentPicker(); }); else if (saveAssignments()) closeAssignmentPicker(); }); // CHANGE
@@ -9223,8 +9607,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const valid = () => !!getAssignmentSelectionContext(selectedKanbanCards()) && assignmentContextSignature(getAssignmentSelectionContext(selectedKanbanCards())) === assignmentPickerSignature && context.cards.every(card => !graph.isCellEditable || graph.isCellEditable(card)); // NEW
             picker.__popup = window.TrellisPopup?.create({ element: picker, owner: graph.container, anchor: () => window.TrellisPopup.graphAnchor(graph, context.cards), boundary: graph.container, requestClose(reason, event) { const result = picker.__draftEditor.requestClose(reason, event); if (reason === 'anchor-hidden' || reason === 'modal') { assignBtn.setAttribute('aria-expanded', 'false'); requestRefresh(); } return result; } }); // NEW
             if (picker.__popup) picker.__draftEditor = window.TrellisPopup.editor({ ui, element: picker, popup: picker.__popup, title: 'task assignments', cells: context.cards, valid, // NEW
-                capture: () => ({ drafts: [...drafts].map(([id, draft]) => [id, { selected: draft.selected, existing: draft.existing, all: draft.all, savedExisting: draft.savedExisting }]), fields: [...picker.querySelectorAll('input[type=checkbox]')].map(field => ({ checked: field.checked, disabled: field.disabled })) }), // NEW
-                restore(snapshot) { for (const [id, draft] of snapshot.drafts) Object.assign(drafts.get(id), draft); picker.querySelectorAll('input[type=checkbox]').forEach((field, i) => Object.assign(field, snapshot.fields[i])); }, // NEW
+                capture: () => [...drafts].map(([id, draft]) => [id, { selected: draft.selected, existing: draft.existing, all: draft.all, savedExisting: draft.savedExisting }]),
+                restore(snapshot) { for (const [id, draft] of snapshot) Object.assign(drafts.get(id), draft); refreshDraft(); },
                 save: saveAssignments, discard: reason => closeAssignmentPicker(reason === 'owner-lost' ? false : undefined), reveal: () => graph.scrollCellToVisible?.(context.cards[0]), returnFocus: () => { if (assignBtn.isConnected) assignBtn.focus({ preventScroll: true }); } }); // NEW
             picker.__popup?.open(); // NEW
             assignBtn.setAttribute('aria-expanded', 'true');
@@ -9429,6 +9813,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         editBtn.title = "Edit the selected task cards."; // CHANGE: explicit action tooltip.
         const guideBtn = add('Guide', cards => { const guide = window.USL && window.USL.guide; if (cards.length === 1 && guide) guide.open(cards[0]); else ui.alert('The Task Guide plugin is unavailable.'); }, 'open'); // CHANGE
         guideBtn.title = 'Read and customize instructions for this task. Changes save automatically.'; // CHANGE
+        editBadgeAssignments = card => {
+            graph.setSelectionCell(card);
+            if (singleSelectedCard() !== card) return;
+            manuallyHiddenCard = null;
+            openAssignmentPicker([card]);
+            requestRefresh();
+        };
         const assignBtn = add('Assign to', openAssignmentPicker, 'open');
         assignBtn.setAttribute('aria-haspopup', 'dialog');
         assignBtn.setAttribute('aria-expanded', 'false');
@@ -9479,11 +9870,12 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             guideBtn.style.display = single ? '' : 'none'; // CHANGE: guidance always targets exactly one task.
             assignBtn.style.display = assignmentContext ? '' : 'none';
             if (assignmentContext) {
-                const assignedCount = new Set(assignmentContext.cards.flatMap(getTaskAssigneeRoleIds)).size;
-                const hasEditableProfiles = assignmentContext.roster.length > 0 || assignedCount > 0;
+                const assignedCount = new Set(assignmentContext.cards.flatMap(getTaskAssigneeRoleIds)).size +
+                    new Set(assignmentContext.cards.flatMap(getTaskAssigneeTeamIds)).size;
+                const hasEditableProfiles = assignmentContext.roster.length > 0 || assignmentContext.teams.length > 0 || assignedCount > 0;
                 assignBtn.disabled = !hasEditableProfiles;
                 assignBtn.textContent = hasEditableProfiles ? ('Assign to' + (assignedCount ? ' (' + assignedCount + ')' : '')) : 'Assign to — link role cards to this board';
-                assignBtn.title = hasEditableProfiles ? 'Assign available role cards' : 'Directly link role cards to this board to assign them'; // CHANGE
+                assignBtn.title = hasEditableProfiles ? 'Assign teams or individual role cards' : 'Directly link role cards to this board to assign them'; // CHANGE
             }
             todoBtn.style.display = showWorkflowButtons && (!single || state !== 'TODO') ? '' : 'none';
             doingBtn.style.display = showWorkflowButtons && (!single || state !== 'DOING') ? '' : 'none';
@@ -9491,23 +9883,20 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             allocateBtn.style.display = selectionIsOnlyStagedWorkflowCards(cards) ? '' : 'none';
             resetBtn.style.display = single ? (canEditCardDates(card) && hasCardDateOverride(card) ? '' : 'none') : (cards.some(hasCardDateOverride) ? '' : 'none');
             clearBtn.style.display = single ? (getCardNote(card) ? '' : 'none') : (cards.some(getCardNote) ? '' : 'none');
-            if (!positionDomOverlayFromBounds(overlay, bounds, true, false, TASK_ACTION_OVERLAY_EXTRA_Y, TASK_ACTION_OVERLAY_EXTRA_X)) overlay.style.display = 'none';
-            const rect = overlay.getBoundingClientRect(); // NEW
-            if (rect.width && rect.right > window.innerWidth - 8) overlay.style.left = Math.max(0, parseFloat(overlay.style.left) - (rect.right - window.innerWidth + 8)) + 'px'; // NEW
-            if (rect.height && rect.bottom > window.innerHeight - 8 && bounds.y > rect.height + 6) overlay.style.top = Math.max(0, bounds.y - rect.height - 6) + 'px'; // NEW
+            const rect = overlay.getBoundingClientRect();
+            const container = graph.container, origin = container.getBoundingClientRect();
+            overlayViewport.follow(overlay, bounds, box => {
+                const maxTop = rect.height ? window.innerHeight - 8 - rect.height - origin.top + container.scrollTop : Infinity;
+                const x = box.x + TASK_ACTION_OVERLAY_EXTRA_X;
+                const below = box.y + box.height + 6 + TASK_ACTION_OVERLAY_EXTRA_Y;
+                const y = below > maxTop && box.y > rect.height + 6 ? box.y - rect.height - 6 : below;
+                overlayViewport.move(overlay, x, Math.max(0, y));
+            }, true);
         }
 
         const requestRefresh = createDeferredTaskOverlayRefresh(refresh);
         graph.getSelectionModel().addListener(mxEvent.CHANGE, refreshCardSelection); // CHANGE
-        graph.addListener(mxEvent.FIRE_MOUSE_EVENT, captureCardToggle); // NEW
-        graph.addMouseListener({ mouseDown() {}, mouseMove(_sender, me) { trackCardToggleMovement(me.getEvent()); }, mouseUp: finishCardToggle }); // NEW
-        [mxEvent.CELLS_MOVED, mxEvent.CELLS_RESIZED, mxEvent.ESCAPE].forEach(name => graph.addListener(name, cancelCardToggle)); // NEW
-        graph.addListener('trellisOverlayVisibilityChanged', (_sender, event) => { if (event.getProperty('suppressed')) cancelCardToggle(); }); // NEW
-        if (graph.panningHandler?.addListener) graph.panningHandler.addListener(mxEvent.PAN_START, cancelCardToggle); // NEW
-        ['pointercancel', 'touchcancel'].forEach(name => listenTaskDom(document, name, cancelCardToggle, true)); // NEW
-        ['mouseup', 'pointerup'].forEach(name => listenTaskDom(document, name, evt => { if (!graph.container.contains(evt.target)) cancelCardToggle(); }, true)); // NEW
-        listenTaskDom(document, 'keydown', evt => { if (evt.key === 'Escape' || evt.keyCode === 27) cancelCardToggle(); }, true); // NEW
-        listenTaskDom(window, 'blur', cancelCardToggle); // NEW
+        bindTaskOverlayClick(overlay, cell => !assignmentPicker && singleSelectedCard() === cell, toggleCardActions);
         bindTeamPermissionModeOverlayRefresh(requestRefresh); // NEW
         addGraphViewRefreshListener(requestRefresh);
         ['trellisEquipmentPluginReady', 'trellisEquipmentChanged', 'trellisTaskTypesChanged', 'trellisEquipmentCapabilitiesChanged', 'trellisWorkloadAssumptionsChanged'].forEach(name => listenTaskDom(document, name, requestRefresh)); // CHANGE
@@ -9665,6 +10054,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         taskDisposers.push(preferences.subscribe(reason => { if (reason.identity) { cancelPendingKanbanRepairs(); graph.escape?.(); graph.stopEditing?.(true); graph.graphHandler?.reset?.(); personalReadCutoffs.clear(); readOwner=''; taskPresentation.refresh(); void refreshPersonalReads(); } })); // CHANGE
         const unsubscribeReads=window.trellisIdentity?.onStatus?.(() => { void refreshPersonalReads(); }); if (unsubscribeReads) taskDisposers.push(unsubscribeReads); // CHANGE // NEW // NEW
         listenTaskDom(window, 'trellisGardenToolsReady',() => taskPresentation.refresh()); // NEW: modules may finish loading after Task Manager.
+        listenTaskDom(document, 'trellisEquipmentPluginReady', event => {
+            if (event.detail?.graph === graph) taskPresentation.refresh();
+        });
         graph.__trellisTaskManager.views=Object.freeze({ // NEW
             read(cell) { return Object.fromEntries([...personalTaskFields].map(field => [field,personalTaskValue(cell,field)])); }, // NEW
             patch(cell, values) { if (!cell || model.getCell(cell.id)!==cell || !findBoardAncestor(cell) && !isBoardCell(cell) && !isTaskModule(cell)) throw new Error('Choose a current task board, lane or card.'); for (const field of Object.keys(values)) if (!personalTaskFields.has(field)) throw new Error('Task domain edits require a task command.'); if (values.task_view_mode && !TASK_VIEW_MODES.includes(values.task_view_mode)) throw new Error('Choose Full or Week.'); for (const [field,value] of Object.entries(values)) setAttrNoUndo(cell,field,value,true); taskPresentation.refresh(); }, // NEW

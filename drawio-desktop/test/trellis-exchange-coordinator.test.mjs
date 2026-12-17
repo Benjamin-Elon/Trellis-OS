@@ -11,7 +11,7 @@ function fixture() { // NEW
         requests.push(input); const kind = input.operation.kind; return { state: 'accepted', operationId: input.operation.id, ...(kind === 'readAgreement' ? { agreement: { id: 'trade', status: 'accepted' } } : kind === 'readThread' ? { page: { entries: [{ id: 'message', text: 'Private thread' }], next: null, through: 'signed-token' } } : kind === 'markRead' ? { readProgress: { readThrough: 1, unread: 0 } } : kind === 'lookupOperation' ? { lookup: { state: 'accepted', result: { operationId: input.operation.data.operationId } } } : {}) }; // NEW
     } }; // NEW
     const communities = { exchangeAvailability: async () => ({ online: false }), exchangeDirectory: async () => { communityCalls.push('directory'); throw new Error('Community coordinator unavailable.'); }, exchangeOperation: async () => { communityCalls.push('lookup'); throw new Error('Community coordinator unavailable.'); }, publishExchange: async () => {}, list: async () => ({ communities: [] }), onStatus: () => () => {} }; // NEW
-    const coordinator = createExchangeCoordinator({ identities, communities, inventories }), service = createExchangeService({ identities, communities, coordinator, library: { getReferenceCity: async () => null }, rates: {} }); // NEW
+    const coordinator = createExchangeCoordinator({ identities, communities, inventories }), service = createExchangeService({ identities, communities, coordinator, library: { getCurrencyPreference: async () => ({currency: null}) }, rates: {} }); // NEW
     return { service, coordinator, inventories, requests, communityCalls, session, switchIdentity: () => { session = { identityId: 'another', generation: 2 }; } }; // NEW
 } // NEW
 
@@ -29,6 +29,10 @@ test('private member routing rejects unavailable source authority, switched iden
     await assert.rejects(f.coordinator.availability({ session: f.session, operation: { kind: 'message', target: 'trade' } }), { code: 'EXCHANGE_IDENTITY_CHANGED' }); assert.equal(f.requests.length, 0); // NEW
     const blocked = fixture(); blocked.inventories.privateRoutes = async () => { throw new Error('Source authority unavailable.'); }; // NEW
     await assert.rejects(blocked.service.command({ kind: 'message', target: 'trade', operationId: 'offline-message', data: { text: 'Do not queue' } }), /unavailable/); assert.equal(blocked.requests.length, 0); // NEW
+    await assert.rejects(blocked.coordinator.availability({ session: blocked.session, operation: { kind: 'message', target: 'trade' } }), { code: 'EXCHANGE_ACCESS_UNAVAILABLE' });
+    blocked.inventories.privateRoutes = async () => ({ routes: [] });
+    await assert.rejects(blocked.service.command({ kind: 'message', target: 'trade', operationId: 'not-authorized', data: { text: 'Do not queue' } }), { code: 'EXCHANGE_ACCESS_DENIED' });
+    assert.equal(blocked.requests.length, 0);
     await assert.rejects(blocked.service.command({ kind: 'trade.commit', target: 'trade', operationId: 'internal', data: {} }), /Unsupported/); // NEW
 }); // NEW
 

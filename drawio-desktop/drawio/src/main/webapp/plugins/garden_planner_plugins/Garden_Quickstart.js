@@ -984,7 +984,7 @@
             if (nodes.length) { highlighted = nodes; for (const item of nodes) item.classList.add('trellis-quickstart-target'); } // CHANGE
             else if (cell && typeof mxCellHighlight !== 'undefined') {
                 const state = graph.view?.getState(cell); highlightedCell = cell;
-                if (state) { cellHighlight = new mxCellHighlight(graph, '#2563eb', 4); cellHighlight.highlight(state); }
+                if (state) { cellHighlight = new mxCellHighlight(graph, '#2563eb', 4); graph.__trellisOverlayViewport?.highlight(cellHighlight); cellHighlight.highlight(state); }
             }
         }
         function clampCard(position = dragging?.position || (!surface && canvasPlacement) || preferences.position || { x: 16, y: 100 }) { // CHANGE

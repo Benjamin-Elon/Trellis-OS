@@ -1,5 +1,5 @@
 import { proofInputReferences } from './trellis-proof-input.js'; // NEW
-import { cloneGardenEvidence } from './trellis-community-protocol.js'; // NEW
+import { cloneGardenEvidence, prepareGardenEvidence } from './trellis-community-protocol.js'; // NEW
 import { readCommunityProof } from './trellis-community-proof-reader.js'; // NEW
 import { communityFactsFromSelected } from './trellis-community-facts.js'; // NEW
 import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
@@ -319,6 +319,13 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
             const approval = await store.inventoryOutcome({ garden: intake.garden, agreementId: id, termsDigest, operationId: seedRequestApprovalId(id) }); // CHANGE
             if (approval.state !== 'accepted') throw Object.assign(new Error('Waiting for the receiving owner’s exact approval and local reservation.'), { code: 'PEER_DEPENDENCY_PENDING' }); // CHANGE
             const certificate = { receipt: approval.receipt, workspaceIntent: approval.workspaceIntent, gardenEvidence: authority.evidence }; // CHANGE
+            // Planned handoff can put the reservation receipt on the predecessor's
+            // branch. Resolve its exact signing epoch before the synchronous verifier.
+            if (authority.evidence.payload.coordination?.version === 2) {
+                await prepareGardenEvidence(authority.evidence, request.agreement.originAnchor, {
+                    repository: store.proofRepository, requiredEpochs: [approval.receipt.payload.epoch]
+                });
+            }
             const acceptedApproval = verifyOwnerApprovalResult(certificate, request.agreement.gardens[0], trade, intent.actorIdentityId, request.agreement.originAnchor); // CHANGE
             trade.inventoryModel = 'owner'; // CHANGE
             trade.localApprovals = { [canonical([intake.garden.diagramId, intake.garden.pageId || '', intake.garden.gardenId])]: acceptedApproval }; // CHANGE
@@ -412,8 +419,18 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
                 if (!accepted) throw new Error('The accepted source coordinator result is unavailable.'); // CHANGE
                 return { ...accepted, position: projectAuthorityRecord(accepted.evidence.payload.coordination).payload.parent }; // CHANGE
             }, isOnline: () => online() && available(originCanvas) }); // CHANGE
-            const readPolicy = async nonce => { const record = await policy.read(nonce); await channel.port.publishEvidence(record); // CHANGE
- channel.routingSources = verifySeedChannelPolicy(record, agreement, nonce).sources; return record; }; // NEW
+            const readPolicy = async nonce => {
+                const record = await policy.read(nonce);
+                const sources = verifySeedChannelPolicy(record, agreement, nonce).sources;
+                // Handoff can put several independent source ledgers on this device.
+                // Each one owns its current proof. The origin retains remote proofs.
+                for (const source of sources) {
+                    const canvas = local(source.anchor);
+                    await channel.port.publishEvidence(source.evidence, available(canvas) ? storeFor(canvas).proofRepository : undefined);
+                }
+                channel.routingSources = sources;
+                return record;
+            };
             channel.readPolicy = readPolicy; // NEW
             channel.policy = async () => { const nonce = makeId(); return verifySeedChannelPolicy(await readPolicy(nonce), agreement, nonce); }; // NEW
             const authorizedLive = async requested => (await channel.policy()).members.some(member => member.identityId === requested.identityId && (!requested.deviceId || member.deviceId === requested.deviceId)); // NEW
@@ -429,6 +446,9 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
                     const index = operation.data.line, line = snapshot.trade.lines[index], result = snapshot.trade.transferEvidence?.[index]; // CHANGE
                     if (!line || !result || !member.gardens.some(ref => E.sameGarden(ref, line.to))) throw Object.assign(new Error('This receiving garden has no accepted handover for that line.'), { code: 'EXCHANGE_COMMAND_REJECTED' }); // CHANGE
                     const certificate = result.certificate || await channel.origin.readTransfer(snapshot.trade.id, index, result.address); // CHANGE
+                    // A local handover can advance the origin after the last channel
+                    // policy was published. Replicate its exact proof before the reply.
+                    await channel.port.publishEvidence(certificate);
                     return { reservationId: result.reservationId, certificate }; // CHANGE
                 } // CHANGE
                 if (operation.kind === 'trade.receive') { // CHANGE

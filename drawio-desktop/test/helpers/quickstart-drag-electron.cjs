@@ -469,7 +469,7 @@ async function verifyNarration(run, mouse, mediaDecisions) { // NEW
     } // NEW
 
     const firstFile = await run("TrellisNarrationRecordings.clips.find(clip=>clip.text===document.querySelector('.trellis-quickstart-card [aria-live=polite]').textContent)?.file"); // CHANGE
-    assert.ok(firstFile); // NEW
+    assert.ok(firstFile, await run("document.querySelector('.trellis-quickstart-card [aria-live=polite]').textContent")); // NEW
     await run("document.querySelector('[data-quickstart-disclosure=more-options]').open=true;document.querySelector('[data-quickstart-disclosure=walkthrough-details]').open=true;void 0"); // NEW
     const first = await completed(0, 'read-aloud'); // NEW
     assert.ok(first.endsWith('/' + firstFile), first); // CHANGE
@@ -553,6 +553,9 @@ app.whenReady().then(async () => { // NEW
             }
         } else await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js'), 'utf8')); // NEW
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
+        // Present the Settings action so the first prompt is the instruction alone.
+        // A missing action appends a separate recorded recovery sentence.
+        if (narrationMode) await run("(()=>{const control=document.createElement('button');control.dataset.trellisQuickstart='settings';control.textContent='Garden Settings';document.body.appendChild(control)})()");
         if (!process.argv.includes('--refresh-input') && !process.argv.includes('--dismissal-hint')) await run('graph.__trellisQuickstart.show()'); // CHANGE: input and dismissal checks start on the actual automatic offer.
         await settle(); // CHANGE
         if (process.argv.includes('--dismissal-hint')) { // NEW

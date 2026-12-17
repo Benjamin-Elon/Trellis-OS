@@ -104,7 +104,11 @@ app.whenReady().then(async () => { // NEW
                 if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,bounds.top+parent.clientTop);bottom=Math.min(bottom,bounds.top+parent.clientTop+parent.clientHeight);} // CHANGE
             } // CHANGE
             const x=Math.round((left+right)/2),y=Math.round((top+bottom)/2),hit=document.elementFromPoint(x,y); // CHANGE
-            if(right<=left||bottom<=top||!element.contains(hit))throw Error('Native click target is clipped or obstructed: '+${JSON.stringify(selector)}); // CHANGE
+            // mxGraph paints the HTML label in a sibling of the SVG shape. Both
+            // are genuine native targets for this cell, unlike an unrelated overlay.
+            const state=element.hasAttribute('data-test-object') && graph.view.getState(a);
+            const labelHit=state && state.shape.node===element && state.text?.node?.contains(hit);
+            if(right<=left||bottom<=top||(!element.contains(hit)&&!labelHit))throw Error('Native click target is clipped or obstructed: '+${JSON.stringify(selector)});
             return {x,y}; // CHANGE
         })()`); // CHANGE
         win.webContents.sendInputEvent({ type: 'mouseMove', ...point }); // NEW

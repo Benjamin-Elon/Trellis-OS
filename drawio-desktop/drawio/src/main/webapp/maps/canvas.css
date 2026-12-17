@@ -5,9 +5,15 @@
 .trellis-map-selector button[aria-pressed=true],.trellis-map-explore button[aria-current=true]{background:#21674d;color:white}
 .trellis-map-selector button:focus-visible{outline:2px solid #cf942d;outline-offset:-3px}
 .trellis-map-selector button:disabled,.trellis-map-explore button:disabled{opacity:.6;cursor:default}
+.trellis-view-switch{position:absolute;z-index:5;transform:translate(-100%,-100%);display:flex;white-space:nowrap;border-radius:8px;box-shadow:var(--trellis-surface-shadow)}
+.trellis-view-switch[hidden],.trellis-view-switch [hidden]{display:none!important}
+.trellis-view-switch button{min-height:36px}
+.trellis-view-switch>button+button{margin-left:-1px;min-width:38px}
+.trellis-view-options{position:absolute;bottom:calc(100% + 6px);right:0;min-width:100%;box-sizing:border-box;display:grid;gap:4px;padding:4px;border-radius:8px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#bac9c4);box-shadow:var(--trellis-surface-shadow)}
+.trellis-view-options button{text-align:left}
+.trellis-view-options button[aria-current=true]::after{content:'✓';float:right}
 .trellis-map-live,.geDiagramContainer[data-trellis-workspace].trellis-map-live{background:none!important;overflow:hidden!important}
 .trellis-map-live>svg{background:transparent!important}
-.trellis-map-live{opacity:var(--trellis-garden-opacity,1)}
 .trellis-map-live>.geBackgroundPage{visibility:hidden!important}
 .trellis-map-browse{visibility:hidden!important;pointer-events:none!important}
 /* mxGraph sets inline visibility on shapes and selection borders during redraw. */
@@ -17,7 +23,7 @@
 .trellis-map-hud{pointer-events:none;z-index:5;font:13px/1.4 Arial,sans-serif;color:var(--trellis-surface-ink,#1d322b)}
 .trellis-map-hud button,.trellis-map-explore,.trellis-map-tools{pointer-events:auto}
 .trellis-map-explore,.trellis-map-tools,.trellis-map-notice{position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-control-border,#bac9c4);border-radius:8px;box-shadow:0 3px 14px #132a211a}
-.trellis-map-tools{bottom:24px;right:12px;display:flex;gap:2px;padding:3px}
+.trellis-map-tools{bottom:24px;right:12px;display:flex;flex-wrap:wrap;max-width:calc(100% - 32px);gap:2px;padding:3px}
 .trellis-map-tools button:hover,.trellis-map-explore button:enabled:hover{box-shadow:inset 0 0 0 1px #579e87}
 .trellis-map-explore{top:68px;left:12px;width:min(254px,75%);max-height:calc(100% - 110px);overflow:auto;padding:9px;box-sizing:border-box}
 .trellis-map-explore summary{cursor:pointer;padding:5px;overflow-wrap:anywhere;font-weight:bold}
@@ -43,7 +49,6 @@
 .trellis-map-pin[data-kind=garden] .trellis-pin-icon{background:#23684e;border-radius:50% 5px}
 .trellis-pin-label{max-width:125px;overflow:hidden;text-overflow:ellipsis;padding:3px 5px;border-radius:5px;background:#fffffff0;box-shadow:0 1px 3px #0002}
 .trellis-pin-count{position:absolute;top:-8px;left:19px;min-width:13px;line-height:17px;padding:0 3px;background:#fff;color:#193b35;box-shadow:0 1px 4px #0005;border-radius:12px}
-.trellis-pin-line{position:absolute;height:1px;background:#1e3e43;box-shadow:0 0 0 1px #fffd;transform-origin:left center;pointer-events:none}
 .trellis-map-pin[aria-expanded=true] .trellis-pin-icon,.trellis-map-pin:hover .trellis-pin-icon{box-shadow:0 0 0 3px #e5ae45,0 3px 6px #0006}
 .trellis-pin-type{display:block;color:inherit;opacity:.8;margin:3px 0}
 @media(prefers-reduced-motion:no-preference){.trellis-pin-icon{animation:trellis-pin-in .18s ease-out}}
@@ -54,7 +59,9 @@
 .trellis-map-project p{margin:0 0 8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .trellis-map-project p:empty{display:none}
 .trellis-map-project button{cursor:pointer;background:none;border:0;border-radius:5px;color:inherit;font:inherit;padding:0 5px}
-.trellis-map-project button.trellis-map-project-zoom{margin-top:12px;background:#21674d;color:white;padding:7px 12px;font-weight:bold}
+.trellis-pin-actions{display:grid;gap:6px;margin-top:10px}
+.trellis-map-project .trellis-pin-actions button{width:100%;padding:7px 9px;border:1px solid var(--trellis-control-border,#bac9c4)}
+.trellis-map-project .trellis-pin-actions .trellis-map-open-garden,.trellis-map-project .trellis-map-open-garden[hidden]~.trellis-map-project-zoom{background:#21674d;border-color:transparent;color:white;font-weight:bold}
 .trellis-map-project button:hover{box-shadow:inset 0 0 0 1px #579e87}
 .trellis-map-project button:focus-visible,.trellis-map-pin:focus-visible{outline:2px solid #cf942d;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.trellis-map-project{transition:none}}
@@ -137,3 +144,47 @@ dialog.trellis-explore-picker{position:fixed;inset:0;width:100vw;height:100dvh;m
 .trellis-offline button[name=retry],.trellis-offline button[name=apply]{background:#16634e;color:white;border-color:#16634e}
 .trellis-offline small{display:block;margin:5px 0}
 .trellis-offline .map-actions,.trellis-settings-dialog [id$="-device-panel"] .trellis-offline>.map-actions{display:flex;margin:12px 0}
+
+/* The geographic camera stays interactive everywhere except the actual handles. */
+.trellis-placement-graph{position:absolute;inset:0;pointer-events:none;overflow:hidden;touch-action:none}
+.trellis-placement-graph svg *{pointer-events:none!important}
+.trellis-placement-graph [data-placement-handle],.trellis-placement-graph [data-placement-handle] *{pointer-events:all!important;touch-action:none}
+.trellis-placement-graph [data-placement-object],.trellis-placement-graph [data-placement-object] *{pointer-events:all!important;cursor:move;touch-action:none}
+.trellis-map-tools button[hidden]{display:none!important}
+.trellis-placement-hint,.trellis-map-hud.trellis-placing .trellis-map-explore,.trellis-native-picker .trellis-map-explore{
+    position:absolute;left:50%;top:10px;transform:translateX(-50%);box-sizing:border-box;
+    width:max-content;max-width:calc(100% - 20px);padding:6px 9px;gap:8px;
+    background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#1d322b);
+    border:1px solid var(--trellis-control-border,#bac9c4);border-radius:8px;box-shadow:0 3px 14px #132a2126
+}
+.trellis-placing .trellis-map-explore form,.trellis-explore-picker.trellis-native-picker .trellis-map-explore{
+    display:flex;align-items:center;justify-content:center;flex-direction:row;flex-wrap:wrap;gap:6px;pointer-events:auto
+}
+.trellis-placing form>strong,.trellis-native-picker aside>strong{max-width:min(220px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trellis-placing button[type=submit],.trellis-native-picker .trellis-location-actions button:nth-child(2){background:#21674d;color:white;border:0;font-weight:bold}
+.trellis-placement-hint{top:auto;bottom:74px;padding:4px 8px;font-variant-numeric:tabular-nums;pointer-events:none}
+.trellis-map-hud.trellis-placing .trellis-map-explore,.trellis-explore-picker.trellis-native-picker .trellis-map-explore{top:66px;max-height:calc(100% - 135px);overflow:auto;z-index:4}
+.trellis-placing .trellis-map-explore>:not(.trellis-placement-form),.trellis-placing .trellis-map-tools button:is(:first-child,:last-child),
+.trellis-placement-form form:not(.show-location-details)>.trellis-location,
+.trellis-explore-picker.trellis-native-picker .trellis-map-explore form:not(.show-location-details),
+.trellis-placement-form small:empty,.trellis-native-picker aside>small:empty{display:none}
+.trellis-placing .trellis-placement-form form{padding:0}
+.trellis-placement-form .trellis-location,.trellis-native-picker .trellis-map-explore form.show-location-details{order:3;flex:1 0 100%;max-width:460px;min-width:0}
+.trellis-placing .trellis-location-actions,.trellis-native-picker .trellis-location-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:3px}
+.trellis-explore-picker.trellis-native-picker[open]{display:block}
+.trellis-native-picker .trellis-picker-stage{height:100%}
+.trellis-explore-picker.trellis-native-picker .trellis-map-explore{position:absolute;left:50%;width:max-content;padding:7px 10px}
+.trellis-explore-picker.trellis-native-picker .trellis-map-explore>strong{font-size:14px}
+.trellis-explore-picker.trellis-native-picker .trellis-location-actions button:first-child{background:none;color:inherit}
+@media(max-width:640px){
+    .trellis-placing form>strong,.trellis-native-picker aside>strong{flex:1 0 100%;text-align:center;max-width:100%}
+    .trellis-placement-form .trellis-location-actions button,.trellis-native-picker .trellis-location-actions button{padding:7px 5px;font-size:12px}
+}
+
+.trellis-map-pin[data-kind=group] .trellis-pin-icon{background:#185949;box-shadow:0 0 0 2px #fff,0 2px 7px #0005}
+.trellis-map-project .trellis-pin-list input{width:100%;box-sizing:border-box;padding:7px 9px;margin:6px 0;color:inherit;background:transparent;border:1px solid currentColor;border-radius:5px}
+.trellis-pin-rows{max-height:min(340px,42vh);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+.trellis-pin-rows strong{display:block;margin:10px 6px 4px;font-size:12px}
+.trellis-map-project .trellis-pin-rows button{display:block;width:100%;text-align:left;min-height:44px;padding:6px;white-space:normal;overflow-wrap:anywhere}
+.trellis-pin-rows small{display:block;opacity:.8}
+.trellis-map-project [hidden]{display:none!important}

@@ -1585,6 +1585,16 @@ test("programmatic module margin no-op leaves neighbors in place", () => {
     assert.equal(right.geometry.x, 260); // NEW
 });
 
+test("empty canvas creation stays eight pixels from a click at the right edge", () => {
+    const h = makeHarness();
+    const host = h.graph.container;
+    host.getBoundingClientRect = () => ({ left: 10, top: 0 });
+    Object.defineProperty(host, "clientWidth", { value: 320, configurable: true });
+    host.scrollLeft = 70;
+    fireGraphClick(h, { clientX: 325, clientY: 150, graphX: 385, graphY: 150 });
+    assert.equal(h.document.querySelector(".trellis-root-module-overlay").style.left, "393px");
+});
+
 test("empty canvas click renders root module overlay buttons", () => {
     const harness = makeHarness();
     fireGraphClick(harness, { clientX: 120, clientY: 150, graphX: 200, graphY: 230 });
@@ -2417,6 +2427,20 @@ test("v2 role card summary syncs name and role without prefixing value fields", 
     assert.equal(titleRow.value, "Lead gardener");
     assert.doesNotMatch(String(nameRow.value), /^Name:/);
     assert.doesNotMatch(String(titleRow.value), /^Role/);
+});
+
+test("loading a project roster preserves other members' role summaries until their source changes", () => {
+    const harness = makeHarness();
+    const { role, nameRow } = createRoleFixture(harness);
+    const parent = harness.graph.getDefaultParent();
+    parent.value = makeValue(harness.document, { trellis_users_json: JSON.stringify({ usersEnabled: true }) });
+    const original = role.value, geometry = role.geometry.clone();
+    harness.model.setValue(nameRow, "Updated member");
+    harness.model.fire("beforeUndo", makeEventObject("beforeUndo", []));
+    assert.equal(role.value, original);
+    assert.deepEqual(role.geometry, geometry);
+    harness.model.fire("beforeUndo", makeEventObject("beforeUndo", ["edit", { changes: [{ cell: nameRow }] }]));
+    assert.match(String(role.value), /Updated member/);
 });
 
 test("legacy role cards are not rewritten by summary sync", () => {

@@ -110,14 +110,20 @@ test('Garden Settings can open with an empty city table so City Manager can add 
     assert.match(source, /Empty city lists are allowed so the City Manager can create the first scheduler-ready city/);
 });
 
-test('Garden Settings initializes size only for pending gardens and exposes no garden dimension fields', () => { // CHANGE
+function gardenSettingsSource(source) {
+    return sourceSlice(source, 'function mountGardenLayout', 'let gardenCreationOpen') +
+        sourceSlice(source, 'async function showGardenSettingsDialog', 'function plainGardenModuleLabel');
+}
+
+test('Garden Settings accepts a map footprint and exposes no separate dimension fields', () => { // CHANGE
     const source = readPlantTilerSource(); // CHANGE
-    const dialogSource = sourceSlice(source, 'async function showGardenSettingsDialog', 'function plainGardenModuleLabel'); // CHANGE
+    const dialogSource = gardenSettingsSource(source); // CHANGE
     assert.match(source, /const DEFAULT_METRIC_GARDEN_WIDTH_CM = 4 \* CM_PER_METER;/); // CHANGE
     assert.match(source, /const DEFAULT_METRIC_GARDEN_LENGTH_CM = 8 \* CM_PER_METER;/); // CHANGE
     assert.match(source, /const DEFAULT_IMPERIAL_GARDEN_WIDTH_CM = 12 \* CM_PER_FOOT;/); // CHANGE
     assert.match(source, /const DEFAULT_IMPERIAL_GARDEN_LENGTH_CM = 24 \* CM_PER_FOOT;/); // CHANGE
     assert.doesNotMatch(dialogSource, /gardenWidthInput|gardenLengthInput|settings-width|settings-length|saved\.geometry/); // CHANGE
+    assert.match(dialogSource, /if \(geo && gardenPin\?\.footprint\) graph\.__trellisModules\.applyGardenFootprint\(moduleCell,\s*gardenPin\.footprint\);[\s\S]*else if \(geo && initialGardenDimsCm\)/);
     assert.match(dialogSource, /bedWidthInput\.step = "0\.1";[\s\S]*bedLengthInput\.step = "0\.1";/); // CHANGE
     assert.match(dialogSource, /widthInput\.step = "0\.1";[\s\S]*moduleExternalMarginInput\.step = "0\.1";/); // CHANGE
 }); // CHANGE
@@ -143,7 +149,7 @@ test('Garden module and bed overlays expose exclusive mode launchers', () => { /
 
 test('Garden module settings expose external margin but no internal margin', () => {
     const source = readPlantTilerSource();
-    const dialogSource = sourceSlice(source, 'async function showGardenSettingsDialog', 'function plainGardenModuleLabel'); // CHANGE
+    const dialogSource = gardenSettingsSource(source); // CHANGE
     assert.doesNotMatch(source, /let marginBtn = null;/);
     assert.doesNotMatch(source, /marginBtn = makeButton\("Set Module Margin"\);/);
     assert.doesNotMatch(source, /toolbar\.appendChild\(marginBtn\);/);
@@ -157,7 +163,8 @@ test('Garden module settings expose external margin but no internal margin', () 
     assert.match(source, /function getGardenModuleMargin\(moduleCell\) \{[\s\S]*return 0; \/\/ CHANGE: garden modules no longer expose or honor internal margins\./); // CHANGE
     assert.match(source, /const curModuleExternalMargin = moduleCell \? getGardenModuleExternalMargin\(moduleCell\) : 40;/); // NEW
     assert.doesNotMatch(source, /chosenModuleMargin/); // CHANGE
-    assert.match(source, /const chosenModuleExternalMargin = readModuleMarginInput\(moduleExternalMarginInput, activeMarginDisplayUnits\);/); // NEW
+    assert.match(dialogSource, /margin: \(\) => readModuleMarginInput\(moduleExternalMarginInput, activeMarginDisplayUnits\)/);
+    assert.match(dialogSource, /const chosenModuleExternalMargin = layout\.margin\(\);/); // NEW
     assert.doesNotMatch(source, /Internal margin must be a non-negative number\./); // CHANGE
     assert.match(source, /External margin must be a non-negative number\./); // NEW
     assert.doesNotMatch(dialogSource, /setGardenModuleMargin\(moduleCell,/); // CHANGE
@@ -167,7 +174,7 @@ test('Garden module settings expose external margin but no internal margin', () 
 
 test('Garden Settings exposes fixed path width presets with explicit enablement', () => { // NEW
     const source = readPlantTilerSource(); // NEW
-    const dialogSource = sourceSlice(source, 'async function showGardenSettingsDialog', 'function plainGardenModuleLabel'); // NEW
+    const dialogSource = gardenSettingsSource(source); // NEW
 
     assert.match(source, /const CM_PER_INCH = CM_PER_FOOT \/ 12;/); // NEW
     assert.match(source, /const DEFAULT_PATH_WIDTH_PRESETS = \[[\s\S]*\{ id: "small", label: "Small", metricCm: 45, imperialCm: 18 \* CM_PER_INCH \}[\s\S]*\{ id: "medium", label: "Medium", metricCm: 75, imperialCm: 30 \* CM_PER_INCH \}[\s\S]*\{ id: "large", label: "Large", metricCm: 100, imperialCm: 48 \* CM_PER_INCH \}/); // NEW
@@ -175,11 +182,12 @@ test('Garden Settings exposes fixed path width presets with explicit enablement'
     assert.match(source, /function pathPresetEnabledAttr\(id\) \{[\s\S]*return `default_path_\$\{id\}_enabled`;/); // NEW
     assert.match(source, /function getSavedPathWidthPresetsCm\(moduleCell\)[\s\S]*enabled: enabledAttr === "" \? true : enabledAttr !== "0"[\s\S]*widthCm: savedWidth \|\| preset\.widthCm/); // NEW
     assert.match(source, /function hasSavedPathWidthPresetAttrs\(moduleCell\)[\s\S]*pathPresetWidthAttr\(preset\.id\)[\s\S]*pathPresetEnabledAttr\(preset\.id\)/); // NEW
-    assert.match(dialogSource, /const savedPathPresetsCm = hasSavedPathWidthPresetAttrs\(moduleCell\) \? getSavedPathWidthPresetsCm\(moduleCell\) : null;/); // NEW
+    assert.match(dialogSource, /const savedPathPresetsCm = moduleCell && hasSavedPathWidthPresetAttrs\(moduleCell\) \? getSavedPathWidthPresetsCm\(moduleCell\) : null;/); // NEW
     assert.match(dialogSource, /const pathPresetRows = DEFAULT_PATH_WIDTH_PRESETS\.map\(function \(preset\)/); // NEW
     assert.match(dialogSource, /enabledInput\.type = "checkbox";[\s\S]*widthInput\.type = "number";/); // NEW
     assert.match(dialogSource, /function syncPathWidthInputs\(nextUnits\)[\s\S]*item\.row\.label\.textContent = enabled \? `\$\{item\.preset\.label\} path width \(\$\{unitLabel\}\):`/); // NEW
-    assert.match(dialogSource, /const chosenPathPresetsCm = readPathWidthInputsAsCm\(activePathDisplayUnits\);/); // NEW
+    assert.match(dialogSource, /paths: \(\) => readPathWidthInputsAsCm\(activePathDisplayUnits\)/);
+    assert.match(dialogSource, /const chosenPathPresetsCm = layout\.paths\(\);/); // NEW
     assert.match(dialogSource, /Enabled path widths must be positive numbers\./); // NEW
     assert.match(dialogSource, /personalBucket\.patch\(changed,\{strict:true\}\)/); // CHANGE: personal presets never enter shared attributes. // NEW
     assert.match(dialogSource, /ui\.showDialog\(div, 700, Math\.min\(730, window\.innerHeight - 120\), true, !starter, notifyClose\);/); // CHANGE: shorter settings retain required setup behavior.
@@ -361,7 +369,7 @@ test('allocation hides bed controls across lifecycle and view changes while pres
     active = null; notify(); await flush(); // CHANGE
     assert.equal(toolbar.style.display, 'flex'); // CHANGE: closing restores controls without changing selection.
     active = { mode: 'allocate' }; // CHANGE
-    graph.view.fireEvent(new window.mxEventObject(window.mxEvent.REPAINT)); // CHANGE: repaint before a deferred mode refresh must also hide controls.
+    graph.view.fireEvent(new window.mxEventObject(window.mxEvent.REPAINT || 'repaint')); // Use a named event even in builds without REPAINT.
     assert.equal(toolbar.style.display, 'none'); // CHANGE
     graph.view.setScale(1.75); graph.view.setTranslate(20, 30); await flush(); // CHANGE
     assert.equal(toolbar.style.display, 'none'); // CHANGE

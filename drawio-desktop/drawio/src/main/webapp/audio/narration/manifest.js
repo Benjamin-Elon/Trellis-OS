@@ -8309,6 +8309,20 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Name this garden and choose its defaults. Use Edit in Explore to position its pin, then Use this location to return. OK saves the new position. The Project tab sets the shared growing location.",
+      "file": "clip-0600.mp3",
+      "duration": 15.24,
+      "bytes": 183213,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

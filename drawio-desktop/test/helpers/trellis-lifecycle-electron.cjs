@@ -49,8 +49,17 @@ function watchWindowReadiness(win) { // CHANGE
 } // CHANGE
 /** Document workflows authenticate through real IPC before awaiting the gated editor callback. */ // CHANGE
 async function authenticateDocumentFixture(win) { // CHANGE
-    await win.webContents.executeJavaScript(`(async()=>{Draw.loadPlugin(ui=>{window.lifecycleFixtureUi=ui;});if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Lifecycle Test',password:'isolated-lifecycle-test-password',keepLoggedIn:true,license:{version:'3',termsVersion: '3', declaration: 'ordinary',oathCompletedAt:new Date().toISOString(),name:'Lifecycle Test',signature:'Lifecycle Test',email:'lifecycle@example.test'}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:'Lifecycle Test'}});}const connect=[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Connect existing identity');if(connect){connect.click();[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Back to log in').click();}})()`); // CHANGE: create a complete synthetic profile before testing document readiness.
-    const deadline=Date.now()+30000;while(!await win.webContents.executeJavaScript('!!window.lifecycleFixtureUi && TrellisIdentityGate.isReady(lifecycleFixtureUi) && !lifecycleFixtureUi.openingFile')){if(Date.now()>deadline)throw Error('Lifecycle fixture authentication did not settle');await new Promise(resolve=>setTimeout(resolve,25));} // CHANGE
+    await win.webContents.executeJavaScript(`(async()=>{Draw.loadPlugin(ui=>{window.lifecycleFixtureUi=ui;});if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Lifecycle Test',password:'isolated-lifecycle-test-password',keepLoggedIn:true,license:{version:'3',termsVersion: '3', declaration: 'ordinary',oathCompletedAt:new Date().toISOString(),name:'Lifecycle Test',signature:'Lifecycle Test',email:'lifecycle@example.test'}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:'Lifecycle Test'}});}})()`); // CHANGE: create a complete synthetic profile before testing document readiness.
+    const run = code => win.webContents.executeJavaScript(code);
+    const deadline = Date.now() + 30000;
+    async function until(code, label) {
+        while (!await run(code)) {
+            if (Date.now() > deadline) throw Error('Lifecycle authentication timed out at ' + label);
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+    }
+    await require('./identity-onboarding.cjs').resumeIdentity(run, until, 'lifecycleFixtureUi');
+    await until('!lifecycleFixtureUi.openingFile', 'initial file');
 } // CHANGE
 
 /** Library persistence establishes saved one-admin rosters before observing native disposal. */ // NEW

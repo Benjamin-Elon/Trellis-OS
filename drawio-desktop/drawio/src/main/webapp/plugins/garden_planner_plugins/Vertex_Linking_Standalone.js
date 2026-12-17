@@ -861,7 +861,7 @@ Draw.loadPlugin(function (ui) {
 
         function getOverlayPane() {
             const view = graph.getView && graph.getView();
-            return view && view.getOverlayPane ? view.getOverlayPane() : null;
+            return graph.__trellisOverlayViewport?.guidePane() || (view && view.getOverlayPane ? view.getOverlayPane() : null);
         }
 
         function formatLinkOverlayBadgeLabel(label) {
@@ -1023,6 +1023,7 @@ Draw.loadPlugin(function (ui) {
                 entry.labelElt = txt;
 
             }
+            if (entry.labelElt?.node) graph.__trellisOverlayViewport?.pin(entry.labelElt.node, lx, ly);
         }
 
 
@@ -1082,6 +1083,7 @@ Draw.loadPlugin(function (ui) {
             }
 
             // Label: create/update based on current points
+            graph.__trellisOverlayViewport?.guide(entry.poly.node);
             createOrUpdateLabel(entry, pts);
         }
 

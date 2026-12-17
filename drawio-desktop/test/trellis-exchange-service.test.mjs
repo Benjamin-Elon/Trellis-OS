@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'; // NEW
 import { createExchangeService } from '../src/main/trellis-exchange-service.js'; // NEW
 function fixture() { // NEW
     let session = { identityId: 'alice', generation: 1 }; // NEW
-    const calls = [], service = createExchangeService({ identities: { async requireSession() { if (!session) throw new Error('Log in'); }, session: () => session }, library: { async getReferenceCity() { return { city: { country: 'Canada' } }; } }, communities: { async list() { return { ok: true, communities: [] }; } }, rates: { async estimate(input) { calls.push(input); return { amount: 15 }; } }, coordinator: { async qualified() { throw new Error('Unqualified transport must not run'); } } }); // NEW
+    const calls = [], service = createExchangeService({ identities: { async requireSession() { if (!session) throw new Error('Log in'); }, session: () => session }, library: { async getCurrencyPreference() { return { currency: 'CAD' }; } }, communities: { async list() { return { ok: true, communities: [] }; } }, rates: { async estimate(input) { calls.push(input); return { amount: 15 }; } }, coordinator: { async qualified() { throw new Error('Unqualified transport must not run'); } } }); // NEW
     return { service, calls, setSession: value => { session = value; } }; // NEW
 } // NEW
 test('unqualified production synchronization cannot publish, accept, or enumerate private agreement transport', async () => { // NEW
@@ -33,7 +33,7 @@ function connectedFixture(overrides = {}) { // NEW
         async markRead(input) { calls.push(['mark', input]); return { ok: true }; }, // NEW
         async notificationPreferences(input) { calls.push(['notifications', input]); return { desktop: false }; }, ...overrides // NEW
     }; // NEW
-    const service = createExchangeService({ identities: { async requireSession() { if (!session) throw new Error('Log in'); }, session: () => session }, library: { async getReferenceCity() { return { city: { country: 'Canada' } }; } }, communities: { async list() { return { communities: [{ id: 'community', name: 'Community' }] }; } }, rates: { async estimate(input) { calls.push(['estimate', input]); return { amount: 15 }; } }, coordinator }); // NEW
+    const service = createExchangeService({ identities: { async requireSession() { if (!session) throw new Error('Log in'); }, session: () => session }, library: { async getCurrencyPreference() { return { currency: 'CAD' }; } }, communities: { async list() { return { communities: [{ id: 'community', name: 'Community' }] }; } }, rates: { async estimate(input) { calls.push(['estimate', input]); return { amount: 15 }; } }, coordinator }); // NEW
     return { service, calls, setOnline(value) { online = value; }, setSession(value) { session = value; } }; // NEW
 } // NEW
 

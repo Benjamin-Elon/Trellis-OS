@@ -50,6 +50,8 @@
                 badge.style.cssText = 'position:absolute;transform:translateX(-50%);pointer-events:none;white-space:nowrap;background:#fff;color:#444;border:1px solid #bbb;border-radius:4px;padding:4px 6px;font:11px/16px Arial;box-shadow:0 1px 4px #0002;'; // CHANGE: center the card while preserving its text alignment and appearance.
                 const position = placement(cell, state); // NEW
                 badge.style.left = position.centerX + 'px'; badge.style.top = position.top + 'px'; // CHANGE
+                const footprint = root.mxUtils?.getBoundingBox(state, Number(graph.getCellStyle?.(cell)?.rotation) || 0) || state;
+                graph.__trellisOverlayViewport?.pin(badge, footprint.x + footprint.width / 2, footprint.y + footprint.height);
                 for (const text of description(cell)) { const line = root.document.createElement('div'); line.textContent = text; badge.appendChild(line); }
                 badge.title = description(cell, true).join('\n'); badge.setAttribute('role', 'note'); badge.setAttribute('aria-label', badge.title); layer.appendChild(badge);
             }
@@ -58,6 +60,7 @@
         graph.addMouseListener?.({ mouseDown() {}, mouseUp() {}, mouseMove(_sender, event) { const cell = event.getCell?.() || null; if (hovered !== cell) { hovered = cell; render(); } } });
         graph.container.addEventListener('mouseleave', () => { hovered = null; render(); });
         graph.getSelectionModel?.().addListener('change', render);
+        graph.addListener?.('trellisModuleLayoutChanged', render);
         model.addListener?.('change', render);
         for (const event of ['scale', 'translate', 'scaleAndTranslate']) graph.view?.addListener?.(event, render);
         root.TrellisPreferences.install(ui).subscribe(() => { preferences.clear(); render(); }); // NEW

@@ -1,6 +1,16 @@
 /** Exchange domain transitions. Transport supplies verified identity, permissions and durable receipts. */ // NEW
 (function (root) { // NEW
     'use strict'; // NEW
+    // Keep the same minor unit on each desktop, independent of locale/ICU display defaults.
+    const whole = new Set('BIF CLP DJF GNF ISK JPY KMF KRW MGA PYG RWF UGX VND VUV XAF XOF XPF'.split(' '));
+    const thousandths = new Set('BHD IQD JOD KWD LYD OMR TND'.split(' '));
+    const currencyDigits = code => whole.has(code) ? 0 : thousandths.has(code) ? 3 : 2;
+    function formatMoney(amount, currency) {
+        const digits = currencyDigits(currency);
+        const text = new Intl.NumberFormat(undefined, { style: 'currency', currency,
+            minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount);
+        return text.includes(currency) ? text : text + ' ' + currency;
+    }
     const clone = value => JSON.parse(JSON.stringify(value)); // NEW
     const S = () => root.TrellisSeedsCore; // NEW
     const A = () => root.TrellisAllocationCore; // NEW
@@ -413,5 +423,5 @@
                 copy.sizes = row.sizes.map(size => pick(size, ['id', 'name', 'multiplier', 'price'])); return copy; // NEW
             }) }; // NEW
     } // NEW
-    root.TrellisExchangeCore = Object.freeze({ empty, apply, matches, suggestSuppliers, discovery, validateProgram, sameGarden }); // NEW
+    root.TrellisExchangeCore = Object.freeze({ currencyDigits, formatMoney, empty, apply, matches, suggestSuppliers, discovery, validateProgram, sameGarden }); // NEW
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

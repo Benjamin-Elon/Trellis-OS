@@ -1002,7 +1002,32 @@
         } // NEW
         state.updateJoinIdentity = () => { if (alive()) identityHint.textContent = state.session ? 'Continue using ' + state.session.username + '.' : 'Continue to create or connect your own Trellis identity.'; }; // CHANGE
         async function review(valid) { // CHANGE
-            const link = text.value.trim(); await root.TrellisInvitations.open(ui, link); if (valid() && text.value.trim() === link) { text.value = ''; inspect.disabled = true; } // CHANGE
+            const link = text.value.trim();
+            // Native .trellis-invite files contain an invitation block, not a URL.
+            // Keep the block on the local bridge and require an explicit request after review.
+            if (link.includes('-----BEGIN TRELLIS INVITE-----')) {
+                const project = await root.trellisGardenJoin.preview({ ...auth(), text: link });
+                if (!valid() || text.value.trim() !== link) return;
+                preview = project;
+                const request = action('Request to join', async current => {
+                    if (!valid() || preview !== project || text.value.trim() !== link) return;
+                    const joined = await root.trellisGardenJoin.start({ ...auth(), text: link });
+                    if (!current() || preview !== project || text.value.trim() !== link) return;
+                    preview = null;
+                    text.value = '';
+                    inspect.disabled = true;
+                    previewHost.replaceChildren();
+                    selected = joined;
+                    drawRequest();
+                }, 'add');
+                request.disabled = !state.session;
+                request.setAttribute('data-trellis-quickstart', 'join-request');
+                previewHost.replaceChildren(element('h4', project.label), element('p', 'Invited email: ' + project.email), identityHint, request);
+                state.updateJoinIdentity();
+                return;
+            }
+            await root.TrellisInvitations.open(ui, link);
+            if (valid() && text.value.trim() === link) { text.value = ''; inspect.disabled = true; }
         } // CHANGE
         const inspect = action('Continue', review); // CHANGE
         text.addEventListener('input', () => { preview = null; previewHost.replaceChildren(); inspect.disabled = !text.value.trim(); guidance(inspect.disabled ? 'invitation' : 'review'); }); inspect.disabled = true; // NEW
@@ -2980,6 +3005,9 @@
                 } // CHANGE
                 if (root.TrellisProfileUI && root.trellisIdentity?.getProfile) content.append(button('My profile', () => navigate('profile'), 'open')); // NEW
                 content.append(button('User settings', () => { if (root.TrellisSettings) { dismiss(); void root.TrellisSettings.open(state.ui, { tab: 'preferences' }).catch(error => state.ui.handleError?.(error)); } else navigate('settings'); }, 'open')); // CHANGE
+                if (root.trellisContributions && root.TrellisInventories?.openExchange) content.append(button('Contributions', () => {
+                    account.open = false; dismiss(); void root.TrellisInventories.openExchange({ contributions: true, returnLabel: 'Back' });
+                }, 'open'));
                 content.append(button('Change password', () => navigate('password'), 'neutral')); // NEW
                 root.TrellisQuickstartCatalog?.bindControls({ 'account-security': content.lastElementChild }); // NEW
                 content.append(button('Connect a device', () => navigate('connect'), 'add'), button('Invitations', () => void root.TrellisInvitations.inbox(state.ui), 'open')); // CHANGE

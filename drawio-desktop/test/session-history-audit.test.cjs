@@ -152,9 +152,11 @@ test('audit: guarded Undo must request membership review before moving a member'
     assert.equal(await pending, false); // NEW
     assert.equal(checks, 0); // NEW
     assert.ok(role.parent === b && h.undo.indexOfNextAdd === cursor); // NEW
-    const inverse = h.undo.undo(); // NEW
+    const inverse = h.undo.undo();
+    h.remote(() => h.create('unrelated-during-review'));
     choose('Apply change'); // NEW
-    assert.equal(await inverse, true); // NEW
+    assert.equal(await inverse, true);
+    assert.ok(h.model.getCell('unrelated-during-review'));
     assert.ok(role.parent === a && h.undo.indexOfNextAdd === cursor - 1); // NEW
     const redo = h.undo.redo(); // NEW
     choose('Apply change'); // NEW

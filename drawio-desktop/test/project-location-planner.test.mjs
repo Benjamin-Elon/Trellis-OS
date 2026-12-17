@@ -29,6 +29,7 @@ function references() { // NEW
 function fixture(t) { // NEW
     const h = loadPlantTilerMxGraph(), { window: w, graph, ui } = h; const file = { isEditable: () => true, save(_force, done) { this.data = ui.getFileData ? ui.getFileData() : w.mxUtils.getXml(new w.mxCodec().encode(graph.model)); done(); } }; ui.getCurrentFile = () => file; t.after(() => h.close()); // CHANGE
     const load = name => w.eval(fs.readFileSync(new URL('../drawio/src/main/webapp/' + name, import.meta.url), 'utf8')); // NEW
+    load('js/trellis-spatial.js'); load('js/trellis-garden-placement.js');
     load('js/trellis-reference-core.js'); load('js/trellis-project-location.js'); load('js/trellis-garden-home.js'); // CHANGE
     const store = references(), service = createReferenceDatabaseService({ Database: Sqlite, readDefaults() { throw new Error('No ambient defaults permitted.'); } }); // NEW
     t.after(() => service.closeOwner('test')); // NEW
@@ -96,7 +97,7 @@ test('new template crops use the destination project city and lifecycle patches 
 
 test('Garden Settings inherits the project city and keeps it read-only for nonadministrators', async t => { // NEW
     const f = fixture(t); assert.equal(f.gardens[0].getAttribute('city_id') ?? null, null); // NEW
-    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    f.load('js/trellis-location-editor.js');
     assert.equal(f.graph.__trellisStarterSettings.isConfigured(f.gardens[0]), true); // NEW
     f.graph.__trellisReferences.templates = async () => []; // NEW
     f.graph.__trellisUsers = { isEnabled: () => true, getCurrentUser: () => ({ id: 'member', admin: false }) }; // NEW
@@ -110,7 +111,7 @@ test('Garden Settings inherits the project city and keeps it read-only for nonad
 
 test('a new garden follows the project city until the user chooses an independent pin', t=>{
     const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
-    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    f.load('js/trellis-location-editor.js');
     let city=null;
     const host=w.document.createElement('div'), element=()=>w.document.createElement('div');
     w.document.body.append(host);
@@ -144,7 +145,7 @@ test('a new garden follows the project city until the user chooses an independen
 });
 test('address search stages a project point, separate garden climate and historical crop pointers', async t => { // NEW
     const f=fixture(t), w=f.window, L=w.TrellisProjectLocation, [garden,other]=f.gardens;
-    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    f.load('js/trellis-location-editor.js');
     let calls=0, dialog;
     const weather=[];
     const tick=()=>new Promise(resolve=>setTimeout(resolve,5));
@@ -223,7 +224,7 @@ test('address search stages a project point, separate garden climate and histori
 
 test('manual pin changes reuse saved and pending grids and discard obsolete climate responses', async t=>{
     const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
-    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    f.load('js/trellis-location-editor.js');
     const result=lat=>({city:{...f.location.city,latitude:lat,longitude:-122.5},monthly:[],provenance:{source:'nasa-power'}});
     const original=L.generated(f.store,result(49.1),{city:'Town'});
     L.write(f.ui,original,{v:1,lat:49.123,lng:-122.48,bearing:0,label:'Original'});
@@ -269,7 +270,7 @@ test('manual pin changes reuse saved and pending grids and discard obsolete clim
 
 test('offline exact project saves its pin with a city fallback, and slow requests can be skipped', async t=>{
     const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
-    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    f.load('js/trellis-location-editor.js');
     let dialog, resolveWeather, cancelled=0;
     f.ui.showDialog=node=>{dialog=node;w.document.body.append(node);};
     f.ui.hideDialog=()=>dialog.remove();
@@ -301,7 +302,7 @@ test('offline exact project saves its pin with a city fallback, and slow request
 
 test('location drafts discard late search responses, validate manual points and preserve placed gardens', async t=>{ // NEW
     const f=fixture(t), w=f.window, L=w.TrellisProjectLocation;
-    f.load('js/trellis-spatial.js'); f.load('js/trellis-location-editor.js');
+    f.load('js/trellis-location-editor.js');
     const point={v:1,lat:49.123,lng:-122.56,bearing:0,label:'Project address'};
     L.write(f.ui,f.location,point);
     const host=w.document.createElement('div'), store=()=>f.store;

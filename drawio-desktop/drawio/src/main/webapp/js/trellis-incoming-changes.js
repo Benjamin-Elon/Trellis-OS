@@ -199,12 +199,14 @@
                 const badge = badgeFor('object:' + object.key, object.operation === 'deleted' ? '−' : '↻', [group.id], state.x + state.width - 10, state.y - 10, caption(object) + ': incoming ' + object.operation + '; review related changes'); // CHANGE: badges and review entries share readable names.
                 badge.style.borderRadius = '50%'; badge.style.width = badge.style.height = '20px'; badge.style.padding = '0'; // NEW
                 badge.dataset.incomingObject = object.key; // CHANGE
+                graph.__trellisOverlayViewport?.pin(badge, state.x + state.width, state.y);
             }
             for (const entry of clusters.values()) {
                 const visible = entry.cluster.modules.map(cell => ({ cell, state: graph.view?.getState(cell) })).filter(item => item.state);
                 const anchor = visible.find(item => item.cell.getAttribute?.('garden_module') === '1') || visible[0]; if (!anchor) continue;
                 const ids = [...entry.groups], badge = badgeFor('cluster:' + entry.cluster.id, entry.objects.size + (entry.objects.size === 1 ? ' change' : ' changes'), ids, anchor.state.x, anchor.state.y - 26, 'Review cluster changes: ' + entry.objects.size + ' changed objects'); // CHANGE
                 badge.dataset.incomingCluster = entry.cluster.id; // CHANGE
+                graph.__trellisOverlayViewport?.pin(badge, anchor.state.x, anchor.state.y);
             }
             for (const [key, badge] of badges) if (!wanted.has(key)) { badge.remove(); badges.delete(key); } // NEW
         }

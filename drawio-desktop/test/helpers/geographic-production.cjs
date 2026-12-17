@@ -49,23 +49,24 @@ module.exports=async function geographicProduction(window,until){
         return;
     }
     await run("geoSmoke.pick('Map');void 0"); // CHANGE
-    await wait("geoSmoke.controller.editing()===geoSmoke.cell","geographic edit activation");
+    const browsing="geoSmoke.controller.active() && !geoSmoke.controller.editing() && !!document.querySelector('.trellis-map-pin[data-kind=garden]:not([inert])')";
+    await wait(browsing,"garden preview");
     assert.ok(await run(`(async()=>{
         const {graph,cell}=geoSmoke, box=graph.container;
-        const position=()=>{const s=graph.view.getState(cell);return [s.getCenterX()-box.scrollLeft,s.getCenterY()-box.scrollTop]};
+        const position=()=>{const pin=[...document.querySelectorAll('.trellis-map-pin')].find(n=>n.node.item?.cell===cell);return [parseFloat(pin.style.left),parseFloat(pin.style.top)]};
         const [x,y]=position(),zoom=graph.view.scale,r=box.getBoundingClientRect();
         const handled=!box.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,
             clientX:r.left+x,clientY:r.top+y,deltaX:16,deltaY:-24}));
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const [u,v]=position();
         return handled && Math.abs(zoom-graph.view.scale)<.001 && Math.hypot(u-x+16,v-y-24)<1;
-    })()`),'unmodified wheel pans the editable garden without zooming');
+    })()`),'unmodified wheel pans the garden preview without zooming');
     await run("smokeUi.actions.get('zoomIn').funct();void 0");
-    await wait("geoSmoke.graph.view.scale>1.01","native toolbar zoom");
+    await wait("geoSmoke.controller.active() && !geoSmoke.graph.getSelectionCount()","native toolbar zoom");
     const prefs=await run("trellisMapStorage.request('list').then(data=>data.prefs)");
     assert.deepEqual(prefs,{streets:true,aerial:true,paused:false,override:false,streetsRadius:10000,aerialRadius:500});
     await run("geoSmoke.pick('Aerial');void 0");
-    await wait("geoSmoke.controller.editing()===geoSmoke.cell","shared geographic selection");
+    await wait(browsing,"shared geographic camera");
     // Target the project tier independently of bed dimensions.
     await run(`(() => {
         geoSmoke.pick('Map');
@@ -94,7 +95,7 @@ module.exports=async function geographicProduction(window,until){
     assert.equal(await run("getSelection().toString()"),'');
     await run("geoSmoke.control('keyup');void 0");
     await run("geoSmoke.controller.focusCell(geoSmoke.cell);void 0");
-    await wait("geoSmoke.controller.editing()===geoSmoke.cell","return from map browsing");
+    await wait("geoSmoke.controller.focused()===geoSmoke.cell","return from map browsing");
     await run("geoSmoke.pick('Diagram');void 0");
     await wait("Math.abs(geoSmoke.graph.view.scale-geoSmoke.scale)<.001","local viewport restoration");
     await assertCleanPreview();
@@ -157,18 +158,29 @@ async function verifyWorkspaceNavigation(window,run,wait,creationOnly=false) {
         assert.ok(point,'empty canvas available');
         await press(point);
         await wait(`!!document.querySelector('${overlay}')?.offsetWidth`,'empty canvas creation menu');
+        assert.equal(await run(`Array.from(document.querySelectorAll('[data-trellis-selection-control]'))
+            .some(node=>node.checkVisibility({visibilityProperty:true}))`),false,'creation displaces garden controls');
     };
     const button=(selector,label)=>`Array.from(document.querySelectorAll('${selector} button')).find(b=>b.textContent.trim()==='${label}')`;
     const segment=name=>`document.querySelector('.trellis-garden-workspace-${name}')`;
     await run(`geoSmoke.errors=[]; window.addEventListener('error',e=>geoSmoke.errors.push(e.message));
+        // Camera movement dismisses the creation menu. Observe the real camera before clicking again.
+        const createMap=TrellisMap.create;
+        TrellisMap.create=async(...args)=>{
+            const engine=await createMap(...args);
+            geoSmoke.map=engine.map;
+            return engine;
+        };
+        geoSmoke.camera=()=>[geoSmoke.map.getCenter().lng,geoSmoke.map.getCenter().lat,geoSmoke.map.getZoom()];
         geoSmoke.count=()=>TrellisSpatial.entries(smokeUi,()=>true).length;
         geoSmoke.initial=geoSmoke.count();geoSmoke.pick('Map');void 0`);
-    await wait('!!geoSmoke.controller.editing()','ready to create a second garden');
+    const browsing="geoSmoke.controller.active() && !geoSmoke.graph.getSelectionCount() && !!document.querySelector('.trellis-map-pin') && geoSmoke.map && !geoSmoke.map.isEasing()";
+    await wait(browsing,'ready to create a second garden');
     await menu();
     await click(button(overlay,'Create a new garden'));
     await click(button('.trellis-map-explore form','Cancel'));
     assert.ok(await run('geoSmoke.count()===geoSmoke.initial'));
-    await wait('!!geoSmoke.controller.editing()','restored after cancel');
+    await wait(browsing+" && !document.querySelector('.trellis-map-explore form')",'restored after cancel');
     await menu();
     await click(button(overlay,'Create a new garden'));
     const draft=await run(`['Latitude','Longitude'].map(name=>document.querySelector('.trellis-map-explore form input[aria-label="'+name+'"]').valueAsNumber)`);
@@ -178,21 +190,35 @@ async function verifyWorkspaceNavigation(window,run,wait,creationOnly=false) {
     assert.ok(await run('geoSmoke.count()===geoSmoke.initial'));
     await click("document.querySelector('.trellis-setup [data-setup-next]')");
     await click(button('.trellis-setup','Create Garden'));
-    await wait('geoSmoke.count()===geoSmoke.initial+1 && geoSmoke.controller.editing() && geoSmoke.controller.editing().id!==geoSmoke.cell.id','new garden on map');
+    await wait('geoSmoke.count()===geoSmoke.initial+1 && geoSmoke.controller.focused() && geoSmoke.controller.focused().id!==geoSmoke.cell.id','new garden on map');
     console.log('PASS geographic creation and cancellation');
-    await run('geoSmoke.newId=geoSmoke.controller.editing().id;void 0');
-    const anchor=await run("JSON.parse(geoSmoke.controller.editing().getAttribute(TrellisSpatial.key))");
+    await run('geoSmoke.newId=geoSmoke.controller.focused().id;void 0');
+    const anchor=await run("JSON.parse(geoSmoke.controller.focused().getAttribute(TrellisSpatial.key))");
     assert.ok(Math.abs(anchor.lat-draft[0])<1e-9 && Math.abs(anchor.lng-draft[1])<1e-9);
     for(const name of ['Map','Aerial']) {
         await run(`geoSmoke.pick('${name}');void 0`);
         for(const workspace of ['tasks','team','roadmap']){
             await wait(`!!${segment(workspace)}?.offsetWidth`,'workspace switcher');
+            await wait("!geoSmoke.map.isEasing()",'settled garden camera');
+            const camera=await run('geoSmoke.camera()');
             await click(segment(workspace));
             await wait(`geoSmoke.controller.returnView()==='${name}' && ${segment(workspace)}.getAttribute('aria-pressed')==='true'
                 && !!geoSmoke.graph.view.getState(geoSmoke.graph.getSelectionCell())`,name+' '+workspace);
             assert.ok(await run("geoSmoke.graph.__trellisGardenDashboard.resolveContext().moduleCell?.id===geoSmoke.newId"));
-            await click(segment('garden'));
-            await wait('geoSmoke.controller.editing()?.id===geoSmoke.newId','back to new garden');
+            assert.equal(await run("!!document.querySelector('.trellis-dashboard-map-return')"),false);
+            if (workspace==='tasks') {
+                await run("geoSmoke.graph.view.setScale(.05);void 0");
+                await wait(`document.querySelector('.trellis-view-switch>button')?.offsetWidth && document.querySelector('.trellis-view-switch>button').textContent==='Switch to ${name}'`,'workspace map shortcut');
+                await click("document.querySelector('.trellis-view-switch>button')");
+                await wait("geoSmoke.controller.active() && !geoSmoke.controller.returnView()",'workspace map restored');
+            } else {
+                await click(segment('garden'));
+            }
+            await wait('geoSmoke.controller.focused()?.id===geoSmoke.newId','back to new garden');
+            if (workspace==='tasks') {
+                const restored=await run('geoSmoke.camera()');
+                assert.ok(restored.every((v,i)=>Math.abs(v-camera[i])<1e-6),'workspace shortcut restores the camera');
+            }
         }
         console.log('PASS '+name+' companion navigation');
     }
@@ -208,11 +234,14 @@ async function verifyWorkspaceNavigation(window,run,wait,creationOnly=false) {
     await wait("!geoSmoke.controller.editing() && document.querySelector('.trellis-map-pin[data-kind=project]:not([inert])')?.style.opacity==='1'","zoomed-out workspace menu");
     await menu();
     await click(button(overlay,'Add Module'));
-    await wait("!!document.querySelector('.trellis-dashboard-map-return')?.offsetWidth",'standalone return');
-    await click("document.querySelector('.trellis-dashboard-map-return')");
+    await wait("!!geoSmoke.controller.returnView()",'standalone diagram');
+    await run("geoSmoke.graph.view.setScale(.05);void 0");
+    await wait("!!document.querySelector('.trellis-view-switch>button')?.offsetWidth",'standalone return at page fit');
+    assert.equal(await run("!!document.querySelector('.trellis-dashboard-map-return')"),false);
+    await click("document.querySelector('.trellis-view-switch>button')");
     await wait("geoSmoke.controller.active() && !geoSmoke.controller.editing() && document.querySelector('.trellis-map-pin[data-kind=project]:not([inert])')?.style.opacity==='1'","return from standalone module");
     await run("geoSmoke.controller.focusCell(geoSmoke.graph.model.getCell(geoSmoke.newId));void 0");
-    await wait('geoSmoke.controller.editing()?.id===geoSmoke.newId','focus placed garden');
+    await wait('geoSmoke.controller.focused()?.id===geoSmoke.newId','focus placed garden');
     assert.deepEqual(await run('geoSmoke.errors'),[]);
     await run("new Promise((resolve,reject)=>smokeUi.getCurrentFile().save(false,()=>resolve(true),reject))");
     await run('Trellis.sharing.refresh()');

@@ -56,6 +56,9 @@ import { createInvitationExchanges } from './trellis-invitation-exchanges.js'; /
 import { createInventoryService } from './trellis-inventory-service.js'; // NEW
 import { createCsaService } from './trellis-csa-service.js'; // NEW
 import { createExchangeService } from './trellis-exchange-service.js'; // NEW
+import { createContributions } from './trellis-contributions.js';
+import { contributionCheckout } from './trellis-contribution-checkout.js';
+let contributionService;
 import { createJournalService } from './trellis-journal-service.js'; // NEW
 import { createEventsService } from './trellis-events-service.js'; // NEW
 import { createMemberHubService } from './trellis-member-hub-service.js'; // NEW
@@ -2953,6 +2956,10 @@ async function getIdentityService() { // NEW
         const csaService = createCsaService({ identities: identityService, communities: gardenCommunityService, inventories: inventoryService }); // NEW
         exchangeService = createExchangeService({ csa: csaService, identities: identityService, library: gardenLibraryService, communities: gardenCommunityService, coordinator: createExchangeCoordinator({ identities: identityService, communities: gardenCommunityService, inventories: inventoryService, csa: csaService, preferences: notificationPreferences }), rates: createExchangeRates({ directory: path.join(app.getPath('userData'), 'exchange-rates') }) }); // CHANGE
         eventsService = createEventsService({ identities: identityService, library: gardenLibraryService, communities: gardenCommunityService, memberHub: memberHubService, directory: path.join(app.getPath('userData'), 'events'), protect(text) { assertRememberedIdentityProtection(); return safeStorage.encryptString(text).toString('base64'); }, unprotect(text) { assertRememberedIdentityProtection(); return safeStorage.decryptString(Buffer.from(text, 'base64')); }, onError: error => log.warn('Events:', { phase: error.phase, code: error.code, recordId: error.recordId, retryable: error.retryable }) }); // NEW
+        let checkout;
+        try { checkout = contributionCheckout(process.env.TRELLIS_CONTRIBUTION_ORIGIN, url => shell.openExternal(url)); }
+        catch { log.warn('Contribution checkout disabled. Check the configured origin.'); }
+        contributionService = createContributions({ identities: identityService, exchange: exchangeService, library: gardenLibraryService, checkout });
         // Activity shares the identity background timer and never includes private text in the OS notification. // NEW
         async function pollExchangeActivity() { await notifications.poll(() => exchangeService.refreshActivity()); } // CHANGE
         exchangeService.onStatus(() => { memberHubService.sourceChanged(); for (const win of windowsRegistry) if (canNotifyWindow(win)) win.webContents.send('trellisExchangeStatus'); }); // CHANGE: invalidate Member hub before publishing the Exchange update.
@@ -2968,6 +2975,7 @@ async function getIdentityService() { // NEW
             if (lifecycle.acceptsWork) void refreshConfiguredIdentities().catch(error => log.warn('Identity registry:', error.message)); sharingEvents.emit('status'); for (const win of windowsRegistry) if (canNotifyWindow(win)) win.webContents.send('trellisIdentityStatus', { session, ...details }); }); // CHANGE: retain the reason for forced logout.
 		identityRefreshTimer = setInterval(() => { // CHANGE: never overlap refresh or acquire transports during committed Quit.
 			if (!lifecycle.acceptsWork || identityRefreshTask || backgroundInitializing) return; // NEW
+            void contributionService.poll().catch(() => log.warn('Unable to process a linked contribution request.'));
 			identityRefreshTask = refreshIdentityBackground().then(() => profileSyncService.refresh()).then(() => memberHubService.poll()).then(() => pollExchangeActivity()).then(() => fieldService.refresh())
                 .then(async () => {
                     if (!identityService.session() || !connectionBrokerUrl()) return;
@@ -3327,7 +3335,7 @@ ipcMain.on("rendererReq", async (event, args) => {
 			} // NEW
             case 'trellisInventories': { // NEW
                 await getIdentityService(); // NEW
-                if (!['list', 'read', 'saveSeeds', 'saveEquipment', 'savePlan', 'csaPreview', 'procurementRead', 'procurementCommand', 'procurementCatalogues', 'procurementPublish'].includes(args.method)) throw new Error('Unsupported inventory operation.'); // CHANGE
+                if (!['list', 'read', 'saveSeeds', 'approveEquipment', 'saveEquipment', 'savePlan', 'csaPreview', 'procurementRead', 'procurementCommand', 'procurementCatalogues', 'procurementPublish'].includes(args.method)) throw new Error('Unsupported inventory operation.'); // CHANGE
                 ret = await inventoryService[args.method](args.payload || {}); break; // NEW
             } // NEW
             case 'trellisJournal': { // NEW
@@ -3347,6 +3355,12 @@ ipcMain.on("rendererReq", async (event, args) => {
                 if (!['summary', 'inbox', 'members', 'directory', 'memberDetails', 'answerInquiry', 'renameConversation', 'conversation', 'startConversation', 'messageDraft', 'send', 'edit', 'beginEdit', 'renewEdit', 'endEdit', 'remove', 'markRead', 'setMuted', 'cancelQueued', 'operationStatus', 'notificationPreferences', 'refresh'].includes(args.method)) throw new Error('Unsupported Member hub operation.'); // CHANGE: allowlisted directory reads and private conversation naming.
                 ret = await memberHubService[args.method](args.payload || {}, String(event.sender.id)); break; // CHANGE: edit leases are bound to the native originating window.
             } // NEW
+            case 'trellisContributions': {
+                await getIdentityService();
+                if (!['overview', 'command'].includes(args.method)) throw Error('Unsupported contribution operation.');
+                ret = await contributionService[args.method](args.payload || {});
+                break;
+            }
             case 'trellisExchange': { // NEW
                 await getIdentityService(); // NEW
                 if (!['status', 'list', 'command', 'estimate', 'operationStatus', 'inbox', 'thread', 'activityHistory', 'markRead', 'ackActivity', 'notifications', 'csaList', 'csaRead', 'csaPending', 'csaRetry'].includes(args.method)) throw new Error('Unsupported Exchange operation.'); // NEW
@@ -3370,11 +3384,11 @@ ipcMain.on("rendererReq", async (event, args) => {
 					if (!payload.path || path.resolve(payload.path) !== path.resolve(sharingWindowPaths.get(event.sender.id) || '')) throw new Error('Import the currently opened, saved diagram.');
 					await assertSharingFileAccess(payload.path, path.join(app.getPath('userData'), 'trellis-identities'));
 				}
-				if (!['projectImages', 'setProjectImage', 'prepareOpen', 'preview', 'recipeSources', 'recipeSource', 'referenceTemplates', 'sendReferenceProposal', 'list', 'create', 'completeStarter', 'importCurrent', 'rename', 'setSuffix', 'duplicate', 'download', 'setOffline', 'removeLocal', 'listLocal', 'cities', 'getReferenceCity', 'setReferenceCity', 'actions', 'trash', 'restore', 'purge', 'leave', 'listTrash', 'dismissAccessNotice'].includes(args.method)) throw new Error('Unsupported Garden library operation.'); // CHANGE
+				if (!['projectImages', 'setProjectImage', 'prepareOpen', 'preview', 'recipeSources', 'recipeSource', 'referenceTemplates', 'sendReferenceProposal', 'list', 'create', 'completeStarter', 'importCurrent', 'rename', 'setSuffix', 'duplicate', 'download', 'setOffline', 'removeLocal', 'listLocal', 'cities', 'getReferenceCity', 'setReferenceCity', 'getCurrencyPreference', 'setCurrencyPreference', 'actions', 'trash', 'restore', 'purge', 'leave', 'listTrash', 'dismissAccessNotice'].includes(args.method)) throw new Error('Unsupported Garden library operation.'); // CHANGE
                 const observation = progressController ? { signal: progressController.signal, onProgress: sample => { // NEW
                     if (!progressController.signal.aborted && !event.sender.isDestroyed()) event.sender.send('trellisGardenOpenProgress', { requestId, stage: 'check', completed: sample.completed, total: sample.total, batch: sample.batch, message: sample.message }); // NEW
                 } } : {}; // NEW
-				ret = await gardenLibraryService[args.method](payload, event.sender.id, observation); if (['create', 'importCurrent', 'duplicate', 'download'].includes(args.method)) void profileSyncService.refresh({ force: true }).catch(error => log.warn('Profile publication:', error.message)); /* NEW */ if (!['list', 'listLocal', 'listTrash', 'getReferenceCity', 'cities', 'prepareOpen', 'preview', 'projectImages', 'accessNotices'].includes(args.method)) memberHubService?.invalidate(identityService.session()?.identityId); // CHANGE: read-only previews never invalidate other library consumers.
+				ret = await gardenLibraryService[args.method](payload, event.sender.id, observation); if (['create', 'importCurrent', 'duplicate', 'download'].includes(args.method)) void profileSyncService.refresh({ force: true }).catch(error => log.warn('Profile publication:', error.message)); /* NEW */ if (!['list', 'listLocal', 'listTrash', 'getReferenceCity', 'getCurrencyPreference', 'cities', 'prepareOpen', 'preview', 'projectImages', 'accessNotices'].includes(args.method)) memberHubService?.invalidate(identityService.session()?.identityId); // CHANGE: read-only previews never invalidate other library consumers.
 				for (const project of [...(ret?.gardens || []), ret?.entry].filter(Boolean)) if (project.summary?.members) { const { members, ...summary } = project.summary; project.summary = summary; } // NEW: private portable rosters never cross the renderer bridge, including creation and Trash responses.
 				break;
 			}

@@ -35,6 +35,15 @@ test('all pages, no duplicates, inaccessible and unlocated gardens excluded from
     assert.equal(S.corners(list[0]).length,4);
     assert.equal(S.extent([]),null);
 });
+test('folding preserves geographic corners and both layers of offline coverage',()=>{
+    const expanded={width:73000,height:62500};
+    const folded={cell:{collapsed:true,geometry:{width:120,height:35,alternateBounds:expanded}},a};
+    const open={cell:{geometry:expanded},a};
+    assert.deepEqual(S.corners(folded),S.corners(open));
+    assert.deepEqual(S.regional(folded,{}),S.regional(open,{}));
+    assert.equal(S.gardenBounds({collapsed:true,geometry:expanded}),expanded);
+});
+
 test('hysteresis uses both independent thresholds',()=>{
     assert.equal(S.collapse(false,.7,.75),true);
     assert.equal(S.collapse(false,.7,.751),false);

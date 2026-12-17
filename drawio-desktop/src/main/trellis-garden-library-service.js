@@ -22,6 +22,7 @@ import { LOCAL_WORKSPACE_ATTR } from './trellis-owner-workspace-import.js'; // N
 import { projectLifecycle } from './trellis-project-trash.js'; // NEW
 import { linkedIdentityRevocations } from './trellis-linked-device-revocations.js'; // NEW
 import { createAccessNoticeStore } from './trellis-access-notices.js'; // NEW
+import { currencyCodes, resolveCurrency } from './trellis-exchange-rates.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // NEW
 const p = globalThis.TrellisIdentityProtocol;
 const uuid = () => crypto.randomUUID();
@@ -101,11 +102,37 @@ export function createGardenLibraryService({ identities, legacyService, initiali
     } // NEW
     /** Use the same city catalog for module resolution and the identity reference city. */ // NEW
     async function cities() { return { ok: true, cities: (await listCities()).map(cityRecord).filter(city => city && city.cityId) }; } // NEW
-    async function getReferenceCity() { // NEW
-        const session = own(), records = await verifiedRecords(session.identityId, path.join(identities.metadataRoot(session.identityId), 'reference-city')); // NEW
-        const record = records.filter(record => record.payload.kind === 'reference-city').at(-1); // NEW
-        return { ok: true, city: record ? cityRecord(record.payload.city) : null }; // NEW
-    } // NEW
+    async function referenceCity(session, trust) {
+        const dir = path.join(identities.metadataRoot(session.identityId), 'reference-city');
+        const records = await verifiedRecords(session.identityId, dir, undefined, trust);
+        assertIdentitySession(session);
+        const record = records.findLast(r => r.payload.kind === 'reference-city');
+        return record ? cityRecord(record.payload.city) : null;
+    }
+    async function getReferenceCity() {
+        return { ok: true, city: await referenceCity(own()) };
+    }
+    const currencyFolder = id => path.join(identities.metadataRoot(id), 'currency-preferences');
+    async function getCurrencyPreference() {
+        const session = own(), trust = await identities.state(session.identityId);
+        const [city, records] = await Promise.all([referenceCity(session, trust),
+            verifiedRecords(session.identityId, currencyFolder(session.identityId), undefined, trust)]);
+        assertIdentitySession(session);
+        const last = records.findLast(r => r.payload.kind === 'currency-preference');
+        return { ...resolveCurrency(city?.country, last?.payload.override), codes: currencyCodes };
+    }
+    async function setCurrencyPreference(input = {}) {
+        const session = own();
+        assertIdentitySession(input);
+        const { override } = input;
+        if (override !== null && !currencyCodes.includes(override)) throw new Error('Choose a currency from the list.');
+        // Persist only the override. Clearing it follows every subsequent home city change.
+        const record = await identities.signAction('currency-preference', { override });
+        assertIdentitySession(session);
+        await writeJson(path.join(currencyFolder(session.identityId), record.payload.id + '.json'), record);
+        assertIdentitySession(session);
+        return getCurrencyPreference();
+    }
     /** Signed profile records live outside authentication events and synchronize with metadata. */ // NEW
     async function setReferenceCity(input = {}) { // NEW
         const session = own(); // NEW
@@ -150,7 +177,20 @@ export function createGardenLibraryService({ identities, legacyService, initiali
             const point=S.anchor(node.getAttribute(S.key));
             if (!point) return [];
             const name=node.getAttribute('garden_name')||node.getAttribute('label')||node.getAttribute('name')||'Garden';
-            return [{name:name.replace(/<[^>]*>/g,''),lat:point.lat,lng:point.lng}];
+            const entry={name:name.replace(/<[^>]*>/g,''),lat:point.lat,lng:point.lng};
+            // Keep this in the authorized local map listing only. Community
+            // publications continue to carry just the owner's chosen point.
+            const model=node.nodeName==='mxCell'?node:node.getElementsByTagName('mxCell')[0];
+            const geometry=model?.getElementsByTagName('mxGeometry')[0];
+            if (geometry) {
+                const expanded=model.getAttribute('collapsed')==='1' &&
+                    Array.from(geometry.getElementsByTagName('mxRectangle')).find(r=>r.getAttribute('as')==='alternateBounds');
+                const rect=expanded || geometry;
+                const width=Number(rect.getAttribute('width')),height=Number(rect.getAttribute('height'));
+                if (Number.isFinite(width) && Number.isFinite(height) && width>0 && height>0)
+                    entry.corners=S.corners({a:point,cell:{geometry:{width,height}}});
+            }
+            return [entry];
         });
     }
     async function list(input = {}) { // CHANGE: targeted mutation results reuse the same read-only path.
@@ -425,7 +465,7 @@ export function createGardenLibraryService({ identities, legacyService, initiali
                     else if (['trellis_task_sync_id', 'trellis_field_object_id'].includes(attr.name)) node.setAttribute(attr.name, uuid());
                     else if (['trellis_field_versions_json', 'trellis_field_acknowledgments_json'].includes(attr.name)) node.removeAttribute(attr.name);
                     else if (attr.name === 'linkedTo') node.setAttribute(attr.name, attr.value.split(',').map(value => replacement.get(value.trim()) || value.trim()).join(',')); // NEW: links follow copied object identities.
-                    else if (attr.name === 'task_assignee_role_ids_json') node.setAttribute(attr.name, JSON.stringify(JSON.parse(attr.value).map(value => replacement.get(value) || value))); // NEW
+                    else if (attr.name === 'task_assignee_role_ids_json' || attr.name === 'task_assignee_team_ids_json') node.setAttribute(attr.name, JSON.stringify(JSON.parse(attr.value).map(value => replacement.get(value) || value))); // NEW
                 }
                 if (node.hasAttribute('trellis_users_json')) {
                     const store = JSON.parse(node.getAttribute('trellis_users_json'));
@@ -631,5 +671,5 @@ export function createGardenLibraryService({ identities, legacyService, initiali
             return await daemon.collaborationAction(caller, { shareId: entry.shareId, kind: 'save', baseXml: snapshot.xml, xml: state.document.serialize() }); // NEW
         } finally { daemon.forgetContext(caller); } // NEW
     } // NEW
-    return { directoryMetadata, profileTargets, publishMemberProfile, projectImages, setProjectImage, accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
+    return { directoryMetadata, profileTargets, publishMemberProfile, projectImages, setProjectImage, accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, getCurrencyPreference, setCurrencyPreference, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
 }

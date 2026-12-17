@@ -31,7 +31,9 @@ app.whenReady().then(async () => { // NEW
                 const xml=attrs=>{const node=mxUtils.createXmlDocument().createElement('object');for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);return node;}; // NEW
                 const garden=graph.insertVertex(null,'garden',xml({garden_module:'1',label:'Growth estimates',current_year:'2026'}),100,115,1000,570,'module=1;fillColor=#eff6e8;strokeColor=#a3b18a;verticalAlign=top;fontSize=16;'); // NEW
                 const group=(id,label,x,y,attrs={},angle=0)=>{const cell=graph.insertVertex(garden,id,xml({tiler_group:'1',label,plant_name:label,plant_abbr:'RAD',spacing_cm:'40',veg_diameter_cm:'40',sow_date:'2026-01-01',germ_date:'2026-01-11',harvest_start:'2026-01-31',harvest_end:'2026-02-10',...attrs}),x,y,240,150,'verticalAlign=top;fillColor=none;strokeColor=#9ca3af;rotation='+angle+';');USL.tiler.retileGroup(graph,cell);return cell;}; // NEW
-                const growing=group('growing','Growing radishes',60,60), seed=group('seed','Seeds germinating',370,60,{germ_date:'2026-01-26'}); // NEW
+                const growing=group('growing','Growing radishes',60,60), seed=group('seed','Indoor starts',370,60,{
+                    method_id:'transplant.indoor',germ_date:'2026-01-26',transplant_date:'2026-02-10',harvest_start:'2026-02-20',harvest_end:'2026-02-28'
+                });
                 const harvest=group('harvest','Harvest window',680,60,{harvest_start:'2026-01-11',harvest_end:'2026-01-31'}); // NEW
                 group('perennial','Establishing perennial',60,295,{perennial:'1',lifespan_start:'2025-12-02',days_maturity:'100'}); // NEW
                 const rotated=group('rotated','Rotated planting',400,300,{},25); // NEW
@@ -56,7 +58,7 @@ app.whenReady().then(async () => { // NEW
                 graph.setSelectionCell(garden); await new Promise(resolve=>setTimeout(resolve,100)); checkbox.click();growth.refresh(); // NEW
                 const allGroupsOutlined=[growing,seed,harvest,rotated].every(cell=>graph.getChildVertices(cell).filter(child=>child.getAttribute('plant_tiler')==='1').every(child=>graph.view.getState(child).shape.node.querySelector('ellipse[stroke="#2563eb"]')?.hasAttribute('stroke-dasharray'))); // CHANGE
                 graph.setSelectionCell(growing);growth.refresh(); const checkedSelection=ellipses().length===2; graph.setSelectionCell(garden);growth.refresh(); // CHANGE
-                const badge=document.querySelector('[data-trellis-growth-badge="rotated"]'), box=badge.getBoundingClientRect(), rotatedState=graph.view.getState(rotated), container=graph.container.getBoundingClientRect(),angle=25*Math.PI/180,dx=rotatedState.width/2-26,dy=-rotatedState.height/2+17; // CHANGE: single-value pills are 48 px wide, with the existing 2 px header inset.
+                const badge=document.querySelector('[data-trellis-growth-badge="rotated"]'), box=badge.getBoundingClientRect(), rotatedState=graph.view.getState(rotated), container=graph.container.getBoundingClientRect(),angle=25*Math.PI/180,dx=rotatedState.width/2-22,dy=-rotatedState.height/2+13;
                 const expectedBadge={x:container.left-graph.container.scrollLeft+rotatedState.x+rotatedState.width/2+dx*Math.cos(angle)-dy*Math.sin(angle),y:container.top-graph.container.scrollTop+rotatedState.y+rotatedState.height/2+dx*Math.sin(angle)+dy*Math.cos(angle)}; // NEW: independently rotate the fixed-size control's logical header corner.
                 const labelChecks=[]; // CHANGE: inspect live glyphs synchronously, before any scheduled growth refresh can mask a flash.
                 graph.isHtmlLabel=cell=>String(graph.getCellStyle(cell).html)==='1'; // CHANGE: native style parsing may represent the flag as a number.
@@ -99,7 +101,7 @@ app.whenReady().then(async () => { // NEW
                     const solid=nodes.find(node=>node.getAttribute('stroke')==='#111827'), blue=nodes.find(node=>node.getAttribute('stroke')==='#2563eb'); // CHANGE
                     return {stage:growth.estimate(group).stage,full:state.width,solid:Number(solid.getAttribute('rx'))*2,preview:Number(blue.getAttribute('rx'))*2,expected:state.width*Math.min(1,Math.max(Math.sqrt(growth.estimate(group).areaRatio),Math.min(4,state.width)/state.width)),blueLast:nodes.indexOf(blue)>nodes.indexOf(solid)}; // CHANGE
                 }); // CHANGE
-                const checks={previewGeometry,toggled,unchanged,selected,groupOff,multiOff,harvestSizePreserved,dashed,checkedSelection,moved,allGroupsOutlined,labelChecks,pills,gardenStyle:garden.style,selectedIds:graph.getSelectionCells().map(cell=>cell.id),checkboxDisabled:checkbox.disabled,checkboxChecked:checkbox.checked,outlineEnabled:growth.getShowCurrentGrowth(garden),ellipseCount:ellipses().length,badgeCount:document.querySelectorAll('[data-trellis-growth-badge]').length,badgeBounds:{width:box.width,height:box.height,centerX:box.left+box.width/2,centerY:box.top+box.height/2,expected:expectedBadge},rotatedBadgeVisible:box.width===48&&box.height===30&&Math.hypot(box.left+24-expectedBadge.x,box.top+15-expectedBadge.y)<1}; // CHANGE
+                const checks={previewGeometry,toggled,unchanged,selected,groupOff,multiOff,harvestSizePreserved,dashed,checkedSelection,moved,allGroupsOutlined,labelChecks,pills,gardenStyle:garden.style,selectedIds:graph.getSelectionCells().map(cell=>cell.id),checkboxDisabled:checkbox.disabled,checkboxChecked:checkbox.checked,outlineEnabled:growth.getShowCurrentGrowth(garden),ellipseCount:ellipses().length,badgeCount:document.querySelectorAll('[data-trellis-growth-badge]').length,badgeBounds:{width:box.width,height:box.height,centerX:box.left+box.width/2,centerY:box.top+box.height/2,expected:expectedBadge},rotatedBadgeVisible:box.width===40&&box.height===22&&Math.hypot(box.left+20-expectedBadge.x,box.top+11-expectedBadge.y)<1};
                 return checks; // NEW
             })(); // NEW
         `); // NEW
@@ -110,19 +112,56 @@ app.whenReady().then(async () => { // NEW
         } // CHANGE
         assert.equal(result.badgeCount, 6); // NEW
         for (const pill of result.pills) { // CHANGE
-            assert.equal(pill.width, pill.id === 'harvest' ? 84 : 48); assert.equal(pill.height, 30); assert.equal(pill.fits, true, pill.id); // CHANGE
+            assert.equal(pill.width, ['seed', 'harvest'].includes(pill.id) ? 72 : 40); assert.equal(pill.height, 22); assert.equal(pill.fits, true, pill.id);
             assert.equal(pill.accessible, pill.title); assert.doesNotMatch(pill.title, /Basis:|Estimated for|not recorded yield/); // CHANGE
         } // CHANGE
-        assert.deepEqual(result.pills.find(pill => pill.id === 'growing').title.split('\n').slice(0, 3), ['Overall harvest readiness: 67%', 'Current stage: Growing · 50%', 'Days until completion: 20']); // CHANGE
+        assert.deepEqual(result.pills.find(pill => pill.id === 'seed').title.split('\n').slice(0, 4), ['Transplant progress: 50%', 'In-bed growth: 0%', 'Scheduled transplant: 2026-02-10', 'Days until transplant: 20']);
+        assert.deepEqual(result.pills.find(pill => pill.id === 'growing').title.split('\n').slice(0, 5), ['In-bed growth: 67%', 'Overall harvest readiness: 67%', 'Current stage: Growing · 50%', 'Days until harvest: 10', 'Days until completion: 20']);
         assert.equal(result.pills.find(pill => pill.id === 'harvest').text, '100% · 50%'); // CHANGE
-        assert.deepEqual(result.pills.find(pill => pill.id === 'harvest').title.split('\n').slice(0, 3), ['Overall harvest readiness: 100%', 'Current stage: Harvest window · 50%', 'Days until completion: 10']); // CHANGE
+        assert.deepEqual(result.pills.find(pill => pill.id === 'harvest').title.split('\n').slice(0, 3), ['In-bed growth: 100%', 'Harvest window: 50%', 'Days until completion: 10']);
         const complete = result.pills.find(pill => pill.id === 'complete'); // CHANGE
         assert.equal(complete.text, '100%'); assert.equal(complete.title, 'Completed'); assert.equal(complete.accessible, 'Completed'); // CHANGE
         for (const check of result.labelChecks) { assert.equal(check.visible, true, JSON.stringify(check)); assert.ok(Math.abs(check.actual-check.expected)<0.1, JSON.stringify(check)); if (check.centerError != null) assert.ok(check.centerError<2, JSON.stringify(check)); } // CHANGE: both dialects render centered text at the 8 px minimum before growth.refresh().
         assert.equal(result.checkboxDisabled, false); assert.equal(result.checkboxChecked, true); assert.equal(result.outlineEnabled, true); // NEW
+        fs.mkdirSync(path.join(root, 'test-results'), { recursive: true });
+        await win.webContents.executeJavaScript('graph.clearSelection();');
+        for (const scale of [0.25, 0.5, 1, 2]) {
+            const badges = await win.webContents.executeJavaScript(`(async () => {
+                const scale = ${scale};
+                document.querySelector('.geZoomInput').value = (scale * 100) + '%';
+                // Center the garden at overview scales, then focus on the seed and harvest plantings.
+                graph.view.scaleAndTranslate(scale, 580 / scale - (scale > 1 ? 745 : 600), 390 / scale - (scale > 1 ? 240 : 400));
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 180))));
+                return Array.from(document.querySelectorAll('[data-trellis-growth-badge]'), node => {
+                    const id = node.dataset.trellisGrowthBadge, box = node.getBoundingClientRect();
+                    const title = graph.view.getState(graph.model.getCell(id)).text.node.getBoundingClientRect();
+                    const overlaps = box.left < title.right && box.right > title.left && box.top < title.bottom && box.bottom > title.top;
+                    const { backgroundColor, color } = getComputedStyle(node);
+                    return { id, text: node.textContent, title: node.title, backgroundColor, color, width: box.width, height: box.height, overlaps, fits: node.scrollWidth <= node.clientWidth };
+                });
+            })()`);
+            const image = await win.webContents.capturePage();
+            fs.writeFileSync(path.join(root, 'test-results', 'plant-growth-zoom-' + scale * 100 + '.png'), image.toPNG());
+            assert.equal(badges.length, 6);
+            for (const badge of badges) {
+                assert.equal(badge.overlaps, false, JSON.stringify({ scale, badge }));
+                assert.equal(badge.fits, true, JSON.stringify({ scale, badge }));
+                assert.equal(badge.title, result.pills.find(pill => pill.id === badge.id).title);
+                if (scale === 0.25) assert.deepEqual([badge.width, badge.height, badge.text], [10, 10, '']);
+            }
+            const harvest = badges.find(badge => badge.id === 'harvest');
+            assert.equal(harvest.text, scale < 0.5 ? '' : scale < 1 ? '100%' : '100% · 50%');
+            const seed = badges.find(badge => badge.id === 'seed');
+            assert.equal(seed.text, scale < 0.5 ? '' : scale < 1 ? '0%' : '50% · 0%');
+            assert.equal(seed.backgroundColor, 'rgb(252, 185, 66)');
+            assert.equal(seed.color, 'rgb(17, 24, 39)');
+            assert.equal(badges.find(badge => badge.id === 'growing').backgroundColor, 'rgb(194, 232, 122)');
+            assert.equal(harvest.backgroundColor, 'rgb(134, 239, 172)');
+        }
+        await win.webContents.executeJavaScript("graph.view.scaleAndTranslate(1, 0, 0); document.querySelector('.geZoomInput').value = '100%';");
         await win.webContents.executeJavaScript('graph.setSelectionCell(graph.model.getCell("rotated"));graph.__trellisPlantingGroup.overlay.syncSelection();graph.__trellisPlantingGroup.growth.refresh();new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))))'); // CHANGE: capture both upright controls on the rotated planting.
         const screenshot = await win.webContents.capturePage(); // NEW
-        fs.mkdirSync(path.join(root, 'test-results'), { recursive: true }); fs.writeFileSync(path.join(root, 'test-results/plant-growth-verified.png'), screenshot.toPNG()); // NEW
+        fs.writeFileSync(path.join(root, 'test-results/plant-growth-verified.png'), screenshot.toPNG());
         const toolbarLayout = async () => win.webContents.executeJavaScript(`(async()=>{const toolbar=document.querySelector('.geToolbar'),zoom=toolbar.querySelector('.geZoomInput'),wrap=toolbar.querySelector('[data-trellis-canvas-view-controls]'),end=document.querySelector('.geToolbarEnd');wrap.querySelector('button').blur();wrap.querySelector('button').focus();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const a=zoom.getBoundingClientRect(),b=wrap.getBoundingClientRect(),c=end.getBoundingClientRect();return{toolbar:toolbar.getBoundingClientRect().toJSON(),wrap:b.toJSON(),end:c.toJSON(),scrollLeft:toolbar.scrollLeft,clientWidth:toolbar.clientWidth,scrollWidth:toolbar.scrollWidth,overflow:getComputedStyle(toolbar).overflowX,disabled:wrap.querySelector('button').disabled,active:document.activeElement.outerHTML.slice(0,300),afterZoom:zoom.nextSibling===wrap,checkboxes:document.querySelector('[aria-label="Canvas view options"]').querySelectorAll('input[type=checkbox]').length,zoomWidth:a.width,controlsWidth:b.width,noOverlap:b.right<=c.left+1,withinWindow:c.right<=innerWidth};})()`); // CHANGE: focus the inline trigger so crowded controls must remain reachable without overlap.
         await win.webContents.executeJavaScript(`window.viewActions=new Map();ui.actions={get:key=>viewActions.get(key),addAction(key,funct){const action={funct,setToggleAction(){},setSelectedCallback(){}};viewActions.set(key,action);return action;}};void 0;`); // NEW: use the production attribution action through the actual dropdown.
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'js/trellis-object-attribution.js'), 'utf8')); // NEW

@@ -13,12 +13,23 @@ const cell = (id, parent, attrs) => '<object id="' + id + '" ' + Object.entries(
 function fixture({ count = 28, year = 2026, start = '2026-03-02', end = '2026-03-15', self = 3, recurrence, components = [{ cropId: 'tomato', qty: 1, unit: 'kg' }] } = {}) { // NEW
     const crop = { id: 'tomato', plantId: '1', varietyId: '2', kgPerPlant: 1, shelfLifeDays: 0, germRate: 1, packages: [{ unit: 'kg', baseType: 'kg', baseQty: 1, price: 2 }, { unit: 'plant', baseType: 'plant', baseQty: 1, price: 2 }], harvestStart: start, harvestEnd: end, __actualHarvestWeeklyKg: [9000] }; // NEW
     const plan = { year, weekStartDow: 1, crops: [crop], demandChannels: [], demands: [], channelPriorityLevels: { self: 1, csa: 2 }, selfSufficiency: { enabled: true, lines: self ? [{ id: 'home', cropId: 'tomato', qty: self, unit: 'kg', from: start, to: end, frequency: 'week', everyN: 1 }] : [] }, csa: { enabled: true, boxesPerWeek: 10, start, end, ...(recurrence ? { recurrence } : {}), components } }; // NEW
-    const planting = { tiler_group: '1', plant_id: '1', variety_id: '2', plant_count: String(count), season_start_year: String(year), harvest_start: start, harvest_end: end }; // NEW
+    // Plan dates include the last harvest. Annual plantings store the first free day.
+    const firstFree = new Date(end + 'T00:00:00Z');
+    firstFree.setUTCDate(firstFree.getUTCDate() + 1);
+    const planting = { tiler_group: '1', plant_id: '1', variety_id: '2', plant_count: String(count), season_start_year: String(year), harvest_start: start, harvest_end: firstFree.toISOString().slice(0, 10) }; // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' + cell('garden', '1', { garden_module: '1', plan_year_json: { [year]: plan }, plan_year_drafts_json: { [year]: { ...plan, csa: { enabled: false } } } }) + cell('planting', 'garden', planting) + cell('unrelated-garden', '1', { garden_module: '1' }) + cell('unrelated-planting', 'unrelated-garden', { ...planting, plant_count: '999999' }) + '</root></mxGraphModel>'; // NEW
     const snapshot = { xml, epoch: 'epoch', sequence: 7, headHash: 'a'.repeat(64) }; // NEW
     const program = { garden, year, start, end, weekday: 1, timeZone: 'America/Los_Angeles', components: [{ cropKey: 'tomato', qty: 1, unit: 'kg' }] }; // NEW
     return { snapshot, program, plan, planting }; // NEW
 } // NEW
+
+test('annual planting supplies two full weeks across spring DST including the last plan day', () => {
+    const f = fixture({ count: 14, self: 0 });
+    assert.equal(f.plan.crops[0].harvestEnd, '2026-03-15');
+    assert.equal(f.planting.harvest_end, '2026-03-16');
+    assert.deepEqual(projectSavedCsa(f.snapshot, f.program, at).supplyByDate,
+        { '2026-03-02': { tomato: 7 }, '2026-03-09': { tomato: 7 } });
+});
 
 test('pickup recurrence anchors to the first eligible weekday and supports all monthly ordinals', () => { // CHANGE
     const { pickupDates } = globalThis.TrellisAllocationCore; // CHANGE

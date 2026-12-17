@@ -238,6 +238,11 @@
                 for (const entry of childFirst([...entries])) { // CHANGE
                     if (entry.frozen || !sectionChange && (entry === next || ancestors(next).includes(entry)) || !dirty(entry)) continue; // CHANGE: entering a child never commits or discards its parent.
                     if (entry.composing) { options.status('Finish composing text before changing editors.'); return false; } // CHANGE // CHANGE
+                    // A save may already be waiting for an in-editor confirmation.
+                    if (entry.committing) {
+                        if (!await entry.committing || epoch !== generation || entry.frozen) return false;
+                        continue;
+                    }
                     const choice = await decide(entry); if (epoch !== generation || !entries.has(entry) || entry.frozen || choice === 'stay') return false; // CHANGE
                     resolving = entry; // CHANGE
                     try { // CHANGE

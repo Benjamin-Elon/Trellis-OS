@@ -5,6 +5,7 @@
     /** Badges represent known activity; source completeness is presented separately. */ // CHANGE
     function attentionLabel(summary) { return Number.isSafeInteger(summary?.count) && summary.count > 0 ? summary.count : ''; } // CHANGE
     const actionIcons = { // CHANGE: trusted, bundled outline geometry shared by every Member hub.
+        'Contributions': 'M20 5c-2-2-6-2-8 1C10 3 6 3 4 5c-2 2-2 5 0 8l8 8 8-8c2-3 2-6 0-8Z',
         'Member hub': 'M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0', // CHANGE
         'My profile': 'M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0', // CHANGE
         'Messages': 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM2 6l10 7L22 6', // CHANGE
@@ -317,6 +318,9 @@
             if (root.TrellisProfileUI && root.trellisIdentity?.getProfile) info.append(button('My profile', () => { view = 'profile'; void render(); }, 'trellis-member-link', 'open')); // NEW
             const messages = messagesControl = button('Messages', () => { view = 'inbox'; void render(); }, 'trellis-member-primary', "open"); if (attentionLabel(summary)) messages.append(node('span', attentionLabel(summary), 'trellis-member-badge')); // CHANGE
             body.append(info, messages, sourceView.element); updateSourceStatus(); // CHANGE: status sits directly below Messages.
+            if (root.trellisContributions && root.TrellisInventories?.openExchange) body.append(button('Contributions', () => void leave(() => {
+                hideNow(); return root.TrellisInventories.openExchange({ contributions: true });
+            }), 'trellis-member-primary', 'open'));
             if (service.directory) body.append(button('Members', () => { view = 'directory'; archiveView = false; void render(); }, 'trellis-member-primary', 'open')); // NEW
             if (summary?.canManageAccess) body.append(button('Manage access', () => { view = 'manage'; void render(); }, 'trellis-member-primary', "open")); // CHANGE: shared button contract.
             body.append(button('Sign out', () => void perform(async () => { await root.trellisIdentity.lock(); reset(); }), 'trellis-member-link', "close")); // CHANGE: shared button contract.

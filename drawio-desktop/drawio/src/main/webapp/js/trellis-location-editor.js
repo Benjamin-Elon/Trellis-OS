@@ -136,9 +136,11 @@
         const {cell, external, creating, editable = true, initialAnchor, setupGarden, explore, draft} = options;
         // A new garden has no model cell until the user confirms placement.
         const garden = !!cell || !!initialAnchor;
+        const native = garden && external && root.TrellisGardenPlacement;
+        let footprint=options.footprint, geometryCurrent=null;
         const previous = L.address(ui), key = S.key;
         const target = cell || setupGarden;
-        let saved = L.gardenRecord(cell), original = attr(target,key), baseline = attr(target,L.GARDEN);
+        const saved = L.gardenRecord(cell), original = attr(target,key), baseline = attr(target,L.GARDEN);
         const project = () => options.project ? options.project.startingPoint : previous || cityPoint(initial?.city);
         const initial = L.read(ui);
         const inherited = () => options.project ? options.project.current : initial;
@@ -161,12 +163,16 @@
         if (follow) { anchor=S.anchor(project()); approximate=!!project()?.approximate; }
         // Fork the form's draft. Only completed weather lookups are shared across Cancel.
         function snapshot() {
-            return {anchor, place, climate, useProject, follow, approximate, changed, usingFallback, lookups};
+            return {anchor, place, climate, useProject, follow, approximate, changed, usingFallback, lookups,footprint,geometryCurrent};
         }
         function restore(value) {
-            ({anchor, place, climate, useProject, follow, approximate, changed, usingFallback} = value);
+            ({anchor, place, climate, useProject, follow, approximate, changed, usingFallback,footprint,geometryCurrent} = value);
         }
         if (draft) restore(draft);
+        if (native) {
+            geometryCurrent ||= native.baseline(cell);
+            footprint=native.draft(ui,cell,footprint || native.size(ui,cell,options.units?.()));
+        }
         if (draft && !anchor && project()) {
             anchor = S.anchor(project());
             approximate = !!project().approximate;
@@ -200,7 +206,7 @@
             label.append(' Use project location');
             if (compact) custom = element(fields,'strong','Custom garden location');
             shared = element(fields,'div');
-            precision = element(fields,'small','Approximate location — city center. Drag the pin or enter coordinates to refine it.');
+            precision = element(fields,'small','Approximate city center. Move the garden in Explore or enter coordinates to refine it.');
         }
         const manualFields = compact ? element(fields,'details',null,'trellis-location-manual') : fields;
         if (compact) {
@@ -229,15 +235,24 @@
         const drop = editable ? p => {
             if (same(anchor,p)) return;
             change(p,false);
-            options.onDrop?.(anchor);
         } : null;
-        const map = external ? markers(external.host,external.map,point,project,drop)
+        function adjust(next,size) {
+            if (disposed || !next || !editable) return;
+            const moved=anchor?.lat!==next.lat || anchor?.lng!==next.lng;
+            footprint=size;
+            if (moved) change(next,false);
+            else {
+                anchor=next; changed=true;
+                render();
+                options.onChange?.();
+            }
+            external.redraw?.();
+        }
+        const map = native ? native.create(ui,external,cell,point,()=>footprint,adjust)
+            : external ? markers(external.host,external.map,point,project,drop)
             : !garden && !setupGarden && root.TrellisMap && root.TrellisMapStorage && root.ResizeObserver ? preview(ui,fields,point,drop) : null;
         const note = !garden && !setupGarden && element(fields,'small','New gardens start here. Existing garden pins stay in place.');
-        if (external && !draft) element(fields,'small',options.onDrop ?
-            'Drag the pin to the centre of the garden. Releasing it saves the new location automatically.' :
-            'Drag the pin to the centre of the garden.');
-        if (draft) element(fields,'small','Drag the pin to the center of the garden. Choose Use this location to return to the form.');
+        if (native) element(fields,'small','Drag the garden or a bed to move it. Use the selection handles to resize or rotate.');
         const advanced = compact ? manualFields : element(fields,'details');
         if (!compact) element(advanced,'summary','Enter coordinates manually');
         function field(title,limit,parent=advanced) {
@@ -248,7 +263,7 @@
             input.onchange = manual;
             return input;
         }
-        const lat = field('Latitude',85.05112878), lng = field('Longitude',180), bearing = garden && field('Bearing °',180,draft ? fields : advanced);
+        const lat = field('Latitude',85.05112878), lng = field('Longitude',180), bearing = garden && field('Bearing °',180);
         if (garden) element(advanced,'small','Bearing is clockwise from true north.');
         if (external) button(advanced,'Use map centre',()=>{
             const c = external.map.getCenter();
@@ -409,7 +424,7 @@
                 } catch (error) {
                     if (version !== ticket || disposed) return;
                     busy = false; active = null; pendingGrid = null;
-                    if (method === 'climate') { failed = true; renderClimate(); options.onValidation?.(); }
+                    if (method === 'climate') { failed = true; renderClimate(); }
                     else status.textContent = error.message;
                 }
             });
@@ -455,7 +470,6 @@
                 options.onChange?.();
             });
             render();
-            options.onValidation?.();
         }
         function change(value, focus, inherit=false) {
             if (!editable || !exact) return;
@@ -474,8 +488,9 @@
             if (!garden) place = next ? {...place,...next} : null;
             if (keepRequest) render(); else generate();
             if (focus) {
-                if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:external.zoom?.() ?? 18});
-                else map?.focus();
+                if (native && anchor) map.fit();
+                else if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:external.zoom?.() ?? 18});
+                else map?.focus?.();
             }
             options.onChange?.();
         }
@@ -485,7 +500,7 @@
             if (setupGarden && S.anchor(p) && (anchor?.lat !== p.lat || anchor?.lng !== p.lng)) place = null;
             if (garden && anchor && anchor.lat === p.lat && anchor.lng === p.lng && Number.isFinite(p.bearing) && Math.abs(p.bearing)<=180) {
                 options.onInput?.();
-                anchor = S.anchor(p); changed = true; invalid = false; return;
+                anchor = S.anchor(p); changed = true; invalid = false; render(); external?.redraw?.(); return;
             }
             change(p,true);
         }
@@ -508,12 +523,12 @@
                 const point=project();
                 anchor=point ? S.anchor({...point,bearing:anchor?.bearing || 0}) : null;
                 approximate=!!point?.approximate;
-                map?.focus();
+                map?.focus?.();
             }
             if (!unselected) render();
         }
         function stale() {
-            return original!==attr(target,key) || baseline!==attr(target,L.GARDEN) || !same(previous,L.address(ui));
+            return geometryCurrent && !geometryCurrent() || original!==attr(target,key) || baseline!==attr(target,L.GARDEN) || !same(previous,L.address(ui));
         }
         async function openExplore() {
             if (placement || disposed || !editable) return;
@@ -531,13 +546,14 @@
                         if (disposed || stale()) throw Error('Location changed. Reopen the editor.');
                     },
                     mount(parent,external) {
-                        return create(ui,parent,{cell,creating,project:options.project,store:options.store,external,draft:snapshot()});
+                        return create(ui,parent,{cell,creating,project:options.project,store:options.store,units:options.units,external,draft:snapshot()});
                     }
                 });
                 if (disposed || !result) return;
                 explore.check();
                 validate();
                 restore(result);
+                if (geometryCurrent && !geometryCurrent()) throw Error('Garden changed. Reopen the editor.');
                 manualFields.open = false;
                 status.textContent = '';
                 render();
@@ -552,10 +568,10 @@
                 placement = null;
             }
         }
-        function validate() {
+        function validate({committing=false}={}) {
             if (disposed || stale())
                 throw Error('Location changed. Reopen the editor.');
-            if (changed && explore?.cell) explore.check();
+            if (changed && explore?.cell) explore.check({committing});
             if (!exact) return;
             if (compact && (unselected || invalid)) manualFields.open = true;
             if (unselected) throw Error('Choose a search result or discard the search.');
@@ -578,18 +594,12 @@
             if (!point) return {};
             return gardenAttributes(S.anchor(point), {useProject:true, approximate:!exact, address:null, local:false, climate:null});
         }
-        // An open Explore form can commit several independent drops. Advance the
-        // conflict check only after the model accepted the complete transaction.
-        function acceptSaved() {
-            original=attr(cell,key);
-            baseline=attr(cell,L.GARDEN);
-            saved=L.gardenRecord(cell);
-            changed=false;
-        }
         if (initialAnchor) change(initialAnchor,false);
         else render();
-        if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:external.zoom?.() ?? 18});
-        return {wrap,validate,attributes,initialGardenAttributes,syncProject,acceptSaved,snapshot,render:()=>map?.render(),get place(){return exact ? place : null;},
+        if (native && anchor) map.fit();
+        else if (external && anchor) external.map.jumpTo({center:[anchor.lng,anchor.lat],zoom:external.zoom?.() ?? 18});
+        return {wrap,validate,attributes,initialGardenAttributes,syncProject,snapshot,render:()=>map?.render(),get place(){return exact ? place : null;},
+            get footprint(){return footprint;},get previewPoint(){return anchor;}, fit:()=>map?.fit?.(),
             get validating(){return busy;},get unavailable(){return failed;},
             get stale(){return stale();},
             get startingPoint(){return exact ? place : cityPoint(currentClimate()?.city);},

@@ -114,26 +114,69 @@ function fixture(today = [2026, 0, 21, 12]) { // CHANGE: tests can advance the l
     return h; // NEW
 } // NEW
 
+test('indoor and cutting schedules track propagation, bed growth and harvest independently of climate', () => {
+    for (const method_id of ['transplant.indoor', 'transplant.cutting', '']) {
+        const attrs = { ...annual, method_id, transplant_date: '2026-01-21' };
+        for (const [date, propagation, bed, overall] of [
+            ['2025-12-31', null, 0, 0], ['2026-01-01', 0, 0, 0], ['2026-01-11', 50, 0, 33],
+            ['2026-01-20', 95, 0, 63], ['2026-01-21', 100, 0, 67], ['2026-01-22', null, 10, 70],
+            ['2026-01-26', null, 50, 83], ['2026-01-31', null, 100, 100], ['2026-02-10', null, 100, 100]
+        ]) {
+            const state = estimate(date, attrs, { dailyRates: { 1: 0, '2026-01-11': 80 } });
+            assert.deepEqual([state.transplantPercentage, state.bedGrowthPercentage, state.overallPercentage],
+                [propagation, bed, overall], method_id + ' ' + date);
+        }
+    }
+    for (const method_id of ['transplant.purchased', 'transplant.outdoor', 'direct_sow.plug']) {
+        const attrs = { ...annual, method_id, transplant_date: '2026-01-21' };
+        assert.equal(estimate('2026-01-20', attrs).stage, 'planned');
+        const state = estimate('2026-01-21', attrs);
+        assert.equal(state.transplantPercentage, null);
+        assert.equal(state.bedGrowthPercentage, 0);
+    }
+});
+
+test('transplant calendar handles short, invalid, leap year and cross-year intervals', () => {
+    const attrs = { ...annual, method_id: 'transplant.indoor' };
+    for (const transplant_date of ['2025-12-31', '2026-02-01', '2026-01-32']) {
+        assert.equal(estimate('2026-01-01', { ...attrs, transplant_date }).stage, 'unavailable');
+    }
+    assert.equal(estimate(annual.sow_date, { ...attrs, transplant_date: annual.sow_date }).transplantPercentage, null);
+    const sameDay = estimate(annual.harvest_start, { ...attrs, transplant_date: annual.harvest_start });
+    assert.deepEqual([sameDay.stage, sameDay.transplantPercentage, sameDay.bedGrowthPercentage], ['harvest', null, 100]);
+    const winter = { ...attrs, sow_date: '2023-12-31', germ_date: '', transplant_date: '2024-01-02', harvest_start: '2024-03-01', harvest_end: '2024-03-05' };
+    assert.equal(estimate('2024-01-01', winter).transplantFraction, 0.5);
+    assert.equal(estimate('2024-02-29', winter).daysUntilHarvest, 1);
+    assert.equal(estimate('2024-02-29', winter).bedGrowthFraction, 58 / 59);
+});
+
 test('growth pills and accessible tooltips follow stage transitions without changing the saved diagram', () => { // CHANGE
     const today = [2026, 0, 1, 12], h = fixture(today); // CHANGE
     try { // CHANGE
         h.group('progress'); h.undoManager.clear(); const before = h.serialize(); // CHANGE
         for (const [year, month, day, text, stage, remaining] of [ // CHANGE
-            [2025, 11, 31, '0%', 'Planned', 41], // CHANGE
+            [2025, 11, 31, null, 'Planned', 41],
             [2026, 0, 6, '17%', 'Seed · 50%', 35], // CHANGE
             [2026, 0, 11, '33%', 'Growing · 0%', 30], // CHANGE
             [2026, 0, 21, '67%', 'Growing · 50%', 20], // CHANGE
-            [2026, 0, 31, '100% · 0%', 'Harvest window · 0%', 10], // CHANGE
-            [2026, 1, 5, '100% · 50%', 'Harvest window · 50%', 5], // CHANGE
+            [2026, 0, 31, '100% · 0%', 'Harvest window: 0%', 10],
+            [2026, 1, 5, '100% · 50%', 'Harvest window: 50%', 5],
             [2026, 1, 10, '100%', 'Complete', 0], // CHANGE
             [2026, 1, 20, '100%', 'Complete', 0] // CHANGE: the simplified tooltip persists after the completion date.
         ]) { // CHANGE
             today.splice(0, 3, year, month, day); h.growth.refresh(); // CHANGE
             const badge = h.window.document.querySelector('[data-trellis-growth-badge="progress"]'); // CHANGE
-            assert.equal(badge.textContent, text); assert.equal(badge.style.height, '30px'); // CHANGE
-            assert.equal(badge.style.width, stage.startsWith('Harvest window') ? '84px' : '48px'); assert.equal(badge.style.borderRadius, '999px'); // CHANGE
+            if (stage === 'Planned') { assert.equal(badge, null); continue; }
+            assert.equal(badge.textContent, text); assert.equal(badge.style.height, '22px');
+            assert.equal(badge.style.width, stage.startsWith('Harvest window') ? '72px' : '40px'); assert.equal(badge.style.borderRadius, '999px');
             if (stage === 'Complete') assert.equal(badge.title, 'Completed'); // CHANGE
-            else assert.deepEqual(badge.title.split('\n').slice(0, 4), ['Overall harvest readiness: ' + text.split(' · ')[0], 'Current stage: ' + stage, 'Days until completion: ' + remaining, 'Target harvest diameter: 40 cm']); // CHANGE
+            else {
+                const main = text.split(' · ')[0];
+                const middle = stage.startsWith('Harvest') ? [stage] : ['Overall harvest readiness: ' + main,
+                    'Current stage: ' + stage, 'Days until harvest: ' + (remaining - 10)];
+                const lines = ['In-bed growth: ' + main, ...middle, 'Days until completion: ' + remaining, 'Target harvest diameter: 40 cm'];
+                assert.deepEqual(badge.title.split('\n').slice(0, lines.length), lines);
+            }
             assert.equal(badge.getAttribute('aria-label'), badge.title); // CHANGE
             assert.doesNotMatch(badge.title, /Basis:|Estimated for|elapsed harvest time|not recorded yield/); // CHANGE
             if (stage.startsWith('Growing')) assert.match(badge.title, /GDD unavailable or zero; using elapsed stage days/); // CHANGE: preserve existing fallback caveats.
@@ -142,6 +185,165 @@ test('growth pills and accessible tooltips follow stage transitions without chan
     } finally { h.close(); } // CHANGE
 }); // CHANGE
 
+test('badge colors follow unrounded calendar phases independently of plant artwork and theme ink', t => {
+    const today = [2026, 0, 1, 12], h = fixture(today); t.after(h.close);
+    h.window.document.documentElement.style.setProperty('--trellis-surface-ink', '#ffffff');
+    h.group('indoor', h.moduleCell, { method_id: 'transplant.indoor', transplant_date: '2026-01-13', harvest_start: '2026-01-25' });
+    h.group('direct');
+    h.group('no-germ', h.moduleCell, { germ_date: '' });
+    h.group('perennial', h.moduleCell, { perennial: '1', lifespan_start: annual.sow_date, days_maturity: '12' });
+    const badge = id => h.window.document.querySelector('[data-trellis-growth-badge="' + id + '"]');
+    for (const [day, label, rgb] of [
+        [1, '0% · 0%', '251, 146, 60'], [4, '25% · 0%', '252, 166, 63'],
+        [7, '50% · 0%', '252, 185, 66'], [10, '75% · 0%', '253, 205, 68'],
+        [13, '100% · 0%', '253, 224, 71'], [14, '8%', '243, 225, 79'],
+        [16, '25%', '223, 228, 96'], [19, '50%', '194, 232, 122'],
+        [22, '75%', '164, 235, 147'], [25, '100% · 0%', '134, 239, 172'],
+        [29, '100% · 25%', '134, 239, 172']
+    ]) {
+        today[2] = day; h.growth.refresh();
+        const node = badge('indoor');
+        assert.equal(node.textContent, label);
+        assert.equal(node.style.backgroundColor, 'rgb(' + rgb + ')', 'day ' + day);
+        assert.equal(node.style.color, 'rgb(17, 24, 39)');
+        assert.equal(node.title, node.getAttribute('aria-label'));
+        if (day === 1) {
+            assert.equal(badge('direct').style.backgroundColor, 'rgb(251, 146, 60)');
+            assert.equal(badge('no-germ').style.backgroundColor, 'rgb(253, 224, 71)');
+        }
+        if (day === 7) {
+            assert.match(node.title, /Days until transplant: 6\nOverall harvest readiness: 25%/);
+            assert.equal(badge('perennial').style.backgroundColor, 'rgb(194, 232, 122)');
+        }
+        if (day === 16) assert.equal(badge('direct').style.backgroundColor, 'rgb(223, 228, 96)');
+    }
+});
+
+test('successions hide future badges across zoom, edits, undo, redo and the local start date', t => {
+    const today = [2026, 0, 21, 12], h = fixture(today); t.after(h.close);
+    const group = h.group('next', h.moduleCell, { method_id: 'transplant.cutting', transplant_date: '2026-01-25' });
+    h.group('current');
+    h.group('future', h.moduleCell, { perennial: '1', lifespan_start: '2026-01-22', days_maturity: '100' });
+    h.growth.refresh();
+    const badge = id => h.window.document.querySelector('[data-trellis-growth-badge="' + id + '"]');
+    assert.equal(badge('future'), null);
+    assert.equal(badge('next').textContent, '83% · 0%');
+    const next = group.value.cloneNode(true);
+    next.setAttribute('sow_date', '2026-01-22'); next.setAttribute('germ_date', '');
+    h.undoManager.clear(); h.graph.model.setValue(group, next); h.growth.refresh();
+    assert.equal(badge('next').style.display, 'none');
+    h.graph.view.setScale(0.25); h.growth.refresh();
+    assert.equal(badge('next').style.display, 'none');
+    assert.equal(badge('current').style.display, 'flex');
+    h.undoManager.undo(); h.growth.refresh();
+    assert.equal(badge('next').style.display, 'flex'); assert.equal(badge('next').textContent, '');
+    h.undoManager.redo(); h.growth.refresh();
+    assert.equal(badge('next').style.display, 'none');
+    today[2]++; today[3] = 0; h.graph.view.setScale(1); h.growth.refresh();
+    assert.equal(badge('next').textContent, '0% · 0%');
+    assert.equal(badge('future').textContent, '0%');
+});
+
+test('reopening saved plantings and crossing midnight updates badges without editing the model', async t => {
+    const original = fixture(); t.after(original.close);
+    original.group('starts', original.moduleCell, { method_id: 'transplant.indoor', transplant_date: '2026-01-21' });
+    const saved = original.serialize();
+    const today = [2026, 0, 21, 23, 59];
+    let rollover;
+    const h = loadPlantTilerMxGraph({ beforePlugin({ window }) {
+        const NativeDate = window.Date, timeout = window.setTimeout.bind(window);
+        window.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : today)); } };
+        window.setTimeout = (fn, delay, ...args) => {
+            if (delay === 60050) { rollover = fn; return 0; }
+            return timeout(fn, delay, ...args);
+        };
+        window.eval(coreSource);
+    } });
+    t.after(h.close);
+    const w = h.window, doc = w.mxUtils.parseXml(saved);
+    h.graph.__trellisLocalView.apply(() => new w.mxCodec(doc).decode(doc.documentElement, h.graph.model));
+    h.graph.refresh(); h.undoManager.clear();
+    const paint = () => new Promise(resolve => w.requestAnimationFrame(resolve));
+    await paint();
+    const badge = () => w.document.querySelector('[data-trellis-growth-badge="starts"]');
+    assert.equal(badge().textContent, '100% · 0%');
+    assert.equal(badge().style.backgroundColor, 'rgb(253, 224, 71)');
+    today.splice(2, 3, 22, 0, 0);
+    rollover(); await paint();
+    assert.equal(badge().textContent, '10%');
+    assert.equal(badge().style.backgroundColor, 'rgb(241, 226, 81)');
+    assert.equal(h.undoManager.canUndo(), false);
+});
+
+test('harvest zoom thresholds use screen width and preserve the badge, tooltip, diagram and undo history', async t => {
+    const h = fixture([2026, 1, 5, 12]); t.after(h.close);
+    const group = h.group('zoom');
+    h.growth.refresh();
+    const badge = () => h.window.document.querySelector('[data-trellis-growth-badge="zoom"]');
+    const node = badge(), title = node.title, color = node.style.background, before = h.serialize();
+    assert.match(title, /Harvest window: 50%/);
+    h.undoManager.clear();
+    for (const width of [400, 200, 199, 100, 99, 50, 16, 14, 16, 99, 100, 199, 200, 400]) {
+        h.graph.view.setScale(width / 200);
+        await new Promise(resolve => h.window.requestAnimationFrame(resolve));
+        assert.equal(badge(), node);
+        assert.equal(node.style.display, width < 16 ? 'none' : 'flex', 'rendered width ' + width);
+        if (width < 16) continue; // At 14 px wide this planting is only 9.1 px tall.
+        assert.equal(node.style.width, width < 100 ? '10px' : width < 200 ? '36px' : '72px');
+        assert.equal(node.style.height, width < 100 ? '10px' : width < 200 ? '18px' : '22px');
+        assert.equal(node.textContent, width < 100 ? '' : width < 200 ? '100%' : '100% · 50%');
+        assert.equal(node.title, title); assert.equal(node.getAttribute('aria-label'), title);
+        assert.equal(node.style.background, color);
+    }
+    assert.equal(h.serialize(), before); assert.equal(h.undoManager.history.length, 0);
+    assert.equal(h.graph.view.getState(group).width, 400);
+});
+
+test('adjacent plantings choose independent detail levels and keep their badges inside narrow frames', t => {
+    const h = fixture([2026, 1, 5, 12]); t.after(h.close);
+    let x = 0;
+    const rows = [[9, 30, null], [10, 10, 10], [90, 45, 10], [120, 45, 36], [200, 45, 72], [200, 20, 36], [200, 17, 10]];
+    const groups = rows.map(([width, height], index) => {
+        const group = h.graph.insertVertex(h.moduleCell, 'dense-' + index, h.value({ ...annual, tiler_group: '1' }), x, 0, width, height);
+        x += width;
+        return group;
+    });
+    h.growth.refresh();
+    for (const [index, group] of groups.entries()) {
+        const state = h.graph.view.getState(group), expected = rows[index][2];
+        const badge = h.window.document.querySelector('[data-trellis-growth-badge="' + group.id + '"]');
+        if (!expected) { assert.equal(badge.style.display, 'none'); continue; }
+        assert.equal(badge.style.display, 'flex'); assert.equal(parseFloat(badge.style.width), expected);
+        const left = parseFloat(badge.style.left), top = parseFloat(badge.style.top);
+        assert.ok(left >= state.x && left + expected <= state.x + state.width);
+        assert.ok(top >= state.y && top + parseFloat(badge.style.height) <= state.y + state.height);
+    }
+});
+
+test('badge yields to the upright title and detail toggle, including on folded plantings', t => {
+    const h = fixture([2026, 1, 5, 12]); t.after(h.close);
+    const group = h.group('crowded');
+    h.tiler.setPlantingGroupDetail(group, false);
+    const state = h.graph.view.getState(group);
+    // jsdom lacks SVG text measurements. Supply the view's cached title rectangle.
+    state.text.boundingBox = { x: state.x + 60, y: state.y + 2, width: 80, height: 14 };
+    h.growth.refresh();
+    const badge = h.window.document.querySelector('[data-trellis-growth-badge="crowded"]');
+    assert.equal(badge.textContent, '100%');
+    state.text.boundingBox.width = 110;
+    h.growth.refresh();
+    assert.equal(badge.style.width, '10px'); assert.equal(badge.textContent, '');
+    state.text.boundingBox.width = 140;
+    h.growth.refresh();
+    assert.ok(parseFloat(badge.style.top) >= state.y + 18);
+    h.graph.view.setScale(0.15); h.graph.setSelectionCell(group);
+    h.graph.__trellisPlantingGroup.overlay.syncSelection(); h.growth.refresh();
+    assert.equal(badge.style.display, 'none');
+    h.graph.clearSelection(); h.growth.refresh();
+    assert.equal(badge.style.display, 'flex'); assert.equal(badge.style.width, '10px');
+    assert.equal(group.getAttribute('lod_collapsed'), '1');
+});
+
 test('unavailable and perennial tooltips retain caveats and use their completion endpoints', () => { // CHANGE
     const h = fixture(); // CHANGE
     try { // CHANGE
@@ -149,7 +351,7 @@ test('unavailable and perennial tooltips retain caveats and use their completion
         h.group('established', h.moduleCell, { perennial: '1', lifespan_start: '2025-01-01', days_maturity: '100' }); // CHANGE: established perennials remain distinct from completed annual plantings.
         h.group('perennial', h.moduleCell, { perennial: '1', lifespan_start: '2026-01-01', days_maturity: '100' }); h.growth.refresh(); // CHANGE
         const missing = h.window.document.querySelector('[data-trellis-growth-badge="missing"]'); // CHANGE
-        assert.equal(missing.textContent, '—'); assert.equal(missing.style.width, '48px'); // CHANGE
+        assert.equal(missing.textContent, '—'); assert.equal(missing.style.width, '40px');
         assert.deepEqual(missing.title.split('\n').slice(0, 3), ['Overall harvest readiness: unavailable', 'Current stage: Progress unavailable', 'Days until completion: unavailable']); // CHANGE
         assert.match(missing.title, /Growth and harvest dates are missing or out of order/); // CHANGE
         const perennial = h.window.document.querySelector('[data-trellis-growth-badge="perennial"]'); // CHANGE

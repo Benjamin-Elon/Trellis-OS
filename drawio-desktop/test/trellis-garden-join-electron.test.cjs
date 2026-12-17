@@ -28,8 +28,9 @@ test('two desktops join from Home, resume approval across restart, and reopen th
     }); // NEW
     async function start(profile) { // NEW
         if (disposing || t.signal.aborted) throw new Error('Join test has ended.'); // NEW
+        const reopening = !!profile;
         if (!profile) { profile = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-garden-join-electron-')); profiles.push(profile); } // NEW
-        const env = { ...process.env, TRELLIS_JOIN_TEST_PROFILE: profile }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+        const env = { ...process.env, TRELLIS_JOIN_TEST_PROFILE: profile, TRELLIS_JOIN_REOPEN: reopening ? '1' : '0' }; delete env.ELECTRON_RUN_AS_NODE; // NEW
         const shutdown = launchElectronFixture([path.join(__dirname, 'helpers/garden-join-production-electron.cjs')], { cwd: project, env, stdio: ['pipe', 'pipe', 'pipe'], requestStop: () => send({ kind: 'quit' }), diagnostic: message => t.diagnostic(message) }), { child } = shutdown; // NEW
         let counter = 0, buffer = '', output = ''; // CHANGE: the shared shutdown monitor owns exit state.
         const waiting = new Map(); // CHANGE: retain RPC ownership independently of shutdown state.
@@ -38,7 +39,12 @@ test('two desktops join from Home, resume approval across restart, and reopen th
         child.stderr.on('data', chunk => { output += chunk; require('node:fs').appendFileSync(path.join(profile, 'driver-stderr.log'), chunk); }); child.once('close', (code, signal) => { for (const pending of waiting.values()) { clearTimeout(pending.timer); pending.reject(new Error('Electron exited ' + code + '\n' + output.slice(-5000))); } waiting.clear(); }); // CHANGE
         const send = command => { const id = ++counter, result = wait(id, 60000), filename = path.join(profile, 'driver-command.json'); writeAtomic(filename, JSON.stringify({ id, ...command })).catch(error => { const pending = waiting.get(id); if (pending) { clearTimeout(pending.timer); waiting.delete(id); pending.reject(error); } }); return result; }; // CHANGE
         shutdown.result.catch(() => {}); // NEW: stop() reports asynchronous launch/termination failures during teardown.
-        const client = { profile, eval: code => send({ code }), native: peer => send({ kind: 'native', peer }), capture: () => send({ kind: 'capture' }), async stop() { // CHANGE
+        const client = { profile, async eval(code) {
+            // Preserve the test call site without logging the expression, invitation or credentials.
+            const origin = new Error().stack.split('\n')[2];
+            try { return await send({ code }); }
+            catch (error) { error.stack += '\n' + origin; throw error; }
+        }, policy: () => send({ kind: 'join-policy' }), native: peer => send({ kind: 'native', peer }), capture: () => send({ kind: 'capture' }), async stop() { // CHANGE
             const result = await shutdown.stop(); // NEW: await stdio closure as well as the native process exit.
             if (result.forced || result.timedOut || result.code !== 0 || result.signal) throw new Error('Join app shutdown failed: ' + JSON.stringify(result) + '\n' + output.slice(-5000)); // NEW
         } }; clients.push(client); await loaded; return client; // CHANGE
@@ -46,51 +52,83 @@ test('two desktops join from Home, resume approval across restart, and reopen th
     async function until(client, expression, label, peers) { // NEW
         const deadline = Date.now() + 70000; let retriedPendingJoin = false; // CHANGE: one explicit recovery action shares the original convergence deadline.
         while (Date.now() < deadline) { // CHANGE
-            if (await client.eval(expression)) return; // CHANGE
-            if (label === 'linked library completion' && await client.eval("!![...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Retry finishing join')")) { // CHANGE
-                if (retriedPendingJoin || !await client.eval("joinTestUi.__trellisGardenHome.projectsRoot.textContent.includes('Awaiting coordinator acceptance.')")) break; // CHANGE: permission errors and repeated pending outcomes remain failures.
+            try { if (await client.eval(expression)) return; }
+            catch (error) { error.message = label + ': ' + error.message; error.stack += '\nJoin stage: ' + label; throw error; } // CHANGE
+            if (label === 'linked library completion' && await client.eval("!!joinTestUi.__trellisGardenHome.projectsRoot?.isConnected && !![...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Retry finishing join')")) { // CHANGE
+                const feedback = await client.eval("joinTestUi.__trellisGardenHome.projectsRoot.querySelector('.trellis-join-guide [role=alert]')?.textContent || ''");
+                if (retriedPendingJoin || !feedback.includes('Awaiting coordinator acceptance.')) {
+                    if (process.env.TRELLIS_JOIN_DIAGNOSTICS === '1') t.diagnostic('JOIN_POLICY: ' + JSON.stringify(await client.policy()));
+                    throw new Error('Finishing invitation failed' + (retriedPendingJoin ? ' after recovery' : '') + ': ' + feedback.slice(0, 180));
+                } // CHANGE: permission errors and repeated pending outcomes remain failures.
                 retriedPendingJoin = true; await client.eval("[...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Retry finishing join').click()"); // CHANGE: exercise the shipped exact-intent recovery control.
             } // CHANGE
             if (label === 'ready Open project' && await client.eval("!joinTestUi.__trellisGardenHome.projectsRoot.isConnected")) break; // CHANGE
             if (peers) { const [left, right] = peers; try { const a = await left.native(), b = await right.native(); await left.native(b); await right.native(a); } catch (_) {} } // CHANGE
             await new Promise(resolve => setTimeout(resolve, 400)); // CHANGE
         } // CHANGE
-        throw new Error(label + ' timed out: ' + await client.eval("JSON.stringify({connected:joinTestUi.__trellisGardenHome?.projectsRoot?.isConnected,session:joinTestUi.__trellisGardenHome?.session,guide:joinTestUi.__trellisGardenHome?.projectsRoot?.textContent || document.body.textContent.slice(-3000),messages:window.joinMessages,context:Trellis.sharing?.context(),userId:Trellis.users?.getCurrentUser()?.id})")); // CHANGE
+        const state = await client.eval("({connected:!!joinTestUi.__trellisGardenHome?.projectsRoot?.isConnected,login:!!joinTestUi.__trellisGardenHome?.session,gate:!!document.querySelector('.trellis-identity-gate:not([inert])'),home:!!document.querySelector('[data-join-project]'),dialogs:joinTestUi.dialogs?.length,loaded:!!window.joinInitialFileLoaded,hasUser:!!Trellis.users?.getCurrentUser(),stage:joinTestUi.__trellisGardenHome?.projectsRoot?.querySelector('.trellis-join-guide')?.dataset.quickstartJoin})");
+        if (peers) state.request = await client.eval("trellisGardenJoin.list().then(({requests})=>requests.map(({state,connection})=>({state,connection})))");
+        throw new Error(label + ' timed out: ' + JSON.stringify(state));
     } // NEW
     const owner = await start(); let member = await start(); // NEW
     /** Create fixture identities through the mandatory gate and its normal success callback. */ // CHANGE
     async function onboard(client, username, email) { // CHANGE
-        await client.eval("[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Create identity').click()"); // CHANGE
-        await until(client, "!![...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Continue to terms')", 'identity introduction'); // CHANGE
-        await client.eval("(()=>{const root=document.querySelector('.trellis-identity-gate');[...root.querySelectorAll('button')].find(button=>button.textContent==='Continue to terms').click();[...root.querySelectorAll('button')].find(button=>button.textContent==='I have read the oath').click();root.querySelector('[value=ordinary]').click();})()");
-        await client.eval(`(()=>{const root=document.querySelector('.trellis-identity-gate'),fields=root.querySelectorAll('input:not([type=radio])');for(const [index,value] of [[0,${JSON.stringify(username)}],[1,${JSON.stringify(email)}],[2,${JSON.stringify(username)}]]){fields[index].value=value;fields[index].dispatchEvent(new Event('input',{bubbles:true}));}fields[3].checked=true;fields[3].dispatchEvent(new Event('change',{bubbles:true}));[...root.querySelectorAll('button')].find(button=>button.textContent==='Accept and continue').click()})()`); // CHANGE
+        const { gateButton } = require('./helpers/identity-onboarding.cjs');
+        const create = gateButton('login', 'Create identity');
+        await until(client, '!!' + create, 'login screen');
+        await client.eval(create + '.click()');
+        await until(client, '!!' + gateButton('introduction', 'Continue to terms'), 'identity introduction');
+        await client.eval("(()=>{const root=document.querySelector('.trellis-identity-gate:not([inert])');[...root.querySelectorAll('button')].find(button=>button.textContent==='Continue to terms').click();[...root.querySelectorAll('button')].find(button=>button.textContent==='I have read the oath').click();root.querySelector('[value=ordinary]').click();})()");
+        await client.eval(`(()=>{const root=document.querySelector('.trellis-identity-gate:not([inert])'),fields=root.querySelectorAll('input:not([type=radio])');for(const [index,value] of [[0,${JSON.stringify(username)}],[1,${JSON.stringify(email)}],[2,${JSON.stringify(username)}]]){fields[index].value=value;fields[index].dispatchEvent(new Event('input',{bubbles:true}));}fields[3].checked=true;fields[3].dispatchEvent(new Event('change',{bubbles:true}));[...root.querySelectorAll('button')].find(button=>button.textContent==='Accept and continue').click()})()`); // CHANGE
         await until(client, "!!document.querySelector('.trellis-identity-gate input[aria-label=Username]')", 'identity creation form'); // CHANGE
-        await client.eval(`(async()=>{const root=document.querySelector('.trellis-identity-gate');root.querySelector('[aria-label=Username]').value=${JSON.stringify(username)};root.querySelector('[aria-label=Password]').value='join-test-password';root.querySelectorAll('input[type=password]')[1].value='join-test-password';const picker=root.querySelector('.trellis-city-picker');picker.open=true;const city=(await trellisGardenLibrary.cities()).cities[0],search=picker.querySelector('input');search.value=city.name;search.dispatchEvent(new Event('input'));})()`); // CHANGE
+        await client.eval(`(async()=>{const root=document.querySelector('.trellis-identity-gate:not([inert])');root.querySelector('[aria-label=Username]').value=${JSON.stringify(username)};root.querySelector('[aria-label=Password]').value='join-test-password';root.querySelectorAll('input[type=password]')[1].value='join-test-password';const picker=root.querySelector('.trellis-city-picker');picker.open=true;const city=(await trellisGardenLibrary.cities()).cities[0],search=picker.querySelector('input');search.value=city.name;search.dispatchEvent(new Event('input'));})()`); // CHANGE
         await until(client, "!!document.querySelector('.trellis-identity-gate .trellis-city-tree button')", 'identity home city'); // CHANGE
         await client.eval("(()=>{document.querySelector('.trellis-identity-gate .trellis-city-tree button').click();document.querySelector('.trellis-identity-gate form').requestSubmit()})()"); // CHANGE
-        await until(client, "TrellisIdentityGate.isReady(joinTestUi) || !![...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Skip')", 'optional personal profile'); // CHANGE: identity onboarding now includes a distinct optional profile screen.
-        await client.eval("[...document.querySelectorAll('.trellis-identity-gate button')].find(button=>button.textContent==='Skip')?.click();void 0;"); // CHANGE: use the real Skip action without publishing a profile.
+        const save = gateButton('profile', 'Save profile');
+        await until(client, '!!' + save, 'required personal profile');
+        await client.eval(`(()=>{
+            const root=document.querySelector('.trellis-identity-gate:not([inert]) [data-onboarding-screen=profile]');
+            root.querySelector('[data-profile-name=nickname]').click();
+            const name=root.querySelector('[data-profile-field=displayName]');
+            name.value=${JSON.stringify(username)};
+            name.dispatchEvent(new Event('input',{bubbles:true}));
+            ${save}.click();
+        })()`);
         await until(client, 'TrellisIdentityGate.isReady(joinTestUi) && !!window.joinInitialFileLoaded && !joinTestUi.openingFile', 'authenticated startup'); // CHANGE
     } // CHANGE
-    await onboard(owner, 'Join Owner', 'owner@example.test'); await onboard(member, 'Join Member', 'member@example.test'); // CHANGE
+    await onboard(owner, 'Join Owner', 'owner@example.test'); await onboard(member, 'Join Member', 'member@example.org'); // CHANGE
     await owner.eval("(async()=>{ window.testGarden = await trellisGardenLibrary.create({fullImage:" + JSON.stringify(fullImage) + ",name:'Join integration garden'}); window.joinOwnerOpening=TrellisGardenHome.openPath(joinTestUi,testGarden.path,{starterPending:true});void 0; })()"); // NEW
     await until(owner, "!!joinTestUi.dialog?.container.querySelector('[data-trellis-quickstart=settings-save]')", 'owner starter settings'); // CHANGE: first opening must finish the production native-reference setup.
     await owner.eval(`(()=>{const panel=joinTestUi.dialog.container,search=panel.querySelector('.trellis-city-popup input'),units=panel.querySelector('[data-trellis-quickstart=settings-units]');panel.querySelector('.trellis-location-modes button:first-child').click();search.value='Buenos';search.dispatchEvent(new Event('input'));search.closest('.trellis-city-popup').querySelector('.trellis-city-tree button').click();units.value='metric';units.dispatchEvent(new Event('change',{bubbles:true}));panel.querySelector('[data-setup-next]').click();panel.querySelector('[data-setup-next]').click();panel.querySelector('[data-trellis-quickstart=settings-save]').click();})()`); // CHANGE
     await until(owner, "!joinTestUi.getCurrentFile()?.__trellisStarterSetup && !joinTestUi.__trellisGardenOpening", 'owner starter ready'); // CHANGE
     await until(owner, "!!joinTestUi.editor.graph.__trellisModules && !!Trellis.users?.isLoggedIn() && !!Trellis.sharing", 'owner project tools'); // NEW
-    await until(owner, "(async()=>{await Trellis.sharing.refresh();return Trellis.sharing.getInfo()?.editingAvailability?.available !== false && Trellis.sharing.getStatus()?.editingAvailability?.available !== false})()", 'owner verified coordinator'); // CHANGE: setup authoring uses the same public read-only boundary as native user commands.
+    await until(owner, "(async()=>{await Trellis.sharing.refresh();return Trellis.sharing.getInfo()?.editingAvailability?.available === true && Trellis.sharing.getStatus()?.editingAvailability?.available === true})()", 'owner verified coordinator'); // CHANGE: setup authoring uses the same public read-only boundary as native user commands.
+    await owner.eval(`(async()=>{
+        await (${require('./helpers/diagram-view.cjs')})(joinTestUi.editor.graph);
+        await Trellis.sharing.settleObjectEdits();
+    })()`);
     await owner.eval("(async()=>{ await Trellis.sharing.refresh(); const garden=Object.values(joinTestUi.editor.graph.model.cells).find(cell=>cell.getAttribute?.('garden_module')==='1'); window.testScope=garden.id; await new Promise((resolve,reject)=>joinTestUi.getCurrentFile().save(false,resolve,reject)); })()"); // NEW
-    const invitation = await owner.eval("(async()=>{ window.testInvite=Trellis.users.createPendingInvite({email:'member@example.org',scopeCellIds:[testScope],preset:'gardener',coordinateCollaboration:true}); if(!testInvite.ok)throw Error(testInvite.reason); await new Promise((resolve,reject)=>joinTestUi.getCurrentFile().save(false,resolve,reject)); return (await Trellis.sharing.prepareInvite(testInvite)).body; })()"); // CHANGE
+    const invitation = await owner.eval("(async()=>{ window.testInvite=Trellis.users.createPendingInvite({email:'member@example.org',scopeCellIds:[testScope],preset:'gardener',coordinateCollaboration:true}); if(!testInvite.ok)throw Error(testInvite.reason); await new Promise((resolve,reject)=>joinTestUi.getCurrentFile().save(false,resolve,reject)); return (await trellisShare.createInviteBlock({shareId:Trellis.sharing.getInfo().shareId,inviteId:testInvite.invite.id,code:testInvite.code})).block; })()"); // CHANGE
     assert.match(invitation, /BEGIN TRELLIS INVITE/); // NEW
-    await member.eval("(async()=>{await joinTestUi.showSplash(true); joinTestUi.dialog.container.querySelector('[data-join-project]').click()})()"); // CHANGE
+    await until(member, "!!joinTestUi.dialog?.container.querySelector('[data-join-project]:enabled')", 'member Home');
+    await member.eval("joinTestUi.dialog.container.querySelector('[data-join-project]').click()");
+    await until(member, "!!joinTestUi.__trellisGardenHome.projectsRoot?.querySelector('.trellis-join-guide textarea')", 'join form'); // CHANGE
     await member.eval(`(()=>{const root=joinTestUi.__trellisGardenHome.projectsRoot,text=root.querySelector('.trellis-join-guide textarea');text.value=${JSON.stringify(invitation)};text.dispatchEvent(new Event('input'));[...root.querySelectorAll('button')].find(b=>b.textContent==='Continue').click();})()`); // NEW
     await until(member, "!![...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Request to join'&&!b.disabled)", 'invitation preview'); // CHANGE
     await member.eval("[...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Request to join').click()"); // CHANGE
     await until(member, "joinTestUi.__trellisGardenHome.projectsRoot.textContent.includes('Waiting for approval')", 'pending join'); // NEW
     const request = await member.eval('trellisGardenJoin.list().then(result=>result.requests[0])'); const profile = member.profile; await member.stop(); member = await start(profile); // NEW
-    await member.eval("joinTestUi.dialog.container.querySelector('[data-join-project]').click()"); await until(member, "joinTestUi.__trellisGardenHome.projectsRoot.isConnected && joinTestUi.__trellisGardenHome.accountHost.textContent.includes('Join Member') && joinTestUi.__trellisGardenHome.projectsRoot.textContent.includes('Pending invitations')", 'resumed pending invitation'); // CHANGE
+    const opened = await member.eval(`(() => {
+        const button = joinTestUi.dialog.container.querySelector('[data-join-project]');
+        button.click();
+        return { disabled: button.disabled, projects: !!joinTestUi.__trellisGardenHome.projectsRoot?.isConnected };
+    })()`);
+    assert.deepEqual(opened, { disabled: false, projects: true });
+    await until(member, "joinTestUi.__trellisGardenHome.projectsRoot?.isConnected && joinTestUi.__trellisGardenHome.accountHost?.textContent.includes('Join Member') && joinTestUi.__trellisGardenHome.projectsRoot.textContent.includes('Pending invitations')", 'resumed pending invitation'); // CHANGE
     const resumed = await member.eval(`trellisGardenJoin.resume({id:${JSON.stringify(request.id)}})`); assert.equal(resumed.state, 'waiting'); // NEW
-    const shareId = await owner.eval('testGarden.entry.shareId'); await owner.eval(`trellisShare.requestMembership({shareId:${JSON.stringify(shareId)},operation:'approve',reply:${JSON.stringify(resumed.reply)}})`); // NEW
+    const shareId = await owner.eval('testGarden.entry.shareId');
+    const approval = await owner.eval(`trellisShare.requestMembership({shareId:${JSON.stringify(shareId)},operation:'approve',reply:${JSON.stringify(resumed.reply)}})`);
+    assert.equal(approval.status, 'applied', approval.code || approval.status);
     await until(member, "trellisGardenJoin.list().then(result=>result.requests[0]?.state==='ready')", 'approved download', [owner, member]); // NEW
     await until(member, "!![...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Resume invitation')", 'pending invitation controls'); // NEW
     await member.eval("[...joinTestUi.__trellisGardenHome.projectsRoot.querySelectorAll('button')].find(b=>b.textContent==='Resume invitation').click()"); // NEW

@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,read} from './helpers/garden-structures-harness.cjs';
 import {JSDOM} from 'jsdom';
+import {directoryRenderer} from './helpers/geographic-directory-render.mjs';
+
+test('Zoom to uses only published positions and limits approximate garden zoom',async t=>{
+    const render=directoryRenderer(t);
+    for(const visibility of ['approximate','exact']) {
+        const point={lng:-73.8,lat:42.6,visibility};
+        await render({id:'area',name:'Area',gardens:[{diagramId:'remote',name:'Shared',joined:false,mapPreviews:[point]}]},point);
+    }
+});
 
 test('garden previews freeze the light export colors without allowing other SVG dependencies', t => {
     const {w}=fixture(t, {plugins:['Garden_Scale.js']});
@@ -37,7 +46,7 @@ test('starter setup defers geographic mode across login and preference changes w
     graph.model.remove(garden);
     graph.__trellisUsers = { isEnabled: () => false, getDiagramKey: () => 'new-project' };
     w.eval(read('js/trellis-spatial.js'));
-    w.eval(read('js/trellis-map-hierarchy.js'));w.eval(read('js/trellis-geographic.js'));
+    w.eval(read('js/trellis-map-hierarchy.js'));w.eval(read('js/trellis-geographic-core.js'));w.eval(read('js/trellis-geographic-renderer.js'));w.eval(read('js/trellis-geographic.js'));
     const appearance = w.TrellisPreferences.install(ui).bucket('appearance', [], { global: true });
     appearance.patch({ canvasView: 'Map' });
     const driver = w.TrellisGeographic.install(ui);
@@ -56,7 +65,7 @@ test('starter setup defers geographic mode across login and preference changes w
     assert.equal(graph.getDefaultParent(), garden.parent);
 });
 
-test('native zoom, irrigation sessions and direct model edits respect the active garden',async t=>{
+test('native zoom, irrigation sessions and direct model edits stay isolated from map browsing',async t=>{
     const {graph:m,ui,w:win,garden:a}=fixture(t,{plugins:['Garden_Scale.js','Garden_Irrigation_Planner.js']});
     const b=m.insertVertex(null,'b',a.value.cloneNode(true),1200,40,400,400,'module=1;');
     for(const [cell,lng] of [[a,0],[b,.00008]])cell.setAttribute('trellis_geographic_anchor',JSON.stringify({v:1,lng,lat:0,bearing:0}));
@@ -64,7 +73,7 @@ test('native zoom, irrigation sessions and direct model edits respect the active
     m.__trellisUsers={isEnabled:()=>false,getDiagramKey:()=>'demo'};
     for(const k of ['clientWidth','clientHeight'])Object.defineProperty(m.container,k,{value:k==='clientWidth'?1000:700});
     win.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get:()=>()=>{}});
-    win.eval(read('js/trellis-spatial.js'));win.eval(read('js/trellis-map-hierarchy.js'));win.eval(read('js/trellis-geographic.js'));let z=1,x=0;
+    win.eval(read('js/trellis-spatial.js'));win.eval(read('js/trellis-map-hierarchy.js'));win.eval(read('js/trellis-geographic-core.js'));win.eval(read('js/trellis-geographic-renderer.js'));win.eval(read('js/trellis-geographic.js'));let z=1,x=0;
     const events={};
     const map={on(k,fn){events[k]=fn},jumpTo(o){if(o.center)x=o.center[0];if(o.zoom!=null)z=o.zoom;events.move?.()},getCenter:()=>({lng:x,lat:0}),project:([lng,lat])=>({x:500+(lng-x)*11131949,y:350-lat*11131949}),getZoom:()=>z,getBearing:()=>0,resize(){}};
     let mounts=0;win.TrellisMap={create:async()=>{mounts++;return {map,dispose(){},setMode(){}}}}; // CHANGE
@@ -76,15 +85,16 @@ test('native zoom, irrigation sessions and direct model edits respect the active
     const settle=()=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
     try {
         await settle();holder.querySelectorAll('button')[1].click();await settle();
-        assert.equal(driver.editing()?.id,a.id);
+        assert.equal(driver.editing(),null);
+        assert.equal(driver.focused(),null);
         assert.ok(m.getDefaultParent()===metadata,'Editing must preserve the document metadata layer'); // NEW
         const inserted=m.insertVertex(metadata,'geo-insert','',50,50,10,10);
-        assert.ok(inserted.parent===a,'Insertion still targets the selected garden');
+        assert.ok(!inserted?.parent,'No insertion target in Explore');
         m.zoomTo(1.5);await settle();
         assert.ok(Math.abs(win.TrellisSpatial.scale(0,z)-1.5)<1e-5);
-        assert.ok(Math.abs(m.view.scale-1.5)<1e-5);
+        assert.equal(m.view.scale,1);
         m.lazyZoom(true,true,0,1.25);await settle();
-        assert.ok(Math.abs(m.view.scale-1.875)<1e-5);
+        assert.ok(Math.abs(win.TrellisSpatial.scale(0,z)-1.875)<1e-5);
         const initialMounts=mounts; // NEW
         let points=[{lat:0,lng:0,visibility:'exact'}];
         const community={id:'one',name:'Nearby',joined:true,lastSync:123,mapStatus:'offline'};
@@ -92,7 +102,7 @@ test('native zoom, irrigation sessions and direct model edits respect the active
             ...community,gardens:[{diagramId:'remote',name:'Remote orchard',joined:false,mapPreviews:points}]
         }]})};
         const refresh=async()=>{win.dispatchEvent(new win.Event('online'));await settle();};
-        const pins=()=>[...win.document.querySelectorAll('.trellis-map-pin')].map(p=>p.getAttribute('aria-label'));
+        const pins=()=>[...win.document.querySelectorAll('.trellis-map-pin')].flatMap(p=>p.nodes.map(n=>n.name));
         await refresh();
         assert.match(win.document.querySelector('.trellis-map-credit').textContent,/Offline.*Last synced/);
         assert.match(win.document.querySelector('.trellis-map-explore').textContent,/View published location/);
@@ -112,12 +122,12 @@ test('native zoom, irrigation sessions and direct model edits respect the active
         win.dispatchEvent(new win.Event('trellisUsersStoreChanged'));
         await settle();
         assert.equal(mounts,initialMounts,'A harmless membership refresh must preserve the map');
-        assert.equal(driver.editing(),a);
+        assert.equal(driver.editing(),null);
         win.console.log=()=>{};
         const irr=m.__trellisIrrigationPlanner;
         await irr.openIrrigationMode(a,{preserveViewport:true});
         driver.focusCell(b);await settle();
-        assert.equal(driver.editing()?.id,b.id);
+        assert.ok(driver.focused()===b);
         assert.equal(irr.isIrrigationModeActive(a),false);
         const old=a.geometry, other=b.geometry;
         m.model.beginUpdate();
@@ -146,7 +156,7 @@ test('native zoom, irrigation sessions and direct model edits respect the active
             assert.equal(driver.active(),false);
             driver.returnToMap(b);await settle();
             assert.ok(Math.abs(x-before[0])<1e-10 && z===before[1]);
-            assert.equal(driver.editing(),b);
+            assert.equal(driver.editing(),null);
             assert.equal(driver.returnView(),null);
             for (const created of [null, a]) {
                 draft = null;
@@ -181,19 +191,19 @@ test('native zoom, irrigation sessions and direct model edits respect the active
                 win.TrellisMap=originalMap; win.TrellisMapStorage=originalStorage; win.TrellisGestures=originalGestures;
                 draft.onClose(created);
                 await settle();
-                assert.equal(driver.editing(),created || b);
-                assert.equal(m.getSelectionCell() ?? null,created);
+                assert.equal(driver.editing(),null);
+                assert.equal(m.getSelectionCount(),0);
                 assert.equal(appearance.read('canvasView'),name);
                 if (!created) assert.ok(Math.abs(x-before[0])<1e-10 && z===before[1]);
             }
             driver.inDiagram(()=>a);
             driver.returnToMap(a); await settle();
-            assert.equal(driver.editing(),a);
+            assert.equal(driver.editing(),null);
         }
         const beforeFailure=[x,z];
         driver.inDiagram(()=>{throw new Error('Workspace unavailable');});
         await settle();
-        assert.ok(driver.active() && driver.editing()===a);
+        assert.ok(driver.active() && !driver.editing());
         assert.ok(Math.abs(x-beforeFailure[0])<1e-10 && z===beforeFailure[1]);
         assert.match(win.document.querySelector('.trellis-map-notice').textContent,/Workspace unavailable/);
         const interaction=win.Trellis.interactionModes;
@@ -204,11 +214,11 @@ test('native zoom, irrigation sessions and direct model edits respect the active
         finishPrompt(false); await pending; await settle();
         win.Trellis.interactionModes=interaction;
         assert.equal(opened,false);
-        assert.equal(driver.editing(),a);
+        assert.equal(driver.editing(),null);
         driver.inDiagram(()=>b);
         driver.openGarden(b,()=>assert.fail('located garden must return to Aerial'));
         await settle();
-        assert.equal(driver.editing(),b);
+        assert.equal(driver.editing(),null);
         driver.inDiagram(()=>b);
         holder.querySelector('button').click();
         assert.equal(driver.returnView(),null);
@@ -223,7 +233,7 @@ test('project details, keyboard dismissal, reversible fades and reduced motion',
     Object.defineProperties(graph.container,{clientWidth:{value:1000},clientHeight:{value:700}});
     w.ResizeObserver=class{observe(){}disconnect(){}};
     w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get:()=>()=>{}});
-    w.eval(read('js/trellis-spatial.js'));w.eval(read('js/trellis-map-hierarchy.js'));w.eval(read('js/trellis-geographic.js'));
+    w.eval(read('js/trellis-spatial.js'));w.eval(read('js/trellis-map-hierarchy.js'));w.eval(read('js/trellis-geographic-core.js'));w.eval(read('js/trellis-geographic-renderer.js'));w.eval(read('js/trellis-geographic.js'));
     const events={},frames=new Map();
     let ticket=0,z=0,reduced=false,animation;
     w.requestAnimationFrame=fn=>{frames.set(++ticket,fn);return ticket;};
@@ -243,6 +253,7 @@ test('project details, keyboard dismissal, reversible fades and reduced motion',
     w.trellisGardenCommunities={list:async()=>({communities:[{id:'one',name:'Area',gardens:[
         {diagramId:'demo',joined:true,description:'Apples <b>and</b> pears'}
     ]}]})};
+    graph.setEnabled(false); // Read-only pins offer geographic zoom.
     const driver=w.TrellisGeographic.install(ui),holder=w.document.createElement('div');
     driver.mount(holder);
     const query=selector=>w.document.querySelector(selector),pin=()=>query('[data-kind=project]');
@@ -278,7 +289,9 @@ test('project details, keyboard dismissal, reversible fades and reduced motion',
         assert.equal(card.inert,true);
         trigger.click();card.querySelector('.trellis-map-project-zoom').click();
         assert.equal(animation.duration,450);
-        assert.equal(animation.zoom,w.TrellisMapHierarchy.zooms[5]);
+        const fitted=animation.zoom;
+        const scale=w.TrellisSpatial.scale(0,fitted);
+        assert.ok(Math.abs(Math.max(garden.geometry.width*scale/936,garden.geometry.height*scale/636)-1)<1e-6);
         frame(410);frame(520);
         assert.equal(trigger.inert,true);
         assert.equal(driver.editing(),null);
@@ -286,8 +299,8 @@ test('project details, keyboard dismissal, reversible fades and reduced motion',
         assert.equal(pin(),null);
         assert.equal(driver.editing(),null);
         query('[data-kind=garden]').click();card.querySelector('.trellis-map-project-zoom').click();frame(655);
-        assert.equal(animation.zoom,expanded);
-        assert.equal(driver.editing(),garden);
+        assert.equal(animation.zoom,fitted);
+        assert.ok(driver.focused()===garden && !driver.editing());
         reduced=true;animation=null;
         map.jumpTo({zoom:16});frame(660);
         assert.equal(pin().style.opacity,'1');
@@ -296,7 +309,7 @@ test('project details, keyboard dismissal, reversible fades and reduced motion',
         assert.equal(pin(),null);
         assert.equal(driver.editing(),null);
         query('[data-kind=garden]').click();card.querySelector('.trellis-map-project-zoom').click();frame(680);
-        assert.equal(driver.editing(),garden);
+        assert.ok(driver.focused()===garden && !driver.editing());
     } finally {driver.dispose();}
 });
 

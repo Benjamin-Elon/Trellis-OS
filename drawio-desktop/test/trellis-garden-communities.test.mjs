@@ -796,9 +796,22 @@ for (const sharedProfile of [false, true]) test('automatic community backup prov
     const revokedKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }), revoked = { deviceId: 'revoked-before-backup', publicKey: revokedKey, revocationId: 'accepted-identity-removal' }; // NEW
     assert.equal((await alice.daemon.retireLibraryDevices({ shareId: target.entry.shareId, userId: target.entry.workerId, identityId: alice.identityId, revocations: [revoked] })).ok, true); // NEW
     await alice.communities.addGarden({ communityId: created.communityId, diagramId: target.entry.diagramId }); await shareWith(alice, bob, first); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, first); await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // CHANGE
-    phase('shared-entry'); // NEW
-    await alice.communities.setAdministrators({ communityId: created.communityId, identityIds: [bob.identityId] }); // CHANGE
-    const bobEntry = await registration(bob, created.communityId), bobDeviceId = (await bob.daemon.getTransportIdentity()).deviceId; // CHANGE
+    phase('shared-entry');
+    const aliceEntry = await registration(alice, created.communityId), bobDeviceId = (await bob.daemon.getTransportIdentity()).deviceId;
+    // A local device approval can precede the directory's signed membership evidence.
+    // Never submit a privileged command against the earlier directory snapshot.
+    await waitForRuntime('approved administrator device in the accepted directory', async () => {
+        const selection = { shareId: first.entry.shareId, diagramId: first.entry.diagramId };
+        const proof = await alice.daemon.communities.current({ entry: aliceEntry, operation: 'proof', selection });
+        const evidence = (await alice.daemon.communities.readProof(aliceEntry, proof)).require('evidence', selection.shareId);
+        if (evidence.payload.members.some(member => member.identityId === bob.identityId &&
+            member.devices.some(device => device.deviceId === bobDeviceId))) return true;
+        await alice.daemon.poll();
+        await alice.communities.refresh(alice.identityId);
+        return false;
+    }, 30000);
+    await alice.communities.setAdministrators({ communityId: created.communityId, identityIds: [bob.identityId] });
+    const bobEntry = await registration(bob, created.communityId);
     for (let step = 0; step < 5; step++) { // CHANGE
         await deliverChannel(alice, bob, 'community', created.communityId); await bob.communities.refresh(bob.identityId); // CHANGE
         if ((await bob.daemon.communities.readProof(bobEntry, await bob.daemon.communities.current({ entry: bobEntry, operation: 'proof' }))).role.deviceId === bobDeviceId) break; // CHANGE

@@ -518,6 +518,84 @@
 
     let overlayGraphSequence = 0; // NEW
 
+    // Only a live geographic session coordinates the map HUD and the editable graph.
+    // Keep selection panels mounted so a temporary switch never discards their drafts.
+    function geographicControls(graph, selector, blocked) {
+        const doc = graph.container.ownerDocument, selection = graph.getSelectionModel();
+        const style = doc.createElement('style');
+        const roots = selector + '[data-trellis-selection-control]';
+        // Keep dimensions measurable for deferred layout, including children with explicit visibility.
+        const hidden = roots + ',' + roots + ' *{visibility:hidden!important;pointer-events:none!important}';
+        style.textContent = hidden;
+        (doc.head || doc.documentElement).appendChild(style);
+        let owner = null, close = null, revision = 0, disposed = false;
+        let cells = graph.getSelectionCells(), restoring = false;
+
+        function activate(next, dismiss) {
+            if (disposed || (next && next !== 'selection' && blocked())) return false;
+            if (owner === next) return true;
+            const previous = close;
+            owner = next;
+            close = dismiss;
+            revision++;
+            style.textContent = next === 'selection' ? '' : hidden;
+            previous?.();
+            return true;
+        }
+        function release(current) {
+            if (owner === current) {
+                close = null; // The owner is already closing itself.
+                activate(null);
+            }
+        }
+        function changed() {
+            const next = graph.getSelectionCells();
+            if (cells.length === next.length && cells.every((cell, i) => cell === next[i])) return;
+            cells = next;
+            if (restoring) return;
+            if (cells.length) activate('selection');
+            else release('selection');
+        }
+        function selectionVisible() {
+            return Array.from(doc.querySelectorAll(roots)).some(node => {
+                const computed = doc.defaultView.getComputedStyle(node);
+                return computed.display !== 'none' && computed.visibility !== 'hidden';
+            });
+        }
+        function escape(event) {
+            if (event.key !== 'Escape' || !owner || owner === 'pin' || blocked() || event.defaultPrevented ||
+                event.target.closest?.('input,textarea,select,[contenteditable=true],[role=dialog],[role=alertdialog],[data-trellis-popup]') ||
+                (owner === 'selection' && !selectionVisible())) return;
+            event.preventDefault();
+            event.stopPropagation();
+            activate(null);
+        }
+        selection.addListener(mxEvent.CHANGE, changed);
+        doc.addEventListener('keydown', escape, true);
+        return {
+            activate, release,
+            restoreSelection(cell) {
+                restoring = true;
+                try { graph.setSelectionCell(cell); }
+                finally { restoring = false; }
+            },
+            toggleSelection() { activate(owner === 'selection' ? null : 'selection'); },
+            owns: name => !disposed && owner === name,
+            previewToken() {
+                if (disposed || blocked() || owner === 'creation' || (owner === 'selection' && selectionVisible())) return null;
+                return revision;
+            },
+            dispose() {
+                if (disposed) return;
+                activate(null);
+                disposed = true;
+                selection.removeListener(changed);
+                doc.removeEventListener('keydown', escape, true);
+                style.remove();
+            }
+        };
+    }
+
     /** Keep informational DOM alive, but remove it from rendering and hit-testing during manipulation. */ // NEW
     function installOverlayVisibility(graph) { // NEW
         if (!graph || !graph.container) return; // NEW
@@ -547,12 +625,27 @@
         // Scheduling outlives pointer release and blur. Suppress only this graph's informational roots.
         const scheduling = doc.createElement('style');
         const api = graph.__trellisOverlayVisibility = {
+            beginGeographic(blocked) {
+                if (destroyed) return;
+                api.endGeographic();
+                return api.geographic = geographicControls(graph, selector, blocked);
+            },
+            endGeographic() {
+                api.geographic?.dispose();
+                api.geographic = null;
+            },
             setScheduling(active) {
                 if (!active || destroyed) { scheduling.remove(); return; }
                 scheduling.textContent = selector + '{display:none!important;pointer-events:none!important}';
                 (doc.head || doc.documentElement).appendChild(scheduling);
             }, // NEW
-            mark(node) { if (node && node.setAttribute && !destroyed) node.setAttribute('data-trellis-overlay-owner', owner); return node; }, // NEW
+            mark(node, group) {
+                if (node?.setAttribute && !destroyed) {
+                    node.setAttribute('data-trellis-overlay-owner', owner);
+                    if (group === 'selection') node.setAttribute('data-trellis-selection-control', '');
+                }
+                return node;
+            },
             begin(source) { // NEW
                 if (destroyed || source == null) return; // NEW
                 sources.add(source); // NEW
@@ -579,6 +672,7 @@
         function destroy() { // NEW
             if (destroyed) return; // NEW
             destroyed = true; suppressed = false; sources.clear(); // NEW
+            api.endGeographic();
             if (pendingFrame != null) cancelFrame(pendingFrame); // NEW
             style.remove(); scheduling.remove();
             releases.forEach(name => win.removeEventListener(name, release)); // NEW
@@ -691,7 +785,140 @@ Draw.loadPlugin(function (ui) {
 
     ui.__trellisUiCleanupInstalled = true;
     ui.hoverIcons?.visitNodes?.(node => { node.style.zIndex = '10010'; }); // CHANGE: native connection arrows sit above authorship/status badges and below floating controls.
+    window.TrellisOverlayViewport?.install(ui.editor?.graph);
     window.Trellis.ui.installOverlayVisibility(ui.editor && ui.editor.graph); // NEW
+
+    /** Keep mxGraph's native targets and click handlers intact, including during a batch fold. */
+    function installFoldVisibility(graph) {
+        const renderer = graph?.cellRenderer, container = graph?.container;
+        if (!container || !renderer?.redrawControl || !graph.getSelectionModel) return;
+        const doc = container.ownerDocument, win = doc.defaultView, style = doc.createElement('style');
+        style.textContent = `
+            [data-trellis-fold="hidden"] { opacity:0 }
+            [data-trellis-fold="hidden"], [data-trellis-fold="hidden"] * { pointer-events:none!important }
+            [data-trellis-fold="collapsed"] { opacity:.44 }
+            @media (prefers-reduced-motion:no-preference) {
+                [data-trellis-fold] { transition:opacity 110ms ease-out }
+            }`;
+        doc.head.appendChild(style);
+
+        const owners = new WeakMap(), selection = graph.getSelectionModel();
+        const redraw = renderer.redrawControl, destroy = graph.destroy;
+        let hovered = null, leaveTimer = null, selected = new Set(graph.getSelectionCells());
+
+        // At overview zoom a parent's button can cover its child's button. Keep
+        // selected targets stationary as the pointer moves between them.
+        function nestedOffset(state) {
+            const bounds = state.control.bounds;
+            if (!bounds || !selected.size) return 0;
+            let offset = 0;
+            function avoid(cell) {
+                const control = graph.view.getState(cell)?.control, other = control?.bounds;
+                if (other && Math.abs(bounds.y - other.y) < other.height &&
+                    Math.abs(bounds.x - other.x) < other.width) {
+                    const shift = parseFloat(control.node.style.translate) || 0;
+                    offset = Math.max(offset, other.x + shift + other.width + 4 - bounds.x);
+                }
+            }
+            if (!selected.has(state.cell)) {
+                for (const cell of selected) avoid(cell);
+            } else {
+                for (let cell = graph.model.getParent(state.cell); cell; cell = graph.model.getParent(cell)) {
+                    if (selected.has(cell)) avoid(cell);
+                }
+            }
+            return offset;
+        }
+
+        function update(state) {
+            const node = state?.control?.node;
+            if (!node) return;
+            const active = hovered === state.cell || selected.has(state.cell);
+            const mode = active ? 'active' : graph.isCellCollapsed(state.cell) ? 'collapsed' : 'hidden';
+            if (node.getAttribute('data-trellis-fold') !== mode) node.setAttribute('data-trellis-fold', mode);
+            const offset = active && nestedOffset(state);
+            if (offset || node.style.translate) node.style.translate = offset ? offset + 'px' : '';
+        }
+
+        // Register the actual painted nodes, including separate HTML labels. Pointer motion
+        // then needs only the event's ancestor chain, even on a large, deeply nested page.
+        function register(state) {
+            if (state.shape?.node) owners.set(state.shape.node, state.cell);
+            if (state.text?.node) owners.set(state.text.node, state.cell);
+            if (state.control?.node) {
+                owners.set(state.control.node, state.cell);
+                update(state);
+            }
+        }
+        renderer.redrawControl = function (state) {
+            const result = redraw.apply(this, arguments);
+            register(state);
+            return result;
+        };
+        graph.view.states?.visit?.((_key, state) => register(state));
+
+        function selectChanged() {
+            const previous = selected;
+            selected = new Set(graph.getSelectionCells());
+            for (const cell of previous) if (!selected.has(cell)) update(graph.view.getState(cell));
+            for (const cell of selected) update(graph.view.getState(cell));
+            if (hovered && !selected.has(hovered)) update(graph.view.getState(hovered));
+        }
+        function hover(cell) {
+            if (leaveTimer != null) {
+                win.clearTimeout(leaveTimer);
+                leaveTimer = null;
+            }
+            if (hovered === cell) return;
+            const previous = hovered;
+            hovered = cell;
+            if (previous) update(graph.view.getState(previous));
+            if (cell) update(graph.view.getState(cell));
+        }
+        function clear() { hover(null); }
+        function move(event) {
+            if (event.pointerType === 'touch' || event.buttons) return;
+            let cell = null;
+            for (let node = event.target; node && node !== container; node = node.parentNode) {
+                if ((cell = owners.get(node))) break;
+            }
+            while (cell && !graph.view.getState(cell)?.control) cell = graph.model.getParent(cell);
+            if (hovered && hovered !== cell) {
+                // The four-pixel gap can belong to the parent rather than the canvas.
+                // Use screen bounds so the same bridge works with CSS zoom and rotation.
+                const box = graph.view.getState(hovered)?.control?.node?.getBoundingClientRect();
+                if (box && event.clientX >= box.left - 6 && event.clientX <= box.right + 6 &&
+                    event.clientY >= box.top - 6 && event.clientY <= box.bottom + 6) {
+                    hover(hovered);
+                    return;
+                }
+                if (!cell) {
+                    if (leaveTimer == null) leaveTimer = win.setTimeout(clear, 180);
+                    return;
+                }
+            }
+            hover(cell);
+        }
+        selection.addListener(mxEvent.CHANGE, selectChanged);
+        container.addEventListener('pointermove', move, true);
+        container.addEventListener('pointerleave', clear);
+        container.addEventListener('pointercancel', clear, true);
+        container.addEventListener('scroll', clear);
+        win.addEventListener('blur', clear);
+        graph.destroy = function () {
+            win.clearTimeout(leaveTimer);
+            selection.removeListener(selectChanged);
+            container.removeEventListener('pointermove', move, true);
+            container.removeEventListener('pointerleave', clear);
+            container.removeEventListener('pointercancel', clear, true);
+            container.removeEventListener('scroll', clear);
+            win.removeEventListener('blur', clear);
+            style.remove();
+            renderer.redrawControl = redraw;
+            return destroy.apply(this, arguments);
+        };
+    }
+    installFoldVisibility(ui.editor?.graph);
 
     /** Rebind replaced labels so native stopEditing restores the live node without restarting the draft. */ // NEW
     function installEditingLabelGuard(graph) { // NEW

@@ -1,13 +1,141 @@
 /** Local folding adapter. Native geometry remains the display model; encoders see authored geometry. */ // NEW
 (function (root) {
     'use strict';
+    // The view adds this translation to the top-level cell's origin once. Descendants,
+    // incident edges, hit testing and fold bounds then follow native graph rendering.
+    function moduleLayout(ui) {
+        const graph = ui.editor.graph, model = graph.getModel(), history = ui.editor.undoManager;
+        const preferences = root.TrellisPreferences?.install(ui);
+        const edits = new WeakMap(), zero = Object.freeze({ x: 0, y: 0 });
+        const scope = () => preferences?.bucket('module-layout', [], { windowLocal: true });
+        const eligible = cell => cell && model.getParent(cell) === graph.getDefaultParent() &&
+            model.getParent(model.getParent(cell)) === model.getRoot() && model.getCell(cell.id) === cell && /(?:^|;)module=1(?:;|$)/.test(cell.style || '') &&
+            model.getGeometry(cell) && !model.getGeometry(cell).relative;
+        let bucket, offsets = new Map();
+        function load() {
+            const next = scope();
+            if (bucket === next) return;
+            bucket = next;
+            const saved = bucket?.read('offsets', []);
+            offsets = new Map();
+            if (Array.isArray(saved)) for (const item of saved) {
+                if (!Array.isArray(item)) continue;
+                const [id, x, y] = item;
+                if (typeof id === 'string' && Number.isFinite(x) && Number.isFinite(y) && (x || y)) offsets.set(id, { x, y });
+            }
+        }
+        function offset(cell) {
+            return offsets.size && cell && offsets.has(String(cell.id)) && eligible(cell) ? offsets.get(String(cell.id)) : zero;
+        }
+        function displacement(cell) {
+            if (offsets.size) {
+                for (let current = cell; current; current = model.getParent(current)) {
+                    const delta = offset(current);
+                    if (delta !== zero) return delta;
+                }
+            }
+            return zero;
+        }
+        const originalOffset = graph.getChildOffsetForCell;
+        graph.getChildOffsetForCell = function (cell) {
+            const base = originalOffset?.apply(this, arguments);
+            const delta = offset(cell);
+            if (delta === zero) return base;
+            return new root.mxPoint((base?.x || 0) + delta.x, (base?.y || 0) + delta.y);
+        };
+        // Native resize previews rebuild screen bounds from the parent's origin.
+        // Translate only that preview origin, keeping the committed bounds in model units.
+        const createHandler = graph.createHandler;
+        if (createHandler) graph.createHandler = function (state) {
+            const handler = createHandler.apply(this, arguments);
+            if (!handler?.resizeVertex || !eligible(state?.cell)) return handler;
+            const resize = handler.resizeVertex;
+            handler.resizeVertex = function () {
+                const delta = offset(this.state.cell);
+                if (delta === zero) return resize.apply(this, arguments);
+                const parent = this.parentState, view = this.state.view;
+                const preview = Object.create(parent || null);
+                preview.x = (parent?.x ?? view.translate.x * view.scale) + delta.x * view.scale;
+                preview.y = (parent?.y ?? view.translate.y * view.scale) + delta.y * view.scale;
+                this.parentState = preview;
+                try { return resize.apply(this, arguments); }
+                finally { this.parentState = parent; }
+            };
+            return handler;
+        };
+        function entries() {
+            return Array.from(offsets, ([id, point]) => [id, point.x, point.y]);
+        }
+        const originalExport = graph.getExportVariables;
+        graph.getExportVariables = function () {
+            const result = originalExport?.apply(this, arguments) || {};
+            if (!offsets.size) return result;
+            const page = preferences.context().pageId;
+            return { ...result, __trellisModuleLayout: { [page]: entries().filter(([id]) => eligible(model.getCell(id))) } };
+        };
+        function apply(changes, side) {
+            const affected = [];
+            for (const change of changes) {
+                const cell = model.getCell(change.id);
+                if (!eligible(cell)) continue;
+                const point = change[side];
+                if (point.x || point.y) offsets.set(change.id, point);
+                else offsets.delete(change.id);
+                affected.push(cell);
+            }
+            if (!affected.length) return;
+            bucket.patch({ offsets: entries() });
+            for (const cell of affected) graph.view.invalidate(cell);
+            graph.view.validate();
+            graph.selectionCellsHandler?.refresh?.();
+            graph.fireEvent(new root.mxEventObject('trellisModuleLayoutChanged', 'cells', affected));
+            graph.sizeDidChange?.();
+        }
+        function commit(targets) {
+            load();
+            if (!history || !bucket || !preferences.context().ready || graph.__trellisSessionHistory?.busy?.()) return false;
+            const changes = [];
+            for (const [cell, after] of targets) {
+                if (!eligible(cell)) continue;
+                const before = offset(cell);
+                if (Number.isFinite(after.x) && Number.isFinite(after.y) &&
+                    (before.x !== after.x || before.y !== after.y)) changes.push({ id: String(cell.id), before, after });
+            }
+            if (!changes.length) return false;
+            const owner = bucket.key('offsets');
+            const current = () => owner === scope()?.key('offsets') && changes.some(item => eligible(model.getCell(item.id)));
+            // An explicit history entry has no model changes. It never notifies model
+            // observers, even when the native undo manager is used without sharing.
+            const edit = new root.mxUndoableEdit(graph);
+            function replay(undo) {
+                if (current()) { load(); apply(changes, undo ? 'before' : 'after'); }
+                edit.undone = undo; edit.redone = !undo;
+            }
+            edit.undo = () => replay(true);
+            edit.redo = () => replay(false);
+            edits.set(edit, current);
+            apply(changes, 'after');
+            history.undoableEditHappened(edit);
+            return true;
+        }
+        function reset() {
+            load();
+            return commit(new Map([...offsets.keys()].map(id => model.getCell(id)).filter(eligible).map(cell => [cell, zero])));
+        }
+        return {
+            load, offset, displacement, eligible, commit, reset,
+            available: () => !!history && !!preferences && !graph.__trellisGeographic?.active?.(),
+            hasOffsets: () => [...offsets.keys()].some(id => eligible(model.getCell(id))),
+            historyEntry: edit => edits.get(edit)
+        };
+    }
     function install(ui) {
         const graph = ui.editor.graph, model = graph.getModel?.(); // CHANGE
         if (root.mxCellCodec && !root.mxCellCodec.prototype.__trellisPersonalEncoding) { // NEW
             const encode=root.mxCellCodec.prototype.encode; root.mxCellCodec.prototype.encode=function() { return cleanEncoded(encode.apply(this,arguments)); }; root.mxCellCodec.prototype.__trellisPersonalEncoding=true; // NEW
         } // NEW
         if (!model || graph.__trellisLocalView) return graph.__trellisLocalView;
-        const authored = new Map();
+        const authored = new Map(), layout = moduleLayout(ui);
         let preferenceKey = '', preferenceBucket = null, preferences = {}, depth = 0, applying = false; // CHANGE
         const pageId = () => ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '';
         const objectKey = cell => JSON.stringify([pageId(), String(cell.id)]);
@@ -215,12 +343,19 @@
                 // Translate deliberate edits from the locally folded orientation back to the persisted orientation. // NEW
                 if (!!cell.collapsed !== original.collapsed) next.swap?.();
                 if (previous && original.geometry) {
-                    next.x = original.geometry.x + geometry.x - previous.x;
-                    next.y = original.geometry.y + geometry.y - previous.y;
-                    if (next.alternateBounds && original.geometry.alternateBounds) {
-                        next.alternateBounds.x = original.geometry.alternateBounds.x + geometry.x - previous.x;
-                        next.alternateBounds.y = original.geometry.alternateBounds.y + geometry.y - previous.y;
+                    // A garden resize moves the centre of its folded card by half the
+                    // size delta. Persist the motion of each rectangle in its own frame.
+                    const centered = root.TrellisSpatial?.garden?.(cell) && /(?:^|;)module=1(?:;|$)/.test(cell.style) &&
+                        !/(?:^|;)collapsible=0(?:;|$)/.test(cell.style);
+                    const dx = geometry.x - previous.x + (centered ? (geometry.width - previous.width) / 2 : 0);
+                    const dy = geometry.y - previous.y + (centered ? (geometry.height - previous.height) / 2 : 0);
+                    function translate(rect, base) {
+                        rect.x = base.x + dx - (centered ? (rect.width - base.width) / 2 : 0);
+                        rect.y = base.y + dy - (centered ? (rect.height - base.height) / 2 : 0);
                     }
+                    translate(next, original.geometry);
+                    if (next.alternateBounds && original.geometry.alternateBounds)
+                        translate(next.alternateBounds, original.geometry.alternateBounds);
                     if (!original.geometry.alternateBounds && geometry.width === previous.width && geometry.height === previous.height) next.alternateBounds = null; // NEW: moving a personal fold does not persist its generated alternate bounds.
                 }
                 original.geometry = original.geometries.has(geometry) ? clone(original.geometries.get(geometry)) : next; // CHANGE
@@ -228,11 +363,21 @@
             }
             return geometryChanged.apply(this, arguments); // CHANGE
         };
+        // A temporary collapse hides an open workspace without losing the user's choice.
+        // Explicit folds still store booleans, including when overriding a temporary fold.
+        const automatic = 'auto';
+        let automaticDepth = 0;
+        function automaticFold(operation) {
+            return fold(() => {
+                automaticDepth++;
+                try { return operation(); } finally { automaticDepth--; }
+            });
+        }
         const setCollapsed = model.setCollapsed;
         model.setCollapsed = function (cell, collapsed) {
             if (graph.__trellisSharingApplying && !depth) return setCollapsed.apply(this, arguments); // NEW: incoming authored bases are distinct from personal folding.
             if (!depth) return fold(() => this.setCollapsed(cell, collapsed));
-            capture(cell); preferences[objectKey(cell)] = !!collapsed;
+            capture(cell); preferences[objectKey(cell)] = collapsed && automaticDepth ? automatic : !!collapsed;
             return setCollapsed.apply(this, arguments);
         };
 
@@ -290,7 +435,9 @@
                 try { resumePresentations(false); } finally { encoding--; flushFoldRendering(); } // CHANGE
             } // CHANGE
         }
+        let restoringFolds = false;
         function restore() {
+            layout.load();
             const next=foldBucket(); // CHANGE
             if (next !== preferenceBucket) { // CHANGE
                 preferenceBucket=next; preferences = {}; // CHANGE
@@ -298,12 +445,17 @@
                 catch (error) { ui.editor.setStatus?.('Local folding preferences could not be read: ' + error.message); }
             }
             const page = pageId();
-            fold(() => {
-                for (const [key, collapsed] of Object.entries(preferences)) {
-                    const [savedPage, id] = JSON.parse(key), cell = savedPage === page && model.getCell(id);
-                    if (cell && !!cell.collapsed !== collapsed) graph.foldCells(collapsed, false, [cell]);
-                }
-            });
+            restoringFolds = true;
+            try {
+                fold(() => {
+                    for (const [key, collapsed] of Object.entries(preferences)) {
+                        const [savedPage, id] = JSON.parse(key), cell = savedPage === page && model.getCell(id);
+                        if (!cell || !!cell.collapsed === !!collapsed) continue;
+                        if (collapsed === automatic) automaticFold(() => graph.foldCells(true, false, [cell]));
+                        else graph.foldCells(!!collapsed, false, [cell]);
+                    }
+                });
+            } finally { restoringFolds = false; }
             if (!suspended && !presentationDepth) editPresentationBase(() => {}); // NEW
         }
         /** Incoming authored objects replace their canonical bases, then the personal view is reapplied. */ // NEW
@@ -344,14 +496,21 @@
         } // NEW
         let disposed = false; // NEW
 
-        const api = { canonical, apply, restore, refresh, registerPresentation, isChanging: () => depth > 0 || presentationDepth > 0, isApplying: () => applying }; // CHANGE
+        const api = { canonical, apply, restore, refresh, registerPresentation, automaticFold, moduleLayout: layout,
+            isRestoringFolds: () => restoringFolds,
+            wasAutoFolded: cell => preferences[objectKey(cell)] === automatic,
+            isChanging: () => depth > 0 || presentationDepth > 0, isApplying: () => applying };
         graph.__trellisLocalView = api;
         function localFileLoaded() { authored.clear(); preferenceKey = ''; preferenceBucket=null; restore(); } // CHANGE
         ui.editor.addListener?.('fileLoaded', localFileLoaded); // CHANGE
         ui.editor.addListener?.('pageSelected', restore);
-        const localIdentityChanged = () => { if (!disposed) apply(() => {}); }; // CHANGE
+        // Policy refreshes also emit session events. Replaying unchanged folds calls
+        // mxCellEditor.stopEditing and steals focus from open dialogs.
+        const localIdentityChanged = () => {
+            if (!disposed && foldBucket() !== preferenceBucket) apply(() => {});
+        };
         root.addEventListener?.('trellisUsersSessionChanged', localIdentityChanged); // CHANGE
-        const unsubscribePreferences = root.TrellisPreferences?.install(ui).subscribe(reason => { if (!disposed && reason.identity) { preferenceKey = ''; preferenceBucket=null; apply(() => {}); } }); // CHANGE
+        const unsubscribePreferences = root.TrellisPreferences?.install(ui).subscribe(reason => { if (reason.identity) localIdentityChanged(); }); // CHANGE
         function disposeLocalView() { // CHANGE
             if (disposed) return; disposed = true; if (refreshScheduled != null) root.clearTimeout(refreshScheduled); unsubscribePreferences?.(); // CHANGE
             root.removeEventListener?.('trellisUsersSessionChanged', localIdentityChanged); ui.editor.removeListener?.(localFileLoaded); ui.editor.removeListener?.(restore); // CHANGE
@@ -380,6 +539,25 @@
         visit(node); return node; // CHANGE
     } // CHANGE
     /** Task presentation is captured independently from editable XML for raster/PDF export. */ // NEW
+    // Export works on a detached rendering model. Editable XML stays at project positions.
+    function applyModuleLayout(graph, projection, page) {
+        const entries = projection?.[page || ''];
+        if (!Array.isArray(entries)) return;
+        const model = graph.getModel();
+        model.beginUpdate();
+        try {
+            for (const item of entries) {
+                if (!Array.isArray(item)) continue;
+                const [id, dx, dy] = item;
+                const cell = model.getCell(id), geometry = cell && model.getGeometry(cell);
+                if (!geometry || !Number.isFinite(dx) || !Number.isFinite(dy)) continue;
+                const moved = geometry.clone();
+                moved.translate(dx, dy);
+                model.setGeometry(cell, moved);
+            }
+        } finally { model.endUpdate(); }
+    }
+
     function applyTaskProjection(graph, projection, page) { // NEW
         const model=graph.getModel(), entries=projection?.[page || '']; if (!Array.isArray(entries)) return; // NEW
         const parents=[]; model.beginUpdate(); try { for (const entry of entries) { const cell=model.getCell(entry.id); if (!cell) continue; const doc=root.mxUtils.parseXml(entry.xml), codec=new root.mxCodec(doc); codec.lookup=id => model.getCell(id); const copy=codec.decodeCell(doc.documentElement,false); if (!copy) continue; model.setValue(cell,copy.value); model.setGeometry(cell,copy.geometry); model.setStyle(cell,copy.style); model.setVisible(cell,entry.visible); parents.push([cell,entry.parent,entry.index]); } for (const [cell,parent,index] of parents) { const target=model.getCell(parent); if (target && cell.parent !== target) model.add(target,cell,index); } } finally { model.endUpdate(); } // NEW
@@ -418,5 +596,5 @@
             model.setStyle(cell, style); // CHANGE
         } } finally { model.endUpdate(); } // CHANGE
     } // CHANGE
-    root.TrellisLocalView = Object.freeze({ applyMapProjection, install, cleanEncoded, applyTaskProjection, applyCellProjection, applyLabelProjection, applyPlantingProjection: applyCellProjection }); // CHANGE
+    root.TrellisLocalView = Object.freeze({ applyMapProjection, applyModuleLayout, install, cleanEncoded, applyTaskProjection, applyCellProjection, applyLabelProjection, applyPlantingProjection: applyCellProjection }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis);

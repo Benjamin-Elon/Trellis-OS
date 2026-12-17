@@ -7716,7 +7716,8 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         const view = graph.view;
         if (view && view.addListener && typeof mxEvent !== "undefined") {
-            const viewListener = function () { renderIrrigationMode(session); };
+            const viewListener = function () { if (!graph.__trellisOverlayViewport) renderIrrigationMode(session);
+                else if (session.hud) positionHudForSelection(session.hud, graph.getSelectionCell?.(), session); };
             [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE].forEach(function (eventName) {
                 if (!eventName) return;
                 view.addListener(eventName, viewListener);
@@ -9873,21 +9874,16 @@ Draw.loadPlugin(function (ui) {
         const bounds = inlineActionAnchorBoundsInHost(anchor, hostNode);
         if (!bounds) return;
         const gap = 6;
-        const width = node.offsetWidth || node.clientWidth || 96;
         const height = node.offsetHeight || node.clientHeight || 28;
-        const scrollLeft = finiteNumber(hostNode && hostNode.scrollLeft, 0);
         const scrollTop = finiteNumber(hostNode && hostNode.scrollTop, 0);
-        const viewportWidth = hostNode && hostNode.clientWidth ? hostNode.clientWidth : graph.container && graph.container.clientWidth ? graph.container.clientWidth : 10000;
         const viewportHeight = hostNode && hostNode.clientHeight ? hostNode.clientHeight : graph.container && graph.container.clientHeight ? graph.container.clientHeight : 10000;
-        const minLeft = scrollLeft + gap;
         const minTop = scrollTop + gap;
-        const maxLeft = scrollLeft + viewportWidth - width - gap;
         const maxTop = scrollTop + viewportHeight - height - gap;
-        let left = finiteNumber(bounds.x, 0) + finiteNumber(bounds.width, PORT_BADGE_SIZE) + gap;
-        if (left + width > scrollLeft + viewportWidth - gap) left = finiteNumber(bounds.x, 0) - width - gap;
+        const left = finiteNumber(bounds.x, 0) + finiteNumber(bounds.width, PORT_BADGE_SIZE) + gap;
         const top = finiteNumber(bounds.y, 0) + finiteNumber(bounds.height, PORT_BADGE_SIZE) / 2 - height / 2;
-        node.style.left = Math.round(Math.max(minLeft, Math.min(left, maxLeft))) + "px";
+        node.style.left = Math.round(left) + "px";
         node.style.top = Math.round(Math.max(minTop, Math.min(top, maxTop))) + "px";
+        graph.__trellisOverlayViewport?.pin(node, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, true);
     }
 
     function inlineActionAnchorBoundsInHost(anchor, host) {
@@ -11007,6 +11003,15 @@ Draw.loadPlugin(function (ui) {
         const y = visualRole === "left" || visualRole === "right" ? state.y + state.height * slot - PORT_BADGE_SIZE / 2 : (visualRole === "top" ? state.y - PORT_BADGE_SIZE - 4 : state.y + state.height + 4); // CHANGE
         node.style.left = Math.round(x) + "px";
         node.style.top = Math.round(y) + "px";
+        const ax = state.x + state.width * (visualRole === 'left' ? 0 : visualRole === 'right' ? 1 : slot);
+        const ay = state.y + state.height * (visualRole === 'top' ? 0 : visualRole === 'bottom' ? 1 : slot);
+        if (previewState) {
+            // Creation ports are local to a moving box. Scale the socket position only.
+            graph.__trellisOverlayViewport?.track(node, (_project, ratio) => {
+                node.style.left = Math.round(x + ax * (ratio - 1)) + 'px';
+                node.style.top = Math.round(y + ay * (ratio - 1)) + 'px';
+            });
+        } else graph.__trellisOverlayViewport?.pin(node, ax, ay);
     }
 
     function toggleSelectedPort(session, port) {
@@ -11102,6 +11107,8 @@ Draw.loadPlugin(function (ui) {
         line.setAttribute("stroke-linejoin", "round");
         line.setAttribute("opacity", ".72");
         svg.appendChild(line);
+        line.setAttribute('vector-effect', 'non-scaling-stroke');
+        graph.__trellisOverlayViewport?.geometry(svg, bounds.x, bounds.y);
         return svg;
     }
 
@@ -11114,6 +11121,13 @@ Draw.loadPlugin(function (ui) {
         node.className = "trellis-irrigation-selected-pipe-highlight";
         node.setAttribute("data-edge-id", getCellId(edge) || "");
         node.style.cssText = "position:absolute;z-index:999;left:" + Math.round(finiteNumber(state.x, 0) - borderWidth - 1) + "px;top:" + Math.round(finiteNumber(state.y, 0) - borderWidth - 1) + "px;width:" + Math.round(width + (borderWidth + 1) * 2) + "px;height:" + Math.round(height + (borderWidth + 1) * 2) + "px;pointer-events:none;border:" + borderWidth + "px solid var(--trellis-warning-border,#f59e0b);border-radius:6px;box-shadow:0 0 0 3px rgba(245,158,11,.20);box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+        const { x, y, width: w, height: h } = state;
+        graph.__trellisOverlayViewport?.track(node, (project, ratio) => {
+            const origin = project(x, y), pad = borderWidth + 1;
+            graph.__trellisOverlayViewport.move(node, origin.x - pad, origin.y - pad);
+            node.style.width = (Math.max(12, w * ratio) + pad * 2) + 'px';
+            node.style.height = (Math.max(12, h * ratio) + pad * 2) + 'px';
+        });
         return node;
     }
 
@@ -11162,6 +11176,7 @@ Draw.loadPlugin(function (ui) {
         const y = (up.y + up.height + down.y) / 2 - PORT_BADGE_SIZE / 2;
         node.style.left = Math.round(x) + "px";
         node.style.top = Math.round(y) + "px";
+        graph.__trellisOverlayViewport?.pin(node, x - 4, y + PORT_BADGE_SIZE / 2);
     }
 
     function selectedAssemblyPartCells(selected) {
@@ -11971,6 +11986,7 @@ Draw.loadPlugin(function (ui) {
         const screen = modelPointToScreenPoint({ x, y }); // NEW
         node.style.left = Math.round(screen.x + 6) + "px"; // NEW
         node.style.top = Math.round(screen.y + 6) + "px"; // NEW
+        graph.__trellisOverlayViewport?.pin(node, screen.x, screen.y);
     } // NEW
 
     function pointAlongModelPath(points, fraction) { // NEW
@@ -12001,6 +12017,7 @@ Draw.loadPlugin(function (ui) {
         node.style.top = bounds.top + "px"; // CHANGE
         node.style.width = bounds.width + "px"; // CHANGE
         node.style.height = bounds.height + "px"; // CHANGE
+        graph.__trellisOverlayViewport?.box(node, topLeft.x, topLeft.y, box.width * scale, box.height * scale);
         return bounds; // NEW
     } // NEW
 
@@ -12884,7 +12901,7 @@ Draw.loadPlugin(function (ui) {
                 if (eventName) graph.view.addListener(eventName, scheduleInactiveEntryOverlayRefresh);
             });
         }
-        if (graph.container && graph.container.addEventListener) graph.container.addEventListener("scroll", scheduleInactiveEntryOverlayRefresh, { passive: true });
+        graph.container?.addEventListener?.("scroll", scheduleHudPosition, { passive: true });
         scheduleInactiveEntryOverlayRefresh();
     }
 
@@ -12906,6 +12923,18 @@ Draw.loadPlugin(function (ui) {
         const modelPoint = lastModuleClickModelPoint(moduleCell); // NEW
         return modelPoint ? Object.assign({}, options || {}, { creationModelPoint: modelPoint }) : (options || undefined); // NEW
     } // NEW
+
+    function scheduleHudPosition() {
+        if (!activeIrrigationMode?.hud) return;
+        const viewport = graph.__trellisOverlayViewport;
+        if (viewport?.requestPosition) viewport.requestPosition(positionActiveHud);
+        else positionActiveHud();
+    }
+
+    function positionActiveHud() {
+        const hud = activeIrrigationMode?.hud;
+        if (!irrigationDisposed && hud?.isConnected && hud.classList.contains("trellis-irrigation-module-hud")) keepHudBelowDashboard(hud);
+    }
 
     function scheduleInactiveEntryOverlayRefresh() {
         if (irrigationDisposed) return; // CHANGE
@@ -12946,8 +12975,9 @@ Draw.loadPlugin(function (ui) {
     function positionInactiveEntryOverlay(node, cell) {
         const state = cellState(cell);
         const width = node.offsetWidth || node.clientWidth || 170;
-        node.style.left = Math.round(Math.max(0, state.x + state.width + 8)) + "px";
+        node.style.left = Math.round(state.x + state.width + 8) + "px";
         node.style.top = Math.round(Math.max(0, state.y - 2)) + "px";
+        graph.__trellisOverlayViewport?.pin(node, state.x + state.width, state.y);
         node.style.maxWidth = Math.max(120, width) + "px";
     }
 
@@ -12962,10 +12992,6 @@ Draw.loadPlugin(function (ui) {
       if (!bar?.height) return;
       const box = hud.getBoundingClientRect?.();
       if (!box?.height) return;
-      if (box.width + 20 <= window.innerWidth && hud.classList.contains("trellis-irrigation-module-hud")) {
-        const left = Math.max(10, Math.min(box.left, window.innerWidth - box.width - 10));
-        if (Math.abs(left - box.left) >= 1) hud.style.left = Math.round((parseFloat(hud.style.left) || 0) + left - box.left) + "px";
-      }
       if (box.top < bar.bottom + 9 && bar.bottom + 10 + box.height <= window.innerHeight) {
         hud.style.top = Math.round((parseFloat(hud.style.top) || 0) + bar.bottom + 10 - box.top) + "px";
       }
@@ -12980,8 +13006,9 @@ Draw.loadPlugin(function (ui) {
         if (isAssemblyModeObject(selected) || isHudIrrigationObject(selected) || isGardenBed(selected)) {
             const state = cellState(selected);
             const width = hud.offsetWidth || hud.clientWidth || 260;
-            hud.style.left = Math.round(Math.max(0, state.x - width - 12)) + "px";
+            hud.style.left = Math.round(state.x - width - 12) + "px";
             hud.style.top = Math.round(Math.max(0, state.y)) + "px";
+            graph.__trellisOverlayViewport?.pin(hud, state.x, state.y);
             return;
         }
         if (session && session.lastModelPoint) {
@@ -12995,6 +13022,8 @@ Draw.loadPlugin(function (ui) {
         removeNodeList(session && session.creationPreviewNodes); // NEW
         if (session) session.creationPreviewBounds = null; // NEW
         renderCreationPreview(session); // NEW
+        // Editing a source or choosing a part can resize the preview without rebuilding the controls.
+        if (session?.hud && session.creationPreviewBounds) positionHudForSelection(session.hud, graph.getSelectionCell(), session);
     } // NEW
 
     function renderCreationPreview(session) { // NEW
@@ -13086,6 +13115,10 @@ Draw.loadPlugin(function (ui) {
         Array.from(snapshot.querySelectorAll("svg")).forEach(function (svg) { svg.style.overflow = "visible"; }); // NEW
         Array.from(snapshot.querySelectorAll("*")).forEach(function (element) { element.style.pointerEvents = "none"; }); // NEW: native SVG shapes can explicitly override inherited pointer-events.
         node.appendChild(snapshot); // NEW
+        snapshot.style.transformOrigin = '0 0';
+        graph.__trellisOverlayViewport?.track(snapshot, (_project, ratio) => {
+            snapshot.style.scale = String(ratio);
+        });
         if (row) renderCreationPreviewPortBadges(session, node, preview.view.getState(row), row); // NEW
     } // NEW
 
@@ -13127,8 +13160,9 @@ Draw.loadPlugin(function (ui) {
     function positionHudBelowCreationPreview(hud, session) { // NEW
         const previewBounds = session.creationPreviewBounds || previewBoundsForModelBox(creationPreviewModelBox(session)); // NEW
         const width = hud.offsetWidth || hud.clientWidth || 260; // NEW
-        hud.style.left = Math.round(Math.max(0, previewBounds.left + previewBounds.width / 2 - width / 2)) + "px"; // CHANGE
+        hud.style.left = Math.round(previewBounds.left + (previewBounds.width - width) / 2) + "px";
         hud.style.top = Math.round(Math.max(0, previewBounds.top + previewBounds.height + 100)) + "px"; // CHANGE
+        graph.__trellisOverlayViewport?.pin(hud, previewBounds.left + previewBounds.width / 2, previewBounds.top + previewBounds.height);
         session.creationPreviewBounds = previewBounds; // NEW
     } // NEW
 
@@ -13163,8 +13197,9 @@ Draw.loadPlugin(function (ui) {
         const modelX = finiteNumber(moduleBounds.x, 0) + finiteNumber(point && point.x, 0);
         const modelY = finiteNumber(moduleBounds.y, 0) + finiteNumber(point && point.y, 0);
         const width = hud.offsetWidth || hud.clientWidth || 260;
-        hud.style.left = Math.round(Math.max(0, (modelX + finiteNumber(translate.x, 0)) * scale - width - 12)) + "px";
+        hud.style.left = Math.round((modelX + finiteNumber(translate.x, 0)) * scale - width - 12) + "px";
         hud.style.top = Math.round(Math.max(0, (modelY + finiteNumber(translate.y, 0)) * scale)) + "px";
+        graph.__trellisOverlayViewport?.pin(hud, (modelX + translate.x) * scale, (modelY + translate.y) * scale);
     }
 
     function collectIrrigationWorkspaceCells(moduleCell) {
@@ -13272,6 +13307,8 @@ Draw.loadPlugin(function (ui) {
         const left = (host && Number.isFinite(Number(host.scrollLeft)) ? Number(host.scrollLeft) : 0) + (host && host.clientWidth ? host.clientWidth : 800) / 2 - width / 2;
         const top = (host && Number.isFinite(Number(host.scrollTop)) ? Number(host.scrollTop) : 0) + (host && host.clientHeight ? host.clientHeight : 600) / 2 - height / 2;
         hud.style.left = Math.round(Math.max(0, left)) + "px";
+        graph.__trellisOverlayViewport?.forget(hud);
+        hud.style.translate = '';
         hud.style.top = Math.round(Math.max(0, top)) + "px";
     }
 
@@ -13347,12 +13384,14 @@ Draw.loadPlugin(function (ui) {
         node.style.top = Math.round(state.y + (offset || 0)) + "px";
         node.style.width = node.style.width || Math.round(state.width) + "px";
         node.style.height = node.style.height || Math.round(state.height) + "px";
+        graph.__trellisOverlayViewport?.pin(node, state.x, state.y);
     }
 
     function positionNavigatorButton(node, cell, dx, dy) {
         const state = cellState(cell);
         node.style.left = Math.round(state.x + state.width + dx) + "px";
         node.style.top = Math.round(state.y + state.height / 2 + dy) + "px";
+        graph.__trellisOverlayViewport?.pin(node, state.x + state.width, state.y + state.height / 2);
     }
 
     function appendSelectOption(select, value, label) {
@@ -13787,6 +13826,7 @@ Draw.loadPlugin(function (ui) {
         const destroyIrrigationGraph = graph.destroy; // CHANGE
         graph.destroy = function () { // CHANGE
             ui.editor?.removeListener?.(finishClosingIrrigationMode); // NEW
+            graph.container?.removeEventListener?.("scroll", scheduleHudPosition);
             irrigationDisposed = true; finishClosingIrrigationMode(); cancelPendingHudGraphStateSync(); clearTimeout(inactiveEntryRefreshTimer); removeHudNode(inactiveEntryOverlay); inactiveEntryOverlay = null; // CHANGE
             window.removeEventListener('trellisHistoryBeforeRestore', beforeIrrigationHistoryRestore); window.removeEventListener('trellisHistoryAfterRestore', afterIrrigationHistoryRestore); // CHANGE
             return destroyIrrigationGraph.apply(this, arguments); // CHANGE

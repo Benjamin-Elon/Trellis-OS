@@ -752,6 +752,56 @@ test('owner inventory fields never become shared definitions or carry over to a 
     assert.equal(reset.items[0].status,'wishlist');
 });
 
+test('shared wishlist approval is batched, cancellable and retryable without republishing', async t => {
+    const h = loadPlugin(), w = h.context.window, C = w.TrellisReferenceCore, d = h.document;
+    t.after(() => w.close());
+    const starters = h.api.starterDefinitions();
+    const garden = {diagramId:'project', gardenId:'garden', name:'Benny Garden'};
+    let base = C.putCatalogBatch(C.newStore({}), starters), approvals = 0, attempts = 0, saved;
+    const read = async () => ({garden, references:base, workspaceReferences:[base], canEdit:true, revision:'one',
+        equipment:{items:[]}, taskTypes:starters.task_type_registry_json, capabilities:starters.equipment_capability_registry_json});
+    w.trellisInventories = {read, async approveEquipment(input) {
+        assert.equal(input.manifest, base.current);
+        const {updates} = C.equipmentChanges(base, [base], input.catalogs);
+        const result = C.equipmentApproval(base, updates, 'owner', garden);
+        assert.ok(!JSON.stringify(result.request).includes('purchaseCost'));
+        approvals++;
+        base = result.store;
+    }};
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    w.TrellisEquipmentEditor.open(await read(), async catalogs => {
+        if (++attempts === 1) throw Error('Inventory offline');
+        saved = catalogs.equipment_inventory_json;
+    });
+    clickButton(d, '+ Add tool');
+    for (const preset of h.api.listPresets().slice(0, 18)) d.querySelector('input[value="' + preset.id + '"]').click();
+    clickButton(d, 'Add to wishlist (18)');
+    clickButton(d, 'Save & Close');
+    await settle();
+    assert.match(d.querySelector('.eq-approval').textContent, /Benny Garden/);
+    const expected = h.api.listPresets().slice(0,18).filter(p => !starters.equipment_inventory_json.items.some(row => row.id === p.id));
+    assert.equal(d.querySelectorAll('.eq-approval li').length, expected.length);
+    clickButton(d, 'Review details');
+    assert.ok(!d.querySelector('.eq-approval-details').hidden);
+    clickButton(d, 'Back to editing');
+    await settle();
+    assert.equal(attempts + approvals, 0);
+    clickButton(d, 'Save & Close');
+    clickButton(d, 'Save & Close');
+    await settle();
+    clickButton(d, 'Approve & save');
+    await settle();
+    assert.equal(approvals, 1);
+    assert.match(d.querySelector('.eq-save-error').textContent, /Inventory offline/);
+    clickButton(d, 'Save & Close');
+    await settle();
+    assert.equal(approvals, 1);
+    assert.equal(attempts, 2);
+    assert.equal(saved.items.length, 18);
+    assert.ok(saved.items.every(item => item.status === 'wishlist'));
+    assert.equal(d.querySelector('.trellis-eq-dialog'), null);
+});
+
 test('reviewed equipment reuses the approved identity and keeps private stock edits out of proposals', async t => {
     const h = loadPlugin(), w = h.context.window, c = w.TrellisReferenceCore, d = h.document;
     t.after(() => w.close());
@@ -1112,7 +1162,7 @@ test('failed detached saves retain task form values, including blank rates', asy
     const snapshot = { garden: { gardenId: 'garden' }, canEdit: true, equipment: { items: h.api.readEquipmentInventory(h.moduleCell) }, taskTypes: { items: h.api.readTaskTypeRegistry(h.moduleCell) }, capabilities: { items: h.api.readCapabilityRegistry(h.moduleCell) } }; // CHANGE
     h.context.window.TrellisEquipmentEditor.open(snapshot, async () => { throw new Error('Save unavailable'); }); openPlanningSettings(h.document, 'taskTypes'); // CHANGE
     typeValue(h.document, fieldInput(h.document, 'Name'), 'My pruning'); typeValue(h.document, h.document.querySelector('[data-work-unit="plants"] input[type="number"]'), '4.5'); clickButton(h.document, 'Save & Close'); await flushPromises(); // CHANGE
-    assert.ok(h.document.querySelector('.trellis-eq-dialog')); assert.equal(fieldInput(h.document, 'Name').value, 'My pruning'); assert.equal(h.document.querySelector('[data-work-unit="plants"] input[type="number"]').value, '4.5'); assert.equal(h.document.querySelector('[data-work-unit="beds"] input[type="number"]').value, ''); assert.equal(h.context.lastAlert, 'Save unavailable'); // CHANGE
+    assert.ok(h.document.querySelector('.trellis-eq-dialog')); assert.equal(fieldInput(h.document, 'Name').value, 'My pruning'); assert.equal(h.document.querySelector('[data-work-unit="plants"] input[type="number"]').value, '4.5'); assert.equal(h.document.querySelector('[data-work-unit="beds"] input[type="number"]').value, ''); assert.match(h.document.querySelector('.eq-save-error').textContent, /Save unavailable/); // CHANGE
 }); // CHANGE
 
 test('task type selection keeps shared Stay, validation failure, Discard and Commit behavior', async t => { // CHANGE

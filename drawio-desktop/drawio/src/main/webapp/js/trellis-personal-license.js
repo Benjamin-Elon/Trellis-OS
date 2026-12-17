@@ -101,7 +101,7 @@
             element(doc, 'p', 'Publicly traded companies, organizations they control and anyone acting for them need prior written permission for every covered use, even evaluation.'),
             element(doc, 'p', 'Ask first to reuse covered code or protected visuals in another application, distribute modified software, resell installers, or offer hosting that is modified, paid or collects any transaction percentage.'),
             element(doc, 'h3', 'How TrellisOS sustains itself'),
-            element(doc, 'p', 'We charge for optional hosting and a percentage of payments processed through TrellisOS. Independently settled payments are excluded. Negotiated licenses and voluntary support also sustain the project.'),
+            element(doc, 'p', 'Optional hosting and separately disclosed payment services may carry fees. Direct sales incur no transaction fee. Sellers can choose a voluntary contribution rate, including 0%. The current checkout pilot uses test payments only.'),
             documents(doc, text));
         return panel;
     }

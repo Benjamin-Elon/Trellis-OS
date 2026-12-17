@@ -19,9 +19,9 @@ function exchangeDashboardSource() { // NEW
         const ensureViewportToolbarHost = () => document.getElementById('dashboard-host') || document.body; // NEW
         function refreshCanvasViewControls() {} function scheduleViewportToolbarRefresh() {} // CHANGE
         function handleCanvasPreferenceStorage() {} function closeCanvasViewOptions() {} // CHANGE
-        function scheduleOverlayReposition() {} function handlePlanButtonFlashRequested() {} function handleDashboardDiagramOpened() {} // CHANGE: omitted metrics/startup subsystems have no resources in this toolbar-only fixture.
+        function handlePlanButtonFlashRequested() {} function handleDashboardDiagramOpened() {} // CHANGE: omitted metrics/startup subsystems have no resources in this toolbar-only fixture.
         const IRRIGATION_MODE_CHANGED_EVENT = 'trellisIrrigationModeChanged', PLAN_BUTTON_FLASH_EVENT = 'usl:yearPlanButtonFlashRequested'; // CHANGE
-        const planButtonFlashTimersByModuleId = new Map(), pendingPlanButtonFlashByModuleId = new Map(), viewportToolbarHost = null, model = { removeListener() {} }; // CHANGE
+        const planButtonFlashTimersByModuleId = new Map(), pendingPlanButtonFlashByModuleId = new Map(), toolbarBoundsObserver = null, model = { removeListener() {} }; // CHANGE
         graph.getSelectionModel ||= () => null; // CHANGE: native selection disposal is covered by plugin-disposal-native.
         function dashboardDiagramIsOpen() { return true; } function resolveDashboardToolbarContext() { return lastToolbarContext; } // NEW
         function saveResolvedGardenSelection() {} function renderViewportToolbar() {} function renderBlankViewportToolbar() {} // NEW

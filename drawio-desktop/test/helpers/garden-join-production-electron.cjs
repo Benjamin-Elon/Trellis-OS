@@ -23,14 +23,23 @@ function logRegistrations() { const root = path.join(app.getPath('userData'), 't
 const nativeLog = require('electron-log'); nativeLog.hooks.push(message => { if (message.data?.[0] === 'Trellis peer:') stage('Peer timing: ' + JSON.stringify(message.data[1])); return message; }); // CHANGE: retain bounded production timing diagnostics with this fixture.
 const quit = app.quit.bind(app); app.quit = () => { stage('Quit requested: ' + new Error().stack); return quit(); }; // NEW
 ipcMain.on('rendererReq', (_event, args) => { if (['exit', 'trellisIdentity', 'trellisGardenLibrary', 'trellisGardenJoin', 'trellisShare', 'windowAction'].includes(args.action)) stage('IPC: ' + args.action + ' / ' + args.method); }); // CHANGE: retain operation names without invitation payloads or credentials.
-// Fixture-only opt-in evidence preserves exact protected transitions in the disposable profile. // CHANGE
+// Bounded diagnostics for invitation claims. Never persist proposal XML, credentials or profile values.
+const joinTransitions = [];
+let joinPolicy;
 ipcMain.on('rendererReq', (event, args) => { // CHANGE
     if (process.env.TRELLIS_JOIN_DIAGNOSTICS !== '1' || args.action !== 'trellisShare' || args.method !== 'collaborationAction' || !['claim', 'save'].includes(args.payload?.kind)) return; // CHANGE
-    const reply = event.reply.bind(event), { kind, baseXml, xml, transaction, usersPolicyAction, claimIds } = args.payload; // CHANGE: omit credentials, invitations outside fixture XML, and immutable image dependencies.
+    const reply = event.reply.bind(event), { kind, baseXml, xml, usersPolicyAction } = args.payload;
+    const transition = { kind, usersPolicyAction: !!usersPolicyAction };
+    if (joinTransitions.length >= 12) joinTransitions.shift();
+    joinTransitions.push(transition);
+    if (baseXml && xml && joinPolicy) {
+        try { Object.assign(transition, joinPolicy(baseXml, xml)); } catch (error) { transition.error = error.name; }
+    }
     event.reply = (channel, response) => { // CHANGE
         if (channel === 'mainResp' && response.reqId === args.reqId) { // CHANGE
-            const result = response.data || {}, { holds, losses, rejected, policyRevision } = result.collaboration || {}; // CHANGE
-            fs.writeFileSync(path.join(profile, 'coordination-' + String(args.reqId).replace(/[^A-Za-z0-9_-]/g, '_') + '.json'), JSON.stringify({ kind, baseXml, xml, transaction, usersPolicyAction, claimIds, result: { ok: result.ok, code: result.code, reason: result.reason, targets: result.targets, xml: result.xml, holds, losses, rejected, policyRevision }, error: response.msg })); // CHANGE
+            transition.ok = response.data?.ok;
+            transition.code = response.data?.code;
+            stage('Join transition: ' + JSON.stringify(transition));
         } // CHANGE
         return reply(channel, response); // CHANGE: diagnostics preserve the production reply unchanged.
     }; // CHANGE
@@ -58,12 +67,18 @@ async function nativeTransport(peer) { // NEW
             const base = 'http://127.0.0.1:' + port + '/rest/', response = await fetch(base + 'config', { headers, signal: AbortSignal.timeout(1000) }); if (!response.ok) continue; const config = await response.json(); // NEW
             if (peer) { // CHANGE: fixture discovery cannot replace a concurrent production folder configuration.
                 const device = config.devices.find(device => device.deviceID === peer.deviceId); // CHANGE
-                if (device && (device.addresses?.length !== 1 || device.addresses[0] !== peer.address)) { // CHANGE: avoid reapplying an unchanged loopback address on every readiness observation.
-                    const updated = await fetch(base + 'config/devices/' + encodeURIComponent(peer.deviceId), { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ addresses: [peer.address] }), signal: AbortSignal.timeout(3000) }); // CHANGE: the documented scoped endpoint merges only the supplied device fields.
+                // Match the shared loopback fixture. A desktop restart changes the
+                // listener port, so the normal WAN backoff can miss the entire join.
+                if (device && config.options.reconnectionIntervalS > 5) {
+                    const timing = await fetch(base + 'config/options', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ reconnectionIntervalS: 5 }), signal: AbortSignal.timeout(3000) });
+                    if (!timing.ok) throw Error('Could not configure fixture peer discovery.');
+                }
+                if (device && (device.numConnections !== 1 || device.addresses?.length !== 1 || device.addresses[0] !== peer.address)) { // CHANGE: avoid reapplying an unchanged loopback address on every readiness observation.
+                    const updated = await fetch(base + 'config/devices/' + encodeURIComponent(peer.deviceId), { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ addresses: [peer.address], numConnections: 1 }), signal: AbortSignal.timeout(3000) }); // CHANGE: the documented scoped endpoint merges only the supplied device fields.
                     if (!updated.ok) throw new Error('Fixture peer-address update failed (' + updated.status + ').'); // CHANGE
                 } // CHANGE
             } // CHANGE
-            const status = await (await fetch(base + 'system/status', { headers, signal: AbortSignal.timeout(1000) })).json(), address = config.options.listenAddresses.find(address => address.startsWith('tcp://')); // CHANGE: every fixture REST observation has a bound.
+            const status = await (await fetch(base + 'system/status', { headers, signal: AbortSignal.timeout(1000) })).json(), address = config.options.listenAddresses.find(address => address.startsWith('quic://')); // CHANGE: every fixture REST observation has a bound.
             return { deviceId: status.myID, address: address.replace('0.0.0.0', '127.0.0.1') }; // NEW
         } catch (_) {} // NEW
     } // NEW
@@ -74,11 +89,31 @@ async function run() { // NEW
     const acquireLock = app.requestSingleInstanceLock.bind(app); app.requestSingleInstanceLock = (...args) => { const locked = acquireLock(...args); stage('Instance lock: ' + locked + ' / ' + app.getPath('userData')); return locked; }; // NEW
     stage('Main import'); await import(pathToFileURL(path.join(project, 'src/main/electron.js'))); stage('Renderer bootstrap'); // CHANGE
     await until('!!window.Draw?.loadPlugin && !!window.TrellisGardenHome && !!window.trellisGardenJoin'); // NEW
+    if (process.env.TRELLIS_JOIN_DIAGNOSTICS === '1') {
+        const { inspectDiagram } = await import('../../src/main/trellis-share-protocol.js');
+        const { permissions, permissionSnapshot } = await import('../../src/main/trellis-permission-policy.js');
+        joinPolicy = (base, proposed) => {
+            const before = permissionSnapshot(inspectDiagram(base)), after = permissionSnapshot(inspectDiagram(proposed));
+            const actor = after.store.users.find(user => !before.store.users.some(old => old.id === user.id))?.id;
+            if (!actor) return { newUser: false };
+            const now = Date.now(), membership = permissions.analyzeMembershipTransition(before, after, actor, now);
+            const validation = permissions.validateTransition(before, after, actor, now);
+            return {
+                rejectedProperties: validation.properties?.slice(0, 12),
+                newUser: true, setup: permissions.invitationAcceptance(before, after, actor, now),
+                membership: membership.allowed, automatic: membership.automatic,
+                allowed: validation.allowed, changes: permissions.changes(before, after).length
+            };
+        };
+    }
     stage('Plugin callback'); await evaluate('new Promise(resolve => Draw.loadPlugin(ui => { window.joinTestUi = ui; resolve(); }))'); stage('License launcher'); // CHANGE
     await evaluate("(()=>{const loaded=joinTestUi.fileLoaded;joinTestUi.fileLoaded=function(){const result=loaded.apply(this,arguments);Promise.resolve(result).then(()=>{window.joinInitialFileLoaded=true});return result}})()"); // CHANGE: plugin availability precedes the host's asynchronous startup file load.
     await until('!!document.querySelector(".trellis-identity-gate") || !!window.joinInitialFileLoaded && !joinTestUi.openingFile'); // CHANGE: first-run startup waits at the mandatory identity gate.
-    if (await evaluate('trellisIdentity.getSession()')) await evaluate('(async()=>{await TrellisIdentityGate.ensure(joinTestUi);await joinTestUi.showSplash(true)})()'); // CHANGE: remembered identities use the production gate; fresh profiles remain at identity creation.
-    await until("!!document.querySelector('.trellis-identity-gate') || !!joinTestUi.dialog?.container.querySelector('[data-join-project]')"); stage('Ready'); reply('ready', true); // CHANGE
+    // A remembered identity briefly paints the same gate as a fresh profile.
+    // The splash captures all clicks until it removes inert from the Home dialog.
+    if (process.env.TRELLIS_JOIN_REOPEN === '1') {
+        await until('TrellisIdentityGate.isReady(joinTestUi) && !!window.joinInitialFileLoaded && !joinTestUi.openingFile && !joinTestUi.__trellisGardenOpening && !!joinTestUi.dialog?.container.querySelector("[data-join-project]:enabled:not([inert] *)")');
+    } else await until("!!document.querySelector('.trellis-identity-gate:not([inert]) [data-onboarding-screen=login]')"); stage('Ready'); reply('ready', true); // CHANGE
 } // NEW
 const ready = run(); ready.catch(error => { stage('Startup failed: ' + error.stack); reply('ready', null, error.stack); quitFixture(1); }); // CHANGE
 const commands = setInterval(() => { // CHANGE: Electron's Windows GUI entry does not reliably deliver piped stdin.
@@ -89,6 +124,10 @@ const commands = setInterval(() => { // CHANGE: Electron's Windows GUI entry doe
             try { // NEW
                 await ready; let result; // CHANGE
                 if (command.kind === 'native') result = await nativeTransport(command.peer); // NEW
+                else if (command.kind === 'join-policy' && joinPolicy) {
+                    const [before, after] = await evaluate('[joinTestUi.getCurrentFile().data,joinTestUi.getFileData()]');
+                    result = { transitions: joinTransitions, draft: joinPolicy(before, after) };
+                }
                 else if (command.kind === 'capture') { const filename = path.join(profile, 'join-guide.png'); fs.writeFileSync(filename, (await window.webContents.capturePage()).toPNG()); result = filename; } // NEW
                 else result = await evaluate(command.code); // NEW
                 reply(command.id, result); stage('Completed ' + command.id); // CHANGE

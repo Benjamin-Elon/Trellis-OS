@@ -1,7 +1,6 @@
 /** Authenticated Exchange facade. The qualified coordinator owns transport and durable domain receipts. */ // NEW
 import crypto from 'node:crypto'; // NEW
 import { SYNC_PROTOCOL } from './trellis-share-protocol.js'; // NEW
-import { countryCurrency } from './trellis-exchange-rates.js'; // NEW
 const METHODS = new Set(['offer.publish', 'offer.withdraw', 'want.publish', 'want.withdraw', 'trade.propose', 'trade.request.withdraw', 'trade.accept', 'trade.amend', 'trade.amend.accept', 'trade.amend.decline', 'trade.amend.withdraw', 'trade.cancel', 'trade.close.propose', 'trade.close.accept', 'trade.handover', 'trade.receive', 'csa.availability', 'csa.publish', 'csa.review', 'csa.withdraw', 'csa.update', 'csa.request', 'csa.decide', 'csa.amend', 'csa.amend.accept', 'csa.revise', 'csa.collect', 'csa.end', 'csa.republish', 'csa.correct', 'csa.capacity', 'csa.request.withdraw', 'csa.increase', 'csa.apply', 'csa.message', 'csa.bulk', 'csa.pickup.change', 'csa.missed', 'csa.collection.correct', 'csa.read', 'csa.unread', 'message']); // CHANGE: completion and compensation commands remain internal to the coordinator.
 const ADAPTER = ['qualified', 'readExchange', 'commitExchange', 'refreshExchange', 'onExchangeStatus', 'availability', 'lookupOperation', 'readInbox', 'readThread', 'markRead', 'notificationPreferences']; // CHANGE: readiness requires the complete member-facing contract.
 const CLOSED = 'The Grand Exchange is awaiting qualified coordinator peer and community synchronization, garden authorization, and durable inventory reservation receipts.'; // NEW
@@ -29,8 +28,8 @@ export function createExchangeService({ identities, library, communities, rates,
         return { supported, implemented, authenticated: true, authorized: availability.authorized !== false, qualified, releaseQualified, operationSupported: availability.supported !== false, ...(availability.workflows ? { workflows: availability.workflows } : {}), online: availability.online === true, available: qualified && availability.authorized !== false && availability.supported !== false && availability.online === true, reason: qualified ? availability.reason || (availability.online ? '' : 'Connect to The Grand Exchange to continue.') : CLOSED }; // CHANGE
     } // NEW
     async function status(input = {}) { // CHANGE
-        const session = await own(), location = await library.getReferenceCity(), current = await readiness(session, input); unchanged(session); // NEW
-        return { identityId: session.identityId, currency: countryCurrency(location?.city?.country), ...current }; // CHANGE
+        const session = await own(), { currency } = await library.getCurrencyPreference(), current = await readiness(session, input); unchanged(session);
+        return { identityId: session.identityId, currency, ...current };
     } // NEW
     async function list(input = {}) { // NEW
         const session = await own(), current = await status(input.agreementId ? { operation: { kind: 'readAgreement', target: id(input.agreementId) } } : input.communityId ? { communityId: id(input.communityId) } : {}); unchanged(session); // CHANGE

@@ -9,6 +9,27 @@ import { validateReferenceChanges } from '../src/main/trellis-reference-policy.j
 import { diffObjects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
 import { transactCurrent } from './helpers/current-transaction.mjs'; // NEW: security protections run through the replacement validator.
 const table = (columns, pk, foreignKeys = []) => ({ columns: columns.map(([name, type]) => ({ name, type, notnull: 0, dflt_value: null, pk: pk.indexOf(name) + 1 })), pk, foreignKeys });
+test('equipment preflight compares all owner gardens and keeps private changes out of the batch', () => {
+    const equipment = items => ({equipment_inventory_json: {version: 1, items}});
+    const tool = {id:'shovel', name:'Shovel'}, other = {id:'wheelbarrow', name:'Wheelbarrow'};
+    const base = C.putCatalogBatch(C.newStore({}), equipment([tool, other]));
+    const fork = {id:'fork', name:'Fork'};
+    const stores = [base, C.putCatalogBatch(C.newStore({}), equipment([fork]))];
+    const privateFields = {status:'rented', quantity:2, notes:'private note', storageLocation:'shed', purchaseCost:37, replacementCost:40, maintenanceCost:5};
+    const changes = items => C.equipmentChanges(base, stores, equipment(items));
+    assert.deepEqual(changes([{...tool,...privateFields}, fork]).updates, {});
+    assert.deepEqual(changes([]).updates, {});
+    const edited = {...tool, illustrationId:'shovel_round_point'};
+    const {missing, updates} = changes([{...edited,...privateFields}, fork]);
+    assert.deepEqual(missing,[edited]);
+    const batch = C.equipmentApproval(base, updates, 'owner', {gardenId:'g'});
+    assert.deepEqual(C.catalog(batch.store, 'equipment_inventory_json').items, [edited, other]);
+    assert.ok(!JSON.stringify(batch.request).includes('private note'));
+    const before = {references: JSON.stringify(base)};
+    const after = {references: JSON.stringify(batch.store), proposals: JSON.stringify({version:1,requests:[batch.request],decisions:[batch.decision]})};
+    assert.throws(() => C.validateTransition(before, after, {actor:'owner', editor:true, owner:false, gardenId:'g'}), /owner/);
+});
+
 function fixture(name = 'Lettuce') {
     return C.capture({ schema: {
         Plants: table([['plant_id', 'INTEGER'], ['plant_name', 'TEXT'], ['spacing_cm', 'REAL'], ['yield_per_plant_kg', 'REAL']], ['plant_id']),

@@ -63,6 +63,15 @@ test('only a map listing returns authorized local garden points and revocation r
     await fs.writeFile(garden.path,state.document.serialize());
     const list=async()=> (await f.library.list({scope:'map'})).gardens;
     assert.deepEqual((await list())[0].mapGardens,[{name:'Herbs',lat:42,lng:-73}]);
+    const model=state.cells.find(cell=>cell.id==='Herbs')?.node || Array.from(doc.getElementsByTagName('object')).find(node=>node.getAttribute('id')==='Herbs');
+    const cell=model.getElementsByTagName('mxCell')[0],geometry=doc.createElement('mxGeometry'),rect=doc.createElement('mxRectangle');
+    cell.setAttribute('collapsed','1');
+    geometry.setAttribute('width','80');geometry.setAttribute('height','35');
+    rect.setAttribute('as','alternateBounds');rect.setAttribute('width','480');rect.setAttribute('height','640');
+    cell.appendChild(geometry);geometry.appendChild(rect);
+    await fs.writeFile(garden.path,state.document.serialize());
+    const corners=globalThis.TrellisSpatial.corners({a:{lng:-73,lat:42,bearing:34},cell:{geometry:{width:480,height:640}}});
+    assert.deepEqual((await list())[0].mapGardens,[{name:'Herbs',lat:42,lng:-73,corners}]);
     assert.equal((await f.library.list()).gardens[0].mapGardens,undefined);
     const original=daemon.listCanvases;
     daemon.listCanvases=async()=> (await original()).map(row=>({...row,pending:true}));
@@ -459,6 +468,47 @@ test('summaries reclassify joined users, persist locations, and retain details a
     const current = inspectDiagram(acceptedXml); current.store.users[1].disabled = true; current.cells.find(cell => cell.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(current.store)); await saveProject(f, created, current.document.serialize()); // CHANGE: retain the already accepted immutable reference and city snapshots. // NEW
     project = (await f.library.list()).gardens[0]; assert.equal(project.classification, 'private'); assert.equal(project.path, created.path); // NEW
 }); // NEW
+test('automatic currency follows home city changes and a signed override syncs privately across desktops', async t => {
+    const cities = ['Canada','Japan','France'].map(country => ({ ...testHomeCity, country, cityId: country }));
+    const f = await fixture(t, { listCities: async () => cities });
+    const session = f.identities.session(), { identityId } = session;
+    const set = override => f.library.setCurrencyPreference({ ...session, override });
+    assert.equal((await f.library.getCurrencyPreference()).currency, null);
+    await assert.rejects(set('ABC'), /Choose a currency/);
+    await assert.rejects(f.library.setCurrencyPreference({ ...session, generation: -1, override: 'JPY' }), /identity changed/);
+    for (const [cityId, expected] of [['Canada','CAD'], ['Japan','JPY']]) {
+        await f.library.setReferenceCity({cityId});
+        assert.equal((await f.library.getCurrencyPreference()).currency, expected);
+    }
+    await set('KWD');
+    await f.library.setReferenceCity({cityId:'France'});
+    const restarted = createIdentityService({listCities:async()=>cities, root:path.join(f.root,'identities'),
+        transportFactory:f.makeTransport, adoptTransport:async()=>{}, protectPending:x=>x, unprotectPending:x=>x});
+    await restarted.unlock({identityId, password:'library-password'});
+    const restored = await createGardenLibraryService({identities:restarted}).getCurrencyPreference();
+    await restarted.lock();
+    assert.equal(restored.currency, 'KWD');
+    assert.equal(restored.automatic, 'EUR');
+    const peer = createIdentityService({listCities:async()=>cities, root:path.join(f.root,'currency-peer'),
+        transportFactory:f.makeTransport, adoptTransport:async()=>{}, protectPending:x=>x, unprotectPending:x=>x});
+    const {request} = await peer.createPairRequest({deviceName:'Laptop'});
+    const {setup} = await f.identities.approvePairRequest({request});
+    await peer.importSetup({setup,password:'library-password'});
+    await peer.unlock({identityId,password:'library-password'});
+    const local = f.identities.metadataRoot(identityId), remote = peer.metadataRoot(identityId);
+    await fs.cp(local, remote, {recursive:true});
+    const other = createGardenLibraryService({identities:peer});
+    assert.equal((await other.getCurrencyPreference()).currency, 'KWD');
+    await other.setCurrencyPreference({...peer.session(),override:null});
+    const folder = path.join(local,'currency-preferences');
+    await fs.cp(path.join(remote,'currency-preferences'), folder, {recursive:true});
+    assert.equal((await f.library.getCurrencyPreference()).currency, 'EUR');
+    const file = path.join(folder,(await fs.readdir(folder))[0]);
+    const record = JSON.parse(await fs.readFile(file,'utf8'));
+    record.payload.override = 'USD';
+    await fs.writeFile(file, JSON.stringify(record));
+    await assert.rejects(f.library.getCurrencyPreference(), /signature/);
+});
 test('reference cities are signed, persist across controller recreation, and reach a paired identity through metadata', async t => { // NEW
     const city = { city_id: 'city', city_name: 'Origin', latitude: 0, longitude: 0 }; // NEW
     const f = await fixture(t, { listCities: async () => [city] }); await f.library.setReferenceCity({ cityId: 'city' }); // NEW
@@ -645,6 +695,16 @@ test('Home inventories use authenticated accepted saves, reject stale stock, and
     await service.saveEquipment({ garden, baseRevision: saved.revision, catalogs: { equipment_inventory_json: { version: 1, items: [{ id: 'rake', name: 'Rake', status: 'rented' }] } } }); // CHANGE
     const latest = await service.read({ garden }); assert.equal(latest.equipment.items[0].name, 'Rake', 'definitions still require reference review'); assert.equal(latest.equipment.items[0].status, 'rented'); // NEW
     await assert.rejects(service.read({ garden: { ...garden, pageId: 'other' } }), /missing or ambiguous/); // NEW
+    const catalogs = {equipment_inventory_json: {version: 1, items: [{id: 'broom', name: 'Broom', status: 'wishlist', notes: 'Private storage', maintenanceCost: 20, replacementCost: 60}]}};
+    const batch = {garden, catalogs, baseRevision: latest.revision, manifest: latest.references.current};
+    await assert.rejects(service.approveEquipment({...batch, manifest: 'stale'}), /changed/);
+    await service.approveEquipment(batch);
+    const approved = await service.read({garden});
+    assert.deepEqual(references.catalog(approved.references, 'equipment_inventory_json').items, [{id:'broom',name:'Broom'}, {id:'rake',name:'Rake'}]);
+    assert.equal(approved.equipment.items[0].id, 'rake');
+    await service.saveEquipment({...batch, baseRevision: approved.revision});
+    assert.equal((await service.read({garden})).equipment.items[0].notes, 'Private storage');
+    assert.ok(!(await fs.readFile(created.path, 'utf8')).includes('Private storage'));
     const copied = await f.library.duplicate({ diagramId: created.entry.diagramId }), copyXml = inspectDiagram(await fs.readFile(copied.path, 'utf8')); // NEW
     const copiedGarden = (await service.list()).gardens.find(row => row.diagramId === copied.entry.diagramId), copiedAccount = await service.read({ garden: copiedGarden }); // NEW
     assert.equal(copyXml.cells.some(cell => cell.node.hasAttribute(S.ATTR) || cell.node.hasAttribute('trellis_owner_workspaces_json')), false); // NEW: managed copies never expose the transient private import payload.

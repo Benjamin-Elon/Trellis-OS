@@ -4,7 +4,9 @@ const { fixture, read } = require('./helpers/garden-structures-harness.cjs'); //
 const { canvasViewControlsSource } = require('./helpers/canvas-view-controls-harness.cjs'); // NEW
 
 function toolbarFixture(t) { // NEW
-    let controls; t.after(() => controls?.dispose()); // NEW: release document listeners before the fixture closes its window.
+    let controls, geographic;
+    // Dispose the map and its document listeners before the graph fixture closes JSDOM.
+    t.after(() => { controls?.dispose(); geographic?.dispose(); }); // NEW: release document listeners before the fixture closes its window.
     const f = fixture(t, { plugins: ['Garden_Scale.js'] }), doc = f.w.document, toolbar = doc.createElement('div'), zoom = doc.createElement('button'); // NEW
     zoom.className = 'geZoomInput'; zoom.textContent = '100%'; toolbar.appendChild(zoom); doc.body.appendChild(toolbar); // NEW
     const changes = []; let links = true, harvest = false, illustrated = true; // NEW
@@ -17,13 +19,32 @@ function toolbarFixture(t) { // NEW
     // Use the production personal preference controller installed by the fixture. // CHANGE
     f.graph.__trellisUsers ||= { isEnabled:()=>false };
     f.w.eval(read('js/trellis-spatial.js'));
-    f.w.eval(read('js/trellis-map-hierarchy.js'));f.w.eval(read('js/trellis-geographic.js'));
+    f.w.eval(read('js/trellis-map-hierarchy.js'));f.w.eval(read('js/trellis-geographic-core.js'));f.w.eval(read('js/trellis-geographic-renderer.js'));f.w.eval(read('js/trellis-geographic.js'));
     f.w.eval(canvasViewControlsSource());
-    t.after(()=>f.graph.__trellisGeographic?.dispose()); // CHANGE: exercise production navigation and readiness subscriptions.
+    geographic = f.graph.__trellisGeographic; // CHANGE: exercise production navigation and readiness subscriptions.
     const api = f.w.canvasControlsTest, trigger = toolbar.querySelector('.trellis-canvas-view-options'), popover = doc.querySelector('[aria-label="Canvas view options"]'); // NEW
     controls = api; // NEW
     return { ...f, doc, toolbar, zoom, trigger, popover, controls: api, changes }; // NEW
 } // NEW
+
+test('the personal reset control restores only the current diagram and supports undo', t => {
+    const f = toolbarFixture(t);
+    f.ui.editor.undoManager = f.undo;
+    f.w.eval(read('js/trellis-local-view.js'));
+    const layout = f.w.TrellisLocalView.install(f.ui).moduleLayout;
+    const cell = f.graph.insertVertex(null, 'private', 'Private', 100, 120, 150, 100, 'module=1');
+    const baseline = f.serialized();
+    layout.commit(new Map([[cell, { x: 100, y: 30 }]]));
+    f.trigger.click();
+    const reset = Array.from(f.popover.querySelectorAll('button')).find(node => node.textContent === 'Reset module layout');
+    assert.equal(reset.disabled, false);
+    reset.click();
+    assert.equal(layout.hasOffsets(), false);
+    assert.equal(f.popover.hidden, true);
+    f.undo.undo();
+    assert.equal(layout.offset(cell).x, 100);
+    assert.equal(f.serialized(), baseline);
+});
 
 test('canvas view in the popover and preferences share state without editing the diagram', t => { // CHANGE
     const f = toolbarFixture(t), before = f.serialized();

@@ -157,9 +157,17 @@
                 }
             });
         }
+        function workerRoles(cell, workerId, cache) {
+            const direct = parse(attr(cell, 'task_assignee_role_ids_json'), []);
+            const ids = new Set(Array.isArray(direct) ? direct : []);
+            if (attr(cell, 'task_assignee_team_ids_json')) {
+                const assignment = graph.__trellisTaskManager?.resolveTaskAssignments?.(cell, undefined, cache);
+                for (const role of assignment?.inherited || []) ids.add(role.id);
+            }
+            return [...ids].map(id => model.getCell(id)).filter(role => attr(role, 'trellis_role_user_id') === workerId);
+        }
         function assignedToWorker(cell, workerId) {
-            const ids = parse(attr(cell, 'task_assignee_role_ids_json'), []);
-            return ids.some(roleId => attr(model.getCell(roleId), 'trellis_role_user_id') === workerId);
+            return workerRoles(cell, workerId).length > 0;
         }
         function readable(cell) {
             if (users()?.isAdmin()) return true;
@@ -184,16 +192,21 @@
             if (!session || !worker || worker.portableIdentityId !== session.identityId) throw new Error('Log in to a linked diagram user before exporting field work.');
             if (previews) ensureObjectIds(); // CHANGE: polling a clean diagram must not create unsaved metadata without incoming work.
             /** Read canonical task values; private Full/Week presentations cannot change exported dates or times. */ // NEW
-            const captureTasks = () => { // NEW
-                const taskCells = cells().filter(cell => attr(cell, 'kanban_card') === '1' && attr(cell, 'schedule_break') !== '1' && (assignedToWorker(cell, worker.id) || attr(cell, 'trellis_alert_source_json')) && readable(cell)); // CHANGE
-                const schedule = graph.__trellisTaskManager?.fieldScheduleForTasks(taskCells.filter(cell => assignedToWorker(cell, worker.id))); // NEW
+            const captureTasks = () => {
+                const cache = new Map(), roles = new Map();
+                const mine = cell => {
+                    if (!roles.has(cell)) roles.set(cell, workerRoles(cell, worker.id, cache));
+                    return roles.get(cell).length > 0;
+                };
+                const taskCells = cells().filter(cell => attr(cell, 'kanban_card') === '1' && attr(cell, 'schedule_break') !== '1' && (mine(cell) || attr(cell, 'trellis_alert_source_json')) && readable(cell)); // CHANGE
+                const schedule = graph.__trellisTaskManager?.fieldScheduleForTasks(taskCells.filter(cell => mine(cell))); // NEW
                 const scheduleValue = value => value ? { boardId: attr(value.board, ID_ATTR), boardLabel: readable(value.board) ? attr(value.board, 'label') || 'Task board' : 'Task board', startMinute: value.startMinute, durationMinutes: value.durationMinutes, order: value.order, closed: value.closed } : null; // CHANGE: an accessible task must not reveal a denied ancestor's label.
                 const tasks = taskCells.map(cell => { // CHANGE
                     let state = attr(cell, 'workflow_state') || (attr(cell, 'completed') ? 'DONE' : 'TODO'); // CHANGE
                     if (state === 'STAGED') state = 'TODO';
                     const links = linkedPlantingGroups(cell); // CHANGE: highlight the actual linked planting groups, never substitute their beds.
-                    const responsibilities = parse(attr(cell, 'task_assignee_role_ids_json'), []).map(id => model.getCell(id)).filter(role => attr(role, 'trellis_role_user_id') === worker.id).map(role => attr(role, 'role_title') || attr(role, 'label') || worker.name); // NEW
-                    return { assignedToMe: assignedToWorker(cell, worker.id), canProgress: !!users()?.canMoveTask(cell), canAnnotate: !!users()?.canEditTaskDetails(cell), id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), planningStartDay: attr(cell, 'start'), planningEndDay: attr(cell, 'end'), assignedDay: attr(cell, 'assigned_day') || null, schedule: scheduleValue(schedule?.tasks.get(cell)), responsibilities, progress: { state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
+                    const responsibilities = roles.get(cell).map(role => attr(role, 'role_title') || attr(role, 'label') || worker.name);
+                    return { assignedToMe: mine(cell), canProgress: !!users()?.canMoveTask(cell), canAnnotate: !!users()?.canEditTaskDetails(cell), id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), planningStartDay: attr(cell, 'start'), planningEndDay: attr(cell, 'end'), assignedDay: attr(cell, 'assigned_day') || null, schedule: scheduleValue(schedule?.tasks.get(cell)), responsibilities, progress: { state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
                 });
                 const breaks = (schedule?.breaks || []).filter(item => readable(item.cell) && readable(item.board)).map(item => ({ id: attr(item.cell, ID_ATTR), title: attr(item.cell, 'title') || 'Break', assignedDay: item.assignedDay, ...scheduleValue(item) })); // NEW
                 return { tasks, breaks }; // NEW

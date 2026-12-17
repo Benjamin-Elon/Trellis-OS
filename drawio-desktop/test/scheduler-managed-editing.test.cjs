@@ -94,6 +94,12 @@ test('Cilantro persistence holds allow another planting while the project save i
     const h = await schedulerFixture(t, { plant_name: 'Cilantro', abbr: 'CIL' }); const first = await h.saveSchedule(); await h.settle(); // CHANGE
     const tasks = Object.values(h.graph.model.cells).filter(cell => cell.getAttribute?.('kanban_card') === '1' && String(cell.getAttribute('linkedTo')).split(',').includes(first.id)); // CHANGE
     assert.ok(tasks.length); assert.equal(h.graph.__trellisSharing.activeEditorTargets().length, 0); // CHANGE
+    // Generation alone is automatic. Reserve the generated task through a real manual edit.
+    assert.equal(h.held.has(h.key(tasks[0])), false);
+    h.graph.model.execute(new h.w.mxCellAttributeChange(tasks[0], 'notes', 'Check moisture before watering'));
+    await h.w.Trellis.sharing.whenEditingReady();
+    assert.equal(tasks[0].getAttribute('notes'), 'Check moisture before watering');
+    assert.equal(h.graph.__trellisSharing.activeEditorTargets().length, 0);
     assert.ok(h.graph.__trellisSharing.automationHolds().some(hold => tasks.some(task => h.key(task) === hold.key) && hold.local && hold.active === false)); // CHANGE
     const release = h.blockSave(), saving = h.save(); // CHANGE
     try { // CHANGE

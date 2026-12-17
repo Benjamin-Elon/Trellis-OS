@@ -33,20 +33,20 @@ module.exports = async function placement({run,win,output,webapp}) {
         wizard.querySelector('input[type=text]').value='South garden';
         pickButton('Edit in Explore').click();void 0;
     `);
-    await wait("!!pickDialog()?.querySelector('.trellis-location-pin')");
+    await wait("!!pickDialog()?.querySelector('[data-placement-object=garden]')");
     await run("pickButton('Cancel').click();void 0;");
     await wait("!pickDialog()");
     await new Promise(resolve=>setTimeout(resolve,250));
     fs.writeFileSync(path.join(output,'garden-location-wizard.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
     await run("pickButton('Edit in Explore').click();void 0;");
-    await wait("!!pickDialog()?.querySelector('.trellis-location-pin')");
+    await wait("!!pickDialog()?.querySelector('[data-placement-object=garden]')");
     await run("pickButton('Map').click();void 0;");
     for (const [width,night] of [[1200,false],[600,true]]) {
         win.setContentSize(width,780);
         await run('Trellis.ui.dialogTheme.setNightMode('+night+');void 0;');
         await new Promise(resolve=>setTimeout(resolve,650));
         assert.equal(await run(`(()=>{
-            const p=pickDialog(),pin=p.querySelector('.trellis-location-pin').getBoundingClientRect();
+            const p=pickDialog(),pin=p.querySelector('[data-placement-object=garden]').getBoundingClientRect();
             return p.matches(':modal') && pin.width>0 && pin.left>0 && pin.right<innerWidth &&
                 pickButton('Use this location').getBoundingClientRect().bottom<=innerHeight &&
                 p.scrollWidth<=p.clientWidth+1 && p.textContent.includes('South garden');
@@ -54,8 +54,8 @@ module.exports = async function placement({run,win,output,webapp}) {
         fs.writeFileSync(path.join(output,'explore-picker-'+width+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
     }
     const [x,y,oldLng]=await run(`(()=>{
-        const pin=pickDialog().querySelector('.trellis-location-pin').getBoundingClientRect();
-        return [pin.x+pin.width/2,pin.y+12,pickDialog().querySelector('[aria-label=Longitude]').value];
+        const pin=pickDialog().querySelector('[data-placement-object=garden]').getBoundingClientRect();
+        return [pin.x+pin.width/2,pin.y+pin.height/2,pickDialog().querySelector('[aria-label=Longitude]').value];
     })()`);
     for (const [type,dx] of [['touchStart',0],['touchMove',36],['touchEnd',36]]) {
         await win.webContents.debugger.sendCommand('Input.dispatchTouchEvent',{
@@ -75,7 +75,7 @@ module.exports = async function placement({run,win,output,webapp}) {
     assert.equal(await run(`wizard.isConnected && wizard.querySelector('[aria-label="Bearing °"]').value==='0' &&
         document.activeElement===pickButton('Edit in Explore') && wizard.querySelector('input[type=text]').value==='South garden'`),true);
     await run("pickButton('Edit in Explore').click();void 0;");
-    await wait("!!pickDialog()?.querySelector('.trellis-location-pin')");
+    await wait("!!pickDialog()?.querySelector('[data-placement-object=garden]')");
     await bearing(21);
     await run("pickButton('Use this location').click();void 0;");
     await wait("!pickDialog()");
@@ -83,12 +83,26 @@ module.exports = async function placement({run,win,output,webapp}) {
     await run("pickButton('Cancel').click();void 0;");
     await run("graph.__trellisSettings.open({garden,tab:'garden'})");
     await run("pickButton('Place in Explore').click();void 0;");
-    await wait("!!pickDialog()?.querySelector('.trellis-location-pin')");
+    await wait("!!pickDialog()?.querySelector('[data-placement-object=garden]')");
     await bearing(39);
     await run("pickButton('Use this location').click();void 0;");
     await wait("!pickDialog()");
     assert.equal(await run(`ui.dialog.container.querySelector('[aria-label="Bearing °"]').value`),'39');
-    await run("ui.hideDialog();void 0;");
+    // Simulate a geometry guard substituting different bounds on the way to the
+    // model. Settings must roll the size and the new location back together.
+    await run(`
+        window.originalModules=graph.__trellisModules;
+        graph.__trellisModules={...originalModules,applyGardenFootprint(cell,draft){
+            const next=cell.geometry.clone();
+            next.width=draft.width+1;
+            graph.model.setGeometry(cell,next);
+        }};
+        ui.dialog.container.querySelector('[data-trellis-quickstart=settings-save]').click();
+        void 0;
+    `);
+    await wait("ui.dialog?.container.textContent.includes('Garden size was rejected')");
+    assert.equal(await run('beforePick===mxUtils.getXml(new mxCodec().encode(graph.model))'),true);
+    await run("graph.__trellisModules=originalModules;ui.hideDialog();void 0;");
     assert.equal(await run(`beforePick===mxUtils.getXml(new mxCodec().encode(graph.model)) &&
         beforeSelection===graph.getSelectionCell() && beforeView===TrellisPreferences.install(ui).bucket('appearance',[],{global:true}).read('canvasView','Aerial')`),true);
     await run("graph.__trellisGeographic.dispose();pickerBase.remove();TrellisMap.create=originalCreate;window.module=originalModule;delete graph.__trellisUsers.canEditCell;void 0;");

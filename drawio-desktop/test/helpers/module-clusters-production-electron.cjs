@@ -4,7 +4,8 @@ const { fullImage } = require('./project-images.cjs'); // NEW: supply a required
 const foregroundPlanting = process.argv.includes('--planting-foreground-profile'); // NEW
 if (foregroundPlanting && process.env.TRELLIS_PHASE5_HIDDEN === '1') throw Error('Foreground profiling cannot use hidden-window emulation'); // NEW
 if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
-require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
+const replayRoot = process.argv.includes('--navigation-benchmark') && process.env.NAV_REPLAY;
+require(replayRoot ? require('node:path').join(replayRoot,'src/main/trellis-asset-scheme.cjs') : '../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Load the real application and plugin set against a private local garden. */ // NEW
 const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
@@ -41,7 +42,8 @@ app.on('browser-window-created', (_event, created) => { // NEW
     }); // NEW
     created.webContents.on('render-process-gone', (_event, details) => { if (!closing) { void reportFailure(Error('Renderer exited: ' + JSON.stringify(details))); } }); // NEW
 }); // NEW
-const timeout = setTimeout(() => { void reportFailure(new Error('Production cluster validation timed out at ' + stage)); }, foregroundPlanting ? 5400000 : 600000); // CHANGE: profiling retains checkpoints under a bounded campaign deadline.
+const timeout = setTimeout(() => { void reportFailure(new Error('Production cluster validation timed out at ' + stage)); },
+    foregroundPlanting ? 5400000 : process.argv.includes('--navigation-benchmark') ? 1200000 : 600000);
 const stopWatcher = process.env.TRELLIS_FIXTURE_STOP_FILE ? setInterval(() => { if (fs.existsSync(process.env.TRELLIS_FIXTURE_STOP_FILE)) void reportFailure(new Error('Parent requested fixture shutdown at ' + stage)); }, 200) : null; // CHANGE: cooperative cleanup precedes an owned-tree fallback.
 let profileTimer = null, profileBusy = false, profileNumber = 0; // NEW
 async function until(check, label) { // NEW
@@ -69,7 +71,8 @@ app.whenReady().then(async () => { // NEW
     } // NEW
     session.defaultSession.webRequest.onBeforeRequest({ urls: foregroundPlanting ? ['http://*/*', 'https://*/*', 'file://*/*'] : ['http://*/*', 'https://*/*'] }, (details, callback) => { foregroundResources?.observe(details.url); callback({ cancel: /^https?:/.test(details.url) }); }); // CHANGE: hash actual foreground resources while retaining isolated external-network blocking.
     responsiveness?.install(); // CHANGE: install source comparisons and main-process observers before importing production services.
-    const applicationEntry = responsiveness?.entry || path.join(project, foregroundPlanting ? 'src/main/trellis-main.js' : 'src/main/electron.js'); // CHANGE: foreground captures enter through the packaged application's normal entry.
+    const applicationRoot = replayRoot || project;
+    const applicationEntry = responsiveness?.entry || path.join(applicationRoot, foregroundPlanting ? 'src/main/trellis-main.js' : 'src/main/electron.js'); // CHANGE: foreground captures enter through the packaged application's normal entry.
     await import(pathToFileURL(applicationEntry)); // CHANGE
     await until(async () => !!win, 'application window'); // NEW
     const run = script => win.webContents.executeJavaScript(script); // NEW
@@ -100,6 +103,12 @@ app.whenReady().then(async () => { // NEW
     await until(() => run('!!smokeUi.editor.graph.__trellisModules?.clusters && !!smokeUi.getCurrentFile()'), 'opened test garden'); // NEW
     await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
     if (rendererErrors.length) throw Error('Production plugin startup failed: ' + rendererErrors.join('\n')); // NEW: a broken plugin set cannot provide an acceptance benchmark.
+    if (process.argv.includes('--navigation-benchmark')) {
+        await require('./navigation-benchmark.cjs')({ win, run, project, until });
+        if (rendererErrors.length) throw Error(rendererErrors.join('\n'));
+        finish(0);
+        return;
+    }
     if (foregroundPlanting) { await require('./planting-foreground-profile.cjs')({ app, win, run, project, profile, until, rendererErrors, resources: foregroundResources }); finish(0); return; } // CHANGE
     await run(` // NEW
         window.graph=smokeUi.editor.graph;window.clusters=graph.__trellisModules.clusters;window.undo=smokeUi.editor.undoManager; // NEW
@@ -111,6 +120,15 @@ app.whenReady().then(async () => { // NEW
     `); // NEW
     if (process.argv.includes('--saving-redesign')) { await require('./saving-redesign-production.cjs')({ run, win, project, profile, until }); if (process.env.TRELLIS_REDESIGN_SOURCE_ROOT) require('../../scripts/check-coordinator-qualification.cjs').verifyRuntime(project, process.env.TRELLIS_REDESIGN_SOURCE_ROOT); finish(0); return; } // CHANGE: incident copies are exercised only in the test-owned identity/profile.
     if (process.argv.includes('--history-audit')) { await require('./session-history-production.cjs')({ run, project, until }); finish(0); return; } // NEW: reuse authenticated private-project startup and owned shutdown.
+    // Direct graph insertion is deliberately blocked in Aerial. These scenarios
+    // exercise Diagram commands through the same view switch as a user.
+    if (process.argv.includes('--creation-regression') || process.argv.includes('--link-highlights-regression')) {
+        await run(`(async()=>{
+            await Trellis.sharing.whenDocumentReady();
+            await (${require('./diagram-view.cjs')})(graph);
+            await frames();
+        })()`);
+    }
     if (process.argv.includes('--creation-regression')) { await require('./module-creation-production.cjs')({ run, win, project, until }); finish(0); return; } // CHANGE
     if (process.argv.includes('--link-highlights-regression')) { await require('./link-highlights-production.cjs')({ run, win }); finish(0); return; } // CHANGE: exercise the actual plugin set and native presentation redraw chain.
     if (process.argv.includes('--scheduler-viewport-regression')) { await require('./scheduler-viewport-production.cjs')({ run, win, until }); finish(0); return; } // CHANGE: retain draw.io's infinite-canvas normalization during scheduling.

@@ -40,6 +40,7 @@ app.whenReady().then(async () => { // NEW
             window.edits=[];graph.model.addListener(mxEvent.UNDO,(_sender,event)=>edits.push(event.getProperty('edit'))); // NEW
             void 0; // NEW
         `); // NEW
+        await run(fs.readFileSync(path.join(webapp, "js/trellis-overlay-viewport.js"), "utf8") + "\n;TrellisOverlayViewport.install(graph);void 0;");
         await run(fs.readFileSync(path.join(webapp, "plugins/garden_planner_plugins/Garden_Irrigation_Planner.js"), "utf8") + "\n;void 0;"); // NEW
         await run(` // NEW
             window.api=graph.__trellisIrrigationPlanner; // NEW
@@ -80,6 +81,36 @@ app.whenReady().then(async () => { // NEW
                 assert.equal(before.opacity, "0.7"); assert.equal(before.intercepts, false); // NEW
                 assert.ok(before.shapeCount >= 2); assert.ok(before.htmlLabels >= 2); // NEW
                 assert.equal(before.badges.length, mode === "source" ? 1 : 3); // NEW
+                if (scale === 1) {
+                    const zoomed = await run(`(async () => {
+                        const pane = graph.view.getDrawPane();
+                        const ghost = previewDrawing.parentNode;
+                        const original = bounds(previewDrawing.querySelector('svg path,svg rect'));
+                        const transform = factor => {
+                            pane.style.transformOrigin = "233px 149px";
+                            pane.style.transform = factor === 1 ? "" : "scale(" + factor + ")";
+                            graph.fireEvent(new mxEventObject("zoomPreview", "factor", factor));
+                            return frames();
+                        };
+                        await transform(.65);
+                        const hud = bounds(graph.container.querySelector('.trellis-irrigation-mode-hud'));
+                        const preview = bounds(ghost);
+                        if (Math.abs(hud.x + hud.width / 2 - preview.x - preview.width / 2) > 2)
+                            throw Error('Irrigation controls drifted from the preview during zoom: ' + JSON.stringify({hud, preview}));
+                        const shape = bounds(previewDrawing.querySelector('svg path,svg rect'));
+                        const result = { scale: shape.width / original.width, width: bounds(ghost).width,
+                            badges: [...ghost.querySelectorAll('.trellis-irrigation-creation-preview-port')].map(bounds) };
+                        await transform(1);
+                        return result;
+                    })()`);
+                    assert.ok(Math.abs(zoomed.scale - .65) < .01);
+                    assert.ok(Math.abs(zoomed.width - before.ghost.width * .65) <= 1);
+                    assert.equal(zoomed.badges.length, before.badges.length);
+                    zoomed.badges.forEach((badge, i) => {
+                        assert.equal(badge.width, before.badges[i].width);
+                        assert.equal(badge.height, before.badges[i].height);
+                    });
+                }
                 if (scale === 1.95) { // NEW
                     const folder = path.resolve(__dirname, "../../.test-artifacts/irrigation-preview"); // NEW
                     fs.mkdirSync(folder, { recursive: true }); // NEW

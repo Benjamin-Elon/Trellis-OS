@@ -23,6 +23,70 @@ function fixture(t) {
         settle:()=>new Promise(resolve=>w.requestAnimationFrame(()=>resolve()))};
 }
 
+test('globe zoom holds the center through the transition and keeps pinch translation separate',async t=>{
+    const {w,box,host,map,wheel,touch,install,commands,get,settle}=fixture(t);
+    w.eval(readFileSync(new URL('../drawio/src/main/webapp/js/trellis-spatial.js',import.meta.url),'utf8'));
+    map.capabilities={usesGlobe:(a,b)=>Math.min(a,b)<6,offsetZoom:true};
+    map.getCenter=()=>({lng:179.99,lat:-74});
+    map.easeTo=o=>commands.push(o);
+    const gestures=install({box,host,map});
+    t.after(()=>gestures.dispose());
+    const node=get('canvas');
+    map.jumpTo({zoom:6.25});
+    const zoom=deltaY=>wheel(node,{ctrlKey:true,clientX:590,clientY:395,deltaY});
+    for (const delta of [100,-100,100]) {
+        zoom(delta);
+        assert.deepEqual(Object.keys(commands.at(-1)),['zoom']);
+    }
+    zoom(-100);zoom(-100);
+    assert.deepEqual(Array.from(commands.at(-1).offset),[290,195]);
+    map.jumpTo({zoom:3});
+    touch(node,'down',1,10,50);touch(node,'down',2,110,50);
+    touch(node,'move',1,0,60);touch(node,'move',2,160,60);
+    await settle();
+    const {center,zoom:z}=commands.at(-1);
+    assert.equal(z,3+Math.log2(1.6));
+    const S=w.TrellisSpatial,scale=S.scale(-74,3);
+    const [x,y]=S.inverse({...map.getCenter(),bearing:0},...center);
+    assert.ok(Math.abs(x*scale+20)<1e-6 && Math.abs(y*scale+10)<1e-6);
+});
+
+test('globe drag is independent of event count and pointer position across the date line',t=>{
+    const {w,box,host,map,get,install}=fixture(t);
+    w.eval(readFileSync(new URL('../drawio/src/main/webapp/js/trellis-spatial.js',import.meta.url),'utf8'));
+    let center;
+    map.getZoom=()=>3;
+    map.capabilities={usesGlobe:()=>true};
+    map.getCenter=()=>({lng:center[0],lat:center[1]});
+    map.jumpTo=o=>{center=o.center;};
+    const gestures=install({box,host,map,onBlankTap:()=>{}});
+    t.after(()=>gestures.dispose());
+    function drag(lat,steps,x,y) {
+        center=[179.99,lat];
+        const send=(kind,i)=>get('canvas').dispatchEvent(Object.assign(new w.MouseEvent('pointer'+kind,{
+            bubbles:true,cancelable:true,clientX:x-i*50/steps,clientY:y+i*25/steps,button:1
+        }),{pointerId:1,pointerType:'mouse'}));
+        send('down',0);
+        for(let i=1;i<=steps;i++) send('move',i);
+        send('up',steps);
+        return center;
+    }
+    for(const lat of [-80,-48,0,48,80]) {
+        const single=drag(lat,1,300,200),many=drag(lat,25,570,345);
+        assert.ok(single[0]<-170 && single[1]>lat);
+        assert.ok(single.every((n,i)=>Math.abs(many[i]-n)<1e-8));
+    }
+});
+
+test('the geographic surface keeps browser zoom from cancelling a pan-to-pinch gesture',t=>{
+    const {w,host,box,map,install}=fixture(t);
+    const gestures=install({box,host,map});
+    const dispatch=()=>host.querySelector('canvas').dispatchEvent(new w.Event('touchmove',{bubbles:true,cancelable:true}));
+    assert.equal(dispatch(),false);
+    gestures.dispose();
+    assert.equal(dispatch(),true);
+});
+
 test('active scheduling owns map and diagram gestures until exit', t=>{
     const {box,host,map,wheel,touch,install,commands}=fixture(t);
     let editing=true;
@@ -111,13 +175,14 @@ test('scheduler surfaces never start navigation or blank taps, regardless of the
     assert.equal(commands.length,1);
 });
 
-test('location preview routes both axes and zoom through its pin and leaves panels alone',t=>{
-    const {host,get,install,map,commands,wheel}=fixture(t);
+test('location preview routes both axes and zoom through its pin and leaves panels alone',async t=>{
+    const {host,get,install,map,commands,wheel,settle}=fixture(t);
     const controller=install({box:host,host,overlay:get('#frame'),map});
     const pin=get('button');
     assert.ok(wheel(pin,{deltaX:1.25,deltaY:-3.5}));
     assert.deepEqual([...commands[0].center],[301.25,196.5]);
     assert.ok(wheel(get('canvas'),{deltaMode:1,deltaX:-1,deltaY:2}));
+    await settle();
     assert.deepEqual([...commands[1].center],[284,232]);
     assert.equal(map.getZoom(),10);
     assert.ok(wheel(pin,{ctrlKey:true,clientX:400,clientY:100,deltaY:-100}));
@@ -128,6 +193,43 @@ test('location preview routes both axes and zoom through its pin and leaves pane
     controller.dispose();
     assert.equal(wheel(pin,{ctrlKey:true,deltaY:1}),false);
     assert.equal(commands.length,3);
+});
+
+test('bursts preserve fractional travel, flush before zoom and retire on blur and disposal',async t=>{
+    const {w,host,install,map,commands,wheel,settle}=fixture(t);
+    const controller=install({box:host,host,map});
+    const pan=(x,y)=>wheel(host,{deltaX:x,deltaY:y});
+    pan(1,2);
+    for(let i=0;i<8;i++) pan(.25,-.5);
+    pan(-.75,.5);
+    assert.equal(commands.length,1);
+    await settle();
+    assert.equal(commands.length,2);
+    assert.deepEqual([...commands[1].center],[301.25,196.5]);
+    pan(5,7);
+    wheel(host,{ctrlKey:true,clientX:300,clientY:200,deltaY:-100});
+    assert.deepEqual([...commands[2].center],[305,207]);
+    assert.equal(commands[3].zoom,10.5);
+    pan(0,1);pan(0,2);
+    w.dispatchEvent(new w.Event('blur'));
+    await settle();
+    assert.equal(commands.length,5);
+    pan(0,1);pan(0,2);
+    controller.dispose();
+    await settle();
+    assert.equal(commands.length,6);
+});
+
+test('native scrolling and a scroll-only pinch translation avoid graph commits',async t=>{
+    const {box,install,wheel,touch,settle}=fixture(t);
+    const view={translate:{x:0,y:0},scale:1,scaleAndTranslate(){assert.fail('redundant camera commit');}};
+    const controller=install({box,graph:{container:box,scrollbars:true,view}});
+    t.after(()=>controller.dispose());
+    assert.equal(wheel(box,{deltaX:2,deltaY:4}),false);
+    touch(box,'down',1,50,50); touch(box,'down',2,150,50);
+    touch(box,'move',1,40,45); touch(box,'move',2,140,45);
+    await settle();
+    assert.deepEqual([box.scrollLeft,box.scrollTop],[10,5]);
 });
 
 test('small trackpad deltas zoom proportionally, reverse cleanly and pan without Ctrl',t=>{

@@ -66,19 +66,29 @@ test('concurrent native fixtures drain final output without mixing runs', { time
     }
 });
 
-test('abrupt parent exit leaves evidence and no running Electron probe', { timeout: 130000 }, async () => {
+for (const kind of ['fixture', 'preview']) {
+    test('abrupt parent exit leaves evidence and no running Electron ' + kind, { timeout: 130000 },
+        () => checkParentExit(kind));
+}
+
+async function checkParentExit(kind) {
     const { execFile } = require('node:child_process');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-electron-owner-'));
+    const preview = kind === 'preview';
+    const entry = preview ? path.join(root, 'external preview.cjs') : require.resolve('./helpers/fixture-probe.cjs');
+    if (preview) fs.writeFileSync(entry, "require('electron').app.whenReady().then(() => process.send('ready'));");
+    const launcher = preview ? require.resolve('../scripts/run-electron-preview.cjs') : require.resolve('./helpers/electron-shutdown.cjs');
     const driver = [
-        "const { launchElectronFixture } = require(process.argv[1]);",
-        "const fixture = launchElectronFixture([process.argv[2]], { artifactRoot: process.argv[3], timeout: 25000 });",
+        "const api = require(process.argv[1]);",
+        "const options = { artifactRoot: process.argv[3], timeout: 25000 };",
+        "const fixture = api.launchPreview ? api.launchPreview(process.argv[2], [], options) : api.launchElectronFixture([process.argv[2]], options);",
         "fixture.child.once('message', () => {",
         "    require('node:fs').writeSync(1, JSON.stringify({ pid: fixture.child.pid, directory: fixture.directory }));",
         "    process.exit(0);",
         "});"
     ].join('\n');
     const { stdout } = await require('node:util').promisify(execFile)(process.execPath,
-        ['-e', driver, require.resolve('./helpers/electron-shutdown.cjs'), require.resolve('./helpers/fixture-probe.cjs'), root],
+        ['-e', driver, launcher, entry, root],
         { windowsHide: true, timeout: 40000 });
     const { pid, directory } = JSON.parse(stdout);
     assert.equal(path.dirname(directory), root);
@@ -95,10 +105,22 @@ test('abrupt parent exit leaves evidence and no running Electron probe', { timeo
     const lifecycle = JSON.parse(fs.readFileSync(path.join(directory, 'lifecycle.json'), 'utf8'));
     assert.equal(lifecycle.confirmedClose, false);
     assert.equal(lifecycle.pid, pid);
+    if (preview) {
+        assert.equal(lifecycle.helper, entry);
+        assert.ok(lifecycle.parentPid > 0);
+        for (const name of ['stdout.log', 'stderr.log']) assert.ok(fs.existsSync(path.join(directory, name)));
+        // Windows can end the entire process tree before the disconnect callback runs.
+        // The separate live disconnect test requires the explicit IPC failure in all cases.
+        if (failure.incomplete) {
+            assert.equal(process.platform, 'win32');
+            assert.equal(failure.stage, 'launch');
+            assert.match(failure.message, /No final fixture result/);
+        } else assert.equal(lifecycle.reason, 'parent disconnected');
+    }
     assert.equal(path.dirname(root), os.tmpdir());
     assert.match(path.basename(root), /^trellis-electron-owner-/);
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-});
+}
 
 test('normal exit drains a late test-owned subprocess before reporting success', { timeout: 130000 }, async t => {
     const { child, result, profile } = await probe(t);

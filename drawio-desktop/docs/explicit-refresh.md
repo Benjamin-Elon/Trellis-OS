@@ -90,8 +90,10 @@ windows receive it as pending. <!-- NEW -->
 document, page, user and cell, including local-only diagrams. Native folding can
 swap alternate bounds, resize parent stacks and move siblings. The adapter retains
 authored geometry, strips fold-generated edits before dirty/undo/history listeners
-run and exposes authored geometry during document encoding. Deliberate geometry
-edits still persist, including undo/redo. Refresh/restore replace authored bases
+run and exposes authored geometry during document encoding. Shared geometry
+edits still persist, including undo/redo. Top-level Diagram moves and resets
+use [personal offsets](preference-scope-implementation.md#personal-module-layout)
+and local history entries in the same Undo/Redo sequence. Refresh/restore replace authored bases
 and reapply personal folding. The two-expanded-clusters policy stays in force.
 Existing signed object hashes and journal records remain unchanged. <!-- NEW -->
 

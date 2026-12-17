@@ -15,5 +15,7 @@ test('module clusters bound expansion, garden navigation, neighborhoods and comp
     const result = await runElectronFixture([path.join(__dirname, 'helpers/module-clusters-electron.cjs')], { env, timeout: 175000 }); // NEW
     const diagnostics = [result.stdout, result.stderr].filter(Boolean).join('\n'); // NEW
     assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); // NEW
+    assert.match(result.stdout, /CLUSTER_SHUTDOWN: painting stopped, debugger detached/);
+    assert.match(result.stdout, /CLUSTER_SHUTDOWN: renderer and server closed/);
     assert.match(result.stdout, /Nearest neighborhoods, overlap, bounded rendering, stable panning and complete saves passed/); // NEW
 }); // NEW

@@ -51,7 +51,7 @@ Draw.loadPlugin(function (ui) {
     const CAP_MANAGE_SCOPE_CONTENT = "manage_scope_content";
     const CAP_MANAGE_ACCESS = "manage_access";
     const TASK_DETAIL_ATTRS = new Set(["label", "title", "notes", "card_note", "task_instruction_override", "trellis_details_html", "trellis_comments_json", "start", "end", "due", "assigned_day", "task_estimated_hours", "task_type_id", "task_equipment_ids", "task_planning_override_json", "task_quantity_basis", "task_quantity_value", "task_equipment_estimate_note", "scheduler_dates_locked"]); // CHANGE: discussion uses the existing task-detail capability, with additional lifecycle authorization.
-    const TASK_ASSIGNMENT_ATTRS = new Set(["task_assignee_role_ids_json"]);
+    const TASK_ASSIGNMENT_ATTRS = new Set(["task_assignee_role_ids_json", "task_assignee_team_ids_json"]);
     const SCOPE_GRANT_ATTRS = new Set([ATTR_ACCESS_USERS, ATTR_ACCESS_GRANTS, ATTR_ACCESS_OPEN]);
     const USER_ID_PREFIX = "user_";
     const DIAGRAM_ID_PREFIX = "diagram_users_";
@@ -1349,8 +1349,8 @@ Draw.loadPlugin(function (ui) {
         if (teamCell && modules && typeof modules.applyModuleMargins === "function") modules.applyModuleMargins(teamCell, { allowShrink: false });
     }
 
-    function ensureGardenRoleCardForUser(gardenCell, userId, grant) {
-        if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => ensureGardenRoleCardForUser(gardenCell, userId, grant)); // CHANGE: reconciling a granted user's card is an automatic consequence of the grant.
+    function ensureGardenRoleCardForUser(gardenCell, userId, grant, accepting = false) {
+        if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => ensureGardenRoleCardForUser(gardenCell, userId, grant, accepting)); // CHANGE: reconciling a granted user's card is an automatic consequence of the grant.
         const user = userById(userId);
         if (!gardenCell || !isGardenModule(gardenCell) || !user) return null;
         const team = findTeamForGarden(gardenCell);
@@ -1364,7 +1364,8 @@ Draw.loadPlugin(function (ui) {
         fillGardenRoleCard(roleCard, user, gardenCell, team, roleTitleForGrant(grant), seedProfile); // CHANGE
         addReciprocalLink(gardenCell, team);
         linkRoleCardToGardenBoards(roleCard, gardenCell);
-        resizeTeamModuleForGardenRole(team);
+        // A new member may create their own role, but cannot move the team's container.
+        if (!accepting) resizeTeamModuleForGardenRole(team);
         return roleCard;
     }
 
@@ -1385,7 +1386,7 @@ Draw.loadPlugin(function (ui) {
         if (!cleanUserId || !userById(cleanUserId)) return;
         allGardenModules().forEach(function (garden) {
             const grant = grantsFromAttr(garden).find(function (entry) { return entry.userId === cleanUserId; });
-            if (grant) ensureGardenRoleCardForUser(garden, cleanUserId, grant);
+            if (grant) ensureGardenRoleCardForUser(garden, cleanUserId, grant, true);
         });
     }
 
@@ -2514,9 +2515,26 @@ Draw.loadPlugin(function (ui) {
         store.pendingUsers = store.pendingUsers.filter(function (entry) { return entry.id !== pending.id; });
         invite.status = "accepted";
         const previousActor = currentUserId, previousInternal = graph[INTERNAL_FLAG]; // CHANGE // NEW
+        const edit = model.currentEdit, firstChange = edit?.changes.length || 0;
         currentUserId = user.id; // CHANGE: capture the proven invite actor before publishing its atomic setup.
         graph[INTERNAL_FLAG] = true; model.beginUpdate(); // CHANGE
-        try { writeStore(store); ensureGardenRoleCardsForUser(user.id); } catch (error) { currentUserId = previousActor; throw error; } finally { model.endUpdate(); graph[INTERNAL_FLAG] = previousInternal; } // CHANGE
+        try {
+            writeStore(store);
+            ensureGardenRoleCardsForUser(user.id);
+            // The Home join guide can run over a read-only map. Only this verified
+            // invitation's roster and generated role changes belong to the guide.
+            if (edit) graph.__trellisInvitationChanges = new Set(edit.changes.slice(firstChange));
+        } catch (error) {
+            currentUserId = previousActor;
+            throw error;
+        } finally {
+            try { model.endUpdate(); }
+            finally { delete graph.__trellisInvitationChanges; graph[INTERNAL_FLAG] = previousInternal; }
+        }
+        if (edit?.__trellisUsersRejected || !readLocalStore().users.some(entry => entry.id === user.id && entry.portableIdentityId === portableIdentityId)) {
+            currentUserId = previousActor;
+            return { ok: false, reason: edit?.__trellisUsersRejectedReason || 'The invitation could not be applied to this project.' };
+        }
         return { ok: true, user: publicUser(user) };
     }
 
@@ -4678,7 +4696,8 @@ Draw.loadPlugin(function (ui) {
             (!isTeamSection(parentOf(role)) || isActiveTeamSection(parentOf(role))));
         const selected = !targets?.length || targets.includes(moduleCell) ? active :
             active.filter(role => targets.includes(role) || targets.some(section => isTeamSection(section) && belongs(role, section)));
-        return { teams, roles, selected, belongs };
+        const selectedTeams = !targets?.length || targets.includes(moduleCell) ? teams : teams.filter(team => targets.includes(team));
+        return { teams, roles, selected, selectedTeams, belongs };
     }
 
     function teamSectionsForModule(moduleCell) {
@@ -4687,8 +4706,19 @@ Draw.loadPlugin(function (ui) {
             .filter(section => isActiveTeamSection(section) && !isUnassignedTeamSection(section));
     }
 
-    function assignmentTeams(roster) {
+    /** Board companion teams remain assignable even before their first member joins. */
+    function assignmentTeams(roster, companion) {
         const teams = new Map(), sections = new Map();
+        function include(team) {
+            if (!teams.has(team)) teams.set(team, {
+                id: teamSectionIdForRead(team), cellId: cellId(team), name: cellDisplayLabel(team, 'Team'), ids: []
+            });
+            return teams.get(team);
+        }
+        if (companion) {
+            sections.set(companion, teamSectionsForModule(companion));
+            sections.get(companion).forEach(include);
+        }
         for (const profile of roster) {
             const role = profile.cell;
             if (!profile.eligible || !isRoleCard(role) || getAttr(role, ATTR_ROLE_INACTIVE) === '1') continue;
@@ -4696,12 +4726,10 @@ Draw.loadPlugin(function (ui) {
             if (!moduleCell || (isTeamSection(parentOf(role)) && !isActiveTeamSection(parentOf(role)))) continue;
             if (!sections.has(moduleCell)) sections.set(moduleCell, teamSectionsForModule(moduleCell));
             for (const team of sections.get(moduleCell)) {
-                if (parentOf(role) !== team && !(hasLink(role, cellId(team)) && hasLink(team, cellId(role)))) continue;
-                if (!teams.has(team)) teams.set(team, { name: cellDisplayLabel(team, 'Team'), ids: [] });
-                teams.get(team).ids.push(profile.id);
+                if (parentOf(role) === team || (hasLink(role, cellId(team)) && hasLink(team, cellId(role)))) include(team).ids.push(profile.id);
             }
         }
-        return [...teams.values()];
+        return [...teams.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     }
 
     function taskAccessWarnings(assignments) {
@@ -4730,11 +4758,13 @@ Draw.loadPlugin(function (ui) {
     // Keep annotations outside the model, so turning them on never changes saved geometry.
     let showTeamCounts = true;
     function appendTeamSummary(parent, moduleCell, targets) {
-        const { selected, teams, roles, belongs } = teamRoster(moduleCell, targets);
-        const tasks = graph.__trellisTaskManager?.teamWorkload?.(roles) || [];
-        const counts = items => {
-            const ids = new Set(items.map(cellId));
-            const work = tasks.filter(task => task.assignees.some(id => ids.has(id)));
+        const { selected, teams, roles, selectedTeams, belongs } = teamRoster(moduleCell, targets);
+        const tasks = graph.__trellisTaskManager?.teamWorkload?.(roles, teams.map(teamSectionIdForRead)) || [];
+        const counts = (items, sections = []) => {
+            const ids = new Set(items.map(cellId)), teamIds = new Set(sections.map(teamSectionIdForRead));
+            // An overlapping member sees all their work, but one team's work does not belong to another.
+            const work = tasks.filter(task => (teamIds.size ? task.direct : task.assignees).some(id => ids.has(id)) ||
+                task.teams.some(team => teamIds.has(team.id)));
             const overdue = work.filter(task => task.overdue).length;
             return work.length + ' open' + (overdue ? ' · ' + overdue + ' overdue' : '');
         };
@@ -4746,7 +4776,7 @@ Draw.loadPlugin(function (ui) {
             return [getAttr(item, ATTR_ROLE_USER) ? 'Linked' : 'Vacant', ...extra.map(team => cellDisplayLabel(team, 'Team'))].join(' · ');
         };
         const text = role ? roleStatus(role) : linked(selected) + ' linked · ' + selected.length + ' roles';
-        teamText(parent, text + ' · ' + counts(selected), 'max-width:220px;font-size:11px');
+        teamText(parent, text + ' · ' + counts(selected, selectedTeams), 'max-width:220px;font-size:11px');
         const layer = document.createElement('div');
         layer.className = 'trellis-team-summaries';
         layer.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:10000';
@@ -4755,7 +4785,7 @@ Draw.loadPlugin(function (ui) {
         const entries = [];
         for (const team of teams) {
             const members = roles.filter(item => belongs(item, team) && getAttr(item, ATTR_ROLE_INACTIVE) !== '1');
-            entries.push([team, linked(members) + ' linked · ' + counts(members), true]);
+            entries.push([team, linked(members) + ' linked · ' + counts(members, [team]), true]);
         }
         for (const item of roles) entries.push([item, roleStatus(item) + ' · ' + counts([item]), false]);
         function position() {
@@ -4771,6 +4801,13 @@ Draw.loadPlugin(function (ui) {
                 badge.style.left = right + 'px';
                 badge.style.top = top + 'px';
                 badge.style.maxWidth = Math.floor(state.width * (section ? 0.53 : 0.94)) + 'px';
+                const baseWidth = state.width;
+                graph.__trellisOverlayViewport?.track(badge, (project, ratio) => {
+                    const width = baseWidth * ratio, point = project(right + 4, top - (section ? 3 : -7));
+                    badge.style.visibility = width < (section ? 215 : 115) ? 'hidden' : '';
+                    badge.style.maxWidth = Math.floor(width * (section ? .53 : .94)) + 'px';
+                    graph.__trellisOverlayViewport.move(badge, point.x - 4, point.y + (section ? 3 : -7));
+                });
             }
         }
         const label = document.createElement('label'), toggle = document.createElement('input');
@@ -4853,9 +4890,9 @@ Draw.loadPlugin(function (ui) {
             clearNode(list);
             const query = search.value.toLowerCase().trim();
             const matches = (...values) => values.join(' ').toLowerCase().includes(query);
-            const { roles, selected, teams, belongs } = teamRoster(moduleCell, targets);
+            const { roles, selected, teams, selectedTeams, belongs } = teamRoster(moduleCell, targets);
             if (tasks) {
-                const manager = graph.__trellisTaskManager, workload = manager?.teamWorkload?.(selected) || [];
+                const manager = graph.__trellisTaskManager, workload = manager?.teamWorkload?.(selected, selectedTeams.map(teamSectionIdForRead)) || [];
                 const byId = new Map(selected.map(item => [cellId(item), item]));
                 const counts = new Map();
                 for (const task of workload) for (const id of task.assignees) counts.set(id, (counts.get(id) || 0) + 1);
@@ -4865,7 +4902,8 @@ Draw.loadPlugin(function (ui) {
                 if (warnings.length) teamText(list, warnings.join(' · '), 'color:var(--trellis-warning,#a04714)');
                 let found = 0;
                 for (const task of workload) {
-                    const names = task.assignees.map(id => roleName(byId.get(id))).join(', ');
+                    const names = [...task.teams.filter(team => selectedTeams.some(item => teamSectionIdForRead(item) === team.id)).map(team => team.name),
+                        ...task.assignees.map(id => roleName(byId.get(id)))].join(', ');
                     if (!matches(task.title, task.board, names)) continue;
                     found++;
                     const line = row(task.title, task.board + ' · ' + names);
@@ -5547,6 +5585,7 @@ Draw.loadPlugin(function (ui) {
                 badge.appendChild(label); // NEW
                 if (selectedIds.has(cellId(scope))) badge.appendChild(makeAccessRadios(scope, subjects, true)); // NEW
                 host.appendChild(badge); // NEW
+                graph.__trellisOverlayViewport?.pin(badge, rect.left, rect.top);
                 graph.__trellisOverlayVisibility?.mark(badge); // NEW: informational overlays must not obstruct manipulation.
             }); // NEW
         }); // NEW
@@ -5955,6 +5994,15 @@ Draw.loadPlugin(function (ui) {
         const apply = makeButton('Apply change', () => { // CHANGE
             if (membershipPreview !== token) return; // CHANGE
             try { // CHANGE
+                // History approval only returns a fingerprint to the guard. It
+                // rebuilds the proposal from live XML, revalidates access and
+                // compares the fingerprint before acquiring any editing hold.
+                if (proposal.historyReview) {
+                    token.accepted = true;
+                    closeAccessDialog(shell.overlay);
+                    proposal.apply();
+                    return;
+                }
                 const state = membershipSnapshots([]), analysis = window.TrellisPermissionCore.analyzeMembershipTransition(proposal.before, proposal.after, currentUserId, nowMs(), { policy: state.policy }); // CHANGE
                 if (token.file !== ui.getCurrentFile?.() || token.root !== model.getRoot() || token.page !== permissionPageId() || token.actor !== currentUserId || membershipVersion(state.after) !== proposal.version || membershipVersion(state.policy) !== proposal.policyVersion || proposal.isCurrent?.() === false) throw new Error('Permissions, membership or the document changed. Cancel and retry to review the current changes.'); // CHANGE
                 if (!analysis.allowed) throw new Error(analysis.reason); // CHANGE
@@ -6149,7 +6197,7 @@ Draw.loadPlugin(function (ui) {
         canManageTeamMembership, // CHANGE
         reviewTeamMembershipRestore, // CHANGE
         syncTeamDerivedGrants, // NEW
-        openTeamPermissionMode, openTeamWorkspace, appendTeamSummary, assignmentTeams, taskAccessWarnings,
+        openTeamPermissionMode, openTeamWorkspace, appendTeamSummary, assignmentTeams, teamSectionForId, taskAccessWarnings,
         teamPermissionActionLabel, // NEW
         closeTeamPermissionMode, // NEW
         isTeamPermissionModeActive, // NEW
@@ -6246,7 +6294,16 @@ Draw.loadPlugin(function (ui) {
         const pending = pendingPermissionChanges(); // NEW
         if (!pending.length || !commands.some(change => pending.includes(change))) return null; // NEW
         const evidence = pendingCreationSnapshots(pending); // NEW
-        return new Set(missing.filter(key => !evidence.before.cells[key] && evidence.after.cells[key])); // NEW
+        // A separate earlier command may have inserted the parent. Require the
+        // actual pending insertion for every unpublished link, including it.
+        const verified = new Set();
+        for (let key of missing) {
+            while (key && !verified.has(key) && !policy.cells[key] && !evidence.before.cells[key] && evidence.after.cells[key]) {
+                verified.add(key);
+                key = before.cells[key]?.parent;
+            }
+        }
+        return verified;
     } // NEW
 
     /** Review detached proposals. Capture the live membership version separately from the XML projection. */ // NEW
@@ -6261,15 +6318,13 @@ Draw.loadPlugin(function (ui) {
             seedChangeAllowed: (old, next, names) => names.length === 1 && names[0] === 'trellis_seeds_json' && window.TrellisSeedsCore?.validate(window.TrellisSeedsCore.normalize(old.attributes.trellis_seeds_json), window.TrellisSeedsCore.normalize(next.attributes.trellis_seeds_json), window.TrellisSeedsCore.sowings(after.cells, next.key)) // NEW
         }); // NEW
         if (!decision.allowed || !policy.store.usersEnabled || !analysis) return decision; // NEW
-        return { ...decision, fingerprint: membershipFingerprint(analysis), review: isCurrent => new Promise(resolve => { // NEW
-            const live = membershipSnapshots([]); // NEW
-            reviewMembership({ before, after, analysis, isCurrent, version: membershipVersion(live.after), // NEW
-                policyVersion: membershipVersion(live.policy), apply: () => resolve(true), onCancel: () => resolve(false) }); // NEW
-        }) }; // NEW
-    } // NEW
+        return { ...decision, fingerprint: membershipFingerprint(analysis), review: () => new Promise(resolve => {
+            reviewMembership({ before, after, analysis, historyReview: true, apply: () => resolve(true), onCancel: () => resolve(false) });
+        }) };
+    }
     window.TrellisSessionHistory?.install(ui, { // NEW: guard manager entry points without changing native compensation edits.
         user: currentUser, enabled: isEnabled, // NEW
-        notice: message => ui.editor.setStatus?.(message), // NEW
+        notice: message => ui.editor.setStatus?.(mxUtils.htmlEntities(message)), // NEW
         validate: validateHistory // CHANGE
     }); // NEW
     const unsubscribeIdentity = window.trellisIdentity?.onStatus?.(value => { // CHANGE: lock and identity changes invalidate membership immediately.

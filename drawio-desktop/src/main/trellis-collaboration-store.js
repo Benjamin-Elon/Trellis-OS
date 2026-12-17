@@ -238,7 +238,16 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
                 const conflict = input.keys.find(key => expected[key] !== proof(accepted)(key)); // CHANGE
                 if (conflict) return { historyEvidenceVersion: 2, ok: false, code: 'CONFLICT', key: conflict, properties: [versioned ? input.requirements[conflict] : 'fingerprint'], reason: 'An affected object or dependency has newer accepted changes.', collaboration: publicState(state, actor.sessionId) }; // CHANGE
                 // Derive candidates from all four documents. Never trust a renderer-supplied permission flag. // NEW
-                const pendingHistoryKeys = new Set(changed.filter(key => before.has(key) && !after.has(key) && !baseline.has(key) && !accepted.has(key))); // NEW
+                // Derive unpublished ancestry independently, including retained
+                // parents. The permission core verifies the forward insertions.
+                const pendingHistoryKeys = new Set();
+                for (let key of changed) {
+                    if (after.has(key)) continue;
+                    while (before.has(key) && !pendingHistoryKeys.has(key) && !baseline.has(key) && !accepted.has(key)) {
+                        pendingHistoryKeys.add(key);
+                        key = before.get(key).parent;
+                    }
+                }
                 const permission = validatePermissionChanges(input.currentXml, input.xml, userId, now(), { policy: permissionSnapshot(inspectDiagram(state.xml)), pendingHistoryKeys }); // CHANGE
                 if (!permission.allowed) return { historyEvidenceVersion: 2, ok: false, code: 'PERMISSION_DENIED', key: permission.key, properties: permission.properties, reason: permission.reason, collaboration: publicState(state, actor.sessionId) }; // NEW
                 const delta = diffObjects(input.currentXml, input.xml), targets = delta.targets.filter(key => key === '*' || accepted.has(key)), blocked = await beforeCommit(actor, targets); // NEW: unsaved creations reserve their existing parent rather than a nonexistent accepted child.

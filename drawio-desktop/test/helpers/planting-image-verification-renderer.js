@@ -209,12 +209,20 @@ async function verifyPlantingImages(format = 'svg') { // CHANGE
     cache.setEnabled(false); cache.setEnabled(true); await frame(); // NEW
     await fixture(2, 'mixed'); cache.setEnabled(true); await idle(); // NEW
     check(cache.snapshot().cached === 1, 'context replacement discards obsolete queued image work'); // NEW
-    const canonical = serialized(), projection = graph.getExportVariables().__trellisPlantingProjection; // NEW
+    const canonical = serialized(), projection = graph.getExportVariables().__trellisPlantingProjection;
+    const ids = (nodes, attr) => Array.from(nodes).filter(node => node.getAttribute?.(attr) === '1').map(node => node.id || node.getAttribute('id')).sort();
+    const inventory = nodes => ({ circles: ids(nodes,'plant_tiler'), summaries: ids(nodes,'lod_summary') });
+    const children = xml => Array.from(mxUtils.parseXml(xml).getElementsByTagName('*'));
+    const inventories = {
+        live: inventory(Object.values(graph.model.cells)),
+        canonical: inventory(children(canonical)),
+        projection: inventory(projection.page.flatMap(row => children(row.xml)))
+    }; // NEW
     cache.setEnabled(false); await idle(); const NativeImage = window.Image; // NEW
     window.Image = class { set src(value) { this.value = value; } }; cache.setEnabled(true); await frame(); // NEW: hold a decode open to exercise real cancellation rather than an idle teardown.
     check(cache.snapshot().building, 'teardown fixture has an in-flight image decode'); // NEW
     graph.destroy(); window.Image = NativeImage; await settle(); // NEW
     check(cache.snapshot().entries === 0 && !cache.snapshot().enabled && !cache.snapshot().building && cache.snapshot().queued === 0 && cache.snapshot().pixelBytes === 0 && cache.snapshot().reservedPixelBytes === 0 && cache.snapshot().pendingDecodes === 0, 'graph destruction releases caches, hooks and in-flight decode work'); // CHANGE
-    return { checks, canonical, projection, snapshot: cache.snapshot() }; // NEW
+    return { checks, canonical, projection, inventories, snapshot: cache.snapshot() }; // NEW
 } // NEW
 

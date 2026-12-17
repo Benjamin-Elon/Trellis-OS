@@ -9,7 +9,7 @@
     function select(options, value) { const node = n('select'); for (const option of options) { const entry = n('option', typeof option === 'string' ? option : option.name); entry.value = typeof option === 'string' ? option : option.id; node.append(entry); } if (value !== undefined) node.value = value; return node; } // NEW
     function rich(html) { const node = n('div', null, 'events-rich'); if (root.TrellisContentPolicy && root.DOMPurify) node.innerHTML = root.TrellisContentPolicy.richText(root.DOMPurify.sanitize(html || '')); else node.textContent = String(html || '').replace(/<[^>]*>/g, ''); return node; } // NEW
     const categoryName = value => ({ course: 'Course', workshop: 'Workshop', talk: 'Talk', tour: 'Garden tour', 'open-day': 'Open day', 'working-bee': 'Working bee', other: 'Other' }[value] || value); // NEW
-    const price = value => value.price ? new Intl.NumberFormat(undefined, { style: 'currency', currency: value.currency }).format(value.price) + (value.kind === 'offering' ? ' for the whole course' : ' per occurrence') : 'Free'; // NEW
+    const price = value => value.price ? root.TrellisExchangeCore.formatMoney(value.price, value.currency) + (value.kind === 'offering' ? ' for the whole course' : ' per occurrence') : 'Free'; // NEW
     const scheduleText = (row, zone) => row.date + (row.endDate !== row.date ? ' – ' + row.endDate : '') + ' · ' + row.start + '–' + row.end + (zone ? ' · ' + zone : ''); // NEW
     function styles() { if (document.getElementById('trellis-events-styles')) return; const link = n('link'); link.id = 'trellis-events-styles'; link.rel = 'stylesheet'; link.href = new URL('../../styles/trellis-events.css', scriptUrl).href; document.head.append(link); } // CHANGE
 
@@ -26,7 +26,7 @@
     }
 
     /** One mounted controller retains filters and drafts while other Exchange tabs are selected. */ // NEW
-    async function mount({ view, panel, options = {}, currency = 'USD' }) {
+    async function mount({ view, panel, options = {}, preferredCurrency = () => null }) {
         styles(); panel.classList.add('trellis-events');
         const service = root.trellisEvents, nav = n('nav', null, 'events-nav'), contextBar = n('div'), body = n('div'), notice = n('p', null, 'events-muted'); panel.append(nav, contextBar, notice, body);
         let alive = true, ticket = 0, busy = false, recoveryTimer, searchTimer, editor = null, activeDialog, projectId, mode = 'browse', manageTab = 'courses', manageRows = [], metadata, credentials, selectedBrowseId, selectedBrowseProject, filters = {}, pendingOperation = null;
@@ -349,7 +349,7 @@
         async function duplicateRecord(record, revision) {
             const nextId = id(); await mutate({ kind: record.kind === 'course' ? 'course.duplicate' : 'event.duplicate', id: record.id, newId: nextId, expectedRevision: revision }, async () => { const next = await call('read', { projectId, id: nextId, manage: true }); if (record.kind === 'course') await courseEditor(next); else await activityEditor(next); });
         }
-        function commonActivity(kind) { return { kind, id: id(), title: '', description: '', category: kind === 'offering' ? 'course' : 'other', registration: kind === 'offering' ? 'required' : 'drop-in', capacity: kind === 'offering' ? 12 : null, price: 0, currency: currency || 'USD', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, location: { mode: 'in-person', city: '', venue: '' }, instructors: '', state: 'scheduled' }; }
+        function commonActivity(kind) { return { kind, id: id(), title: '', description: '', category: kind === 'offering' ? 'course' : 'other', registration: kind === 'offering' ? 'required' : 'drop-in', capacity: kind === 'offering' ? 12 : null, price: 0, currency: preferredCurrency() || '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, location: { mode: 'in-person', city: '', venue: '' }, instructors: '', state: 'scheduled' }; }
         function newEvent() { const record = commonActivity('event'), today = root.TrellisAllocationCore.dayAt(Date.now(), record.timeZone); return { ...record, notes: '', photos: [], links: [], recurrence: null, occurrences: [{ id: id(), date: today, endDate: today, start: '10:00', end: '12:00', venue: '', cancelled: false }] }; }
         async function chooseCourse() {
             const courses = manageRows.filter(row => row.kind === 'course' && !row.archived); if (!courses.length) throw Error('Create and save a reusable course first.');
@@ -371,7 +371,17 @@
             const grid = n('div', null, 'events-form-grid'); host.append(grid);
             grid.append(field('Title', textControl(record.title, value => { record.title = value; })), field('Activity type', chooseControl(C.categories.filter(key => record.kind === 'offering' ? ['course', 'workshop'].includes(key) : key !== 'course').map(key => ({ id: key, name: categoryName(key) })), record.category, value => { record.category = value; })), field('Instructors / hosts', textControl(record.instructors || '', value => { record.instructors = value; })));
             const description = n('textarea'); description.value = record.description; description.addEventListener('input', () => { record.description = description.value; changed(); }); host.append(field('Public description', description));
-            grid.append(field('Timezone', textControl(record.timeZone, value => { record.timeZone = value; })), field('Format', chooseControl([{ id: 'in-person', name: 'In-person' }, { id: 'online', name: 'Online' }], record.location.mode, value => { record.location.mode = value; })), field('City', textControl(record.location.city, value => { record.location.city = value; })), field('Public venue / joining information', textControl(record.location.venue, value => { record.location.venue = value; })), field(record.kind === 'offering' ? 'Price for the whole course' : 'Price per occurrence', numberControl(record.price, value => { record.price = value; })), field('Currency', textControl(record.currency, value => { record.currency = value.toUpperCase(); })));
+            const priceInput = numberControl(record.price, value => { record.price = value; });
+            priceInput.min = '0';
+            const currencyInput = textControl(record.currency, value => { record.currency = value.trim().toUpperCase(); });
+            currencyInput.maxLength = 3;
+            currencyInput.placeholder = 'Currency code';
+            function updateStep() {
+                priceInput.step = /^[A-Z]{3}$/.test(record.currency) ? String(1 / 10 ** root.TrellisExchangeCore.currencyDigits(record.currency)) : 'any';
+            }
+            currencyInput.addEventListener('input', updateStep);
+            updateStep();
+            grid.append(field('Timezone', textControl(record.timeZone, value => { record.timeZone = value; })), field('Format', chooseControl([{ id: 'in-person', name: 'In-person' }, { id: 'online', name: 'Online' }], record.location.mode, value => { record.location.mode = value; })), field('City', textControl(record.location.city, value => { record.location.city = value; })), field('Public venue / joining information', textControl(record.location.venue, value => { record.location.venue = value; })), field(record.kind === 'offering' ? 'Price for the whole course' : 'Price per occurrence', priceInput), field('Currency', currencyInput));
             const capacity = numberControl(record.capacity ?? 12, value => { record.capacity = value; }); grid.append(field('Capacity when registration is required', capacity)); capacity.disabled = record.registration === 'drop-in';
             if (record.kind === 'event') grid.append(field('Attendance', chooseControl([{ id: 'drop-in', name: 'Drop-in' }, { id: 'required', name: 'Registration required' }], record.registration, value => { record.registration = value; record.capacity = value === 'required' ? Number(capacity.value) || 12 : null; capacity.disabled = value === 'drop-in'; })));
             else host.append(n('p', 'One participant list and price cover the complete course.', 'events-muted'));
@@ -411,6 +421,8 @@
                     host.append(note('Teaching content comes from reusable course revision ' + record.courseRevision + '. Edit the course to change its outline.'));
                 } else { repeatFields(host, record, value.hasPublished); outlineEditor(host, record, { projectId, id: record.id, manage: true }); }
                 editorFooter(host, async () => {
+                    const digits = root.TrellisExchangeCore.currencyDigits(record.currency);
+                    if (Number(record.price.toFixed(digits)) !== record.price) throw Error('Enter the price in increments of ' + (1 / 10 ** digits) + ' ' + record.currency + '.');
                     if (editor.needsGenerate) throw Error('Preview the dates after changing the repeating schedule.');
                     C.normalize(record);
                     await mutate({ kind: record.kind === 'offering' ? 'offering.save' : 'event.save', record, expectedRevision: editor.revision }, async () => activityView(await call('read', { projectId, id: record.id, manage: true })));

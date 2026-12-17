@@ -3333,11 +3333,11 @@ test("inline port action controls avoid SVG overlay panes", () => {
 });
 
 test("inline port action controls anchor to port badge DOM rect with graph scroll", () => {
-    const { api, graph, moduleCell, document } = loadPlugin({ svgOverlayPane: true, clientWidth: 500, clientHeight: 360 });
+    const { api, graph, moduleCell, document } = loadPlugin({ svgOverlayPane: true, clientWidth: 260, clientHeight: 360 });
     const originalRect = document.defaultView.HTMLElement.prototype.getBoundingClientRect;
     graph.container.scrollLeft = 40;
     graph.container.scrollTop = 25;
-    graph.container.getBoundingClientRect = () => ({ left: 100, right: 600, top: 50, bottom: 410, width: 500, height: 360 });
+    graph.container.getBoundingClientRect = () => ({ left: 100, right: 360, top: 50, bottom: 410, width: 260, height: 360 });
     document.defaultView.HTMLElement.prototype.getBoundingClientRect = function () {
         if (this.classList && this.classList.contains("trellis-irrigation-port-badge") && /Inlet 1/.test(this.title || "")) return { left: 320, right: 340, top: 210, bottom: 228, width: 20, height: 18 };
         return originalRect.call(this);
@@ -3352,7 +3352,7 @@ test("inline port action controls anchor to port badge DOM rect with graph scrol
         clickPort(graph.container, /Inlet 1 free/);
         const action = assertInlineConnectionAction(graph.container, "Connect");
         assert.equal(action.parentNode.parentNode, graph.container);
-        assert.equal(action.style.left, "286px");
+        assert.equal(action.style.left, "286px", "keep the action to the right of the port even when partially clipped");
         assert.equal(action.style.top, "180px");
     } finally {
         document.defaultView.HTMLElement.prototype.getBoundingClientRect = originalRect;

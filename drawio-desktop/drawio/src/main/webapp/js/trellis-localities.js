@@ -36,8 +36,12 @@
         };
     }
     function resolver(rows) {
-        const find=index(rows);
-        return (lng,lat)=>{
+        const find=index(rows), countries=new Map(), regions=new Map();
+        for (const row of rows) {
+            if (row.region) regions.set(row.region.id,row);
+            else countries.set(row.country.id,row);
+        }
+        function locate(lng,lat) {
             const area=find(lng,lat);
             if (!area) return {};
             let nearest,distance=Infinity;
@@ -46,7 +50,18 @@
                 if (d<distance) {distance=d;nearest={id,name};}
             }
             return {country:area.country,region:area.region,city:nearest};
+        }
+        // Decode only the selected outline. Include every island, but holes
+        // cannot extend the visible bounds of their containing polygon.
+        locate.boundary=(kind,id)=>{
+            const row=(kind==='country'?countries:regions).get(id);
+            const points=[];
+            for (const [ring] of row?.polygons || []) {
+                for (let i=0;i<ring.length;i+=2) points.push([ring[i]/unit,ring[i+1]/unit]);
+            }
+            return points;
         };
+        return locate;
     }
     let pending;
     function load() {

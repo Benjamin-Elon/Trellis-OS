@@ -4,6 +4,14 @@ Trellis hides informational overlays across one graph while an object is moved, 
 
 Presses, ordinary clicks, panning, marquee selection, keyboard nudges, and programmatic geometry changes do not activate suppression. Fixed toolbars, sidebars, dialogs, object content, and active movement/resize/rotation feedback remain visible. <!-- NEW -->
 
+## Horizontal anchoring
+
+Keep each canvas control at its object's projected x coordinate plus its screen-pixel offset. Center timelines on the bed or cluster. A click-anchored control follows the original canvas point. Allow negative coordinates and clipping at either edge. Panning must never push a control back into view or switch it to the other side of its anchor.
+
+Graph-local elements scroll with their host. Subtract the graph's horizontal scroll only when converting a graph coordinate into a viewport-local coordinate, as for browsing Occupancy. Use the shared overlay viewport for zoom projection and release its registration when switching to a docked or map control. Keep vertical clearance, collision handling and hover dismissal independent of horizontal placement.
+
+Docked editing panels, screen-relative map controls, application menus, dialogs and tooltips retain their own viewport positioning. Verify canvas alignment by comparing the control and its anchor through both edges, zoom and return, including partially clipped controls.
+
 ## Shared controller <!-- NEW -->
 
 `Trellis_UI_Cleanup.js` installs `graph.__trellisOverlayVisibility`. Overlay owners call `mark(node)` on informational HTML or SVG roots. A graph-specific CSS rule temporarily removes marked roots from rendering and hit-testing without rewriting inline display values or discarding panel DOM. Newly marked roots are immediately covered by an active rule. <!-- NEW -->

@@ -423,14 +423,20 @@
             if (!current(state)) return;
             const container = graph.container, width = container.clientWidth || window.innerWidth, height = container.clientHeight || window.innerHeight;
             if (state.workspace) return positionWorkspace(state, width, height);
-            place(state.host, { x: container.scrollLeft, y: container.scrollTop, width, height });
+            const hostLeft = container.scrollLeft;
+            place(state.host, { x: hostLeft, y: container.scrollTop, width, height });
             const box = state.context.bounds, scale = graph.view.scale;
-            const center = (box.x + box.width / 2 + graph.view.translate.x) * scale - container.scrollLeft;
+            const center = (box.x + box.width / 2 + graph.view.translate.x) * scale;
             const plotWidth = Math.min(MAX_OCCUPANCY, Math.max(160, width - 2 * MARGIN));
             state.occupancy.style.width = plotWidth + 'px';
             state.rows.style.maxHeight = clamp((height - 2 * MARGIN) * (width < 824 ? .22 : .32), 64, 260) + 'px';
             positionPlot(state);
-            state.occupancy.style.left = clamp(center - plotWidth / 2, 8, width - plotWidth - 8) + 'px';
+            // The clipping host follows the viewport. Project the center in graph
+            // coordinates first, then convert it to the host's local coordinates.
+            const placeCenter = x => { state.occupancy.style.left = (x - hostLeft - plotWidth / 2) + 'px'; };
+            const viewport = graph.__trellisOverlayViewport;
+            if (viewport) viewport.track(state.occupancy, project => placeCenter(project(center, 0).x));
+            else placeCenter(center);
             state.occupancy.style.top = clearanceBounds(state).top - (state.occupancy.offsetHeight || 100) - GAP + 'px';
         }
 
@@ -660,6 +666,7 @@
         }
 
         function mountWorkspace(state) {
+            graph.__trellisOverlayViewport?.forget(state.occupancy);
             state.revealPending = state.revealing = false;
             state.focus = state.fitted = state.measureKey = null;
             state.spacing = false;
@@ -865,6 +872,7 @@
         /** Browsing and editing keep the same DOM surface and seasonal context. */ // CHANGE
         function contextKey(context) { return context.bed ? 'bed:' + cellId(context.bed) : 'cluster:' + context.cells.map(cellId).sort().join(','); } // CHANGE
         function show(target, options = {}) { // CHANGE
+            if (graph.__trellisGeographic?.active?.()) target=null;
             if (disposed) return null; if (editing()) return session; // CHANGE
             const otherMode = root.Trellis?.interactionModes?.getActive?.()?.mode; let context; // CHANGE
             try { if (!target || otherMode && otherMode !== MODE) throw new Error('No browsable selection'); context = contextFor(target); } catch (_) { if (session) finish(session, false); return null; } // CHANGE
@@ -884,6 +892,7 @@
             opening = openWorkspace(target, options).finally(() => { opening = null; }); return opening; // CHANGE
         } // CHANGE
         async function openWorkspace(target, options = {}) { // CHANGE
+            if (graph.__trellisGeographic?.active?.()) return null;
             if (disposed) throw new Error('The canvas scheduler has been disposed.'); // CHANGE
             if (options.recoveryIsCurrent && !options.recoveryIsCurrent()) return null; // CHANGE
             const context = contextFor(target || graph.getSelectionCell()); // CHANGE
@@ -922,7 +931,9 @@
             } // CHANGE
         }
         function finish(state, restore) { // CHANGE
-            if (session !== state) return; const entry = state.entry, canRestore = restore && state.editing && model.getRoot() === state.modelRoot && page() === state.page; // CHANGE
+            if (!state || session !== state) return;
+            graph.__trellisOverlayViewport?.forget(state.occupancy);
+            const entry = state.entry, canRestore = restore && state.editing && model.getRoot() === state.modelRoot && page() === state.page;
             operation++; state.cancelChoice?.(); state.closed = true; state.resizeObserver?.disconnect(); state.panelObserver?.disconnect(); closeEditor(state); unmountWorkspace(state); state.editing = false; session = null; state.host.remove(); camera.cancel(); // CHANGE
             root.Trellis?.interactionModes?.release(MODE, state.ownerId, 'closed'); emitMode(); if (canRestore && entry) camera.move(entry); // CHANGE
         } // CHANGE

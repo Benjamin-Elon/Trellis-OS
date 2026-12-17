@@ -138,7 +138,7 @@ test("spacing preview renders DOM-only draft planting group copies", () => {
     assert.match(previewSource, /setSpacingPreviewSelectionChromeVisible\(cell, false\);/);
     assert.match(previewSource, /setSpacingPreviewSelectionChromeVisible\(cell, true\)/);
     assert.match(source, /border: '2px solid ' \+/); // CHANGE
-    const dots = [], host = { appendChild(node) { dots.push(node); } }, drawing = vm.createContext({ document: { createElement: () => ({ style: {} }) }, modelRectToViewRect: rect => ({ ...rect, scale: 2 }) }); // CHANGE
+    const dots = [], host = { appendChild(node) { dots.push(node); } }, drawing = vm.createContext({ graph: {}, document: { createElement: () => ({ style: {} }) }, modelRectToViewRect: rect => ({ ...rect, scale: 2 }) });
     vm.runInContext(sourceBetween(source, 'function appendCircle(', "        /** Removes only this owner's DOM."), drawing); // CHANGE
     for (const tone of ['normal', 'warning']) drawing.appendCircle(host, { x: 20, y: 30, r: 3, label: 'L' }, tone); // CHANGE
     assert.equal(dots[0].className, 'manual-link-spacing-preview-plant'); assert.equal(dots[0].textContent, 'L'); assert.equal(dots[0].style.width, '12px'); assert.equal(dots[0].style.pointerEvents, 'none'); assert.match(dots[0].style.background, /var\(--trellis-surface-base,/); assert.notEqual(dots[0].style.border, dots[1].style.border); // CHANGE: draft circles remain noninteractive and warnings stay distinct while fill follows the theme.
@@ -301,11 +301,45 @@ test("plant-tiler sibling task highlights use blue with ordinary blue outlines",
     assert.match(source, /for \(const otherCard of sameBoardLinkedCards\)[\s\S]*highlight\(otherCard, otherIsPrimary \? YELLOW : SAME_CROP_HIGHLIGHT, 1\.5\);/);
 });
 
-test("standard link overlays use the native editor overlay pane", () => { // CHANGE
+test('planting task lines project fixed-size rows and scaling cards independently', () => {
+    const planting = fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Planting_Group.js'), 'utf8');
+    let update, d;
+    const pathNode = { setAttribute(name, value) { if (name === 'd') d = value; } };
+    const pane = {};
+    const context = vm.createContext({
+        graph: { __trellisOverlayViewport: { track(node, position) { update = position; } } },
+        getOverlayPane: () => pane, getTaskLaneColor: () => '#000',
+        model: { getCell: () => ({}) }, isValidOverlayCard: () => true,
+        itemCenterFromRow: () => ({ x: 120, y: 50, w: 80, h: 20 }),
+        getCellCenter: () => ({ x: 400, y: 50, w: 100, h: 40 }),
+        mxPoint: class { constructor(x, y) { this.x = x; this.y = y; } }
+    });
+    vm.runInContext(sourceBetween(planting, 'function sideToward(', 'function mapStatusToKey(') +
+        sourceBetween(planting, 'function createOrUpdateLine(', 'function refreshLines('), context);
+    const poly = { node: { parentNode: pane, querySelectorAll: () => [pathNode] }, redraw() {} };
+    const entry = {
+        panelLeft: 70, panelTop: 20, lines: new Map([['card', poly]]),
+        panelPosition(project) {
+            const anchor = project(180, 20);
+            return { x: anchor.x - 110, y: anchor.y };
+        }
+    };
+    context.createOrUpdateLine(entry, 'card', {});
+    update((x, y) => ({ x, y }), 1);
+    assert.equal(d, 'M 160 50 L 350 50');
+    update((x, y) => ({ x: 2 * x - 100, y: 2 * y - 30 }), 2);
+    assert.equal(d, 'M 240 40 L 600 70');
+});
+
+test("standard links prefer the Trellis guide layer and fall back to the native pane", () => {
     const source = readSource();
     const linkOverlaySource = sourceBetween(source, "const linkOverlays = (function () {", "function formatLinkOverlayBadgeLabel");
 
-    assert.match(linkOverlaySource, /function getOverlayPane\(\) \{[\s\S]*const view = graph\.getView && graph\.getView\(\);[\s\S]*return view && view\.getOverlayPane \? view\.getOverlayPane\(\) : null;/);
+    const graph = { getView: () => ({ getOverlayPane: () => 'native' }) };
+    const pane = vm.runInNewContext('(' + sourceBetween(source, 'function getOverlayPane()', 'function formatLinkOverlayBadgeLabel') + ')', { graph });
+    assert.equal(pane(), 'native');
+    graph.__trellisOverlayViewport = { guidePane: () => 'guides' };
+    assert.equal(pane(), 'guides');
     assert.doesNotMatch(linkOverlaySource, /ensureGraphOverlaySvgLayer\('connection'\)/);
 });
 

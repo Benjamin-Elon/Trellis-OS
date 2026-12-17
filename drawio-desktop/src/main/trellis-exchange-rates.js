@@ -18,6 +18,14 @@ export function countryCurrency(country) { // NEW
     const value = String(country || '').trim(); // NEW
     return defaults[value.toUpperCase()] || defaults[byName[value.toLowerCase()]] || null; // NEW
 } // NEW
+export const currencyCodes = Object.freeze([...new Set([...Intl.supportedValuesOf('currency'), ...Object.values(defaults)])].sort());
+
+export function resolveCurrency(country, override = null) {
+    if (override !== null && !currencyCodes.includes(override)) throw new Error('Choose a currency from the list.');
+    const automatic = countryCurrency(country);
+    return { country: country || null, automatic, override, currency: override ?? automatic };
+}
+
 export function createExchangeRates({ directory, fetchRate = globalThis.fetch, now = Date.now }) { // NEW
     let cachePromise, writeQueue = Promise.resolve(); // NEW
     const inflight = new Map(), failures = new Map(), filename = path.join(directory, 'exchange-display-rates.json'); // NEW

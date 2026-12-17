@@ -16,6 +16,15 @@ function access(id='one',identity='alice') {
         <object id="garden" garden_module="1" trellis_owner_user_id="owner" trellis_geographic_anchor='${point}'><mxCell vertex="1" parent="1"><mxGeometry width="300" height="400" as="geometry"/></mxCell></object></root></mxGraphModel>`);
     return mapAccess(state,identity,true);
 }
+test('offline coverage reads the expanded dimensions of a folded saved garden',()=>{
+    const point=JSON.stringify({v:1,lng:12,lat:42,bearing:0});
+    const state=inspectDiagram(`<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="project"><mxCell parent="0"/></object>
+        <object id="g" module_type="garden" trellis_geographic_anchor='${point}'><mxCell collapsed="1" parent="1" vertex="1">
+        <mxGeometry width="40" height="20" as="geometry"><mxRectangle width="730" height="625" as="alternateBounds"/></mxGeometry>
+        </mxCell></object></root></mxGraphModel>`);
+    assert.deepEqual(mapAccess(state,'alice').gardens[0].cell.geometry,{width:730,height:625});
+});
+
 async function setup(t,provider,options={}) {
     const base=await fs.mkdtemp(path.join(os.tmpdir(),'trellis-manager-'));
     const providers={aerial:(_point,signal)=>provider(signal),streets:provider,...options};

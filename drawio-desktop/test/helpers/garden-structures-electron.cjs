@@ -139,7 +139,7 @@ app.whenReady().then(async () => { // NEW
                 window.snapBed=graph.insertVertex(garden,'snap-bed',value({garden_bed:'1',label:'Snap bed'}),${movingKind === 'bed' ? 550 : 300},300,120,100,'rotation=${movingKind === 'bed' ? -15 : 0};'); // CHANGE
                 window.snapActive=${movingKind === 'structure' ? 'snapStructure' : 'snapBed'};window.snapOther=${movingKind === 'structure' ? 'snapBed' : 'snapStructure'}; // CHANGE
                 window.snapProposed=snapActive.geometry.clone();snapProposed.x-=20;window.snapTarget=snapDistance(snapActive,snapOther,snapProposed)-5; // CHANGE
-                pathDefaults.patch({default_path_small_enabled:'1',default_path_small_width_cm:snapTarget/.9}); // CHANGE
+                pathDefaults.patch({default_path_small_enabled:'1',default_path_small_width_cm:snapTarget}); // CHANGE
                 graph.setSelectionCell(snapActive);undoManager.clear();window.beforeSnap=snapSnapshot();frames(); // CHANGE
             `); // CHANGE
             const point = await run('(()=>{const r=graph.container.getBoundingClientRect(),s=graph.view.getState(snapActive);return{x:Math.round(r.left+s.getCenterX()+graph.panDx),y:Math.round(r.top+s.getCenterY()+graph.panDy)}})()'); // CHANGE
@@ -150,7 +150,8 @@ app.whenReady().then(async () => { // NEW
             mouse('mouseUp', { x: point.x - 25, y: point.y }); await run('frames()'); // CHANGE
             const committed = await run('screenRect(graph.view.getState(snapActive).shape.node)'); // CHANGE
             for (const axis of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(preview[axis] - committed[axis]) < .1, movingKind + ' preview/commit ' + axis); // CHANGE
-            assert.ok(await run('Math.abs(snapDistance(snapActive,snapOther)-snapTarget)<1e-6')); // CHANGE
+            const snap = await run('({actual:snapDistance(snapActive,snapOther),target:snapTarget,x:snapActive.geometry.x,y:snapActive.geometry.y,preferences:TrellisPreferences.gardenDefaults(ui,garden)})');
+            assert.ok(Math.abs(snap.actual-snap.target)<1e-6, movingKind + ' snap ' + JSON.stringify(snap)); // CHANGE
             assert.equal(await run('undoManager.history.length'), 1); // CHANGE
             await run('undoManager.undo();frames()'); assert.equal(await run('snapSnapshot()===beforeSnap'), true); // CHANGE
             await run('undoManager.redo();frames()'); // CHANGE

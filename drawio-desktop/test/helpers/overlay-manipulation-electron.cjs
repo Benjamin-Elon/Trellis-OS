@@ -71,6 +71,13 @@ async function verifyBedSelectorHover(run, mouse) { // CHANGE
     await move(900, 700); // NEW
     assert.deepEqual(await buttons('hover-bed-a'), rowA); // NEW
     assert.deepEqual(await buttons('hover-bed-b'), []); // NEW
+    await run(`graph.clearSelection();
+        graph.container.style.width = (graph.view.getState(graph.model.getCell('hover-bed-a')).x + 48) + 'px';
+        frames()`);
+    await hoverBed('hover-bed-a');
+    const clipped = await buttons('hover-bed-a');
+    assert.deepEqual(clipped.map(button => button.x), rowA.map(button => button.x).concat(rowA[0].x + 52));
+    assert.ok(clipped[0].reachable && !clipped[2].reachable);
     assert.equal(await serialize(), before); // NEW
 } // NEW
 

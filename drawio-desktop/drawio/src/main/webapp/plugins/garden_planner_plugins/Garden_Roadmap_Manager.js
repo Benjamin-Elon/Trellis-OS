@@ -1198,7 +1198,7 @@ Draw.loadPlugin(function (ui) {
         const saveCost = () => !!setObjectCost(cell, { mode: mode.value, amount: Number(amount.value) }); // NEW
         button('Cancel', closeCostPicker, actions, null, { variant: 'close' }); button('Apply', () => { if (picker.__draftEditor?.guarded) void picker.__draftEditor.commit().then(ok => { if (ok) closeCostPicker(); }); else if (saveCost()) closeCostPicker(); }, actions, !allowed(cell), { title: !allowed(cell) ? 'You do not have permission to change this roadmap.' : "Save this roadmap object's cost settings." }); // NEW // CHANGE: explicit action tooltip.
         const state = graph.view.getState(cell), bounds = shared ? shared.getCellVisualBounds(cell, host) : state; // NEW
-        if (bounds) { picker.style.left = Math.max(0, bounds.x + 20) + 'px'; picker.style.top = Math.max(0, bounds.y + bounds.height + 9) + 'px'; } // NEW
+        if (bounds) { picker.style.left = (bounds.x + 20) + 'px'; picker.style.top = Math.max(0, bounds.y + bounds.height + 9) + 'px'; }
         picker.__context = cell; // NEW
         const baseline = JSON.stringify(costRecord(cell)); // NEW
         registerRoadmapPopup(picker, [cell], { title: 'roadmap cost', capture: () => ({ mode: mode.value, amount: amount.value }), restore(draft) { mode.value = draft.mode; amount.value = draft.amount; updatePreview(); }, save: saveCost, valid: () => allowed(cell) && model.getCell(cell.id) === cell && JSON.stringify(costRecord(cell)) === baseline, discard: closeCostPicker }); // NEW
@@ -1238,7 +1238,7 @@ Draw.loadPlugin(function (ui) {
         } // NEW
         button('Cancel', closeAssignmentPicker, actions, null, { variant: 'close' }); button('Apply', () => { if (picker.__draftEditor?.guarded) void picker.__draftEditor.commit().then(ok => { if (ok) { closeAssignmentPicker(); refresh(); } }); else if (saveAssignments()) { closeAssignmentPicker(); refresh(); } }, actions, cells.some(cell => !allowed(cell)), { title: cells.some(cell => !allowed(cell)) ? 'You do not have permission to change this roadmap.' : "Apply role assignments to the selected roadmap objects." }); // NEW // CHANGE: explicit action tooltip.
         const state = graph.view.getState(cells[0]), bounds = shared ? shared.getCellVisualBounds(cells[0], host) : state; // NEW
-        if (bounds) { picker.style.left = Math.max(0, bounds.x + 20) + 'px'; picker.style.top = Math.max(0, bounds.y + bounds.height + 9) + 'px'; } // NEW
+        if (bounds) { picker.style.left = (bounds.x + 20) + 'px'; picker.style.top = Math.max(0, bounds.y + bounds.height + 9) + 'px'; }
         picker.__context = contextKey; // NEW
         registerRoadmapPopup(picker, cells, { title: 'roadmap assignments', capture: () => checks.map(item => ({ checked: item.check.checked, indeterminate: item.check.indeterminate, changed: item.changed })), restore(draft) { checks.forEach((item, i) => { item.changed = draft[i].changed; item.check.checked = draft[i].checked; item.check.indeterminate = draft[i].indeterminate; }); }, save: saveAssignments, valid: () => cells.every(cell => allowed(cell) && model.getCell(cell.id) === cell) && signature === selectionSignature(cells) && rosterSignature === roleRoster(board).map(role => role.id).sort().join(','), discard: closeAssignmentPicker }); // NEW
     } // NEW
@@ -1448,6 +1448,7 @@ Draw.loadPlugin(function (ui) {
             node.style.cssText = 'position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:2px 5px;line-height:13px;white-space:pre;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
             if (size) { node.style.boxSizing = 'border-box'; node.style.width = Math.round(size.width) + 'px'; node.style.height = Math.round(size.height) + 'px'; node.style.padding = '1px 5px'; node.style.whiteSpace = 'nowrap'; } // NEW
             node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform; // NEW
+            pinDateBadge(node, className, left, top, size);
             host.appendChild(node); return node; // NEW
         } // NEW
         function sideText(day, moved) { return compactDateText(day) + (moved ? '\n' + relativeDayShortText(day, today) : ''); } // NEW
@@ -1464,12 +1465,20 @@ Draw.loadPlugin(function (ui) {
         if (!objectDateBadgeOverlay) { objectDateBadgeOverlay = element('div', null, 'trellis-roadmap-object-date-badge-layer'); objectDateBadgeOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10024;pointer-events:none;font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);'; graph.container.appendChild(objectDateBadgeOverlay); } // NEW
         return objectDateBadgeOverlay; // NEW
     } // NEW
+    // The 5px duration gap, 14px side margins and 6px goal gap are screen offsets.
+    function pinDateBadge(node, className, left, top, size) {
+        const x = size ? left - 5 : left + (className.endsWith('-start') ? 14 : className.endsWith('-end') ? -14 : 0);
+        const y = size ? top + size.height / 2 : top + (className.endsWith('-goal') ? 6 : 0);
+        graph.__trellisOverlayViewport?.pin(node, x, y);
+    }
     function objectDateBadge(host, className, text, left, top, transform, size) { // CHANGE
         const node = element('div', text, 'trellis-roadmap-date-badge trellis-roadmap-object-date-badge ' + className); // NEW
         graph.__trellisOverlayVisibility?.mark(node); // NEW: non-active date annotations follow global visibility.
         node.style.cssText = 'position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:2px 5px;line-height:13px;white-space:pre;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
         if (size) { node.style.boxSizing = 'border-box'; node.style.width = Math.round(size.width) + 'px'; node.style.height = Math.round(size.height) + 'px'; node.style.padding = '1px 5px'; node.style.whiteSpace = 'nowrap'; } // NEW
-        node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform; host.appendChild(node); return node; // NEW
+        node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform;
+        pinDateBadge(node, className, left, top, size);
+        host.appendChild(node); return node;
     } // NEW
     function renderObjectDateBadgeLayer() { // NEW
         if (!document || !graph.container) return; // NEW
@@ -1491,12 +1500,16 @@ Draw.loadPlugin(function (ui) {
     function pricingBadge(host, className, text, left, top, transform) { // NEW
         const node = element('div', text, 'trellis-roadmap-cost-badge ' + className); // NEW
         node.style.cssText = 'position:absolute;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;padding:2px 5px;line-height:13px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.12);'; // NEW
-        node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform || ''; host.appendChild(node); return node; // NEW
+        node.style.left = Math.round(left) + 'px'; node.style.top = Math.round(top) + 'px'; node.style.transform = transform || '';
+        graph.__trellisOverlayViewport?.pin(node, left - (className.endsWith('-object') ? 24 : 0),
+            top + (className.endsWith('-board') || className.includes('funding') ? 8 : 6));
+        host.appendChild(node); return node; // NEW
     } // NEW
     function renderTodayLine(host, boardState, layout) { // NEW
         const localX = core.dayToX(layout.timeline, lastToday), x = boardState.x + (PAD + localX) * graph.view.scale; // NEW
         if (x < boardState.x || x > boardState.x + boardState.width) return; // NEW
         const line = element('div', null, 'trellis-roadmap-today-line'); line.style.cssText = 'position:absolute;border-left:2px solid var(--trellis-blue-border,#2563eb);height:' + Math.round(boardState.height) + 'px;left:' + Math.round(x) + 'px;top:' + Math.round(boardState.y) + 'px;'; host.appendChild(line); // NEW
+        graph.__trellisOverlayViewport?.box(line, x, boardState.y, 0, boardState.height);
     } // NEW
     function ensureDependencyOverlay() { // NEW
         if (!dependencyOverlay) { dependencyOverlay = element('div', null, 'trellis-roadmap-dependency-layer'); dependencyOverlay.style.cssText = 'position:absolute;left:0;top:0;z-index:10027;pointer-events:none;font:11px Arial,sans-serif;color:var(--trellis-surface-ink,#111827);'; graph.container.appendChild(dependencyOverlay); } // NEW
@@ -1528,6 +1541,11 @@ Draw.loadPlugin(function (ui) {
             path.setAttribute('d', 'M ' + startX.toFixed(1) + ' ' + startY.toFixed(1) + ' C ' + (startX + curve).toFixed(1) + ' ' + startY.toFixed(1) + ', ' + (endX - curve).toFixed(1) + ' ' + endY.toFixed(1) + ', ' + endX.toFixed(1) + ' ' + endY.toFixed(1)); // NEW
             path.setAttribute('fill', 'none'); path.setAttribute('stroke', DEPENDENCY_COLOR); path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('marker-end', 'url(#trellis-roadmap-dependency-arrowhead)'); // NEW
             ensureSvg(Math.max(startX, endX), Math.max(startY, endY)).appendChild(path); // NEW
+            graph.__trellisOverlayViewport?.track(path, project => {
+                const a = project(startX, startY), b = project(endX, endY);
+                const bend = Math.max(36, Math.abs(b.x - a.x) * .45);
+                path.setAttribute('d', 'M ' + a.x + ' ' + a.y + ' C ' + (a.x + bend) + ' ' + a.y + ', ' + (b.x - bend) + ' ' + b.y + ', ' + b.x + ' ' + b.y);
+            });
         }); // NEW
     } // NEW
     function renderDependencyLayer() { // NEW
@@ -1540,9 +1558,11 @@ Draw.loadPlugin(function (ui) {
             const outline = element('div', null, 'trellis-roadmap-dependency-highlight'); // NEW
             outline.style.cssText = 'position:absolute;border:2px solid ' + DEPENDENCY_COLOR + ';border-radius:6px;box-sizing:border-box;left:' + Math.round(state.x - 2) + 'px;top:' + Math.round(state.y - 2) + 'px;width:' + Math.round(state.width + 4) + 'px;height:' + Math.round(state.height + 4) + 'px;'; // NEW
             host.appendChild(outline); // NEW
+            graph.__trellisOverlayViewport?.box(outline, state.x, state.y, state.width, state.height, 2);
             const pill = element('div', String(number), 'trellis-roadmap-dependency-pill'); // NEW
             pill.style.cssText = 'position:absolute;left:' + Math.round(state.x - 7) + 'px;top:' + Math.round(state.y - 7) + 'px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:' + DEPENDENCY_COLOR + ';border:1px solid var(--trellis-blue-border,#1d4ed8);color:#fff;font-weight:700;font-size:9px;line-height:14px;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.18);'; // NEW
             host.appendChild(pill); // NEW
+            graph.__trellisOverlayViewport?.pin(pill, state.x, state.y);
         }); // NEW
         host.style.display = host.children.length ? 'block' : 'none'; // NEW
     } // NEW
@@ -1575,6 +1595,7 @@ Draw.loadPlugin(function (ui) {
             if (view.pricingCheckpointDay != null) { // NEW
                 const checkpoint = Math.max(lastToday, view.pricingCheckpointDay), localX = core.dayToX(layout.timeline, checkpoint), x = boardState.x + (PAD + localX) * graph.view.scale; // NEW
                 const line = element('div', null, 'trellis-roadmap-funding-line'); line.style.cssText = 'position:absolute;border-left:2px solid var(--trellis-red-border,#dc2626);height:' + Math.round(boardState.height) + 'px;left:' + Math.round(x) + 'px;top:' + Math.round(boardState.y) + 'px;'; host.appendChild(line); // NEW
+                graph.__trellisOverlayViewport?.box(line, x, boardState.y, 0, boardState.height);
                 const summary = core.costSummary(costObjects(board).map(costRecord), { today: lastToday, checkpoint }); // NEW
                 pricingBadge(host, 'trellis-roadmap-funding-badge', 'By ' + core.formatDay(summary.checkpointDay) + ': ' + formatCost(board, summary.checkpointTotal), x, boardState.y - 8, 'translate(-50%,-100%)').style.borderColor = 'var(--trellis-red-border,#dc2626)'; // NEW
             } // NEW
@@ -1606,7 +1627,7 @@ Draw.loadPlugin(function (ui) {
             const host = element('div', null, 'trellis-roadmap-control'); host.style.cssText = 'position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);padding:4px;pointer-events:auto;font:12px Arial;white-space:nowrap;'; // CHANGE
             host.__roadmapAnchor = anchor; host.__roadmapAbove = topOffset < 0; // CHANGE
             window.TrellisQuickstartCatalog?.bindSurface(host, 'roadmap', { objectId: anchor.id }); // NEW: semantic guide targets retain native behavior.
-            host.style.left = Math.max(0, state.x + (topOffset < 0 ? 0 : 20)) + 'px'; host.style.top = Math.max(0, state.y + topOffset) + 'px'; // NEW
+            host.style.left = (state.x + (topOffset < 0 ? 0 : 20)) + 'px'; host.style.top = Math.max(0, state.y + topOffset) + 'px';
             host.addEventListener('mousedown', event => event.stopPropagation()); overlay.appendChild(host); return host;
         }
         if (board) { const host = panel(board, -85); if (host) toolbar(board, host); } // NEW
@@ -1675,7 +1696,7 @@ Draw.loadPlugin(function (ui) {
         renderDependencyLayer(); // NEW
         renderPricingLayer(); // NEW
         if (!overlay) return; const shared = graph.__trellisTaskUi; // NEW
-        Array.from(overlay.children).forEach(host => { const anchor = host.__roadmapAnchor; if (!shouldRenderRoadmapControlsFor(anchor) || !graph.isCellVisible(anchor)) { host.remove(); return; } const state = graph.view.getState(anchor); if (!state) return; const bounds = shared ? shared.getCellVisualBounds(anchor, overlay) : state; if (shared) shared.positionDomOverlayFromBounds(host, bounds, !host.__roadmapAbove, host.__roadmapAbove, 3, host.__roadmapAbove ? 0 : 20); else host.style.top = Math.max(0, host.__roadmapAbove ? bounds.y - host.offsetHeight - 9 : bounds.y + bounds.height + 9) + 'px'; }); // CHANGE
+        Array.from(overlay.children).forEach(host => { const anchor = host.__roadmapAnchor; if (!shouldRenderRoadmapControlsFor(anchor) || !graph.isCellVisible(anchor)) { host.remove(); return; } const state = graph.view.getState(anchor); if (!state) return; const bounds = shared ? shared.getCellVisualBounds(anchor, overlay) : state; graph.__trellisOverlayViewport?.pin(host, bounds.x, bounds.y + (host.__roadmapAbove ? 0 : bounds.height), !!shared); if (shared) shared.positionDomOverlayFromBounds(host, bounds, !host.__roadmapAbove, host.__roadmapAbove, 3, host.__roadmapAbove ? 0 : 20); else host.style.top = Math.max(0, host.__roadmapAbove ? bounds.y - host.offsetHeight - 9 : bounds.y + bounds.height + 9) + 'px'; }); // CHANGE
     } // NEW
 
     function point(event) { const rect = graph.container.getBoundingClientRect(); return { x: event.clientX - rect.left + graph.container.scrollLeft, y: event.clientY - rect.top + graph.container.scrollTop }; }
@@ -1866,7 +1887,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
     installSelectedObjectOverlayToggle(); // NEW
     if (graph.container && document) { // CHANGE: only non-gesture lifecycle events belong to Roadmap.
-        listenDom(graph.container, 'scroll', renderControls); // NEW
+        if (!graph.__trellisOverlayViewport) listenDom(graph.container, 'scroll', renderControls); // NEW
         listenDom(graph.container, 'click', setPricingCheckpointFromClick); // NEW
         const unsubscribePreferences=window.TrellisPreferences.install(ui).subscribe(reason => { if (reason.identity) { if (gesture) { graph.escape?.(); clearGesture(); } invalidateLayouts(); refresh(); } }); disposers.push(unsubscribePreferences); // CHANGE: native graph destruction runs the existing disposer list.
         listenDom(window, 'trellisUsersSessionChanged', () => { if (gesture) { if (graph.escape) graph.escape(); clearGesture(); } invalidateLayouts(); refresh(); }); // NEW
@@ -1904,7 +1925,7 @@ Draw.loadPlugin(function (ui) {
     }); // CHANGE
     listenModel(graph, 'trellisClustersChanged', invalidateLayouts); // NEW: neighborhood changes invalidate only personal display projections, without model writes.
     listenModel(graph.getSelectionModel && graph.getSelectionModel(), mxEvent.CHANGE, () => { closeAssignmentPicker(); closeCostPicker(); scheduleControlsRefresh(); }); // CHANGE: selection changes only overlays; a full refresh exposes saved labels beneath active editors.
-    [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE].filter(Boolean).forEach(event => listenModel(graph.view, event, renderControls)); // NEW
+    if (!graph.__trellisOverlayViewport) [mxEvent.SCALE, mxEvent.TRANSLATE, mxEvent.SCALE_AND_TRANSLATE].filter(Boolean).forEach(event => listenModel(graph.view, event, renderControls)); // NEW
     const destroyGraph = graph.destroy; // NEW
     graph.destroy = function () { destroyed = true; disposers.splice(0).forEach(dispose => dispose()); closeAssignmentPicker(); closeCostPicker(); if (overlay) overlay.remove(); if (pricingOverlay) pricingOverlay.remove(); if (dependencyOverlay) dependencyOverlay.remove(); if (objectDateBadgeOverlay) objectDateBadgeOverlay.remove(); if (dateHint) dateHint.remove(); if (dateHud) dateHud.remove(); return destroyGraph.apply(this, arguments); }; // CHANGE
     graph.__trellisRoadmapManager = {

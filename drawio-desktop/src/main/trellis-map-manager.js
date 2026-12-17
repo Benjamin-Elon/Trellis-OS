@@ -30,7 +30,12 @@ export function mapAccess(state,identity,managed=false) {
     for(const {node} of cells) {
         if(!S.garden(node)) continue;
         const a=S.anchor(node.getAttribute(S.key)), geometry=node.getElementsByTagName('mxGeometry')[0];
-        const width=Number(geometry?.getAttribute('width')), height=Number(geometry?.getAttribute('height'));
+        const collapsed=geometry?.parentNode?.getAttribute('collapsed')==='1';
+        const alternateBounds=collapsed && Array.from(geometry.getElementsByTagName('mxRectangle'))
+            .find(rect=>rect.getAttribute('as')==='alternateBounds');
+        const dimensions=rect=>({width:Number(rect?.getAttribute('width')),height:Number(rect?.getAttribute('height'))});
+        const {width,height}=S.gardenBounds({collapsed,geometry:{...dimensions(geometry),
+            alternateBounds:alternateBounds && dimensions(alternateBounds)}});
         if(!a || !Number.isFinite(width+height) || Math.min(width,height)<=0) {unlocated++;continue;}
         gardens.push({a,cell:{geometry:{width,height}}});
     }

@@ -442,7 +442,7 @@ export function createCommunityCoordinator({ profile, dataRoot, deviceId, keys, 
             const value = instance(entry); if (SYNC_PROTOCOL.community < 3) { const snapshot = await read(value); if (!snapshot.pending && !snapshot.state.archived) directories.push({ entry, proof: await value.store.exportEvidence(), references: Object.values(snapshot.state.exchangeReferences || {}), directory: value.directory }); continue; } // NEW
             const proof = await value.store.exportEvidence(), selected = await readCommunityProof(proof, entry, { repository: value.store.proofRepository }); if (selected.facts.metadata.archived) continue; // NEW
             const root = selected.snapshot.payload.state.collections.exchangeReferences.root, key = { kind: 'community-reference-discovery', scope: value.store.proofRepository.scope }; // NEW
-            const saved = await value.store.proofRepository.verification.load(key), cursor = canonical(saved?.root || null) === canonical(root) ? saved.cursor : null; // NEW
+            const saved = await value.store.proofRepository.verification.load(key), cursor = saved && canonical(saved.root) === canonical(root) ? saved.cursor : null; // NEW
             const page = await value.store.proofPage('exchangeReferences', { cursor, limit: 30 }); // NEW
             await value.store.proofRepository.verification.save(key, { root, cursor: page.page.next }); // NEW
             directories.push({ entry, proof, references: page.page.records.map(record => record.value.value), directory: value.directory }); // NEW

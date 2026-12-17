@@ -418,6 +418,8 @@ contextBridge.exposeInMainWorld('trellisGardenLibrary', {
 	listLocal: () => identityRequest('trellisGardenLibrary', 'listLocal'), // NEW
 	selectLocalFolder: () => identityRequest('trellisGardenLibrary', 'selectLocalFolder'), // NEW
 	cities: () => identityRequest('trellisGardenLibrary', 'cities'), // NEW
+	getCurrencyPreference: () => identityRequest('trellisGardenLibrary', 'getCurrencyPreference'),
+	setCurrencyPreference: payload => identityRequest('trellisGardenLibrary', 'setCurrencyPreference', payload),
 	getReferenceCity: () => identityRequest('trellisGardenLibrary', 'getReferenceCity'), // NEW
 	setReferenceCity: payload => identityRequest('trellisGardenLibrary', 'setReferenceCity', payload) // NEW
 });
@@ -429,6 +431,7 @@ contextBridge.exposeInMainWorld('trellisInventories', { // NEW
     list: () => identityRequest('trellisInventories', 'list'), // NEW
     read: payload => identityRequest('trellisInventories', 'read', payload), // NEW
     saveSeeds: payload => identityRequest('trellisInventories', 'saveSeeds', payload), // NEW
+    approveEquipment: payload => identityRequest('trellisInventories', 'approveEquipment', payload),
     saveEquipment: payload => identityRequest('trellisInventories', 'saveEquipment', payload), // CHANGE
     savePlan: payload => identityRequest('trellisInventories', 'savePlan', payload), // CHANGE: the shared annual plan is private accepted owner state.
     csaPreview: payload => identityRequest('trellisInventories', 'csaPreview', payload) // NEW
@@ -440,6 +443,10 @@ contextBridge.exposeInMainWorld('trellisMemberHub', { // NEW: native authority r
     onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisMemberHubStatus', receive); return () => ipcRenderer.removeListener('trellisMemberHubStatus', receive); },
     onOpen(listener) { const receive = (_event, target) => listener(target); ipcRenderer.on('trellisMemberHubOpen', receive); return () => ipcRenderer.removeListener('trellisMemberHubOpen', receive); }
 }); // NEW
+contextBridge.exposeInMainWorld('trellisContributions', {
+    overview: payload => identityRequest('trellisContributions', 'overview', payload),
+    command: payload => identityRequest('trellisContributions', 'command', payload)
+});
 contextBridge.exposeInMainWorld('trellisExchange', { // NEW
     status: payload => identityRequest('trellisExchange', 'status', payload), // CHANGE // NEW
     list: payload => identityRequest('trellisExchange', 'list', payload), // NEW

@@ -360,6 +360,7 @@ test('DST dates retain day widths and narrow windows use one horizontal scroll c
     const input = allocationInput(harness, { entryISO: '2026-03-08', harvestEndISO: '2026-03-09' });
     const panel = harness.graph.__trellisBedSuccessionNavigator.showAllocationPreview(input);
     assert.equal(panel.style.width, '296px');
+    assert.equal(panel.style.left, '-98px', 'centered over the 100px bed even when clipped');
     const bar = panel.querySelector('[data-allocation-occupancy-bar="proposed"]');
     assert.ok(Math.abs(parseFloat(bar.style.width) - 1 / (53 * 7) * 100) < 1e-9);
     assert.equal(panel.querySelectorAll('[data-allocation-timeline-scroll]').length, 1);
@@ -413,7 +414,7 @@ test("selected singleton tiler on a garden bed shows only the bed-select control
     const selectBeds = visibleImageByAlt(document, "Select bed");
 
     assert.ok(selectBeds, "expected visible bed-select button");
-    assert.equal(selectBeds.style.left, "0px");
+    assert.equal(selectBeds.style.left, "-2px");
     assert.equal(visibleImageByTitle(document, "Previous"), undefined);
     assert.equal(visibleImageByTitle(document, "Next"), undefined);
     assert.equal(visibleImageByAlt(document, "Select"), undefined);
@@ -635,7 +636,7 @@ test('canvas hover skips empty beds and plantings outside a bed', () => { // NEW
     assert.deepEqual(getSelected(), []); // NEW
 }); // NEW
 
-test('hover controls fit inside the canvas and clear when their bed scrolls out of view', () => { // NEW
+test('hover controls keep their bed offset at the canvas edge and clear when the bed leaves', () => {
     const { document, graph, bed } = makeHarness({ // NEW
         bedState: { x: 160, y: 10, width: 40, height: 70 }, // NEW
         tiler1State: { x: 165, y: 35, width: 12, height: 12 } // NEW
@@ -646,7 +647,7 @@ test('hover controls fit inside the canvas and clear when their bed scrolls out 
     const buttons = bedSelectors(document, bed.id); // NEW
     assert.equal(buttons.length, 2); // NEW
     assert.equal(buttons[0].style.top, '10px'); // NEW
-    assert.equal(parseInt(buttons[1].style.left, 10) + parseInt(buttons[1].style.width, 10), 180); // NEW
+    assert.deepEqual(buttons.map(button => button.style.left), ['158px', '184px']);
     graph.container.scrollTop = 100; // NEW
     graph.container.dispatchEvent(new document.defaultView.Event('scroll')); // NEW
     assert.equal(bedSelectors(document, bed.id).length, 0); // NEW
@@ -675,8 +676,8 @@ test("two selected tilers with five-percent overlap hide duplicate cluster selec
     assert.ok(selectBeds, "expected visible bed-select button");
     assert.ok(selectPlantings, "expected visible plantings selector");
     assert.equal(selectCluster, undefined);
-    assert.equal(selectBeds.style.left, "0px");
-    assert.equal(selectPlantings.style.left, "26px");
+    assert.equal(selectBeds.style.left, "-2px");
+    assert.equal(selectPlantings.style.left, "24px");
     assert.equal(selectBeds.style.top, "-28px");
     assert.equal(selectPlantings.style.top, "-28px");
     assert.ok(visibleImageByAlt(document, "Previous planting"), "expected visible previous button"); // CHANGE: action names identify arrows independently of descriptive tooltip copy.

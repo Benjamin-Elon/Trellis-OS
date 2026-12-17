@@ -179,6 +179,23 @@ test('button and navigation submissions coalesce, and an older save cannot compl
     const first = editor.commit(), second = editor.commit(); assert.equal(first, second); await ready; text = 'newer'; release(); assert.equal(await first, false); assert.equal(saves, 1); assert.equal(editor.dirty(), true); assert.deepEqual(Array.from(f.instance.activeTargets()), [key('garden')]); // CHANGE
 }); // CHANGE
 
+test('navigation waits for a pending approval without a second decision dialog', async t => {
+    const f = fixture(t);
+    let release, navigated = false;
+    const editor = f.instance.register({kind:'inventory', targets:[key('garden')], isDirty:()=>true, capture:()=>({}),
+        save:()=>new Promise(resolve=>{release=resolve;}), discard(){}});
+    await editor.acquire();
+    editor.touch();
+    const saving = editor.commit();
+    await new Promise(resolve=>setImmediate(resolve));
+    const navigation = editor.transition(()=>{ navigated = true; });
+    assert.equal(f.window.document.querySelector('[data-trellis-edit-decision]'), null);
+    release(false);
+    assert.equal(await saving, false);
+    assert.equal(await navigation, false);
+    assert.equal(navigated, false);
+});
+
 test('loss discards affected editor generations immediately and leaves other editors usable', async t => { // CHANGE
     const f = fixture(t); let release; // CHANGE
     const editor = f.instance.register({ kind: 'planting', targets: [key('garden')], capture: () => ({ value: 'saved' }), restore: () => new Promise(resolve => { release = resolve; }), discard() { f.calls.push(['closed']); } }); // CHANGE

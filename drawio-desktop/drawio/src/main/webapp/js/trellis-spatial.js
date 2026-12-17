@@ -9,6 +9,10 @@
     const key = 'trellis_geographic_anchor';
     const attribute = (cell, name) => cell?.getAttribute?.(name) ?? cell?.value?.getAttribute?.(name);
     const garden = c => attribute(c, 'garden_module') === '1' || attribute(c, 'trellis_garden_module') === '1' || attribute(c, 'module_type') === 'garden';
+    // Folding swaps the display rectangle with the expanded footprint. Never mutate either on read.
+    function gardenBounds(cell, geometry=cell?.geometry) {
+        return cell?.collapsed && geometry?.alternateBounds || geometry;
+    }
 
     /** Anchor the centre of the garden. Bearing is clockwise from geographic north. */
     function anchor(input) {
@@ -51,7 +55,7 @@
     }
     /** Account for the full footprint even when a garden is offscreen or straddles the date line. */
     function corners(item) {
-        const { width, height } = item.cell.geometry;
+        const { width, height } = gardenBounds(item.cell);
         return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y]) => forward(item.a,x*width/2,y*height/2));
     }
     function extent(points) {
@@ -62,8 +66,10 @@
             const next = xs[i+1] ?? xs[0]+360;
             if (next-x > gap) { start = wrap(next); gap = next-x; }
         });
-        const ys = points.map(p => p[1]);
-        return [[start, Math.min(...ys)], [start+360-gap, Math.max(...ys)]];
+        // Detailed coastlines can exceed the engine's argument limit.
+        let south=Infinity,north=-Infinity;
+        for (const [,lat] of points) {south=Math.min(south,lat);north=Math.max(north,lat);}
+        return [[start,south], [start+360-gap,north]];
     }
     function collapse(previous, equivalent, occupancy) {
         return previous ? equivalent < .8 && occupancy < .85 : equivalent <= .7 && occupancy <= .75;
@@ -80,7 +86,7 @@
         aerial:Object.freeze([0,100,250,500,1000,2000])
     });
     function tiles(item,kind,metres=0) {
-        const {width,height} = item.cell.geometry;
+        const {width,height} = gardenBounds(item.cell);
         const radius = Math.hypot(width,height) * metresPerUnit / 2;
         const margin = Math.max(25, radius * 0.1);
         const z = Math.ceil(Math.log2(ground(item.a.lat) / (256 * .5)));
@@ -132,5 +138,5 @@
         return a[1]===Math.floor(b[1]/scale) && a[2]===Math.floor(b[2]/scale);
     }
     root.TrellisSpatial = Object.freeze({metresPerUnit,unitsPerCm:0.01/metresPerUnit,wrap,zoom,scale,key,overlaps,
-        garden,anchor,forward,inverse,entries,corners,extent,collapse,preview,tiles,coverage,regional,radii});
+        garden,gardenBounds,anchor,forward,inverse,entries,corners,extent,collapse,preview,tiles,coverage,regional,radii});
 })(typeof window === 'undefined' ? globalThis : window); // CHANGE: share conversions with Electron.

@@ -768,6 +768,35 @@ test('personal access requests remain visible when no community membership remai
     f.window.trellisGardenCommunities = { onStatus() {}, list: async () => ({ communities: [] }), listRequests: async () => ({ requests: [{ id: 'request', gardenName: 'Another garden', requesterName: 'Alice', requesterIdentityId: 'alice', note: 'Still waiting', status: 'queued', scopes: [], canDecide: false }] }) }; // NEW
     f.window.TrellisGardenHome.showProjects(f.ui); await tick(); const state = f.ui.__trellisGardenHome; state.setProjectView('requests'); assert.match(state.communityRequestRows.textContent, /Another garden/); assert.match(state.communityRequestRows.textContent, /Still waiting/); assert.match(state.communityRequestRows.textContent, /queued/); // NEW
 }); // NEW
+test('local invitation files require review and cannot submit after the text changes', async () => {
+    const f = fixture(), requests = [];
+    f.setSession({ identityId:'member', generation:1, username:'Member' });
+    const block = '-----BEGIN TRELLIS INVITE-----\nfixture';
+    f.window.trellisGardenJoin = {
+        list: async () => ({ requests: [] }),
+        preview: async input => {
+            assert.equal(input.text, block);
+            return { label: 'Private project', email: 'member@example.org' };
+        },
+        start: async input => { requests.push(input); return { label:'Private project', state:'waiting', email:'member@example.org' }; }
+    };
+    f.window.TrellisGardenHome.showProjects(f.ui, { focus:'join' });
+    await tick();
+    const state = f.ui.__trellisGardenHome, guide = state.projectsRoot.querySelector('.trellis-join-guide');
+    state.reviewInvitation({text:block}); await tick();
+    const request = guide.querySelector('[data-trellis-quickstart="join-request"]');
+    assert.ok(request); assert.equal(requests.length, 0);
+    const text = guide.querySelector('textarea');
+    text.value = ''; text.dispatchEvent(new f.window.Event('input')); request.click(); await tick();
+    assert.equal(requests.length, 0);
+    state.reviewInvitation({text:block}); await tick();
+    guide.querySelector('[data-trellis-quickstart="join-request"]').click(); await tick();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].identityId, state.session.identityId);
+    assert.equal(requests[0].text, block);
+    assert.match(guide.textContent, /Waiting for approval/);
+});
+
 test('Home accepts an invitation link with native paste behavior and delegates identity review', async () => { // CHANGE
     const f = fixture(), opened = []; f.window.trellisGardenJoin = { list: async () => ({ requests: [] }) }; f.window.TrellisInvitations = { open: async (ui, link) => { assert.equal(ui, f.ui); opened.push(link); } }; // CHANGE
     f.window.TrellisGardenHome.showProjects(f.ui, { focus: 'join' }); await tick(); const guide = f.ui.__trellisGardenHome.projectsRoot.querySelector('.trellis-join-guide'), text = guide.querySelector('textarea'); // CHANGE

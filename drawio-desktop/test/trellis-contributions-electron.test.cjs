@@ -1,0 +1,13 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {runElectronFixture} = require('./helpers/electron-shutdown.cjs');
+
+test('contribution slider, statements and payment confirmations fit the Exchange workspace', {timeout:120000}, async () => {
+    const env = {...process.env};
+    delete env.ELECTRON_RUN_AS_NODE;
+    const result = await runElectronFixture([path.join(__dirname,'helpers/contributions-electron.cjs')],{env,timeout:60000});
+    assert.equal(result.error,undefined,result.stderr || result.stdout);
+    assert.equal(result.status,0,result.stderr || result.stdout);
+    assert.match(result.stdout,/CONTRIBUTION_FIXTURE_OK/);
+});

@@ -2,6 +2,14 @@
 
 13 December 2026 · Desktop Trellis · Original audit and follow-up verification <!-- CHANGE -->
 
+## Personal Diagram moves
+
+A module translation used to produce a structural XML difference at history preflight. The coordinator correctly reserved the module's descendants and linked dependencies for that difference. Diagram layout now changes only a personal view offset. One significant entry in the native undo manager captures each gesture, including any neighbors displaced for spacing. A reset is one entry too.
+
+The local view registers these entries by object identity. Session history recognizes them before waiting for a save or requesting coordinator checks. They emit no model changes and cannot mark project objects as edited. Normal document entries continue through the full existing checks. Session history clears on user or file replacement. The saved layout preference persists independently.
+
+Regression coverage includes `personal-module-layout.test.cjs`, the linked Garden scenario in `module-creation-permissions.test.cjs` and the Electron header and handle fixture.
+
 ## Folded-neighbor follow-up · 14 December 2026
 
 The local fold renderer inserts a summary cell while the personal presentation journal is active. The module paste listener queued a repair for that insertion. The repair opened two model updates, even for an ineligible summary. Restoring the fold after each update inserted a fresh summary and scheduled the next repair. Filtering removed cells alone could never stop the newest live summary. <!-- NEW -->

@@ -72,6 +72,27 @@ test('historical badge roles cannot authorize ownership changes or comment imper
 });
 
 /** Hold the actor and proposed reversal constant. Only publication changes between checks. */ // NEW
+test('unpublished nested insertions reverse independently only under verified ancestry', async t => {
+    const guard = await versionedGuard(t);
+    const { store } = await fixture(t);
+    const { xml: base } = await store.snapshot();
+    const append = (xml, id, parent, attrs) => xml.replace('</root>',
+        '<object id="' + id + '" ' + attrs + '><mxCell parent="' + parent + '" vertex="1"/></object></root>');
+    const parent = append(base, 'parent', '1', 'trellis_owner_user_id="alice"');
+    const group = append(parent, 'group', 'parent', 'label="Group"');
+    const child = append(group, 'nested', 'group', 'label="Nested"');
+    const check = (current, proposed, baseline = base) => store.action(1, 'alice', versionedPreflight(guard, baseline, current, proposed));
+    for (const [from, to] of [[child, group], [group, parent], [parent, base], [base, parent], [parent, group], [group, child]]) {
+        const result = await check(from, to);
+        assert.equal(result.ok, true, result.reason);
+    }
+    const forged = xml => xml.replace('trellis_owner_user_id="alice"', 'trellis_owner_user_id="viewer"');
+    assert.equal((await check(forged(child), forged(group))).code, 'PERMISSION_DENIED');
+    assert.equal((await check(child, group.replace('label="Group"', 'label="Other"'))).ok, false);
+    assert.equal((await check(child, group, parent)).ok, false);
+    assert.equal((await store.snapshot()).xml, base);
+});
+
 test('audit: administrator can cancel a valid planting before and after its first signed save', async t => { // NEW
     const guard = await versionedGuard(t); // NEW
     const core = globalThis.TrellisReferenceCore; // NEW

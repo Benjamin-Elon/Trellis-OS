@@ -926,7 +926,7 @@
 
     /** Resolve nursery growth already completed before a purchased transplant enters the garden. */ // NEW
     function growthStartISO(attributes, context = {}) { // NEW
-        const purchased = ['transplant.purchased', 'transplant.outdoor', 'direct_sow.plug'].includes(normId(attributes.method_id)); // NEW
+        const purchased = METHOD_BEHAVIOR[normId(attributes.method_id)]?.planningMode === 'transplant_outdoor';
         if (!purchased) return attributes.germ_date || attributes.sow_date || ''; // NEW
         const entry = growthDay(attributes.transplant_date || attributes.sow_date); // NEW
         if (entry == null) return ''; // NEW
@@ -937,38 +937,64 @@
     /** Calculate stage growth and calendar progress toward readiness without changing saved schedules or geometry. */ // CHANGE
     function calculatePlantGrowthState(attributes = {}, context = {}, todayISO) { // NEW
         const today = growthDay(todayISO), start = growthDay(attributes.sow_date); // NEW
+        const perennial = String(attributes.perennial) === '1' || !!attributes.lifespan_start;
+        const mode = METHOD_BEHAVIOR[normId(attributes.method_id)]?.planningMode;
+        const purchased = mode === 'transplant_outdoor';
+        const entry = mode === 'direct_sow' ? start : growthDay(attributes.transplant_date || attributes.sow_date);
+        const planted = perennial ? growthDay(attributes.lifespan_start) : purchased ? entry : start;
+        // Calendar phases drive the badge independently of climate and nursery age.
+        const calendar = {
+            beforeStart: today != null && planted != null && today < planted,
+            transplantPercentage: null, transplantFraction: null, daysUntilTransplant: null,
+            bedGrowthPercentage: null, bedGrowthFraction: null, daysUntilHarvest: null,
+            germinationFraction: null, maturationFraction: null
+        };
         let overallPercentage = null, readinessFraction = null, daysUntilCompletion = null; // CHANGE: unavailable schedules cannot claim readiness or a completion countdown.
         const state = (stage, progress, basis, reason = '', areaProgress = progress) => ({ // NEW
+            ...calendar,
             stage, percentage: progress == null ? null : Math.min(99, Math.round(progress * 100)), // NEW: active stages never claim completion before their boundary.
             overallPercentage, readinessFraction, daysUntilCompletion, areaRatio: areaProgress == null ? 1 : 0.01 + 0.99 * areaProgress, basis, reason, todayISO // CHANGE
         }); // NEW
         const unavailable = reason => state('unavailable', null, 'unavailable', reason); // NEW
         const fraction = (from, to) => Math.max(0, Math.min(1, (today - from) / (to - from))); // NEW
-        /** Calendar readiness never resets at stage boundaries or rounds up before its endpoint. */ // CHANGE
-        const readinessPercentage = (from, to) => {
-            readinessFraction = today < from ? 0 : today >= to ? 1 : fraction(from, to);
-            return today >= to ? 100 : Math.min(99, Math.round(readinessFraction * 100));
-        }; // CHANGE
+        // Resolve zero-length intervals at the endpoint and reserve 100% for completed phases.
+        const elapsed = (from, to) => today < from ? 0 : today >= to ? 1 : fraction(from, to);
+        const percent = value => value === 1 ? 100 : Math.min(99, Math.round(value * 100));
         if (today == null) return unavailable('Current date is invalid.'); // NEW
-        const perennial = String(attributes.perennial) === '1' || !!attributes.lifespan_start; // NEW
         if (perennial) { // NEW
-            const planted = growthDay(attributes.lifespan_start); // NEW
             const duration = finiteNumberOrNull(attributes.days_maturity) > 0 ? Number(attributes.days_maturity) : finiteNumberOrNull(context.daysMaturity); // NEW
             if (planted == null || !(duration > 0)) return unavailable('Planting date or days to maturity is unavailable.'); // NEW
-            overallPercentage = readinessPercentage(planted, planted + duration); // CHANGE
+            readinessFraction = elapsed(planted, planted + duration);
+            overallPercentage = percent(readinessFraction);
             daysUntilCompletion = Math.max(0, Math.ceil(planted + duration - today)); // CHANGE: establishment ends at maturity; round partial calendar days up.
             if (today < planted) return state('planned', null, 'days to maturity', '', 0); // NEW
             if (today >= planted + duration) return state('established', null, 'days to maturity'); // NEW
             const p = fraction(planted, planted + duration); // NEW
             return state('establishing', p, 'days to maturity', 'Approximate establishment; maturity days may describe first harvest.', p * p * (3 - 2 * p)); // NEW
         } // NEW
-        const entry = growthDay(attributes.transplant_date || attributes.sow_date); // NEW
-        const purchased = ['transplant.purchased', 'transplant.outdoor', 'direct_sow.plug'].includes(normId(attributes.method_id)); // NEW
         const germ = growthDay(attributes.germ_date), growing = growthDay(growthStartISO(attributes, context)); // NEW
         const harvest = growthDay(attributes.harvest_start), end = growthDay(attributes.harvest_end); // NEW
-        const planted = purchased ? entry : start; // NEW
-        if (planted == null || growing == null || harvest == null || end == null || end < harvest || harvest < planted || (!purchased && (growing < planted || growing > harvest))) return unavailable('Growth and harvest dates are missing or out of order.'); // NEW
-        overallPercentage = readinessPercentage(planted, harvest); // CHANGE: annual readiness includes the seed stage and excludes the harvest window.
+        if (planted == null || entry == null || growing == null || harvest == null || end == null ||
+            entry < planted || harvest < entry || end < harvest || (!purchased && (growing < planted || growing > harvest))) {
+            return unavailable('Growth and harvest dates are missing or out of order.');
+        }
+        readinessFraction = elapsed(planted, harvest);
+        overallPercentage = percent(readinessFraction);
+        calendar.bedGrowthFraction = elapsed(entry, harvest);
+        calendar.bedGrowthPercentage = percent(calendar.bedGrowthFraction);
+        calendar.daysUntilHarvest = Math.max(0, harvest - today);
+        // A distinct earlier sow date also identifies propagation in legacy schedules without a method.
+        if (entry > planted && today >= planted && today <= entry && today < harvest) {
+            calendar.transplantFraction = elapsed(planted, entry);
+            calendar.transplantPercentage = percent(calendar.transplantFraction);
+            calendar.daysUntilTransplant = entry - today;
+        }
+        // Direct sowing counts from sow for the number, but turns yellow at germination.
+        const direct = mode === 'direct_sow' || (!mode && entry === planted);
+        if (direct && germ != null && germ > planted && germ <= harvest) {
+            if (today < germ) calendar.germinationFraction = elapsed(planted, germ);
+            calendar.maturationFraction = elapsed(germ, harvest);
+        } else calendar.maturationFraction = calendar.bedGrowthFraction;
         daysUntilCompletion = Math.max(0, end - today); // CHANGE: UTC calendar-day differences count to harvest end without daylight-saving shifts.
         if (today < planted) return state('planned', null, 'schedule dates', '', 0); // NEW
         if (!purchased && germ != null && today < germ) return state('seed', fraction(planted, germ), 'elapsed seed-stage days', '', 0); // NEW

@@ -55,6 +55,62 @@ app.whenReady().then(async () => { // NEW
         for (const name of ['Garden_Equipment.js', 'Garden_Task_Manager.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
         await initializeNativeGarden(win); // CHANGE: task types, tools and capabilities come from a real accepted native catalog.
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')) + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.
+        if (process.env.TRELLIS_EQUIPMENT_APPROVAL === '1') {
+            await run('const equipment=graph.__trellisEquipment;void 0;');
+            // Exercise the native reference database and editor holds. Stand in for the private
+            // account bridge, whose signed write/reopen is covered by trellis-garden-library.
+            await run(fs.readFileSync(path.join(webapp,'js/trellis-editing-holds.js'),'utf8'));
+            await run(`(async () => {
+                const refs = graph.__trellisReferences, C = TrellisReferenceCore;
+                const holds = TrellisEditingHolds.create({}, {isCollaborative:()=>false, status:message=>console.error(message)});
+                let accepted = refs.read(garden);
+                graph.__trellisProjectFormat = 2;
+                garden.value.setAttribute(C.ATTR, JSON.stringify(C.registerSnapshot(accepted)));
+                garden.value.removeAttribute('equipment_inventory_json');
+                for (const kind of C.CATALOGS) {
+                    const raw = garden.value.getAttribute(kind);
+                    if (raw) garden.value.setAttribute(kind, JSON.stringify(C.operationalOverlay(kind, JSON.parse(raw))));
+                }
+                window.stockWrites = [];
+                const starters = equipment.starterDefinitions();
+                const read = async () => ({garden:{diagramId:'fixture',gardenId:garden.id,name:'Benny Garden'},
+                    references:accepted,workspaceReferences:[accepted],revision:'one',canEdit:true,equipment:{items:[]},
+                    taskTypes:starters.task_type_registry_json,capabilities:starters.equipment_capability_registry_json});
+                window.trellisInventories = {read};
+                graph.__trellisSharing = {registerEditor: config=>holds.register(config),settleObjectEdits:async()=>{accepted=refs.read(garden);}};
+                window.TrellisOwnerWorkspace = {open:async()=>({managed:true, snapshot:await read(),gardenRef:(await read()).garden,
+                    assertCurrent(){},save:async command=>{
+                        const changes = C.equipmentChanges(accepted,[accepted],{equipment_inventory_json:command.equipment});
+                        if(changes.missing.length) throw Error('Unapproved tools');
+                        stockWrites.push(command.equipment.items);
+                    }})};
+                window.equipmentClick = label => {
+                    const button = [...document.querySelectorAll('button')].find(b=>b.textContent===label);
+                    if(!button) throw Error('Missing '+label);
+                    button.click();
+                };
+                await equipment.openDialog(garden);
+                equipmentClick('+ Add tool');
+                for(const item of equipment.listPresets().slice(0,18)) document.querySelector('input[value="'+item.id+'"]').click();
+                equipmentClick('Add to wishlist (18)');
+                document.querySelector('.trellis-eq-close').click();
+            })()`);
+            await run("equipmentClick('Commit changes')");
+            await delay(200);
+            assert.equal(await run("!!document.querySelector('.eq-approval') && !document.querySelector('[data-trellis-edit-decision]')"), true);
+            await capture('equipment-approval');
+            await run("equipmentClick('Approve & save')");
+            for (let i=0; i<100 && await run("!!document.querySelector('.trellis-eq-overlay') && !document.querySelector('.eq-save-error')"); i++) await delay(100);
+            const batch = await run(`({count:stockWrites.length,tools:stockWrites[0]?.length, wishlist:stockWrites[0]?.every(item=>item.status==='wishlist'),
+                closed:!document.querySelector('.trellis-eq-overlay'), error:document.querySelector('.eq-save-error')?.textContent,
+                privateStock:garden.value.hasAttribute('equipment_inventory_json'),
+                compact:TrellisReferenceCore.externalReference(JSON.parse(garden.value.getAttribute(TrellisReferenceCore.ATTR))),
+                decisions:graph.__trellisReferences.messages(garden).decisions.filter(d=>d.status==='accepted').length})`);
+            assert.deepEqual([batch.count,batch.tools,batch.wishlist,batch.closed,batch.decisions,!!batch.compact,batch.privateStock],[1,18,true,true,1,true,false],JSON.stringify(batch));
+            console.log('APPROVAL_RESULT:' + JSON.stringify(batch));
+            win.destroy(); app.exit(0);
+            return;
+        }
         await run(`const equipment=graph.__trellisEquipment, inventory=equipment.readEquipmentInventory(garden);
             inventory.forEach(item=>{
                 if(item.status==='owned') item.skillLevelRequired='none';
@@ -200,7 +256,7 @@ app.whenReady().then(async () => { // NEW
             const before = bedTask.value, preview = tools.querySelector('.trellis-task-equipment-preview').textContent;
             for (let i=0;i<3;i++) mxUtils.getXml(ui.editor.getGraphXml());
             graph.view.validate();
-            return {preview, replaced: before !== bedTask.value};
+            return {preview, replaced: before !== bedTask.value, priorIds: bedTask.getAttribute('task_equipment_ids', null), priorHours: bedTask.getAttribute('task_estimated_hours', null)};
         })()`);
         assert.equal(draft.replaced, true, 'native serialization exercises XML replacement');
         await capture('bed-preparation-tools');
@@ -216,7 +272,7 @@ app.whenReady().then(async () => { // NEW
             const read = cell => ({ids: JSON.parse(cell.getAttribute('task_equipment_ids', 'null'))?.sort(), hours:cell.getAttribute('task_estimated_hours')});
             const label = document.querySelector('${selector} summary').textContent, current = read(bedTask);
             historyManager.undo();
-            const undone = !bedTask.value.hasAttribute('task_equipment_ids') && !bedTask.value.hasAttribute('task_estimated_hours');
+            const undone = {ids: bedTask.getAttribute('task_equipment_ids', null), hours: bedTask.getAttribute('task_estimated_hours', null)};
             historyManager.redo();
             const redone = read(bedTask);
             const doc = mxUtils.parseXml(mxUtils.getXml(ui.editor.getGraphXml()));
@@ -227,7 +283,7 @@ app.whenReady().then(async () => { // NEW
         assert.deepEqual(saved.current.ids, ids);
         assert.ok(Number(saved.current.hours) > 0);
         assert.ok(draft.preview.includes('Estimated workload: ' + Math.round(Number(saved.current.hours)*60) + ' minutes'));
-        assert.equal(saved.undone, true);
+        assert.deepEqual(saved.undone, {ids:draft.priorIds, hours:draft.priorHours});
         assert.deepEqual(saved.redone, saved.current);
         assert.deepEqual(saved.reopened, saved.current);
         console.log('EQUIPMENT_RESULT:' + JSON.stringify({ desktop, narrow, selected, screenshots: output })); // NEW

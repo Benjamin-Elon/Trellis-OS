@@ -132,7 +132,18 @@ app.whenReady().then(async () => { // NEW
                     if (format === 'pdf') Object.assign(options, { allPages: '1', pageWidth: 827, pageHeight: 1169, pageScale: 1 }); // NEW
                     await exported.webContents.executeJavaScript('window.exportGraph=render(' + JSON.stringify(options) + ');void 0;'); // NEW
                     const cells = await exported.webContents.executeJavaScript('(()=>{const cells=Object.values(exportGraph.model.cells);return{circles:cells.filter(cell=>cell.getAttribute("plant_tiler")==="1").length,summaries:cells.filter(cell=>cell.getAttribute("lod_summary")==="1").length,caches:/data:image\\/(svg\\+xml|png)/.test(mxUtils.getXml(new mxCodec().encode(exportGraph.model)))?1:0};})()'); // CHANGE: neither image format may enter exported model data.
-                    assert.equal(cells.circles, 15); assert.equal(cells.summaries, 1); assert.equal(cells.caches, 0); report.exports.push({ format, ...cells }); // NEW
+                    const rendered = await exported.webContents.executeJavaScript(`(() => {
+                        const ids = key => Object.values(exportGraph.model.cells).filter(cell=>cell.getAttribute(key)==='1').map(cell=>cell.id).sort();
+                        return {circles:ids('plant_tiler'),summaries:ids('lod_summary')};
+                    })()`);
+                    const { live, canonical, projection } = report.verification.inventories;
+                    // A 155 × 125 cm bed has a 4 cm inset and 21 cm header. Each plant needs a full 30 cm pitch.
+                    const expected = Math.floor((155 - 8) / 30) * Math.floor((125 - 8 - 21) / 30);
+                    assert.equal(live.circles.length, expected);
+                    assert.deepEqual(canonical, live, 'Canonical XML must preserve planting and summary IDs');
+                    assert.deepEqual(projection, live, 'Projection must preserve planting and summary IDs');
+                    assert.deepEqual(rendered, live, format + ' must preserve planting and summary IDs');
+                    assert.equal(cells.circles, expected); assert.equal(cells.summaries, 1); assert.equal(cells.caches, 0); report.exports.push({ format, ...cells }); // NEW
                     if (format === 'png') fs.writeFileSync(path.join(pictures, 'planting-images-export.png'), (await exported.webContents.capturePage()).toPNG()); // NEW
                 } // NEW
             } finally { exported.destroy(); } // NEW

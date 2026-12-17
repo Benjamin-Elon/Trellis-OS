@@ -214,11 +214,12 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
                 if (intent?.command.kind === 'equipment.save' && facts.references.length) domain(() => { // CHANGE
                     const core = globalThis.TrellisReferenceCore, command = intent.command, selectedGarden = command.definitionGarden; // CHANGE
                     const reference = facts.referencesByGarden.get(canonical([selectedGarden?.pageId || '', selectedGarden?.gardenId || ''])) || facts.references[0]; // CHANGE
-                    const equipmentDefinitions = facts.references.flatMap(store => core.catalog(store, 'equipment_inventory_json')?.items || []); // CHANGE
-                    const operationFields = new Set(core.OPERATIONAL.equipment_inventory_json), sameDefinition = (record, definition) => Object.keys(definition).every(key => operationFields.has(key) || core.equal(definition[key], record[key])); // CHANGE
-                    if (equipmentDefinitions.length && command.equipment?.items?.some(row => !equipmentDefinitions.some(definition => definition.id === row.id && sameDefinition(row, definition)))) error('Accept new or changed equipment definitions through Garden references before saving the shared inventory. Your draft is preserved.'); // CHANGE
-                    const catalogs = { ...(command.taskTypes?.items.length ? { task_type_registry_json: command.taskTypes } : {}), ...(command.capabilities?.items.length ? { equipment_capability_registry_json: command.capabilities } : {}) }; // CHANGE
-                    if (Object.keys(catalogs).length && core.putCatalogBatch(reference, catalogs).current !== reference.current) error('Accept task and capability definition changes through Garden references first. Your draft is preserved.'); // CHANGE: private stock settings cannot bypass the existing definition authority.
+                    const changes = core.equipmentChanges(reference, facts.references, {
+                        equipment_inventory_json: command.equipment, task_type_registry_json: command.taskTypes,
+                        equipment_capability_registry_json: command.capabilities
+                    });
+                    if (changes.missing.length) error('Accept new or changed equipment definitions through Garden references before saving the shared inventory. Your draft is preserved.');
+                    if (Object.keys(changes.updates).length) error('Accept task and capability definition changes through Garden references first. Your draft is preserved.');
                 }); // CHANGE
                 let command; // CHANGE
                 if (intent) { // CHANGE

@@ -638,6 +638,7 @@ function makeHarness(options = {}) {
     vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     context.window.TrellisLocalView={install:() => ({registerPresentation(_name,adapter) { const api={refresh:() => adapter.restore()}; api.refresh(); return api; }})}; // NEW: renderer contract; canonical/Undo assertions live in shipped-mxGraph fixtures.
     vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-popup.js'), 'utf8'), context); // NEW: exercise the desktop dependency without changing unrelated legacy fixture assertions.
+    vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-overlay-viewport.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(TASK_MANAGER_PATH, "utf8"), context, { filename: TASK_MANAGER_PATH });
     const taskHooks = context.globalThis.__TRELLIS_TASK_MANAGER_TEST_HOOKS__;
     const runtimeHooks = context.globalThis.__TRELLIS_TASK_MANAGER_RUNTIME_TEST_HOOKS__;
@@ -687,6 +688,7 @@ function makeHarness(options = {}) {
     function dispatchMouse(type, cell, opts) { // NEW
         const event = new dom.window.MouseEvent(type.toLowerCase(), { bubbles: true, button: 0, detail: 1, clientX: 100, clientY: 120, ...opts }); // NEW
         Object.defineProperty(event, "target", { value: opts.target || container }); // NEW
+        if (opts.eventPath) event.composedPath = () => opts.eventPath;
         for (const axis of ["X", "Y"]) { // NEW
             Object.defineProperty(event, `graph${axis}`, { value: opts[`graph${axis}`] ?? event[`client${axis}`] }); // NEW
             Object.defineProperty(event, `model${axis}`, { value: opts[`model${axis}`] }); // NEW
@@ -1390,6 +1392,10 @@ test("task manager preserves assignments only across unique scheduler keys and r
     assert.deepEqual(unique.preserved, [{ key: "occurrence-a", roleIds: ["role-a", "role-b"] }]);
     assert.deepEqual(unique.retainMissing, []);
 
+    const shared = { schedulerTaskKey: "occurrence-a", source: { workflow_state: "STAGED", task_assignee_team_ids_json: '["crew"]' } };
+    assert.deepEqual(plain(hooks.planTaskAssignmentReplacement([shared], [{ scheduler_task_key: "occurrence-a" }])).preserved,
+        [{ key: "occurrence-a", roleIds: [], teamIds: ["crew"] }]);
+    assert.equal(hooks.planDifferentialTaskSync([shared], []).missing.length, 1);
     const ambiguous = plain(hooks.planTaskAssignmentReplacement([assigned], [{ scheduler_task_key: "occurrence-a" }, { scheduler_task_key: "occurrence-a" }]));
     assert.deepEqual(ambiguous.preserved, []);
     assert.equal(ambiguous.retainMissing.length, 1);
@@ -1465,6 +1471,51 @@ test("task manager selection overlays render above graph and defer until states 
     await nextTick();
 
     assert.equal(cardOverlay.style.display, "none");
+});
+
+test("card actions keep the selection offset beyond both horizontal edges", async () => {
+    const h = makeHarness({ svgOverlayPane: true });
+    const actions = h.document.querySelector(".trellis-task-selected-card-actions");
+    actions.getBoundingClientRect = () => ({ width: 300, height: 100 });
+    for (const x of [h.window.innerWidth + 50, -400, 150]) {
+        h.setState(h.card1, { x, y: 100, width: 120, height: 60 });
+        h.graph.setSelectionCell(h.card1);
+        await nextTick();
+        assert.equal(actions.style.left, (x + 20) + "px");
+        h.graph.setSelectionCell(null);
+        await nextTick();
+    }
+});
+
+test("selecting a card during zoom projects its state once and cancels a stale preview on commit", async () => {
+    const h = makeHarness({ svgOverlayPane: true });
+    const pane = h.document.createElement("div");
+    h.graph.view.getDrawPane = () => pane;
+    let pending;
+    h.window.requestAnimationFrame = callback => { pending = callback; return 1; };
+    h.window.cancelAnimationFrame = () => { pending = null; };
+    h.graph.view.scale = 1;
+    pane.style.transformOrigin = "100px 200px";
+    pane.style.transform = "scale(1.5)";
+    h.fireGraphEvent("zoomPreview", { factor: 1.5 });
+    h.setState(h.card1, { x: 130, y: 260, width: 120, height: 60 });
+    h.graph.setSelectionCell(h.card1);
+    await nextTick();
+    const actions = h.document.querySelector(".trellis-task-selected-card-actions");
+    assert.equal(actions.style.left, "165px");
+    assert.equal(actions.style.top, "389px");
+    pane.style.transform = "scale(2)";
+    h.fireGraphEvent("zoomPreview", { factor: 2 });
+    assert.equal(typeof pending, "function");
+    pane.style.transform = "";
+    h.graph.view.scale = 2;
+    h.graph.view.translate = { x: -50, y: -100 };
+    h.fireViewEvent("scaleAndTranslate");
+    await nextTick();
+    assert.equal(pending, null);
+    assert.equal(actions.style.translate, "");
+    assert.equal(actions.style.left, "180px");
+    assert.equal(actions.style.top, "449px");
 });
 
 test("task manager DOM overlays avoid SVG overlayPane hosts", async () => {
@@ -1956,6 +2007,119 @@ test("task manager day-lane overlay appears only for selected week day lanes", a
     assert.equal(buttonByText(overlay, "Close Day").getAttribute("data-trellis-button-variant"), "danger"); // NEW
     assert.match(buttonByText(overlay, "Close Day").getAttribute("style") || "", /background:\s*(?:#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
     assert.equal(buttonByText(overlay, "Open Day").style.display, "none");
+});
+
+test("week day controls follow repeated clicks and reset on a non-pointer selection", async () => {
+    const h = makeHarness({ svgOverlayPane: true });
+    const overlay = h.document.querySelector(".trellis-task-selected-day-lane-actions");
+    h.setState(h.weekSunLane, { x: 240, y: 28, width: 200, height: 320 });
+    h.setState(h.weekTueLane, { x: 650, y: 28, width: 200, height: 320 });
+    for (const [lane, clientX, clientY] of [
+        [h.weekSunLane, 300, 35], [h.weekSunLane, 370, 180], [h.weekSunLane, 320, 340], [h.weekTueLane, 700, 150]
+    ]) {
+        const point = { clientX, clientY };
+        h.mouseDown(lane, { ...point, selectOnDown: h.selectedCell !== lane });
+        if (clientY === 35) {
+            await nextTick();
+            assert.equal(overlay.style.display, "none", "do not flash below the lane before release");
+        }
+        h.mouseUp(lane, point);
+        await nextTick();
+        assert.equal(overlay.style.display, "flex");
+        assert.equal(overlay.style.left, (clientX + 8) + "px");
+        assert.equal(overlay.style.top, (clientY + 8) + "px");
+    }
+    h.graph.setSelectionCell(h.weekTueCard);
+    h.graph.setSelectionCell(h.weekTueLane);
+    await nextTick();
+    assert.equal(overlay.style.top, "357px");
+    setAttr(h.board, "task_view_mode", "FULL");
+    h.mouseDown(h.weekTueLane);
+    h.mouseUp(h.weekTueLane);
+    await nextTick();
+    assert.equal(overlay.style.display, "none");
+});
+
+test("a repeated day click survives native selection of the parent and replacement of the SVG target", async () => {
+    const h = makeHarness({ svgOverlayPane: true });
+    const lane = h.weekSunLane;
+    h.setState(lane, { x: 240, y: 28, width: 200, height: 320 });
+    h.graph.setSelectionCell(lane);
+    const target = h.document.createElementNS("http://www.w3.org/2000/svg", "path");
+    h.graph.container.appendChild(target);
+    const point = { clientX: 310, clientY: 160, target };
+    h.mouseDown(lane, point);
+    h.graph.setSelectionCell(h.board);
+    target.remove();
+    h.mouseUp(lane, { ...point, eventPath: [target, h.graph.container] });
+    await nextTick();
+    const overlay = h.document.querySelector(".trellis-task-selected-day-lane-actions");
+    assert.equal(h.selectedCell, lane);
+    assert.equal(overlay.style.display, "flex");
+    assert.equal(overlay.style.left, "318px");
+    assert.equal(overlay.style.top, "168px");
+});
+
+test("week day controls keep the horizontal click offset and flip vertically during zoom and pan", async () => {
+    const h = makeHarness({ svgOverlayPane: true });
+    const overlay = h.document.querySelector(".trellis-task-selected-day-lane-actions");
+    const container = h.graph.container;
+    container.getBoundingClientRect = () => ({ left: 20, top: 30 });
+    Object.defineProperties(container, { clientWidth: { value: 500 }, clientHeight: { value: 400 } });
+    Object.defineProperties(overlay, { offsetWidth: { value: 120 }, offsetHeight: { value: 90 } });
+    container.scrollLeft = 50;
+    container.scrollTop = 60;
+    h.setState(h.weekSunLane, { x: 350, y: 60, width: 200, height: 400 });
+    h.graph.view.scale = 1;
+    const point = { clientX: 510, clientY: 420 };
+    h.mouseDown(h.weekSunLane, point);
+    h.mouseUp(h.weekSunLane, point);
+    h.graph.setSelectionCell(h.weekSunLane);
+    await nextTick();
+    const check = (x, y) => assert.deepEqual([overlay.style.left, overlay.style.top], [x + "px", y + "px"]);
+    check(548, 450 - 90 - 8);
+    h.graph.view.scale = 0.5;
+    h.graph.view.translate = { x: 20, y: 40 };
+    h.fireViewEvent("scaleAndTranslate");
+    await nextTick();
+    check(288, 253);
+    h.fireViewEvent("repaint");
+    await nextTick();
+    check(288, 253);
+    h.graph.view.translate.x = 420;
+    h.fireViewEvent("translate");
+    await nextTick();
+    check(488, 253);
+    container.scrollLeft = 200;
+    container.dispatchEvent(new h.window.Event("scroll"));
+    await nextTick();
+    check(488, 253);
+});
+
+test("week day controls ignore drags, resizes, and card clicks", async () => {
+    const h = makeHarness();
+    const overlay = h.document.querySelector(".trellis-task-selected-day-lane-actions");
+    const lane = h.weekSunLane;
+    h.setState(lane, { x: 240, y: 28, width: 200, height: 320 });
+    h.mouseDown(lane, { selectOnDown: true, clientX: 270, clientY: 60 });
+    h.mouseUp(lane, { clientX: 270, clientY: 60 });
+    await nextTick();
+    for (const interrupt of [
+        () => h.mouseMove(lane, { clientX: 350 }),
+        () => h.fireGraphEvent("cellsResized", { cells: [lane] }),
+        () => h.fireGraphEvent("cellsMoved", { cells: [lane] })
+    ]) {
+        h.mouseDown(lane, { clientX: 300 });
+        interrupt();
+        h.mouseUp(lane, { clientX: 300 });
+        await nextTick();
+        assert.equal(overlay.style.left, "278px");
+        assert.equal(overlay.style.top, "68px");
+    }
+    h.mouseDown(h.weekTueCard, { selectOnDown: true });
+    h.mouseUp(h.weekTueCard);
+    await nextTick();
+    assert.equal(overlay.style.display, "none");
 });
 
 test("task manager day-lane overlay opens closes and adds breaks for selected day", async () => {
@@ -3783,7 +3947,7 @@ test("task manager assignment control enforces Week-mode single-board task eligi
     assert.equal(emptyAssign.style.display, "none");
 });
 
-test("task manager assignment picker groups linked roles, searches, and applies a single assignment", async () => {
+test("task manager assignment picker groups unassigned roles, searches, and applies a single assignment", async () => {
     const h = makeHarness();
     const alice = addRoleFixture(h, { id: "role-alice", name: "Alice", roleTitle: "Garden   Lead", legacy: true, image: "data:image/png;base64,test" });
     addRoleFixture(h, { id: "role-bob", name: "Bob", roleTitle: "garden lead" });
@@ -3818,7 +3982,7 @@ test("task manager assignment picker groups linked roles, searches, and applies 
     assert.match(picker.textContent, /Unnamed person/);
     assert.match(picker.textContent, /Unspecified role/);
     assert.doesNotMatch(picker.textContent, /Ignored/);
-    assert.equal(Array.from(picker.querySelectorAll("section")).filter(section => /garden\s+lead/i.test(section.firstChild.textContent)).length, 1);
+    assert.match(picker.querySelector("section").firstChild.textContent, /Unassigned/);
 
     const search = picker.querySelector("input[type='search']");
     search.value = "alice";
@@ -4164,7 +4328,7 @@ test('task planning series accepts clones but detects edits to the source and si
     }
 });
 
-test('task planning dropdowns save several tools, explicit no-tools and advisory suggestions without moving bookings', async () => { // NEW
+test('task planning dropdowns update booked minutes without changing dates or Full view geometry', async () => {
     const h = makeEquipmentTaskFixture(), card = h.card1; // NEW
     const booked = { start: attr(card, 'start'), end: attr(card, 'end'), geometry: { ...card.geometry } }; // NEW
     setAttr(card, 'schedule_start_minute', '480'); setAttr(card, 'schedule_duration_minutes', '90'); // NEW
@@ -4180,7 +4344,8 @@ test('task planning dropdowns save several tools, explicit no-tools and advisory
     assert.match(h.document.querySelector('.trellis-task-equipment-dropdown summary').textContent, /Selected tools: Pruners, Cart/); // NEW
     assert.ok(Number(attr(card, 'task_estimated_hours')) > 0); // NEW
     assert.equal(attr(card, 'start'), booked.start); assert.equal(attr(card, 'end'), booked.end); assert.deepEqual({ ...card.geometry }, booked.geometry); // NEW
-    assert.equal(attr(card, 'schedule_start_minute'), '480'); assert.equal(attr(card, 'schedule_duration_minutes'), '90'); // NEW
+    assert.equal(attr(card, 'schedule_start_minute'), '480');
+    assert.equal(attr(card, 'schedule_duration_minutes'), '75');
     await h.graph.__trellisTaskManager.applyTaskPlanningChange(card, { equipmentIds: [] }); // NEW
     assert.deepEqual(JSON.parse(attr(card, 'task_equipment_ids')), []); // NEW
     await h.graph.__trellisTaskManager.applyTaskPlanningChange(card, { equipmentIds: null }); // NEW
@@ -4321,13 +4486,124 @@ test('alert follow-up completion prompts once and resumes the ordinary task comm
 }); // NEW
 
 /** The real assignment picker keeps its DOM draft and uses the existing editor registry. */ // NEW
-test('Add team stages eligible roles, preserves individual assignees and reports unique open tasks', async t => {
+test('team picker syncs overlapping members, searches, and resolves live badge details and crew', async t => {
+    const h = makeHarness({ popup: true });
+    t.after(() => h.window.close());
+    const card = h.stagedCard, manager = h.graph.__trellisTaskManager;
+    const alice = addRoleFixture(h, {id: 'a', name: 'Alice', roleTitle: 'Gardener'}).role;
+    addRoleFixture(h, {id: 'b', name: 'Bob', roleTitle: 'Planter'});
+    const field = { id: 'field', cellId: 'team1', name: 'Field Crew', ids: ['a', 'b'] };
+    const other = { id: 'other', cellId: 'team2', name: 'Planting', ids: ['a'] };
+    const teams = [field, other];
+    h.window.Trellis.users = { assignmentTeams: () => teams };
+    h.setState(card, {x: 50, y: 60, width: 120, height: 60});
+    h.graph.setSelectionCell(card);
+    await nextTick();
+    const open = () => {
+        buttonStartingWith(h.document.querySelector('.trellis-task-selected-card-actions'), 'Assign to').click();
+        return h.document.querySelector('.trellis-task-assignee-picker');
+    };
+    const picker = open();
+    const search = picker.querySelector('input[type=search]');
+    const filter = value => { search.value = value; search.dispatchEvent(new h.window.Event('input')); };
+    const groups = picker.querySelectorAll('section');
+    assert.equal(groups[0].querySelector('button').getAttribute('aria-expanded'), 'false');
+    filter('planting');
+    assert.equal(groups[0].style.display, 'none');
+    assert.equal(groups[1].querySelector('button').getAttribute('aria-expanded'), 'true');
+    filter('gardener');
+    const checks = picker.querySelectorAll('input[aria-label="Alice Direct"]');
+    assert.equal(checks.length, 2);
+    checks[0].click();
+    assert.ok(checks[1].checked);
+    filter('');
+    groups[0].querySelector('button').click();
+    groups[0].querySelector('input').click();
+    groups[1].querySelector('input').click();
+    assert.match(groups[0].textContent, /via Field Crew, Planting/);
+    assert.equal(attr(card, 'task_assignee_team_ids_json'), null);
+    h.resetCounters();
+    buttonByText(picker, 'Apply').click();
+    await nextTick();
+    assert.equal(h.modelBeginUpdateCount, 1);
+    assert.deepEqual(JSON.parse(attr(card, 'task_assignee_team_ids_json')), ['field','other']);
+    assert.deepEqual(JSON.parse(attr(card, 'task_assignee_role_ids_json')), ['a']);
+    const crew = () => Array.from(manager.validPlanningAssigneeIds(card)).sort();
+    assert.deepEqual(crew(), ['a','b']);
+    assert.deepEqual(Array.from(manager.teamWorkload([alice])[0].assignees), ['a']);
+    setAttr(alice, 'trellis_role_user_id', 'worker');
+    setAttr(h.graph.getModel().getCell('b'), 'trellis_role_user_id', 'worker');
+    assert.equal(crew().length, 1);
+    setAttr(h.graph.getModel().getCell('b'), 'trellis_role_user_id', 'second-worker');
+    h.fireModelChange();
+    await nextTick();
+    assert.equal(h.document.querySelectorAll('.trellis-task-assignee-stack .trellis-task-team-badge').length, 2);
+    h.document.querySelector('.trellis-task-team-badge').click();
+    await nextTick();
+    const details = h.document.querySelector('.trellis-task-assignee-names-popover');
+    assert.match(details.textContent, /Field Crew.*Alice.*Bob.*Direct assignments/);
+    buttonByText(details, 'Edit assignments').click();
+    await nextTick();
+    const edit = h.document.querySelector('.trellis-task-assignee-picker');
+    assert.equal(edit.querySelector('section button').getAttribute('aria-expanded'), 'true');
+    buttonByText(edit, 'Cancel').click();
+    await nextTick();
+    field.ids = [];
+    assert.deepEqual(crew(), ['a']);
+    field.ids = ['b'];
+    assert.deepEqual(crew(), ['a','b']);
+    teams.shift();
+    assert.deepEqual(crew(), ['a']);
+    const unavailable = open();
+    assert.match(unavailable.textContent, /Unavailable assignments/);
+    unavailable.querySelector('input[aria-label*="Unavailable team"]').click();
+    buttonByText(unavailable, 'Apply').click();
+    await nextTick();
+    assert.deepEqual(JSON.parse(attr(card, 'task_assignee_team_ids_json')), ['other']);
+    assert.deepEqual(crew(), ['a']);
+});
+
+test('empty teams remain selectable in bulk and stale drafts cannot save', async t => {
+    const h = makeHarness({popup:true});
+    t.after(() => h.window.close());
+    const team = {id:'crew', name:'Harvest Crew', cellId:'team', ids:[]};
+    h.window.Trellis.users = {assignmentTeams: () => [team]};
+    const cards = [h.weekTueCard, h.weekTueCard2];
+    setAttr(cards[0], 'task_assignee_team_ids_json', '["crew"]');
+    cards.forEach((card,i) => h.setState(card, {x:690, y:60+70*i, width:120, height:60}));
+    h.graph.setSelectionCells(cards);
+    await nextTick();
+    const open = () => {
+        buttonStartingWith(h.document.querySelector('.trellis-task-selected-card-actions'), 'Assign to').click();
+        return h.document.querySelector('.trellis-task-assignee-picker');
+    };
+    const picker = open();
+    assert.match(picker.textContent, /No eligible members/);
+    const [existing, all] = picker.querySelectorAll('input[type=checkbox]');
+    assert.ok(existing.checked && !all.checked);
+    all.click();
+    assert.ok(existing.disabled);
+    buttonByText(picker, 'Apply').click();
+    await nextTick();
+    assert.equal(attr(cards[1], 'task_assignee_team_ids_json'), '["crew"]');
+    assert.equal(h.graph.__trellisTaskManager.teamWorkload([], ['crew']).length, 2);
+    const stale = open();
+    const fields = stale.querySelectorAll('input[type=checkbox]');
+    fields[1].click();
+    fields[0].click();
+    team.name = 'Renamed';
+    buttonByText(stale, 'Apply').click();
+    await nextTick();
+    assert.equal(attr(cards[0], 'task_assignee_team_ids_json'), '["crew"]');
+});
+
+test('Team checkbox persists team identity, preserves direct roles and reports unique open tasks', async t => {
     const h = makeHarness({ popup: true });
     t.after(() => h.window.close());
     const roles = ['Ada','Sam','Ali'].map(name => addRoleFixture(h, { id: 'test-' + name, name, roleTitle:'Seed starting' }).role);
     h.window.Trellis = h.window.Trellis || {};
     h.window.Trellis.users = {
-        assignmentTeams: roster => [{ name: 'Propagation', ids: roster.filter(p => p.id !== roles[2].id).map(p => p.id) }],
+        assignmentTeams: roster => [{ id: 'propagation', cellId: 'section', name: 'Propagation', ids: roster.filter(p => p.id !== roles[2].id).map(p => p.id) }],
         taskAccessWarnings: items => items.flatMap(item => item.roles.includes(roles[0]) ? ['Check Ada'] : [])
     };
     setAttr(h.stagedCard, 'task_assignee_role_ids_json', JSON.stringify([roles[2].id]));
@@ -4336,18 +4612,21 @@ test('Add team stages eligible roles, preserves individual assignees and reports
     await nextTick();
     buttonStartingWith(h.document.querySelector('.trellis-task-selected-card-actions'), 'Assign to').click();
     const picker = h.document.querySelector('.trellis-task-assignee-picker');
-    buttonByText(picker,'Add team').click();
+    picker.querySelector('section input[type=checkbox]').click();
     assert.match(picker.textContent,/Check Ada/);
     assert.deepEqual(JSON.parse(attr(h.stagedCard,'task_assignee_role_ids_json')),[roles[2].id]);
     buttonByText(picker, 'Apply').click();
     await nextTick();
-    assert.deepEqual(JSON.parse(attr(h.stagedCard,'task_assignee_role_ids_json')).sort(),roles.map(r => r.id).sort());
+    assert.deepEqual(JSON.parse(attr(h.stagedCard,'task_assignee_role_ids_json')), [roles[2].id]);
+    assert.deepEqual(JSON.parse(attr(h.stagedCard,'task_assignee_team_ids_json')), ['propagation']);
     const manager = h.graph.__trellisTaskManager;
     setAttr(h.stagedCard,'assigned_day','2020-01-01');
     const open = manager.teamWorkload(roles);
     assert.equal(open.length,1);
     assert.equal(open[0].overdue,true);
     assert.equal(open[0].assignees.length,3);
+    assert.equal(manager.teamWorkload([roles[0]], ['another-team']).length, 0);
+    assert.equal(manager.teamWorkload([roles[0]], ['propagation']).length, 1);
     setAttr(h.stagedCard,'workflow_state','DONE');
     assert.equal(manager.teamWorkload(roles).length,0);
 });

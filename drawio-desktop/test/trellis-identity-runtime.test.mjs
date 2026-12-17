@@ -2,6 +2,8 @@ import { fullImage } from './helpers/project-images.cjs'; // NEW: new project fi
 import { testHomeCity, testLicense } from './helpers/home-city.mjs'; // CHANGE
 // NEW: Real daemon identity pairing, catalog transfer, and selective diagram download.
 import test from 'node:test';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -18,9 +20,16 @@ test('real paired desktops download a garden and resume an interrupted signed fi
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-identity-runtime-')), addresses = new Map(), all = [];
     async function client(name) {
         const base = path.join(root, name), services = new Map();
+        const receivers = new Map();
         const transportFactory = async (identityId, profileRoot) => {
             if (!services.has(identityId)) {
-                const service = createSyncthingService({ userDataPath: profileRoot, profilePath: path.join(profileRoot, 'transport'), documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), ...loopbackPeer(addresses), fetch: async (url, input) => { // CHANGE
+                const service = createSyncthingService({
+                    spawn(executable, argv, options) {
+                        const owned = spawn(executable, argv, options);
+                        if (argv[0] === 'serve') receivers.set(identityId, owned);
+                        return owned;
+                    },
+                    userDataPath: profileRoot, profilePath: path.join(profileRoot, 'transport'), documentsPath: base, canvasesRoot: path.join(base, 'gardens', identityId), binaryRoot: path.join(project, 'vendor/syncthing'), setStartup: async () => {}, onLifecycle: entry => t.diagnostic('DAEMON_LIFECYCLE: ' + JSON.stringify(entry)), ...loopbackPeer(addresses), fetch: async (url, input) => { // CHANGE
                     if (input.method === 'PUT' && new URL(url).pathname === '/rest/config') { // NEW
                         const config = JSON.parse(input.body); Object.assign(config.options, { maxSendKbps: 128, maxRecvKbps: 128, limitBandwidthInLan: true }); input = { ...input, body: JSON.stringify(config) }; // NEW: keep a large loopback transfer observable before its atomic rename.
                     } // NEW
@@ -32,7 +41,7 @@ test('real paired desktops download a garden and resume an interrupted signed fi
         };
         const identities = createIdentityService({ listCities: async () => [testHomeCity], root: path.join(base, 'identities'), transportFactory, protectPending: text => text, unprotectPending: text => text, adoptTransport: async (oldId, newId, target) => { await services.get(oldId).stop(); services.delete(oldId); await fs.rename(path.join(base, 'identities', oldId, 'transport'), path.join(target, 'transport')); } }); // CHANGE: identities require a catalog home city.
         const library = createGardenLibraryService({ identities, legacyService: () => transportFactory('legacy', path.join(base, 'legacy')) });
-        return { identities, library };
+        return { identities, library, receivers };
     }
     t.after(() => cleanupRuntimeServices(all, root)); // CHANGE
     const a = await client('a'), b = await client('b');
@@ -54,18 +63,45 @@ test('real paired desktops download a garden and resume an interrupted signed fi
     const signed = await a.identities.signAction('field-work', { work }), bytes = Buffer.from(JSON.stringify(signed)); // NEW
     const relative = path.join('field', garden.entry.diagramId, workerId, 'work'), source = path.join(a.identities.metadataRoot(identityId), relative), receiver = path.join(b.identities.metadataRoot(identityId), relative), filename = signed.payload.id + '.json'; // NEW
     await fs.mkdir(source, { recursive: true }); await fs.writeFile(path.join(source, filename), bytes, { flag: 'wx' }); // NEW
-    let partial; // NEW
+    // Syncthing preallocates the temporary file. Its size cannot tell us whether
+    // the receiver has any useful blocks to resume. Count actual signed bytes.
+    function receivedBytes(content) {
+        const block = 128 * 1024;
+        let received = 0;
+        for (let start = 0; start < bytes.length; start += block) {
+            const chunk = bytes.subarray(start, start + block);
+            if (content.subarray(start, start + block).equals(chunk)) received += chunk.length;
+        }
+        return received;
+    }
+    let partial, downloadedBytes;
     await until(async () => { // NEW
         for (const name of await fs.readdir(receiver).catch(error => { if (error.code === 'ENOENT') return []; throw error; })) { // NEW
             if (!(name.startsWith('.syncthing.') || name.startsWith('~syncthing~')) || !name.endsWith('.tmp')) continue; // CHANGE: the real Windows engine uses a different temporary-file prefix.
-            const candidate = path.join(receiver, name); if ((await fs.stat(candidate)).size > 0) { partial = candidate; return true; } // NEW
+            const candidate = path.join(receiver, name);
+            downloadedBytes = receivedBytes(await fs.readFile(candidate));
+            if (downloadedBytes >= bytes.length / 2 && downloadedBytes < bytes.length) {
+                partial = candidate;
+                return true;
+            } // NEW
         } // NEW
         return false; // NEW
     }, 'Partial field-package download'); // CHANGE
     await assert.rejects(fs.stat(path.join(receiver, filename)), { code: 'ENOENT' }); // NEW
     assert.deepEqual(await b.library.verifiedRecords(identityId, receiver), [], 'An incomplete transfer must not enter the signed package inbox.'); // NEW
-    const transport = await b.identities.transport(identityId), stopped = await transport.stop({ deadline: Date.now() }); assert.equal(stopped.forced, true); // NEW: interrupt only the receiver's owned daemon without graceful transfer completion.
-    const preservedBytes = (await fs.stat(partial)).size; assert.ok(preservedBytes > 0); // NEW
+    // Interrupt only the receiver, immediately. A zero deadline for the entire
+    // service also prevents unrelated durable journals from draining safely.
+    const transport = await b.identities.transport(identityId), receiverProcess = b.receivers.get(identityId);
+    assert.ok(receiverProcess && receiverProcess.exitCode == null && receiverProcess.signalCode == null);
+    const closed = once(receiverProcess, 'close', { signal: t.signal });
+    assert.equal(receiverProcess.kill(), true);
+    const [result] = await Promise.all([transport.stop(), closed]);
+    assert.equal(result.ok, true);
+    assert.equal(receiverProcess.killed, true);
+    assert.ok(receiverProcess.signalCode || receiverProcess.exitCode !== 0, 'the receiver was forcibly interrupted');
+    const preservedBytes = receivedBytes(await fs.readFile(partial));
+    assert.ok(preservedBytes >= downloadedBytes && preservedBytes < bytes.length);
+    t.diagnostic('Interrupted field transfer ' + JSON.stringify({ downloadedBytes, preservedBytes, total: bytes.length })); // NEW
     await transport.start(); // NEW
     await until(async () => { try { return (await fs.stat(path.join(receiver, filename))).isFile(); } catch (error) { if (error.code === 'ENOENT') return false; throw error; } }, 'Resumed field-package download'); // CHANGE
     const received = await fs.readFile(path.join(receiver, filename)); assert.equal(crypto.createHash('sha256').update(received).digest('hex'), crypto.createHash('sha256').update(bytes).digest('hex')); // NEW

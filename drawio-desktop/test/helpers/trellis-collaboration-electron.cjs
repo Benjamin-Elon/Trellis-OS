@@ -44,7 +44,7 @@ app.whenReady().then(async () => { // NEW
         assert.deepEqual(await win.webContents.executeJavaScript("({count:document.querySelector('[data-canvas-people-count]').textContent,names:[...document.querySelectorAll('[data-canvas-people] li')].map(row=>row.textContent),management:document.querySelector('[data-sync-management]').open,advanced:document.querySelector('[data-sync-advanced]').open})"), { count: '2 people with this project open', names: ['Benny (you)', 'Alice'], management: false, advanced: false }); // CHANGE
         fs.writeFileSync(path.join(output, 'overview.png'), (await win.webContents.capturePage()).toPNG()); // NEW
         assert.equal(await win.webContents.executeJavaScript("(()=>{const g=document.querySelector('.trellis-coordination-grid'),a=g.children[0].getBoundingClientRect(),b=g.children[1].getBoundingClientRect();return a.right<=b.left&&Math.abs(a.top-b.top)<2})()"),true); // NEW
-        await click(win,'Coordination settings'); // CHANGE: activate within the original native input bounds before enlarging a hidden window.
+        await click(win,'Sharing settings'); // CHANGE: activate within the original native input bounds before enlarging a hidden window.
         assert.equal(await win.webContents.executeJavaScript("document.querySelector('[data-coordination-settings]').open"),true,'Native disclosure opens coordination settings'); // NEW
         win.setSize(1040,1100); await new Promise(resolve=>setTimeout(resolve,100)); // NEW: enlarge only the visual capture after native activation.
         fs.writeFileSync(path.join(output,'coordination-settings.png'),(await win.webContents.capturePage()).toPNG()); // NEW
@@ -60,7 +60,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').textContent.includes('Trellis hosted service')"),true); // NEW
         fs.writeFileSync(path.join(output,'hosted-overview.png'),(await win.webContents.capturePage()).toPNG()); // NEW
         await click(win,'Manage coverage'); // NEW
-        assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').getAttribute('aria-label')"),'Hosted project coordination'); // NEW
+        assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').getAttribute('aria-label')"),'Project hosting'); // NEW
         assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').textContent.includes('Hosted copy: Synchronized')"),true); // NEW
         fs.writeFileSync(path.join(output,'hosted-coverage.png'),(await win.webContents.capturePage()).toPNG()); // NEW
         await win.webContents.executeJavaScript("coordinationSnapshot.hosting={...coordinationSnapshot.hosting,state:'grace',endsAt:Date.now()+10*86400000};Trellis.sharing.showSharingDialog({coordination:true});void 0"); await new Promise(resolve=>setTimeout(resolve,80)); await click(win,'Manage coverage'); // NEW
@@ -74,7 +74,10 @@ app.whenReady().then(async () => { // NEW
         await click(win, 'Older entries'); assert.equal(await win.webContents.executeJavaScript("document.querySelector('[role=dialog]').textContent.includes('An archived entry is unavailable')"), true); // NEW
         assert.deepEqual(await win.webContents.executeJavaScript("calls.filter(call=>call.kind==='archive-page').map(call=>({limit:call.limit,before:call.before||null}))"), [{ limit: 30, before: null }, { limit: 30, before: 1 }]); // NEW
         fs.writeFileSync(path.join(output, 'archive.png'), (await win.webContents.capturePage()).toPNG()); await click(win, 'Back'); // NEW
-        await click(win, 'Advanced'); await click(win, 'Manage syncing'); await click(win, 'Approve a computer'); // CHANGE
+        // Computer approvals moved to the invitation inbox. Exercise native text entry in the signed offer form.
+        await win.webContents.executeJavaScript("Trellis.sharing.showSharingDialog({coordination:true});void 0");
+        await click(win, 'Manage coverage');
+        await win.webContents.executeJavaScript("document.querySelector('[role=dialog] textarea').closest('details').open=true;void 0");
         await win.webContents.executeJavaScript("['mousedown','mouseup','click','keydown','keypress','keyup'].forEach(type=>document.addEventListener(type,e=>{window.editorEvents++;e.preventDefault();document.getElementById('graph').focus();})); document.querySelector('textarea').focus();"); // NEW
         win.webContents.focus(); // NEW: hidden native fixtures must explicitly focus their web contents before keyboard injection.
         for (const character of 'approval-reply') win.webContents.sendInputEvent({ type: 'char', keyCode: character }); // NEW

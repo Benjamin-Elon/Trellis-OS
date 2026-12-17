@@ -6,7 +6,7 @@
     const ATTR = 'trellis_references_json', PROPOSALS = 'trellis_reference_proposals_json', PIN = 'trellis_reference_pin';
     const CATALOGS = ['equipment_inventory_json', 'task_type_registry_json', 'equipment_capability_registry_json', 'workload_model_json', 'irrigation_catalog_json', 'task_recipe_library_json', 'task_recipe_defaults_json', 'scheduler_climate_model_defaults_json', 'scheduler_climate_model_plant_overrides_json']; // CHANGE
     const OPERATIONAL = {
-        equipment_inventory_json: ['status', 'acquisitionMode', 'availability', 'availabilityStart', 'availabilityEnd', 'availabilityStartDate', 'availabilityEndDate', 'purchaseDate', 'replacementDate', 'replacementDateOverride', 'purchaseCost', 'purchasePrice', 'rentalCostPerDay', 'resaleValue', 'acquisitionCost', 'acquisitionDate', 'quantity', 'storageLocation', 'lastMaintenanceDate', 'storageNotes', 'notes'],
+        equipment_inventory_json: ['status', 'acquisitionMode', 'availability', 'availabilityStart', 'availabilityEnd', 'availabilityStartDate', 'availabilityEndDate', 'purchaseDate', 'replacementDate', 'replacementDateOverride', 'purchaseCost', 'purchasePrice', 'maintenanceCost', 'replacementCost', 'rentalCostPerDay', 'resaleValue', 'acquisitionCost', 'acquisitionDate', 'quantity', 'storageLocation', 'lastMaintenanceDate', 'storageNotes', 'notes'],
         irrigation_catalog_json: ['stockState', 'stockQuantity']
     };
     const clone = value => JSON.parse(JSON.stringify(value));
@@ -264,11 +264,49 @@
         if (Array.isArray(data.items)) data.items = data.items.map(item => Object.fromEntries(Object.entries(item).filter(([key]) => !fields.includes(key)))).sort((a, b) => String(a.id).localeCompare(String(b.id), 'en')); // CHANGE: catalog order is presentation; rules within a definition retain their order.
         delete data.updatedAt; return data;
     }
+    // Owner stock spans gardens. Only the selected garden supplies task and capability definitions.
+    function equipmentChanges(base, stores, catalogs) {
+        const kind = 'equipment_inventory_json';
+        const accepted = catalog(base, kind) || { version: 1, items: [] };
+        const definitions = stores.flatMap(store => catalogDefinition(kind, catalog(store, kind) || {items: []}).items);
+        const inventory = catalogDefinition(kind, catalogs[kind] || {items: []});
+        const missing = inventory.items.filter(row => !definitions.some(definition =>
+            definition.id === row.id && equal(definition, row)));
+        const updates = {};
+        if (missing.length) {
+            const rows = new Map(accepted.items.map(row => [row.id, row]));
+            for (const row of missing) rows.set(row.id, row);
+            updates[kind] = { ...accepted, items: [...rows.values()] };
+        }
+        for (const key of ['task_type_registry_json', 'equipment_capability_registry_json']) {
+            const value = catalogs[key];
+            if (value?.items.length && !equal(catalogDefinition(key, value), catalog(base, key))) updates[key] = catalogDefinition(key, value);
+        }
+        return { missing, updates };
+    }
+
+    // Scope the decision to this editor's batch. Never submit the user's unrelated reference draft.
+    function equipmentApproval(base, updates, actor, target) {
+        const candidate = putCatalogBatch(base, updates, {source: 'manual', author: actor});
+        const request = proposal(base, candidate, actor, target, target, 'Equipment definitions');
+        request.changes = request.changes.filter(change => !change.dependency || !base.manifests[base.current].heads[change.entityId]);
+        const result = review(base, request, request.changes.map(change => change.entityId));
+        assert(!result.conflicts.length, 'Resolve conflicting definitions in Garden references before saving.');
+        const decision = { id: uuid(), proposalId: request.id, actor, items: result.selected, status: 'accepted',
+            resolutions: {}, mappings: {}, plantingIds: [], before: base.current, after: result.store.current, at: new Date().toISOString() };
+        return { request, decision, store: result.store };
+    }
     function catalogChanges(store, kind, payload, provenance = {}, id = uuid) { // CHANGE: collect a batch before publishing or resolving cross-catalog dependencies.
         assert(CATALOGS.includes(kind), 'Unknown garden catalog.');
         const data = catalogDefinition(kind, payload);
         const old = Object.values(store.manifests[store.current].heads).map(rid => store.revisions[rid]).filter(rev => rev.kind === kind), changes = []; // CHANGE
-        function change(previous, value) { if (!previous || !equal(resolvePortableValue(store, store.manifests[store.current].heads, previous.data), value) || previous.retired) changes.push(revision(previous?.entityId || id(), kind, value, false, provenance, id)); } // CHANGE
+        function change(previous, value) {
+            const old = previous && resolvePortableValue(store, store.manifests[store.current].heads, previous.data);
+            // Preserve historical revisions that predate private replacement and maintenance costs.
+            if (kind === 'equipment_inventory_json' && old?.item && value.item && !previous.retired &&
+                equal(catalogDefinition(kind, { items: [old.item] }).items[0], value.item)) return;
+            if (!previous || !equal(old, value) || previous.retired) changes.push(revision(previous?.entityId || id(), kind, value, false, provenance, id));
+        } // CHANGE
         if (Array.isArray(data.items)) { // NEW: every reusable item can be selected and decided separately.
             const seen = checkCatalogIds(kind, data.items);
             for (const item of data.items) change(old.find(rev => rev.data.item?.id === item.id), { item });
@@ -848,7 +886,7 @@
                 const stored = parse(after.catalogs?.[kind], null), data = externalReference(parse(after.references, null)) ? mergeOperational(next, kind, stored) : stored; // CHANGE
                 if (externalReference(parse(after.references, null)) && stored) assert(equal(stored, operationalOverlay(kind, stored)), 'Reference operational overlays may contain only stock fields and item identities.'); // CHANGE
                 if (before.catalogs?.[kind] === after.catalogs?.[kind] && !changed) continue; // NEW
-                const accepted = catalog(next, kind); if (!accepted && !data) continue; assert(data && accepted && equal(catalogDefinition(kind, data), accepted), 'Reusable catalog definitions require owner acceptance.'); // CHANGE
+                const accepted = catalog(next, kind); if (!accepted && !data) continue; assert(data && accepted && equal(catalogDefinition(kind, data), catalogDefinition(kind, accepted)), 'Reusable catalog definitions require owner acceptance.'); // CHANGE
             } // NEW
         } // NEW
         return true; // NEW
@@ -856,5 +894,5 @@
     /** Compact operational overlays contain identities and mutable stock fields only. */ // NEW
     function operationalOverlay(kind, payload) { const names = OPERATIONAL[kind] || []; return { version: payload?.version || 1, items: (payload?.items || []).map(item => Object.fromEntries(['id', ...names].filter(key => item[key] !== undefined).map(key => [key, clone(item[key])]))).filter(item => Object.keys(item).length > 1) }; } // NEW
     function mergeOperational(store, kind, overlay) { const result = clone(catalog(store, kind)); if (!result) return result; if (result.items) for (const item of result.items) { const update = overlay?.items?.find(value => value.id === item.id); for (const key of OPERATIONAL[kind] || []) if (update?.[key] !== undefined) item[key] = clone(update[key]); } return result; } // NEW
-    root.TrellisReferenceCore = Object.freeze({ ATTR, PROPOSALS, PIN, CATALOGS, OPERATIONAL, UNSUPPORTED_GARDEN_FORMAT, requireGarden, canonical, equal, clone, freeze, uuid, identifier, references, validate, newStore, capture, project, rowByKey, publish, revision, catalogDefinition, putCatalog, putCatalogBatch, catalog, merge, proposal, validateProposal, review, mapProposal, recipeCopyPlan, compatibleRecipe, copyRecipe, retire, template, creationSnapshot, resetInventory, localToday, canRecalculate, validateTransition, logValid, externalReference, registerSnapshot, registerSnapshotAsync, resolveReference, cachedSnapshot, snapshotDigest, operationalOverlay, mergeOperational, defaultAccess, requireDefaultEdit, validateDefaultSave, newDefaultMatch, GARDEN_DEFAULT_ATTRIBUTES, validateGardenDefaultAttributes }); // CHANGE
+    root.TrellisReferenceCore = Object.freeze({ ATTR, PROPOSALS, PIN, CATALOGS, OPERATIONAL, UNSUPPORTED_GARDEN_FORMAT, requireGarden, canonical, equal, clone, freeze, uuid, identifier, references, validate, newStore, capture, project, rowByKey, publish, revision, catalogDefinition, equipmentChanges, equipmentApproval, putCatalog, putCatalogBatch, catalog, merge, proposal, validateProposal, review, mapProposal, recipeCopyPlan, compatibleRecipe, copyRecipe, retire, template, creationSnapshot, resetInventory, localToday, canRecalculate, validateTransition, logValid, externalReference, registerSnapshot, registerSnapshotAsync, resolveReference, cachedSnapshot, snapshotDigest, operationalOverlay, mergeOperational, defaultAccess, requireDefaultEdit, validateDefaultSave, newDefaultMatch, GARDEN_DEFAULT_ATTRIBUTES, validateGardenDefaultAttributes }); // CHANGE
 })(globalThis); // NEW

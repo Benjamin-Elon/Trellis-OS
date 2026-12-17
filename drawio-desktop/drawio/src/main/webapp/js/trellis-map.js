@@ -45,7 +45,73 @@
             }).catch(error => { pending = null; throw error; });
         return pending;
     }
-    const projection = { type:['interpolate',['linear'],['zoom'],4,'vertical-perspective',6,'mercator'] };
+    const mercatorZoom=6;
+    // A globe fit must satisfy the four screen edges and the horizon at
+    // the same zoom. MapLibre's fitBounds offsets before its globe rescale.
+    function fitGlobe(map,points,area,camera,maxZoom,bounds) {
+        if (camera.zoom>=mercatorZoom || !map.transform?.setTransitionState) return;
+        const tr=map.transform,rad=Math.PI/180,D=tr.cameraToCenterDistance;
+        const x=area.x-tr.width/2,y=area.y-tr.height/2;
+        const left=area.w/2-x,right=area.w/2+x,top=area.h/2-y,bottom=area.h/2+y;
+        const limit=Math.min(maxZoom,mercatorZoom-.001);
+        const vertices=points.map(([lng,lat])=>{
+            const r=Math.cos(lat*rad);
+            return [r*Math.sin(lng*rad),Math.sin(lat*rad),r*Math.cos(lng*rad)];
+        });
+        // For a north-up perspective globe, screen offset = tangent coordinate
+        // / (1/radius + depth/D). Each edge gives a bound on 1/radius.
+        function evaluate(lng,lat,outline) {
+            const sin=Math.sin(lng*rad),cos=Math.cos(lng*rad),s=Math.sin(lat*rad),c=Math.cos(lat*rad);
+            const unit=2*Math.PI*c/512;
+            let lo=unit/2**limit,hi=Infinity;
+            function edge(a,b) {
+                if (b>0) lo=Math.max(lo,a/b);
+                else if (b<0) hi=Math.min(hi,a/b);
+                else if (a>0) hi=-a;
+            }
+            for (const [u,v,w] of outline) {
+                const east=u*cos-w*sin,forward=u*sin+w*cos;
+                const north=v*c-forward*s,dot=forward*c+v*s,depth=(1-dot)/D;
+                lo=Math.max(lo,depth/Math.max(.001,dot-.00001));
+                edge(-east-left*depth,left);edge(east-right*depth,right);
+                edge(north-top*depth,top);edge(-north-bottom*depth,bottom);
+            }
+            const zoom=Math.max(Math.log2(c),Math.log2(unit/lo));
+            if (outline===vertices) return {center:[lng,lat],zoom,bearing:0};
+            let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+            for (const [u,v,w] of outline) {
+                const east=u*cos-w*sin,forward=u*sin+w*cos;
+                const north=v*c-forward*s,dot=forward*c+v*s;
+                const k=1/(lo+(1-dot)/D);
+                minX=Math.min(minX,east*k);maxX=Math.max(maxX,east*k);
+                minY=Math.min(minY,-north*k);maxY=Math.max(maxY,-north*k);
+            }
+            const error=Math.hypot((minX+maxX-2*x)/area.w,(minY+maxY-2*y)/area.h);
+
+            return {center:[lng,lat],zoom,bearing:0,score:lo*(1+error*2)+4*Math.max(0,lo-hi,lo-2*Math.PI/512)};
+        }
+        // Search on a bounded sample, then enforce the exact scale limits
+        // on the full perimeter so small islands cannot be missed.
+        const stride=Math.ceil(vertices.length/512);
+        const sample=vertices.filter((_,i)=>i%stride===0);
+        let best=evaluate(...camera.center,sample);
+        const [[west,south],[east,north]]=bounds;
+        const raw=evaluate(root.TrellisSpatial.wrap((west+east)/2),(south+north)/2,sample);
+        if (raw.score<best.score) best=raw;
+        for (let step=16;step>.0005;step/=2) {
+            for (let pass=0;pass<4;pass++) {
+                const [lng,lat]=best.center;
+                for (const i of [-step,0,step]) for (const j of [-step,0,step]) {
+                    if ((!i && !j) || Math.abs(lat+j)>85) continue;
+                    const next=evaluate(root.TrellisSpatial.wrap(lng+i),lat+j,sample);
+                    if (next.score<best.score) best=next;
+                }
+                if (best.center[0]===lng && best.center[1]===lat) break;
+            }
+        }
+        return evaluate(...best.center,vertices);
+    }
+    const projection = { type:['interpolate',['linear'],['zoom'],4,'vertical-perspective',mercatorZoom,'mercator'] };
     function style(world, globe) {
         return {version:8, projection:globe ? projection : {type:'mercator'}, sources:{
             world:{type:'geojson',data:world,maxzoom:8,tolerance:0.6},
@@ -64,11 +130,11 @@
         const canvas = document.createElement('canvas');
         host.replaceChildren(canvas);
         const ctx = canvas.getContext('2d'), listeners = new Map(), S=root.TrellisSpatial;
-        let z=1,b=0,c=[0,15],aerial=false,frame=0,drag;
+        let z=1,b=0,c=[0,15],aerial=false,frame=0,drag,wrapFit=false;
         const rad=Math.PI/180, north=lat=>Math.asinh(Math.tan(Math.max(-85.05112878,Math.min(85.05112878,lat))*rad));
         const size=()=>512*2**z;
-        function project(p) {
-            const x=(p[0]-c[0])*size()/360,y=(north(c[1])-north(p[1]))*size()/(2*Math.PI);
+        function project(p,offset=0) {
+            const x=(p[0]+offset-c[0])*size()/360,y=(north(c[1])-north(p[1]))*size()/(2*Math.PI);
             return {x:canvas.width/2+x*Math.cos(b*rad)+y*Math.sin(b*rad),
                 y:canvas.height/2+y*Math.cos(b*rad)-x*Math.sin(b*rad)};
         }
@@ -78,7 +144,7 @@
                 Math.atan(Math.sinh(north(c[1])-(y*Math.cos(b*rad)+x*Math.sin(b*rad))*2*Math.PI/size()))/rad];
         }
         const bounds=new WeakMap();
-        function path(points,fill,extent) {
+        function path(ctx,points,fill,extent) {
             let box=bounds.get(points);
             if(!box) {
                 let west=180,east=-180,south=90,north=-90;
@@ -90,7 +156,7 @@
             }
             if(box.east<extent.west || box.west>extent.east || box.north<extent.south || box.south>extent.north) return;
             ctx.beginPath();
-            for (const point of points) { const p=project(point);ctx.lineTo(p.x,p.y); }
+            for (const point of points) { const p=project(point,extent.offset);ctx.lineTo(p.x,p.y); }
             if(fill) ctx.fill();
             ctx.stroke();
         }
@@ -115,9 +181,9 @@
             const n=2**level, width=size()/n, cx=(c[0]+180)/360*n, cy=(1-north(c[1])/Math.PI)/2*n;
             const radius=Math.hypot(canvas.width,canvas.height)/width/2, result=[];
             for(let y=Math.max(0,Math.floor(cy-radius));y<=Math.min(n-1,Math.floor(cy+radius));y++)
-                for(let x=Math.max(0,Math.floor(cx-radius));x<=Math.min(n-1,Math.floor(cx+radius));x++){
-                    const tile=[level,x,y],key=(worldView?'earth/':'local/')+tile.join('/');
-                    result.push({tile,key,worldView,distance:Math.hypot(cx-x-.5,cy-y-.5)});
+                for(let x=Math.max(wrapFit?-n:0,Math.floor(cx-radius));x<=Math.min(wrapFit?2*n-1:n-1,Math.floor(cx+radius));x++){
+                    const tile=[level,(x+n)%n,y],key=(worldView?'earth/':'local/')+[level,x,y].join('/');
+                    result.push({tile,x,key,worldView,distance:Math.hypot(cx-x-.5,cy-y-.5)});
                 }
             return result.sort((a,b)=>a.distance-b.distance);
         }
@@ -135,7 +201,7 @@
             const fading=detail.some(t=>now-bitmaps.get(t.key)?.at<fade);
             for(const entry of [...bitmaps.values()].sort((a,b)=>a.tile[0]-b.tile[0])) {
                 if(!entry.bitmap || (!visible.has(entry.key) && (entry.worldView || !pending && !fading))) continue;
-                const [level,x,y]=entry.tile,n=2**level,w=size()/n;
+                const [level,,y]=entry.tile,x=entry.x,n=2**level,w=size()/n;
                 const left=(x-(c[0]+180)/360*n)*w,top=(y-(1-north(c[1])/Math.PI)/2*n)*w;
                 const edge=Math.hypot(canvas.width,canvas.height)/2;
                 if(left>edge || top>edge || left+w< -edge || top+w< -edge) continue;
@@ -204,17 +270,21 @@
             }
             if(!frame) raster();
         }
-        function vectors(fill) {
+        function vectors(ctx,fill,offset=0) {
             const radius=Math.hypot(canvas.width,canvas.height)/2+2;
-            const extent={west:c[0]-radius*360/size(),east:c[0]+radius*360/size(),
+            const extent={offset,west:c[0]-offset-radius*360/size(),east:c[0]-offset+radius*360/size(),
                 south:Math.atan(Math.sinh(north(c[1])-radius*2*Math.PI/size()))/rad,
                 north:Math.atan(Math.sinh(north(c[1])+radius*2*Math.PI/size()))/rad};
+            if (wrapFit && !offset) {
+                if (extent.west< -180) vectors(ctx,fill,-360);
+                if (extent.east>180) vectors(ctx,fill,360);
+            }
             ctx.fillStyle='#edf0dd';ctx.strokeStyle='#768581';
             for(const f of world.features) {
                 const g=f.geometry;
                 if(g.type==='MultiLineString'){
-                    if(z>=5 && z<15){ctx.strokeStyle='#ca984a';for(const line of g.coordinates) path(line,false,extent);}
-                } else for(const rings of g.type==='Polygon'?[g.coordinates]:g.coordinates) path(rings[0],fill,extent);
+                    if(z>=5 && z<15){ctx.strokeStyle='#ca984a';for(const line of g.coordinates) path(ctx,line,false,extent);}
+                } else for(const rings of g.type==='Polygon'?[g.coordinates]:g.coordinates) path(ctx,rings[0],fill,extent);
             }
         }
         function paint() {
@@ -223,17 +293,19 @@
             if(canvas.height!==host.clientHeight) canvas.height=host.clientHeight;
             if(!canvas.width || !canvas.height) return;
             if(!aerial || z<15) background();
-            ctx.fillStyle='#b7d5e1';ctx.fillRect(0,0,canvas.width,canvas.height);vectors(true);
-            if(aerial) {
-                if(base.width!==canvas.width) base.width=canvas.width;
-                if(base.height!==canvas.height) base.height=canvas.height;
-                base.getContext('2d').drawImage(canvas,0,0);
-                // Preserve the road/border overlay without redrawing world geometry per tile.
-                if(overlay.width!==canvas.width) overlay.width=canvas.width;
-                if(overlay.height!==canvas.height) overlay.height=canvas.height;
-                ctx.clearRect(0,0,canvas.width,canvas.height);vectors(false);
+            // Draw directly into the two reusable layers. Copying the display
+            // canvas into each layer can force a readback on every camera move.
+            if (aerial) for (const layer of [base,overlay]) {
+                if (layer.width!==canvas.width) layer.width=canvas.width;
+                if (layer.height!==canvas.height) layer.height=canvas.height;
+            }
+            const land=aerial?base.getContext('2d'):ctx;
+            land.fillStyle='#b7d5e1';land.fillRect(0,0,canvas.width,canvas.height);
+            vectors(land,true);
+            if (aerial) {
                 const lines=overlay.getContext('2d');
-                lines.clearRect(0,0,overlay.width,overlay.height);lines.drawImage(canvas,0,0);
+                lines.clearRect(0,0,overlay.width,overlay.height);
+                vectors(lines,false);
             } else notice('Flat map');
             raster();
             listeners.get('move')?.();
@@ -270,7 +342,9 @@
         canvas.onpointerdown=e=>{stop();drag=e.pointerId;canvas.setPointerCapture(drag);};
         canvas.onpointermove=e=>{if(drag===e.pointerId)jumpTo({center:unproject([canvas.width/2-e.movementX,canvas.height/2-e.movementY])});};
         canvas.onlostpointercapture=()=>{drag=null;};
-        const map={project,unproject,jumpTo,easeTo,isEasing:()=>!!animation,getZoom:()=>z,getBearing:()=>b,getCenter:()=>({lng:c[0],lat:c[1]}),
+        const map={capabilities:{backend:'Software',vectorStreets:false,moveEnd:false,offsetZoom:false,
+            wrapFit(value){if (wrapFit!==value) {wrapFit=value;refresh();}}},
+            project:p=>project(p),unproject,jumpTo,easeTo,stop,isEasing:()=>!!animation,getZoom:()=>z,getBearing:()=>b,getCenter:()=>({lng:c[0],lat:c[1]}),
             setBearing:bearing=>jumpTo({bearing}),on:(name,fn)=>listeners.set(name,fn),resize:refresh,
             zoomTo:zoom=>jumpTo({zoom}),zoomIn:()=>jumpTo({zoom:z+1}),zoomOut:()=>jumpTo({zoom:z-1}),
             fitBounds:([[w,s],[e,n]],options)=>easeTo({center:[(w+e)/2,Math.atan(Math.sinh((north(n)+north(s))/2))/rad],bearing:0,duration:options.duration,
@@ -285,8 +359,9 @@
     }
     /** One camera is retained when the basemap changes. Never issue archive or network reads for hidden layers. */
     async function create(host, storage, notice,level=0) {
-        const {gl}=await load(),world=blank;
-        if (level>=2) return software(host,world,storage,notice); // NEW
+        const world=blank;
+        if (level>=2) return software(host,world,storage,notice);
+        const {gl}=await load();
         const protocol = 'region' + Math.random().toString(36).slice(2);
         let map, aerial=false, flat=level===1, missing='', disposed=false;
         let regionalZoom,streetZoom,empty,requestedWorld=false;
@@ -324,6 +399,12 @@
             host.replaceChildren(); flat = true;
             try { map = start(false); } catch(error) { gl.removeProtocol(protocol); return software(host,world,storage,notice); }
         }
+        map.keyboard.disableRotation();
+        map.capabilities={backend:'MapLibre',vectorStreets:true,moveEnd:true,offsetZoom:true,
+            wrapFit(value){if (map.getRenderWorldCopies()!==value) map.setRenderWorldCopies(value);},
+            fitGlobe:(...args)=>flat?undefined:fitGlobe(map,...args),
+            // A burst can cross the boundary before MapLibre renders the next projection.
+            usesGlobe:(from,to)=>!flat && (Math.min(from,to)<mercatorZoom || !!map.transform?.isGlobeRendering)};
         map.on('error', event => {
             if (!flat && /projection|globe|shader/i.test(event.error?.message)) {
                 flat = true; map.setProjection({type:'mercator'}); sync();

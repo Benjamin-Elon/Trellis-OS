@@ -12,8 +12,10 @@ async function initialize(run) { // CHANGE
             graph.model.beginUpdate(); // CHANGE
             try { // CHANGE: create an ordinary fixture directly, without invoking the new-garden settings wizard.
                 window.highlightGarden=graph.insertVertex(null,'highlight-garden',value({label:'Garden',garden_module:1,linkedTo:'highlight-team,highlight-task,highlight-roadmap'}),100,100,450,350,'swimlane;module=1;whiteSpace=wrap;html=1;'); // CHANGE
+                if (!highlightGarden) throw Error('Diagram rejected the highlight garden');
                 window.highlightMembers=[highlightGarden,...['team','task','roadmap'].map((kind,index)=>graph.insertVertex(null,'highlight-'+kind,value({label:kind,[kind+'_module']:1,trellis_garden_module_id:highlightGarden.id,linkedTo:highlightGarden.id}),650,100+index*220,180,150,'swimlane;module=1;whiteSpace=wrap;html=1;'))]; // CHANGE
             } finally { graph.model.endUpdate(); } // CHANGE
+            if (highlightMembers.some(cell=>!cell || graph.model.getCell(cell.id)!==cell)) throw Error('Highlight fixture could not retain all four modules');
             window.outline=cell=>{const root=graph.view.getState(cell)?.shape?.node;return root?.querySelector('path, rect')||root;}; // CHANGE
             const probe=document.createElement('div');probe.style.stroke='#2563eb';window.highlightBlue=probe.style.stroke; // CHANGE
             window.expectedHighlights=()=>{const cells=graph.getSelectionCells();if(cells.length!==1||!highlightMembers.includes(cells[0]))return [];return cells[0]===highlightGarden?highlightMembers:[cells[0],highlightGarden];}; // CHANGE

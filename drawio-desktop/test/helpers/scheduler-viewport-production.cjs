@@ -30,7 +30,7 @@ async function initialize() { // CHANGE
     window.viewportState = () => viewportOwner().getSession(); // CHANGE
     window.viewportButton = label => [...(viewportState()?.editor?.column || graph.container).querySelectorAll('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label); // CHANGE
     window.viewportAuthored = () => JSON.stringify({ xml: graph.__trellisLocalView.canonical(() => mxUtils.getXml(new mxCodec().encode(graph.model))), count: undo.history.length, index: undo.indexOfNextAdd }); // CHANGE: compare authored cells, excluding regenerated local LOD summaries.
-    window.viewportCalls = []; // CHANGE
+    window.viewportCalls = [];
     const original = graph.view.scaleAndTranslate; // CHANGE
     graph.view.scaleAndTranslate = function (scale, x, y) { // CHANGE
         const result = original.apply(this, arguments); // CHANGE
@@ -54,7 +54,8 @@ async function prepareView(scale) { // CHANGE
 /** Check projected bed placement against the fit equation independently of the camera's translation representation. */ // CHANGE
 function verify(snapshot, name) { // CHANGE
     const { actual, fitted, host, bed, column, occupancy } = snapshot; // CHANGE
-    assert.ok(fitted, name + ' completed camera fit'); // CHANGE
+    assert.ok(fitted, name + ' completed camera fit');
+    assert.equal(actual.scale, fitted.scale, name + ' retains scheduler fit after sidebar layout'); // CHANGE
     const offset = view => ({ x: view.scale * view.x - view.left, y: view.scale * view.y - view.top }); // CHANGE
     const expected = offset(snapshot.expected), observed = offset(actual); // CHANGE
     assert.ok(Math.abs(observed.x - expected.x) <= 2 && Math.abs(observed.y - expected.y) <= 2, name + ' screen offsets: ' + JSON.stringify(snapshot)); // CHANGE
@@ -151,30 +152,11 @@ module.exports = async function ({ run, win, until }) { // CHANGE
         window.unmountMap=graph.__trellisGeographic.mount(selector);
         window.pickMap=name=>[...selector.querySelectorAll('button')].find(button=>button.textContent===name).click();
         pickMap('Map');void 0`);
-    await until(()=>run('graph.__trellisGeographic.editing()===viewportBed.parent'),'geographic scheduling context');
-    const output = require('node:path').resolve(__dirname,'../../.test-artifacts/scheduler-canvas',String(process.pid));
-    const fs = require('node:fs');
-    fs.mkdirSync(output,{recursive:true});
-    async function capture(name) {
-        await new Promise(resolve=>setTimeout(resolve,750));
-        fs.writeFileSync(require('node:path').join(output,name+'.png'),(await win.webContents.capturePage()).toPNG());
-    }
+    await until(()=>run('graph.__trellisGeographic.active() && !!document.querySelector(".trellis-map-pin")'),'geographic garden preview');
     await run('graph.setSelectionCell(viewportBed);USL.scheduler.showOccupancy(smokeUi,viewportBed,{year:2026}).then(()=>true)');
-    await capture('map-browsing');
-    await run('graph.container.querySelector("[data-scheduling-action=edit]").click();void 0');
-    await settle();
-    await capture('map-scheduling');
-    const mapEntry=await run('viewportState().entry');
-    await run('graph.zoomIn();void 0');
-    await capture('map-zoom');
-    assert.ok(await run(`(()=>{const s=viewportState(),p=s.workspace.preview,v=graph.view,c=graph.container,f=s.subject.focus;
-        return graph.__trellisGeographic.editing()===viewportBed.parent && s.focus.relative>1 &&
-            Math.abs((f.x+v.translate.x)*v.scale-c.scrollLeft-p.x-p.width/2)<2 &&
-            Math.abs((f.y+v.translate.y)*v.scale-c.scrollTop-p.y-p.height/2)<2;})()`),'map zoom stays centered');
-    await run('viewportButton("Cancel").click();void 0');
-    await capture('map-restored');
-    const mapExit=await run('TrellisSchedulerCanvas.captureViewport(graph)');
-    for (const [axis,scroll] of [['x','left'],['y','top']]) assert.ok(Math.abs(mapExit.scale*mapExit[axis]-mapExit[scroll]-(mapEntry.scale*mapEntry[axis]-mapEntry[scroll]))<2,'map camera returns');
+    // Explore suppresses scheduling. Waiting for a fitted editor here requires the very session this check forbids.
+    await run('frames()');
+    assert.ok(await run('!viewportState() && !graph.getSelectionCount() && !graph.container.querySelector("[data-scheduling-action=edit]")'),'Explore suppresses bed occupancy');
     await run('pickMap("Diagram");unmountMap();void 0');
     await run('Promise.resolve(smokeUi.fileLoaded(null,true))'); // CHANGE
     console.log('SCHEDULER_VIEWPORT_PRODUCTION_OK'); // CHANGE

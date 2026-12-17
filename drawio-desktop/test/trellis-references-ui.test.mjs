@@ -37,6 +37,7 @@ function fixture(t, storage, fileHandlers = {}, recipeScope = false) { // CHANGE
     h.ui.showDialog = (panel, _width, _height, _modal, _closable, onClose) => { w.document.body.appendChild(panel); dialogs.push({ panel, onClose }); h.ui.dialog = { container: panel }; };
     h.ui.hideDialog = () => { const dialog = dialogs.pop(); if (dialog) { dialog.panel.remove(); dialog.onClose?.(); } h.ui.dialog = dialogs.length ? { container: dialogs.at(-1).panel } : null; };
     function load(relative) { w.eval(fs.readFileSync(new URL(relative, webapp), 'utf8')); }
+    load('js/trellis-spatial.js'); load('js/trellis-garden-placement.js');
     load('js/trellis-reference-core.js'); load('js/trellis-garden-home.js'); load('plugins/garden_planner_plugins/Garden_References.js'); // CHANGE: Settings uses the production save-feedback lifecycle.
     const C = w.TrellisReferenceCore, api = h.graph.__trellisReferences;
     function attrs(cell, values) { const node = cell.value?.nodeType === 1 ? cell.value.cloneNode(true) : w.mxUtils.createXmlDocument().createElement('object'); Object.entries(values).forEach(([key, value]) => node.setAttribute(key, value)); model.setValue(cell, node); }
@@ -253,7 +254,6 @@ test('project city manager saves a new record independently and setup preserves 
 
 function starterLocationFixture(t) {
     const h = settingsFixture(t);
-    h.load('js/trellis-spatial.js');
     h.load('js/trellis-location-editor.js');
     return h;
 }
@@ -279,7 +279,8 @@ async function gardenCreationFixture(t) {
             name:panel.querySelector('input[type=text]'), template:panel.querySelector('select'),
             units:panel.querySelector('[aria-label="Display units"]'), finish:button('Create Garden')};
     }
-    const xml = () => w.mxUtils.getXml(new w.mxCodec().encode(h.model));
+    // Compare the authored diagram after undo. The live graph also contains personal folds.
+    const xml = () => w.mxUtils.getXml(ui.getXmlFileData());
     return {...h, source, L, open, xml};
 }
 
@@ -320,7 +321,7 @@ function drivePlacement(h,change) {
     const {graph,w} = h;
     graph.__trellisGeographic = {async pickLocation(request) {
         const host=w.document.createElement('div'), form=w.document.createElement('div');
-        const map={jumpTo(){},getZoom:()=>18,project:()=>({x:50,y:50}),getCenter:()=>({lng:0,lat:0})};
+        const map={jumpTo(){},getBearing:()=>0,getZoom:()=>18,project:()=>({x:50,y:50}),getCenter:()=>({lng:0,lat:0})};
         const draft=request.mount(form,{host,map});
         try {
             const result=await change(draft,form,request);
@@ -451,6 +452,8 @@ test('additional garden accepts city-only defaults in two clicks and undoes its 
     assert.equal(h.dialogs.length, 0, form.panel.querySelector('.trellis-settings-error').textContent);
     const cell = graph.getSelectionCell();
     assert.notEqual(cell, source);
+    assert.equal(graph.isCellCollapsed(cell), false);
+    assert.equal(graph.isCellCollapsed(source), true);
     assert.equal(cell.getAttribute('trellis_reference_pending'), '0');
     assert.equal(cell.getAttribute('trellis_owner_user_id'), 'owner');
     assert.ok(L.gardenRecord(cell).approximate && L.gardenRecord(cell).useProject);
@@ -1331,7 +1334,7 @@ test('an illustrated wishlist item can be reviewed without publishing private st
     Object.assign(tool, { id:'personal_fork', purchaseCost:91, notes:'private note' });
     const taskTypes = h.api.catalog(garden,'task_type_registry_json').items;
     const capabilities = h.api.catalog(garden,'equipment_capability_registry_json').items;
-    const candidate = equipment.__test.equipmentCandidate(base, [[tool], taskTypes, capabilities], [[],taskTypes,capabilities]);
+    const candidate = equipment.__test.equipmentCandidate(base, [[tool], taskTypes, capabilities]);
     const proposal = h.api.submit(garden,garden,base,candidate);
     assert.equal(proposal.changes.filter(change=>!change.dependency).length,1);
     assert.ok(!JSON.stringify(proposal).includes('private note'));
@@ -1430,7 +1433,7 @@ test('legacy task-type links convert without writes and accepted empty links do 
     assert.equal(raw.taskTypeLinksVersion, undefined); assert.equal(raw.relevantTaskTypes.length, 0); // NEW
 }); // NEW
 
-test('real task series planning changes use one undoable model edit and leave schedule bookings intact', async t => { // NEW
+test('series planning recalculates each booking in one undoable model edit', async t => {
     const h = fixture(t); // NEW
     for (const name of ['Garden_Equipment.js', 'Garden_Scheduler_Shared_Core.js', 'Garden_Scheduler_Annual_Core.js', 'Garden_Scheduler_Perennial_Core.js', 'Garden_Scheduler_Dialog.js']) h.load('plugins/garden_planner_plugins/' + name); // NEW
     const garden = h.garden('planning-undo'); await h.initialize(garden); // NEW
@@ -1456,12 +1459,14 @@ test('real task series planning changes use one undoable model edit and leave sc
     for (const cell of [source, ...tasks]) cell.value = cell.value.cloneNode(true);
     await saving;
     await new Promise(resolve => setTimeout(resolve, 30)); // NEW: metadata changes must not queue a later schedule repair.
-    tasks.forEach((task, index) => assert.deepEqual({ parent: task.parent, x: task.geometry.x, y: task.geometry.y, width: task.geometry.width, height: task.geometry.height, start: task.getAttribute('schedule_start_minute'), duration: task.getAttribute('schedule_duration_minutes') }, bookings[index])); // NEW
+    tasks.forEach((task, index) => assert.deepEqual({ parent: task.parent, x: task.geometry.x, y: task.geometry.y, width: task.geometry.width, height: task.geometry.height, start: task.getAttribute('schedule_start_minute'), duration: task.getAttribute('schedule_duration_minutes') }, { ...bookings[index], duration: '105' }));
     assert.equal(JSON.parse(source.getAttribute('task_template_json')).rules[0].taskTypeId, 'pruning'); // NEW
     assert.ok(tasks.every(task => task.getAttribute('task_type_id') === 'pruning')); // NEW
     for (const task of tasks) assert.equal(task.getAttribute('start'), '2030-04-01'); // NEW
     h.undoManager.undo(); assert.equal(source.getAttribute('task_template_json'), before); assert.ok(tasks.every(task => task.getAttribute('task_type_id') === 'direct_sowing')); // NEW
+    assert.ok(tasks.every(task => task.getAttribute('schedule_duration_minutes') === '90'));
     h.undoManager.redo(); assert.ok(tasks.every(task => task.getAttribute('task_type_id') === 'pruning')); // NEW
+    assert.ok(tasks.every(task => task.getAttribute('schedule_duration_minutes') === '105'));
 }); // NEW
 
 

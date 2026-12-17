@@ -226,7 +226,7 @@ Draw.loadPlugin(function (ui) {
         cachedHost = (pane && getComputedStyle(pane).position === 'absolute') ? pane : graph.container;
         return cachedHost;
     }
-    listenMx(graph.getView(), mxEvent.REPAINT, () => { cachedHost = null; }); // CHANGE
+    if (mxEvent.REPAINT) listenMx(graph.getView(), mxEvent.REPAINT, () => { cachedHost = null; }); // CHANGE
 
 
     // -------------------- Geometry & overlap --------------------
@@ -1416,7 +1416,7 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         const visible = visibleBedUnitButtons(row); // CHANGE
         const w = visible.length * (BTN_SIZE + SELECT_BUTTON_GAP) - SELECT_BUTTON_GAP; // NEW
-        let x = Math.max(0, Math.round(box.x - BTN_SIZE - BTN_INSET + SELECT_BUTTON_DRAG_HANDLE_SLOT)); // CHANGE
+        const x = Math.round(box.x - BTN_SIZE - BTN_INSET + SELECT_BUTTON_DRAG_HANDLE_SLOT);
         let y = Math.round(box.y - BTN_SIZE - BTN_INSET); // CHANGE
         if (hovered) { // NEW
             const { scrollLeft, scrollTop, clientWidth, clientHeight } = graph.container; // NEW
@@ -1427,7 +1427,6 @@ Draw.loadPlugin(function (ui) {
                 return; // NEW
             } // NEW
             if (y < scrollTop || x + w > right) y = Math.min(bottom - BTN_SIZE, Math.max(scrollTop, Math.round(box.y))); // NEW: sit inside the bed when the outside row would be clipped.
-            x = Math.max(scrollLeft, Math.min(x, right - w)); // NEW
             const selected = selectedBedSelectors.bounds; // NEW
             if (selected && x < selected.x + selected.w && x + w > selected.x && y < selected.y + BTN_SIZE && y + BTN_SIZE > selected.y) { // NEW
                 y = selected.y + BTN_SIZE + SELECT_BUTTON_GAP; // NEW: keep both close beds' buttons clickable.
@@ -1437,6 +1436,7 @@ Draw.loadPlugin(function (ui) {
         visible.forEach((b, index) => {
             b.style.left = (x + index * (BTN_SIZE + SELECT_BUTTON_GAP)) + 'px'; // CHANGE
             b.style.top = y + 'px';
+            graph.__trellisOverlayViewport?.pin(b, box.x, box.y);
         });
     }
 
@@ -2146,11 +2146,10 @@ Draw.loadPlugin(function (ui) {
         if (graph.__trellisOverlayVisibility?.isSuppressed()) return; // NEW: restore measures the retained preview before paint.
         const width = preview.width;
         preview.panel.style.display = '';
-        const minLeft = (graph.container.scrollLeft || 0) + 8; // CHANGE
-        const maxLeft = minLeft + Math.max(0, (graph.container.clientWidth || window.innerWidth || MINI_RAIL_MAX_W) - width - 16); // CHANGE
-        preview.panel.style.left = Math.round(clampNumber(bedState.x + bedState.width / 2 - width / 2, minLeft, maxLeft)) + 'px'; // CHANGE: keep the panel reachable near either canvas edge.
+        preview.panel.style.left = Math.round(bedState.x + (bedState.width - width) / 2) + 'px';
         const height = preview.panel.offsetHeight || 170 + Math.min(240, preview.occupancy.items.length * 24) + (preview.details.hidden ? 0 : 125);
         preview.panel.style.top = Math.round(bedState.y - height - MINI_RAIL_GAP) + 'px';
+        graph.__trellisOverlayViewport?.pin(preview.panel, bedState.x + bedState.width / 2, bedState.y);
     } // CHANGE
 
     /** Owner-scoped presentation contract. Coverage and occupancy share one scroll container and fixed track width. */ // CHANGE
@@ -2446,6 +2445,7 @@ Draw.loadPlugin(function (ui) {
             el.style.left = Math.round(clampNumber(center.x - BTN_SIZE / 2, minLeft, maxLeft)) + 'px';
             el.style.top = Math.round(clampNumber(center.y - BTN_SIZE / 2, minTop, maxTop)) + 'px';
             el.style.display = '';
+            graph.__trellisOverlayViewport?.pin(el, center.x, center.y);
         }
     }
 
@@ -2460,10 +2460,12 @@ Draw.loadPlugin(function (ui) {
         if (st.btnPrev) {
             st.btnPrev.style.left = Math.round(box.x - BTN_SIZE - BTN_INSET) + 'px';
             st.btnPrev.style.top = Math.round(midY - BTN_SIZE / 2) + 'px';
+            graph.__trellisOverlayViewport?.pin(st.btnPrev, box.x, midY);
         }
         if (st.btnNext) {
             st.btnNext.style.left = Math.round(box.x + box.w + BTN_INSET) + 'px';
             st.btnNext.style.top = Math.round(midY - BTN_SIZE / 2) + 'px';
+            graph.__trellisOverlayViewport?.pin(st.btnNext, box.x + box.w, midY);
         }
 
         if (st.miniRail) {
@@ -2474,6 +2476,7 @@ Draw.loadPlugin(function (ui) {
             st.miniRail.style.width = railWidth + 'px';
             st.miniRail.style.left = left + 'px';
             st.miniRail.style.top = aboveTop + 'px'; // CHANGE: occupancy navigator stays vertically above the cluster and does not fall below.
+            graph.__trellisOverlayViewport?.pin(st.miniRail, box.x + box.w / 2, box.y);
         }
 
         // place select buttons at the top-left outside corner of the cluster bbox
@@ -2483,12 +2486,14 @@ Draw.loadPlugin(function (ui) {
             if (st.btnSelectBed) {
                 st.btnSelectBed.style.left = baseX + 'px';
                 st.btnSelectBed.style.top = y + 'px';
+                graph.__trellisOverlayViewport?.pin(st.btnSelectBed, box.x, box.y);
             }
             if (st.btnSelectAll) {
                 const unitOffset = visibleBedUnitButtons(selectedBedSelectors).length * (BTN_SIZE + SELECT_BUTTON_GAP); // CHANGE
                 const x2 = baseX + unitOffset + (st.btnSelectBed && st.btnSelectBed.style.display !== 'none' ? (BTN_SIZE + SELECT_BUTTON_GAP) : 0);
                 st.btnSelectAll.style.left = x2 + 'px';
                 st.btnSelectAll.style.top = y + 'px';
+                graph.__trellisOverlayViewport?.pin(st.btnSelectAll, box.x, box.y);
             }
         }
 
@@ -2890,10 +2895,16 @@ Draw.loadPlugin(function (ui) {
     listenDom(graph.container, 'pointermove', updateBedSelectorHover, { capture: true, passive: true }); // NEW: also receive movement onto canvas overlays.
     listenDom(graph.container, 'pointerleave', clearBedSelectorHover); // NEW
     listenDom(graph.container, 'pointercancel', clearBedSelectorHover); // NEW
-    listenDom(graph.container, 'scroll', () => { // CHANGE
-        positionAllocationPreview(); // CHANGE
-        positionBedUnitSelectors(hoveredBedSelectors); // NEW
-    }); // CHANGE
+    // Only the hover row has screen-edge clearance and offscreen dismissal.
+    function positionHoveredSelectors() {
+        if (!disposed && hoveredBedSelectors.unit) positionBedUnitSelectors(hoveredBedSelectors);
+    }
+    listenDom(graph.container, 'scroll', () => {
+        if (!hoveredBedSelectors.unit) return;
+        const viewport = graph.__trellisOverlayViewport;
+        if (viewport?.requestPosition) viewport.requestPosition(positionHoveredSelectors);
+        else positionHoveredSelectors();
+    }, { passive: true });
     listenDom(window, 'keydown', updateBedSelectorToggleModifier, true); // NEW
     listenDom(window, 'keyup', updateBedSelectorToggleModifier, true); // NEW
     listenDom(window, 'blur', updateBedSelectorToggleModifier); // NEW

@@ -58,7 +58,7 @@ async function harness(t, options = {}) { // NEW
     let confirmations = 0, fail = options.fail || false; window.alert = message => alerts.push(message); window.confirm = () => { confirmations++; return options.confirm !== false; }; // NEW
     const references = R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }); // NEW
     const cropRef = Object.keys(references.bindings)[0], garden = { diagramId: 'diagram', pageId: 'page', gardenId: 'garden', name: 'Garden' }; // NEW
-    for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js']) window.eval(await fs.readFile(new URL(name, directory), 'utf8')); // NEW
+    for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js']) window.eval(await fs.readFile(new URL(name, directory), 'utf8')); // NEW
     window.TrellisReferenceCore = R; // NEW
     window.eval(await fs.readFile(new URL('../../js/trellis-personal-preferences.js', directory), 'utf8')); // NEW
     window.eval(await fs.readFile(new URL('../../js/trellis-ui-messages.js', directory), 'utf8')); // CHANGE: exercise the shipped presentation boundary with real Exchange forms.
@@ -121,7 +121,7 @@ test('ready Exchange opens once with current options without requiring a city or
     const resolved = []; let garden = { id: 'first' }; // NEW
     const h = await exchangeHarness(t, { status: { qualified: true, currency: '' }, getOptions: () => { resolved.push(garden); return { garden }; } }); await h.control.refresh(); // NEW
     assert.equal(h.anchor.getAttribute('aria-disabled'), 'false'); garden = { id: 'second' }; h.anchor.click(); h.anchor.click(); await h.settle(); // NEW
-    assert.deepEqual(resolved, [garden]); assert.equal(h.document.querySelectorAll('[role="dialog"]').length, 1); assert.match(h.document.querySelector('[role="dialog"]').textContent, /Choose your city/); // NEW
+    assert.deepEqual(resolved, [garden]); assert.equal(h.document.querySelectorAll('[role="dialog"]').length, 1); assert.match(h.document.querySelector('[role="dialog"]').textContent, /Choose a currency in User Preferences/); // NEW
     assert.equal(h.document.querySelector('[role="tooltip"]'), null); assert.equal(h.anchor.title, 'Open community seed trading and CSA'); // NEW
 }); // NEW
 test('activation rechecks readiness and status failures remain grey and recover on window focus', async t => { // NEW
@@ -278,6 +278,29 @@ test('unmapped published crops leave stock editable without manufacturing availa
     assert.match(dialog.textContent, /protection.*unavailable/i); assert.match(dialog.querySelector('tbody').textContent, /Unknown/); // NEW
     assert.equal(h.alerts.length, 0); assert.ok(h.button('Save')); // NEW
 }); // NEW
+test('project inventory binds equipment to the sole or selected owner garden', async t => {
+    const h = await harness(t), bridge = h.window.trellisInventories, project = {diagramId:'project',ownerIdentityId:'owner'};
+    const destinations = [{diagramId:'project',pageId:'page',gardenId:'one',name:'One'}];
+    const opened = [];
+    bridge.read = async ({garden}) => ({garden,equipmentGardens:destinations});
+    h.window.TrellisEquipmentEditor = {open(snapshot) {opened.push(snapshot.garden.gardenId);}};
+    async function open() {
+        h.window.TrellisInventories.showMenu(h.document.querySelector('#anchor'), {gardenRef:project});
+        h.button('Equipment').click();
+        await h.settle();
+    }
+    await open();
+    assert.deepEqual(opened,['one']);
+    destinations.push({...destinations[0],gardenId:'two',name:'Two'});
+    await open();
+    const select = h.document.querySelector('select');
+    select.value = '1';
+    select.dispatchEvent(new h.window.Event('change'));
+    h.button('Open equipment').click();
+    await h.settle();
+    assert.deepEqual(opened,['one','two']);
+});
+
 test('Home Equipment keeps its comparison base immutable and refreshes it after each save', async t => { // NEW
     const h = await harness(t), readSeeds = h.window.trellisInventories.read, calls = []; // NEW
     let accepted = { equipment: { version: 1, items: [{ id: 'tool', name: 'Tool', quantity: 1 }] }, taskTypes: { version: 1, items: [{ id: 'sow', name: 'Sowing' }] }, capabilities: { version: 1, items: [] } }, save; // NEW
@@ -341,6 +364,7 @@ async function publicExchangeHarness(t, overrides = {}) { // NEW
 
 test('Exchange discovery searches public listings, displays dated estimates, and mounts accessible publication previews', async t => { // NEW
     const h = await publicExchangeHarness(t); await h.open(); const underlying = h.document.querySelector('#underlying'); // NEW
+    assert.equal(h.field('Original currency (three-letter code)').value, 'CAD');
     assert.equal(underlying.value, 'Unsaved plan draft'); assert.equal(h.document.querySelector('img:not(.exchange-illustration)'), null); // NEW
     assert.match(h.document.querySelector('[aria-label="Public publication preview"]').textContent, /Tomato\n25 seeds/); // NEW
     h.button('Offer: <img src=x> · 5 seeds · North district').click(); h.button('Show display-currency estimate').click(); await h.settle(); // NEW

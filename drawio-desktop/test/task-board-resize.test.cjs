@@ -4,7 +4,7 @@ const path = require('node:path');
 const { source } = require('./helpers/fixture-source.cjs');
 const { loadPlantTilerMxGraph } = require('./helpers/plant-tiler-mxgraph-harness.cjs');
 
-function fixture(t, parent = 'WEEK_WED', user = 'alice') {
+function fixture(t, parent = 'WEEK_WED', user = 'alice', planning = false) {
     const h = loadPlantTilerMxGraph(), { graph, window: w, ui, undoManager: undo } = h;
     t.after(h.close);
     w.Trellis.users = { getCurrentUser: () => ({ id: user, portableIdentityId: user }), getDiagramKey: () => 'doc' };
@@ -22,6 +22,27 @@ function fixture(t, parent = 'WEEK_WED', user = 'alice') {
         kanban_card: '1', workflow_state: 'TODO', assigned_day: '2026-11-25', start: '2026-11-25', end: '2026-11-25',
         title: 'Water', label: 'Water', schedule_duration_minutes: '60'
     }, 180, 80);
+    let planting, later;
+    if (planning) {
+        const garden = h.moduleCell;
+        w.eval(source(path.resolve(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Equipment.js')));
+        require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture({ window: w }, graph, garden);
+        graph.__trellisEquipment.writeTaskTypeRegistry(garden, [{
+            id: 'water', name: 'Water', defaultQuantityBasis: 'plants', allowedQuantityBases: ['plants', 'tasks', 'm2'],
+            baseHoursPerUnit: { plants: 0.01, tasks: 0.5, m2: 0.25 }, defaultSetupTimeHours: 0.15, defaultCleanupTimeHours: 0.1
+        }]);
+        graph.__trellisEquipment.writeEquipmentInventory(garden, [{
+            id: 'hose', name: 'Hose', status: 'owned', relevantTaskTypes: ['water'], skillLevelRequired: 'none',
+            efficiencyEffects: [{ taskTypeId: 'water', multiplier: 0.5 }], setupTimeHours: 0.25
+        }]);
+        planting = insert(garden, 'planting', { tiler_group: '1', plant_count_actual: '100', linkedTo: 'task' }, 100, 100);
+        card.value.setAttribute('linkedTo', planting.id);
+        card.value.setAttribute('task_type_id', 'water');
+        card.value.setAttribute('schedule_order', '0');
+        card.value.setAttribute('schedule_order_day', '2026-11-25');
+        later = insert(card.parent, 'later', { kanban_card: '1', workflow_state: 'TODO', assigned_day: '2026-11-25',
+            schedule_order: '1', schedule_order_day: '2026-11-25', title: 'Next', schedule_duration_minutes: '30' }, 180, 40);
+    }
     w.eval(source(path.resolve(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Task_Manager.js')));
     const manager = graph.__trellisTaskManager, views = manager.views;
     views.patch(board, { task_view_mode: 'WEEK', task_selected_week_start: '2026-11-22' });
@@ -48,8 +69,157 @@ function fixture(t, parent = 'WEEK_WED', user = 'alice') {
         } finally { handler.destroy(); }
         assert.equal(graph.model.updateLevel, 0);
     }
-    return { ...h, undo, board, card, views, manager, duration, drag, xml };
+    function change(cell, attrs) {
+        const node = cell.value.cloneNode(true);
+        for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+        graph.model.setValue(cell, node);
+    }
+    return { ...h, undo, board, card, views, manager, duration, drag, xml, planting, later, change };
 }
+
+test('Week hint previews the snapped booking at zoom, and cancellation leaves no manual rate', t => {
+    const { window: w, graph, drag, card, duration, undo } = fixture(t);
+    w.mxVertexHandler.prototype.updateHint = function () {
+        this.hint = w.document.createElement('div');
+        this.hint.textContent = '200 x 140';
+    };
+    graph.view.setScale(1.5);
+    drag(6, 0, 92, handler => {
+        assert.equal(handler.hint.querySelector('strong').textContent, '8:00 AM – 9:45 AM');
+        assert.equal(handler.hint.lastChild.textContent, '1h 45m');
+        assert.equal(duration(), '60');
+        handler.reset();
+    });
+    assert.equal(card.getAttribute('schedule_duration_baseline_json'), undefined);
+    assert.equal(undo.history.length, 0);
+    drag(4, -30, 0, handler => assert.equal(handler.hint.textContent, '200 x 140'));
+    drag(1, 0, 90, handler => assert.equal(handler.hint.lastChild.textContent, '15m'));
+    assert.equal(duration(), '15');
+    drag(7, -30, 90, handler => assert.equal(handler.hint.lastChild.textContent, '1h'));
+    assert.equal(duration(), '60');
+});
+
+test('a planting edit scales work once, shifts the next booking and shares one undo with the new count', t => {
+    const { planting, change, card, later, drag, duration, undo, manager, xml } = fixture(t, 'WEEK_WED', 'alice', true);
+    assert.equal(duration(), '60', 'keep the legacy booking until the quantity changes');
+    change(planting, { plant_count_actual: '200' });
+    assert.equal(duration(), '135');
+    change(planting, { plant_count_actual: '100' });
+    assert.equal(duration(), '75');
+    drag(6, 0, -20);
+    const baseline = card.getAttribute('schedule_duration_baseline_json');
+    assert.equal(JSON.parse(baseline).fixed, 15);
+    const original = xml();
+    undo.clear();
+    change(planting, { plant_count_actual: '50' });
+    assert.equal(duration(), '45');
+    assert.equal(later.getAttribute('schedule_start_minute'), '525');
+    assert.equal(undo.history.length, 1);
+    undo.undo();
+    assert.equal(xml(), original);
+    undo.redo();
+    change(planting, { plant_count_actual: '200' });
+    assert.equal(duration(), '105');
+    assert.equal(card.geometry.height, 140);
+    assert.equal(card.getAttribute('schedule_duration_baseline_json'), baseline);
+    const agenda = manager.fieldScheduleForTasks([card, later]);
+    assert.equal(agenda.tasks.get(card).durationMinutes, 105);
+    assert.equal(agenda.tasks.get(later).startMinute, 585);
+});
+
+test('explicit quantities override planting size and a new tool replaces the manual rate', async t => {
+    const { planting, change, card, drag, duration, undo, manager } = fixture(t, 'WEEK_WED', 'alice', true);
+    drag(6, 0, 80);
+    const baseline = card.getAttribute('schedule_duration_baseline_json');
+    await manager.applyTaskPlanningChange(card, { quantityBasis: 'plants', quantityValue: 200 });
+    assert.equal(duration(), '225');
+    change(planting, { plant_count_actual: '20' });
+    assert.equal(duration(), '225');
+    undo.clear();
+    await manager.applyTaskPlanningChange(card, { equipmentIds: ['hose'] });
+    assert.equal(duration(), '90');
+    assert.equal(card.getAttribute('schedule_duration_baseline_json'), undefined);
+    assert.equal(undo.history.length, 1);
+    undo.undo();
+    assert.equal(card.getAttribute('schedule_duration_baseline_json'), baseline);
+    assert.equal(duration(), '225');
+    undo.redo();
+    assert.equal(duration(), '90');
+});
+
+test('automatic bookings use current estimates, fall back when unavailable and respect per-task quantities', async t => {
+    const { planting, change, card, duration, manager, graph, drag } = fixture(t, 'WEEK_WED', 'alice', true);
+    const unbooked = card.value.cloneNode(true);
+    unbooked.removeAttribute('schedule_duration_minutes');
+    graph.model.setValue(card, unbooked);
+    assert.equal(duration(), '75');
+    await manager.applyTaskPlanningChange(card, { quantityBasis: 'tasks', quantityValue: 1 });
+    assert.equal(duration(), '45');
+    drag(6, 0, 60);
+    change(planting, { plant_count_actual: '1000' });
+    assert.equal(duration(), '90');
+    change(card, { task_type_id: 'unknown' });
+    assert.equal(duration(), '60');
+    assert.equal(card.getAttribute('schedule_duration_baseline_json'), undefined);
+});
+
+test('saved manual rates survive reload and rescheduling, and stay with their own occurrence', t => {
+    const { planting, change, card, drag, xml, graph, window: w, manager } = fixture(t, 'WEEK_WED', 'alice', true);
+    drag(6, 0, 80);
+    const doc = w.mxUtils.parseXml(xml());
+    graph.__trellisLocalView.apply(() => new w.mxCodec(doc).decode(doc.documentElement, graph.model));
+    const saved = graph.model.getCell(card.id);
+    const baseline = saved.getAttribute('schedule_duration_baseline_json');
+    assert.equal(JSON.parse(baseline).minutes, 120);
+    graph.moveCells([saved], 0, 0, false, graph.model.getCell('WEEK_TUE'));
+    assert.equal(saved.getAttribute('assigned_day'), '2026-11-24');
+    change(graph.model.getCell(planting.id), { plant_count_actual: '200' });
+    assert.equal(saved.getAttribute('schedule_duration_minutes'), '225');
+    const other = graph.model.getCell('later');
+    change(other, { linkedTo: planting.id, task_type_id: 'water', schedule_duration_minutes: '120',
+        schedule_duration_baseline_json: baseline });
+    assert.equal(manager.fieldScheduleForTasks([other]).tasks.get(other).durationMinutes, 135);
+});
+
+test('area changes use the planting footprint and a second resize replaces the original rate', t => {
+    const { window: w, planting, change, card, drag, duration, graph } = fixture(t, 'WEEK_WED', 'alice', true);
+    w.USL.plantingGroup.readPlantingFootprint = source => source.geometry;
+    w.USL.plantingGroup.graphUnitsToCm = length => length;
+    change(card, { task_quantity_basis: 'm2' });
+    assert.equal(duration(), '30');
+    drag(6, 0, 40);
+    const resize = width => {
+        const geometry = planting.geometry.clone();
+        geometry.width = width;
+        graph.model.setGeometry(planting, geometry);
+    };
+    resize(200);
+    assert.equal(duration(), '105');
+    drag(6, 0, -40);
+    assert.equal(JSON.parse(card.getAttribute('schedule_duration_baseline_json')).quantity, 2);
+    resize(400);
+    assert.equal(duration(), '135');
+});
+
+test('changed efficiency and complexity invalidate the rate while completed tasks stay fixed', async t => {
+    const { planting, change, card, drag, duration, graph, manager, moduleCell } = fixture(t, 'WEEK_WED', 'alice', true);
+    await manager.applyTaskPlanningChange(card, { equipmentIds: ['hose'] });
+    drag(6, 0, 80);
+    assert.equal(duration(), '120');
+    const equipment = graph.__trellisEquipment;
+    const tools = equipment.readEquipmentInventory(moduleCell);
+    tools[0].efficiencyEffects[0].multiplier = 0.75;
+    equipment.writeEquipmentInventory(moduleCell, tools);
+    assert.equal(duration(), '75');
+    assert.equal(card.getAttribute('schedule_duration_baseline_json'), undefined);
+    drag(6, 0, 60);
+    change(card, { task_complexity: 'simple' });
+    assert.equal(duration(), '60');
+    assert.equal(card.getAttribute('schedule_duration_baseline_json'), undefined);
+    change(card, { workflow_state: 'DONE', completed: '1' });
+    change(planting, { plant_count_actual: '400' });
+    assert.equal(card.getAttribute('schedule_duration_minutes'), '60');
+});
 
 for (const parent of ['WEEK_WED', 'TODO_STAGED', 'TODO']) {
     test('native Week resize uses the displayed lane when stored under ' + parent, t => {

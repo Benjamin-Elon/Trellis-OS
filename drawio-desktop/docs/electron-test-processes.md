@@ -3,12 +3,40 @@
 Run commands from `drawio-desktop`. For a short check of the launcher, use
 
 ```sh
-node --test --test-concurrency=1 test/electron-shutdown.test.cjs test/fixture-management-electron.test.cjs
+node --test --test-concurrency=1 test/electron-shutdown.test.cjs test/fixture-management-electron.test.cjs test/preview-launcher-electron.test.cjs
 ```
 
 `npm run test:full` runs the native tests serially as part of the local suite.
 The disposable probes deliberately simulate failures. A passing probe verifies
 that the driver observed the expected failure and confirmed cleanup.
+
+## Temporary previews and screenshots
+
+From the directory containing the resources the preview expects, run
+
+```sh
+node scripts/run-electron-preview.cjs --print-guard
+node scripts/run-electron-preview.cjs --timeout-ms 120000 "/path/to/preview.cjs" --width 1024
+```
+
+Use an absolute path to the launcher outside `drawio-desktop`. The launcher
+keeps the caller's working directory, resolves the script there, and passes
+the remaining arguments to the script. Its default execution budget is
+120 seconds. Shutdown gets the same separate 60/75/15 second allowances as
+the test fixtures. Do not override `userData` or `sessionData`. Write images
+to an explicit output directory or beside the script.
+
+For standalone protection, paste the line from `--print-guard` before any
+other code in a generated CommonJS preview, then end the main promise with
+`.catch(preview.fail)`. Regenerate the line if the checkout moves. The
+guard handles closed pipes and saves the first exception before reporting it.
+Only the launcher supervises the process and captures both output streams.
+Repository checks cannot intercept arbitrary commands in external folders.
+
+Inspect `.test-artifacts/electron-previews/<run-id>/` under `drawio-desktop`
+for failed or interrupted previews. A missing close confirmation means
+the parent could not verify cleanup. Successful runs discard the duplicate
+logs and disposable profile while leaving generated files intact.
 
 ## Adding a fixture
 

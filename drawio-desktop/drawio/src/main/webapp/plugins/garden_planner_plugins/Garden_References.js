@@ -376,16 +376,38 @@
             } // NEW
             return { ...result, baseText, logText, proposal, actor: actor(), garden: cell, resolutions: C.clone(resolutions), mappings: C.clone(mappings), recalculations, plantingIds: [...plantingIds], diagramRoot: model.getRoot() }; // CHANGE
         }
-        function commit(preview) {
+        // Approve a single owner-reviewed equipment batch without consuming other reference drafts.
+        async function approveEquipment(cell, manifest, updates, guard) {
+            const base = read(cell);
+            if (!owner(cell) || base.current !== manifest) throw Error('The garden or owner changed. Refresh the review.');
+            const target = {diagramId: diagramId(), gardenId: cell.id, pageId: pageId()};
+            const batch = C.equipmentApproval(base, updates, actor(), target);
+            const preview = {garden: cell, actor: actor(), diagramRoot: model.getRoot(), baseText: attr(cell, C.ATTR),
+                logText: attr(cell, C.PROPOSALS), store: batch.store, conflicts: []};
+            await request('validate', {store: batch.store});
+            guard();
+            return commitReviewed(preview, batch);
+        }
+        function commit(preview) { return commitReviewed(preview, null); }
+        function commitReviewed(preview, batch) {
             const cell = preview.garden;
             if (!owner(cell) || actor() !== preview.actor || model.getCell(cell.id) !== cell || attr(cell, C.ATTR) !== preview.baseText || attr(cell, C.PROPOSALS) !== preview.logText) throw new Error('The garden or owner changed. Refresh the review.');
             if (preview.conflicts.length) throw new Error('Resolve every overlapping field before acceptance.');
             const log = messages(cell), before = read(cell);
             if (preview.diagramRoot !== model.getRoot()) throw new Error('The diagram changed. Preview again.'); // NEW
             preview.recalculations?.forEach(item => { requireRecalculable(item.cell); requireRecalculable(item.cell, preview.store); item.check(); }); // CHANGE
-            const decision = { id: C.uuid(), proposalId: preview.proposal.id, actor: actor(), items: preview.selected, status: 'accepted', resolutions: preview.resolutions, mappings: preview.mappings, plantingIds: preview.plantingIds, before: before.current, after: preview.store.current, at: new Date().toISOString() }; // CHANGE
+            if (batch) log.requests.push(batch.request);
+            const decision = batch?.decision || { id: C.uuid(), proposalId: preview.proposal.id, actor: actor(), items: preview.selected, status: 'accepted', resolutions: preview.resolutions, mappings: preview.mappings, plantingIds: preview.plantingIds, before: before.current, after: preview.store.current, at: new Date().toISOString() }; // CHANGE
             log.decisions.push(decision);
+            C.logValid(log);
             transact(() => {
+                if (batch && graph.__trellisProjectFormat === 2) {
+                    // Managed projects already read these definitions through the snapshot.
+                    // Leave all operational overlays and unrelated settings untouched.
+                    set(cell, C.ATTR, preview.store);
+                    set(cell, C.PROPOSALS, log);
+                    return;
+                }
                 const operations = json(cell, 'trellis_reference_operations_json', {}); // NEW
                 for (const [kind, keys] of Object.entries(C.OPERATIONAL)) { operations[kind] ||= {}; for (const item of json(cell, kind, {}).items || []) operations[kind][item.id] = Object.fromEntries(keys.filter(key => item[key] !== undefined).map(key => [key, C.clone(item[key])])); } set(cell, 'trellis_reference_operations_json', operations); // NEW: operational history is separate from immutable reusable definitions and omitted from templates.
                 set(cell, C.ATTR, preview.store); set(cell, C.PROPOSALS, log);
@@ -551,7 +573,7 @@
                     for (const field of ['requests', 'decisions']) for (const item of oldLog[field]) if (!log[field].some(next => next.id === item.id && C.equal(next, item))) return false; // NEW
                     if (log.requests.some(item => !oldLog.requests.some(old => old.id === item.id) && (!editor(cell) || item.author !== actor()))) return false; // NEW
                     if (log.decisions.some(item => !oldLog.decisions.some(old => old.id === item.id) && (!(defaultChanges.has(change) && item.kind === 'save-defaults' ? defaultAccess(cell).create : owner(cell)) || item.actor !== actor()))) return false; // CHANGE
-                    if (before.getAttribute(C.ATTR) === after.getAttribute(C.ATTR)) for (const kind of C.CATALOGS) if (before.getAttribute(kind) !== after.getAttribute(kind) && after.getAttribute(C.ATTR)) { const store = read(cell), accepted = C.catalog(store, kind), raw = JSON.parse(after.getAttribute(kind)), effective = C.externalReference(JSON.parse(after.getAttribute(C.ATTR))) ? C.mergeOperational(store, kind, raw) : raw; if (!C.equal(C.catalogDefinition(kind, effective), accepted)) return false; } // CHANGE
+                    if (before.getAttribute(C.ATTR) === after.getAttribute(C.ATTR)) for (const kind of C.CATALOGS) if (before.getAttribute(kind) !== after.getAttribute(kind) && after.getAttribute(C.ATTR)) { const store = read(cell), accepted = C.catalog(store, kind), raw = JSON.parse(after.getAttribute(kind)), effective = C.externalReference(JSON.parse(after.getAttribute(C.ATTR))) ? C.mergeOperational(store, kind, raw) : raw; if (!C.equal(C.catalogDefinition(kind, effective), C.catalogDefinition(kind, accepted))) return false; } // CHANGE
                     const names = new Set([...Array.from(before.attributes), ...Array.from(after.attributes)].map(item => item.name));
                     return [...names].every(key => before.getAttribute(key) === after.getAttribute(key) || keys.includes(key)) ? true : null;
                 } catch (_) { return false; }
@@ -566,7 +588,7 @@
                 return { garden: cell, gardenId: String(cell.id), pageId: pageId(page), diagramId: diagramId(), methodLabels, name: (page && page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(cell, 'garden_name') || attr(cell, 'label') || cell.id) }; // CHANGE
             }); // CHANGE
         } // CHANGE
-        const api = { read, owner, editor, defaultAccess, gardenFor, activeGarden, recipeGardens, validateGardenFile, sqlContext, saveDefaults, query, catalog, saveCatalog, saveCatalogBatch, snapshot, templates, initialize, prepareGarden, submit, preview, commit, reject, messages, renderMessages, renderChanges, attachEditor, pendingCount, pin, consumerCell, scopeForConsumer, changeAllowed, putDraft, drafts, getDraft: cell => drafts.get(draftKey(cell)), isDraftReady: cell => draftReady.has(draftKey(cell)) || drafts.has(draftKey(cell)), restoreDraft, persistDraft, flushDrafts: () => Promise.all([...draftWrites.values()]), settings, request }; // CHANGE
+        const api = { read, approveEquipment, owner, editor, defaultAccess, gardenFor, activeGarden, recipeGardens, validateGardenFile, sqlContext, saveDefaults, query, catalog, saveCatalog, saveCatalogBatch, snapshot, templates, initialize, prepareGarden, submit, preview, commit, reject, messages, renderMessages, renderChanges, attachEditor, pendingCount, pin, consumerCell, scopeForConsumer, changeAllowed, putDraft, drafts, getDraft: cell => drafts.get(draftKey(cell)), isDraftReady: cell => draftReady.has(draftKey(cell)) || drafts.has(draftKey(cell)), restoreDraft, persistDraft, flushDrafts: () => Promise.all([...draftWrites.values()]), settings, request }; // CHANGE
         graph.__trellisReferences = api; root.Trellis = root.Trellis || {}; root.Trellis.references = api;
         // CHANGE: the retired References manager contributes no action or menu entry; editors and Messages host its remaining workflows.
         function releaseReferences() { drafts.clear(); draftLoads.clear(); draftReady.clear(); for (const context of [...contexts]) context.release().catch(() => {}); } // CHANGE

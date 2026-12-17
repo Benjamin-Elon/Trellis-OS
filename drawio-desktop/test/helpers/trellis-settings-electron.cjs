@@ -6,12 +6,21 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'trellis-tabbed-settings-'
 app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 const watchdog = setTimeout(() => { console.error('Settings layout fixture timed out'); app.exit(1); }, 150000); // CHANGE: exercise ordinary save recovery as well as initial setup within the parent's bound.
 app.whenReady().then(async () => { // NEW
+    const { countryCurrency, currencyCodes } = await import('../../src/main/trellis-exchange-rates.js');
+    ipcMain.handle('settings-currency', (_event, country) => ({
+        country, automatic: countryCurrency(country), currency: countryCurrency(country), override: null, codes: currencyCodes
+    }));
     const { createReferenceDatabaseService } = await import('../../src/main/trellis-reference-database.js'), Database = require('better-sqlite3'); // NEW
     const service = createReferenceDatabaseService({ Database, readDefaults: () => new Database(path.join(root, 'trellis_database/Trellis_database.sqlite'), { readonly: true }) }); // NEW
     ipcMain.handle('settings-reference', (_event, method, payload) => service.request('settings-test', method, payload)); // NEW
     const win = new BrowserWindow({ show: false, width: 1500, height: 1000, webPreferences: { sandbox: false, nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true } }); // CHANGE: hidden preparation stages need the same native frame clock as the existing cluster fixture.
     win.webContents.setFrameRate(60); // CHANGE: retain real compositor frames and the existing first-save deadline.
-    const run = source => win.webContents.executeJavaScript(source), load = relative => run(fs.readFileSync(path.join(webapp, relative), 'utf8') + '\n;void 0;'); // NEW
+    const run = source => win.webContents.executeJavaScript(source), load = relative => {
+        const source = fs.readFileSync(path.join(webapp, relative), 'utf8');
+        // This fixture enables Node for IPC. Give the shared catalog its normal browser export.
+        const script = relative === 'js/trellis-narration-catalog.js' ? '(function(module){\n' + source + '\n})();' : source;
+        return run(script + '\n;void 0;\n//# sourceURL=' + relative);
+    };
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); }); // NEW
     try { // NEW
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0;font:14px Arial,sans-serif;background:#F6F2EA"><div id="graph" style="position:absolute;inset:0;overflow:auto"></div></body>'); await win.loadFile(host); // NEW
@@ -29,7 +38,8 @@ app.whenReady().then(async () => { // NEW
             graph.__trellisUsers={isEnabled:()=>true,isAdmin:()=>true,getCurrentUser:()=>({id:'admin',admin:true}),getDiagramKey:()=> 'settings-fixture',getAccessSummary:cell=>({ownerCellId:cell.id,ownerUserId:'admin'}),effectiveCapabilitiesForCell:()=>[],canManagePlanting:()=>true};Trellis.users=graph.__trellisUsers; // NEW
             window.trellisReferenceDatabase={request:(method,payload)=>require('electron').ipcRenderer.invoke('settings-reference',method,payload)}; // NEW
             window.trellisIdentity={getSession:async()=>({identityId:'settings-admin',generation:1}),onStatus:()=>()=>{}}; // NEW
-            window.trellisGardenLibrary={cities:async()=>({cities:window.cityRows.map(row=>({cityId:String(row.city_id),name:row.city_name,country:row.country_name,region:row.region_name}))}),getReferenceCity:async()=>({city:{cityId:String(projectCity.city_id),name:projectCity.city_name,country:projectCity.country_name,region:projectCity.region_name}}),setReferenceCity:async()=>({})};void 0; // NEW
+            window.trellisGardenLibrary={cities:async()=>({cities:window.cityRows.map(row=>({cityId:String(row.city_id),name:row.city_name,country:row.country_name,region:row.region_name}))}),getReferenceCity:async()=>({city:{cityId:String(projectCity.city_id),name:projectCity.city_name,country:projectCity.country_name,region:projectCity.region_name}}),setReferenceCity:async()=>({}),
+                getCurrencyPreference:()=>require('electron').ipcRenderer.invoke('settings-currency',projectCity.country_name)};void 0; // NEW
         `); // NEW
         for (const name of ['trellis-reference-core', 'trellis-reference-drafts', 'trellis-project-location', 'trellis-project-license', 'trellis-popup', 'trellis-settings', 'trellis-garden-home', 'trellis-quickstart-catalog', 'trellis-narration-catalog', 'trellis-narration']) await load('js/' + name + '.js'); // NEW
         await run("document.head.appendChild(document.createElement('style')).textContent=" + JSON.stringify(fs.readFileSync(path.join(webapp, 'maps/canvas.css'), 'utf8')) + ';void 0;');
@@ -37,6 +47,7 @@ app.whenReady().then(async () => { // NEW
         await load('js/trellis-map-storage.js');
         await load('js/trellis-gestures.js');
         await load('js/trellis-map.js');
+        await load('js/trellis-garden-placement.js');
         await load('js/trellis-location-editor.js');
         for (const name of ['Planting_Group', 'Garden_References', 'Garden_Quickstart']) await load('plugins/garden_planner_plugins/' + name + '.js'); // NEW
         await run(`(async()=>{ // NEW
@@ -73,7 +84,12 @@ app.whenReady().then(async () => { // NEW
             await run(`document.querySelector('[role=tab][data-settings-tab=${tab}]').click();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`); // NEW
             if (tab === 'preferences') { for (let i = 0; i < 100 && !await run("!!document.querySelector('.trellis-settings-location')"); i++) await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(await run("!!document.querySelector('.trellis-settings-location')"), true); } // NEW
             if (tab === 'garden') assert.deepEqual(await run("[...document.querySelector('[role=tabpanel]:not([hidden])').querySelectorAll('h3')].map(node=>node.textContent)"), ['Shared garden settings', 'Garden location', 'Display units', 'Your layout defaults']);
-            if (tab === 'preferences') { // NEW
+            if (tab === 'preferences') {
+                assert.equal(await run(`(() => {
+                    const control = document.querySelector('[aria-label="Preferred currency"]');
+                    control.scrollIntoView({block:'center'});
+                    return control.value === '' && control.options.length > 100;
+                })()`), true);
                 assert.equal(await run("!!document.querySelector('[role=tabpanel]:not([hidden]) [aria-label=\"Display units\"]')"), false); // CHANGE: units live only in Garden.
                 assert.deepEqual(await run("[...document.querySelectorAll('[data-performance-setting]')].map(input=>[input.dataset.performanceSetting,input.value,input.disabled])"), [['perPlanting','200',false],['total','1000',false],['expandedGroups','2',false]]); // NEW
                 assert.equal(await run("document.querySelector('[data-performance-setting]').closest('section').querySelector('h3').textContent"), 'Performance'); // NEW
@@ -182,6 +198,8 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('unitsControl().value'),'imperial'); // CHANGE
         assert.deepEqual(await run('pathState()'),[[true,false,'1.969'],[false,true,'2.461'],[true,false,'3.937']]); // CHANGE
         await run('ui.hideDialog();void 0;'); // CHANGE
+        await load('js/trellis-geographic-core.js');
+        await load('js/trellis-geographic-renderer.js');
         await load('js/trellis-geographic.js');
         await require('./garden-location-picker.cjs')({run,win,output,webapp});
         await require('./settings-save-feedback.cjs')({ run, win, output }); // NEW: ordinary Settings waits for persistence and retains applied settings across Retry/cancellation.

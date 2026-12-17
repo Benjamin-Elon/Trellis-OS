@@ -136,11 +136,54 @@ async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded, 
     return diff(saved, reopened).filter(key => ids.includes(JSON.parse(key)[1]));
 }
 
+async function gardenHistory(enterDiagramView) {
+    const model = graph.model, history = graph.__trellisSessionHistory;
+    const check = (ok, step) => {
+        if (!ok) throw Error(step + ' ' + JSON.stringify(history.diagnostics().lastFailure));
+    };
+    graph.__trellisQuickstart?.setPreferences({ automatic: false, readAloud: false });
+    graph.__trellisQuickstart?.close();
+    await enterDiagramView(graph);
+    const prepared = await graph.__trellisReferences.prepareGarden();
+    prepared.finalize((await trellisGardenLibrary.cities()).cities[0].cityId);
+    undo.clear();
+    const garden = graph.__trellisModules.createModuleAtPoint({ x: 2400, y: 100 }, 'garden', {
+        configureGarden(cell) {
+            const bounds = model.getGeometry(cell).clone();
+            bounds.width = 400;
+            bounds.height = 800;
+            model.setGeometry(cell, bounds);
+            prepared.apply(cell);
+            write(cell, { label: 'Garden 2', garden_name: 'Garden 2' });
+        }
+    });
+    check(garden && undo.indexOfNextAdd === 1, 'garden creation');
+    const bed = graph.insertVertex(garden, null, value({ garden_bed: 1, label: 'Bed 1', user_bed_name: 'Bed 1' }), 90, 130, 100, 200, 'dashed=1;');
+    await frames();
+    const ids = [garden.id, ...['trellis_team_module_id','trellis_task_module_id','roadmap_module_id'].map(name => garden.getAttribute(name))];
+    for (const saved of [false, true]) {
+        if (saved) await Trellis.sharing.settleObjectEdits();
+        const baseline = TrellisSessionHistory.capture(await Trellis.sharing.historyXml()).objects;
+        check([...baseline.values()].some(cell => cell.id === bed.id) === saved, 'unexpected save state');
+        for (const [direction, position] of [['undo',1], ['undo',0], ['redo',1], ['redo',2]]) {
+            check(await undo[direction](), direction + ' to ' + position + ' saved=' + saved);
+            await frames();
+            check(undo.indexOfNextAdd === position && !history.listSkipped().length &&
+                ids.every(id => !!model.getCell(id) === (position > 0)) &&
+                !!model.getCell(bed.id) === (position === 2), 'incomplete reversal');
+        }
+    }
+    await Trellis.sharing.settleObjectEdits();
+    return true;
+}
+
 module.exports = async function ({ run, project, until }) {
     // Join normal first-open metadata initialization before creating the test garden, as in the lifecycle fixture. // CHANGE
     await run(`(async () => {
         await Trellis.users.whenLoginRestored();
         await Trellis.sharing.whenDocumentReady();
+        await Trellis.sharing.whenEditingReady();
+        await Trellis.sharing.settleObjectEdits({ release: true });
         await TrellisProjectLicense.migrate(smokeUi);
         await Trellis.sharing.whenEditingReady();
         return true;
@@ -149,10 +192,15 @@ module.exports = async function ({ run, project, until }) {
     await until(available, 'initial project coordinator');
     await run(`(async () => {
         await Trellis.sharing.settleObjectEdits({ release: true });
-        if (TrellisProjectLicense.read(smokeUi)?.version !== 2 || smokeUi.__trellisCommercialModeError) throw Error('Project license initialization failed');
+        if (TrellisProjectLicense.read(smokeUi)?.version !== 2 || smokeUi.__trellisCommercialModeError) throw Error(smokeUi.__trellisCommercialModeError || 'Project license initialization failed, editable=' + TrellisProjectLocation.canEdit(smokeUi));
         return true;
     })()`);
     await until(available, 'history coordinator');
+    if (process.argv.includes('--garden-history')) {
+        assert.equal(await run('(' + gardenHistory + ')(' + enterDiagramView + ').catch(error=>{console.log("CLUSTER_STAGE: history "+error.stack);throw error})'), true);
+        console.log('GARDEN_HISTORY_OK');
+        return;
+    }
     const source = fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js'), 'utf8');
     // Opt into the existing scoped command hooks without registering a second set of menus.
     await run('window.savedLoadPlugin=Draw.loadPlugin;window.savedScheduler=USL.scheduler;Draw.loadPlugin=fn=>fn(smokeUi);window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true;void 0');

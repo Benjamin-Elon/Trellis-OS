@@ -1246,7 +1246,18 @@ Draw.loadPlugin(function (ui) {
         } // CHANGE
         await synchronizeContext(); // CHANGE
         if (file() !== current || info?.shareId !== shareId || generation !== contextGeneration) throw new Error('The project changed before the collaboration action.'); // NEW
-        const references = graph.__trellisProjectFormat === 2 && ['save', 'claim', 'portable-export'].includes(input.kind) ? { ...referenceDependencies(), ...(input.references || {}) } : undefined; // CHANGE: private creation recovery verifies definitions through the existing staging boundary.
+        let references;
+        if (graph.__trellisProjectFormat === 2 && input.kind === 'history-preflight') {
+            const { referenceDigests, ...proposal } = input;
+            input = proposal;
+            for (const digest of referenceDigests || []) {
+                if (stagedReferenceDigests.has(digest)) continue;
+                const store = window.TrellisReferenceCore.cachedSnapshot(digest);
+                if (store) (references ||= {})[digest] = store;
+            }
+        } else if (graph.__trellisProjectFormat === 2 && ['save', 'claim', 'portable-export'].includes(input.kind)) {
+            references = { ...referenceDependencies(), ...(input.references || {}) };
+        }
         let contentInput = input; // CHANGE
         if (graph.__trellisProjectFormat === 2 && input.kind === 'save') { if (!window.TrellisObjectTransactions) await new Promise(resolve => mxscript('js/trellis-object-transactions.js', resolve)); const transport = graph.__trellisObjectTransactions || (graph.__trellisObjectTransactions = window.TrellisObjectTransactions.create()), transaction = transport.transaction(input.baseXml, input.xml); if (transaction) { const { baseXml, xml, ...rest } = input; contentInput = { ...rest, transaction }; } } // CHANGE: routine save IPC carries changed objects, not the full document twice.
         const result = await bridge.collaborationAction({ shareId, explicitRefresh: explicitMode, ...contentInput, ...(references ? { references } : {}) }); // CHANGE
@@ -1796,7 +1807,7 @@ Draw.loadPlugin(function (ui) {
                 for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'keydown', 'keypress', 'keyup']) badge.addEventListener(type, e => { e.stopPropagation(); }); // CHANGE
             } // NEW
         } // NEW
-        for (const badge of badgeLayer.querySelectorAll('[data-object-key]')) { const [, id] = JSON.parse(badge.dataset.objectKey), cell = graph.getModel?.().getCell(id), state = graph.view?.getState(cell); badge.hidden = !state; if (state) { const left = state.x + state.width + 4 + 'px', top = state.y + 'px'; if (badge.style.left !== left) badge.style.left = left; if (badge.style.top !== top) badge.style.top = top; } } // CHANGE: do not rewrite stationary badge geometry.
+        for (const badge of badgeLayer.querySelectorAll('[data-object-key]')) { const [, id] = JSON.parse(badge.dataset.objectKey), cell = graph.getModel?.().getCell(id), state = graph.view?.getState(cell); badge.hidden = !state; if (state) { graph.__trellisOverlayViewport?.pin(badge, state.x + state.width, state.y); const left = state.x + state.width + 4 + 'px', top = state.y + 'px'; if (badge.style.left !== left) badge.style.left = left; if (badge.style.top !== top) badge.style.top = top; } } // CHANGE: do not rewrite stationary badge geometry.
         updateObjectPopover(); // NEW
     } // NEW
     const collaborationTimer = window.setInterval(async () => { // NEW
@@ -1811,6 +1822,7 @@ Draw.loadPlugin(function (ui) {
         if (snapshot.diagramPath === context().diagramPath && snapshot.shareId === info?.shareId) adoptActivity(snapshot.collaboration); }); // NEW
     listenSharing(window, 'beforeunload', () => { background?.dispose(); }); // NEW
     if (graph.view?.addListener) for (const event of ['scale', 'translate', 'scaleAndTranslate']) graph.view.addListener(event, renderBadges); // NEW
+    graph.addListener?.('trellisModuleLayoutChanged', renderBadges);
     ui.editor.addListener?.('pageSelected', renderBadges); // NEW
     installCollaborationHooks(); // NEW
     if (graph.addListener) { // NEW: explicit native label-editing intent acquires a hold before text is committed.
@@ -2091,7 +2103,9 @@ Draw.loadPlugin(function (ui) {
         const currentContext = () => current === file() && generation === contextGeneration && actor === context().userId; // NEW
         if (!coordinationAvailable() || !localSessionId) return { ok: false, unavailable: true, reason: 'Undo/Redo awaits confirmed coordinator contact.' }; // NEW
         let fence; do { fence = saveFence; await fence; await acquisitionPromise; await discardQueue; } while (fence !== saveFence); // NEW: an in-flight save must publish this window's new baseline before checking its inverse.
-        if (!currentContext() || proposal.currentXml !== ui.getFileData()) return { ok: false, unavailable: true, reason: 'The editing context changed. Try Undo/Redo again.' }; // NEW
+        const retired = { ok: false, code: 'ACCESS_CHANGED', unavailable: true };
+        if (!currentContext()) return retired;
+        if (proposal.currentXml !== ui.getFileData()) return { ok: false, code: 'BASELINE_CHANGED', unavailable: true };
         const baseXml = collaborationBaseline || current.data, baseline = window.TrellisSessionHistory.capture(baseXml); // NEW
         let input = { kind: 'history-preflight', ...proposal, baseXml, expectedObjects: Object.fromEntries(proposal.keys.map(key => [key, window.TrellisSessionHistory.fingerprint(baseline.objects.get(key))])) }; // CHANGE
         const changedBase = () => baseXml !== (collaborationBaseline || current.data); // NEW
@@ -2100,16 +2114,19 @@ Draw.loadPlugin(function (ui) {
             input = { ...input, evidenceVersion: 2, requirements: proposal.requirements, expectedObjects: Object.fromEntries(proposal.keys.map(key => [key, window.TrellisSessionHistory.evidence(baseline.objects.get(key), proposal.requirements[key])])) }; // CHANGE
             first = await coordinate(input); // CHANGE
         } // CHANGE
-        if (changedBase()) return { ok: false, unavailable: true, reason: 'A save updated the baseline. Try Undo/Redo again.' }; // NEW
-        if (!first?.ok || !currentContext()) return first || { ok: false, unavailable: true }; // NEW
+        if (!currentContext()) return retired;
+        if (changedBase()) return { ok: false, code: 'BASELINE_CHANGED', unavailable: true };
+        if (!first?.ok) return first;
         const existingClaims = new Set((collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId).map(hold => hold.claimId)); // NEW
         const claim = await coordinate({ kind: 'claim', targets: first.targets, historyPreflight: true }); // NEW
-        if (!claim?.ok || !currentContext()) return claim || { ok: false, unavailable: true }; // NEW
+        if (!currentContext()) return retired;
+        if (!claim?.ok) return claim;
         const acquired = (collaboration?.holds || []).filter(hold => hold.sessionId === localSessionId && first.targets.includes(hold.key) && !existingClaims.has(hold.claimId)); // NEW
         const cancel = async () => { if (currentContext() && acquired.length) await coordinate({ kind: 'release', targets: acquired.map(hold => hold.key), claimIds: acquired.map(hold => hold.claimId) }); }; // NEW: a canceled preview must not leave unused new holds pinned.
         let result; try { result = await coordinate(input); } catch (error) { await cancel(); throw error; } // NEW: acquisition can await newer accepted changes, so recheck after it completes.
-        if (changedBase()) { await cancel(); return { ok: false, unavailable: true, reason: 'A save updated the baseline. Try Undo/Redo again.' }; } // NEW
-        if (!result?.ok || !currentContext()) { await cancel(); return result || { ok: false, unavailable: true }; } // NEW
+        if (!currentContext()) return retired;
+        if (changedBase()) { await cancel(); return { ok: false, code: 'BASELINE_CHANGED', unavailable: true }; }
+        if (!result?.ok) { await cancel(); return result; }
         const claimIds = new Map(result.targets.map(key => [key, collaboration?.holds.find(hold => hold.key === key && hold.sessionId === localSessionId)?.claimId])); // NEW
         const isCurrent = () => currentContext() && coordinationAvailable() && [...claimIds].every(([key, id]) => id && collaboration?.holds.some(hold => hold.key === key && hold.claimId === id && hold.sessionId === localSessionId && (hold.expiresAt == null || hold.expiresAt > Date.now()))); // NEW
         if (!isCurrent()) { await cancel(); return { ok: false, unavailable: true, reason: 'Editing access could not be confirmed. Try Undo/Redo again.' }; } // NEW

@@ -63,6 +63,7 @@ async function initialize(win) { // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_Inventories.js'), 'utf8')); // NEW
     } // NEW
     if (!baseline) await run(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'js/trellis-settings.js'), 'utf8') + '\n;void 0;'); // CHANGE: configurable module limits use the shipped local preference controller.
+    if (!baseline) await run(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8'));
     for (const name of ['Modules_Standalone.js', 'Garden_Dashboard.js', 'Vertex_Linking_Standalone.js']) { // NEW
         const source = baseline ? execFileSync('git', ['show', 'HEAD:drawio-desktop/drawio/src/main/webapp/plugins/garden_planner_plugins/' + name], { cwd: path.resolve(__dirname, '../../..'), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) : fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8'); // NEW
         await run(source + '\n//# sourceURL=' + name); // NEW
@@ -101,7 +102,13 @@ async function selectorBehavior(run, win) { // NEW
     } // CHANGE
     await run('workspaceSummary={total:3,hidden:false,boards:[]};graph.clearSelection();graph.setSelectionCell(garden);frames()'); // CHANGE
     await run('graph.setSelectionCell(garden);window.other=makeModule("selector-other",600,{garden_module:1,label:"Other garden",city_id:"1",city_name:"Langley"});frames()'); // NEW
+    await run('graph.foldCells(false,false,[garden]);frames()');
     await run('picker().click();frames()'); await run('document.querySelector(\'[data-garden-cell-id="selector-other"]\').click();frames()'); assert.equal(await run('pickerName()'), 'Other garden'); // NEW
+    assert.deepEqual(await run('[garden.collapsed,other.collapsed]'), [true,false]);
+    await run('graph.foldCells(false,false,[garden]);graph.setSelectionCell(garden);frames()');
+    assert.deepEqual(await run('[garden.collapsed,other.collapsed]'), [false,false]);
+    await run('workspaceButton("garden").click();frames()');
+    assert.deepEqual(await run('[garden.collapsed,other.collapsed]'), [false,true]);
     await run('graph.clearSelection();frames()'); assert.equal(await run('pickerName()'), 'Select garden…'); assert.equal(await run('picker().disabled'), false); // NEW
     await run('picker().click();frames()'); assert.equal(await run('!!document.querySelector(".trellis-garden-dashboard-city-select")'), false); key('Escape'); await run('frames()'); // NEW
     await run('graph.setSelectionCell(garden);window.longName="Community garden with a very long name that must truncate without hiding the dropdown arrow";write(garden,{label:longName});frames()'); // NEW
@@ -196,7 +203,8 @@ async function behavior(run) { // NEW
         for(let i=0;i<4;i++){const cell=new mxCell(value({label:'loaded-'+i,garden_module:1}),new mxGeometry(i*200,0,160,100),'swimlane;module=1;');cell.id='loaded-'+i;cell.vertex=true;layer.insert(cell);} // NEW
         graph.model.setRoot(next);editor.fireEvent(new mxEventObject('fileLoaded'));void 0; // NEW
     `); // NEW
-    assert.deepEqual(await run('[clusters.snapshot().clusters,clusters.snapshot().expanded.length,clusters.listGardens().length]'), [4, 2, 4]); // NEW
+    await run('frames()');
+    assert.deepEqual(await run('[clusters.snapshot().clusters,clusters.snapshot().expanded.length,clusters.listGardens().length]'), [4, 1, 4]);
     assert.equal(await run('graph.model.getCell("loaded-3").collapsed'), false); // NEW
     await run('graph.model.beginUpdate();try{clusters.listGardens().forEach(cell=>write(cell,{city_id:"only",city_name:"Only City"}));}finally{graph.model.endUpdate();}void 0;'); // CHANGE
     assert.equal(await run('clusters.snapshot().rendered.length'), 4); // CHANGE
@@ -249,6 +257,8 @@ async function scale(run) { // NEW
     } // NEW
 } // NEW
 
+// Own the exit sequence until the offscreen renderer and local server are both closed.
+app.on('window-all-closed', () => {});
 app.whenReady().then(async()=>{ // NEW
     const win=new BrowserWindow({show:false,width:1400,height:1000,webPreferences:{sandbox:false,backgroundThrottling:false,offscreen:true}}); // NEW: hidden interactive windows throttle animation frames; offscreen rendering provides a measurable frame clock.
     win.webContents.setFrameRate(60); // NEW
@@ -263,12 +273,24 @@ app.whenReady().then(async()=>{ // NEW
     finally { // NEW
         if(process.argv.includes('--profile')) { const {profile}=await win.webContents.debugger.sendCommand('Profiler.stop');const directory=path.resolve(__dirname,'../../.test-artifacts/module-clusters');fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,baseline?'baseline.cpuprofile':'renderer.cpuprofile'),JSON.stringify(profile)); } // NEW
         if (win.webContents.debugger.isAttached()) win.webContents.debugger.detach(); // CHANGE: release this fixture's debugger before disposing its native document.
+        win.webContents.stopPainting();
+        console.log('CLUSTER_SHUTDOWN: painting stopped, debugger detached');
         await win.loadURL('about:blank'); // CHANGE: unload the large offscreen SVG document while JavaScript execution is still allowed.
         await new Promise(resolve => setImmediate(resolve)); // CHANGE: finish document disposal before destroying the native window.
-        win.destroy();if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));} // CHANGE
+        const closed = new Promise(resolve => win.once('closed', resolve));
+        win.destroy();
+        await closed;
+        if (server) {
+            const stopped = new Promise((resolve,reject) => server.close(error => error ? reject(error) : resolve()));
+            server.closeAllConnections();
+            await stopped;
+        }
+        console.log('CLUSTER_SHUTDOWN: renderer and server closed');
     } // NEW
-    await new Promise(resolve => setImmediate(resolve)); app.exit(0); // CHANGE: leave the renderer-destruction callback before ending Electron's native execution scope.
-}).catch(error=>{console.error(error.stack||error);app.exit(1);}); // NEW
+}).catch(error => {
+    console.error(error.stack || error);
+    process.exitCode = 1;
+}).finally(() => setImmediate(() => process.exitCode ? app.exit(process.exitCode) : app.quit())); // NEW
 
 
 // CHANGE: isolated renderers load the production preference dependency before shared surfaces.

@@ -168,7 +168,7 @@ test('new sibling and native duplicate inherit authored defaults without a perso
     assert.equal(h.folded(duplicate), false); assert.equal(duplicate.getAttribute('lod_layout_snapshot_at'), undefined); assert.equal(h.folded(group), true); // NEW
 }); // NEW
 
-test('fixed-size controls follow opposite header corners through rotation, zoom, pan and drill-in', async t => { // NEW
+test('detail toggle and zoom-dependent badge follow opposite header corners through rotation, zoom, pan and drill-in', async t => {
     const h = fixture(t), group = h.group(), growth = h.graph.__trellisPlantingGroup.growth; // NEW
     h.graph.setSelectionCell(group); // NEW
     for (const angle of [0, 30, 90, 180, 270, -33]) for (const scale of [0.25, 1, 2]) { // NEW
@@ -176,7 +176,9 @@ test('fixed-size controls follow opposite header corners through rotation, zoom,
         await new Promise(resolve => h.w.requestAnimationFrame(resolve)); growth.refresh(); h.graph.__trellisPlantingGroup.overlay.syncSelection(); // NEW
         const state = h.graph.view.getState(group), button = h.w.document.querySelector('.trellis-planting-detail-toggle'), badge = h.w.document.querySelector('[data-trellis-growth-badge="crop"]'); // NEW
         const center = { x: state.x + state.width / 2 + 20, y: state.y + state.height / 2 + 15 }, radians = -angle * Math.PI / 180; // NEW
-        for (const [node, width, height, side] of [[button, 22, 20, 'left'], [badge, 48, 30, 'right']]) { // CHANGE: the non-harvest percentage badge uses a fixed 48 px pill.
+        const [badgeWidth, badgeHeight] = scale === 0.25 ? [10, 10] : scale === 1 ? [36, 18] : [40, 22];
+        assert.equal(badge.style.display, 'flex');
+        for (const [node, width, height, side] of [[button, 22, 20, 'left'], [badge, badgeWidth, badgeHeight, 'right']]) {
             assert.equal(parseFloat(node.style.width), width); assert.equal(parseFloat(node.style.height), height); assert.equal(node.style.transform, ''); // NEW
             const dx = parseFloat(node.style.left) + width / 2 - center.x, dy = parseFloat(node.style.top) + height / 2 - center.y; // NEW
             const localX = dx * Math.cos(radians) - dy * Math.sin(radians) + state.width / 2, localY = dx * Math.sin(radians) + dy * Math.cos(radians) + state.height / 2; // NEW

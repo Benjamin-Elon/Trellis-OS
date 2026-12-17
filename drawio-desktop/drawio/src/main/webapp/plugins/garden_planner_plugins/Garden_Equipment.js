@@ -1599,12 +1599,15 @@ Draw.loadPlugin(function (ui) {
         assessments.forEach(result => problems.push(...(result.unmet.length ? ['Not used in estimate: ' + result.equipment.name + '. ' + result.unmet.join(' ')] : []), ...result.unknown, ...(!result.relevant ? ['Selected tool ' + result.equipment.name + ' does not match this task type and is excluded from the estimate.'] : []))); // CHANGE
         const effect = chooseBestEquipmentEffect(type, quantity, usable); // CHANGE
         const complexity = getCellAttr(context.taskCell, TASK_ATTRS.TASK_COMPLEXITY) || 'normal'; // CHANGE
-        const baselineHours = Number(type.baseHoursPerUnit[quantity.unit]) * quantity.value * coerceNumber(type.complexityModifiers?.[complexity], 1) // CHANGE
-            + coerceNumber(type.defaultSetupTimeHours, 0) + coerceNumber(type.defaultCleanupTimeHours, 0); // CHANGE
-        const workHours = Number(type.baseHoursPerUnit[quantity.unit]) * quantity.value * coerceNumber(type.complexityModifiers?.[complexity], 1) * effect.hoursMultiplier; // CHANGE
-        const estimatedHours = workHours + coerceNumber(type.defaultSetupTimeHours, 0) + coerceNumber(type.defaultCleanupTimeHours, 0) // CHANGE
-            + sumUniqueEquipment(usable, 'setupTimeHours') + sumUniqueEquipment(usable, 'cleanupTimeHours'); // CHANGE
-        return { estimatedHours, workHours, equipmentEffect: { ...effect, setupTime: sumUniqueEquipment(usable, 'setupTimeHours'), cleanupTime: sumUniqueEquipment(usable, 'cleanupTimeHours') }, baselineHours, savingsHours: baselineHours - estimatedHours, selectedEquipment: usable, problems: uniqueStrings(problems) }; // CHANGE
+        const rate = Number(type.baseHoursPerUnit[quantity.unit]) * coerceNumber(type.complexityModifiers?.[complexity], 1);
+        const taskOverhead = coerceNumber(type.defaultSetupTimeHours, 0) + coerceNumber(type.defaultCleanupTimeHours, 0);
+        const baselineHours = rate * quantity.value + taskOverhead;
+        const workHours = rate * quantity.value * effect.hoursMultiplier;
+        const setupTime = sumUniqueEquipment(usable, 'setupTimeHours'), cleanupTime = sumUniqueEquipment(usable, 'cleanupTimeHours');
+        const fixedHours = taskOverhead + setupTime + cleanupTime;
+        const estimatedHours = workHours + fixedHours;
+        return { estimatedHours, workHours, fixedHours, equipmentEffect: { ...effect, setupTime, cleanupTime },
+            baselineHours, savingsHours: baselineHours - estimatedHours, selectedEquipment: usable, problems: uniqueStrings(problems) };
     } // CHANGE
 
     /** Deterministic advisory ranking, shared by task overlays and the equipment dialog. */ // NEW
@@ -1824,6 +1827,13 @@ Draw.loadPlugin(function (ui) {
 .trellis-eq-overview > summary div:last-child::after { content:' ⌄'; }
 .trellis-eq-overview[open] > summary div:last-child::after { content:' ⌃'; }
 .trellis-eq-overview .trellis-eq-top { grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); }
+.trellis-eq-dialog.eq-approval { width:min(610px,calc(100vw - 32px)); height:auto; max-height:90vh; box-sizing:border-box; padding:22px; gap:12px; }
+.eq-approval p { margin:0; }
+.eq-approval ul, .eq-approval-details { overflow:auto; margin:0; padding:12px 12px 12px 32px; background:var(--eq-tint); border-radius:6px; }
+.eq-approval li { padding:3px 0; }
+.eq-approval-details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.eq-approval-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+.eq-save-error { color:var(--trellis-danger,#b3261e); overflow-wrap:anywhere; }
 .eq-reference { border-top:var(--eq-rule); padding:5px 18px; overflow:auto; max-height:35%; font-size:13px; }
 .eq-reference summary { cursor:pointer; }
 .eq-stock,.eq-library,.eq-stock *,.eq-library * { box-sizing:border-box; min-width:0; }
@@ -1937,22 +1947,37 @@ Draw.loadPlugin(function (ui) {
         document.head.appendChild(style);
     }
 
-    // Shared inventory is a private subset of the garden's accepted definitions.
-    // Publish only changed definitions. Removing a tool from stock never retires a reference.
-    function equipmentCandidate(base, current, before) {
+    // Reuse accepted IDs across the owner's project. Prefer this garden for duplicate presets.
+    function acceptedTools(base, stores) {
         const C = window.TrellisReferenceCore;
-        const catalogs = {};
-        for (const [i, kind] of [ATTRS.EQUIPMENT_INVENTORY_JSON, ATTRS.TASK_TYPE_REGISTRY_JSON, ATTRS.CAPABILITY_REGISTRY_JSON].entries()) {
-            const accepted = C.catalog(base, kind) || {version: 1, items: []};
-            const rows = new Map(accepted.items.map(row => [row.id, row]));
-            const definitions = items => C.catalogDefinition(kind, {items}).items;
-            const prior = new Map(definitions(before[i]).map(row => [row.id, row]));
-            for (const row of definitions(current[i])) {
-                if (!prior.has(row.id) || !C.equal(prior.get(row.id), row)) rows.set(row.id, row);
-            }
-            catalogs[kind] = { ...accepted, items: [...rows.values()] };
-        }
-        return C.putCatalogBatch(base, catalogs, {source:'manual'});
+        return [base, ...stores.filter(store => store.current !== base.current)]
+            .flatMap(store => C.catalog(store, ATTRS.EQUIPMENT_INVENTORY_JSON)?.items || []);
+    }
+
+    function equipmentCatalogs(current, accepted) {
+        const C = window.TrellisReferenceCore, kind = ATTRS.EQUIPMENT_INVENTORY_JSON;
+        const [inventory, taskTypes, capabilities] = current;
+        const definition = item => C.catalogDefinition(kind, {items: [item]}).items[0];
+        const items = inventory.map(record => {
+            const item = normalizeEquipment(record);
+            // The editor fills missing legacy defaults. Keep an unchanged sparse definition
+            // intact while still detecting genuinely new fields such as an illustration.
+            const prior = accepted.find(row => row.id === item.id &&
+                C.equal(definition(normalizePlanningEquipment(row, taskTypes)), definition(item)));
+            return prior ? {...prior, ...C.operationalOverlay(kind, {items:[item]}).items[0]} : item;
+        });
+        return {
+            equipment_inventory_json: {version: PLUGIN_VERSION, items},
+            task_type_registry_json: {version: PLUGIN_VERSION, items: taskTypes.map(normalizeTaskType)},
+            equipment_capability_registry_json: {version: PLUGIN_VERSION, items: capabilities.map(normalizeCapability)}
+        };
+    }
+
+    function equipmentCandidate(base, current, stores = [base]) {
+        const C = window.TrellisReferenceCore;
+        const catalogs = equipmentCatalogs(current, acceptedTools(base, stores));
+        const {updates} = C.equipmentChanges(base, stores, catalogs);
+        return C.putCatalogBatch(base, updates, {source:'manual'});
     }
 
     function openEquipmentDialog(moduleCell, options = {}) {
@@ -1963,7 +1988,7 @@ Draw.loadPlugin(function (ui) {
             return;
         }
 
-        if (!options.detached && !options.ownerWorkspace && window.TrellisOwnerWorkspace) return window.TrellisOwnerWorkspace.open(ui, moduleCell).then(workspace => openEquipmentDialog(moduleCell, { ...options, ownerWorkspace: true, snapshot: { ...workspace.snapshot, garden: workspace.gardenRef }, save: catalogs => workspace.save({ kind: 'equipment.save', equipment: catalogs.equipment_inventory_json, taskTypes: catalogs.task_type_registry_json, capabilities: catalogs.equipment_capability_registry_json }) })).catch(error => alert(error.message)); // CHANGE: retain the actual garden/task location while saving shared private owner records.
+        if (!options.detached && !options.ownerWorkspace && window.TrellisOwnerWorkspace) return window.TrellisOwnerWorkspace.open(ui, moduleCell).then(workspace => openEquipmentDialog(moduleCell, { ...options, ownerWorkspace: true, workspace, snapshot: { ...workspace.snapshot, garden: workspace.gardenRef }, save: catalogs => workspace.save({ kind: 'equipment.save', equipment: catalogs.equipment_inventory_json, taskTypes: catalogs.task_type_registry_json, capabilities: catalogs.equipment_capability_registry_json }) })).catch(error => alert(error.message)); // CHANGE: retain the actual garden/task location while saving shared private owner records.
 
         /** Detached snapshots are authenticated by the main process; native edits follow current garden ownership. */ // CHANGE
         const canEditInventory = () => options.snapshot ? options.snapshot.canEdit !== false : !!graph.__trellisUsers?.isEnabled?.() && !!graph.__trellisUsers.getCurrentUser()?.id && getCellAttr(moduleCell, 'trellis_owner_user_id', '') === graph.__trellisUsers.getCurrentUser().id; // CHANGE
@@ -1984,6 +2009,7 @@ Draw.loadPlugin(function (ui) {
             planningTimeUnit: 'minutes', // CHANGE: presentation only; persisted durations remain in hours.
             canEdit: canEditInventory, browser: null,
             definitionStore: options.snapshot?.references,
+            definitionStores: options.snapshot?.workspaceReferences || (options.snapshot?.references ? [options.snapshot.references] : []),
             registryFilter: '', // CHANGE: task-list search does not mutate catalogs.
             sectionOpen: {}, // NEW: preserve disclosure state across editor refreshes.
             planningTaskLimit: 20, // NEW: long plans remain usable without omitting access to later tasks.
@@ -2005,16 +2031,18 @@ Draw.loadPlugin(function (ui) {
         overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-label', 'Equipment & Workload Planning'); overlay.tabIndex = -1; // CHANGE
         function nativeDialogOwnsFocus() { return ui.dialog && ui.dialog !== priorDialog; } // CHANGE: nested host dialogs retain their own focus mechanics.
         function focusableControls() { // CHANGE
-            return [...overlay.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter(node => { // CHANGE
+            return [...(overlay.querySelector('.eq-approval') || overlay).querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter(node => { // CHANGE
                 const disclosure = node.closest('details:not([open])'); // CHANGE
                 return !node.disabled && node.tabIndex >= 0 && !node.closest('[hidden]') && (!window.matchMedia?.('(max-width: 900px)').matches || node.getClientRects().length > 0) && (!disclosure || disclosure.querySelector('summary')?.contains(node)) && window.getComputedStyle(node).display !== 'none'; // CHANGE
             }); // CHANGE
         } // CHANGE
-        function containFocus(event) { if (!closed && !nativeDialogOwnsFocus() && !overlay.contains(event.target)) (focusableControls()[0] || overlay).focus(); } // CHANGE
+        function containFocus(event) { if (!closed && !nativeDialogOwnsFocus() && !overlay.contains(event.target) && !event.target.closest?.('[data-trellis-edit-decision]')) (focusableControls()[0] || overlay).focus(); } // CHANGE
         function modalKeydown(event) { // CHANGE
             if (nativeDialogOwnsFocus()) return; // CHANGE
             if (event.key === 'Escape') {
                 event.preventDefault(); event.stopPropagation();
+                if (cancelApproval) return cancelApproval();
+                if (state.saving) return;
                 if (state.browser && overlay.querySelector('.eq-library[data-detail="true"]') && window.innerWidth <= 900) overlay.querySelector('.eq-results-back')?.click();
                 else if (state.browser || state.reviewing) overlay.querySelector('.trellis-eq-back')?.click();
                 else if (state.detail && state.activeTab === 'inventory' && window.innerWidth <= 900) overlay.querySelector('.eq-list-back')?.click();
@@ -2043,11 +2071,13 @@ Draw.loadPlugin(function (ui) {
         let equipmentHold = null; // CHANGE
         function close(closeOptions = {}) { // CHANGE
             if (closed) return; // CHANGE
+            if (options.save && state.saving) return;
             if (!closeOptions.resolved && equipmentHold?.dirty?.()) return equipmentHold.transition(() => close({ resolved: true })); // CHANGE
             disposeModal(closeOptions);
         }
         function disposeModal(closeOptions = {}) { // CHANGE
             if (closed) return; // CHANGE
+            cancelApproval?.();
             closed = true; equipmentModalDisposers.delete(disposeModal); document.removeEventListener('focusin', containFocus); overlay.removeEventListener('keydown', modalKeydown); // CHANGE
             equipmentHold?.dispose(true); // CHANGE
             model.removeListener?.(refreshPreview); // NEW
@@ -2068,12 +2098,14 @@ Draw.loadPlugin(function (ui) {
         state.touchCatalog = () => equipmentHold?.touch();
         const garden = options.snapshot?.garden;
         if (garden?.diagramId && garden?.gardenId && state.definitionStore && window.TrellisReferenceCore && canEditInventory()) {
+            state.acceptedTools = acceptedTools(state.definitionStore, state.definitionStores);
             state.review = async () => {
+                if (state.saving) return;
                 try {
                     if (!canEditInventory() || !canSaveState(state)) { render(); return; }
                     const C = window.TrellisReferenceCore;
                     const base = state.definitionStore;
-                    const candidate = equipmentCandidate(base, [state.inventory, state.taskTypes, state.capabilities], JSON.parse(state.savedSnapshot));
+                    const candidate = equipmentCandidate(base, [state.inventory, state.taskTypes, state.capabilities], state.definitionStores);
                     if (candidate.current === base.current) return alert('No new definitions to review. Save inventory changes directly.');
                     if (references) {
                         if (references.read(moduleCell).current !== base.current) throw Error('Garden definitions changed. Reopen Equipment before proposing edits.');
@@ -2112,22 +2144,143 @@ Draw.loadPlugin(function (ui) {
         model.addListener?.('change', refreshPreview); // NEW
         window.addEventListener('trellisReferencesChanged', refreshPreview); // NEW
 
+        // Keep the form mounted, including any unfinished numeric inputs and scroll positions.
+        let cancelApproval, pendingGraphApproval, workspaceRevision = options.snapshot?.revision;
+        const managed = !!(garden?.diagramId && garden?.gardenId && state.definitionStore && options.workspace?.managed !== false && window.trellisInventories?.read);
+        function confirmDefinitions(changes) {
+            const C = window.TrellisReferenceCore, previous = document.activeElement;
+            const form = overlay.querySelector('.trellis-eq-dialog'), panel = div('trellis-eq-dialog eq-approval');
+            const heading = textDiv('trellis-eq-title', 'Approve new equipment');
+            const list = document.createElement('ul'), details = div('eq-approval-details');
+            details.hidden = true;
+            let edited = false;
+            for (const [kind, payload] of Object.entries(changes.updates)) {
+                const prior = C.catalog(state.definitionStore, kind)?.items || [];
+                const current = kind === ATTRS.EQUIPMENT_INVENTORY_JSON ? changes.missing : payload.items;
+                const rows = current.slice();
+                if (kind !== ATTRS.EQUIPMENT_INVENTORY_JSON) rows.push(...prior.filter(item => !current.some(row => row.id === item.id)));
+                const label = kind === ATTRS.EQUIPMENT_INVENTORY_JSON ? 'Tool' : kind === ATTRS.TASK_TYPE_REGISTRY_JSON ? 'Task' : 'Capability';
+                for (const row of rows) {
+                    const before = prior.find(item => item.id === row.id);
+                    const after = current.find(item => item.id === row.id);
+                    if (C.equal(before, after)) continue;
+                    edited ||= !!before;
+                    const name = row.name || row.id;
+                    const item = document.createElement('li');
+                    item.textContent = label + ' · ' + name + (before ? after ? ' (edited)' : ' (removed)' : '');
+                    list.appendChild(item);
+                    const diff = document.createElement('pre');
+                    const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+                    diff.textContent = [...keys].filter(key => !C.equal(before?.[key], after?.[key]) && !(C.OPERATIONAL[kind] || []).includes(key))
+                        .map(key => key + ' · ' + [before?.[key], after?.[key]].map(value => value === undefined ? '—' : JSON.stringify(value)).join(' → ')).join('\n');
+                    details.append(textDiv('trellis-eq-section-title', name), diff);
+                }
+            }
+            if (edited || !changes.missing.length) heading.textContent = 'Approve equipment changes';
+            const actions = div('eq-approval-actions');
+            panel.append(heading, paragraph('Approve these definitions for ' + state.contextName + ' before saving your inventory.'), list, details,
+                paragraph('Ownership, quantities, costs and personal notes stay private.'), actions);
+            return new Promise(resolve => {
+                const finish = accepted => {
+                    cancelApproval = null;
+                    panel.remove();
+                    form.inert = false;
+                    form.style.display = '';
+                    if (previous?.isConnected) previous.focus();
+                    resolve(accepted);
+                };
+                cancelApproval = () => finish(false);
+                const back = buttonEl('Back to editing', 'trellis-eq-btn', cancelApproval);
+                const expand = buttonEl('Review details', 'trellis-eq-btn', () => {
+                    details.hidden = !details.hidden;
+                    list.hidden = !details.hidden;
+                    expand.textContent = details.hidden ? 'Review details' : 'Hide details';
+                    expand.setAttribute('aria-label', expand.textContent);
+                    expand.setAttribute('aria-expanded', String(!details.hidden));
+                });
+                actions.append(back, expand, buttonEl('Approve & save', 'trellis-eq-btn eq-primary', () => finish(true)));
+                form.inert = true;
+                form.style.display = 'none';
+                overlay.appendChild(panel);
+                back.focus();
+            });
+        }
+
+        function guardEditor() {
+            options.workspace?.assertCurrent();
+            if (closed || equipmentHold?.active?.() === false || references && !references.owner(moduleCell))
+                throw Error('The editor or owner changed. Reopen Equipment.');
+        }
+        async function verifyDefinitions(catalogs) {
+            const C = window.TrellisReferenceCore;
+            const bridge = window.trellisInventories;
+            const refresh = async () => {
+                const latest = await bridge.read({garden});
+                guardEditor();
+                if (!latest.canEdit || !latest.references || workspaceRevision !== latest.revision)
+                    throw Error('Inventory or access changed. Keep your draft and check the latest inventory before retrying.');
+                return {latest, changes: C.equipmentChanges(latest.references, latest.workspaceReferences || [latest.references], catalogs)};
+            };
+            const settle = async () => {
+                await graph.__trellisSharing.settleObjectEdits();
+                guardEditor();
+            };
+            guardEditor();
+            if (pendingGraphApproval && references.read(moduleCell).current === pendingGraphApproval) await settle();
+            let {latest, changes} = await refresh();
+            if (Object.keys(changes.updates).length) {
+                const manifest = state.definitionStore.current;
+                if (latest.references.current !== manifest || references && references.read(moduleCell).current !== manifest)
+                    throw Error('Garden definitions changed. Check Garden references before retrying this draft.');
+                if (!await confirmDefinitions(changes)) return false;
+                guardEditor();
+                if (references) {
+                    const decision = await references.approveEquipment(moduleCell, manifest, changes.updates, guardEditor);
+                    pendingGraphApproval = decision.after;
+                    await settle();
+                } else {
+                    await bridge.approveEquipment({garden, baseRevision: workspaceRevision, manifest,
+                        catalogs: {...changes.updates, equipment_inventory_json: {version: PLUGIN_VERSION, items: changes.missing}}});
+                }
+                ({latest, changes} = await refresh());
+                if (Object.keys(changes.updates).length)
+                    throw Error('Still waiting for accepted definitions. Check the connection and retry Save.');
+            }
+            pendingGraphApproval = null;
+            state.definitionStore = latest.references;
+            state.definitionStores = latest.workspaceReferences || [latest.references];
+            state.acceptedTools = acceptedTools(state.definitionStore, state.definitionStores);
+            return true;
+        }
+
         function saveAll(options) { return equipmentHold?.commit ? equipmentHold.commit(options) : applyEquipment(); } // CHANGE: all submit paths share duplicate protection.
         async function applyEquipment() {
             if (state.saving) return false;
             state.saving = true;
+            state.saveError = null;
             state.updateSaveStatus();
             try { return await submitEquipment(); }
+            catch (error) { state.saveError = error.message + ' Your draft is still open.'; return false; }
             finally { state.saving = false; state.updateSaveStatus(); }
         }
         async function submitEquipment() {
             const learning = graph.__trellisQuickstart?.captureTask?.('equipment-saved'); // NEW // CHANGE
-            if (!canEditInventory()) { alert('Only the current garden owner may edit inventory.'); return false; } // CHANGE
-            if (equipmentHold) { try { await equipmentHold.acquire(); } catch (error) { alert(error.message); return false; } } // CHANGE
+            if (!canEditInventory()) throw Error('Only the current garden owner may edit inventory.');
+            if (equipmentHold) await equipmentHold.acquire();
             if (options.save) { // NEW: keep drafts in the existing dialog when a detached save fails.
                 if (!canSaveState(state)) { overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); return false; } // NEW
                 const submitted = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]); // CHANGE: a late detached save cannot bless newer edits as saved.
-                return options.save({ equipment_inventory_json: { version: PLUGIN_VERSION, items: state.inventory.map(normalizeEquipment) }, task_type_registry_json: { version: PLUGIN_VERSION, items: state.taskTypes.map(normalizeTaskType) }, equipment_capability_registry_json: { version: PLUGIN_VERSION, items: state.capabilities.map(normalizeCapability) } }).then(() => { graph.__trellisQuickstart?.completeTask?.(learning); state.savedSnapshot = submitted; state.validationReport = null; overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state)); const unchanged = JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) === submitted; if (unchanged) equipmentHold?.complete?.(); return unchanged ? true : { draftRetained: true }; }).catch(error => { alert(error.message); return false; }); // NEW
+                const catalogs = equipmentCatalogs([state.inventory, state.taskTypes, state.capabilities], state.acceptedTools || []);
+                if (managed && !await verifyDefinitions(catalogs)) return false;
+                const saved = await options.save(catalogs);
+                if (saved && Object.hasOwn(saved, 'revision')) workspaceRevision = saved.revision;
+                graph.__trellisQuickstart?.completeTask?.(learning);
+                state.savedSnapshot = submitted;
+                state.validationReport = null;
+                overlay.querySelector('.trellis-eq-validation')?.replaceWith(renderValidationPanel(state));
+                if (JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) !== submitted) return {draftRetained: true};
+                equipmentHold?.complete?.();
+                return true;
             } // NEW
             // Preserve unmatched legacy preference IDs; missing catalogs must not erase saved data. // CHANGE
             if (!canSaveState(state)) {
@@ -2236,8 +2389,9 @@ Draw.loadPlugin(function (ui) {
         }); // CHANGE
         state.updateSaveStatus = () => {
             const status = overlay.querySelector('.eq-save-state');
-            if (status) status.textContent = !canEditInventory() ? 'Read only' : state.saving ? 'Saving…'
-                : JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) !== state.savedSnapshot ? 'Unsaved changes' : 'All changes saved';
+            if (status) status.textContent = state.saveError || (!canEditInventory() ? 'Read only' : state.saving ? 'Saving…'
+                : JSON.stringify([state.inventory, state.taskTypes, state.capabilities]) !== state.savedSnapshot ? 'Unsaved changes' : 'All changes saved');
+            if (status) status.classList.toggle('eq-save-error', !!state.saveError);
         };
         const touchCatalog = event => {
             if (!event.target.dataset.viewControl && !event.target.closest('.trellis-eq-catalogue')) {
@@ -2427,7 +2581,7 @@ Draw.loadPlugin(function (ui) {
 
     function libraryItem(state, definition) {
         // After approval use the accepted definition and its identity, even if it was edited during review.
-        const accepted = state.review && window.TrellisReferenceCore.catalog(state.definitionStore, ATTRS.EQUIPMENT_INVENTORY_JSON)?.items || [];
+        const accepted = state.acceptedTools || [];
         const reviewed = definition && accepted.find(row => (row.presetId || row.id) === definition.id && !state.inventory.some(item => item.id === row.id));
         if (reviewed) return normalizeEquipment({...reviewed, notes: definition.notes, purchaseCost: definition.purchaseCost});
         const item = definition ? clone(definition) : equipment({name: 'New Equipment', taskTypeLinksVersion: 1});
@@ -2677,6 +2831,7 @@ Draw.loadPlugin(function (ui) {
                 tile.className = 'trellis-eq-preset';
                 if (choosing) {
                     tile.type = 'button'; tile.disabled = !state.canEdit();
+                    applyEquipmentButtonStyle(tile, 'open', { active: selected.illustrationId === eq.illustrationId });
                     tile.setAttribute('aria-pressed', String(selected.illustrationId === eq.illustrationId));
                     tile.onclick = () => changeArt(eq.illustrationId);
                     tile.append(equipmentThumbnail(eq,48), textDiv('trellis-eq-preset-info',eq.name));
@@ -2696,7 +2851,7 @@ Draw.loadPlugin(function (ui) {
                         if (window.innerWidth <= 900) back.focus();
                         else if (event?.detail === 0) preview.querySelector('.eq-choice input:checked,.eq-choice input,button:not(.eq-results-back),summary')?.focus();
                     }, eq.notes);
-                    detail.className = 'eq-result';
+                    detail.classList.add('eq-result');
                     detail.dataset.preset = eq.id;
                     detail.prepend(equipmentThumbnail(eq,64));
                     const record = matchingRecords(state, eq)[0];
@@ -2805,6 +2960,7 @@ Draw.loadPlugin(function (ui) {
                 const button = document.createElement('button');
                 button.type = 'button'; button.dataset.viewControl = 'true';
                 button.className = 'eq-item-title';
+                applyEquipmentButtonStyle(button, 'open', { active: current });
                 button.setAttribute('aria-current', String(current));
                 const info = div('eq-item-info');
                 const category = labelize(eq.category);

@@ -176,9 +176,9 @@ function foldingFixture(t, { modules = false, adapterFirst = true, css = false }
     if (adapterFirst) h.install(); // NEW
     if (modules) w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8')); // NEW
     if (!adapterFirst) h.install(); // NEW
-    function group(id, parent = graph.getDefaultParent(), collapsed = false) { // NEW
+    function group(id, parent = graph.getDefaultParent(), collapsed = false, attributes = { garden_module: 1 }) {
         const value = w.mxUtils.createXmlDocument().createElement('object'); value.setAttribute('label', id); // NEW
-        if (modules) value.setAttribute('garden_module', '1'); // NEW
+        if (modules) for (const [key, attribute] of Object.entries(attributes)) value.setAttribute(key, attribute);
         const geometry = new w.mxGeometry(40, 60, collapsed ? 120 : 300, collapsed ? 40 : 200); // NEW
         geometry.alternateBounds = new w.mxRectangle(40, 60, collapsed ? 300 : 120, collapsed ? 200 : 40); // NEW
         const cell = new w.mxCell(value, geometry, 'swimlane;collapsible=1;startSize=40;' + (modules ? 'module=1;' : '')); // NEW
@@ -204,6 +204,52 @@ function assertFoldRendering(graph, cell, collapsed) { // NEW
     assert.ok(state.control?.node.isConnected, cell.id + ' has an attached fold control'); // NEW
     assert.equal(state.control.image, graph.getFoldingImage(state).src, cell.id + ' fold icon'); // NEW
 } // NEW
+
+for (const adapterFirst of [true, false]) {
+    test('opening a garden restores only its previously open workspaces, adapter first: ' + adapterFirst, t => {
+        const { graph, group, ui, undo, w, policy } = foldingFixture(t, { modules: true, adapterFirst });
+        const a = group('a', undefined, false, { garden_module: 1, trellis_task_module_id: 'tasks' });
+        const b = group('b', undefined, true);
+        const tasks = group('tasks', undefined, false, { task_module: 1 });
+        const team = group('team', undefined, true, { team_module: 1, trellis_garden_module_id: 'a' });
+        const road = group('road', undefined, false, { roadmap_module: 1, roadmap_garden_module_id: 'a' });
+        const shared = group('shared', undefined, false, { team_module: 1, linkedTo: 'a,b' });
+        const other = group('other', undefined, false, { task_module: 1, trellis_garden_module_id: 'b' });
+        const clusters = graph.__trellisModules.clusters, view = graph.__trellisLocalView;
+        assert.equal(clusters.getCluster(a), clusters.getCluster(b));
+        const baseline = ui.getFileData(), events = [];
+        undo.clear();
+        for (const event of [w.mxEvent.CHANGE, w.mxEvent.NOTIFY, w.mxEvent.UNDO]) graph.model.addListener(event, () => events.push(event));
+        clusters.focusGarden(a);
+        assertFoldRendering(graph, other, true);
+        clusters.focusGarden(b);
+        for (const cell of [a, tasks, team, road]) assertFoldRendering(graph, cell, true);
+        for (const cell of [b, shared, other]) assertFoldRendering(graph, cell, false);
+        graph.foldCells(false, false, [a]);
+        graph.setSelectionCell(a);
+        assert.equal(b.collapsed, false);
+        clusters.focusGarden(a);
+        for (const cell of [a, tasks, road, shared]) assertFoldRendering(graph, cell, false);
+        for (const cell of [b, other, team]) assertFoldRendering(graph, cell, true);
+        graph.foldCells(true, false, [tasks]);
+        clusters.focusGarden(b);
+        view.apply(() => {});
+        clusters.focusGarden(a);
+        assert.equal(tasks.collapsed, true);
+        assert.equal(road.collapsed, false);
+        assert.equal(ui.getFileData(), baseline);
+        assert.deepEqual(events, []);
+        assert.equal(undo.canUndo(), false);
+        const original = policy.currentUser;
+        policy.currentUser = 'another-user'; view.apply(() => {});
+        assert.equal(other.collapsed, false);
+        assert.equal(tasks.collapsed, false);
+        policy.currentUser = original; view.apply(() => {});
+        assert.equal(other.collapsed, true);
+        clusters.focusGarden(b);
+        assert.equal(other.collapsed, false);
+    });
+}
 
 test('local collapse immediately synchronizes bounds, children, controls, selection and connected edges', t => { // NEW
     const { graph, group, w, ui, current, undo } = foldingFixture(t), cell = group('collapse'); // NEW
@@ -295,6 +341,21 @@ test('fold preferences render correctly after user, page and root replacement wi
     view.apply(() => { graph.model.setRoot(replacement.root); }); assertFoldRendering(graph, newCell, false); // NEW
     graph.foldCells(true, false, [newCell]); assertFoldRendering(graph, newCell, true); // NEW
 }); // NEW
+
+test('revalidating the same actor does not replay folds or interrupt a dialog', t => {
+    const { graph, group, w } = foldingFixture(t);
+    const cell = group('active-policy');
+    graph.foldCells(true, false, [cell]);
+    const field = w.document.createElement('input');
+    w.document.body.append(field);
+    field.focus();
+    let folds = 0;
+    graph.addListener(w.mxEvent.CELLS_FOLDED, () => folds++);
+    w.dispatchEvent(new w.CustomEvent('trellisUsersSessionChanged'));
+    assert.equal(folds, 0);
+    assert.equal(w.document.activeElement, field);
+    assertFoldRendering(graph, cell, true);
+});
 
 test('file reopen renders remembered folds and unchanged fold requests do not notify the renderer', t => { // NEW
     const { graph, group, w, ui } = foldingFixture(t), cell = group('reopened'), baseline = ui.getFileData(); // NEW

@@ -6,7 +6,7 @@ Quickstart provides contextual workflow help and full creator/invitee walkthroug
 
 Click or tap a blank area to open the module menu. For a new garden, adjust the proposed pin in Explore and choose **Create Garden**. Use **Cancel** to leave the project unchanged. A new garden includes its own Tasks, Team and Roadmap.
 
-Open those workspaces from the dashboard. Trellis temporarily shows Diagram. Choose **Garden** to return to the garden on the map. When working in a standalone module, use **Return to Map** or **Return to Aerial**.
+Open those workspaces from the dashboard. Trellis temporarily shows Diagram. Choose **Garden** to return to the garden on the map. In a standalone module, zoom out until the page content fits and choose **Switch to Map** or **Switch to Aerial** in the lower-right corner to restore your previous map position.
 
 ## Automatic section guidance <!-- CHANGE -->
 

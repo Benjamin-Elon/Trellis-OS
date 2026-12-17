@@ -3395,6 +3395,7 @@ test('stack scheduler time helpers snap, normalize hours, and pack cumulatively'
     assert.equal(taskHooks.schedulePxToMinutes(39), 30);
     assert.equal(taskHooks.defaultScheduleDurationFromHours('1.25'), 75);
     assert.equal(taskHooks.defaultScheduleDurationFromHours(''), 60);
+    assert.equal(taskHooks.defaultScheduleDurationFromHours(0), 15);
     assert.equal(taskHooks.formatScheduleTimeRange(360, 75), '6:00 AM-7:15 AM');
     assert.equal(taskHooks.formatScheduleTimeRange('', 75), '');
     const laneWidths = taskHooks.normalizeWeekDayLaneWidths(JSON.stringify({ widths: { WEEK_WED: 95, WEEK_THU: 333 } }), 220);
@@ -4018,7 +4019,9 @@ test('task manager installs planning mode header controls and selected-card DOM 
     assert.match(source, /graph\.view\.getState\(cell\)/);
     assert.match(source, /graph\.view\.addListener\(mxEvent\.REPAINT,\s*refresh\)/);
     assert.match(source, /model\.addListener\(mxEvent\.CHANGE,\s*refresh\)/);
-    assert.match(source, /graph\.container\.addEventListener\('scroll',\s*refresh,\s*\{\s*passive:\s*true\s*\}\)/);
+    assert.match(source, /window\.TrellisOverlayViewport\?\.install\(graph\)/);
+    const viewport = fs.readFileSync(path.join(path.dirname(taskManagerPath), '../../js/trellis-overlay-viewport.js'), 'utf8');
+    assert.match(viewport, /graph\.container\.addEventListener\('scroll',\s*schedule,\s*\{\s*passive:\s*true\s*\}\)/);
     assert.match(source, /function createDeferredTaskOverlayRefresh\(refresh\)/);
     assert.match(source, /taskCommands\.applyCardWorkflowActions\(cards,\s*'DONE'\)/);
     assert.match(source, /Allocate to Start Dates/);

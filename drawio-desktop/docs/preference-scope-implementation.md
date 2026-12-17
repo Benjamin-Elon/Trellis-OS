@@ -2,6 +2,14 @@
 
 This implements the nine groups in [the audit](preference-scope-audit.md). There are no migrations, legacy preference reads, adoption prompts, or compatibility adapters. Existing authored data remains authoritative. Task board sizing and lane visibility are shared project settings. Existing personal layout records are ignored and left untouched. A missing shared value uses the standard default. Opening a document does not migrate its attributes. <!-- NEW -->
 
+## Personal module layout
+
+In Diagram, drag a top-level module by its header or move handle, or nudge the selection with the arrow keys. Your arrangement is private to this device, identity, document and page. **View options → Reset module layout** restores the project's positions on this page while preserving folding, selection and zoom. Ctrl+Z also reverses a reset.
+
+The `module-layout` preference stores translations in diagram units by module ID. The graph view applies each translation at the module root, so children follow without changing their saved coordinates. An incoming resize or position change updates the base under the personal translation. Missing identities or document keys use session storage only. The initial layout comes from the project. No migration is needed.
+
+Only translations of top-level modules qualify. Creation, deletion, resizing, reparenting, nested moves and independently moved content still use normal project permissions and history. Geographic placement is independent of Diagram layout.
+
 ## Ownership and state contracts
 
 `js/trellis-personal-preferences.js` resolves portable identity independently of project membership. Local keys use the fresh `trellis.personal.v1:` namespace and separately address fields and subjects. Contextual keys contain the document, page, feature, and garden/board/module/cell identifiers. Identity-less roots have session-only identities; filenames and titles never identify preference owners. Captured owners and session generations reject stale saves. Native picker, managed-adoption and naming callbacks also check their captured owner before updating personal recent files. <!-- NEW -->

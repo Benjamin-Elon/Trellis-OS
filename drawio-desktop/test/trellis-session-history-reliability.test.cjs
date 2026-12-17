@@ -9,6 +9,95 @@ test('unrelated additions and renamed ancestors survive independent Undo and Red
     assert.ok(h.model.getCell('unrelated')); assert.equal(group.getAttribute('label'), 'Renamed group'); // CHANGE
 }); // CHANGE
 
+test('a remote edit during validation is preserved by a fresh preview and claim for either direction', async t => {
+    for (const direction of ['undo', 'redo']) {
+        const h = fixture(t), a = h.create('a'), b = h.create('b');
+        h.undo.clear();
+        h.patch(a, { label: 'Mine' });
+        if (direction === 'redo') h.undo.undo();
+        const proposals = [];
+        let released = false;
+        h.managed(async proposal => {
+            proposals.push(proposal);
+            if (proposals.length === 1) {
+                h.remote(() => h.patch(b, { label: 'Theirs' }));
+                return { ok: true, cancel: async () => { await Promise.resolve(); released = true; } };
+            }
+            return { ok: released };
+        });
+        assert.equal(await h.undo[direction](), true);
+        assert.equal(proposals.length, 2);
+        assert.match(proposals[1].currentXml, /Theirs/);
+        assert.match(proposals[1].xml, /Theirs/);
+        assert.equal(b.getAttribute('label'), 'Theirs');
+        assert.equal(a.getAttribute('label'), direction === 'undo' ? 'a' : 'Mine');
+    }
+});
+
+test('save wait rechecks current state and continuous changes pause without skipping', async t => {
+    const h = fixture(t), a = h.create('a'), b = h.create('b'), history = h.graph.__trellisSessionHistory;
+    h.undo.clear();
+    h.patch(a, { label: 'Mine' });
+    let calls = 0;
+    h.managed(async () => {
+        h.remote(() => h.patch(b, { label: String(++calls) }));
+        return { ok: true };
+    });
+    h.graph.__trellisSharing.waitForHistorySave = async () => h.remote(() => h.patch(b, { label: 'Saved' }));
+    for (let i = 1; i <= 2; i++) {
+        assert.equal(await h.undo.undo(), false);
+        assert.equal(calls, 3 * i);
+        assert.match(h.notices.at(-1), /diagram kept changing/);
+        assert.equal(history.listSkipped().length, 0);
+    }
+    h.managed(async proposal => ({ ok: proposal.xml.includes('Saved') }));
+    h.graph.__trellisSharing.waitForHistorySave = async () => h.remote(() => h.patch(b, { label: 'Saved' }));
+    assert.equal(await h.undo.undo(), true);
+    assert.equal(history.diagnostics().activeFailure, null);
+    h.ui.actions.get('trellisChangeMapHistory').funct();
+    assert.match(h.w.document.querySelector('[data-trellis-skipped-actions]').textContent, /DOCUMENT_BUSY/);
+});
+
+test('a bed added during validation blocks garden removal with both names and leaves no stale claim', async t => {
+    const h = fixture(t);
+    h.undo.clear();
+    const garden = h.create('garden', { garden_module: '1', garden_name: 'Garden 2', trellis_owner_user_id: h.users.getCurrentUser().id });
+    let released = false;
+    h.managed(async () => {
+        h.remote(() => h.create('bed', { garden_bed: '1', label: 'Bed 1' }, garden));
+        return { ok: true, cancel: () => { released = true; } };
+    });
+    assert.equal(await h.undo.undo(), false);
+    assert.ok(released);
+    assert.match(h.notices.at(-1), /Cannot undo creating Garden 2 because it now contains Bed 1/);
+    assert.equal(h.model.getCell('bed').parent, garden);
+    assert.equal(h.undo.indexOfNextAdd, 1);
+    assert.doesNotMatch(JSON.stringify(h.graph.__trellisSessionHistory.diagnostics()), /Garden 2|Bed 1/);
+});
+
+test('session changes and expired access cannot apply the pending action or arm skip', async t => {
+    for (const [name, change, expected] of [
+        ['file', h => h.replaceFile(), /switched projects/],
+        ['page', h => { h.ui.currentPage = { getId: () => 'next' }; }, /switched pages/],
+        ['actor', h => h.users.clearSession(), /signed-in user/],
+        ['cursor', h => h.patch(h.model.getCell('b'), { label: 'New' }), /undo order/],
+        ['access', () => {}, /access changed/]
+    ]) {
+        const h = fixture(t), a = h.create('a');
+        h.create('b');
+        h.undo.clear();
+        h.patch(a, { label: 'Mine' });
+        h.managed(async () => {
+            await change(h);
+            return { ok: true, isCurrent: () => name !== 'access' };
+        });
+        assert.equal(await h.undo.undo(), false, name);
+        assert.match(h.notices.at(-1), expected, name);
+        assert.equal(a.getAttribute('label'), 'Mine');
+        assert.equal(h.graph.__trellisSessionHistory.listSkipped().length, 0);
+    }
+});
+
 test('ancestor geometry remains a dependency of a spatial command', t => { // CHANGE
     const h = fixture(t), group = h.create('group'), card = h.create('card', {}, group); h.undo.clear(); // CHANGE
     h.model.setGeometry(card, new h.w.mxGeometry(70, 50, 100, 60)); // CHANGE
@@ -37,15 +126,51 @@ test('blocked Redo can be skipped and explicitly retried after later actions', t
     assert.equal(h.undo.undo(), true); assert.equal(a.getAttribute('label'), 'a'); assert.equal(b.getAttribute('label'), 'B'); // CHANGE
 }); // CHANGE
 
-test('temporary holds and outages can be retained, survive edits, and retry after access returns', async t => { // CHANGE
-    for (const failure of [{ ok: false, code: 'EDITING_BUSY', reason: 'Held by another editor' }, { ok: false, unavailable: true, reason: 'Coordinator unavailable' }]) { // CHANGE
-        const h = fixture(t), a = h.create('a'), b = h.create('b'), history = h.graph.__trellisSessionHistory; h.undo.clear(); h.patch(a, { label: 'A' }); h.managed(async () => failure); // CHANGE
-        assert.equal(await h.undo.undo(), false); assert.equal(await h.undo.undo(), false); const [item] = history.listSkipped(); // CHANGE
-        h.patch(b, { label: 'B' }); assert.equal(history.listSkipped()[0].id, item.id); // CHANGE
-        h.managed(async () => ({ ok: true })); assert.equal(await history.retrySkipped(item.id), true); assert.equal(a.getAttribute('label'), 'a'); // CHANGE
-        assert.equal(await h.undo.redo(), true); assert.equal(a.getAttribute('label'), 'A'); // CHANGE
-    } // CHANGE
-}); // CHANGE
+test('temporary outages never count toward a skip', async t => {
+    const h = fixture(t), a = h.create('a');
+    h.undo.clear();
+    h.patch(a, { label: 'A' });
+    h.managed(async () => ({ ok: false, unavailable: true, reason: 'Coordinator unavailable' }));
+    assert.equal(await h.undo.undo(), false);
+    assert.equal(await h.undo.undo(), false);
+    assert.equal(h.graph.__trellisSessionHistory.listSkipped().length, 0);
+    assert.equal(h.undo.indexOfNextAdd, 1);
+    assert.match(h.notices.at(-1), /paused/);
+});
+
+test('a pause requires two fresh matching failures before an explicit skip', async t => {
+    const h = fixture(t), a = h.create('a'), b = h.create('b'), history = h.graph.__trellisSessionHistory;
+    h.undo.clear();
+    h.patch(a, { label: 'A' });
+    const held = { ok: false, code: 'EDITING_BUSY', reason: 'Held by another editor' };
+    let response = held;
+    h.managed(async () => response);
+    assert.equal(await h.undo.undo(), false);
+    response = { ok: false, unavailable: true, reason: 'Coordinator unavailable' };
+    assert.equal(await h.undo.undo(), false);
+    response = held;
+    assert.equal(await h.undo.undo(), false);
+    assert.equal(history.listSkipped().length, 0);
+    assert.equal(await h.undo.undo(), false);
+    const [item] = history.listSkipped();
+    h.patch(b, { label: 'B' });
+    assert.equal(history.listSkipped()[0].id, item.id);
+    response = { ok: true };
+    assert.equal(await history.retrySkipped(item.id), true);
+    assert.equal(a.getAttribute('label'), 'a');
+    assert.equal(await h.undo.redo(), true);
+    assert.equal(a.getAttribute('label'), 'A');
+});
+
+test('moving a bed produces a named geometry conflict without replacing its newer position', t => {
+    const h = fixture(t), bed = h.create('bed', { garden_bed: '1', label: 'Bed 1' });
+    h.undo.clear();
+    h.model.setGeometry(bed, new h.w.mxGeometry(60, 30, 100, 60));
+    h.remote(() => h.model.setGeometry(bed, new h.w.mxGeometry(90, 30, 100, 60)));
+    assert.equal(h.undo.undo(), false);
+    assert.match(h.notices.at(-1), /Cannot undo moving Bed 1 because its position or size changed/);
+    assert.equal(bed.geometry.x, 90);
+});
 
 test('new failures and local edits require a fresh warning; reset releases retained entries', async t => { // CHANGE
     const h = fixture(t), a = h.create('a'), b = h.create('b'), history = h.graph.__trellisSessionHistory; h.undo.clear(); h.patch(a, { label: 'A' }); // CHANGE
@@ -73,14 +198,14 @@ test('repeat events cannot confirm either Undo or Redo skips or start another ch
 
 test('replacing a document during skipped retry cannot restore the previous document history', async t => { // CHANGE
     const h = fixture(t), a = h.create('a'), history = h.graph.__trellisSessionHistory; h.undo.clear(); h.patch(a, { label: 'A' }); // CHANGE
-    h.managed(async () => ({ ok: false, unavailable: true, reason: 'Offline' })); await h.undo.undo(); await h.undo.undo(); const [item] = history.listSkipped(); // CHANGE
+    h.managed(async () => ({ ok: false, code: 'CONFLICT', reason: 'Changed' })); await h.undo.undo(); await h.undo.undo(); const [item] = history.listSkipped(); // CHANGE
     let finish; h.managed(() => new Promise(resolve => { finish = resolve; })); const retry = history.retrySkipped(item.id); h.replaceFile(); finish({ ok: true }); // CHANGE
     assert.equal(await retry, false); assert.equal(h.undo.history.length, 0); assert.equal(history.listSkipped().length, 0); // CHANGE
 }); // CHANGE
 
 test('a newer edit during skipped retry keeps its history after the stale preflight is canceled', async t => { // CHANGE
     const h = fixture(t), a = h.create('a'), b = h.create('b'), history = h.graph.__trellisSessionHistory; h.undo.clear(); h.patch(a, { label: 'A' }); // CHANGE
-    h.managed(async () => ({ ok: false, unavailable: true, reason: 'Offline' })); await h.undo.undo(); await h.undo.undo(); const [item] = history.listSkipped(); // CHANGE
+    h.managed(async () => ({ ok: false, code: 'CONFLICT', reason: 'Changed' })); await h.undo.undo(); await h.undo.undo(); const [item] = history.listSkipped(); // CHANGE
     let finish; h.managed(() => new Promise(resolve => { finish = resolve; })); const retry = history.retrySkipped(item.id); h.patch(b, { label: 'B' }); finish({ ok: true }); // CHANGE
     assert.equal(await retry, false); assert.equal(history.listSkipped().length, 1); assert.equal(h.undo.history.length, 1); assert.equal(h.undo.indexOfNextAdd, 1); // CHANGE
     h.managed(async () => ({ ok: true })); assert.equal(await h.undo.undo(), true); assert.equal(b.getAttribute('label'), 'b'); assert.equal(a.getAttribute('label'), 'A'); // CHANGE

@@ -1828,7 +1828,8 @@ Draw.loadPlugin(function (ui) {
         restoreCamera(); // NEW
       } finally { if (padding) graph.getPagePadding = getPadding; } // NEW
       window.requestAnimationFrame?.(() => window.requestAnimationFrame?.(() => { // NEW
-        if (disposed || revision !== layoutRevision || graph.isMouseDown || graph.isEditing?.()) return; // NEW: stale frames must not replace a newer page-padding provider.
+        // A scheduler resize refits the preview between frames. Its camera supersedes the sidebar snapshot.
+        if (disposed || revision !== layoutRevision || graph.isMouseDown || graph.isEditing?.() || graph.__trellisSchedulingMode?.isActive()) return;
         if (padding) graph.getPagePadding = () => padding; // NEW
         try { restoreCamera(); } finally { if (padding) graph.getPagePadding = getPadding; } // NEW
       })); // NEW
@@ -2324,12 +2325,24 @@ Draw.loadPlugin(function (ui) {
     skippedActionsWrap.replaceChildren(); // CHANGE
     const title = makeEl('div', { fontWeight: '600' }); title.textContent = 'Skipped actions - current session'; skippedActionsWrap.appendChild(title); // CHANGE
     const history = graph.__trellisSessionHistory, items = history?.listSkipped() || []; // CHANGE
-    const blocked = history?.diagnostics?.().activeFailure; // NEW
+    const diagnostics = history?.diagnostics?.();
+    const blocked = diagnostics?.activeFailure;
     if (blocked && !items.some(item => item.id === blocked.id)) { // NEW
       const current = makeEl('div', { marginTop: '8px' }); // NEW
-      current.textContent = 'Blocked ' + blocked.direction + ' · ' + blocked.item + ' · ' + blocked.reason; // NEW
+      current.textContent = history.explain(blocked);
       current.appendChild(historyFailureDetails(blocked)); skippedActionsWrap.appendChild(current); // NEW
     } // NEW
+    if (diagnostics?.recent?.length) {
+      const log = makeEl('details', { marginTop: '8px' }), heading = makeEl('summary');
+      heading.textContent = 'Recent Undo and Redo notices';
+      log.appendChild(heading);
+      for (const entry of diagnostics.recent) {
+        const row = makeEl('div', { marginTop: '6px', overflowWrap: 'anywhere' });
+        row.textContent = [history.explain(entry), entry.check, entry.item, entry.properties?.join(', ')].filter(Boolean).join(' · ');
+        log.appendChild(row);
+      }
+      skippedActionsWrap.appendChild(log);
+    }
     if (!items.length) { const empty = makeEl('div', { color: '#666' }); empty.textContent = 'No skipped actions.'; skippedActionsWrap.appendChild(empty); } // CHANGE
     for (const item of items) { // CHANGE
       const row = makeEl('div', { marginTop: '8px' }); row.dataset.skippedActionId = item.id; // CHANGE
@@ -2494,15 +2507,25 @@ Draw.loadPlugin(function (ui) {
     if (label) div.title = label;
     overlayHost().appendChild(div);
     graph.__trellisOverlayVisibility?.mark(div); // NEW: informational overlays must not obstruct manipulation.
+    graph.__trellisOverlayViewport?.track(div, (project, ratio) => {
+      const point = project(bounds.x, bounds.y);
+      graph.__trellisOverlayViewport.move(div, point.x, point.y);
+      div.style.width = Math.max(8, bounds.width * ratio) + 'px';
+      div.style.height = Math.max(8, bounds.height * ratio) + 'px';
+    });
     graph.__ccHistoryCompareOverlays.push(div);
+  }
+
+  function committedBounds(bounds) {
+    if (!bounds || !graph.__trellisOverlayViewport) return bounds;
+    const viewport = graph.__trellisOverlayViewport;
+    return viewport.fromModel(bounds, false);
   }
 
   function cellBoundsForOverlay(cell) {
     const state = graph.view && graph.view.getState && graph.view.getState(cell);
     if (state) return { x: state.x, y: state.y, width: state.width, height: state.height };
-    const geo = cell && cell.geometry;
-    if (!geo) return null;
-    return { x: geo.x || 0, y: geo.y || 0, width: geo.width || 40, height: geo.height || 24 };
+    return committedBounds(cellModelBounds(cell));
   }
 
   async function compareSelectedRevision() {
@@ -2526,7 +2549,7 @@ Draw.loadPlugin(function (ui) {
     }
     for (let i = 0; i < diff.deleted.length; i++) {
       const ghost = diff.deleted[i];
-      addCompareOverlay(ghost.bounds, 'Deleted: ' + ghost.id, '#d93025', true);
+      addCompareOverlay(committedBounds(ghost.bounds), 'Deleted: ' + ghost.id, '#d93025', true);
     }
     updateHistoryPreview();
   }

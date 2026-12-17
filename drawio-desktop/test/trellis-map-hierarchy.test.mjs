@@ -44,10 +44,11 @@ test('mixed city shows two communities plus three projects, without double count
 
 test('a blocked replica never contributes its private coordinates while a community grant remains valid',()=>{
     const state={projects:[local('member',[point(1)])],blocked:new Set(['member']),
-        communities:[group('A',published('member',{lng:4,lat:3,visibility:'approximate'}))]};
+        communities:[group('A',published('member',{lng:4,lat:3,visibility:'approximate',corners:[[1,1],[2,2],[3,3],[4,4]]}))]};
     const tree=hierarchy(state);
     assert.equal(tree[5].length,1);
     assert.equal(tree[5][0].approximate,true);
+    assert.equal(tree[5][0].corners,undefined);
     assert.deepEqual(tree[5][0].coord,[4,3]);
     state.communities[0].joined=false;
     assert.equal(hierarchy(state)[5].length,0);
@@ -78,12 +79,28 @@ test('approximate points stay rounded, date line bounds stay short and missing p
     assert.ok(tree[5].every(n=>H.details(n).count==='Approximate location'));
 });
 
-test('coincident pins are selectable including at viewport edges',()=>{
-    const points=H.layout(Array.from({length:18},()=>({x:2,y:1})),800,600);
-    for(const p of points) {
-        assert.ok(p.x>=20 && p.y>=20);
-        assert.ok(points.every(q=>p===q||Math.hypot(p.x-q.x,p.y-q.y)>=48));
+test('screen grouping never drops a location or changes its hierarchy',()=>{
+    for (const n of [2,5,6,100,250]) {
+        const nodes=Array.from({length:n},(_,i)=>({key:String(i)}));
+        const groups=H.layout(nodes.map(node=>({x:2,y:1,node})),800,600);
+        assert.equal(groups.length,1);
+        assert.deepEqual(groups[0].nodes,nodes);
+        assert.ok(groups[0].x>=20 && groups[0].y>=20);
     }
+    const between=H.layout([100,70,40,70].map((x,node)=>({x,y:60,node})),800,600);
+    assert.deepEqual(between.map(p=>p.nodes),[[0,1,3],[2]]);
+    const layout=distance=>H.layout([{node:'one',x:78,y:50},{node:'two',x:78+distance,y:51}],800,600);
+    assert.equal(layout(12).length,1);
+    assert.equal(layout(60).length,2);
+    assert.equal(layout(60)[0].hideLabel,true);
+    assert.equal(layout(180)[0].hideLabel,false);
+});
+
+test('local keys survive removal and distinguish identical garden ids across pages',()=>{
+    const a={...garden(1),page:{id:'a'},cell:{id:'g'}},b={...a,page:{id:'b'}};
+    const both=hierarchy({items:[a,b]})[5];
+    assert.notEqual(both[0].key,both[1].key);
+    assert.equal(both[1].key,hierarchy({items:[b]})[5][0].key);
 });
 
 test('shipped offline locality index separates border cities and covers rural and island points',()=>{
@@ -94,5 +111,12 @@ test('shipped offline locality index separates border cities and covers rural an
     assert.equal(a.city.name,b.city.name);assert.notEqual(a.city.id,b.city.id);
     assert.equal(resolve(-107,42).region.name,'Wyoming');
     assert.equal(resolve(179,-16.5).country.id,'FJI');
+    const levels=hierarchy({items:[{a:point(-74,41)}],locate:resolve});
+    const [country,state]=levels.map(nodes=>nodes[0]);
+    const [[west,south],[east,north]]=TrellisSpatial.extent(resolve.boundary(country.kind,country.placeId));
+    assert.ok(west>170 && west<180 && east>290 && east<300 && south<19 && north>71);
+    const region=resolve.boundary(state.kind,state.placeId);
+    assert.ok(region.length>10 && region.every(([lng])=>lng>-81 && lng<-70));
+    assert.deepEqual(resolve.boundary('region','unknown'),[]);
     assert.deepEqual(resolve(0,0),{});
 });

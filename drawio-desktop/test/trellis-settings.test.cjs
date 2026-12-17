@@ -17,6 +17,41 @@ function fixture(t) { // NEW
     h.ui.showDialog = (node, _width, _height, _modal, _closable, onClose) => { w.document.body.append(node); dialogs.push(node); dialogCleanups.set(node, onClose); }; h.ui.hideDialog = () => { const node = dialogs.pop(); if (node) { dialogCleanups.get(node)?.(); node.remove(); } }; h.ui.getCurrentFile = () => null; // CHANGE
     return { ...h, w, saved, dialogs, canvasWrites, pickers, state: () => ({ night, help, narration, automatic }), switchIdentity(value) { current = value; for (const listener of statuses) listener({ session: value }); } }; // CHANGE
 } // NEW
+test('currency preferences search by name or code and return to the current home country', async t => {
+    const h = fixture(t), api = h.w.trellisGardenLibrary;
+    let automatic = 'CAD', country = 'Canada', override = null;
+    api.getCurrencyPreference = async () => ({ automatic, country, override, currency: override || automatic, codes:['CAD','JPY','KWD'] });
+    api.setCurrencyPreference = async input => {
+        assert.equal(input.identityId, 'alice');
+        assert.equal(input.generation, 1);
+        override = input.override;
+        return api.getCurrencyPreference();
+    };
+    await h.w.TrellisSettings.open(h.ui,{tab:'preferences'}); await tick();
+    const dialog = h.dialogs.at(-1);
+    const select = () => dialog.querySelector('[aria-label="Preferred currency"]');
+    const click = async label => { [...dialog.querySelectorAll('button')].find(b=>b.textContent===label).click(); await tick(); };
+    assert.match(dialog.textContent, /Canada · CAD/);
+    assert.equal(select().value,'');
+    const search = dialog.querySelector('[aria-label="Search currencies"]');
+    for (const query of ['Kuwait', 'kwd']) {
+        search.value = query; search.dispatchEvent(new h.w.Event('input'));
+        assert.equal(select().value,'KWD');
+    }
+    await click('Save currency');
+    assert.equal(override,'KWD');
+    automatic = 'JPY'; country = 'Japan';
+    await click('Save reference city');
+    assert.match(dialog.textContent, /Japan · JPY/);
+    assert.equal(select().value,'KWD');
+    select().value=''; select().dispatchEvent(new h.w.Event('change'));
+    await click('Save currency');
+    assert.equal(override,null);
+    automatic = null; country = null;
+    await click('Save reference city');
+    assert.match(dialog.textContent,/Choose a currency manually/);
+    assert.ok(select().options[0].disabled);
+});
 test('User Preferences works without a project and immediate choices survive Cancel without graph edits', async t => { // NEW
     const h = fixture(t), before = h.w.mxUtils.getXml(new h.w.mxCodec().encode(h.graph.model)); h.undoManager.clear(); // NEW
     await h.w.TrellisSettings.open(h.ui, { tab: 'preferences' }); await tick(); const dialog = h.dialogs.at(-1); // NEW

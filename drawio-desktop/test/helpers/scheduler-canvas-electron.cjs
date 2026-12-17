@@ -79,7 +79,9 @@ app.whenReady().then(async () => {
         assert.equal(value.rootOverflow, false, name + ' outer overflow');
         if (!value.spacing) assert.ok(await run(`(()=>{const s=f.owner().getSession(),bottom=s.occupancy.getBoundingClientRect().bottom,bed=f.graph.view.getState(f.bed),header=bed.text?.boundingBox,pan=f.graph.panDy||0,origin=f.graph.container.getBoundingClientRect().top+f.graph.container.clientTop,top=Math.min(bed.shape.node.getBoundingClientRect().top,header?.height?origin+header.y-f.graph.container.scrollTop+pan:Infinity);return bottom<=top-15.5&&[...f.graph.__trellisPlantingGroup.overlay.registry.values()].every(entry=>{const r=entry.panel?.getBoundingClientRect();return !r?.height||bottom<=r.top-15.5})})()`), name + ' occupancy clears the painted bed header and planting panel'); // CHANGE
         if (!value.spacing) assert.ok(value.bed && value.bed.width > 0 && value.bed.left >= -1 && value.bed.right <= value.host.right + 1 && value.bed.top >= -1 && value.bed.bottom <= value.host.bottom + 1, name + ' native bed must fit: ' + JSON.stringify(value)); // CHANGE
-        assert.ok(value.occupancy.left >= -1 && value.occupancy.right <= value.host.right + 1 && value.occupancy.top >= -1 && value.occupancy.bottom <= value.host.bottom + 1, JSON.stringify(value));
+        assert.ok(value.occupancy.top >= -1 && value.occupancy.bottom <= value.host.bottom + 1, JSON.stringify(value));
+        if (value.column) assert.ok(value.occupancy.left >= -1 && value.occupancy.right <= value.host.right + 1, JSON.stringify(value));
+        else assert.ok(Math.abs(value.occupancy.left + value.occupancy.width / 2 - value.bed.left - value.bed.width / 2) < 2, JSON.stringify(value));
         if (value.column) assert.ok(value.column.left >= -1 && value.column.right <= value.host.right + 1 && value.column.top >= -1 && value.column.bottom <= value.host.bottom + 1, JSON.stringify(value));
         if (value.column) assert.ok(value.column.right <= value.occupancy.left || value.column.left >= value.occupancy.right || value.column.top >= value.occupancy.bottom || value.column.bottom <= value.occupancy.top, name + ' panels overlap: ' + JSON.stringify(value)); // CHANGE
         assert.equal(value.editorOverflow, false, name + ' editor overflow');
@@ -99,6 +101,23 @@ app.whenReady().then(async () => {
         assert.equal(await run(`(()=>{const markers=[...document.querySelectorAll('[data-usl-lifecycle-marker]')].map(n=>n.getBoundingClientRect()).sort((a,b)=>a.left-b.left);return markers.every((r,i)=>!i||r.left>=markers[i-1].right-.5)})()`),true,name+' milestone controls remain separate after layout changes'); // CHANGE
     }
     await check('occupancy');
+    await run(fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-overlay-viewport.js'), 'utf8'));
+    await run('TrellisOverlayViewport.install(f.graph);void 0');
+    const centers = await run(`(async () => {
+        const {container, view} = f.graph, state = f.owner().getSession();
+        const original = view.translate.x, samples = [];
+        for (const offset of [-2, 2, 0]) {
+            view.setTranslate(original + offset * container.clientWidth / view.scale, view.translate.y);
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const bed = view.getState(f.bed).shape.node.getBoundingClientRect();
+            const panel = state.occupancy.getBoundingClientRect();
+            samples.push({offset, delta: panel.left + panel.width / 2 - bed.left - bed.width / 2,
+                outside: panel.right < 0 || panel.left > innerWidth,
+                overflow: document.body.scrollWidth > innerWidth + 1});
+        }
+        return samples;
+    })()`);
+    for (const sample of centers) assert.ok(!sample.overflow && sample.outside === !!sample.offset && Math.abs(sample.delta) < 2, JSON.stringify(sample));
     if (process.argv.includes('--row-actions')) {
         const contents = win.webContents;
         const settle = () => run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');

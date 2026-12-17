@@ -547,7 +547,9 @@ export function createSyncthingService(options) {
             if (!available()) throw Object.assign(new Error('The private request is no longer authorized or connected.'), { code: 'EXCHANGE_OFFLINE' }); // NEW
             const directory = path.join(profile, 'exchange-channels', safeId(input.agreementId)), registered = (await metadataChannels.load()).find(channel => channel.folderId === 'trellis-exchange-' + input.agreementId); // NEW
             await metadataChannels.configure({ kind: 'exchange', id: input.agreementId, directory, devices: [...new Set([...(registered?.devices || []), deviceId, route.coordinatorEndpoint.payload.deviceId])] }); // NEW
-            const client = createExchangeChannelClient({ route, sourceAnchor: routing.sourceAnchor, directory, profile, deviceId, keys, session: { identityId: input.identityId }, assertSession, transport: communities, isOnline: available, writeAtomic, writeImmutable, onPublish: async filenames => { // NEW
+            const client = createExchangeChannelClient({ route, sourceAnchor: routing.sourceAnchor,
+                retainProof: (ref, source, origins, budget) => collaborationStore(canvas).retainProof(ref, source, origins, budget),
+                directory, profile, deviceId, keys, session: { identityId: input.identityId }, assertSession, transport: communities, isOnline: available, writeAtomic, writeImmutable, onPublish: async filenames => { // NEW
                 const paths = filenames.map(filename => path.relative(directory, filename).replaceAll('\\', '/')).filter(relative => relative.startsWith('.trellis/collaboration-v6/submissions/') && !relative.split('/').includes('..')); // NEW
                 await Promise.allSettled(paths.map(relative => api('db/scan?folder=' + encodeURIComponent('trellis-exchange-' + input.agreementId) + '&sub=' + encodeURIComponent(relative), 'POST'))); // NEW
             } }); exchangeClients.add(client); // NEW

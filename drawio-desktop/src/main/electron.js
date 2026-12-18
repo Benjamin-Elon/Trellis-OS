@@ -333,7 +333,7 @@ function validateDbPath(dbPath) {
 	return abs;
 }
 
-const disableUpdate = disUpPkg() ||
+const disableUpdate = disUpPkg(app.getVersion()) ||
 	process.env.DRAWIO_DISABLE_UPDATE === 'true' ||
 	process.argv.indexOf('--disable-update') !== -1 ||
 	fs.existsSync('/.flatpak-info'); //This file indicates running in flatpak sandbox
@@ -344,10 +344,10 @@ autoUpdater.logger.transports.file.level = 'info'; // CHANGE: preserve shutdown 
 autoUpdater.logger.transports.console.level = 'error'
 autoUpdater.autoDownload = silentUpdate
 autoUpdater.autoInstallOnAppQuit = silentUpdate
-const trellisReleaseUrl = 'https://github.com/Benjamin-Elon/trellis-studio'; // Trellis release: single source for public release links.
+const trellisReleaseUrl = 'https://github.com/Benjamin-Elon/Trellis-OS'; // Trellis release: single source for public release links.
 const trellisSupportUrl = `${trellisReleaseUrl}/issues`; // Trellis release: keep support links on the fork.
 const trellisCommunityDirectoryUrl = 'https://mysterylawns.org/communities';
-const trellisReleasesApiUrl = 'https://api.github.com/repos/Benjamin-Elon/trellis-studio/releases?per_page=10';
+const trellisReleasesApiUrl = 'https://api.github.com/repos/Benjamin-Elon/Trellis-OS/releases?per_page=10';
 const trellisReleasesTimeoutMs = 15000;
 const trellisUpdateProgressTitle = 'TrellisOS Update'; // CHANGE: TrellisOS branding.
 const trellisUpdateProgressText = 'Downloading TrellisOS update...'; // CHANGE: TrellisOS branding.

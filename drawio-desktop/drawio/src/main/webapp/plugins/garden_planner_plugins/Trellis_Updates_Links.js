@@ -9,16 +9,16 @@
 
     const ACTION_ID = "trellisUpdatesLinks";
     const ACTION_LABEL = "Trellis Updates & Links";
-    const RELEASES_API_URL = "https://api.github.com/repos/Benjamin-Elon/trellis-studio/releases?per_page=10";
+    const RELEASES_API_URL = "https://api.github.com/repos/Benjamin-Elon/Trellis-OS/releases?per_page=10";
     const CHANGELOG_URL = "plugins/garden_planner_plugins/trellis_changelog.json";
     const SUMMARY_LIMIT = 220;
 
     const DEFAULT_APP_INFO = Object.freeze({
         productName: "TrellisOS", // CHANGE: TrellisOS branding.
         version: "",
-        repoUrl: "https://github.com/Benjamin-Elon/trellis-studio",
-        releasesUrl: "https://github.com/Benjamin-Elon/trellis-studio/releases",
-        issuesUrl: "https://github.com/Benjamin-Elon/trellis-studio/issues",
+        repoUrl: "https://github.com/Benjamin-Elon/Trellis-OS",
+        releasesUrl: "https://github.com/Benjamin-Elon/Trellis-OS/releases",
+        issuesUrl: "https://github.com/Benjamin-Elon/Trellis-OS/issues",
         isPackaged: false,
         canCheckForUpdates: false
     });

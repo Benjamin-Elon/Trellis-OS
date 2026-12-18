@@ -832,7 +832,7 @@
 		{
 			if (EditorUi.isElectronApp)
 			{
-				editorUi.openLink('https://github.com/Benjamin-Elon/trellis-studio/issues'); // CHANGE
+				editorUi.openLink('https://github.com/Benjamin-Elon/Trellis-OS/issues'); // CHANGE
 			}
 			else
 			{

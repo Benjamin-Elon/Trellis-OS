@@ -1,0 +1,163 @@
+name: Desktop candidate
+on:
+  push:
+    branches: [codex/desktop-2.8.0-rc.2]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-candidate-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: "false"
+defaults:
+  run:
+    working-directory: drawio-desktop
+jobs:
+  packages:
+    name: ${{ matrix.runner }} / ${{ matrix.format }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, arch: x64, config: win, os: win, format: nsis }
+          - { runner: windows-2025, arch: x64, config: win, os: win, format: msi }
+          - { runner: windows-11-arm, arch: arm64, config: win-arm64, os: win, format: nsis }
+          - { runner: windows-11-arm, arch: arm64, config: win-arm64, os: win, format: portable }
+          - { runner: macos-15-intel, arch: x64, config: mac-x64, os: mac, format: dmg }
+          - { runner: macos-15-intel, arch: x64, config: mac-x64, os: mac, format: zip }
+          - { runner: macos-15, arch: arm64, config: mac-arm64, os: mac, format: dmg }
+          - { runner: macos-15, arch: arm64, config: mac-arm64, os: mac, format: zip }
+          - { runner: ubuntu-24.04, arch: x64, config: linux-mac, os: linux, format: AppImage }
+          - { runner: ubuntu-24.04, arch: x64, config: linux-mac, os: linux, format: deb }
+          - { runner: ubuntu-24.04, arch: x64, config: linux-mac, os: linux, format: rpm }
+          - { runner: ubuntu-26.04, arch: x64, config: linux-mac, os: linux, format: AppImage }
+          - { runner: ubuntu-26.04, arch: x64, config: linux-mac, os: linux, format: deb }
+          - { runner: ubuntu-24.04-arm, arch: arm64, config: linux-mac, os: linux, format: AppImage }
+          - { runner: ubuntu-24.04-arm, arch: arm64, config: linux-mac, os: linux, format: deb }
+          - { runner: ubuntu-24.04-arm, arch: arm64, config: linux-mac, os: linux, format: rpm }
+          - { runner: ubuntu-26.04-arm, arch: arm64, config: linux-mac, os: linux, format: AppImage }
+          - { runner: ubuntu-26.04-arm, arch: arm64, config: linux-mac, os: linux, format: deb }
+    steps:
+      # Only the desktop and its workflow fixtures belong to this candidate.
+      # Avoid submodule operations on the unrelated website gitlink.
+      - name: Check out exact desktop source
+        shell: bash
+        working-directory: .
+        run: |
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout init --cone
+          git sparse-checkout set drawio-desktop .github
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          architecture: ${{ matrix.arch }}
+      - name: Install Linux build and desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libsecret-1-dev build-essential icnsutils graphicsmagick xz-utils rpm libarchive-tools xvfb xauth dbus-daemon libgtk-3-0t64 libnss3 libgbm1 libasound2t64 gnome-keyring libsecret-tools libfuse2t64 xdg-utils desktop-file-utils shared-mime-info libnotify4 libxss1 libxtst6 xfce4-panel
+      - run: npm install -g yarn@1.22.22 --force
+      - run: yarn install --frozen-lockfile --ignore-scripts --non-interactive
+      - name: Check host and stage verified transport
+        run: |
+          node -e "require('node:assert/strict').equal(process.arch,'${{ matrix.arch }}'); console.log(process.version,process.platform,process.arch)"
+          node scripts/prepare-syncthing.mjs
+      # better-sqlite3 13 ships Node-API binaries for both Windows architectures.
+      - name: Exercise the pinned Windows SQLite prebuild
+        if: runner.os == 'Windows'
+        run: node -e "const db = require('better-sqlite3')(':memory:'); console.log(db.prepare('select sqlite_version()').get()); db.close()"
+      - name: Build only this package without publishing
+        run: yarn electron-builder --config electron-builder-${{ matrix.config }}.json --${{ matrix.os }} ${{ matrix.format }} --${{ matrix.arch }} --publish never --config.directories.output=dist/qualification ${{ runner.os == 'Windows' && '--config.npmRebuild=false' || '' }} ${{ matrix.format == 'portable' && '--config.compression=store' || '' }}
+      - name: Inspect and exercise installed desktop
+        timeout-minutes: 12
+        if: runner.os != 'Linux'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          # NSIS portable extracts the executable into TEMP. Avoid Windows 8.3
+          # aliases that differ from Chromium's canonical file URL.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node scripts/qualify-native-package.cjs ${{ matrix.format }} ${{ matrix.arch }}
+      - name: Inspect Linux binaries, archive, notices and sandbox settings
+        if: runner.os == 'Linux'
+        run: node scripts/inspect-linux-packages.cjs dist/qualification ${{ matrix.format }}
+      - name: Exercise installed Ubuntu package
+        if: runner.os == 'Linux' && matrix.format != 'rpm'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/qualify-ubuntu-session.sh ${{ matrix.format }}
+      - name: Report scope
+        if: matrix.format == 'rpm'
+        run: echo "Static RPM inspection only. Fedora installation and runtime are outstanding." >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ matrix.runner }}-${{ matrix.format }}-${{ github.sha }}
+          path: |
+            drawio-desktop/dist/qualification/manifest.json
+            drawio-desktop/dist/qualification/result.json
+            drawio-desktop/.test-artifacts/linux-package-runtime/result.json
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+  audit:
+    name: Windows campaign ${{ matrix.campaign }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        campaign: [A, B, C, D, E, N]
+    steps:
+      # Only the desktop and its workflow fixtures belong to this candidate.
+      # Avoid submodule operations on the unrelated website gitlink.
+      - name: Check out exact desktop source
+        shell: bash
+        working-directory: .
+        run: |
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout init --cone
+          git sparse-checkout set drawio-desktop .github
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements-icons.txt
+      - run: npm install -g yarn@1.22.22 --force
+      - run: yarn install --frozen-lockfile --ignore-scripts --non-interactive
+      - run: npm ci --prefix android-companion --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/electron/install.js
+      - run: node scripts/prepare-syncthing.mjs
+      # Windows runner TEMP may use RUNNER~1. Keep proof containment and
+      # file URL checks strict by staging fixtures at their real path.
+      - name: Use the canonical runner temporary directory
+        shell: pwsh
+        run: |
+          $canonical = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
+          if ($LASTEXITCODE -or !$canonical) { throw 'Cannot resolve runner temp' }
+          "TEMP=$canonical" >> $env:GITHUB_ENV
+          "TMP=$canonical" >> $env:GITHUB_ENV
+      - name: Run campaign against the frozen checkout
+        run: node scripts/audit-product.mjs ${{ matrix.campaign }}
+      - name: Retain summarized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-${{ matrix.campaign }}-${{ github.sha }}
+          path: drawio-desktop/.test-artifacts/product-risk/*/summary.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

@@ -1,3 +1,4 @@
+const captureOffscreen = require('./capture-offscreen.cjs');
 /** Shipped settings forms in real hidden Chromium; database scopes are real, account IPC is an isolated fixture. */ // NEW
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'); // NEW
 const { app, BrowserWindow, ipcMain } = require('electron'); // NEW
@@ -96,9 +97,7 @@ app.whenReady().then(async () => { // NEW
             } // NEW
             const layout = await run(`(()=>{const dialog=document.querySelector('.trellis-settings-dialog'),r=dialog.getBoundingClientRect(),footer=dialog.querySelector('.trellis-settings-footer').getBoundingClientRect();return{tab:dialog.dataset.settingsTab,fits:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,horizontalOverflow:dialog.scrollWidth>dialog.clientWidth+1,footerVisible:footer.bottom<=innerHeight};})()`); // NEW
             assert.deepEqual(layout, { tab, fits: true, horizontalOverflow: false, footerVisible: true }); // NEW
-            await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // NEW: flush the hidden compositor before retaining the next frame.
-            await new Promise(resolve => setTimeout(resolve, 100)); // NEW: wait for the hidden compositor's next frame before recording it.
-            fs.writeFileSync(path.join(output, tab + '-settings.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+            fs.writeFileSync(path.join(output, tab + '-settings.png'), (await captureOffscreen(win)).toPNG()); // NEW
         } // NEW
         assert.deepEqual(await run(`(async()=>{
             document.querySelector('.trellis-location-modes button:last-child').click();
@@ -117,7 +116,7 @@ app.whenReady().then(async () => { // NEW
             return [preview.hidden,preview.open,preview.querySelector('summary').textContent,wrapper.querySelector('.trellis-climate-info').textContent];
         })()`),[false,false,'Show map','✓ Local climate ready · Langley']);
         await new Promise(resolve=>setTimeout(resolve,150));
-        fs.writeFileSync(path.join(output,'exact-location.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+        fs.writeFileSync(path.join(output,'exact-location.png'),(await captureOffscreen(win)).toPNG());
         await run("document.querySelector('.trellis-location-modes button:first-child').click();window.projectPicker=document.querySelector('[data-trellis-quickstart=settings-city] .trellis-city-picker');projectPicker.open=true;window.citySearch=projectPicker.querySelector('input');citySearch.value='Canada';citySearch.dispatchEvent(new Event('input'));void 0;");
         for (let i = 0; i < 100 && !await run("!!projectPicker.querySelector('.trellis-city-tree button')"); i++) await new Promise(resolve => setTimeout(resolve, 20)); // CHANGE
         assert.equal(await run("!!projectPicker.querySelector('.trellis-city-tree details details button')"), true); // CHANGE
@@ -126,7 +125,7 @@ app.whenReady().then(async () => { // NEW
             for (const width of [1500, 850]) { // CHANGE
                 win.setSize(width, 1000); await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
                 assert.equal(await run("(()=>{const popup=projectPicker.querySelector('.trellis-city-popup'),tree=popup.querySelector('.trellis-city-tree'),bounds=popup.getBoundingClientRect();return bounds.left>=0&&bounds.right<=innerWidth&&tree.scrollWidth<=tree.clientWidth+1;})()"), true); // CHANGE
-                fs.writeFileSync(path.join(output, 'city-picker-' + (night ? 'night' : 'day') + '-' + width + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); // CHANGE
+                fs.writeFileSync(path.join(output, 'city-picker-' + (night ? 'night' : 'day') + '-' + width + '.png'), (await captureOffscreen(win)).toPNG()); // CHANGE
             } // CHANGE
         } // CHANGE
         await run("citySearch.focus();void 0;"); // CHANGE
@@ -144,7 +143,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('mxUtils.getXml(new mxCodec().encode(graph.model))===performanceBefore'), true); // NEW
         await win.setSize(850, 760); await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
         assert.equal(await run("(()=>{const d=document.querySelector('.trellis-settings-dialog'),f=d.querySelector('.trellis-settings-footer').getBoundingClientRect();return d.scrollWidth<=d.clientWidth+1&&f.bottom<=innerHeight})()"), true); // NEW
-        fs.writeFileSync(path.join(output, 'performance-narrow.png'), (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG()); // NEW
+        fs.writeFileSync(path.join(output, 'performance-narrow.png'), (await captureOffscreen(win)).toPNG()); // NEW
         await win.setSize(1500, 1000); // NEW
         await run(`document.querySelector('[role=tab][data-settings-tab=project]').click();document.querySelector('[data-trellis-quickstart=settings-city]').value='';document.querySelector('[data-trellis-quickstart=settings-save]').click();void 0;`); // NEW
         assert.equal(await run("document.querySelector('.trellis-settings-dialog').dataset.settingsTab"), 'project'); assert.match(await run("document.querySelector('.trellis-settings-error').textContent"), /City is required/); // NEW
@@ -156,8 +155,7 @@ app.whenReady().then(async () => { // NEW
             window.settingsBefore=mxUtils.getXml(new mxCodec().encode(graph.model));window.settingsUndo=new mxUndoManager();graph.model.addListener(mxEvent.UNDO,(_sender,event)=>settingsUndo.undoableEditHappened(event.getProperty('edit'))); // CHANGE
         })()`); // CHANGE
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // CHANGE
-        await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await new Promise(resolve=>setTimeout(resolve,100)); // CHANGE: flush the hidden compositor before retaining the initial Garden form.
-        fs.writeFileSync(path.join(output,'garden-defaults.png'),(await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG()); // CHANGE
+        fs.writeFileSync(path.join(output,'garden-defaults.png'),(await captureOffscreen(win)).toPNG()); // CHANGE
         await run(` // CHANGE
             const paths=layoutPaths();paths[0].nextElementSibling.value='0.6';paths[0].nextElementSibling.dispatchEvent(new Event('input'));paths[1].checked=false;paths[1].dispatchEvent(new Event('change')); // CHANGE
             window.bedWidthControl=document.querySelector('[data-trellis-quickstart=settings-bed-width]');bedWidthControl.value='1.25';bedWidthControl.dispatchEvent(new Event('input')); // CHANGE
@@ -174,7 +172,7 @@ app.whenReady().then(async () => { // NEW
             await run('Trellis.ui.dialogTheme.setNightMode('+night+');void 0;'); // CHANGE
             win.setSize(850,760);await run("unitsControl().scrollIntoView({block:'center'});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))"); // CHANGE
             assert.equal(await run("(()=>{const d=document.querySelector('.trellis-settings-dialog'),body=d.querySelector('.trellis-settings-body'),footer=d.querySelector('.trellis-settings-footer').getBoundingClientRect(),u=unitsControl().getBoundingClientRect();return d.scrollWidth<=d.clientWidth+1&&body.scrollWidth<=body.clientWidth+1&&footer.bottom<=innerHeight&&u.top>=0&&u.bottom<=footer.top;})()"),true); // CHANGE
-            fs.writeFileSync(path.join(output,'garden-'+(night?'night':'day')+'-narrow.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG()); // CHANGE
+            fs.writeFileSync(path.join(output,'garden-'+(night?'night':'day')+'-narrow.png'),(await captureOffscreen(win)).toPNG()); // CHANGE
         } // CHANGE
         win.setSize(1500,1000);await run('Trellis.ui.dialogTheme.setNightMode(false);void 0;'); // CHANGE
         await run("layoutPaths()[0].nextElementSibling.value='';layoutPaths()[0].nextElementSibling.dispatchEvent(new Event('input'));unitsControl().value='imperial';unitsControl().dispatchEvent(new Event('change'));void 0;"); // CHANGE
@@ -205,5 +203,12 @@ app.whenReady().then(async () => { // NEW
         await require('./settings-save-feedback.cjs')({ run, win, output }); // NEW: ordinary Settings waits for persistence and retains applied settings across Retry/cancellation.
         await require('./first-save-feedback.cjs')({ run, win, output }); // NEW: native focus and failure recovery run against the production initial-save controller and Settings form.
         clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); console.log('TABBED_SETTINGS:passed'); app.exit(0); // CHANGE: report completion after renderer and database cleanup.
-    } catch (error) { console.error(error.stack || error); fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'layout-failure.png'), (await win.webContents.capturePage()).toPNG()); clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); app.exit(1); } // NEW
+    } catch (error) {
+        console.error(error.stack || error);
+        try {
+            fs.mkdirSync(output, { recursive: true });
+            fs.writeFileSync(path.join(output, 'layout-failure.png'), (await captureOffscreen(win)).toPNG());
+        } catch (captureError) { console.error('Failed to capture the Settings layout', captureError); }
+        clearTimeout(watchdog); win.destroy(); service.closeOwner('settings-test'); app.exit(1);
+    }
 }).catch(error => { console.error(error); app.exit(1); }); // NEW

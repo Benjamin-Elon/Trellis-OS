@@ -141,7 +141,7 @@ jobs:
             --draft \
             --verify-tag \
             --title "TrellisOS ${version}" \
-            --notes "Draft release for TrellisOS ${version}. Verify installer assets, updater metadata, and unsigned build warnings before publishing." # CHANGE: TrellisOS release branding.
+            --notes "TrellisOS ${version} is for fresh installations. Packages are not publisher-signed. Windows may display an unknown publisher warning. Mac builds are not notarized and macOS may block launch. Download Mac updates manually from Releases. Verify SHA-256 checksums before installation."
 
   build:
     name: Build ${{ matrix.name }}

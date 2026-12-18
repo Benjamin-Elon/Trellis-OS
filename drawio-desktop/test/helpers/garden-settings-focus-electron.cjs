@@ -284,10 +284,11 @@ async function verifyInputs(pass) { // NEW
     await replaceText('[data-focus-reopened]', 'Reopened'); // NEW
     assert.equal(await run('document.querySelector("[data-focus-reopened]").value'), 'Reopened'); // NEW
     if (pass === 1) { // NEW
-        // Reach Units through native Tab order, then verify the next field is default bed width. // CHANGE
+        // Tab dismisses the native picker without sending a dialog-level Escape.
         await click('[data-trellis-quickstart="settings-units"]');
         assert.equal(await run('document.activeElement.value'), 'metric');
-        await key('Escape');
+        await key('Tab');
+        assert.equal(await run('focusUi.dialogs.length'), 1);
         await click('[data-trellis-quickstart="settings-bed-width"]');
         assert.equal(await run('document.activeElement.dataset.trellisQuickstart'), 'settings-bed-width');
         fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'settings.png'), (await win.webContents.capturePage()).toPNG()); // CHANGE: retain the shortened real dialog for visual verification.

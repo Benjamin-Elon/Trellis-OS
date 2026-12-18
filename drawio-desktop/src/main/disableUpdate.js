@@ -1,4 +1,5 @@
-export function disableUpdate()
+export function disableUpdate(version, platform = process.platform)
 {
-	return false;
+	// macOS packages have no publisher identity. Use the Releases link instead.
+	return platform === 'darwin' || /-rc\.\d+$/.test(version);
 }

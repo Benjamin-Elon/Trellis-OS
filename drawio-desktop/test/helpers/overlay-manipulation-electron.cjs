@@ -3,6 +3,8 @@ const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
+// Chromium rounds outline offsets to device pixels. This contract compares exact CSS pixels.
+if (process.argv.includes('--button-contract')) app.commandLine.appendSwitch('force-device-scale-factor', '1');
 app.commandLine.appendSwitch('disable-gpu'); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-overlay-electron-')); app.setPath('userData', profile); // NEW
 

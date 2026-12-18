@@ -126,7 +126,7 @@ test('Linux release tests install and use a virtual display with a private sessi
     assert.doesNotMatch(steps[testIndex].run, /--no-sandbox|\|\||continue-on-error/); // NEW: preserve sandboxing and failing child exit status.
     assert.notEqual(steps[testIndex]['continue-on-error'], true); // NEW
     const qualification = require('js-yaml').load(fs.readFileSync(path.join(projectRoot, '../.github/workflows/linux-qualification.yml'), 'utf8')); // NEW
-    assert.deepEqual(qualification.on, { push: { branches: ['codex/linux-qualification-*'] } }); // NEW: qualification pushes must never trigger a release tag.
+    assert.deepEqual(qualification.on, { push: { branches: ['codex/linux-qualification-*', 'codex/desktop-2.8.0-rc.2'] } });
     assert.deepEqual(qualification.permissions, { contents: 'read' }); // NEW
     const jobConfig = qualification.jobs.check; // NEW
     assert.equal(jobConfig['timeout-minutes'], 30); assert.equal(jobConfig.strategy['fail-fast'], false); // NEW
@@ -151,7 +151,7 @@ test('TrellisOS display names preserve existing launch and installer paths', () 
     const metadata = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')); // CHANGE
     assert.equal(metadata.name, 'trellis-studio'); // CHANGE: internal package identity stays stable.
     assert.equal(metadata.productName, 'TrellisOS'); // CHANGE
-    assert.equal(metadata.repository.url, 'git+https://github.com/Benjamin-Elon/trellis-studio.git'); // CHANGE
+    assert.equal(metadata.repository.url, 'git+https://github.com/Benjamin-Elon/Trellis-OS.git'); // CHANGE
     for (const fileName of getBuilderConfigNames()) { // CHANGE
         const config = readBuilderConfig(fileName); // CHANGE
         assert.equal(config.executableName, 'Trellis Studio', `${fileName} must pin the legacy executable/bundle basename`); // CHANGE

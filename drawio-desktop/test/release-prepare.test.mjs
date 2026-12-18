@@ -119,14 +119,14 @@ test('parses release CLI arguments', () => {
 
 test('normalizes supported GitHub remotes', () => {
 	assert.equal(
-		normalizeRemoteUrl('git+https://github.com/Benjamin-Elon/trellis-studio.git'),
-		'github.com/benjamin-elon/trellis-studio',
+		normalizeRemoteUrl('git+https://github.com/Benjamin-Elon/Trellis-OS.git'),
+		'github.com/benjamin-elon/trellis-os',
 	);
 	assert.equal(
-		normalizeRemoteUrl('git@github.com:Benjamin-Elon/trellis-studio.git'),
-		'github.com/benjamin-elon/trellis-studio',
+		normalizeRemoteUrl('git@github.com:Benjamin-Elon/Trellis-OS.git'),
+		'github.com/benjamin-elon/trellis-os',
 	);
-	assert.equal(isExpectedRemote('https://github.com/Benjamin-Elon/trellis-studio.git'), true);
+	assert.equal(isExpectedRemote('https://github.com/Benjamin-Elon/Trellis-OS.git'), true);
 	assert.equal(isExpectedRemote('https://github.com/jgraph/drawio-desktop.git'), false);
 });
 

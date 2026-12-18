@@ -53,14 +53,20 @@ async function run() { // CHANGE
     /** Capture actual production surfaces at the agreed viewport matrix, including short-window footer geometry. */ // NEW
     async function capture(name, width = 1440, height = 900) { // CHANGE
         window.setContentSize(width, height); // CHANGE
-        await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'); await window.webContents.capturePage(); await new Promise(resolve => setTimeout(resolve, 150)); // CHANGE: allow hidden Chromium to present the resized frame before saving it.
-        fs.writeFileSync(path.join(output, name + '.png'), (await window.webContents.capturePage()).toPNG()); fs.writeFileSync(path.join(output, name + '.html'), await window.webContents.executeJavaScript('document.documentElement.outerHTML')); // CHANGE
+        await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        const frame = window.webContents.isOffscreen() ? await require('./capture-offscreen.cjs')(window) : await window.webContents.capturePage();
+        assert.ok(!frame.isEmpty(), name);
+        fs.writeFileSync(path.join(output, name + '.png'), frame.toPNG());
+        fs.writeFileSync(path.join(output, name + '.html'), await window.webContents.executeJavaScript('document.documentElement.outerHTML'));
         const metrics = await window.webContents.executeJavaScript('(()=>{const panel=document.querySelector(".trellis-identity-gate-panel"),footer=panel?.querySelector("footer"),rect=footer?.getBoundingClientRect();return {width:innerWidth,height:innerHeight,overflow:!!panel&&(panel.scrollWidth>panel.clientWidth+1||panel.querySelector(".trellis-identity-gate-body").scrollWidth>panel.querySelector(".trellis-identity-gate-body").clientWidth+1),footerVisible:!rect||rect.top>=0&&rect.bottom<=innerHeight+1,bodyOverflow:!!panel&&panel.querySelector(".trellis-identity-gate-body").scrollHeight>panel.querySelector(".trellis-identity-gate-body").clientHeight}})()'); // CHANGE
         assert.equal(metrics.overflow, false, name + ' must not overflow horizontally'); assert.equal(metrics.footerVisible, true, name + ' must keep navigation visible'); fs.writeFileSync(path.join(output, name + '.json'), JSON.stringify(metrics)); // CHANGE
     } // CHANGE
     /** Exercise native Tab/Shift+Tab at the shell boundary without clicking an editor control. */ // NEW
     async function checkKeyboard() { // NEW
-        await window.webContents.executeJavaScript('(()=>{const gate=document.querySelector(".trellis-identity-gate"),items=[...gate.querySelectorAll("button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,a[href]")].filter(item=>item.getClientRects().length&&(!item.closest("details:not([open])")||item.tagName==="SUMMARY"));window.loginFirstControl=items[0];window.loginLastControl=items.at(-1);window.loginLastControl.focus();})()'); window.webContents.focus(); // NEW
+        if (window.webContents.isOffscreen()) await require('./phase5-hidden-windows.cjs').focusOffscreen(window);
+        else window.webContents.focus();
+        await window.webContents.executeJavaScript('(()=>{const gate=document.querySelector(".trellis-identity-gate"),items=[...gate.querySelectorAll("button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,a[href]")].filter(item=>item.getClientRects().length&&(!item.closest("details:not([open])")||item.tagName==="SUMMARY"));window.loginFirstControl=items[0];window.loginLastControl=items.at(-1);window.loginLastControl.focus();})()');
+        assert.equal(await window.webContents.executeJavaScript('document.activeElement===loginLastControl'), true, 'last control receives focus before Tab');
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); await until('document.activeElement===loginFirstControl', 'keyboard forward wrap', 5000); // NEW
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers: ['shift'] }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab', modifiers: ['shift'] }); await until('document.activeElement===loginLastControl', 'keyboard backward wrap', 5000); // NEW
     } // NEW
@@ -82,6 +88,7 @@ async function run() { // CHANGE
                 await window.webContents.executeJavaScript('(()=>{const host=loginAccountHost,details=host.querySelector(".trellis-account-menu"),trigger=details.querySelector("summary");details.open=false;window.loginAccountName=host.querySelector(".trellis-account-name").textContent;trigger.click();host.querySelector(".trellis-account-name").textContent="A_very_long_Trellis_username_for_responsive_account_controls";trigger.scrollIntoView({block:"center"});window.dispatchEvent(new Event("resize"));})()'); // CHANGE: set the visual stress case after activation refreshes the real username.
                 await until('loginAccountHost.querySelector(".trellis-account-menu").open&&loginAccountHost.querySelector(".trellis-account-panel").getBoundingClientRect().height>0', host + ' account visible'); // CHANGE
                 assert.deepEqual(window.getContentSize(), [width, height], 'Account captures must use the requested viewport'); // CHANGE
+                await window.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
                 const metrics = await window.webContents.executeJavaScript('(()=>{const panel=loginAccountHost.querySelector(".trellis-account-panel"),rect=panel.getBoundingClientRect(),host=loginAccountHost.closest(".trellis-splash-root,.trellis-projects-root").getBoundingClientRect(),points=[[rect.left+8,rect.top+8],[rect.right-8,rect.top+8],[rect.left+8,rect.bottom-8],[rect.right-8,rect.bottom-8]];return {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:innerWidth,height:innerHeight,host:{left:host.left,right:host.right,top:host.top,bottom:host.bottom},overflow:panel.scrollWidth>panel.clientWidth+1,unclipped:points.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&panel.contains(hit)}),actions:[...panel.querySelectorAll("button")].map(button=>button.querySelector(".trellis-member-action-label")?.textContent ?? button.textContent)}})()'); // CHANGE
                 if (!metrics.unclipped) {
                     const hits = await window.webContents.executeJavaScript(`(() => {
@@ -89,10 +96,11 @@ async function run() { // CHANGE
                         const { left, right, top, bottom } = panel.getBoundingClientRect();
                         return [[left+8,top+8],[right-8,top+8],[left+8,bottom-8],[right-8,bottom-8]].map(([x,y]) => {
                             const hit = document.elementFromPoint(x,y);
-                            return { x, y, inside: panel.contains(hit), tag: hit?.tagName, classes: hit?.getAttribute('class') };
+                            return { x, y, inside: panel.contains(hit), tag: hit?.tagName, classes: hit?.getAttribute('class'),
+                                owner: hit?.parentElement?.className, rect: hit?.getBoundingClientRect().toJSON(), panelStyle: panel.style.cssText };
                         });
                     })()`);
-                    console.error('Account panel hit test', { host, zoom, metrics, hits });
+                    console.error('Account panel hit test', JSON.stringify({ host, zoom, metrics, hits }));
                 }
                 assert.ok(metrics.left >= -1 && metrics.right <= metrics.width + 1 && metrics.top >= -1 && metrics.bottom <= metrics.height + 1, JSON.stringify(metrics)); assert.equal(metrics.overflow, false, host + ' account horizontal overflow'); assert.equal(metrics.unclipped, true, host + ' account must escape host clipping'); // CHANGE
                 assert.ok(metrics.left >= metrics.host.left && metrics.right <= metrics.host.right && metrics.top >= metrics.host.top && metrics.bottom <= metrics.host.bottom, JSON.stringify(metrics)); fs.writeFileSync(path.join(output, 'account-' + host + '-' + width + 'x' + height + '-zoom-' + zoom + '.geometry.json'), JSON.stringify(metrics)); // CHANGE

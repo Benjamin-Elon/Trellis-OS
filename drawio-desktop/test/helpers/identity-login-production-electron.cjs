@@ -50,6 +50,12 @@ async function run() { // CHANGE
     await window.webContents.executeJavaScript('Draw.loadPlugin(ui => { window.loginTestUi = ui; });void 0;'); // CHANGE: do not await an editor callback queued behind the identity gate being tested.
     const remembered = path.join(app.getPath('userData'), 'trellis-identities', 'remembered-session.json'), gardenPath = path.join(profile, 'documents', 'Logout test.drawio'); // CHANGE
     const gate = 'document.querySelector(".trellis-identity-gate")'; // CHANGE
+    // Logout can beat the startup splash, which keeps the form visible in the DOM but inert.
+    const loginReady = `(() => {
+        const form = ${gate};
+        return !!form && form.textContent.includes("Log in") && !!form.querySelector("input[type=password]") &&
+            !document.querySelector("#geInfo.trellis-startup-splash") && !form.inert;
+    })()`;
     /** Capture actual production surfaces at the agreed viewport matrix, including short-window footer geometry. */ // NEW
     async function capture(name, width = 1440, height = 900) { // CHANGE
         window.setContentSize(width, height); // CHANGE
@@ -172,9 +178,9 @@ async function run() { // CHANGE
         const original = dialog.showMessageBox; dialog.showMessageBox = async () => ({ response: 2 }); // CHANGE: verify Save and Log Out for an ordinary local project.
         try { assert.deepEqual(await window.webContents.executeJavaScript('trellisIdentity.lock()'), { ok: true }); } finally { dialog.showMessageBox = original; } // CHANGE
         assert.match(fs.readFileSync(gardenPath, 'utf8'), /Saved by logout/); // NEW: the explicit save choice must persist the actual model edit.
-        await until(gate + '?.textContent.includes("Log in")', 'logout returns to the gate'); assert.equal(fs.existsSync(remembered), false); assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await captureMatrix('login-existing'); // CHANGE
+        await until(loginReady, 'logout returns to the gate'); assert.equal(fs.existsSync(remembered), false); assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await captureMatrix('login-existing'); // CHANGE
     } else { // CHANGE
-        await until(gate + '?.textContent.includes("Log in")', 'signed-out restart gate'); assert.equal(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), null); assert.equal(fs.existsSync(remembered), false); // CHANGE
+        await until(loginReady, 'signed-out restart gate'); assert.equal(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), null); assert.equal(fs.existsSync(remembered), false); // CHANGE
         assert.deepEqual(await window.webContents.executeJavaScript('(()=>{const panel=document.querySelector(".trellis-identity-gate");return {general:panel.textContent.includes("License information & support"),private:panel.textContent.includes("login@example.test"),avatar:!!panel.querySelector(".trellis-avatar-image")};})()'), { general: true, private: false, avatar: false }); // NEW
         await window.webContents.executeJavaScript('void(window.loginRequestedOpen=TrellisGardenHome.openRequested(loginTestUi,{path:' + JSON.stringify(gardenPath) + '}));'); // CHANGE
         assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await capture('login-existing-restart', 480, 820); // CHANGE

@@ -1,6 +1,27 @@
 /** A visible file path can precede native opening completion; logout must start with settled fixture state. */ // CHANGE
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'); // CHANGE
 
+test('logout and signed-out restart require an interactive password form after splash handoff', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'helpers/identity-login-production-electron.cjs'), 'utf8');
+    const begin = source.indexOf('const gate = '), end = source.indexOf('async function capture(', begin);
+    assert.ok(begin >= 0 && end > begin);
+    const condition = vm.runInNewContext(source.slice(begin, end) + '\nloginReady');
+    let splash = true, password = true;
+    const gate = { textContent: 'Log in to continue', inert: false, querySelector: selector => selector === 'input[type=password]' && password };
+    const document = { querySelector: selector => selector === '.trellis-identity-gate' ? gate : splash };
+    const ready = () => vm.runInNewContext(condition, { document });
+    assert.equal(ready(), false);
+    splash = false;
+    gate.inert = true;
+    assert.equal(ready(), false);
+    gate.inert = false;
+    assert.equal(ready(), true);
+    password = false;
+    assert.equal(ready(), false);
+    assert.match(source, /until\(loginReady, 'logout returns to the gate'/);
+    assert.match(source, /until\(loginReady, 'signed-out restart gate'/);
+});
+
 test('login sample waits for the opening promise before allowing draft and logout edits', async () => { // CHANGE
     const source = fs.readFileSync(path.join(__dirname, 'helpers/identity-login-production-electron.cjs'), 'utf8'), begin = source.indexOf('async function openSample()'), end = source.indexOf('\n    if (phase ===', begin); // CHANGE
     assert.ok(begin >= 0 && end > begin, 'Exercise the actual native login sample loader.'); // CHANGE

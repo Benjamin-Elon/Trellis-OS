@@ -41,6 +41,9 @@ On macOS or Linux, use `cd drawio-desktop` and `yarn` in place of `yarn.cmd`.
 **Test and release**
 
 From `drawio-desktop`, run `node scripts/audit-product.mjs A` for the focused data safety checks.
+
+See the [shared architecture guide](drawio-desktop/docs/shared-architecture.md) for code ownership, build checks and rollback steps.
+
 The [product audit report](drawio-desktop/docs/product-risk-audit.md) lists the other campaigns and the remaining release checks.
 
 Reserve `yarn.cmd release:prepare` for maintainers preparing a release. It can commit the version, create a tag and push both to the remote repository. Use `yarn.cmd release:prepare --help` to review its options.

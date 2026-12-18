@@ -196,7 +196,7 @@ export function createGardenCommunityService({ identities, library, capabilities
         let resolved = await resolve({ listingIds: input.listingIds || [], diagramIds: input.diagramIds || [] }), listings = [], next = null; // NEW
         if (input.listingIds) listings = input.listingIds.flatMap(id => resolved.facts.listing(id) ? [resolved.facts.listing(id)] : []); // NEW
         else { const page = await daemon.communities.current({ entry, operation: 'collectionPage', field: 'exchangeListings', identityId: session.identityId, proof: resolved.proof, cursor: input.cursor || null }); listings = page.page.records.map(record => record.value.value); next = page.page.next; } // NEW
-        const diagrams = [...new Set([...(input.diagramIds || []), ...(input.includeSources ? listings.map(listing => listing.garden.diagramId) : [])])], summaries = [...new Set(listings.map(listing => listing.garden.diagramId))]; // NEW
+        const diagrams = [...new Set([...(input.diagramIds || []), ...listings.map(listing => listing.garden.diagramId)])], summaries = [...new Set(listings.map(listing => listing.garden.diagramId))]; // NEW
         const selection = { identityIds: [session.identityId], listingIds: [...new Set([...(input.listingIds || []), ...listings.map(row => row.id)])], diagramIds: diagrams, summaryIds: summaries }; // NEW
         const current = await resolve(selection); // NEW
         if (canonical(current.selected.position) !== canonical(resolved.selected.position) || canonical(current.selected.snapshot.payload.state) !== canonical(resolved.selected.snapshot.payload.state)) throw Object.assign(new Error('The directory changed. Reload the current listing page.'), { code: 'PROOF_ROOT_CHANGED' }); resolved = current; // NEW

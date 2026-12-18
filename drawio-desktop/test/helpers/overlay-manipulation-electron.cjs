@@ -3,6 +3,8 @@ const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'); // NEW
+// Chromium rounds outline offsets to device pixels. This contract compares exact CSS pixels.
+if (process.argv.includes('--button-contract')) app.commandLine.appendSwitch('force-device-scale-factor', '1');
 app.commandLine.appendSwitch('disable-gpu'); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-overlay-electron-')); app.setPath('userData', profile); // NEW
 
@@ -143,6 +145,7 @@ app.whenReady().then(async () => { // NEW
             window.xml=attrs=>{const node=mxUtils.createXmlDocument().createElement('object');for(const [key,value]of Object.entries(attrs))node.setAttribute(key,value);return node;};
             void 0;
         `); // NEW
+        await run(require('./fixture-source.cjs').pluginRuntime());
         for (const name of ['Planting_Group.js', 'Garden_Beds.js', 'Bed_Succession_Navigator.js', 'Deep_Click_Through.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
         const mouse = (type, x, y, modifiers = []) => win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1, modifiers }); // CHANGE
         if (process.argv.includes('--button-contract')) { // CHANGE: production overlay keyboard behavior and shared computed styles.

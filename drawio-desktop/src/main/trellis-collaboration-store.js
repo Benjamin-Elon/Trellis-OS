@@ -484,13 +484,15 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
         }, 'exchange-submission-complete'); // CHANGE
     } // CHANGE
     /** Owner reads use accepted ciphertext only, then recheck the same live caller after decryption. */ // CHANGE
-    async function workspaceRead(callerId, userId, assertAvailable = () => {}) { // CHANGE
+    async function workspaceRead(callerId, userId, assertAvailable = () => {}, includeAddress = false) { // CHANGE
         const actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; // CHANGE
         return serialized(async () => { // CHANGE
             if (!ownerWorkspaces) throw new Error('Private owner accounting is unavailable.'); // CHANGE
             const state = await read(); assertActor(actor, generation); const principal = workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
             assertAvailable(); const result = await ownerWorkspaces.read(state, principal.scope, canvas.coordinatorDeviceId !== deviceId); assertActor(actor, generation); assertAvailable(); workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
-            return { ...result, publicProcurement: globalThis.TrellisProcurementCore.projectView(state.exchangeRecords), owner: principal.scope, sourceXml: state.xml, acceptedPosition: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash } }; // CHANGE: clear catalogue projections accompany only this caller's private owner account.
+            const address = includeAddress && principal.user.admin ? await ownerWorkspaces.farmAddress(state, principal, deviceId) : undefined;
+            assertActor(actor, generation); assertAvailable();
+            return { ...result, ...(address !== undefined ? { address } : {}), farm: state.exchangeRecords?.['farm-settings']?.farm || null, publicProcurement: globalThis.TrellisProcurementCore.projectView(state.exchangeRecords), owner: principal.scope, sourceXml: state.xml, acceptedPosition: { epoch: state.epoch, sequence: state.sequence, hash: state.headHash } }; // CHANGE: clear catalogue projections accompany only this caller's private owner account.
         }, 'workspace-read'); // CHANGE
     } // CHANGE
     /** Signed private commands keep their original envelope and logical identity through unknown outcomes. */ // CHANGE

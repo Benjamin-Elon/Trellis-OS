@@ -45,6 +45,8 @@ When markers overlap, one marker shows the number of locations at the current le
 
 A city shows blue community groups and brown independent projects together. For example, **5** can mean **2 communities · 3 independent projects**. Choosing a community reveals its projects. Choosing an independent project goes directly to its gardens. If a community or project spans multiple cities, each city counts only the gardens mapped there.
 
+Opening or reopening a project in Map or Aerial fits the gardens you can see across all its pages. No garden is selected, even if you were working in one when you closed the project. Gardens without a location appear in Explore without a pin. If none have a location, the map opens on the world view.
+
 Map and Aerial show each garden as a read-only preview with its own pin. Zooming into a project leaves all gardens unselected. Beds and other physical features remain visible. Plantings and Occupancy stay hidden, including while you adjust a location. Select the garden name in Explore to focus the camera. Choose **Open garden** to work in Diagram.
 
 **Zoom to** frames the selected country or state using its offline boundary, including Alaska and Hawaii for the US. Cities and communities show their mapped locations. Projects and individual gardens use the full garden footprints where available, including rotated and folded gardens. The map leaves a small margin around the selection and keeps it clear of the map controls. Published pins use only the location shared by the owner.
@@ -93,7 +95,11 @@ Imported raster maps take priority. Trellis uses USDA NAIP in the contiguous US,
 
 Sentinel-2 shows the surrounding landscape at approximately 10 m per pixel. Individual garden beds may be too small to see. Zooming in enlarges the same pixels. Tile counts can decrease after coverage checks because one satellite tile can serve many closer views. Credits identify the sources saved on this device. Automatic retries keep usable imagery while a provider is unavailable.
 
-Trellis waits for the first successful save before starting automatic downloads. Streets and imagery download together, starting at garden centres and working outward. When you zoom in, saved imagery may look soft until sharper detail arrives. The bundled overview fills uncovered areas. If imagery is unavailable, choose **Switch to Map** to show street data instead.
+Trellis waits for the first successful save before starting automatic downloads. After five seconds without input while signed in, Trellis can prepare **Garden only** coverage for readable gardens in locally available Garden Library projects, including joined community projects. Projects in view come first. The queue works on one project at a time and yields when you resume using Trellis. Published pins alone and unopened standalone files do not trigger downloads.
+
+Map and Aerial can display these saved tiles before you open the project. Opening the project fills the rest of its configured radius. The same layer settings, pause controls, connection checks and storage limits apply to background downloads. Tile requests can reveal approximate garden locations to the providers listed below even when you have not opened the project.
+
+Streets and imagery download together, starting at garden centres and working outward. When you zoom in, saved imagery may look soft until sharper detail arrives. The bundled overview fills uncovered areas. If imagery is unavailable, choose **Switch to Map** to show street data instead.
 
 Use **Settings → Device → Offline Maps** or **Explore → Offline maps**. Each checkbox controls automatic downloads for one layer. Choose a radius to preview the tile count and estimated additional storage, then select **Apply coverage**. Trellis removes downloaded tiles outside the new area. Overlapping gardens share tiles. If a garden needs more than 4,096 tiles across enabled layers, choose a smaller radius or import a regional archive. Trellis remembers these choices for this account and project on this computer. **Clear maps** removes local copies and turns off both automatic downloads.
 

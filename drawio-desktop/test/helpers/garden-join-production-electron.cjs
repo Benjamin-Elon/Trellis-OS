@@ -7,6 +7,7 @@ const os = require('node:os'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { app, dialog, session, ipcMain } = require('electron');
 const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
+const { captureHiddenFrame } = require('./renderer-observation.cjs');
 const quitFixture = createFixtureQuit(app, dialog); // NEW // CHANGE
 const project = path.resolve(__dirname, '../..'), profile = path.resolve(process.env.TRELLIS_JOIN_TEST_PROFILE || ''); // NEW
 if (path.dirname(profile) !== os.tmpdir() || !path.basename(profile).startsWith('trellis-garden-join-electron-')) throw new Error('Use an isolated garden join test profile.'); // NEW
@@ -128,7 +129,7 @@ const commands = setInterval(() => { // CHANGE: Electron's Windows GUI entry doe
                     const [before, after] = await evaluate('[joinTestUi.getCurrentFile().data,joinTestUi.getFileData()]');
                     result = { transitions: joinTransitions, draft: joinPolicy(before, after) };
                 }
-                else if (command.kind === 'capture') { const filename = path.join(profile, 'join-guide.png'); fs.writeFileSync(filename, (await window.webContents.capturePage()).toPNG()); result = filename; } // NEW
+                else if (command.kind === 'capture') { const filename = path.join(profile, 'join-guide.png'); fs.writeFileSync(filename, (await captureHiddenFrame(window.webContents)).toPNG()); result = filename; }
                 else result = await evaluate(command.code); // NEW
                 reply(command.id, result); stage('Completed ' + command.id); // CHANGE
             } catch (error) { logRegistrations(); reply(command.id, null, error.stack); } // NEW

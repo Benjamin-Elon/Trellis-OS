@@ -95,6 +95,7 @@ function installPlugin(cells, parents, selection) {
         if (this.hint) this.hint.innerHTML = "native";
     };
 
+    vm.runInThisContext(fs.readFileSync(path.join(__dirname, '../../js/trellis-spatial.js'), 'utf8'));
     const pluginPath = path.join(__dirname, "Garden_Scale.js");
     const source = fs.readFileSync(pluginPath, "utf8");
     vm.runInThisContext(source, { filename: pluginPath });

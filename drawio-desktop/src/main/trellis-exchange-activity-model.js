@@ -1,7 +1,7 @@
+import { gardenKey } from './trellis-garden-reference.js';
 import { canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 
 const terminal = new Set(['completed', 'cancelled', 'closed-partial', 'declined', 'ended']); // NEW
-const gardenKey = garden => canonical([garden.diagramId, garden.pageId || '', garden.gardenId]); // NEW
 const owns = (gardens, garden) => garden && gardens.some(local => gardenKey(local) === gardenKey(garden)); // NEW
 const initial = () => ({ incoming: 0, messages: 0, read: 0, reminder: 0, cleared: 0, at: 0, update: '' }); // NEW
 

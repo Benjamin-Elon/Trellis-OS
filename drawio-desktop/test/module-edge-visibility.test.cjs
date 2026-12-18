@@ -18,6 +18,7 @@ function fixture(t, install = true) { // CHANGE
     editor.graph = graph; editor.undoManager = undo; // CHANGE
     const ui = { editor, actions: { get: () => null, addAction: () => ({}) }, menus: { get: () => null }, hoverIcons: new w.HoverIcons(graph) }; // CHANGE
     ui.getXmlFileData = () => new w.mxCodec().encode(model); ui.getFileData = () => w.mxUtils.getXml(ui.getXmlFileData()); const xml = () => ui.getFileData(); // CHANGE: read through the installed authored-view encoder after personal folding.
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); w.TrellisLocalView.install(ui); // CHANGE: production folds and filter changes stay outside document Undo/Redo.
     w.Draw = { loadPlugin: callback => callback(ui) }; // CHANGE
     const load = () => { for (const name of ['Modules_Standalone.js', 'Trellis_UI_Cleanup.js']) w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); }; // CHANGE

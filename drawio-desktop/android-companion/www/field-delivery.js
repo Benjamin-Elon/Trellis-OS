@@ -27,13 +27,13 @@ export function createFieldDelivery({ db, nativeCall, acceptWork }) { // NEW
                 try { // NEW
                     const body = await F.open(p, credentials.fieldPrivateKey); if (!stillCurrent()) return; // NEW
                     if (body.kind === 'field-manifest') manifests.push({ record, body }); // NEW
-                    else if (body.kind === 'field-data' && Number.isInteger(body.index) && body.index >= 0 && body.index < 64 && Number.isInteger(body.total) && body.total <= 64 && typeof body.chunk === 'string' && body.chunk.length <= 700000) { if (!parts.has(p.batchId)) parts.set(p.batchId, new Map()); parts.get(p.batchId).set(body.index, { record, body }); } // NEW
+                    else if (body.kind === 'field-data' && Number.isInteger(body.index) && body.index >= 0 && body.index < P.MAX_CHUNKS && Number.isInteger(body.total) && body.total <= P.MAX_CHUNKS && typeof body.chunk === 'string' && body.chunk.length <= P.MAX_CHUNK_BASE64) { if (!parts.has(p.batchId)) parts.set(p.batchId, new Map()); parts.get(p.batchId).set(body.index, { record, body }); } // NEW
                 } catch (_) { /* Invalid ciphertext does not replace cached work or erase pending edits. */ } // NEW
             } // NEW
             for (const { record, body } of manifests) { // NEW
                 try { // NEW
                 const p = record.payload; // NEW
-                if (I.canonical(body.anchor) !== I.canonical(anchor) || body.workerId !== subscription.workerId || !Number.isInteger(body.total) || body.total < 1 || body.total > 64) continue; // NEW
+                if (I.canonical(body.anchor) !== I.canonical(anchor) || body.workerId !== subscription.workerId || !Number.isInteger(body.total) || body.total < 1 || body.total > P.MAX_CHUNKS) continue; // NEW
                 const authority = await F.authority(body.authority, anchor, subscription.authorityPin?.role); if (!stillCurrent()) return; // CHANGE
                 if (I.canonical(authority.parent) !== I.canonical(body.position) || authority.requiredExtensions?.fieldProcessing !== 1) throw Error('Field delivery has no accepted processing authority.'); // NEW
                 const approved = state.devices.find(device => device.kind !== 'android' && device.syncthingId === p.authorDeviceId), member = authority.members.find(member => member.deviceId === p.authorDeviceId && member.userId === subscription.workerId && member.publicKey === approved?.sharingPublicKey); // NEW
@@ -41,7 +41,7 @@ export function createFieldDelivery({ db, nativeCall, acceptWork }) { // NEW
                 if (!signer || !await F.verifyEd(record, signer)) continue; // NEW
                 F.checkPosition(channel.position, body.position, body.authority); // NEW
                 const available = parts.get(p.batchId), chunks = []; let length = 0; // NEW
-                for (let index = 0; index < body.total; index++) { const part = available?.get(index); if (!part || part.body.workHash !== body.workHash || part.body.total !== body.total || part.record.payload.authorDeviceId !== p.authorDeviceId || !await F.verifyEd(part.record, signer)) break; const bytes = I.un64(part.body.chunk); chunks.push(bytes); length += bytes.length; } // NEW
+                for (let index = 0; index < body.total; index++) { const part = available?.get(index); if (!part || part.body.workHash !== body.workHash || part.body.total !== body.total || part.record.payload.authorDeviceId !== p.authorDeviceId || !await F.verifyEd(part.record, signer)) break; const bytes = I.un64(part.body.chunk); if (bytes.length > P.CHUNK_BYTES) break; chunks.push(bytes); length += bytes.length; } // NEW
                 if (chunks.length !== body.total || length > P.MAX_BYTES) continue; // NEW
                 const bytes = new Uint8Array(length); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; } // NEW
                 const work = P.validateWork(JSON.parse(new TextDecoder().decode(bytes))); if (await hash(work) !== body.workHash || work.diagramId !== anchor.diagramId || work.workerId !== subscription.workerId) throw Error('Automatic field payload changed its signed scope or content.'); // NEW

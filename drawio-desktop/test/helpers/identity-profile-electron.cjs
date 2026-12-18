@@ -1,6 +1,7 @@
 /** Render the real required-profile gate and compare its shared crop controls with settings. */ // NEW
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url'); // NEW
 const { app, BrowserWindow } = require('electron'); // NEW
+const { captureHiddenFrame } = require('./renderer-observation.cjs');
 const webapp = path.resolve(__dirname, '../../drawio/src/main/webapp'), output = path.resolve(__dirname, '../../.test-artifacts/profile-setup', String(process.pid)); // NEW
 fs.mkdirSync(output, { recursive: true }); app.setPath('userData', path.join(output, 'profile')); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); // NEW
 const watchdog = setTimeout(() => { console.error('Profile setup renderer timed out'); app.exit(1); }, 65000); app.once('will-quit', () => clearTimeout(watchdog)); // NEW
@@ -20,7 +21,7 @@ function setup() { // NEW
 app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { sandbox: false, backgroundThrottling: false, offscreen: true } }), run = code => win.webContents.executeJavaScript(code); // NEW
     async function until(expression) { const deadline = Date.now() + 5000; while (!await run(expression)) { if (Date.now() > deadline) throw Error('Timed out: ' + expression); await new Promise(resolve => setTimeout(resolve, 20)); } } // NEW
-    async function capture(name) { await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); } // NEW
+    async function capture(name) { await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); fs.writeFileSync(path.join(output, name + '.png'), (await captureHiddenFrame(win.webContents)).toPNG()); }
     async function openCrop() { await run("document.querySelector('.trellis-avatar-edit').click();void 0"); await until("(()=>{const draft=document.querySelector('.trellis-avatar-control').trellisAvatarEdit;return !!draft?.image&&!draft.loading;})()"); } // CHANGE: capture the usable editor after image decoding and shape selection finish.
     /** Compare computed geometry and typography rather than checking CSS declarations in isolation. */ // NEW
     async function geometry() { return run(`(()=>{const size=node=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node);return [Math.round(r.width*100)/100,Math.round(r.height*100)/100,s.fontSize,s.padding,s.minHeight]};return {photo:size(document.querySelector('.trellis-avatar-control')),handles:[...document.querySelectorAll('.trellis-avatar-handle')].map(size),shapes:[...document.querySelectorAll('[data-avatar-shape]')].map(size),actions:[...document.querySelectorAll('[data-avatar-action]')].map(size)};})()`); } // CHANGE: ignore compositor floating-point noise below one hundredth of a CSS pixel.
@@ -55,5 +56,9 @@ app.whenReady().then(async () => { // NEW
             await run("document.querySelector('[data-avatar-action=cancel]').click();void 0"); // NEW
         } // NEW
         await run('cleanSettings();void 0'); console.log('IDENTITY_PROFILE_OK ' + output); win.destroy(); app.exit(0); // NEW
-    } catch (error) { console.error(error.stack || error); fs.writeFileSync(path.join(output, 'failure.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); win.destroy(); app.exit(1); } // NEW
+    } catch (error) {
+        console.error(error.stack || error);
+        try { await capture('failure'); } catch (captureError) { console.error(captureError.message); }
+        win.destroy(); app.exit(1);
+    }
 }).catch(error => { console.error(error); app.exit(1); }); // NEW

@@ -3,7 +3,6 @@
 
     const ACTION_ID = "trellisRestoreBuiltInDatabase";
     const ACTION_LABEL = "Restore Built-in Trellis Database...";
-    const TRELLIS_DIALOG_Z = 2000000000;
 
     function createEl(tag, className, text) {
         const el = document.createElement(tag);
@@ -20,11 +19,7 @@
         if (ui && typeof ui.hideDialog === "function") ui.hideDialog();
     }
 
-    function elevateTrellisDialog(ui) {
-        const dlg = ui && ui.dialog;
-        if (dlg && dlg.bg && dlg.bg.style) dlg.bg.style.zIndex = String(TRELLIS_DIALOG_Z - 1);
-        if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
-    }
+    function elevateTrellisDialog(ui) { window.TrellisPluginUI?.elevateDialog(ui); }
 
     function addStyles(root) {
         const style = createEl("style");

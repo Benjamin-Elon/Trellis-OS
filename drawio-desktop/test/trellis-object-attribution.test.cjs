@@ -12,6 +12,7 @@ function fixture(t, legacyGarden = false) { // CHANGE
     const w = dom.window; t.after(() => w.close());
     w.mxLoadResources = false; w.mxLoadStylesheets = false; w.HTMLCanvasElement.prototype.getContext = () => null;
     const load = file => w.eval(fs.readFileSync(path.join(webapp, file), 'utf8'));
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     load('mxgraph/mxClient.js'); load('js/trellis-edit-context.js'); load('js/trellis-object-attribution.js'); load('js/trellis-permission-core.js');
     const graph = new w.mxGraph(w.document.getElementById('graph')), model = graph.getModel(), undo = new w.mxUndoManager();
     graph.isSpecialColor = () => false;

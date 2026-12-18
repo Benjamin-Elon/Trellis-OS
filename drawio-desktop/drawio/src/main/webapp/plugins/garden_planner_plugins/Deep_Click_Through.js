@@ -190,18 +190,13 @@ Draw.loadPlugin(function (ui) {
         return !!cell && cell.getAttribute && cell.getAttribute('tiler_group') === '1';
     }
 
-    function isGardenBed(cell) {
-        if (!cell || !cell.getAttribute) return false;
-        return cell.getAttribute('garden_bed') === '1' || cell.getAttribute('gardenBed') === '1' || cell.getAttribute('is_garden_bed') === '1';
-    }
+    function isGardenBed(cell) { return window.TrellisSpatial.bed(cell); }
 
     function isIrrigationBedAssembly(cell) { // CHANGE
         return !!cell && cell.getAttribute && cell.getAttribute('irrigation_assembly') === '1' && cell.getAttribute('irrigation_assembly_type') === 'bed'; // CHANGE
     } // CHANGE
 
-    function isGardenModule(cell) {
-        return !!cell && cell.getAttribute && (cell.getAttribute('garden_module') === '1' || cell.getAttribute('trellis_garden_module') === '1');
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
     function isTrellisModule(cell) {
         const style = cell && (typeof cell.getStyle === 'function' ? cell.getStyle() : cell.style) || '';

@@ -8,6 +8,7 @@ const path = require('node:path'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { app, dialog, session } = require('electron'); // NEW
 const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
+const { captureHiddenFrame } = require('./renderer-observation.cjs');
 const quitFixture = createFixtureQuit(app, dialog); // NEW
 const project = path.resolve(__dirname, '../..'); // NEW
 const profile = path.resolve(process.env.TRELLIS_LOGIN_TEST_PROFILE || ''); // NEW
@@ -52,9 +53,11 @@ async function run() { // CHANGE
     const gate = 'document.querySelector(".trellis-identity-gate")'; // CHANGE
     /** Capture actual production surfaces at the agreed viewport matrix, including short-window footer geometry. */ // NEW
     async function capture(name, width = 1440, height = 900) { // CHANGE
+        stage = 'capture ' + name;
         window.setContentSize(width, height); // CHANGE
-        await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'); await window.webContents.capturePage(); await new Promise(resolve => setTimeout(resolve, 150)); // CHANGE: allow hidden Chromium to present the resized frame before saving it.
-        fs.writeFileSync(path.join(output, name + '.png'), (await window.webContents.capturePage()).toPNG()); fs.writeFileSync(path.join(output, name + '.html'), await window.webContents.executeJavaScript('document.documentElement.outerHTML')); // CHANGE
+        await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        fs.writeFileSync(path.join(output, name + '.png'), (await captureHiddenFrame(window.webContents)).toPNG());
+        fs.writeFileSync(path.join(output, name + '.html'), await window.webContents.executeJavaScript('document.documentElement.outerHTML'));
         const metrics = await window.webContents.executeJavaScript('(()=>{const panel=document.querySelector(".trellis-identity-gate-panel"),footer=panel?.querySelector("footer"),rect=footer?.getBoundingClientRect();return {width:innerWidth,height:innerHeight,overflow:!!panel&&(panel.scrollWidth>panel.clientWidth+1||panel.querySelector(".trellis-identity-gate-body").scrollWidth>panel.querySelector(".trellis-identity-gate-body").clientWidth+1),footerVisible:!rect||rect.top>=0&&rect.bottom<=innerHeight+1,bodyOverflow:!!panel&&panel.querySelector(".trellis-identity-gate-body").scrollHeight>panel.querySelector(".trellis-identity-gate-body").clientHeight}})()'); // CHANGE
         assert.equal(metrics.overflow, false, name + ' must not overflow horizontally'); assert.equal(metrics.footerVisible, true, name + ' must keep navigation visible'); fs.writeFileSync(path.join(output, name + '.json'), JSON.stringify(metrics)); // CHANGE
     } // CHANGE
@@ -81,6 +84,8 @@ async function run() { // CHANGE
                 await window.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); await until('!!(' + hostExpression + ')?.querySelector("summary")', host + ' account mounted after resize'); await window.webContents.executeJavaScript('window.loginAccountHost=' + hostExpression); // CHANGE: measurements and captures must refer to the live resized surface.
                 await window.webContents.executeJavaScript('(()=>{const host=loginAccountHost,details=host.querySelector(".trellis-account-menu"),trigger=details.querySelector("summary");details.open=false;window.loginAccountName=host.querySelector(".trellis-account-name").textContent;trigger.click();host.querySelector(".trellis-account-name").textContent="A_very_long_Trellis_username_for_responsive_account_controls";trigger.scrollIntoView({block:"center"});window.dispatchEvent(new Event("resize"));})()'); // CHANGE: set the visual stress case after activation refreshes the real username.
                 await until('loginAccountHost.querySelector(".trellis-account-menu").open&&loginAccountHost.querySelector(".trellis-account-panel").getBoundingClientRect().height>0', host + ' account visible'); // CHANGE
+                // Scroll and ResizeObserver callbacks position the menu after a zoom or name change.
+                await window.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
                 assert.deepEqual(window.getContentSize(), [width, height], 'Account captures must use the requested viewport'); // CHANGE
                 const metrics = await window.webContents.executeJavaScript('(()=>{const panel=loginAccountHost.querySelector(".trellis-account-panel"),rect=panel.getBoundingClientRect(),host=loginAccountHost.closest(".trellis-splash-root,.trellis-projects-root").getBoundingClientRect(),points=[[rect.left+8,rect.top+8],[rect.right-8,rect.top+8],[rect.left+8,rect.bottom-8],[rect.right-8,rect.bottom-8]];return {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:innerWidth,height:innerHeight,host:{left:host.left,right:host.right,top:host.top,bottom:host.bottom},overflow:panel.scrollWidth>panel.clientWidth+1,unclipped:points.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&panel.contains(hit)}),actions:[...panel.querySelectorAll("button")].map(button=>button.querySelector(".trellis-member-action-label")?.textContent ?? button.textContent)}})()'); // CHANGE
                 assert.ok(metrics.left >= -1 && metrics.right <= metrics.width + 1 && metrics.top >= -1 && metrics.bottom <= metrics.height + 1, JSON.stringify(metrics)); assert.equal(metrics.overflow, false, host + ' account horizontal overflow'); assert.equal(metrics.unclipped, true, host + ' account must escape host clipping'); // CHANGE

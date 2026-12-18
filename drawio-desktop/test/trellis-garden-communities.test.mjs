@@ -124,7 +124,7 @@ test('the production Exchange adapter publishes through real authenticated accep
     await f.communities.refresh(f.identityId); // NEW
     for (let attempt = 0; attempt < 4; attempt++) await f.daemon.poll(); // CHANGE: initial automatic backup enrollment and verified readiness precede publication.
     const inventories = createInventoryService({ identities: f.identities, library: f.library, communities: f.communities }), coordinator = createExchangeCoordinator({ identities: f.identities, communities: f.communities, inventories }); // NEW
-    const service = createExchangeService({ identities: f.identities, library: f.library, communities: f.communities, coordinator, rates: {} }); // NEW
+    const service = createExchangeService({ inventories, identities: f.identities, library: f.library, communities: f.communities, coordinator, rates: {} }); // NEW
     const garden = (await inventories.list()).gardens.find(row => row.gardenId === 'scope'), ref = { diagramId: garden.diagramId, pageId: garden.pageId, gardenId: garden.gardenId }; // CHANGE
     const initial = await inventories.read({ garden: ref }); // CHANGE
     await inventories.saveSeeds({ garden: ref, baseRevision: initial.revision, items: [{ cropRef, seeds: 50, unit: 'seed', seedsPerUnit: 1 }] }); // CHANGE
@@ -140,6 +140,20 @@ test('the production Exchange adapter publishes through real authenticated accep
     assert.equal((await inventories.read({ garden: ref })).seeds.items[0].seeds, 50, 'advertisements do not reserve or transfer stock'); // NEW
     await assert.rejects(service.command({ kind: 'trade.propose', communityId: community.communityId, operationId: 'invalid-trade', data: { garden: ref, offers: [] } }), { code: 'EXCHANGE_COMMAND_REJECTED' }); // CHANGE
     await assert.rejects(service.inbox({ communityId: community.communityId }), { code: 'EXCHANGE_UNSUPPORTED' }); // NEW
+    const F=globalThis.TrellisFulfillmentCore, setup=await service.setup();
+    const settings={identityId:setup.identityId,generation:setup.generation,projectId:garden.diagramId};
+    const farm={...F.empty(),revision:1,pickup:true,area:'East side'};
+    const preferences={...F.receiving(),location:{name:'Members only',country:'CA'},pickupDays:[2,4]};
+    await service.settings({...settings,preferences});
+    await service.settings({...settings,farm,address:'Private gate'});
+    assert.deepEqual((await service.setup()).preferences,preferences);
+    assert.equal((await service.settings(settings)).address,'Private gate');
+    await f.communities.refresh(f.identityId);
+    for(let attempt=0;attempt<4;attempt++) await f.daemon.poll();
+    const current=(await service.list({communityId:community.communityId})).discovery;
+    assert.deepEqual(current.offers[0].fulfillment,farm);
+    assert.notEqual(current.offers[0].listingDigest,discovery.offers[0].listingDigest);
+    assert.doesNotMatch(JSON.stringify(current),/Members only|Private gate/);
     await f.daemon.setPaused({ shareId: source.entry.shareId, paused: true }); // NEW
     assert.equal((await service.status({ communityId: community.communityId })).online, true, 'the community stays reachable while only the source garden is paused'); // NEW
     const scope = { communityId: community.communityId, operation: { kind: 'offer.publish', data: { garden: ref } } }; // NEW

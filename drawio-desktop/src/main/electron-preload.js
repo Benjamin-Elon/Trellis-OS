@@ -52,9 +52,9 @@ function ensureMsgListener(action) {
 ensureMsgListener('isModified'); // Trellis compatibility: startup dialogs still need the window close handshake.
 
 // (ADD)
-function requestViaIPC(msg, callback, error) {
+function requestViaIPC(msg, callback, error, onDirectory) {
   msg.reqId = documentRequestPrefix + reqId++; // CHANGE: callback-owned requests always use this document's namespace, including callers supplying an old ID.
-  reqInfo[msg.reqId] = { callback, error };
+  reqInfo[msg.reqId] = { callback, error, onDirectory };
   if (msg.action === 'watchFile') {
     fileChangedListeners[msg.path] = msg.listener;
     delete msg.listener;
@@ -218,7 +218,7 @@ function sharingRequest(method, payload = {}) { // NEW
 	return new Promise((resolve, reject) => requestViaIPC({ action: 'trellisShare', method, payload }, resolve, message => reject(new Error(message || 'Sharing request failed'))));
 }
 /** Fixed identity/library operations reuse the existing request/response transport. */ // NEW
-function identityRequest(action, method, payload = {}) { // NEW
+function identityRequest(action, method, payload = {}, onDirectory) {
 	return new Promise((resolve, reject) => requestViaIPC({ action, method, payload }, resolve, (message, details) => {
 		// contextBridge also strips custom Error fields. Send the cursor failure as plain data across both boundaries.
 		if (action === 'trellisGardenCommunities' && method === 'browse' && details?.code === 'PROOF_ROOT_CHANGED') {
@@ -227,7 +227,7 @@ function identityRequest(action, method, payload = {}) { // NEW
 		const error = new Error(message || 'Trellis request failed');
 		if (['trellisExchange', 'trellisMemberHub', 'trellisJournal', 'trellisEvents'].includes(action) && typeof details?.code === 'string') error.code = details.code;
 		reject(error);
-	}));
+	}, onDirectory));
 }
 contextBridge.exposeInMainWorld('trellisCityData', { // NEW: results contain no credentials or raw daily history.
     address: payload => identityRequest('trellisCityData', 'address', payload), // NEW: manual Photon searches only.
@@ -374,7 +374,13 @@ contextBridge.exposeInMainWorld('trellisGardenCommunities', {
 	listBackups: payload => identityRequest('trellisGardenCommunities', 'listBackups', payload), // CHANGE
 	onStatus(listener) { const receive = () => listener(); ipcRenderer.on('trellisGardenCommunitiesStatus', receive); return () => ipcRenderer.removeListener('trellisGardenCommunitiesStatus', receive); } // NEW
 }); // NEW
-contextBridge.exposeInMainWorld('trellisMapStorage', { request: (method, payload) => ipcRenderer.invoke('trellisMapStorage', method, payload) }); // NEW
+contextBridge.exposeInMainWorld('trellisMapStorage', {
+    onLibraryChange(listener) {
+        const receive=(_event,id)=>listener(id);
+        ipcRenderer.on('trellisLibraryMapChanged',receive);
+        return ()=>ipcRenderer.removeListener('trellisLibraryMapChanged',receive);
+    },
+    request: (method, payload) => ipcRenderer.invoke('trellisMapStorage', method, payload) }); // NEW
 contextBridge.exposeInMainWorld('trellisGardenLibrary', {
     projectImages: payload => identityRequest('trellisGardenLibrary', 'projectImages', payload), // NEW
     setProjectImage: payload => identityRequest('trellisGardenLibrary', 'setProjectImage', payload), // NEW
@@ -447,6 +453,9 @@ contextBridge.exposeInMainWorld('trellisContributions', {
     overview: payload => identityRequest('trellisContributions', 'overview', payload),
     command: payload => identityRequest('trellisContributions', 'command', payload)
 });
+ipcRenderer.on('trellisCsaDirectory', (_event, result) => {
+    if (result.reqId?.startsWith(documentRequestPrefix)) reqInfo[result.reqId]?.onDirectory?.(result.data);
+});
 contextBridge.exposeInMainWorld('trellisExchange', { // NEW
     status: payload => identityRequest('trellisExchange', 'status', payload), // CHANGE // NEW
     list: payload => identityRequest('trellisExchange', 'list', payload), // NEW
@@ -456,6 +465,11 @@ contextBridge.exposeInMainWorld('trellisExchange', { // NEW
     inbox: payload => identityRequest('trellisExchange', 'inbox', payload), // NEW
     thread: payload => identityRequest('trellisExchange', 'thread', payload), // NEW
     markRead: payload => identityRequest('trellisExchange', 'markRead', payload), // NEW
+    shippingQuote: payload => identityRequest('trellisExchange', 'shippingQuote', payload),
+    setup: payload => identityRequest('trellisExchange', 'setup', payload || {}),
+    settings: payload => identityRequest('trellisExchange', 'settings', payload),
+    seedMatches: payload => identityRequest('trellisExchange', 'seedMatches', payload),
+    csaMatches: (payload, onDirectory) => identityRequest('trellisExchange', 'csaMatches', payload, onDirectory),
     csaList: payload => identityRequest('trellisExchange', 'csaList', payload), // NEW
     csaRead: payload => identityRequest('trellisExchange', 'csaRead', payload), // NEW
     csaPending: payload => identityRequest('trellisExchange', 'csaPending', payload), // NEW

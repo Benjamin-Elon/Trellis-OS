@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import { isIP } from 'node:net';
-import { acquireHostingLock } from './trellis-hosted-pilot.js';
+import { acquireHostingLock } from './trellis-hosting-lock.js';
 import { writeAtomic } from './trellis-file-persistence.js';
 import { verifyCommunityIdentity } from './trellis-community-membership.js';
 import { canonical, digest, verifyRecord } from './trellis-share-protocol.js';

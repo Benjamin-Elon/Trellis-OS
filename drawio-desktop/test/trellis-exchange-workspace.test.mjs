@@ -5,16 +5,58 @@ import { JSDOM } from 'jsdom'; // NEW
 import fixtureModule from './helpers/exchange-workspace-fixture.cjs'; // NEW
 const plugins = new URL('../drawio/src/main/webapp/plugins/garden_planner_plugins/', import.meta.url); // NEW
 /** Execute real renderer navigation with mixed identities, communities and CSA roles. */ // NEW
-async function harness(t) { // NEW
+async function harness(t, setup) { // NEW
     const dom = new JSDOM('<!doctype html><body><button id="entry">Exchange</button><textarea id="editor">Unsaved garden plan</textarea>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // NEW
     const { window } = dom, { document } = window, fixture = fixtureModule.installExchangeWorkspaceFixture(window); // NEW
     for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) window.eval(await fs.readFile(new URL(name, plugins), 'utf8')); // NEW
+    if (setup) {
+        window.structuredClone=structuredClone;
+        for(const name of ['Trellis_Fulfillment_Core.js','Trellis_Fulfillment.js'])window.eval(await fs.readFile(new URL(name,plugins),'utf8'));
+        setup(window,fixture);
+    }
     const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(resolve => setTimeout(resolve, 0)); }; // NEW
     const button = text => [...document.querySelectorAll('button')].find(node => node.textContent === text), field = label => [...document.querySelectorAll('label')].find(node => node.querySelector('span')?.textContent === label)?.querySelector('input,select,textarea'); // NEW
     const change = async (label, value) => { const control = field(label); assert.ok(control, label); control.value = value; control.dispatchEvent(new window.Event('change', { bubbles: true })); await settle(); }; // NEW
     const tab = name => [...document.querySelectorAll('[role=tab]')].find(node => node.textContent === name); // NEW
     document.querySelector('#entry').focus(); await window.TrellisInventories.openExchange(); await settle(); return { window, document, fixture, button, field, change, tab, settle }; // NEW
 } // NEW
+
+test('Exchange settings use one project, private preferences and a reviewed order without leaking the address',async t=>{
+    const writes=[];
+    const h=await harness(t,(window,fixture)=>{
+        const F=window.TrellisFulfillmentCore, api=window.trellisExchange, list=api.list;
+        const location={country:'US',name:'Buffalo',latitude:42.9,longitude:-78.9};
+        const farm={...F.empty(),revision:1,ship:true,pickup:true,delivery:true,area:'North end',center:location,fee:3,
+            groups:[{codes:['US'],rate:'flat',fee:3.5,over:25}]};
+        api.setup=async()=>({projects:[fixture.garden],cities:[location],currency:'USD',identityId:'alice',generation:1,preferences:{...F.receiving(),location}});
+        api.settings=async data=>{ if(data.preferences||data.farm)writes.push(data);return {admin:true,farm:data.farm||farm,address:'Private gate',preferences:data.preferences}; };
+        api.list=async input=>{
+            const page=await list(input);
+            if(page.discovery)page.discovery.offers[0].fulfillment=farm;
+            return page;
+        };
+    });
+    h.tab('Settings').click();await h.settle();
+    const panel=h.document.querySelector('#exchange-main-Settings-panel');
+    assert.equal(panel.querySelectorAll('[aria-label=Project] option').length,1);
+    assert.match(panel.querySelector('[aria-label="Ships to"]').textContent,/United States/);
+    panel.querySelectorAll('.tf-head')[2].click();
+    assert.match(panel.querySelector('[aria-label="Delivery days"]').textContent,/Fri/);
+    h.button('Save settings').click();await h.settle();
+    assert.equal(writes[0].farm.revision,2);
+    h.button('My receiving preferences').click();
+    h.button('Save preferences').click();await h.settle();
+    assert.equal(writes[1].preferences.location.country,'US');assert.ok(!writes[1].farm&&!writes[1].address);
+    h.tab('Seeds').click();await h.change('Community','community-a');
+    const listing=[...h.document.querySelectorAll('.exchange-row')].find(n=>n.textContent.includes('Black Krim'));
+    assert.ok(listing); listing.click();await h.settle();
+    h.button('Request seeds').click();await h.settle();
+    const ship=h.document.querySelector('input[name=tf-request][value=ship]');
+    assert.ok(ship);ship.click();
+    const review=ship.closest('form') || h.document.querySelector('input[name=tf-request]').closest('form');
+    assert.match(review.textContent,/Order total.*3.50/);assert.doesNotMatch(review.textContent,/Private gate/);
+    assert.equal(h.fixture.commands.length,0);
+});
 
 test('seed and farm share forms follow currency changes until a draft is in progress', async t => {
     const h = await harness(t);

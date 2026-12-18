@@ -248,7 +248,7 @@ test('delayed tray creation is disposed when committed shutdown overtakes it', a
 /** Execute the actual resource-stop adapter with independent failure points and a real disposal controller. */ // NEW
 function shutdownFixture(overrides = {}) { // NEW
     const events = [], native = { destroyed: false, isDestroyed() { return this.destroyed; } }; // NEW
-    const context = { regionalMaps:{cancelExpired(){}}, mapAuthorization:require('../src/main/trellis-service-work.js').createServiceWork('Map authorization'), waitUntil: require('../src/main/trellis-service-work.js').waitUntil, process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
+    const context = { libraryMaps: { reset() {} }, regionalMaps:{cancelExpired(){}}, mapAuthorization:require('../src/main/trellis-service-work.js').createServiceWork('Map authorization'), waitUntil: require('../src/main/trellis-service-work.js').waitUntil, process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
         log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, mobileGatewayService: null, deviceConnectionsService: null, invitationExchangesService: null, fieldWorker: null, memberHubService: null, journalService: null, eventsService: null, gardenCommunityService: null, // CHANGE: explicitly represent every optional owner used by the production stop adapter.
         sharingService: { stop: async () => { events.push('transport'); } }, identityTransports: new Map(), windowsRegistry: [], fileWatchRegistry: { unwatchWindow() {} }, historyService: { close() {} }, dbRegistry: new Map(), dbRegistryPaths: new Map(), ...overrides }; // NEW
     context.disposeSharingTray = productionFunction('src/main/electron.js', 'disposeSharingTray', context); // NEW
@@ -256,7 +256,8 @@ function shutdownFixture(overrides = {}) { // NEW
 } // NEW
 
 test('Quit drains an in-flight map authorization before stopping project verification', async () => {
-    const f=shutdownFixture();
+    let resets = 0;
+    const f=shutdownFixture({ libraryMaps: { reset() { resets++; } } });
     let finish;
     const check=f.context.mapAuthorization.track(async()=>{
         await new Promise(resolve=>{finish=resolve;});
@@ -269,6 +270,7 @@ test('Quit drains an in-flight map authorization before stopping project verific
     finish();
     await assert.rejects(check,{code:'ABORT_ERR'});
     await closing;
+    assert.equal(resets, 1);
     assert.ok(f.events.indexOf('transport')>f.events.indexOf('verified'));
 });
 

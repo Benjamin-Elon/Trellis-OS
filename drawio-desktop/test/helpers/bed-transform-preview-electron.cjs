@@ -24,6 +24,7 @@ app.whenReady().then(async () => { // CHANGE
             window.Draw={loadPlugin:callback=>callback({editor:{graph,undoManager},actions:{get:()=>null,addAction:()=>({})},hideDialog(){},handleError(error){throw error;}})}; // CHANGE
             void 0; // CHANGE
         `); // CHANGE
+        await win.webContents.executeJavaScript(require('./fixture-source.cjs').pluginRuntime());
         for (const plugin of ['Planting_Group.js', 'Bed_Succession_Navigator.js', 'Deep_Click_Through.js', 'Garden_Irrigation_Planner.js']) { // CHANGE
             await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', plugin), 'utf8')); // CHANGE
         } // CHANGE

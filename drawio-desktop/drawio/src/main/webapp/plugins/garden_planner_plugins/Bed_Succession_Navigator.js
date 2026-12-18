@@ -572,12 +572,7 @@ Draw.loadPlugin(function (ui) {
         return iw * ih;
     }
 
-    function isGardenBed(cell) {
-        if (!cell || !cell.getAttribute) return false;
-        return cell.getAttribute('garden_bed') === '1' ||
-            cell.getAttribute('gardenBed') === '1' ||
-            cell.getAttribute('is_garden_bed') === '1';
-    }
+    function isGardenBed(cell) { return window.TrellisSpatial.bed(cell); }
 
     function isIrrigationBedAssembly(cell) {
         return !!cell && !!cell.getAttribute && cell.getAttribute('irrigation_assembly') === '1' && cell.getAttribute('irrigation_assembly_type') === 'bed';

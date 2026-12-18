@@ -132,6 +132,60 @@ test('first unmetered resume downloads both layers, reuses tiles and respects cl
 });
 
 const S=globalThis.TrellisSpatial;
+test('a project viewer only downloads readable garden cells',()=>{
+    const store=JSON.stringify({usersEnabled:true,users:[{id:'reader',portableIdentityId:'alice'}]});
+    const garden=(id,owner,lat)=>`<object id="${id}" garden_module="1" trellis_owner_user_id="${owner}" trellis_geographic_anchor='{"v":1,"lat":${lat},"lng":12,"bearing":0}'><mxCell parent="1" vertex="1"><mxGeometry width="100" height="100"/></mxCell></object>`;
+    const doc=inspectDiagram(`<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="one" trellis_users_json='${store}'><mxCell parent="0"/></object>
+        ${garden('yes','reader',42)}${garden('no','other',45)}</root></mxGraphModel>`);
+    assert.deepEqual(mapAccess(doc,'alice',true).gardens.map(g=>g.a.lat),[42]);
+});
+test('idle footprints survive offline restart, never expand, and preserve wider coverage',async t=>{
+    let count=0, online=true;
+    const provider=async()=>({max:24,credit:'test',tile:async()=>{count++;return Buffer.from('saved');}});
+    const {manager,ctx,accepted,request}=await setup(t,provider,{networkCost:async hint=>hint});
+    const bg={...ctx,library:true};
+    const controller=new AbortController();
+    await manager.initialize(ctx.base,ctx.identity,accepted.projectId);
+    await manager.warm(bg,'metered',controller.signal);
+    assert.equal(count,0);
+    await manager.warm(bg,'unmetered',controller.signal);
+    const garden=accepted.gardens[0], cover=S.regional(garden,{});
+    assert.equal(count,cover.streets.length+cover.aerial.length);
+    const tile=centreTile(garden,'aerial');
+    const disk=createMapManager({online:()=>online,networkCost:async()=>online?'unmetered':'offline'});
+    online=false;
+    assert.equal((await disk.request(bg,'tile',{tile})).toString(),'saved');
+    assert.equal((await disk.request(bg,'footprint')).aerial.length,cover.aerial.length);
+    const foreground=await request('list',{network:'offline'});
+    assert.equal(foreground.prefs.aerialRadius,500);
+    assert.equal(foreground.layers.aerial.complete,cover.aerial.length);
+    await request('configure',{network:'unmetered',streets:false,aerialRadius:100});
+    await settled(request);
+    const extra=S.tiles(garden,'aerial',100).find(x=>!cover.aerial.some(y=>String(x)===String(y)));
+    assert.ok(extra);
+    assert.equal((await request('tile',{tile:extra})).toString(),'saved');
+    assert.equal(await manager.request(bg,'tile',{tile:extra}),null);
+    const reopened=createMapManager({networkCost:async()=> 'offline'});
+    await reopened.request(bg,'footprint');
+    assert.equal((await reopened.request(ctx,'tile',{tile:extra})).toString(),'saved');
+    await request('clear');
+    const previous=count;
+    await createMapManager({aerial:provider,streets:provider,networkCost:async()=> 'unmetered'}).warm(bg,'unmetered',controller.signal);
+    assert.equal(count,previous);
+});
+test('opening a project interrupts a pending idle download and does not inherit its run',async t=>{
+    const gate=Promise.withResolvers(),started=Promise.withResolvers();
+    const {ctx,manager,request}=await setup(t,async()=>({max:24,credit:'example',tile:async()=>{
+        started.resolve();await gate.promise;return Buffer.from('late');
+    }}),{networkCost:async hint=>hint});
+    const work=manager.warm({...ctx,library:true},'unmetered',new AbortController().signal);
+    await started.promise;
+    const state=await request('status',{network:'offline'});
+    gate.resolve();
+    await work;
+    assert.equal(state.active,false);
+    assert.equal((await request('list')).bytes,0);
+});
 function centreTile(garden,kind) {
     const {lat,lng}=garden.a,z=S.tiles(garden,kind).at(-1)[0],n=2**z;
     return [z,Math.floor((lng+180)/360*n),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n)];

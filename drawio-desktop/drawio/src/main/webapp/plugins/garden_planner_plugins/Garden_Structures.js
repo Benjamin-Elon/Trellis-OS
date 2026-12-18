@@ -9,7 +9,7 @@ Draw.loadPlugin(function (ui) { // NEW
     let session = null, panelCell = null, panel = null, nameInput = null, message = '', hiddenCell = null, timer = null, committing = false, restoringSelection = false, destroyed = false; // NEW
     const disposers = []; // NEW
     const isStructure = cell => !!cell && cell.getAttribute?.('garden_structure') === '1'; // NEW
-    const isGarden = cell => !!cell && (cell.getAttribute?.('garden_module') === '1' || cell.getAttribute?.('trellis_garden_module') === '1' || cell.getAttribute?.('module_type') === 'garden'); // NEW
+    const isGarden = cell => window.TrellisSpatial.garden(cell);
     const copy = points => points.map(point => point.slice()); // NEW
     const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b); // NEW
     const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); // NEW

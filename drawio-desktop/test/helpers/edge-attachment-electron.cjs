@@ -142,6 +142,7 @@ app.whenReady().then(async () => { // NEW
             ui.getXmlFileData=()=>new mxCodec().encode(graph.model);ui.getFileData=()=>mxUtils.getXml(ui.getXmlFileData());window.Draw={loadPlugin:fn=>fn(ui)};void 0; // CHANGE
         `); // NEW
         await evaluate(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8') + '\n;TrellisLocalView.install(ui);void 0;'); // CHANGE
+        await evaluate(require('./fixture-source.cjs').pluginRuntime());
         await evaluate(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8') + '\n;void 0;'); // CHANGE: native connection tests must exercise the cluster filter that caused loose edges to disappear.
         await evaluate(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + '\n;void 0;'); // NEW
         await evaluate(` // NEW

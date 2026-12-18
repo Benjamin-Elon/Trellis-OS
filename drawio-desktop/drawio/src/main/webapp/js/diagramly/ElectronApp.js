@@ -142,62 +142,46 @@ mxStencilRegistry.allowEval = false;
 
 		//Load desktop plugins
 		var plugins = (mxSettings.settings != null) ? mxSettings.getPlugins() : null;
-		// NEW: production uses app.min.js; register the sharing entry point in the desktop source layer too.
-		App.pluginRegistry.trellisSyncthing = 'plugins/garden_planner_plugins/Trellis_Syncthing.js'; // NEW
-		if (App.publicPlugin.indexOf('trellisSyncthing') < 0) App.publicPlugin.push('trellisSyncthing'); // NEW
-		if (localStorage.getItem('.trellisSyncthingDefault.v1') == null) { // NEW: one-time migration preserves later deliberate plugin removal.
-			plugins = (plugins || []).slice(); // NEW
-			if (!plugins.some(plugin => /(?:^|\/)Trellis_Syncthing\.js$/.test(plugin) || plugin === 'trellisSyncthing')) plugins.push(App.pluginRegistry.trellisSyncthing); // NEW
-			mxSettings.setPlugins(plugins); mxSettings.save(); // NEW
-			localStorage.setItem('.trellisSyncthingDefault.v1', '1'); // NEW
-		} // NEW
-		if (localStorage.getItem('.trellisObjectDetailsDefault.v1') == null) { // NEW: existing desktop profiles use their saved list instead of the web defaults.
-			plugins = (plugins || []).slice(); // NEW
-			if (!plugins.some(plugin => /(?:^|\/)Trellis_Object_Details\.js$/.test(plugin) || plugin === 'trellisObjectDetails')) plugins.push(App.pluginRegistry.trellisObjectDetails); // NEW
-			mxSettings.setPlugins(plugins); mxSettings.save(); // NEW
-			localStorage.setItem('.trellisObjectDetailsDefault.v1', '1'); // NEW: preserve a later deliberate removal.
-		} // NEW
-		if (localStorage.getItem('.trellisGardenStructuresDefault.v1') == null) { // NEW: expose structures for existing desktop profiles once.
-			plugins = (plugins || []).slice(); // NEW
-			if (!plugins.some(plugin => /(?:^|\/)Garden_Structures\.js$/.test(plugin) || plugin === 'gardenStructures')) plugins.push(App.pluginRegistry.gardenStructures); // NEW
-			mxSettings.setPlugins(plugins); mxSettings.save(); // NEW
-			localStorage.setItem('.trellisGardenStructuresDefault.v1', '1'); // NEW: preserve a later deliberate removal.
-		} // NEW
-		App.pluginRegistry.trellisApiKeys = 'plugins/garden_planner_plugins/Trellis_API_Keys.js'; // NEW: desktop-only credential settings, including production builds.
-		if (App.publicPlugin.indexOf('trellisApiKeys') < 0) App.publicPlugin.push('trellisApiKeys'); // NEW
-		if (localStorage.getItem('.trellisApiKeysDefault.v1') == null) { // NEW: preserve other saved plugins and later deliberate removal.
-			plugins = (plugins || []).slice();
-			if (!plugins.some(plugin => /(?:^|\/)Trellis_API_Keys\.js$/.test(plugin) || plugin === 'trellisApiKeys')) plugins.push(App.pluginRegistry.trellisApiKeys);
-			mxSettings.setPlugins(plugins); mxSettings.save(); localStorage.setItem('.trellisApiKeysDefault.v1', '1');
-		} // NEW
-		App.pluginRegistry.gardenQuickstart = 'plugins/garden_planner_plugins/Garden_Quickstart.js'; // NEW: production also registers plugins outside the compiled web bundle.
-		if (App.publicPlugin.indexOf('gardenQuickstart') < 0) App.publicPlugin.push('gardenQuickstart'); // NEW
+		// Generated from scripts/trellis-plugins.cjs. Desktop-only entries stay out of the web defaults.
 		{
-			// Keep the first Quickstart slot, but always load the local script once. A missing slot
-			// after the first migration means the user deliberately disabled the plugin.
-			const installQuickstart = localStorage.getItem('.trellisQuickstartDefault.v1') == null;
-			const quickstartPath = App.pluginRegistry.gardenQuickstart;
-			let foundQuickstart = false;
-			const normalizedPlugins = [];
-			for (const plugin of plugins || []) {
-				if (plugin === 'gardenQuickstart' || /(?:^|[\\/])Garden_Quickstart\.js(?:[?#].*)?$/i.test(plugin)) {
-					if (!foundQuickstart) normalizedPlugins.push(quickstartPath);
-					foundQuickstart = true;
-				} else normalizedPlugins.push(plugin);
-			}
-			if (installQuickstart && !foundQuickstart) normalizedPlugins.push(quickstartPath);
-			if (installQuickstart || foundQuickstart && (plugins.length !== normalizedPlugins.length ||
-				plugins.some((plugin, index) => plugin !== normalizedPlugins[index] && plugin !== './' + normalizedPlugins[index]))) {
-				plugins = normalizedPlugins;
-				mxSettings.setPlugins(plugins); mxSettings.save();
-				localStorage.setItem('.trellisQuickstartDefault.v1', '1');
+			const desktopPlugins = {"trellisApiKeys":"plugins/garden_planner_plugins/Trellis_API_Keys.js"};
+			const migrations = [["trellisSyncthing",".trellisSyncthingDefault.v1"],["trellisObjectDetails",".trellisObjectDetailsDefault.v1"],["gardenStructures",".trellisGardenStructuresDefault.v1"],["trellisApiKeys",".trellisApiKeysDefault.v1"],["gardenQuickstart",".trellisQuickstartDefault.v1",true],["trellisInventories",".trellisInventoriesDefault.v1"]];
+			Object.assign(App.pluginRegistry, desktopPlugins);
+			for (const id of Object.keys(desktopPlugins))
+				if (!App.publicPlugin.includes(id)) App.publicPlugin.push(id);
+
+			// A completed migration must respect a subsequent removal. Quickstart also
+			// normalizes legacy URLs in place, retaining the first selected position.
+			for (const [id, key, normalize] of migrations)
+			{
+				const install = localStorage.getItem(key) == null;
+				if (!install && !normalize) continue;
+				const path = App.pluginRegistry[id], filename = path.split('/').pop();
+				const next = [];
+				let found = false, changed = false;
+				for (const value of plugins || [])
+				{
+					const file = String(value).split(/[?#]/)[0].split(/[\\/]/).pop();
+					const matches = value === id || (normalize ? file.toLowerCase() === filename.toLowerCase() :
+						value === filename || String(value).endsWith('/' + filename));
+					if (matches && normalize)
+					{
+						if (!found) next.push(path);
+						if (found || value !== path && value !== './' + path) changed = true;
+					}
+					else next.push(value);
+					if (matches) found = true;
+				}
+				if (install && !found) next.push(path);
+				if (install || changed)
+				{
+					plugins = next;
+					mxSettings.setPlugins(plugins);
+					mxSettings.save();
+					localStorage.setItem(key, '1');
+				}
 			}
 		}
-        if (localStorage.getItem('.trellisInventoriesDefault.v1') == null) { // NEW
-            plugins = (plugins || []).slice(); // NEW
-            if (!plugins.some(plugin => /(?:^|\/)Trellis_Inventories\.js$/.test(plugin) || plugin === 'trellisInventories')) plugins.push(App.pluginRegistry.trellisInventories); // NEW
-            mxSettings.setPlugins(plugins); mxSettings.save(); localStorage.setItem('.trellisInventoriesDefault.v1', '1'); // NEW
-        } // NEW
 		App.initPluginCallback();
 
 		// Settings already supply defaults for new profiles. The web default pass
@@ -210,8 +194,7 @@ mxStencilRegistry.allowEval = false;
 			if (typeof path !== 'string' || path.includes('..')) continue;
 			try
 			{
-				if (path === 'plantTiler') path = 'plantingGroup';
-				if (App.publicPlugin.includes(path)) path = App.pluginRegistry[path];
+				if (Object.hasOwn(App.pluginRegistry, path) && builtins.has(App.pluginRegistry[path])) path = App.pluginRegistry[path];
 				path = App.normalizePlantingPluginPath(path);
 				if (path.startsWith('/plugins/')) path = '.' + path;
 				else if (path.startsWith('plugins/')) path = './' + path;

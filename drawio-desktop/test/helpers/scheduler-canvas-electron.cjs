@@ -90,7 +90,10 @@ app.whenReady().then(async () => {
             assert.ok(value.occupancy.top >= toolbarBottom && value.column.top >= toolbarBottom, name + ' toolbar clearance'); // CHANGE
             if (value.host.width >= 824) { // CHANGE
                 assert.ok(Math.abs(value.column.top - value.occupancy.top) <= 1, name + ' top alignment'); // CHANGE
-                assert.equal(value.column.width, Math.min(520, Math.max(380, value.host.width - 744))); // CHANGE
+                // Check exact layout width independently of Chromium's transformed DOMRect float.
+                const expected = Math.min(520, Math.max(380, await run('f.owner().getSession().host.offsetWidth') - 744));
+                assert.equal(await run('f.owner().getSession().editor.column.offsetWidth'), expected);
+                assert.ok(Math.abs(value.column.width - expected) < 0.001, name + ' rendered editor width: ' + value.column.width);
             } else assert.ok(value.column.top >= value.occupancy.bottom, name + ' stacked panels'); // CHANGE
             assert.ok(Math.abs(value.occupancy.width - (value.host.width - 48 - (value.host.width >= 824 ? value.column.width + 16 : 0))) <= 1, name + ' full preview width');
             if (value.spacing) assert.equal(await run(`(()=>{const s=f.owner().getSession(),p=s.workspace.preview,b=s.subject.bounds,v=f.graph.view,c=f.graph.container,x=(b.x+v.translate.x)*v.scale-c.scrollLeft,y=(b.y+v.translate.y)*v.scale-c.scrollTop;return x>=p.x-2&&x+b.width*v.scale<=p.x+p.width+2&&y>=p.y-2&&y+b.height*v.scale<=p.y+p.height+2})()`),true,name+' spacing footprint fits'); // CHANGE
@@ -208,7 +211,7 @@ app.whenReady().then(async () => {
         await run("f.crop.value.removeAttribute('harvest_window_days'); void 0");
 
         phase('narrow and touch layouts');
-        win.setSize(480, 940);
+        win.setContentSize(470, 940); // Stay inside the narrow breakpoint at fractional Windows scaling.
         await run("document.documentElement.dataset.trellisDialogTheme = 'midnight'; f.waitFor(() => innerWidth <= 480)");
         await settle();
         await move(radish + ' .trellis-scheduling-label'); await expectActions('radish');

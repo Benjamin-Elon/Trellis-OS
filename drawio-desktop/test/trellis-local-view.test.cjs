@@ -15,6 +15,7 @@ function setup(t) {
     const page = new w.DiagramPage(w.mxUtils.parseXml('<diagram id="page-a"/>').documentElement); // CHANGE
     page.root = graph.model.root; page.viewState = {}; ui.pages = [page]; ui.currentPage = page; // CHANGE
     for (const name of ['applyPatches', 'patchPages', 'patchPage', 'patchCellRecursive', 'patchCell', 'createParentLookup', 'getCellForJson', 'getJsonForCell', 'diffCell', 'updatePageRoot']) ui[name] = w.EditorUi.prototype[name];
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8'));
     return { ...h, current, install: () => w.TrellisLocalView.install(ui) };
 }

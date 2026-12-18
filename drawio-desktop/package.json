@@ -12,6 +12,9 @@
   },
   "scripts": {
     "test": "npm run test:plugins",
+    "plugins:sync": "node scripts/update-trellis-plugins.mjs",
+    "plugins:check": "node scripts/update-trellis-plugins.mjs --check",
+    "test:architecture": "node --test --test-concurrency=3 test/trellis-architecture.test.mjs test/trellis-api-keys.test.cjs test/trellis-startup-defaults.test.cjs test/trellis-field-protocol.test.mjs test/trellis-field-agenda-export.test.cjs android-companion/test/shared-assets.test.mjs test/vertex-linking-occupancy-overlay.test.cjs test/trellis-exchange-core.test.mjs test/scheduler-calculation-audit.test.cjs android-companion/test/field-work-model.test.mjs test/trellis-garden-navigation.test.mjs test/trellis-sync-persistence.test.mjs android-companion/test/field-store.test.mjs",
     "test:plugins": "node ./scripts/test-report-runner.mjs",
     "test:full": "node ./scripts/test-full-suite.mjs",
     "test:task-manager": "node --test ./test/task-manager-overlays.test.cjs ./test/task-placement-collaboration.test.cjs ./test/planting-scheduler-reliability.test.cjs ./test/trellis-overlay-layering.test.cjs",

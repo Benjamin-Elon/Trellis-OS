@@ -1,3 +1,4 @@
+import { writeAtomicJson } from './trellis-file-persistence.js';
 import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 import { parseJson, listBounded, readJson as readBoundedJson, readBounded, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Device-local joining journal; transport approval and Users remain the access authorities. */ // NEW
@@ -51,10 +52,11 @@ export function createGardenJoinService({ identities, library, protect, unprotec
     function check(session) { const current = identities.session(); if (!current || current.identityId !== session.identityId || current.generation !== session.generation) throw new Error('Your identity changed. Reopen the invitation.'); } // NEW
     function serialized(action) { const result = queue.then(action); queue = result.catch(() => {}); return result; } // NEW
     async function save(session, record) { // NEW
-        check(session); const folder = directory(session); await fs.mkdir(folder, { recursive: true }); check(session); // NEW
-        const filename = path.join(folder, record.id + '.json'), next = filename + '.tmp'; // NEW
-        await fs.writeFile(next, JSON.stringify(record), { mode: 0o600, flush: true }); check(session); await fs.rename(next, filename); check(session); // CHANGE
-    } // NEW
+        check(session);
+        const filename = path.join(directory(session), record.id + '.json');
+        await writeAtomicJson(filename, record, { beforeCommit: () => check(session) });
+        check(session);
+    }
     async function load(session, id) { // NEW
         if (!/^[a-f0-9]{64}$/.test(id || '')) throw new Error('Invalid invitation request.'); // NEW
         const record = await readBoundedJson(path.join(directory(session), id + '.json')) /* CHANGE: bound received JSON before parsing. */; check(session); // NEW

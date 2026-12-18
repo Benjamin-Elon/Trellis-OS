@@ -319,6 +319,7 @@ function makeHarness() {
     dom.window.Trellis={users:{getCurrentUser:() => ({portableIdentityId:'module-fixture'})}}; // NEW: native image directories use a resolved portable owner.
     vm.runInNewContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     vm.runInNewContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-profile.js'), 'utf8'), context); // NEW
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     return {
         dom,

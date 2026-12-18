@@ -8,7 +8,21 @@
     const scale = (lat, z) => 512 * 2 ** z * metresPerUnit / ground(lat);
     const key = 'trellis_geographic_anchor';
     const attribute = (cell, name) => cell?.getAttribute?.(name) ?? cell?.value?.getAttribute?.(name);
-    const garden = c => attribute(c, 'garden_module') === '1' || attribute(c, 'trellis_garden_module') === '1' || attribute(c, 'module_type') === 'garden';
+    const gardenFrom = (c, read) => read(c, 'garden_module') === '1' || read(c, 'trellis_garden_module') === '1' || read(c, 'module_type') === 'garden';
+    const garden = cell => gardenFrom(cell, attribute);
+    const bedFrom = (c, read) => ['garden_bed', 'gardenBed', 'is_garden_bed'].some(name => read(c, name) === '1');
+    const bed = cell => bedFrom(cell, attribute);
+
+    // Geometry and navigation only. Authorization uses the permission snapshot.
+    function gardenAncestor(model, cell, matches = garden) {
+        const seen = new Set();
+        while (cell && !seen.has(cell)) {
+            seen.add(cell);
+            if (matches(cell)) return cell;
+            cell = model?.getParent ? model.getParent(cell) : cell.parent;
+        }
+        return null;
+    }
     // Folding swaps the display rectangle with the expanded footprint. Never mutate either on read.
     function gardenBounds(cell, geometry=cell?.geometry) {
         return cell?.collapsed && geometry?.alternateBounds || geometry;
@@ -138,5 +152,5 @@
         return a[1]===Math.floor(b[1]/scale) && a[2]===Math.floor(b[2]/scale);
     }
     root.TrellisSpatial = Object.freeze({metresPerUnit,unitsPerCm:0.01/metresPerUnit,wrap,zoom,scale,key,overlaps,
-        garden,gardenBounds,anchor,forward,inverse,entries,corners,extent,collapse,preview,tiles,coverage,regional,radii});
+        garden,bed,gardenFrom,bedFrom,gardenAncestor,gardenBounds,anchor,forward,inverse,entries,corners,extent,collapse,preview,tiles,coverage,regional,radii});
 })(typeof window === 'undefined' ? globalThis : window); // CHANGE: share conversions with Electron.

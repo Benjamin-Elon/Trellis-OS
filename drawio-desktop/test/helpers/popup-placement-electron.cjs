@@ -78,6 +78,7 @@ app.whenReady().then(async () => { // NEW
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); }); // NEW
     async function page(markup, styles = '') { // NEW
         const file = path.join(output, 'host.html'); fs.writeFileSync(file, '<!doctype html><html><head><base href="' + require('node:url').pathToFileURL(webapp + path.sep).href + '"><style>body{margin:0;font:14px Arial;background:#f6f2ea}' + styles + '</style></head><body>' + markup + '</body></html>'); await win.loadFile(file); // NEW
+        await run(require('./fixture-source.cjs').pluginRuntime());
         await run(read('js/trellis-popup.js') + '\n;void 0'); // NEW
         await run('window.Draw={loadPlugin(){}};void 0'); await run(read('js/trellis-personal-preferences.js') + '\n;void 0'); await run(read('plugins/garden_planner_plugins/Trellis_UI_Cleanup.js') + '\n;void 0'); await run('Trellis.ui.dialogTheme.setNightMode(' + (currentTheme === 'midnight') + ');void 0'); // NEW
     } // NEW

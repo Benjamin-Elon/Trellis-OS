@@ -51,6 +51,7 @@ function fixture(options = {}) { // NEW
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/mxgraph/src/util/mxEvent.js'), 'utf8')); // NEW
     w.Editor = { moveImage: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' }; // NEW
     for (const name of ['trellis-popup.js', 'trellis-personal-preferences.js', 'trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // CHANGE: test the production popup lifecycle rather than a substitute.
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(source);
     const api = graph.__trellisQuickstart; // CHANGE
     Object.defineProperty(w.document, 'hidden', { get: () => false, configurable: true }); // CHANGE
@@ -941,6 +942,24 @@ function companionWorkflow(f, kind, initial, host = f.w.document.body) { // CHAN
     return { node, move(next) { rect = { ...rect, ...next }; f.api.refresh(); } }; // CHANGE
 } // CHANGE
 
+test('account help fits above or below the open panel without changing saved placement', async () => {
+    const f = fixture(); await start(f);
+    f.w.innerWidth = 360; f.w.innerHeight = 640;
+    const view = floatingCard(f);
+    const account = companionWorkflow(f, 'accounts', { left: 55, top: 165, width: 250, height: 424 });
+    account.node.className = 'trellis-account-panel';
+    const saved = { x: 0, y: 0 };
+    f.state().preferences.workflowPositions.accounts = { ...saved };
+    await f.flush();
+    assert.ok(view.card.getBoundingClientRect().bottom <= account.node.getBoundingClientRect().top - 8);
+    account.move({ top: 30 }); await f.flush();
+    assert.ok(view.card.getBoundingClientRect().top >= account.node.getBoundingClientRect().bottom + 8);
+    f.w.innerWidth = 1100; f.w.dispatchEvent(new f.w.Event('resize')); await f.flush();
+    assert.equal(view.card.style.maxHeight, '');
+    assert.ok(view.card.getBoundingClientRect().left >= account.node.getBoundingClientRect().right + 8);
+    assert.deepEqual(f.state().preferences.workflowPositions.accounts, saved);
+});
+
 test('settings companion keeps project tabs and footer actions clickable on a narrow viewport', async () => {
     const f = fixture(); await start(f);
     f.w.innerWidth = 1000; f.w.innerHeight = 720;
@@ -1028,7 +1047,7 @@ function floatingCard(f) { // NEW
     const card = f.w.document.querySelector('.trellis-quickstart-card'); // NEW
     card.getBoundingClientRect = () => { // NEW
         const left = parseFloat(card.style.left) || 0, top = parseFloat(card.style.top) || 0; // NEW
-        const width = Math.min(310, f.w.innerWidth - 16), height = Math.min(180, f.w.innerHeight - 24); // NEW
+        const width = Math.min(310, f.w.innerWidth - 16), height = Math.min(180, f.w.innerHeight - 24, parseFloat(card.style.maxHeight) || Infinity);
         return { left, top, width, height, right: left + width, bottom: top + height }; // NEW
     }; // NEW
     return { card, handle: card.querySelector('[data-trellis-quickstart-drag-handle]'), position: () => ({ x: parseFloat(card.style.left), y: parseFloat(card.style.top) }) }; // NEW

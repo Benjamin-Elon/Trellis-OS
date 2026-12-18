@@ -77,6 +77,7 @@ function loadPlugin(options = {}) {
         }
     };
 
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Database_Tools.js"), context, { filename: pluginPath });
     return { context, callbacks, document: dom.window.document, restoreCalls: () => restoreCalls, infoCalls: () => infoCalls };
 }

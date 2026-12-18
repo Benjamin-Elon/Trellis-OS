@@ -450,21 +450,8 @@ Draw.loadPlugin(function (ui) {
 
     installTrellisTooltipSuppression();
 
-    function registerTrellisContextMenuContributor(contributor) {
-        function finishRegistration() {
-            if (!window.TrellisContextMenu) return;
-            window.TrellisContextMenu.install(ui);
-            window.TrellisContextMenu.register(contributor);
-        }
 
-        if (window.TrellisContextMenu) {
-            finishRegistration();
-        } else if (typeof mxscript === "function") {
-            mxscript("plugins/garden_planner_plugins/Trellis_Context_Menu.js", finishRegistration);
-        }
-    }
-
-    registerTrellisContextMenuContributor({
+    window.TrellisPluginUI?.registerContextMenu(ui, {
         id: "tidyContextMenu",
         priority: 900,
         addItems: function (menu, cell, evt) {

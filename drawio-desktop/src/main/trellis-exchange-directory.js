@@ -1,7 +1,7 @@
+import { sameGarden } from './trellis-garden-reference.js';
 import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Public agreement routing contains no participants, negotiated terms, pickup details or conversation content. */ // NEW
 import { canonical, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
-const sameGarden = (left, right) => left?.diagramId === right?.diagramId && (left?.pageId || '') === (right?.pageId || '') && left?.gardenId === right?.gardenId; // NEW
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); }; // NEW
 
 /** Only the selected originating garden coordinator may advertise or retire its already accepted private channel. */ // NEW

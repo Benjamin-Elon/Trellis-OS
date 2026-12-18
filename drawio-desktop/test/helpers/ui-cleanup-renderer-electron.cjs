@@ -26,6 +26,7 @@ app.whenReady().then(async () => { // NEW
         await load('plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'); // NEW
         await require('./ui-cleanup-production.cjs')({ run, until, win }); // NEW
         await load('js/trellis-popup.js'); // CHANGE: match the desktop dependency before mounting Storage in the native menubar.
+        await run(require('./fixture-source.cjs').pluginRuntime());
         await load('plugins/garden_planner_plugins/Created_Change_Map.js'); // NEW: this plugin appends its own History menu command after cleanup.
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))'); // NEW
         await require('./right-sidebar-production.cjs')({ run, until, win }); // NEW

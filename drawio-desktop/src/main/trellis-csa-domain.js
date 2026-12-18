@@ -2,6 +2,7 @@
 import { canonical, digest, safeId } from './trellis-share-protocol.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Allocation_Core.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
+import { F } from './trellis-fulfillment-service.js';
 const A = globalThis.TrellisAllocationCore;
 export const csaFailure = message => { throw Object.assign(new Error(message), { code: 'CSA_REJECTED' }); };
 const requireThat = (condition, message) => { if (!condition) csaFailure(message); };
@@ -16,7 +17,8 @@ export function csaQuote(season, enrollment, at = -Infinity) { // CHANGE
     requireThat(Number.isSafeInteger(enrollment.count) && enrollment.count > 0, 'Choose a positive whole share count.');
     const dates = season.pickups.filter(pickup => pickup.plannedDate >= enrollment.from && pickup.window.opensAt > at && !pickup.cancelled && (!season.endedAt || pickup.window.opensAt <= season.endedAt)).map(pickup => pickup.id);
     requireThat(dates.length > 0, 'Choose a remaining pickup.');
-    return { sizeId: size.id, count: enrollment.count, from: enrollment.from, pickupIds: dates, perPickup: amount(size.price * enrollment.count), total: amount(size.price * enrollment.count * dates.length), currency: season.currency };
+    const fulfillment = season.fulfillment && F.price(season.fulfillment,enrollment.method,amount(size.price * enrollment.count),season.currency,'',dates.length);
+    return { ...(fulfillment ? {fulfillment}:{}), sizeId: size.id, count: enrollment.count, from: enrollment.from, pickupIds: dates, perPickup: amount(size.price * enrollment.count), total: fulfillment?.total ?? amount(size.price * enrollment.count * dates.length), currency: season.currency };
 }
 function capacity(season) {
     for (const pickup of season.pickups) {
@@ -47,18 +49,43 @@ function futurePickup(season, id, now) { const pickup = resolvePickup(season, id
 function enrollmentRequired(season, id, context) { const row = season.enrollments[id]; requireThat(row && (context.owner || row.member === context.identityId), 'This enrollment is unavailable.'); return row; }
 
 /** Fixed offer creation uses materialized accepted-plan pickups, never renderer recipes. */ // NEW
-export function createCsaSeason(data, source, context, now) {
+export function createCsaSeason(data, source, context, now, farm) {
     ownerRequired(context); requireThat(context.member, 'Current community membership is required.');
     safeId(data.id); requireThat(source.pickups?.length, 'Save a CSA plan with a pickup calendar first.');
     requireThat(Number.isFinite(data.capacity) && data.capacity > 0, 'Choose a positive base-share capacity.');
     requireThat(/^[A-Z]{3}$/.test(data.currency || ''), 'Confirm the original three-letter currency.');
     new Intl.DateTimeFormat('en', { timeZone: data.timeZone });
-    const location = text(data.location, 1000, 'the private pickup address');
+    const location = farm && !farm.pickup ? '' : text(data.location, 1000, 'the private pickup address');
     requireThat(Array.isArray(data.sizes) && data.sizes.length > 0 && new Set(data.sizes.map(size => size.id)).size === data.sizes.length, 'Choose distinct published sizes.');
     const sizes = data.sizes.map(size => { safeId(size.id); requireThat(Number.isFinite(size.multiplier) && size.multiplier > 0 && Number.isFinite(size.price) && size.price >= 0, 'Choose positive size multipliers and nonnegative prices.'); return { id: size.id, name: text(size.name, 120, 'a size name'), multiplier: size.multiplier, price: size.price }; });
     const pickups = source.pickups.map(pickup => ({ ...structuredClone(pickup), date: pickup.plannedDate, location, start: data.startTime, end: data.endTime, window: A.pickupWindow(pickup.plannedDate, data.timeZone, data.startTime, data.endTime), cancelled: false }));
     requireThat(pickups.some(pickup => pickup.window.opensAt > now), 'Publish a season with a remaining pickup.');
-    return { version: 1, id: data.id, garden: context.garden, communityId: context.communityId, owner: context.identityId, resources: Object.fromEntries(source.plan.crops.map(crop => [crop.id, { key: canonical([crop.cropRef || crop.plantId, crop.varietyRef || crop.varietyId || '']), kgPerPlant: Number(crop.kgPerPlant) || 1 }])), year: source.year, name: text(data.name, 120, 'a season name'), area: typeof data.area === 'string' ? data.area.slice(0, 200) : '', timeZone: data.timeZone, currency: data.currency, capacity: data.capacity, sizes, pickups, recurrence: source.plan.csa.recurrence || { frequency: 'weekly', weekday: source.plan.weekStartDow ?? 1 }, lock: source.lock || csaPlanLock(source.plan), revision: 1, offerRevision: 1, visible: true, state: 'active', acceptedEver: false, enrollments: {}, allocations: {}, activity: {}, history: {}, publication: { revision: 1, visible: true }, createdAt: now };
+    return { version: 1, ...(farm ? {fulfillment:F.policy({...farm,ship:false,groups:[]})}:{}), id: data.id, garden: context.garden, communityId: context.communityId, owner: context.identityId, resources: Object.fromEntries(source.plan.crops.map(crop => [crop.id, { key: canonical([crop.cropRef || crop.plantId, crop.varietyRef || crop.varietyId || '']), kgPerPlant: Number(crop.kgPerPlant) || 1 }])), year: source.year, name: text(data.name, 120, 'a season name'), area: typeof data.area === 'string' ? data.area.slice(0, 200) : '', timeZone: data.timeZone, currency: data.currency, capacity: data.capacity, sizes, pickups, recurrence: source.plan.csa.recurrence || { frequency: 'weekly', weekday: source.plan.weekStartDow ?? 1 }, lock: source.lock || csaPlanLock(source.plan), revision: 1, offerRevision: 1, visible: true, state: 'active', acceptedEver: false, enrollments: {}, allocations: {}, activity: {}, history: {}, publication: { revision: 1, visible: true }, createdAt: now };
+}
+
+// A separate, authenticated projection. Never spread resources, recipes or allocation rows
+// into a member response. Split components retain their individual whole-plant rounding.
+export function expectedBasket(season, labels = season.basketLabels) {
+    if (!labels || season.state !== 'active') return null;
+    return {
+        seasonId: season.id, offerRevision: season.offerRevision,
+        pickups: season.pickups.filter(pickup => !pickup.cancelled).map(pickup => ({
+            id: pickup.id, date: pickup.date, plannedDate: pickup.plannedDate,
+            items: pickup.recipe.map(({ cropKey, qty, unit }) => {
+                const label = labels.find(row => row.key === cropKey);
+                requireThat(label?.cropRef && Number.isFinite(qty) && qty > 0 && ['kg', 'plant'].includes(unit), 'Review the basket crop references and units.');
+                return { cropRef: label.cropRef, name: label.name, qty, unit };
+            })
+        }))
+    };
+}
+
+export function basketLabels(season, plan) {
+    return [...new Set(season.pickups.flatMap(pickup => pickup.recipe.map(item => item.cropKey)))].map(key => {
+        const crop = plan.crops.find(row => String(row.id) === key);
+        requireThat(crop?.cropRef && crop.cropRef === JSON.parse(season.resources[key].key)[0], 'Save a plan with accepted crop references before sharing quantities.');
+        return { key, cropRef: crop.cropRef, name: String(crop.plant || crop.plantName || crop.cropRef).slice(0, 120) };
+    });
 }
 
 /** One pure transition is accepted with its history and any publication obligation. */ // NEW
@@ -68,6 +95,19 @@ export function applyCsaOperation(input, operation, context, trusted = {}) {
     requireThat(context.owner || context.enrolled || context.member, 'Current CSA access is required.');
     const active = () => requireThat(season.state === 'active', 'This season is closed.');
     switch (operation.kind) {
+    case 'csa.basket.share': {
+        ownerRequired(context); active();
+        requireThat(typeof data.enabled === 'boolean' && season.offerRevision === data.offerRevision, 'The season changed. Review the basket again.');
+        if (data.enabled) {
+            requireThat(context.member && trusted.labels, 'Current community membership is required to share baskets.');
+            const preview = expectedBasket(season, trusted.labels);
+            requireThat(data.previewDigest === digest(canonical(preview)), 'The basket changed. Review the contents again.');
+            season.basketLabels = trusted.labels;
+        } else delete season.basketLabels;
+        season.offerRevision++;
+        season.publication = { revision: season.offerRevision, visible: season.visible };
+        break;
+    }
     case 'csa.availability': { // NEW: publication is explicitly reviewed and independent of private recipe or yield projections.
         ownerRequired(context); active(); requireThat(context.member, 'Current community membership is required to publish crop availability.'); // NEW
         let rows; try { rows = globalThis.TrellisProcurementCore.availability(data.rows || []); } catch (error) { csaFailure(error.message); } // CHANGE: malformed public data receives an exact rejected outcome.
@@ -81,7 +121,8 @@ export function applyCsaOperation(input, operation, context, trusted = {}) {
     case 'csa.correct': {
         ownerRequired(context); active(); requireThat(!season.visible && !season.acceptedEver, 'Unpublish before correcting a season with no accepted-enrollment history.');
         requireThat(trusted.correctedSource, 'A verified corrected saved plan is required.');
-        const corrected = createCsaSeason({ ...data, id: season.id }, trusted.correctedSource, context, now);
+        const corrected = createCsaSeason({ ...data, ...(season.fulfillment ? {location:season.pickups[0].location,area:season.area}:{}), id: season.id }, trusted.correctedSource, context, now, season.fulfillment);
+        delete season.basketLabels; // A new recipe needs fresh producer approval.
         for (const row of Object.values(season.enrollments)) if (row.status === 'requested') row.status = 'superseded';
         Object.assign(season, corrected, { visible: false, revision: input.revision, offerRevision: input.offerRevision + 1, enrollments: season.enrollments, activity: season.activity, history: season.history });
         season.publication = { revision: season.offerRevision, visible: false }; break;
@@ -93,7 +134,18 @@ export function applyCsaOperation(input, operation, context, trusted = {}) {
         active(); requireThat(context.member && season.visible && data.offerRevision === season.offerRevision, 'The public offer changed or is unavailable. Review it again.');
         safeId(data.id); requireThat(!season.enrollments[data.id] && !Object.values(season.enrollments).some(row => row.member === context.identityId && ['requested', 'accepted'].includes(row.status)), 'Resolve your existing request or enrollment.');
         const pickup = futurePickup(season, data.pickupId, now), row = { id: data.id, member: context.identityId, sizeId: data.sizeId, count: data.count, from: pickup.plannedDate, status: 'requested', offerRevision: season.offerRevision, changes: [] };
-        row.quote = csaQuote(season, row, now); season.enrollments[row.id] = row; notice(output, season, context.identityId, operation, 'CSA share requested', [season.owner]); output.result.enrollmentId = row.id; break; // CHANGE
+        if (season.fulfillment) {
+            row.method=data.fulfillment?.method;
+            requireThat(['pickup','delivery'].includes(row.method) && data.reviewedPickupIds, 'Review pickup or delivery for this season.');
+        }
+        row.quote = csaQuote(season, row, now);
+        if (season.fulfillment) requireThat(canonical(row.quote.fulfillment) === canonical(data.fulfillment), 'Review the updated distribution fees.');
+        if (data.reviewedPickupIds) {
+            requireThat(canonical(row.quote.pickupIds) === canonical(data.reviewedPickupIds), 'Pickup availability changed. Review the season again.');
+            // Validate the reviewed choice without reserving capacity for a pending request.
+            capacity({ ...season, enrollments: { ...season.enrollments, [row.id]: { ...row, status: 'accepted' } } });
+        }
+        season.enrollments[row.id] = row; notice(output, season, context.identityId, operation, 'CSA share requested', [season.owner]); output.result.enrollmentId = row.id; break; // CHANGE
     }
     case 'csa.request.withdraw': {
         const row = enrollmentRequired(season, data.enrollmentId, context); requireThat(row.member === context.identityId && row.status === 'requested', 'Only your pending request may be withdrawn.');
@@ -114,7 +166,7 @@ export function applyCsaOperation(input, operation, context, trusted = {}) {
         const pickup = futurePickup(season, data.pickupId, now), before = currentTerms(row, pickup.plannedDate), oldSize = sizeOf(season, before.sizeId), nextSize = sizeOf(season, data.sizeId);
         requireThat(Number.isSafeInteger(data.count) && data.count > 0 && nextSize.multiplier * data.count > oldSize.multiplier * before.count && data.count * nextSize.price >= before.count * oldSize.price, 'Only prospective increases using published sizes and prices are supported.');
         requireThat(!row.changes.length || row.changes.at(-1).from < pickup.plannedDate, 'Apply increases in future pickup order.');
-        const change = { sizeId: data.sizeId, count: data.count, from: pickup.plannedDate, quote: csaQuote(season, { sizeId: data.sizeId, count: data.count, from: pickup.plannedDate }, now) };
+        const change = { sizeId: data.sizeId, count: data.count, from: pickup.plannedDate, quote: csaQuote(season, { method:row.method, sizeId: data.sizeId, count: data.count, from: pickup.plannedDate }, now) };
         row.changes.push(change); capacity(season); commitRecipe(season, row, change.from); notice(output, season, context.identityId, operation, 'Future CSA commitment increased', [row.member]); break;
     }
     case 'csa.apply': {
@@ -152,7 +204,7 @@ export function applyCsaOperation(input, operation, context, trusted = {}) {
         const window = A.pickupWindow(day, season.timeZone, start, end); requireThat(window.opensAt > now, 'Choose a future pickup window.');
         const occupied = season.pickups.some(row => row.id !== pickup.id && !row.cancelled && row.window.opensAt < window.closesAt && row.window.closesAt > window.opensAt);
         requireThat(!occupied, 'Pickup windows cannot overlap.');
-        Object.assign(pickup, { date: day, start, end, location: data.location === undefined ? pickup.location : text(data.location, 1000, 'a pickup address'), window, cancelled: data.cancelled });
+        Object.assign(pickup, { date: day, start, end, location: season.fulfillment || data.location === undefined ? pickup.location : text(data.location, 1000, 'a pickup address'), window, cancelled: data.cancelled });
         season.offerRevision++; season.publication = { revision: season.offerRevision, visible: season.visible }; // NEW
         notice(output, season, context.identityId, operation, announcement, subscribers(season)); break;
     }
@@ -209,7 +261,7 @@ export function csaMemberView(season, identityId, owner = false) {
     if (owner) return structuredClone(season);
     const enrollments = Object.values(season.enrollments).filter(row => row.member === identityId);
     const accepted = enrollments.some(row => row.status === 'accepted');
-    return { id: season.id, owner: season.owner, garden: season.garden, communityId: season.communityId, name: season.name, year: season.year, state: season.state, visible: season.visible, offerRevision: season.offerRevision, sizes: season.sizes, currency: season.currency, timeZone: season.timeZone, reason: season.reason, enrollments, pickups: season.pickups.map(({ id, plannedDate, date, window, cancelled, frozen, location, start, end }) => ({ id, plannedDate, date, window, cancelled, frozen, ...(accepted ? { location, start, end } : {}) })), activity: season.activity[identityId] || { count: 0, read: 0 }, activityByEnrollment: Object.fromEntries(enrollments.map(row => [row.id, { [identityId]: season.activityByEnrollment?.[row.id]?.[identityId] || { count: 0, read: 0 } }])) };
+    return { id: season.id, owner: season.owner, garden: season.garden, communityId: season.communityId, name: season.name, year: season.year, state: season.state, visible: season.visible, offerRevision: season.offerRevision, sizes: season.sizes, currency: season.currency, timeZone: season.timeZone, reason: season.reason, enrollments, pickups: season.pickups.map(({ id, plannedDate, date, window, cancelled, frozen, location, start, end }) => ({ id, plannedDate, date, window, cancelled, frozen, ...(accepted ? { ...(enrollments.some(row=>row.status==='accepted' && row.method!=='delivery') ? {location}:{}), start, end } : {}) })), activity: season.activity[identityId] || { count: 0, read: 0 }, activityByEnrollment: Object.fromEntries(enrollments.map(row => [row.id, { [identityId]: season.activityByEnrollment?.[row.id]?.[identityId] || { count: 0, read: 0 } }])) };
 }
 
 /** One Activity row per authorized enrollment, with only the recipient's next step. */ // NEW

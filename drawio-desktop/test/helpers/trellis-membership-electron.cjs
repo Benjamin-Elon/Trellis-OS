@@ -155,6 +155,7 @@ app.whenReady().then(async () => { // CHANGE
             input.remove();graph.container.focus();const graphCopy=new Event('copy',{bubbles:true,cancelable:true});graph.container.dispatchEvent(graphCopy);assert.equal(graphCopy.defaultPrevented,true);
             void 0;
         `, true); // CHANGE
+        await run(require('./fixture-source.cjs').pluginRuntime());
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8') + '\n;void 0;');
         await run(`
             const assert = require('node:assert/strict');

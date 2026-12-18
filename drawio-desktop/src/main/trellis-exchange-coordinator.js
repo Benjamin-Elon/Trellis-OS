@@ -16,7 +16,8 @@ const WORKFLOWS = Object.freeze({ seedDiscovery: true, seedTrading: false, csa: 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); }; // NEW
 
 /** Compatibility is implementation readiness; exact frozen-candidate release qualification remains separate. */ // NEW
-export function createExchangeCoordinator({ identities, communities, inventories, preferences, csa }) { // NEW
+import { farmFor, requestQuote } from './trellis-fulfillment-service.js';
+export function createExchangeCoordinator({ memberHub, identities, communities, inventories, preferences, csa }) { // NEW
     const activity = createExchangeActivityIndex(), listeners = new Set(); let refreshTask; // NEW
     function unchanged(session) { // NEW
         const current = identities.session(); // NEW
@@ -44,8 +45,8 @@ export function createExchangeCoordinator({ identities, communities, inventories
         } // NEW
         return [...references.values()]; // NEW
     } // NEW
-    async function privateRequest(agreementId, kind, data, session, operationId = crypto.randomUUID()) { // NEW
-        safeId(agreementId); const reference = (await privateReferences(session, agreementId))[0]; // NEW
+    async function privateRequest(agreementId, kind, data, session, operationId = crypto.randomUUID(), resolved) { // NEW
+        safeId(agreementId); const reference = resolved || (await privateReferences(session, agreementId))[0]; // NEW
         if (!reference) fail('EXCHANGE_ACCESS_UNAVAILABLE', 'The current authorized garden route is unavailable.'); // NEW
         const operation = { id: operationId, kind, target: agreementId, data }, deliveryId = 'member-' + digest(canonical([session.identityId, agreementId, operationId])); // NEW
         const result = await inventories.privateRequest({ garden: reference.garden, agreementId, operation, deliveryId }); unchanged(session); // NEW
@@ -93,10 +94,30 @@ export function createExchangeCoordinator({ identities, communities, inventories
         if (result.entry.id !== communityId || verified.state.archived || !verified.state.members.has(session.identityId)) fail('EXCHANGE_ACCESS_DENIED', 'Current community membership is required for discovery.'); // NEW
         return { ...result, current: verified.state }; // NEW
     } // NEW
-    async function readExchange({ communityId, agreementId, session, cursor }) { // CHANGE
+    /** Reuse the authenticated routes for this refresh. Each private read still rechecks garden authority. */
+    async function readSeedTrades({ session }) {
+        await authenticate(session);
+        let incomplete = false;
+        const routes = await privateReferences(session, undefined, () => { incomplete = true; });
+        const trades = [];
+        // Bounded independent reads avoid an all-gardens route scan for every agreement.
+        let next = 0;
+        async function read() {
+            while (next < routes.length) {
+                const route = routes[next++];
+                try {
+                    const result = await privateRequest(route.id, 'readAgreement', {}, session, undefined, route);
+                    if (result.agreement) trades.push(result.agreement); else incomplete = true;
+                } catch (_) { unchanged(session); incomplete = true; }
+            }
+        }
+        await Promise.all(Array.from({length:Math.min(3,routes.length)},read)); unchanged(session);
+        return { trades, incomplete };
+    }
+    async function readExchange({ communityId, agreementId, session, cursor, directoryOnly }) { // CHANGE
         await authenticate(session); // NEW
         if (agreementId) { const result = await privateRequest(agreementId, 'readAgreement', {}, session); return { trades: result.agreement ? [{ ...result.agreement, termsDigest: tradeTermsDigest(result.agreement) }] : [], state: result.state, operationId: result.operationId, activity: result.activity, workflows: workflows() }; } // NEW
-        const agreements = await privateReferences(session); if (!communityId) return { agreements, workflows: workflows() }; // NEW
+        const agreements = directoryOnly && communityId ? [] : await privateReferences(session); if (!communityId) return { agreements, workflows: workflows() }; // NEW
         const source = await directory(communityId, session, { cursor }), state = globalThis.TrellisExchangeCore.empty(); // CHANGE
         for (const listing of source.listings || Object.values(source.current.exchangeListings || {})) { // NEW
             const collection = listing.type === 'offer' ? state.offers : listing.type === 'want' ? state.wants : state.programs; // NEW
@@ -105,6 +126,10 @@ export function createExchangeCoordinator({ identities, communities, inventories
         } // NEW
         const discovery = globalThis.TrellisExchangeCore.discovery(state); // CHANGE
         const inventoryNames = source.sourceNames || new Map(source.current.gardens.map(garden => [garden.anchor.diagramId, source.current.evidence.get(garden.anchor.shareId)?.payload.name || garden.name])); // CHANGE
+        for (const listing of [...discovery.offers, ...discovery.wants]) {
+            const farm = farmFor(source.current, listing.garden.diagramId);
+            if (farm) listing.fulfillment = farm;
+        }
         for (const listing of discovery.offers) { // CHANGE
             listing.listingDigest = seedListingDigest({ ...listing, type: 'offer' }); // CHANGE: the request is bound to the exact quote the owner reviewed.
             listing.sourceName = inventoryNames.get(listing.garden.diagramId) || ''; // CHANGE: display only the public project name from the accepted directory.
@@ -180,6 +205,7 @@ export function createExchangeCoordinator({ identities, communities, inventories
                 const inventory = globalThis.TrellisSeedsCore.normalize(context.workspace.value.seeds); // CHANGE
                 const prior = Object.values(inventory.receipts).find(row => row.kind === 'agreement-authorization' && row.agreementId === trade.id && row.termsDigest === termsDigest); // CHANGE
                 if (!['accepted', 'paused', 'handing-over'].includes(trade.status)) { // CHANGE: a pre-existing proposal does not become a settlement obligation merely because its source was pinned.
+                    if (!prior && party === trade.parties[1] && (context.workspace.farm?.revision || 0) !== (trade.fulfillment?.revision || 0)) fail('EXCHANGE_TERMS_CHANGED', 'Farm terms changed. Ask the buyer to review a new request.');
                     const availability = sourceAvailability(context), status = context.daemon.listStatus(context.caller).find(row => row.shareId === context.canvas.shareId); // CHANGE
                     if (!availability.online || status?.exchangeAvailability?.communityId !== (trade.communityId || communityId)) fail('EXCHANGE_OFFLINE', availability.reason || 'New approvals require the original community and its ready backup.'); // CHANGE
                 } // CHANGE
@@ -198,7 +224,8 @@ export function createExchangeCoordinator({ identities, communities, inventories
                 return [{ lineId: 'line-' + index, reservationId: existing?.[0] || (trade.id.startsWith('seed-request-') && !['accepted', 'paused', 'handing-over'].includes(trade.status) ? seedReservationId(trade.id, termsDigest, index) : 'owner-reservation-' + digest(canonical([trade.id, termsDigest, operation.id, session.identityId, garden, index]))), line }]; // CHANGE
             }); // CHANGE
             const operationId = 'owner-approval-' + digest(canonical([operation.id, garden, termsDigest, session.identityId])); // CHANGE
-            const command = { kind: 'approve', agreementId: trade.id, termsDigest, originAnchor: reference.route.originAnchor, sources, commitments, ...(!pinned ? { communityProof: directoryState.proof, ...(directoryState.authorization ? { authorization: directoryState.authorization } : {}) } : {}) }; // CHANGE
+            const command = { kind: 'approve', agreementId: trade.id, termsDigest, originAnchor: reference.route.originAnchor,
+                ...(party === trade.parties[1] && trade.fulfillment?.method === 'pickup' && !['accepted','paused'].includes(trade.status) ? { pickupRevision:trade.fulfillment.revision } : {}), sources, commitments, ...(!pinned ? { communityProof: directoryState.proof, ...(directoryState.authorization ? { authorization: directoryState.authorization } : {}) } : {}) }; // CHANGE
             await inventories.exchangeCommand({ garden, operationId, command }); unchanged(session); approvals.push({ garden, operationId }); // CHANGE
         } // CHANGE
         return privateRequest(trade.id, 'trade.accept', { party, approvals }, session, operation.id); // CHANGE
@@ -215,6 +242,12 @@ export function createExchangeCoordinator({ identities, communities, inventories
         if (existing?.state === 'accepted') return { state: existing.delivered ? 'delivered' : 'awaiting-validation', agreementId: id, operationId: operation.id }; // CHANGE
         const directoryState = await directory(communityId, session, { listingIds: [...(operation.data?.offers || []).map(row => row.id), ...(operation.data?.wantId ? [operation.data.wantId] : [])], diagramIds: [operation.data?.garden?.diagramId].filter(Boolean), includeSources: true }); // CHANGE
         const { agreement, state } = prepareSeedRequest(directoryState.current, communityId, session.identityId, operation, Date.now()); // CHANGE
+        const reviewed = operation.data.fulfillment;
+        if (reviewed?.messageId) {
+            const reply = await requestQuote(memberHub, directoryState, session, operation.data.offers, reviewed.country, false);
+            if (!reply.quote || canonical(reply.quote) !== canonical(reviewed)) fail('EXCHANGE_TERMS_CHANGED', 'Review the latest private shipping quote before sending.');
+            unchanged(session);
+        }
         await inventories.access(agreement.originGarden, context => { // CHANGE
             const available = sourceAvailability(context); // CHANGE
             if (!available.authorized || !available.online) fail(available.authorized ? 'EXCHANGE_OFFLINE' : 'EXCHANGE_ACCESS_DENIED', available.reason); // CHANGE
@@ -360,5 +393,5 @@ export function createExchangeCoordinator({ identities, communities, inventories
         return () => { listeners.delete(listener); unsubscribe?.(); }; // NEW
     } // NEW
     const unavailable = async ({ session }) => { await authenticate(session); fail('EXCHANGE_UNSUPPORTED', 'Private agreement and Activity services are awaiting production integration.'); }; // NEW
-    return { qualified, releaseQualified: () => false, availability, readExchange, commitExchange, refreshExchange, lookupOperation, readInbox, readThread, readActivity, markRead, ackActivity, notificationPreferences, refreshActivity, onExchangeStatus }; // CHANGE
+    return { qualified, releaseQualified: () => false, availability, readSeedTrades, readExchange, commitExchange, refreshExchange, lookupOperation, readInbox, readThread, readActivity, markRead, ackActivity, notificationPreferences, refreshActivity, onExchangeStatus }; // CHANGE
 } // NEW

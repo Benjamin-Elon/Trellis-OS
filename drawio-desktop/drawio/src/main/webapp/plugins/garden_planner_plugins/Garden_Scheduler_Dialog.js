@@ -18,11 +18,7 @@
     root.USL = root.USL || {};
     root.USL.scheduler = root.USL.scheduler || {};
 
-    const CORE_FILES = [
-        'Garden_Scheduler_Shared_Core.js',
-        'Garden_Scheduler_Annual_Core.js',
-        'Garden_Scheduler_Perennial_Core.js'
-    ];
+    const CORE_DEPENDENCIES = [["Garden_Scheduler_Shared_Core.js","sharedCore",["ScheduleInputs","resolveHarvestWindowDays","parseISODateUTCValue","classifySelectedSowDate"]],["Garden_Scheduler_Annual_Core.js","annualCore",["Planner","computeAnnualScheduleResult"]],["Garden_Scheduler_Perennial_Core.js","perennialCore",["computePerennialScheduleResult"]]];
 
     function coreBasePath() {
         try {
@@ -34,19 +30,11 @@
 
     function validateCores() {
         const scheduler = root.USL && root.USL.scheduler;
-        const shared = scheduler && scheduler.sharedCore;
-        const annual = scheduler && scheduler.annualCore;
-        const perennial = scheduler && scheduler.perennialCore;
-        if (!shared || typeof shared.ScheduleInputs !== 'function' || typeof shared.resolveHarvestWindowDays !== 'function') {
-            throw new Error('Garden scheduler shared core did not expose the expected API.');
+        for (const [file, key, required] of CORE_DEPENDENCIES) {
+            if (!scheduler?.[key] || required.some(name => typeof scheduler[key][name] !== 'function'))
+                throw new Error('Garden scheduler dependency did not expose the expected API in ' + file);
         }
-        if (!annual || typeof annual.Planner !== 'function' || typeof annual.computeAnnualScheduleResult !== 'function') {
-            throw new Error('Garden scheduler annual core did not expose the expected API.');
-        }
-        if (!perennial || typeof perennial.computePerennialScheduleResult !== 'function') {
-            throw new Error('Garden scheduler perennial core did not expose the expected API.');
-        }
-        return { shared, annual, perennial };
+        return { shared: scheduler.sharedCore, annual: scheduler.annualCore, perennial: scheduler.perennialCore };
     }
 
     const loader = root.USL.scheduler.__coreLoader || {
@@ -74,11 +62,11 @@
     loader.validate = validateCores;
 
     function loadNext(index, basePath) {
-        if (index >= CORE_FILES.length) {
+        if (index >= CORE_DEPENDENCIES.length) {
             try { validateCores(); finish(null); } catch (e) { finish(e); }
             return;
         }
-        const fileName = CORE_FILES[index];
+        const [fileName] = CORE_DEPENDENCIES[index];
         if (typeof root.mxscript !== 'function') {
             finish(new Error('mxscript is unavailable; cannot load ' + fileName + '.'));
             return;
@@ -192,7 +180,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     console.log("[Scheduler] file instance:", "Garden_Scheduler_Dialog.js", "STAMP=2026-06-24-split");
 
-    const TRELLIS_DIALOG_Z = 2000000000;
 
     function applySharedButtonStyle(button, variant, options) {
         const semanticVariant = variant || 'neutral';
@@ -214,50 +201,27 @@ function createScheduler(ui, referenceScope = null) { // NEW
     // -------------------- Logging ---------------------------------------------------------
     function log() { try { mxLog.debug.apply(mxLog, ["[USL-Schedule]"].concat([].slice.call(arguments))); } catch (_) {/*noop*/ } }
 
-    function elevateTrellisDialog(dialogUi) {
-        const dlg = dialogUi && dialogUi.dialog;
-        if (!dlg) return;
-        if (dlg.bg && dlg.bg.style) dlg.bg.style.zIndex = String(TRELLIS_DIALOG_Z - 1);
-        if (dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
-    }
+    function elevateTrellisDialog(dialogUi) { window.TrellisPluginUI?.elevateDialog(dialogUi); }
 
     // -------------------- Small utils (dates, math) --------------------------------------
-    function daysInMonth(year, month) { return new Date(Date.UTC(year, month, 0)).getUTCDate(); }
-    function addDaysUTC(d, days) { return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days)); }
-    function asUTCDate(y, m, d) { return new Date(Date.UTC(y, m - 1, d)); }
     function daysBetweenUTC(a, b) { return Math.round((b.getTime() - a.getTime()) / (24 * 60 * 60 * 1000)); }
-    function dateLTE(d1, d2) {
-        return d1.getUTCFullYear() < d2.getUTCFullYear() ||
-            (d1.getUTCFullYear() === d2.getUTCFullYear() && (
-                d1.getUTCMonth() < d2.getUTCMonth() ||
-                (d1.getUTCMonth() === d2.getUTCMonth() && d1.getUTCDate() <= d2.getUTCDate())
-            ));
-    }
-    function fmtISO(d) { return d ? d.toISOString().slice(0, 10) : ''; }
-    function iso(d) { return d ? d.toISOString().slice(0, 10) : null; }
-    function shiftDays(isoStr, days) {
-        if (!isoStr) return null;
-        const d = new Date(isoStr + 'T00:00:00Z');
-        d.setUTCDate(d.getUTCDate() + days);
-        return iso(d);
-    }
-
-    function dayOfYear(d) {
-        const start = Date.UTC(d.getUTCFullYear(), 0, 1);
-        const ms = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - start;
-        return Math.floor(ms / 86400000) + 1;
-    }
-    function finiteNumberOrNull(value) {
-        if (value === null || value === undefined || value === '') return null;
-        const n = Number(value);
-        return Number.isFinite(n) ? n : null;
-    }
     function normalizeLatitudeDeg(value) {
         const n = finiteNumberOrNull(value);
         if (n == null) return null;
         if (n < -66.5 || n > 66.5) throw new Error('City latitude must be between -66.5 and 66.5 decimal degrees.');
         return n;
     }
+    // The plugin may be installed before its script dependencies finish loading.
+    // Bind the pure functions once the loader has validated all three cores.
+    let daysInMonth, addDaysUTC, asUTCDate, dateLTE, fmtISO, iso, shiftDays, dayOfYear, finiteNumberOrNull,
+        monthlyMeanOnDate, normalizeBedProfile, bedSoilTemperatureOffsetC, estimateSoilTempC,
+        firstSoilReadyDate, annualGddFromMonthlyMeans, solveGddTemperatureOffset,
+        applyTemperatureOffsetToMonthlyMeans, normId, parseISODateUTCValue, resolveHarvestWindowDays,
+        isPerennialPlant, requirePerennialLifespanYears, computePerennialLifespanEndISO,
+        requiresOverwinterSchedule, isLifecycleMultiYearPlant, isCrossYearCrop, getPlantScanYears,
+        asCoolingThresholdC, coolingGateThresholdC, dateFromDOY, resolveMethodBehavior,
+        resolveValidMethodRecord, validateAutoWindowMethodInputs, pickFrostByRisk,
+        ORPHAN_SOWING_SEASON_ID, sowDateInWindow;
     let sharedCore = null;
     let annualCore = null;
     let perennialCore = null;
@@ -271,111 +235,19 @@ function createScheduler(ui, referenceScope = null) { // NEW
         if (!sharedCore || !annualCore || !perennialCore) {
             throw new Error('Garden scheduler requires shared, annual, and perennial core modules.');
         }
+        ({
+            daysInMonth, addDaysUTC, asUTCDate, dateLTE, fmtISO, iso, shiftDays, dayOfYear, finiteNumberOrNull,
+            monthlyMeanOnDate, normalizeBedProfile, bedSoilTemperatureOffsetC, estimateSoilTempC,
+            firstSoilReadyDate, annualGddFromMonthlyMeans, solveGddTemperatureOffset,
+            applyTemperatureOffsetToMonthlyMeans, normId, parseISODateUTCValue, resolveHarvestWindowDays,
+            isPerennialPlant, requirePerennialLifespanYears, computePerennialLifespanEndISO,
+            requiresOverwinterSchedule, isLifecycleMultiYearPlant, isCrossYearCrop, getPlantScanYears,
+            asCoolingThresholdC, coolingGateThresholdC, dateFromDOY, resolveMethodBehavior,
+            resolveValidMethodRecord, validateAutoWindowMethodInputs, pickFrostByRisk,
+            ORPHAN_SOWING_SEASON_ID, sowDateInWindow
+        } = sharedCore);
         return { sharedCore, annualCore, perennialCore };
     }
-    function monthlyMeanOnDate(date, monthlyAvgTemp) {
-        const year = date.getUTCFullYear();
-        const month = date.getUTCMonth() + 1;
-        const curMean = finiteNumberOrNull(monthlyAvgTemp?.[month]);
-        if (curMean == null) return null;
-        const curCenter = Date.UTC(year, month - 1, 15);
-        const nextMonth = month === 12 ? 1 : month + 1;
-        const prevMonth = month === 1 ? 12 : month - 1;
-        const nextYear = month === 12 ? year + 1 : year;
-        const prevYear = month === 1 ? year - 1 : year;
-        const nextMean = finiteNumberOrNull(monthlyAvgTemp?.[nextMonth]);
-        const prevMean = finiteNumberOrNull(monthlyAvgTemp?.[prevMonth]);
-        const target = Date.UTC(year, month - 1, date.getUTCDate());
-        if (target >= curCenter && nextMean != null) {
-            const nextCenter = Date.UTC(nextYear, nextMonth - 1, 15);
-            const ratio = (target - curCenter) / Math.max(1, nextCenter - curCenter);
-            return curMean + (nextMean - curMean) * Math.max(0, Math.min(1, ratio));
-        }
-        if (target < curCenter && prevMean != null) {
-            const prevCenter = Date.UTC(prevYear, prevMonth - 1, 15);
-            const ratio = (target - prevCenter) / Math.max(1, curCenter - prevCenter);
-            return prevMean + (curMean - prevMean) * Math.max(0, Math.min(1, ratio));
-        }
-        return curMean;
-    }
-    function normalizeBedProfile(profile) {
-        return sharedCore.normalizeBedProfile(profile);
-    }
-    function bedSoilTemperatureOffsetC(profile) {
-        return sharedCore.bedSoilTemperatureOffsetC(profile);
-    }
-    function estimateSoilTempC(date, monthlyAvgTemp, bedProfile = null) {
-        return sharedCore.estimateSoilTempC(date, monthlyAvgTemp, bedProfile);
-    }
-    function firstSoilReadyDate({ thresholdC, monthlyAvgTemp, scanStart, scanEndHard, bedProfile = null, consecutiveDays = 3 }) {
-        const threshold = finiteNumberOrNull(thresholdC);
-        if (threshold == null) return null;
-        const days = Math.max(1, Math.round(Number(consecutiveDays) || 1));
-        for (let d = new Date(scanStart); d <= scanEndHard; d = addDaysUTC(d, 1)) {
-            let ok = true;
-            for (let i = 0; i < days; i++) {
-                const sample = addDaysUTC(d, i);
-                if (sample > scanEndHard) { ok = false; break; }
-                const soil = estimateSoilTempC(sample, monthlyAvgTemp, bedProfile);
-                if (soil == null || soil < threshold) { ok = false; break; }
-            }
-            if (ok) return d;
-        }
-        return null;
-    }
-    function annualGddFromMonthlyMeans(monthlyAvgTemp, tbase, year, tempOffsetC = 0) {
-        const base = Number(tbase);
-        if (!Number.isFinite(base)) return null;
-        let total = 0;
-        for (let m = 1; m <= 12; m++) {
-            const mean = finiteNumberOrNull(monthlyAvgTemp?.[m]);
-            if (mean == null) continue;
-            total += Math.max(0, mean + Number(tempOffsetC || 0) - base) * daysInMonth(year, m);
-        }
-        return total;
-    }
-    function solveGddTemperatureOffset({ monthlyAvgTemp, targetGdd, gddBaseC, year }) {
-        const target = finiteNumberOrNull(targetGdd);
-        const base = finiteNumberOrNull(gddBaseC);
-        if (target == null || target <= 0 || base == null) {
-            return { usable: false, offsetC: 0, targetGdd: target, gddBaseC: base, uncalibratedGdd: null, calibratedGdd: null };
-        }
-        const uncalibrated = annualGddFromMonthlyMeans(monthlyAvgTemp, base, year, 0);
-        if (uncalibrated == null) {
-            return { usable: false, offsetC: 0, targetGdd: target, gddBaseC: base, uncalibratedGdd: null, calibratedGdd: null };
-        }
-        let lo = -15;
-        let hi = 15;
-        for (let i = 0; i < 50; i++) {
-            const mid = (lo + hi) / 2;
-            const gdd = annualGddFromMonthlyMeans(monthlyAvgTemp, base, year, mid);
-            if (gdd < target) lo = mid;
-            else hi = mid;
-        }
-        const offset = (lo + hi) / 2;
-        return {
-            usable: true,
-            offsetC: offset,
-            targetGdd: target,
-            gddBaseC: base,
-            uncalibratedGdd: uncalibrated,
-            calibratedGdd: annualGddFromMonthlyMeans(monthlyAvgTemp, base, year, offset)
-        };
-    }
-    function applyTemperatureOffsetToMonthlyMeans(monthlyAvgTemp, offsetC = 0) {
-        const out = {};
-        for (let m = 1; m <= 12; m++) {
-            const mean = finiteNumberOrNull(monthlyAvgTemp?.[m]);
-            if (mean != null) out[m] = mean + Number(offsetC || 0);
-        }
-        return out;
-    }
-
-    function normId(value) { // FIX: canonicalize method and category identifiers at every boundary
-        return String(value ?? '').trim().toLowerCase();
-    }
-
-    const ORPHAN_SOWING_SEASON_ID = '__saved_date_outside_seasons';
 
     function isOrphanSowingSeasonId(value) {
         return String(value || '') === ORPHAN_SOWING_SEASON_ID;
@@ -418,20 +290,9 @@ function createScheduler(ui, referenceScope = null) { // NEW
         return defaultStartForSowingSeasons(visibleWindows, todayISO);
     }
 
-    function resolveStartAfterWindow({
-        currentStartISO,
-        activeWindow,
-        feasible,
-        forceWriteStart,
-        hasPersistedSchedule,
-        userEditedStartThisSession,
-        todayISO = '',
-        generatedStartISO = ''
-    }) { // CHANGED: active sowing seasons own generated defaults
-        const preserveGenuineStart = !!hasPersistedSchedule || !!userEditedStartThisSession;
-        if (feasible && (forceWriteStart || !preserveGenuineStart)) return String(generatedStartISO || '') || defaultStartForActiveSowingSeason(activeWindow, todayISO);
-        if (!feasible && !preserveGenuineStart) return '';
-        return String(currentStartISO || '');
+    function resolveStartAfterWindow({ activeWindow, todayISO = '', generatedStartISO = '', ...state }) {
+        const autoStartISO = String(generatedStartISO || '') || defaultStartForActiveSowingSeason(activeWindow, todayISO);
+        return sharedCore.resolveStartAfterWindow({ ...state, autoStartISO });
     }
 
     function resolveInitialPreviewStartForScheduleDialog({
@@ -693,62 +554,16 @@ function createScheduler(ui, referenceScope = null) { // NEW
         return normalizeSowingSeasons(windows).map(window => projectSowingSeasonForPrimaryDate(window, methodId, effectiveTransplantDays)).filter(Boolean);
     }
 
-    function isPerennialPlant(plant) { // FIX: keep lifespan-only schedules out of maturity-budget code paths
-        return !!(plant && typeof plant.isPerennial === 'function' && plant.isPerennial());
-    }
-
-    function requirePerennialLifespanYears(plant) { // FIX: validate the sole required duration for perennial schedules
-        const lifespanYears = finiteNumberOrNull(plant?.lifespan_years);
-        if (lifespanYears == null || lifespanYears < 1) {
-            throw new Error(`Perennial "${plant?.plant_name || 'plant'}" requires lifespan_years >= 1.`);
-        }
-        return Math.floor(lifespanYears);
-    }
-
-    function computePerennialLifespanEndISO(fromISO, seasonStartYear, lifespanYears) { // FIX: centralize lifespan-based schedule ends
-        const start = parseISODateUTCValue(fromISO) || asUTCDate(Number(seasonStartYear), 1, 1);
-        const years = Math.max(1, Math.floor(Number(lifespanYears) || 0));
-        return asUTCDate(start.getUTCFullYear() + years, 12, 31).toISOString().slice(0, 10);
-    }
-
     async function runUiAsyncOperation(label, fn, onError) {
         const loadingScope = window.TrellisLoading?.begin('scheduler-calculation'); // NEW: explicit work owns temporary background scheduling.
         try { // NEW
             if (loadingScope) await loadingScope.ready; // NEW
- // FIX: testable async UI error boundary
-        try {
-            return await fn();
-        } catch (e) {
-            if (typeof onError === 'function') onError(`${label}: ${e?.message || String(e)}`, e);
-            return null;
-        }
+            return await sharedCore.runUiAsyncOperation(label, fn, onError);
         } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
     }
 
-    const DEFAULT_HARVEST_WINDOW_DAYS = 7; // FIX: use one fallback across every scheduling entry point
-    const HARVEST_END_SEMANTICS = 'exclusive'; // FIX: harvestEnd is the first instant outside the harvest window
-
-    // Resolves user, plant, and fallback values while preserving an explicit zero-day window.
-    function resolveHarvestWindowDays(explicitValue, plant = null) { // FIX: centralize harvest-window normalization
-        const explicitDays = finiteNumberOrNull(explicitValue);
-        if (explicitDays != null && explicitDays >= 0) return Math.round(explicitDays); // FIX: return whole calendar days
-
-        const plantDays = finiteNumberOrNull(plant?.harvest_window_days);
-        if (plantDays != null && plantDays >= 0) return Math.round(plantDays); // FIX: normalize stored defaults too
-
-        return Math.round(Math.max(0, DEFAULT_HARVEST_WINDOW_DAYS)); // FIX: guarantee a non-negative integer fallback
-    }
-    function parseISODateUTCValue(value) {
-        const s = String(value ?? '').trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
-        const d = new Date(s + 'T00:00:00Z');
-        return Number.isNaN(d.getTime()) ? null : d;
-    }
     function isUsableDate(value) {
         return value instanceof Date && !Number.isNaN(value.getTime());
-    }
-    function pickFrostByRisk(city, risk = 'p50') {
-        return sharedCore.resolveSpringFrostByRisk(city, risk).doy; // CHANGED: use the shared stored/inferred/fallback frost resolver.
     }
 
     let __dbPathCached = null;
@@ -2548,42 +2363,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     }
 
-    function requiresOverwinterSchedule(plant) { // CHANGE: overwinter means the crop's intended schedule needs winter/cooling.
-        return Number(plant?.overwinter_ok ?? 0) === 1;
-    }
-
-    function isLifecycleMultiYearPlant(plant) { // CHANGE: biennial/perennial lifecycle is not the same as overwinter scheduling.
-        if (!plant) return false;
-        const perennial = typeof plant.isPerennial === 'function' && plant.isPerennial();
-        const biennial = typeof plant.isBiennial === 'function' && plant.isBiennial();
-        return perennial || biennial;
-    }
-
     // Cross-year capability is a lifecycle property or an explicit overwinter-required schedule.
-    function isCrossYearCrop(plant) { // FIX: centralize lifecycle scheduling rules
-        return isLifecycleMultiYearPlant(plant) || requiresOverwinterSchedule(plant);
-    }
-
-    function getPlantScanYears(plant) { // FIX: centralize lifecycle-aware scan bounds
-        if (plant.isPerennial()) {
-            const lifespan = Number(plant.lifespan_years);
-            if (!Number.isFinite(lifespan) || lifespan < 1) {
-                throw new Error('Perennial requires lifespan_years in DB.');
-            }
-            return Math.floor(lifespan);
-        }
-
-        if (plant.isBiennial()) {
-            const lifespan = Number(plant.lifespan_years);
-            if (!Number.isFinite(lifespan) || lifespan < 2) {
-                throw new Error('Biennial requires lifespan_years >= 2 in DB.');
-            }
-            return Math.floor(lifespan);
-        }
-
-        return 1 + (requiresOverwinterSchedule(plant) ? 1 : 0);
-    }
-
     function annualSchedulerScanEndYear(plant, year) {
         const lifecycleEndYear = Number(year) + getPlantScanYears(plant) - 1;
         return isPerennialPlant(plant) ? lifecycleEndYear : Math.max(lifecycleEndYear, Number(year) + 1);
@@ -2648,7 +2428,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             for (const ownerGarden of data.gardens) { // CHANGE
                 const references = referencesFor(ownerGarden); // CHANGE
                 const visit = cell => { // CHANGE
-                    if (cell !== ownerGarden && (cell.getAttribute?.('garden_module') === '1' || cell.getAttribute?.('trellis_garden_module') === '1')) return; // CHANGE
+                    if (cell !== ownerGarden && isGardenModule(cell)) return; // CHANGE
                     if (cell.getAttribute?.('tiler_group') === '1') { // CHANGE
                         const perennial = cell.getAttribute('perennial') === '1' || !!cell.getAttribute('lifespan_start'); // CHANGE
                         const start = cell.getAttribute(perennial ? 'lifespan_start' : 'transplant_date') || (!perennial && cell.getAttribute('sow_date')); // CHANGE
@@ -3715,119 +3495,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         return out;
     }
 
-    function asCoolingThresholdC(v) {
-        if (v === null || v === undefined || v === '') return null;
-        const n = Number(v);
-        return Number.isFinite(n) ? n : null;
-    }
-    function coolingGateThresholdC(plant) {
-        if (!requiresOverwinterSchedule(plant)) return null; // FIX: heat-stress metadata must not force annual fall-only scheduling
-        return asCoolingThresholdC(plant?.start_cooling_threshold_c);
-    }
-
-
-
-    // helper near your other date utils
-    function dateFromDOY(year, doy) {
-        const d0 = Date.UTC(year, 0, 1);
-        return new Date(d0 + (Math.max(1, Math.floor(doy)) - 1) * 86400000);
-    }
-
-
-    const METHOD_BEHAVIOR = Object.freeze({
-        "transplant.indoor": Object.freeze({
-            methodCategoryId: "transplant",
-            planningMode: "transplant_indoor",
-            usesSoilTempGate: true,
-            leadDaysMode: "days_transplant"
-        }),
-        "transplant.outdoor": Object.freeze({
-            methodCategoryId: "transplant",
-            planningMode: "transplant_outdoor",
-            usesSoilTempGate: true,
-            leadDaysMode: "none"
-        }),
-        "transplant.purchased": Object.freeze({
-            methodCategoryId: "transplant",
-            planningMode: "transplant_outdoor",
-            usesSoilTempGate: true,
-            leadDaysMode: "none"
-        }),
-        "transplant.cutting": Object.freeze({
-            methodCategoryId: "transplant",
-            planningMode: "transplant_indoor",
-            usesSoilTempGate: true,
-            leadDaysMode: "days_transplant"
-        }),
-        "direct_sow.field": Object.freeze({
-            methodCategoryId: "direct_sow",
-            planningMode: "direct_sow",
-            usesSoilTempGate: true,
-            leadDaysMode: "none"
-        }),
-        "direct_sow.pre_germinated": Object.freeze({
-            methodCategoryId: "direct_sow",
-            planningMode: "direct_sow",
-            usesSoilTempGate: true,
-            leadDaysMode: "none"
-        }),
-        "direct_sow.plug": Object.freeze({
-            methodCategoryId: "direct_sow",
-            planningMode: "transplant_outdoor",
-            usesSoilTempGate: true,
-            leadDaysMode: "none"
-        })
-    });
-
-    function resolveMethodBehavior({ methodCategoryId, methodId }) {
-        const category = normId(methodCategoryId);
-        const id = normId(methodId);
-
-        if (!category) throw new Error("methodCategoryId is required.");
-        if (!id) throw new Error("methodId is required.");
-
-        const behavior = METHOD_BEHAVIOR[id];
-        if (!behavior) throw new Error(`Unsupported methodId: ${id}`);
-
-        if (behavior.methodCategoryId !== category) {
-            throw new Error(`methodId "${id}" does not belong to methodCategoryId "${category}".`);
-        }
-
-        if (!id.startsWith(category + ".")) {
-            throw new Error(`methodId "${id}" must begin with "${category}."`);
-        }
-
-        return {
-            methodCategoryId: category,
-            methodId: id,
-            planningMode: behavior.planningMode,
-            usesSoilTempGate: !!behavior.usesSoilTempGate,
-            leadDaysMode: String(behavior.leadDaysMode || "none")
-        };
-    }
-
-    function resolveValidMethodRecord(methodRow, fallbackMethodCategoryId = '') { // FIX: validate DB method rows consistently
-        const methodCategoryId = normId(
-            methodRow?.method_category_id ?? fallbackMethodCategoryId ?? ''
-        );
-        const methodId = normId(methodRow?.method_id);
-        return resolveMethodBehavior({ methodCategoryId, methodId });
-    }
-
-    function validateAutoWindowMethodInputs({ resolvedBehavior, daysTransplant }) {
-        if (!resolvedBehavior || typeof resolvedBehavior !== "object") {
-            throw new Error("resolvedBehavior is required.");
-        }
-
-        if (resolvedBehavior.leadDaysMode === "days_transplant") {
-            const dt = Number(daysTransplant);
-            if (!Number.isFinite(dt) || dt <= 0) {
-                throw new Error(`methodId "${resolvedBehavior.methodId}" requires daysTransplant > 0.`);
-            }
-        }
-    }
-
-
     async function resolveInitialMethodSelection(cell, plant) {
         const cellMethodCategoryId = normId(cell?.getAttribute?.('method_category_id'));
         const cellMethodId = normId(cell?.getAttribute?.('method_id'));
@@ -4006,13 +3673,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
             if (!permission.allowed) throw new Error(permission.reason && permission.reason !== 'This action is not permitted.' ? permission.reason : 'You do not have permission to schedule this planting group.'); // CHANGE: generic denials retain readable scheduling context.
         } // CHANGE
     }
-    function isGardenBedCell(cell) {
-        return !!cell && cell.getAttribute && (
-            cell.getAttribute('garden_bed') === '1' ||
-            cell.getAttribute('gardenBed') === '1' ||
-            cell.getAttribute('is_garden_bed') === '1'
-        ); // ADDED: scheduler can reuse existing bed-condition cells without a schema change.
-    }
+    function isGardenBedCell(cell) { return window.TrellisSpatial.bed(cell); }
     function cellCenterPoint(cell, activeGraph = graph) { // CHANGE
         const model = activeGraph && activeGraph.getModel ? activeGraph.getModel() : null; // CHANGE
         const geo = model && cell ? model.getGeometry(cell) : null;
@@ -4526,19 +4187,8 @@ function createScheduler(ui, referenceScope = null) { // NEW
         container.appendChild(svg);
     }
     // --- helpers: find garden module ancestor & scoped board lookup ---
-    function isGardenModule(cell) {
-        return !!(cell && cell.getAttribute && (cell.getAttribute('garden_module') === '1' || cell.getAttribute('trellis_garden_module') === '1' || cell.getAttribute('module_type') === 'garden')); // CHANGE: task recipes can be shared from every garden module flavor.
-    }
-    function findGardenModuleAncestor(model, cell) {
-        if (!cell) return null;
-        const m = model;
-        let cur = cell;
-        while (cur) {
-            if (isGardenModule(cur)) return cur;
-            cur = m.getParent(cur);
-        }
-        return null;
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
+    function findGardenModuleAncestor(model, cell) { return window.TrellisSpatial.gardenAncestor(model, cell, isGardenModule); }
     function defaultGroupStyle() {
         return [
             'shape=rectangle', 'strokeColor=#2563eb', 'dashed=1', 'fillColor=none',
@@ -4988,27 +4638,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         }
     }
 
-    function humanFeasibilityReason(reason) {
-        const raw = String(reason || '').trim();
-        if (!raw || raw === 'ok') return 'Feasible';
-        if (raw === 'outside_scan_window') return 'The selected date is outside the planning season.';
-        if (raw === 'invalid_germination_order') return 'Germination must occur before transplanting and first harvest.'; // CHANGE
-        if (raw === 'invalid_transplant_order') return 'Transplanting must occur before first harvest.'; // CHANGE
-        if (raw === 'gate_outside_scan_window') return 'The planting or transplant date falls outside the planning season.';
-        if (raw.indexOf('spring_frost_gate') === 0) return 'The planting date is before the frost-safety date.';
-        if (raw === 'cooling_gate') return 'The crop requires a later seasonal cooling trigger.';
-        if (raw === 'soil_gate_missing_date') return 'A soil-temperature check could not be evaluated.';
-        if (raw === 'soil_gate') return 'The soil is expected to be too cold on this date.';
-        if (raw === 'insufficient_gdd') return 'There is not enough growing-degree accumulation to reach maturity.';
-        if (raw.indexOf('insufficient_gdd_before_cold') === 0) return 'There is not enough heat for this crop to mature before lethal cold.';
-        if (raw === 'cross_year_disallowed') return 'This planting would extend into another year.';
-        if (raw === 'beyond_hard_end') return 'There is not enough season remaining for the harvest window.';
-        if (raw.indexOf('cold_survival_temp') === 0 || raw.indexOf('winter_survival_temp') === 0) return 'Temperatures are too cold for this crop to survive.';
-        if (raw.indexOf('harvest_too_cold') === 0) return 'Expected harvest temperatures are too cold.';
-        if (raw.indexOf('harvest_too_hot') === 0) return 'Expected harvest temperatures are too hot.';
-        if (raw.indexOf('error:') === 0) return raw.slice(6).trim() || 'The feasibility check failed.';
-        return raw.replace(/_/g, ' ');
-    }
 
     function normalizeSowingSeason(window) {
         if (!window) return null;
@@ -5043,12 +4672,6 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const windows = normalizeSowingSeasons(formState?.sowingSeasons);
         const activeId = String(formState?.activeSowingSeasonId || '').trim();
         return windows.find(window => window.id === activeId) || null;
-    }
-    function sowDateInWindow(startISO, window) {
-        const selected = parseISODateUTCValue(startISO);
-        const earliest = parseISODateUTCValue(window?.startISO);
-        const latest = parseISODateUTCValue(window?.endISO);
-        return !!(selected && earliest && latest && selected >= earliest && selected <= latest);
     }
     function findSowingSeasonForDate(windows, startISO) {
         return normalizeSowingSeasons(windows).find(window => sowDateInWindow(startISO, window)) || null;
@@ -5126,31 +4749,22 @@ function createScheduler(ui, referenceScope = null) { // NEW
         if (activeWindow && sowDateInWindow(currentStartISO, activeWindow)) return String(currentStartISO || '').trim();
         return activeWindow ? activeWindow.startISO : '';
     }
-    function classifySelectedSowDate({
-        perennial = false,
-        windowFeasible = false,
-        startISO = '',
-        sowingSeasons = [],
-        activeSowingSeasonId = ''
-    } = {}) {
-        if (perennial) return { status: 'not_applicable', label: 'Not applicable for perennial planting dates.' };
-        if (!windowFeasible || !normalizeSowingSeasons(sowingSeasons).length) return { status: 'no_window', label: 'No feasible sowing season is available.' };
-        const selected = parseISODateUTCValue(startISO);
-        if (!selected) return { status: 'missing', label: 'Select a sow date.' };
-        if (isOrphanSowingSeasonId(activeSowingSeasonId)) return { status: 'outside_window', label: 'The saved sow date is outside the selectable sowing seasons.' };
-        const activeWindow = normalizeSowingSeasons(sowingSeasons).find(window => window.id === String(activeSowingSeasonId || '').trim());
-        if (!activeWindow) return { status: 'no_active_window', label: 'Select a sowing season.' };
-        if (!sowDateInWindow(startISO, activeWindow)) {
-            const otherWindow = findSowingSeasonForDate(sowingSeasons, startISO);
-            if (otherWindow) return { status: 'window_mismatch', label: `The selected sow date belongs to ${otherWindow.label}, not ${activeWindow.label}.` };
-            return { status: 'outside_window', label: 'The selected sow date is outside the selected sowing season.' };
-        }
-        const segment = activeWindow.segments.find(range => startISO >= range.startISO && startISO <= range.endISO); // CHANGE
-        if (segment?.status === 'warning') { // CHANGE: cached season warnings retain the same summaries and explanations as fresh assessments.
-            const warningItems = normalizeScheduleSummaryWarnings(segment.warnings); // CHANGE
-            return { status: 'warning', label: 'This date has scheduling warnings.', warningMessages: warningItems.map(item => item.message), warningItems }; // CHANGE
-        } // CHANGE
-        return { status: 'feasible', label: `The selected sow date is in ${activeWindow.label}.` };
+    function humanFeasibilityReason(reason) {
+        const raw = String(reason || '').trim();
+        if (raw === 'invalid_germination_order') return 'Germination must occur before transplanting and first harvest.'; // CHANGE
+        if (raw === 'invalid_transplant_order') return 'Transplanting must occur before first harvest.'; // CHANGE
+        return sharedCore.humanFeasibilityReason(raw);
+    }
+
+    function classifySelectedSowDate(options = {}) {
+        const result = sharedCore.classifySelectedSowDate({
+            ...options,
+            sowingSeasons: normalizeSowingSeasons(options.sowingSeasons),
+            activeSowingSeasonId: String(options.activeSowingSeasonId || '').trim()
+        });
+        if (result.status !== 'warning') return result;
+        const warningItems = normalizeScheduleSummaryWarnings(result.warnings);
+        return { status: 'warning', label: 'This date has scheduling warnings.', warningMessages: warningItems.map(item => item.message), warningItems };
     }
     function applyDateToExistingSowingWindows(formState, { startISO = '' } = {}) {
         if (!formState || formState.windowFeasible !== true) return { applied: false, reason: 'no feasible cached windows' };

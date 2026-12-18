@@ -16,6 +16,7 @@ export function purchasingFacts(xml, workspace, year) { // NEW
     const owner = policy.store.users.find(row => row.portableIdentityId === workspace.scope.ownerIdentityId); // CHANGE
     const gardens = Object.values(cells).filter(cell => (cell.attributes.garden_module === '1' || cell.attributes.trellis_garden_module === '1') && (!owner ? cell.attributes.trellis_owner_user_id === workspace.scope.ownerIdentityId : cell.attributes.trellis_owner_user_id === owner.id)); // NEW
     const gardenSet = new Set(gardens.map(cell => cell.key)), requirements = [], stock = {}, starterTasks = [], warnings = [], materials = new Map(), earlierStock = {}; // CHANGE
+    const earlierSeeds = {}, futureSeeds = {};
     const gardenOf = cell => { const seen = new Set(); while (cell && !seen.has(cell.key)) { if (gardenSet.has(cell.key)) return cell; seen.add(cell.key); cell = cells[cell.parent]; } return null; }; // NEW
     for (const garden of gardens) { // NEW
         const name = garden.attributes.garden_name || garden.attributes.label || garden.id, stored = parse(garden.attributes.trellis_references_json, null), refs = stored?.version === 2 ? R.resolveReference(stored) : stored; // CHANGE
@@ -35,9 +36,17 @@ export function purchasingFacts(xml, workspace, year) { // NEW
             for (const task of tasks.filter(row => row.attributes.task_type_id === 'transplanting')) if (type === 'starters') starterTasks.push({ id: JSON.stringify([garden.key, cell.id, task.attributes.scheduler_task_key || task.id]), ...reference, quantity: P.number(Number(fields.plant_count), 'plant count', true), completed: complete(task) }); // NEW
             const consuming = type === 'starters' ? ['transplanting'] : ['direct_sowing', 'seedling_starting']; // NEW
             if (tasks.some(task => consuming.includes(task.attributes.task_type_id) && complete(task))) continue; // NEW
-            const crops = workspace.plans[needDate.slice(0, 4)]?.crops || [], crop = crops.find(row => (row.cropRef ? row.cropRef === reference.cropRef : String(row.plantId) === fields.plant_id) && (row.varietyRef || '') === reference.varietyRef); // CHANGE
+            const stage = value => String(value || 'mature').toLowerCase().trim().replace(/[^a-z0-9]+/g,'_');
+            const crops = workspace.plans[needDate.slice(0, 4)]?.crops || [];
+            const crop = crops.find(row => stage(row.growthStageKey) === stage(fields.growth_stage_key) && (row.cropRef ?
+                row.cropRef === reference.cropRef && (row.varietyRef || '') === reference.varietyRef :
+                String(row.plantId) === fields.plant_id && String(row.varietyId || '') === (fields.variety_id || '')));
             const germRate = Number(crop?.germRate || 1), quantity = type === 'seeds' ? Math.ceil(Number(fields.plant_count) / germRate) : Number(fields.plant_count); // NEW
             const req = { id: JSON.stringify([garden.key, cell.id, type || 'unresolved']), gardenKey: garden.key, garden: name, section: type || 'starters', ref: reference.cropRef, varietyRef: reference.varietyRef, name: [fields.plant_name || fields.plant_id, fields.variety_name].filter(Boolean).join(' · '), quantity, unit: type === 'seeds' ? 'seed' : 'plant', needDate, issue: type ? '' : 'Resolve propagation material for ' + fields.method_id }; // NEW
+            if (type === 'seeds' && Number(needDate.slice(0, 4)) !== Number(year)) {
+                const bucket = Number(needDate.slice(0, 4)) > Number(year) ? futureSeeds : earlierSeeds;
+                bucket[P.stockKey(req)] = (bucket[P.stockKey(req)] || 0) + quantity;
+            }
             if (Number(needDate.slice(0, 4)) === Number(year)) requirements.push(req); // CHANGE
             else if (type && Number(needDate.slice(0, 4)) > 0 && Number(needDate.slice(0, 4)) < Number(year)) earlierStock[P.resource(req)] = (earlierStock[P.resource(req)] || 0) + quantity; // NEW: pending earlier plantings retain first claim on the same physical stock pool.
         } // NEW
@@ -99,23 +108,52 @@ export function purchasingFacts(xml, workspace, year) { // NEW
             stock[P.resource(row)] = Math.max(0, (row.section === 'seeds' ? ledger.seeds : ledger.plants) - held - (earlierStock[P.resource(row)] || 0)); // CHANGE
         } // NEW
     } // NEW
-    return { requirements, stock, starterTasks, warnings, materials: [...materials.values()], gardens: gardens.map(row => ({ key: row.key, pageId: row.pageId, gardenId: row.id, name: row.attributes.garden_name || row.attributes.label || row.id })) }; // CHANGE
+    return { earlierSeeds, futureSeeds, requirements, stock, starterTasks, warnings, materials: [...materials.values()], gardens: gardens.map(row => ({ key: row.key, pageId: row.pageId, gardenId: row.id, name: row.attributes.garden_name || row.attributes.label || row.id })) }; // CHANGE
 } // NEW
 /** Household shortfalls remain private read-only projections; commercial targets are never rewritten. */ // NEW
-export function householdNeeds(xml, workspace, garden, year) { // NEW
+export function householdNeeds(xml, workspace, garden, year) {
+    return householdProfile(xml, workspace, garden, year).needs;
+}
+
+export function householdProfile(xml, workspace, garden, year) {
     const parsed = inspectDiagram(xml), nodes = new Map(), pageFor = entry => parsed.document.pages.find(page => page.doc === entry.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW
     for (const entry of parsed.cells) { const key = JSON.stringify([pageFor(entry), entry.id]); nodes.set(key, { id: key, children: [], getAttribute: name => entry.node.getAttribute(name) }); } // NEW
     for (const entry of parsed.cells) { const node = nodes.get(JSON.stringify([pageFor(entry), entry.id])); node.parent = nodes.get(JSON.stringify([pageFor(entry), entry.parentId])); node.parent?.children.push(node); } // NEW
     const module = nodes.get(JSON.stringify([garden.pageId || '', garden.gardenId])); // NEW
-    if (!module || !workspace.plans[String(year)]) return []; // NEW
+    const empty = reason => ({ year, reason, needs: [], weeks: [], crops: [] });
+    if (!module || !workspace.plans[String(year)]) return empty('Save a Year Planner plan for this household and year to see matches.');
+    const plan = workspace.plans[String(year)];
+    if (plan.selfSufficiency?.enabled === false) return empty('Enable Self Sufficiency in the Year Planner to see matches.');
     const owner = module.getAttribute('trellis_owner_user_id'), gardens = [...nodes.values()].filter(node => node.getAttribute('trellis_owner_user_id') === owner && (node.getAttribute('garden_module') === '1' || node.getAttribute('trellis_garden_module') === '1')); // NEW
     const license = globalThis.TrellisProjectLicense, policy = license.fromCells(parsed.cells, cell => cell.node); // NEW
     const core = globalThis.TrellisPlannerCore.create({ model: { getChildCount: cell => cell.children.length, getChildAt: (cell, index) => cell.children[index] }, gardenModules: () => gardens, getCellAttr: (cell, key, fallback = '') => cell.getAttribute(key) ?? fallback, commercialEnabled: selectedYear => license.enabled(policy, Number(selectedYear)) }); // CHANGE: household suggestions obey the same trusted commercial-mode policy as Year Planner.
     const result = core.PlanRuntimeService.recalculate(module, Number(year), structuredClone(workspace.plans[String(year)])), needs = []; // NEW
-    for (const crop of result.plan.crops) for (let index = 0; index < result.weekStarts.length; index++) { // NEW
-        const quantity = result.weekly.perCrop.get(crop.id)?.selfShort?.[index] || 0; // NEW
-        if (quantity > 0 && crop.cropRef) { const from = core.PlanMath.ymdLocal ? core.PlanMath.ymdLocal(result.weekStarts[index]) : new Date(result.weekStarts[index]).toISOString().slice(0, 10); const until = new Date(from + 'T12:00:00Z'); until.setUTCDate(until.getUTCDate() + 6); needs.push({ cropRef: crop.cropRef, from, to: until.toISOString().slice(0, 10), quantity }); } // NEW
-    } // NEW
-    return needs; // NEW
+    const weeks = result.weekStarts.map(start => {
+        const from = start.iso;
+        const until = new Date(from + 'T12:00:00Z');
+        until.setUTCDate(until.getUTCDate() + 6);
+        return { from, to: until.toISOString().slice(0, 10) };
+    });
+    const crops = [];
+    for (const crop of result.plan.crops) {
+        const series = result.weekly.perCrop.get(String(crop.id));
+        if (!series?.selfTarget?.some(value => value > 0)) continue;
+        const lines = [...result.weekly.perSelfLine.values()].filter(line => line.cropId === String(crop.id));
+        const prices = weeks.map(({ from, to }, index) => {
+            const quantity = series.selfShort[index];
+            if (quantity > 0 && crop.cropRef) needs.push({ cropRef: crop.cropRef, from, to, quantity });
+            const missing = lines.filter(line => line.short[index] > 0);
+            if (!quantity || !missing.length || missing.some(line => !Number.isFinite(line.unitPrice))) return null;
+            return missing.reduce((sum, line) => sum + line.short[index] * line.unitPrice / line.kgPerUnit, 0) / quantity;
+        });
+        crops.push({ cropRef: crop.cropRef, name: crop.plant || crop.plantName || crop.cropRef || String(crop.id),
+            kgPerPlant: Number(crop.kgPerPlant) || null, shelfLifeDays: Number(crop.shelfLifeDays) || 0,
+            target: series.selfTarget, harvest: series.selfUsableSupply, short: series.selfShort, prices });
+    }
+    const skipped = result.weekly.perSelfLine.size < (plan.selfSufficiency?.lines?.length || 0);
+    if (!crops.length) return empty(skipped
+        ? 'Check missing crops, dates, quantities and package conversions in your personal-use targets.'
+        : 'Add personal-use targets to your saved Year Planner plan to see matches.');
+    return { year, weeks, crops, needs, incomplete: skipped || crops.some(row => !row.cropRef) };
 } // NEW
 

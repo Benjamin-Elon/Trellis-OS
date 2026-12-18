@@ -1,3 +1,4 @@
+import { writeAtomicJson, writeImmutable } from './trellis-file-persistence.js';
 import '../../drawio/src/main/webapp/js/trellis-personal-profile.js'; // NEW: validate explicitly reviewed project profiles.
 import '../../drawio/src/main/webapp/js/trellis-spatial.js';
 import { saveCache } from './trellis-save-cache.js'; // NEW
@@ -29,7 +30,10 @@ const uuid = () => crypto.randomUUID();
 const safe = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(value)) throw new Error('Invalid garden identifier.'); return value; };
 const escape = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 async function readJson(filename, budget) { return await readBoundedJson(filename, LIMITS.metadata, budget) /* CHANGE: bound received JSON before parsing. */; }
-async function writeJson(filename, value) { await fs.mkdir(path.dirname(filename), { recursive: true }); await fs.writeFile(filename, JSON.stringify(value), { flag: 'wx', mode: 0o600 }); }
+function writeJson(filename, value) {
+    // Catalog records are create-only. A repeated ID must still surface EEXIST.
+    return writeImmutable(filename, value, { allowIdentical: false });
+}
 
 export function createGardenLibraryService({ identities, legacyService, initializeMaps, listLegacyLocalCanvases = async () => [], listCities = async () => [], getLocalFolder = () => '', getTrashRoot = () => path.join(getLocalFolder(), '.trellis-trash'), beforeRetire, setLocalFolder, validateLocalPath = async () => {}, validateStandalonePath = validateLocalPath, onCreationTiming }) { // CHANGE
     const privatePath = identityId => path.join(identities.identityRoot(identityId), 'local-gardens');
@@ -85,9 +89,7 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         return readJson(path.join(privatePath(identityId), safe(diagramId) + '.json')).catch(err => { if (err.code === 'ENOENT') return null; throw err; });
     }
     async function setLocalSource(identityId, diagramId, value) {
-        const directory = privatePath(identityId); await fs.mkdir(directory, { recursive: true });
-        const filename = path.join(directory, safe(diagramId) + '.json'), temporary = filename + '.' + uuid() + '.tmp';
-        await fs.writeFile(temporary, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temporary, filename);
+        await writeAtomicJson(path.join(privatePath(identityId), safe(diagramId) + '.json'), value);
     }
     async function sourceService(identityId, local) { return local?.legacy ? legacyService() : identities.transport(identityId); }
     const lifecycle = createGardenLifecycle({ identities, own, catalog, verifiedRecords, localSource, setLocalSource, sourceService, getLocalFolder, getTrashRoot, validateLocalPath, validateStandalonePath, beforeRetire }); // NEW
@@ -166,6 +168,16 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         } // NEW
         gardens.sort((a, b) => a.name.localeCompare(b.name)); return { ok: true, folder, gardens }; // NEW
     } // NEW
+    // Internal only. The row comes from this service's filtered map listing.
+    async function mapState(row,session) {
+        assertIdentitySession(session);
+        const source=await localSource(session.identityId,row.diagramId);
+        if(source?.departing || source?.lifecycleStatus) throw Error('Garden is unavailable.');
+        const daemon=await sourceService(session.identityId,source);
+        const state=await daemon.libraryMapDocument(row,session.identityId);
+        assertIdentitySession(session);
+        return state;
+    }
     // Keep private map positions out of summaries, browsing caches and signed directory records.
     function mapGardens(diagram,userId,identityId) {
         const S=globalThis.TrellisSpatial,now=Date.now();
@@ -671,5 +683,5 @@ export function createGardenLibraryService({ identities, legacyService, initiali
             return await daemon.collaborationAction(caller, { shareId: entry.shareId, kind: 'save', baseXml: snapshot.xml, xml: state.document.serialize() }); // NEW
         } finally { daemon.forgetContext(caller); } // NEW
     } // NEW
-    return { directoryMetadata, profileTargets, publishMemberProfile, projectImages, setProjectImage, accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, getCurrencyPreference, setCurrencyPreference, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
+    return { mapState, directoryMetadata, profileTargets, publishMemberProfile, projectImages, setProjectImage, accessNotices, accessNoticeCatalog, dismissAccessNotice, prepareOpen, preview, recipeSources, recipeSource, referenceTemplates, sendReferenceProposal, communitySource, acceptCommunityGrant, list, create, completeStarter, importCurrent, rename, setSuffix: projectNaming.setSuffix, duplicate, download, setOffline, removeLocal, getEntry, catalog, verifiedRecords, processDownloads, cities, getReferenceCity, setReferenceCity, getCurrencyPreference, setCurrencyPreference, listLocal, configureLocalFolder, ...lifecycle }; // CHANGE
 }

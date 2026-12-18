@@ -314,6 +314,7 @@ function loadPlugin(options = {}) {
     require('./helpers/native-catalog-fixture.cjs').installNativeCatalogFixture(context, graph, moduleCell); // CHANGE
     const { runScript } = require('./helpers/fixture-source.cjs'); // CHANGE: reuse compiled code, never the test context.
     vm.createContext(context);
+    require('node:vm').runInContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     runScript(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), context);
     runScript(PLUGIN_PATH, context);
     moduleCell.value.setAttribute(graph.__trellisIrrigationPlanner.attrs.CATALOG_JSON, JSON.stringify(graph.__trellisIrrigationPlanner.starterCatalog())); // CHANGE: seed creation defaults explicitly, before exercising native reads.
@@ -5915,7 +5916,8 @@ test("irrigation planner registration and dashboard wiring remain present", () =
     const appSource = fs.readFileSync(path.join(PROJECT_ROOT, "drawio/src/main/webapp/js/diagramly/App.js"), "utf8");
     const bundledSource = fs.readFileSync(path.join(PROJECT_ROOT, "drawio/src/main/webapp/js/app.min.js"), "utf8");
     const dashboardSource = fs.readFileSync(path.join(PROJECT_ROOT, "drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Dashboard.js"), "utf8");
-    assertSourceIncludes(appSource, "'gardenIrrigationPlanner': 'plugins/garden_planner_plugins/Garden_Irrigation_Planner.js'", "App plugin registry"); // CHANGE
+    const { registry } = require("../scripts/trellis-plugins.cjs");
+    assertSourceIncludes(appSource, JSON.stringify(registry.gardenIrrigationPlanner), "App plugin registry");
     assertSourceIncludes(bundledSource, "gardenIrrigationPlanner", "Bundled plugin registry"); // CHANGE
     assertSourceOrder(publicPluginAssignment(bundledSource), "gardenEquipment", "gardenIrrigationPlanner", "Bundled public plugin list"); // CHANGE
     assertSourceIncludes(dashboardSource, "openIrrigationPlannerForModule", "Dashboard launcher wiring"); // CHANGE

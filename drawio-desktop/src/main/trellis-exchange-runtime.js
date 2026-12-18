@@ -460,18 +460,19 @@ export function createExchangeRuntime({ profile, canvases, storeFor, transport, 
                 } // CHANGE
                 if (operation.kind !== 'trade.accept') return null; // CHANGE
                 if (!Array.isArray(operation.data.approvals) || !operation.data.approvals.length || operation.data.approvals.length > 128) throw Object.assign(new Error('Choose the local owner approvals.'), { code: 'EXCHANGE_COMMAND_REJECTED' }); // CHANGE
-                const termsDigest = tradeTermsDigest(snapshot.trade), approvals = []; // CHANGE
+                const termsDigest = tradeTermsDigest(snapshot.trade), approvals = []; let pickupAddress; // CHANGE
                 for (const row of operation.data.approvals) { // CHANGE
                     const source = agreement.gardens.find(source => E.sameGarden(source.garden, row.garden)); // CHANGE
                     if (!source || !row.operationId || Object.keys(row).some(key => !['garden', 'operationId'].includes(key))) throw Object.assign(new Error('Choose an accepted agreement garden approval.'), { code: 'EXCHANGE_COMMAND_REJECTED' }); // CHANGE
                     const inspected = await channel.port.request(source, { kind: 'inspect', termsDigest, approvalId: row.operationId }); // CHANGE
                     if (!inspected.approvalReceipt) throw Object.assign(new Error('The local owner approval is unavailable.'), { code: 'EXCHANGE_COMMAND_REJECTED' }); // CHANGE
+                    if (inspected.pickupAddress && snapshot.trade.fulfillment?.method === 'pickup' && inspected.workspaceIntent?.command.inventory.pickupRevision === snapshot.trade.fulfillment.revision) pickupAddress = inspected.pickupAddress;
                     approvals.push({ garden: source.garden, certificate: { receipt: inspected.approvalReceipt, gardenEvidence: inspected.gardenEvidence, ...(inspected.workspaceIntent ? { workspaceIntent: inspected.workspaceIntent } : {}) } }); // CHANGE
                 } // CHANGE
-                return approvals; // CHANGE
+                return { approvals, pickupAddress }; // CHANGE
             }, execute: async (snapshot, operation, actor, preparedOperation) => { // CHANGE
                 const context = { identityId: actor.identityId, member: channel.value.sources.every(source => source.evidence.payload.binding?.communityId === channel.value.communityId), can: garden => actor.gardens.some(ref => E.sameGarden(ref, garden)), canRepresent: (trade, party) => party === actor.identityId && trade.partyGardens?.[party]?.every(garden => actor.gardens.some(ref => E.sameGarden(ref, garden))) === true }; // CHANGE
-                if (operation.kind === 'trade.accept') { const next = applyOwnerTradeApproval(snapshot, { ...operation, data: { ...operation.data, approvals: preparedOperation } }, actor, agreement, context); return { next, result: { state: next.trade.status === 'accepted' ? 'accepted' : 'awaiting-validation', party: operation.data.party || actor.identityId, termsDigest: tradeTermsDigest(next.trade) } }; } // CHANGE
+                if (operation.kind === 'trade.accept') { const next = applyOwnerTradeApproval(snapshot, { ...operation, data: { ...operation.data, approvals: preparedOperation.approvals } }, actor, agreement, context); if (preparedOperation.pickupAddress) next.trade.pickupAddress = next.state.trades[next.trade.id].pickupAddress = preparedOperation.pickupAddress; return { next, result: { state: next.trade.status === 'accepted' ? 'accepted' : 'awaiting-validation', party: operation.data.party || actor.identityId, termsDigest: tradeTermsDigest(next.trade) } }; } // CHANGE
                 if (operation.kind === 'trade.receive') return applyReceipt(snapshot, operation, actor, channel, preparedOperation); // CHANGE
                 if (['trade.handover.intent', 'trade.cancel', 'trade.close.propose', 'trade.close.accept', 'trade.amend', 'trade.amend.accept', 'trade.amend.decline', 'trade.amend.withdraw'].includes(operation.kind)) return applyTradeProgress(snapshot, operation, context, agreement); // CHANGE
                 if (operation.kind !== 'message') throw Object.assign(new Error('This private workflow is awaiting source-effect integration.'), { code: 'EXCHANGE_COMMAND_REJECTED' }); // NEW

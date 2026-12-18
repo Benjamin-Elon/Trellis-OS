@@ -1,7 +1,7 @@
 /** Local recovery registry. Only signed public identity projections and the current authorization are retained. */ // NEW
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { acquireHostingLock } from './trellis-hosted-pilot.js';
+import { acquireHostingLock } from './trellis-hosting-lock.js';
 import { writeAtomic } from './trellis-file-persistence.js';
 import { verifyCommunityIdentity } from './trellis-community-membership.js';
 

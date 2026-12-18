@@ -28,6 +28,7 @@ app.whenReady().then(async () => { // NEW
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={};'); // NEW
         for (const file of ['js/trellis-content-policy.js', 'js/trellis-personal-preferences.js', 'js/app.min.js', 'js/trellis-content-install.js']) await run(fs.readFileSync(path.join(webapp, file), 'utf8') + '\n;void 0;'); // NEW
         const url = 'http://127.0.0.1:' + server.address().port + '/tracking', base = broker.baseUrl(win.webContents.id, 'native'); // NEW
+        await run(require('./fixture-source.cjs').pluginRuntime());
         const plugin = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8'), helper = plugin.slice(plugin.indexOf('    function getCellDisplayText(cell)'), plugin.indexOf('    function getCellRawLabel(cell)')); // NEW
         await run(helper + '\n;void 0;'); await run('window.probeURL=' + JSON.stringify(url) + ';window.assetURL=' + JSON.stringify(base + 'assets/0123456789abcdef.png') + ';'); // NEW
         const icons = await run(fs.readFileSync(path.join(__dirname, 'content-security-icons-renderer.js'), 'utf8')); // NEW

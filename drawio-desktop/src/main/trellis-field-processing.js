@@ -12,6 +12,8 @@ import { diffObjects } from './trellis-collaboration-protocol.js'; // NEW
 import { publishFieldCandidate, readFieldCandidate } from './trellis-field-candidates.js'; // NEW
 import { withFieldProviderLease } from './trellis-field-provider.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-field-delivery.js'; // NEW
+import '../../drawio/src/main/webapp/js/trellis-field-protocol.js';
+const { MAX_BYTES, CHUNK_BYTES, MAX_CHUNKS } = globalThis.TrellisFieldProtocol;
 const delivery = globalThis.TrellisFieldDelivery; // NEW
 export const fieldChannelId = (shareId, identityId) => digest(canonical(['field', 1, shareId, identityId])); // NEW
 const optional = filename => readJson(filename, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
@@ -89,8 +91,8 @@ export function createFieldProcessing({ profile, canvases, storeFor, transport, 
         const { packageId: ignoredId, exportedAt: ignoredTime, ...content } = work; work.packageId = 'automatic-' + digest(canonical([binding.identityId, position, content])); // NEW: provider changes cannot reset field navigation when permitted content is unchanged.
         const coordinatorEndpoint = endpoint.payload.deviceId === canvas.coordinatorDeviceId ? endpoint : (await records(path.join(directory, 'coordinators'))).find(record => record.payload?.endpoint?.payload.deviceId === canvas.coordinatorDeviceId && verifyRecord(record, canvas.coordinatorPublicKey))?.payload.endpoint; // NEW
         if (!coordinatorEndpoint) return; // NEW
-        const bytes = Buffer.from(canonical(work)), workHash = digest(bytes), total = Math.ceil(bytes.length / (512 * 1024)); // NEW
-        if (bytes.length > 32 * 1024 * 1024 || total > 64) throw Error('Field projection exceeds its delivery resource limit.'); // NEW
+        const bytes = Buffer.from(canonical(work)), workHash = digest(bytes), total = Math.ceil(bytes.length / CHUNK_BYTES); // NEW
+        if (bytes.length > MAX_BYTES || total > MAX_CHUNKS) throw Error('Field projection exceeds its delivery resource limit.'); // NEW
         for (const phone of binding.identityDevices.filter(device => device.kind === 'android' && device.fieldExchangeKey)) { // NEW
             const routes = [coordinatorEndpoint, ...providerEndpoints].map(record => [record.payload.deviceId, record.payload.publicKey, record.payload.exchangeKey]); // NEW: signing timestamps do not change a route; encryption keys do.
             const batchId = digest(canonical([workHash, position, phone.id, endpoint.payload.deviceId, routes])), cacheKey = directory + ':' + phone.id; // CHANGE: route changes need new ciphertext while the agenda package ID stays stable for navigation.
@@ -101,7 +103,7 @@ export function createFieldProcessing({ profile, canvases, storeFor, transport, 
                 if (!record) { const envelope = { version: 1, kind: 'field-delivery', id, batchId, shareId: canvas.shareId, identityId: binding.identityId, targetDeviceId: phone.id, publishedAt: now() }; envelope.delivery = await delivery.seal({ ...envelope, body }, phone.fieldExchangeKey); record = await transport.sign(envelope); available(canvas); await writeImmutable(retained, record); } // CHANGE: private retention preserves the exact signed ciphertext across repair and retry.
                 const shared = await optional(filename).catch(() => null); if (canonical(shared) !== canonical(record)) await writeAtomic(filename, JSON.stringify(record)); // NEW
             }; // NEW
-            for (let index = 0; index < total; index++) await send(String(index), { kind: 'field-data', index, total, workHash, chunk: bytes.subarray(index * 512 * 1024, (index + 1) * 512 * 1024).toString('base64') }); // NEW
+            for (let index = 0; index < total; index++) await send(String(index), { kind: 'field-data', index, total, workHash, chunk: bytes.subarray(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES).toString('base64') }); // NEW
             await send('manifest', { kind: 'field-manifest', total, workHash, workerId: binding.workerId, position, authority: proof, anchor: { shareId: canvas.shareId, diagramId: canvas.diagramId, genesisCoordinatorPublicKey: canvas.genesisCoordinatorPublicKey || canvas.coordinatorPublicKey }, coordinatorEndpoint, providerEndpoints }); // CHANGE
             published.set(cacheKey, { batchId, at: now() }); // CHANGE
             const retained = await records(path.join(directory, 'work')), batches = [...new Map(retained.filter(record => record.payload?.targetDeviceId === phone.id && record.payload.authorDeviceId === endpoint.payload.deviceId && verifyRecord(record, endpoint.payload.publicKey)).map(record => [record.payload.batchId, record.payload.publishedAt || 0])).entries()].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0])), keep = new Set([batchId, ...batches.slice(0, 3).map(([id]) => id)]); // NEW

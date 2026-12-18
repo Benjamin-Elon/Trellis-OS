@@ -2186,7 +2186,7 @@ Draw.loadPlugin(function (ui) {
         const seen = new Set(); // CHANGE
         for (let cursor = node; cursor && !seen.has(cursor);) { // CHANGE
             seen.add(cursor); // CHANGE
-            const ownerGarden = (cursor.getAttribute('garden_module') === '1' || cursor.getAttribute('trellis_garden_module') === '1') && (!descriptor.ownerUserId || cursor.getAttribute('trellis_owner_user_id') === descriptor.ownerUserId); // CHANGE
+            const ownerGarden = window.TrellisSpatial.garden(cursor) && (!descriptor.ownerUserId || cursor.getAttribute('trellis_owner_user_id') === descriptor.ownerUserId); // CHANGE
             const selectedGarden = (pageId == null || pageId === descriptor.pageId) && cursor.getAttribute('id') === descriptor.targetId; // CHANGE
             if (descriptor.ownerWorkspace ? ownerGarden : selectedGarden) return true; // CHANGE
             const native = cursor.nodeName === 'mxCell' ? cursor : cursor.querySelector('mxCell'); cursor = byId.get(native?.getAttribute('parent')); // CHANGE
@@ -7064,7 +7064,17 @@ Draw.loadPlugin(function (ui) {
                 renderStripBox(selfSufficiencyBox, {
                     title: "Self Sufficiency",
                     expanded: true, collapsible: false, // CHANGE
-                    renderHeaderControls: host => host.appendChild(createEnabledToggle("Enabled", enabled, checked => { plan.selfSufficiency.enabled = checked; refreshDerived(null, { rebuildSelfSufficiency: true }); })), // CHANGE
+                    renderHeaderControls: host => {
+                        host.appendChild(createEnabledToggle("Enabled", enabled, checked => { plan.selfSufficiency.enabled = checked; refreshDerived(null, { rebuildSelfSufficiency: true }); }));
+                        if (enabled && metric.shortKg > EPS && window.TrellisInventories?.openExchange) {
+                            const find = mkBtn('Find matching farm shares', 'open', 'Compare farm shares with the saved personal-use plan for this year.');
+                            find.addEventListener('click', () => window.TrellisInventories.openExchange({
+                                ui, garden: moduleCell, year: plan.year, matchCsa: true,
+                                matchProjectId: ui.editor.graph.__trellisOwnerWorkspace?.gardenRef?.diagramId
+                            }));
+                            host.appendChild(find);
+                        }
+                    },
                     summaryChips: !enabled ? [createDisabledChip()] : [ // CHANGE
                         createChip("Adults", String(Math.max(0, Math.trunc(Number(self.adults) || 0))), "neutral"),
                         createChip("Children", String(Math.max(0, Math.trunc(Number(self.children) || 0))), "neutral"),
@@ -7536,6 +7546,11 @@ Draw.loadPlugin(function (ui) {
             const plantMessage = document.createElement("span");
             plantMessage.style.color = "var(--trellis-surface-muted,#666)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             addRow.appendChild(addCropsButton); addRow.appendChild(reloadPlants); addRow.appendChild(plantMessage); // CHANGE
+            if (window.TrellisSeedMatching && window.TrellisInventories?.openSeedSourcing && graph.__trellisOwnerWorkspace) {
+                const sourcing = mkBtn('Seed sourcing', 'open', 'Review yearly seed needs, substitutions and sowings across your gardens.');
+                sourcing.addEventListener('click', () => window.TrellisInventories.openSeedSourcing({ ui, garden: moduleCell, year: Number(currentYear) }));
+                addRow.appendChild(sourcing);
+            }
             if (window.TrellisInventories) { const suppliers = mkBtn('Supplier products', 'open', 'Choose active supplier catalogues and preferred products for future plantings.'); suppliers.addEventListener('click', () => window.TrellisInventories.openExchange({ ui, garden: moduleCell, year: currentYear, catalogues: true })); addRow.appendChild(suppliers); } // NEW
 
             footerActions.appendChild(exportButton); footerActions.appendChild(reset);

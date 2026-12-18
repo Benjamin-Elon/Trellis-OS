@@ -32,6 +32,7 @@ app.whenReady().then(async () => { // CHANGE
         await load('js/trellis-editing-holds.js'); // CHANGE
         await run('const tabStyleLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8') + ';Draw.loadPlugin=tabStyleLoader;void 0;'); // NEW: exercise the same shared dialog styles as the shipped application.
         await load('plugins/garden_planner_plugins/Trellis_Allocation_Core.js'); // CHANGE
+        await run(require('./fixture-source.cjs').pluginRuntime());
         await load('plugins/garden_planner_plugins/Trellis_Planner_Core.js'); // CHANGE: standalone native fixtures load the same extracted planner dependency as the shipped plugin loader.
         await load('plugins/garden_planner_plugins/Year_Planner.js'); // CHANGE
         await run(` // CHANGE

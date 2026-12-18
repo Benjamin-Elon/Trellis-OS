@@ -1,13 +1,12 @@
-import { cloneGardenEvidence } from './trellis-community-protocol.js'; // NEW
+import { sameGarden } from './trellis-garden-reference.js';
+import { cloneGardenEvidence, verifyGardenEvidence } from './trellis-garden-evidence.js';
 import { projectAuthorityRecord, projectAuthorityParent } from './trellis-coordinator-policy.js'; // NEW
 /** Verify source accounting across the existing coordinator ancestry without disclosing a private canvas. */ // NEW
 import crypto from 'node:crypto'; // NEW
 import { canonical, digest, safeId, verifyRecord, hasCanvasAccess, signRecord, SYNC_PROTOCOL } from './trellis-share-protocol.js'; // CHANGE
-import { verifyGardenEvidence } from './trellis-community-protocol.js'; // NEW
 import { permissions, permissionSnapshot } from './trellis-permission-policy.js'; // NEW
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); }; // NEW
 const same = (left, right) => canonical(left) === canonical(right); // NEW
-const sameGarden = (left, right) => left?.diagramId === right?.diagramId && (left?.pageId || '') === (right?.pageId || '') && left?.gardenId === right?.gardenId; // NEW
 
 /** Shared with discovery: current accepted Users policy grants capabilities, and membership binds approved devices. */ // NEW
 export function exchangeGardenPrincipals(parsed, canvas, at, gardens, capabilities = ['manage_seed_exchange', 'manage_csa', 'publish_csa']) { // CHANGE

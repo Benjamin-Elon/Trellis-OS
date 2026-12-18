@@ -660,29 +660,11 @@ Draw.loadPlugin(function (ui) {
         return result;
     }
 
-    function isGardenModule(cell) {
-        return !!cell && cell.getAttribute && (
-            cell.getAttribute("garden_module") === "1" ||
-            cell.getAttribute("trellis_garden_module") === "1"
-        );
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
-    function isGardenBed(cell) {
-        return !!cell && cell.getAttribute && (
-            cell.getAttribute("garden_bed") === "1" ||
-            cell.getAttribute("gardenBed") === "1" ||
-            cell.getAttribute("is_garden_bed") === "1"
-        );
-    }
+    function isGardenBed(cell) { return window.TrellisSpatial.bed(cell); }
 
-    function findGardenModuleAncestor(cell) {
-        let cur = cell;
-        while (cur) {
-            if (isGardenModule(cur)) return cur;
-            cur = model.getParent ? model.getParent(cur) : cur.parent;
-        }
-        return null;
-    }
+    function findGardenModuleAncestor(cell) { return window.TrellisSpatial.gardenAncestor(model, cell, isGardenModule); }
 
     function getGeometry(cell) {
         return model.getGeometry ? model.getGeometry(cell) : (cell && cell.geometry);
@@ -13443,11 +13425,7 @@ Draw.loadPlugin(function (ui) {
         else if (document && document.body) document.body.appendChild(node);
     }
 
-    function elevateTrellisDialog() {
-        const dlg = ui && ui.dialog;
-        if (dlg && dlg.bg && dlg.bg.style) dlg.bg.style.zIndex = String(TRELLIS_DIALOG_Z - 1);
-        if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
-    }
+    function elevateTrellisDialog() { window.TrellisPluginUI?.elevateDialog(ui); }
 
     function hideDialog() {
         if (ui.hideDialog) ui.hideDialog();

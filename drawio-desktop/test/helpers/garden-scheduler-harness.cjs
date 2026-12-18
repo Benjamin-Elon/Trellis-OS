@@ -16,11 +16,7 @@ const PLUGIN_DIR = path.join(
 );
 
 const SCHEDULER_PATH = path.join(PLUGIN_DIR, 'Garden_Scheduler_Dialog.js');
-const SCHEDULER_CORE_PATHS = [
-    'Garden_Scheduler_Shared_Core.js',
-    'Garden_Scheduler_Annual_Core.js',
-    'Garden_Scheduler_Perennial_Core.js'
-].map(fileName => path.join(PLUGIN_DIR, fileName));
+const SCHEDULER_CORE_PATHS = require('../../scripts/trellis-plugins.cjs').scheduler.map(([fileName]) => path.join(PLUGIN_DIR, fileName));
 
 /** Load the shipped scheduler with optional test-owned cleanup; injected clocks retain caller ownership. */ // NEW
 function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration can supply reference-data fixtures.
@@ -69,6 +65,8 @@ function loadSchedulerHooks(options = {}) { // CHANGE: full-dialog integration c
         });
 
         const runCore = name => runScript(path.join(PLUGIN_DIR, '../../js/trellis-' + name + '.js'), context); // CHANGE
+        runCore('spatial');
+        runCore('plugin-ui');
         runCore('popup');
         runCore('personal-preferences');
         runCore('reference-core');

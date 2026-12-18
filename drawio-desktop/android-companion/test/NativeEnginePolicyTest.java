@@ -26,6 +26,12 @@ public final class NativeEnginePolicyTest { // NEW
     public static void main(String[] args) throws Exception { // NEW
         if (args[0].equals("--child")) { child(args[1], Path.of(args[2])); return; } // NEW
         Path output = Path.of(args[0]).toAbsolutePath(); Files.createDirectories(output); // NEW
+        Method exceeds = TrellisSyncPlugin.class.getDeclaredMethod("exceedsTransferLimit", String.class);
+        exceeds.setAccessible(true);
+        int maximum = field(TrellisSyncPlugin.class, "MAX_BYTES").getInt(null);
+        String boundary = "\u4e00".repeat(maximum / 3) + "a".repeat(maximum % 3);
+        if ((boolean) exceeds.invoke(null, boundary) || !(boolean) exceeds.invoke(null, boundary + "a"))
+            throw new AssertionError("Native limits must measure serialized UTF-8 including the exact boundary.");
         Class<?> daemonType = Class.forName("studio.trellis.field.TrellisSyncPlugin$Daemon"); // NEW
         Constructor<?> constructor = daemonType.getDeclaredConstructor(); constructor.setAccessible(true); // NEW
         Map<String, Object> daemons = (Map<String, Object>)field(TrellisSyncPlugin.class, "daemons").get(null); // NEW

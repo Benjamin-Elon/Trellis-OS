@@ -2,6 +2,7 @@
 import { canonical, digest, inspectDiagram } from './trellis-share-protocol.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Allocation_Core.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // CHANGE
+import '../../drawio/src/main/webapp/js/trellis-spatial.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Planner_Core.js'; // NEW
 import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW
 

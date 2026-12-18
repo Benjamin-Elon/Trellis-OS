@@ -863,6 +863,15 @@
         if (raw.indexOf('error:') === 0) return raw.slice(6).trim() || 'The feasibility check failed.';
         return raw.replace(/_/g, ' ');
     }
+    const ORPHAN_SOWING_SEASON_ID = '__saved_date_outside_seasons';
+
+    function sowDateInWindow(startISO, window) {
+        const selected = parseISODateUTCValue(startISO);
+        const earliest = parseISODateUTCValue(window?.startISO);
+        const latest = parseISODateUTCValue(window?.endISO);
+        return !!(selected && earliest && latest && selected >= earliest && selected <= latest);
+    }
+
     function classifySelectedSowDate({
         perennial = false,
         windowFeasible = false,
@@ -875,16 +884,11 @@
         if (!windowFeasible || !windows.length) return { status: 'no_window', label: 'No feasible sowing season is available.' };
         const selected = parseISODateUTCValue(startISO);
         if (!selected) return { status: 'missing', label: 'Select a sow date.' };
+        if (activeSowingSeasonId === ORPHAN_SOWING_SEASON_ID) return { status: 'outside_window', label: 'The saved sow date is outside the selectable sowing seasons.' };
         const active = windows.find(window => String(window?.id || '') === String(activeSowingSeasonId || ''));
         if (!active) return { status: 'no_active_window', label: 'Select a sowing season.' };
-        const earliest = parseISODateUTCValue(active.startISO);
-        const latest = parseISODateUTCValue(active.endISO);
-        if (!earliest || !latest || selected < earliest || selected > latest) {
-            const other = windows.find(window => {
-                const start = parseISODateUTCValue(window?.startISO);
-                const end = parseISODateUTCValue(window?.endISO);
-                return start && end && selected >= start && selected <= end;
-            });
+        if (!sowDateInWindow(startISO, active)) {
+            const other = windows.find(window => sowDateInWindow(startISO, window));
             if (other) return { status: 'window_mismatch', label: `The selected sow date belongs to ${other.label || other.id}, not ${active.label || active.id}.` };
             return { status: 'outside_window', label: 'The selected sow date is outside the selected sowing season.' };
         }
@@ -1086,6 +1090,8 @@
         resolveMethodBehavior,
         resolveValidMethodRecord,
         validateAutoWindowMethodInputs,
+        ORPHAN_SOWING_SEASON_ID,
+        sowDateInWindow,
         humanFeasibilityReason,
         classifySelectedSowDate,
         buildScheduleViewState

@@ -14,6 +14,7 @@ async function installNativeReferenceService() { // CHANGE
 async function initializeNativeGarden(win, gardenExpression = 'garden') { // CHANGE
     const run = source => win.webContents.executeJavaScript(source + '\n;void 0;'); // CHANGE
     await run('window.trellisReferenceDatabase={request:window.trellisTestReferenceRequest}'); // CHANGE: expose the same reference-only bridge consumed by the shipped plugin.
+    await run(require('./fixture-source.cjs').pluginRuntime());
     for (const file of ['js/trellis-reference-core.js', 'js/trellis-reference-drafts.js', 'plugins/garden_planner_plugins/Garden_References.js']) await run(fs.readFileSync(path.join(webapp, file), 'utf8')); // CHANGE
     await win.webContents.executeJavaScript(`(async()=>{const target=${gardenExpression};const prepared=await graph.__trellisReferences.initialize(target);const cities=TrellisReferenceCore.project(prepared.store).tables.Cities;const city=cities.find(row=>row.timezone)||cities[0];prepared.finalize(city.city_id);prepared.apply();return true;})()`); // CHANGE: await initialization before the fixture can query its catalogs.
 } // CHANGE

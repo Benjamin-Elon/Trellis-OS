@@ -42,8 +42,9 @@ async function fixture(t, overrides = {}) { // CHANGE
     let store; const transport = id => createCommunityTransport({ profile: path.join(root, 'encryption-' + id), userDataPath: root, initialize: async () => {}, deviceId: () => id, keys: () => keys[id], known: () => canvas, collaborationStore: () => store, online: () => true, writeAtomic, writeImmutable }); // CHANGE
     const A = transport('A'), B = transport('B'), parameters = { canvas, deviceId: 'A', keys: keys.A, profile: path.join(root, 'private-A'), workspaceTransport: A, writeAtomic, writeImmutable, ...overrides }; // CHANGE
     const create = () => createCollaborationStore(parameters); store = create(); // CHANGE
-    const refs = createReferenceSnapshots({ canvas, writeImmutable }), compact = await refs.publish(definitions); // CHANGE
+    const refs = createReferenceSnapshots({ canvas, writeImmutable }), compact = await refs.publish(overrides.seedDefinitions || definitions); // CHANGE
     let initial = diagram(compact); // CHANGE
+    if (overrides.seedDefinitions) initial = initial.replaceAll('plant_id="1"', 'plant_id="1" variety_id="1"');
     if (overrides.southDefinitions) { const parsed = inspectDiagram(initial); parsed.cells.find(cell => cell.id === 'garden-south').node.setAttribute('trellis_references_json', JSON.stringify(await refs.publish(overrides.southDefinitions))); initial = parsed.document.serialize(); } // CHANGE
     await store.initialize(initial); // CHANGE
     return { root, canvas, keys, store, create, A, B, reference: compact, parameters, use: value => { store = value; } }; // CHANGE
@@ -52,6 +53,29 @@ async function command(f, command, id, base) { // CHANGE
     const current = base || await f.store.workspaceRead('inventory', 'a'); // CHANGE
     return f.store.workspaceCommand('inventory', 'a', { command, baseRevision: current.revision }, id, [await f.A.endpoint()]); // CHANGE
 } // CHANGE
+
+test('project fulfillment is accepted once across gardens and the pickup address survives private vault replay',async t=>{
+    const f=await fixture(t), F=globalThis.TrellisFulfillmentCore;
+    const farm={...F.empty(),revision:1,pickup:true,area:'North Buffalo'};
+    const mutation={kind:'farm.settings',farm,address:'PRIVATE GATE 1234'};
+    await command(f,mutation,'farm-one');
+    const state=await f.store.snapshot(), head=state.exchangeRecords['farm-settings'];
+    assert.equal(head.revision,1);
+    assert.equal(requiredCoordinatorExtensions(state,f.canvas).fulfillment,1);
+    assert.doesNotMatch(JSON.stringify(state),/PRIVATE GATE/);
+    assert.equal(await f.B.open(head.farmView,'farm-view-'+f.canvas.shareId),null);
+    assert.deepEqual((await f.store.workspaceRead('inventory','a')).farm,farm);
+    assert.equal((await f.store.workspaceRead('inventory','a')).address,undefined);
+    await assert.rejects(command(f,mutation,'farm-stale'),/settings changed/);
+    const restarted=f.create();f.use(restarted);
+    const account=await restarted.workspaceRead('inventory','a',()=>{},true);
+    assert.deepEqual(account.farm,farm);
+    assert.equal(account.address,mutation.address);
+    const view=createOwnerWorkspaces({canvas:f.canvas,transport:f.A,writeImmutable});
+    const member=workspacePrincipal(state,f.canvas,'b','B');
+    assert.equal(await view.farmAddress(state,member,'B'),undefined);
+    assert.throws(()=>applyWorkspaceEffects(state,state,{kind:'workspace-command',workspace:{scope:member.scope},userId:'b',deviceId:'B'},[head,{type:'owner-workspace',id:workspaceId(member.scope)}],f.canvas),/administrators/);
+});
 
 test('one project-owner account shares stock and annual demand across gardens while other scopes remain independent', async t => { // CHANGE
     const f = await fixture(t); // CHANGE
@@ -80,6 +104,38 @@ test('accepted owner plans reject invalid CSA recurrence and retain private cale
     assert.deepEqual((await restarted.workspaceRead('inventory', 'a')).value.plans['2026'].csa.recurrence, plan.csa.recurrence); // CHANGE
     assert.doesNotMatch(accepted.xml, /recurrence/); // CHANGE
 }); // CHANGE
+
+test('owner-only annual substitute survives encrypted reload and mixed task completion deducts each variety once', async t => {
+    const db=R.capture({schema:{
+        Plants:{columns:[{name:'plant_id',type:'INTEGER',pk:1},{name:'plant_name',type:'TEXT',pk:0}],pk:['plant_id'],foreignKeys:[]},
+        PlantVarieties:{columns:[{name:'variety_id',type:'INTEGER',pk:1},{name:'plant_id',type:'INTEGER',pk:0},{name:'variety_name',type:'TEXT',pk:0}],pk:['variety_id'],foreignKeys:[{id:0,seq:0,table:'Plants',from:'plant_id',to:'plant_id'}]}
+    },tables:{Plants:[{plant_id:1,plant_name:'Tomato'}],PlantVarieties:[{plant_id:1,variety_id:1,variety_name:'Roma'},{plant_id:1,variety_id:2,variety_name:'San Marzano'}]}});
+    const f=await fixture(t,{seedDefinitions:db});
+    const roma=S.portable({plantId:1,varietyId:1},db), alt=S.portable({plantId:1,varietyId:2},db);
+    await command(f,{kind:'seeds.save',items:[{...roma,seeds:30},{...alt,seeds:12}]},'stock');
+    await command(f,{kind:'plan.publish',year:2026,plan:{year:2026,crops:[{...roma,seedsReq:50,germRate:1}]}},'annual');
+    const data={target:roma,source:alt,seeds:10};
+    await command(f,{kind:'seeds.allocate',year:2026,data},'allocate');
+    const before=await f.store.snapshot(), parsed=inspectDiagram(before.xml), node=parsed.cells.find(c=>c.id==='task').node;
+    assert.doesNotMatch(before.xml,/allocations|annualSubstitutions|trellis_seed_mix_json/);
+    const account=await f.store.workspaceRead('inventory','a');
+    assert.equal(account.value.seeds.allocations[0].seeds,10);
+    const head=before.exchangeRecords[workspaceId(account.value.scope)];
+    assert.equal(await f.B.open(head.ownerView,'owner-workspace-'+head.id),null);
+    node.setAttribute('completed','2026-06-01');node.setAttribute('workflow_state','DONE');
+    node.setAttribute('trellis_seed_mix_json',JSON.stringify({...alt,seeds:4}));
+    const submit={kind:'save',proposalId:'complete-mixed',baseXml:before.xml,xml:parsed.document.serialize()};
+    const result=await f.store.action('editor','a',submit);assert.equal(result.ok,true,result.reason);
+    const restarted=f.create();f.use(restarted);
+    assert.equal((await restarted.action('editor','a',submit)).ok,true);
+    const next=await restarted.workspaceRead('inventory','a');
+    assert.deepEqual(next.value.seeds.items.map(r=>r.seeds),[24,8]);
+    assert.deepEqual(S.requirements(next.value.plans,next.value.seeds,db),{[S.key(roma)]:34,[S.key(alt)]:6});
+    const current=await restarted.snapshot(), redo=inspectDiagram(current.xml), undo=redo.cells.find(c=>c.id==='task').node;
+    undo.removeAttribute('completed');undo.removeAttribute('workflow_state');
+    assert.equal((await restarted.action('editor','a',{kind:'save',proposalId:'undo-mix',baseXml:current.xml,xml:redo.document.serialize()})).ok,true);
+    assert.deepEqual((await restarted.workspaceRead('inventory','a')).value.seeds.items.map(r=>r.seeds),[30,12]);
+});
 
 test('task XML and its single stock deduction commit together and survive restart, retry and reopening', async t => { // CHANGE
     const f = await fixture(t); // CHANGE

@@ -24,6 +24,7 @@ app.whenReady().then(async () => { // NEW
             window.nativeFile={};window.Draw={loadPlugin:callback=>callback(ui)};window.__USL_YEAR_PLANNER_TEST_HOOK__=true; // NEW
             window.errors=[];addEventListener('error',event=>errors.push(event.message)); // NEW
         `); // NEW
+        await run(require('./fixture-source.cjs').pluginRuntime());
         for (const name of ['js/trellis-reference-core.js', 'js/trellis-project-location.js', 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', 'plugins/garden_planner_plugins/Trellis_Planner_Core.js', 'plugins/garden_planner_plugins/Year_Planner.js']) await load(name); // NEW
         await run(` // NEW
             window.api=__uslYearPlannerTestApi; // NEW

@@ -6322,11 +6322,26 @@ Draw.loadPlugin(function (ui) {
             reviewMembership({ before, after, analysis, historyReview: true, apply: () => resolve(true), onCancel: () => resolve(false) });
         }) };
     }
-    window.TrellisSessionHistory?.install(ui, { // NEW: guard manager entry points without changing native compensation edits.
+    const sessionHistory = window.TrellisSessionHistory?.install(ui, {
         user: currentUser, enabled: isEnabled, // NEW
-        notice: message => ui.editor.setStatus?.(mxUtils.htmlEntities(message)), // NEW
+        notice: message => {
+            const host = ui.statusContainer;
+            if (host && (ui.editor.statusFunction || host.querySelector('.geStatusAlert, [data-action]'))) {
+                // A pending sync or recovery action must retain its own callback.
+                host.querySelector('.trellis-history-notice')?.remove();
+                const notice = document.createElement('span');
+                notice.className = 'trellis-history-notice';
+                notice.setAttribute('role', 'status');
+                notice.textContent = message;
+                host.appendChild(notice);
+            } else {
+                ui.editor.setStatus?.(mxUtils.htmlEntities(message));
+                host?.querySelector('.geStatusDiv')?.classList.add('trellis-history-notice');
+            }
+        },
         validate: validateHistory // CHANGE
     }); // NEW
+    if (sessionHistory) usersDisposers.push(() => sessionHistory.dispose());
     const unsubscribeIdentity = window.trellisIdentity?.onStatus?.(value => { // CHANGE: lock and identity changes invalidate membership immediately.
         const session = value?.session; // CHANGE
         if (session !== undefined && (!session || !membershipSession || session.identityId !== membershipSession.identityId || session.generation !== membershipSession.generation)) applyIdentitySession(session); // CHANGE: unchanged transport heartbeats preserve open access forms.

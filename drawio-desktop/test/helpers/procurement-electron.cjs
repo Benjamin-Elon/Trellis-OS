@@ -44,7 +44,71 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run("document.querySelector('.exchange-body').scrollWidth<=document.querySelector('.exchange-body').clientWidth+1"), true);
         assert.equal(await run("document.documentElement.dataset.trellisDialogTheme"), 'midnight'); // NEW
         assert.equal(await run("document.getElementById('underlying').value"), 'Unsaved garden plan'); // NEW
-        console.log('PROCUREMENT_UI_RESULT:' + JSON.stringify({ output, hidden: true, screenshots: 7, fixtureServices: true })); win.destroy(); app.exit(0); // NEW
+        await run('exchangeFixture.lockListeners.forEach(callback=>callback());Trellis.ui.dialogTheme.setNightMode(false);void 0');
+        win.setSize(1440,1000);
+        await run(require('./fixture-source.cjs').pluginRuntime());
+        for (const script of ['Trellis_Planner_Core.js','Trellis_CSA_Matching_Core.js','Trellis_CSA_Matching.js']) await run(fs.readFileSync(path.join(plugins,script),'utf8'));
+        await run('(' + require('./csa-matching-fixture.cjs').installCsaMatchingFixture.toString() + ')(window);void 0;');
+        await run("TrellisInventories.openExchange({year:2027})"); await settle();
+        const frame = async selector => {
+            await run(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:"center",behavior:"instant"});void 0;`);
+            await settle();
+            await settle();
+        };
+        assert.equal(await run("button('Review farm shares').getBoundingClientRect().width>0"), true);
+        await frame('.csa-home-matches');
+        await capture('matching-home');
+        await run("button('Review farm shares').click();void 0;"); await settle();
+        assert.match(await run("document.querySelector('.csa-match-summary').innerText"), /Annual coverage/);
+        await frame('.csa-matching .exchange-detail');
+        await capture('matching-desktop');
+        await run("document.querySelectorAll('[data-compare]').forEach((box,i)=>{if(i<3)box.click()});void 0;");
+        assert.equal(await run("document.querySelectorAll('.csa-best').length>0"),true);
+        await frame('.csa-match-scroll');
+        await capture('matching-comparison');
+        await run("button('Clear comparison').click();button('Season calendar').click();void 0;");
+        await frame('.csa-matching .exchange-detail table');
+        await capture('matching-calendar');
+        win.setSize(640,950);
+        await run("Trellis.ui.dialogTheme.setNightMode(true);button('Crop breakdown').click();void 0;");
+        await frame('.csa-matching .exchange-detail table');
+        await capture('matching-narrow-midnight');
+        assert.equal(await run("document.querySelector('.exchange-body').scrollWidth<=document.querySelector('.exchange-body').clientWidth+1"),true);
+        await run('exchangeFixture.lockListeners.forEach(callback=>callback());Trellis.ui.dialogTheme.setNightMode(false);void 0');
+        win.setSize(1250,930);
+        for (const script of ['Trellis_Owner_Workspace_Core.js','Trellis_Seed_Matching_Core.js','Trellis_Seed_Matching.js']) await run(fs.readFileSync(path.join(plugins,script),'utf8'));
+        await run('(' + require('./seed-matching-fixture.cjs').installSeedMatchingFixture.toString() + ')(window);void 0;');
+        await run('TrellisInventories.openExchange({year:2027})'); await settle();
+        assert.match(await run("document.querySelector('.exchange-home .seed-scope')?.innerText || document.querySelector('.seed-scope').innerText"),/Roma/);
+        await run("[...document.querySelectorAll('.seed-scope button')].find(b=>b.offsetWidth && b.textContent==='Review').click();void 0"); await settle();
+        await capture('seed-matches');
+        assert.match(await run("document.querySelector('.seed-detail').innerText"),/San Marzano/);
+        await run("button('Review alternative').click();void 0"); await settle();
+        assert.equal(await run("!!document.querySelector('form input[type=checkbox][required]:not(:checked)')"),true);
+        await run("button('Close request form').click();void 0"); await settle();
+        win.setSize(500,900);
+        await run("Trellis.ui.dialogTheme.setNightMode(true);[...document.querySelectorAll('.seed-choices button')].find(b=>b.textContent.includes('Purple basil')).click();void 0");await settle();
+        assert.match(await run("document.querySelector('.seed-detail').innerText"),/Personal request/);
+        assert.equal(await run("document.querySelector('.exchange-body').scrollWidth<=document.querySelector('.exchange-body').clientWidth+1"),true);
+        await capture('personal-request-narrow');
+        await run('exchangeFixture.lockListeners.forEach(callback=>callback());Trellis.ui.dialogTheme.setNightMode(false);void 0');
+        win.setSize(1200,940);
+        await run('seedExample.open()'); await settle();
+        assert.match(await run("document.querySelector('.seed-detail').innerText"),/20% of 500/);
+        await capture('annual-sourcing');
+        await run("button('Adjust allocation').click();void 0"); await settle();
+        assert.match(await run("document.querySelector('.seed-detail').innerText"),/100 still needed/);
+        await run("button('Cancel').click();button('Record sowing').click();void 0");
+        await run("const mixInputs=document.querySelectorAll('.seed-detail input[type=number]');mixInputs[0].value=60;mixInputs[1].value=40;mixInputs[1].dispatchEvent(new Event('input'));void 0");
+        assert.match(await run("document.querySelector('.seed-detail').innerText"),/100 seeds used.*40% substituted/);
+        await capture('mixed-sowing');
+        await run("document.querySelector('.seed-detail input[type=date]').value='2025-03-04';void 0");
+        await run("button('Save sowing').click();void 0");await settle();
+        assert.equal(await run("seedExample.saved.date"),'2025-03-04');
+        assert.equal(await run("seedExample.saved.total===100 && seedExample.saved.mix.seeds===40 && seedExample.saved.mix.varietyRef==='marzano'"),true);
+        await run('exchangeFixture.lockListeners.forEach(callback=>callback());void 0');
+        assert.equal(await run("document.querySelectorAll('.seed-scope').length"),0);
+        console.log('PROCUREMENT_UI_RESULT:' + JSON.stringify({ output, hidden: true, screenshots: 16, fixtureServices: true })); win.destroy(); app.exit(0);
     } catch (error) { console.error(error.stack || error); console.error(await run('document.body.innerText').catch(() => '')); win.destroy(); app.exit(1); } // NEW
 }); // NEW
 

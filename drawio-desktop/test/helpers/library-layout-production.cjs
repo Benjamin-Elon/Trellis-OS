@@ -73,9 +73,19 @@ module.exports = async function libraryLayout({ window, until, output, app }) { 
         for (const layout of ['cards', 'list']) { // NEW
             const initial = await run(`(async()=>{smokeUi.hideDialog();const state=smokeUi.__trellisGardenHome;state.session=await trellisIdentity.getSession();const scope=state.session.identityId;state.projectLayouts?.delete(scope);localStorage.setItem('trellis.gardenProjects.layout.v1.'+scope,${JSON.stringify(layout)});TrellisGardenHome.showProjects(smokeUi,{focus:'open'});return {layout:state.projectsRoot.dataset.projectLayout,pressed:state.layoutControls[${layout === 'cards' ? 0 : 1}].getAttribute('aria-pressed'),toolbar:state.libraryToolbar.parentElement===state.projectSections[state.projectTab].querySelector('.trellis-library-browse-header'),folderHidden:state.folderControls.hidden};})()`); // NEW
             assert.deepEqual(initial, { layout, pressed: 'true', toolbar: true, folderHidden: true }); // NEW
-            await wait(`!!smokeUi.__trellisGardenHome[smokeUi.__trellisGardenHome.projectTab+'Rows'].querySelector('.trellis-library-project')`, 'initial '+layout+' rows at '+width); // NEW
-            await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); // NEW
-            const geometry = await run(`(()=>{const state=smokeUi.__trellisGardenHome,row=state[state.projectTab+'Rows'].querySelector('.trellis-library-project'),preview=row.querySelector('.trellis-project-image-full .trellis-project-image-frame,.trellis-project-image-full .trellis-avatar-wrap').getBoundingClientRect(),toolbar=state.libraryToolbar.getBoundingClientRect(),body=state.projectsBody.getBoundingClientRect();return {cardWidth:row.getBoundingClientRect().width,previewRatio:preview.width/preview.height,toolbarVisible:toolbar.width>0&&toolbar.height>0&&toolbar.top>=body.top-1&&toolbar.bottom<=body.bottom+1,overflow:state.projectsRoot.scrollWidth>state.projectsRoot.clientWidth+1||state.projectsBody.scrollWidth>state.projectsBody.clientWidth+1};})()`); // NEW
+            // Reopening can briefly expose rows from the previous view before the directory refresh.
+            // Observe a painted row and measure it in the same renderer turn.
+            const geometry = await wait(`(async()=>{
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const state=smokeUi.__trellisGardenHome;
+                const row=state[state.projectTab+'Rows'].querySelector('.trellis-library-project');
+                const preview=row?.querySelector('.trellis-project-image-${layout === "cards" ? "full" : "thumbnail"} :is(.trellis-project-image-frame,.trellis-avatar-wrap)')?.getBoundingClientRect();
+                if (!preview?.height) return false;
+                const toolbar=state.libraryToolbar.getBoundingClientRect(), body=state.projectsBody.getBoundingClientRect();
+                return {cardWidth:row.getBoundingClientRect().width,previewRatio:preview.width/preview.height,
+                    toolbarVisible:toolbar.width>0&&toolbar.height>0&&toolbar.top>=body.top-1&&toolbar.bottom<=body.bottom+1,
+                    overflow:state.projectsRoot.scrollWidth>state.projectsRoot.clientWidth+1||state.projectsBody.scrollWidth>state.projectsBody.clientWidth+1};
+            })()`, 'initial '+layout+' rows at '+width);
             if (layout === 'cards') { assert.ok(geometry.cardWidth>0&&geometry.cardWidth<=341, 'initial card width: '+geometry.cardWidth); assert.ok(Math.abs(geometry.previewRatio-16/9)<.06); } // NEW
             assert.equal(geometry.toolbarVisible, true); assert.equal(geometry.overflow, false); await capture('library-initial-'+layout+'-'+width+'.png'); // NEW
         } // NEW

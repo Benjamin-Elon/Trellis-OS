@@ -55,6 +55,12 @@ public class TrellisSyncPlugin extends Plugin {
         try (FileOutputStream output = new FileOutputStream(temporary)) { output.write(text.getBytes(StandardCharsets.UTF_8)); output.getFD().sync(); }
         Files.move(temporary.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
+    // Use the same wire size as readBounded and TrellisFieldProtocol.
+    private static boolean exceedsTransferLimit(String text) {
+        return text.length() > MAX_BYTES || (text.length() > MAX_BYTES / 3 &&
+                text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES);
+    }
+
     /** Read a bounded stream using APIs supported by every supported Android release. */ // NEW
     private byte[] readBounded(InputStream input) throws IOException { // NEW
         if (input == null) throw new IOException("Could not open package."); // NEW
@@ -217,7 +223,7 @@ public class TrellisSyncPlugin extends Plugin {
     @PluginMethod public void writeFieldRecord(PluginCall call) { // NEW
         execute(call, () -> { // NEW
             String identityId = safe(call.getString("identityId")), channelId = fieldChannelId(call.getString("channelId")), id = fieldChannelId(call.getString("id")), text = call.getString("text"); // NEW
-            if (text == null || text.length() > MAX_BYTES) throw new IOException("Field update is too large."); boolean allowed = false; JSONArray channels = fieldChannels(identityId); for (int index = 0; index < channels.length(); index++) if (channels.getJSONObject(index).getString("id").equals(channelId)) allowed = true; if (!allowed) throw new IOException("Field channel is not configured."); // NEW
+            if (text == null || exceedsTransferLimit(text)) throw new IOException("Field update is too large."); boolean allowed = false; JSONArray channels = fieldChannels(identityId); for (int index = 0; index < channels.length(); index++) if (channels.getJSONObject(index).getString("id").equals(channelId)) allowed = true; if (!allowed) throw new IOException("Field channel is not configured."); // NEW
             File file = new File(new File(new File(new File(home(identityId), "field-channels"), channelId), "updates"), id + ".json"); if (file.exists() && !readText(file).equals(text)) throw new IOException("Field update identifier conflicts."); if (!file.exists()) atomic(file, text); return new JSObject().put("ok", true); // NEW
         }); // NEW
     } // NEW
@@ -240,7 +246,7 @@ public class TrellisSyncPlugin extends Plugin {
     @PluginMethod public void writeRecord(PluginCall call) {
         execute(call, () -> {
             File file = metadataFile(safe(call.getString("identityId")), call.getString("relative")); String text = call.getString("text");
-            if (text == null || text.length() > MAX_BYTES) throw new IOException("Package is too large.");
+            if (text == null || exceedsTransferLimit(text)) throw new IOException("Package is too large.");
             if (file.exists() && !readText(file).equals(text)) throw new IOException("Immutable record already exists."); // CHANGE
             if (!file.exists()) atomic(file, text); return new JSObject().put("ok", true);
         });
@@ -307,7 +313,7 @@ public class TrellisSyncPlugin extends Plugin {
             URI base = new URI(BuildConfig.TRELLIS_BROKER_URL); // NEW
             if (!"https".equals(base.getScheme()) || base.getHost() == null || base.getUserInfo() != null || base.getQuery() != null || base.getFragment() != null || !(base.getPath().isEmpty() || "/".equals(base.getPath()))) throw new IOException("The connection service is unavailable."); // NEW
             String method = call.getString("method"), id = call.getString("exchangeId", ""), token = call.getString("capability", ""), text = call.getString("text"); // NEW
-            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || !id.matches("[A-Za-z0-9_-]{1,160}") || !token.matches("[A-Za-z0-9_-]{43}") || text != null && text.length() > MAX_BYTES) throw new IOException("Invalid connection operation."); // NEW
+            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || !id.matches("[A-Za-z0-9_-]{1,160}") || !token.matches("[A-Za-z0-9_-]{43}") || text != null && exceedsTransferLimit(text)) throw new IOException("Invalid connection operation."); // NEW
             Integer after = call.getInt("after", 0); if (after == null || after < 0) throw new IOException("Invalid connection cursor."); // NEW
             URL url = new URL(base.toString().replaceAll("/$", "") + "/v1/exchanges/" + id + ("GET".equals(method) ? "?after=" + after : "")); // NEW
             HttpURLConnection connection = (HttpURLConnection)url.openConnection(); connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(10000); connection.setReadTimeout(15000); connection.setRequestMethod(method); connection.setRequestProperty("Authorization", "Bearer " + token); // NEW
@@ -325,7 +331,7 @@ public class TrellisSyncPlugin extends Plugin {
             if (!"https".equals(base.getScheme()) || base.getHost() == null || base.getUserInfo() != null || base.getQuery() != null || base.getFragment() != null || !(base.getPath().isEmpty() || "/".equals(base.getPath()))) throw new IOException("The community service is unavailable.");
             String method = call.getString("method", "GET"), relative = call.getString("path", ""), token = call.getString("capability", ""), text = call.getString("text");
             URI target = new URI(relative);
-            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || target.isAbsolute() || target.getRawAuthority() != null || target.getFragment() != null || !relative.equals("/v1/recovery") && !target.getPath().matches("/v1/catalog(?:/[A-Za-z0-9_-]{1,160}(?:/route|/(?:requests|blobs)(?:/[A-Za-z0-9_-]{1,160})?)?)?") || relative.length() > 2048 || !token.isEmpty() && !token.matches("[A-Za-z0-9_-]{43}") || text != null && text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) throw new IOException("Invalid community operation."); // CHANGE: recovery uses the same fixed HTTPS origin and redirect policy.
+            if (!Arrays.asList("GET", "POST", "DELETE").contains(method) || target.isAbsolute() || target.getRawAuthority() != null || target.getFragment() != null || !relative.equals("/v1/recovery") && !target.getPath().matches("/v1/catalog(?:/[A-Za-z0-9_-]{1,160}(?:/route|/(?:requests|blobs)(?:/[A-Za-z0-9_-]{1,160})?)?)?") || relative.length() > 2048 || !token.isEmpty() && !token.matches("[A-Za-z0-9_-]{43}") || text != null && exceedsTransferLimit(text)) throw new IOException("Invalid community operation."); // CHANGE: recovery uses the same fixed HTTPS origin and redirect policy.
             HttpURLConnection connection = (HttpURLConnection)new URL(base.toString().replaceAll("/$", "") + relative).openConnection();
             connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(10000); connection.setReadTimeout(15000); connection.setRequestMethod(method);
             if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);

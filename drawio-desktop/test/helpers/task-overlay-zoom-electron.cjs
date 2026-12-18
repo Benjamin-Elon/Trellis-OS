@@ -25,6 +25,7 @@ async function initialize(win) {
     const xml = '<mxfile><diagram id="tasks" name="Tasks"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
     await run('Promise.resolve(ui.fileLoaded(new LocalFile(ui,' + JSON.stringify(xml) + ',"Tasks.drawio")))');
     await load('js/trellis-overlay-viewport.js');
+    await run(require('./fixture-source.cjs').pluginRuntime());
     await load('plugins/garden_planner_plugins/Garden_Task_Manager.js');
     await run(`
         window.errors=[];

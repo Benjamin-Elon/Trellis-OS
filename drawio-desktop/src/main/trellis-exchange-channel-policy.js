@@ -1,3 +1,4 @@
+import { gardenKey } from './trellis-garden-reference.js';
 import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Current seed-agreement access derives from pinned garden authority, independently of community membership. */ // NEW
 import { SYNC_PROTOCOL, canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
@@ -5,7 +6,6 @@ import { verifyGardenEvidence, cloneGardenEvidence } from './trellis-community-p
 import { verifyExchangeCoordinatorEndpoint } from './trellis-exchange-evidence.js'; // NEW
 const requireThat = (condition, message) => { if (!condition) throw Object.assign(new Error(message), { code: 'EXCHANGE_ACCESS_UNAVAILABLE' }); }; // NEW
 const same = (left, right) => canonical(left) === canonical(right); // NEW
-const gardenKey = garden => canonical([garden.diagramId, garden.pageId || '', garden.gardenId]); // NEW
 
 /** Only accepted private agreement metadata may supply these anchors; renderer input cannot pin a coordinator. */ // NEW
 export function exchangeAgreementScope(agreement) { // NEW

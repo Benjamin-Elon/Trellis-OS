@@ -107,7 +107,7 @@
                     const next = W.edit(current.value, saved, references), derived = W.derive(current.value, next, W.sowings(inputs.cells, inputs.gardenKeys, next), references); // CHANGE
                     writeLocal(ui, derived); Object.assign(snapshot, derived, { equipment: W.equipmentView(derived, references), revision: local(ui).revision }); // CHANGE
                 } // CHANGE
-                if (command.kind.startsWith('plan.')) root.dispatchEvent?.(new root.CustomEvent('trellisOwnerPlanningChanged')); // CHANGE
+                if (command.kind.startsWith('plan.') || command.kind === 'seeds.allocate') root.dispatchEvent?.(new root.CustomEvent('trellisOwnerPlanningChanged')); // CHANGE
                 return snapshot; // CHANGE
             } // CHANGE
         }; // CHANGE

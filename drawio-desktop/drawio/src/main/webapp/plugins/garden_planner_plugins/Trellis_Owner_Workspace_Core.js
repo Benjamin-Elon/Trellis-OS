@@ -77,6 +77,7 @@
             next.procurement = root.TrellisProcurementCore.edit(next.procurement, command, next.scope); // NEW
             seeds().validateDefinitions(next.procurement.starters.items, references); // NEW
         } else if (command.kind === 'seeds.save') { seeds().validateDefinitions(command.items, references); next.seeds = seeds().normalize({ ...next.seeds, items: command.items.map(item => ({ ...item, stockEntered: true })) }); } // CHANGE: an explicit stock save distinguishes entered zero from an automatic placeholder.
+        else if (command.kind === 'seeds.allocate') next.seeds = seeds().allocate(next.seeds, next.plans, references, command.year, command.data);
         else if (command.kind === 'equipment.save') { next.equipment = catalog(command.equipment); if (command.taskTypes) next.taskTypes = catalog(command.taskTypes); if (command.capabilities) next.capabilities = catalog(command.capabilities); } // CHANGE
         else if (['plan.publish', 'plan.draft', 'plan.discard', 'plan.remove'].includes(command.kind)) { // CHANGE
             const year = String(command.year); if (!/^[1-9]\d{3}$/.test(year)) fail('Choose a valid plan year.'); // CHANGE

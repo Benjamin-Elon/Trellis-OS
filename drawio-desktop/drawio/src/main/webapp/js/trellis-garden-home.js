@@ -2845,6 +2845,10 @@
         const controller = state[slot] = { host, owner, update, dispose, open(options = {}) { if (active()) { account.open = true; position(); controller.focusPhoto = !!options.focusPhoto; controller.focusField = options.focusField; navigate(options.view === 'profile' ? 'profile' : 'overview', true); } } }; // CHANGE
         function active() { return !disposed && state[slot] === controller && (host.isConnected || !wasConnected) && projectLoginKey(state.session) === owner; } // CHANGE: splash construction may precede DOM attachment.
         const removeDismissal = splash ? installProjectPopovers(surface) : () => {}; // CHANGE: the library already installs dismissal for its other popovers.
+        // Dialog layout can settle after the window's resize event, especially at non-default zoom.
+        const panelBounds = root.ResizeObserver ? new root.ResizeObserver(position) : null;
+        panelBounds?.observe(surface);
+        panelBounds?.observe(summary);
         const observer = new root.MutationObserver(() => { if (host.isConnected) wasConnected = true; else if (wasConnected) dispose(); }); // CHANGE
         observer.observe(document.documentElement, { childList: true, subtree: true }); // CHANGE: a detached host cannot retain password fields or listeners.
         /** Clear even detached form references held by a submitted action. */ // NEW
@@ -2853,6 +2857,7 @@
         function dismiss() { if (active()) navigate('overview', false); } // NEW
         function dispose() { // NEW
             if (disposed) return; clearPasswords(); profileCleanup?.(); profileCleanup = null; if (view === 'profile') content.replaceChildren(); disposed = true; account.open = false; // CHANGE // NEW
+            panelBounds?.disconnect();
             unsubscribeSummary?.(); unsubscribeSources?.(); observer.disconnect(); removeDismissal(); root.removeEventListener('resize', position); surface.removeEventListener('toggle', position, true); surface.removeEventListener('scroll', position, true); // CHANGE
             if (state[slot] === controller) state[slot] = null; // CHANGE
         } // NEW

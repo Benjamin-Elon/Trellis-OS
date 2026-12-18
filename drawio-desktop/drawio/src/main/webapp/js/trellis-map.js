@@ -162,6 +162,7 @@
         }
         // Keep decoded tiles in geographic coordinates, never as a stretched screen snapshot.
         const bitmaps=new Map(), requests=new Map();
+        storage.decodeAhead?.(true);
         const fade=root.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:160;
         let rasterFrame=0,view=[],closed=false,requestedWorld=false;
         function background() {
@@ -224,10 +225,13 @@
         async function fetchTile(entry,controller) {
             const {tile,key,worldView}=entry, [level,x,y]=tile, {signal}=controller;
             try {
-                const bytes=worldView?await local('earth/'+level+'/'+(y*2**level+x)+'.webp','arraybuffer',signal):
-                    await storage.read(tile,signal);
-                if(signal.aborted) return;
-                const bitmap=bytes?await createImageBitmap(new Blob([bytes])):null;
+                let bitmap=worldView?null:storage.takeBitmap?.(tile);
+                if(!bitmap) {
+                    const bytes=worldView?await local('earth/'+level+'/'+(y*2**level+x)+'.webp','arraybuffer',signal):
+                        await storage.read(tile,signal);
+                    if(signal.aborted) return;
+                    bitmap=bytes?await createImageBitmap(new Blob([bytes])):null;
+                }
                 if(signal.aborted) {bitmap?.close();return;}
                 const old=bitmaps.get(key);
                 const blend=fade && bitmap && !worldView && [...bitmaps.values()].some(e=>
@@ -351,6 +355,7 @@
                 zoom:Math.min(options.maxZoom,Math.log2(Math.min(canvas.width,canvas.height)*.7/512/Math.max((e-w)/360,(north(n)-north(s))/(2*Math.PI))))})};
         refresh();
         return {map,refresh:changed,setMode(mode){aerial=mode==='Aerial';refresh();},dispose(){
+            storage.decodeAhead?.(false);
             closed=true;stop();cancelAnimationFrame(frame);cancelAnimationFrame(rasterFrame);
             for(const controller of requests.values()) controller.abort();
             for(const entry of bitmaps.values()) release(entry);

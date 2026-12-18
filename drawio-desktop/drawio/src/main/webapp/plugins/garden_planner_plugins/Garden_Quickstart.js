@@ -16,8 +16,7 @@
     function id(cell) { return String(cell && (cell.id || cell.getId && cell.getId()) || ''); } // NEW
     function isBed(cell) { return ['garden_bed', 'gardenBed', 'is_garden_bed'].some(key => attr(cell, key) === '1'); } // NEW
     function gardenOf(cell, model) { // NEW
-        while (cell) { if (attr(cell, 'garden_module') === '1') return cell; cell = model.getParent ? model.getParent(cell) : cell.parent; }
-        return null;
+        return root.TrellisSpatial.gardenAncestor(model, cell);
     }
     /** Current-page descendants only; model roots may also contain inactive pages. */ // NEW
     function descendants(model, parent) {
@@ -653,7 +652,7 @@
             showButton.addEventListener('click', () => { const row = rows[0]; acknowledge(); show({ section: rows.length === 1 ? row.section : 'management', context: row.context }); });
             const dismiss = element('button', 'Dismiss', managementNotice); dismiss.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(dismiss, 'close', { compact: true }); dismiss.addEventListener('click', acknowledge); parent.appendChild(managementNotice);
         }
-        function gardens() { return descendants(model(), graph.getDefaultParent()).filter(cell => attr(cell, 'garden_module') === '1'); } // NEW
+        function gardens() { return descendants(model(), graph.getDefaultParent()).filter(root.TrellisSpatial.garden); } // NEW
         function currentGarden() { return gardens().find(cell => id(cell) === progress().gardenId) || null; } // NEW
         function progress() { // NEW
             const key = documentId() + ':' + pageId() + ':' + (preferences.journey || 'creator');
@@ -1093,6 +1092,7 @@
             const frame = frameFor(owner); // CHANGE
             if (surface !== owner || ownerFrame !== frame) { // CHANGE
                 finishDrag(true); surface = owner; ownerFrame = frame; canvasPlacement = null; placementTarget = null; placementKey = ''; // CHANGE
+                if (card.style.maxHeight) card.style.maxHeight = '';
                 sizeObserver?.disconnect(); sizeObserver?.observe(card); if (frame) sizeObserver?.observe(frame); // CHANGE
             } // CHANGE
             const layer = owner && stackingPath(owner)[0]; // CHANGE
@@ -1118,8 +1118,22 @@
         /** Relative preferred positions survive recentering; avoidance is temporary and never persisted. */ // CHANGE
         function placeCompanion(nodes) { // CHANGE
             if (!surface || !ownerFrame || dragging) return; // CHANGE
-            const frame = ownerFrame.getBoundingClientRect(), box = card.getBoundingClientRect(); // CHANGE
-            const width = box.width || Math.min(310, root.innerWidth - 16), height = box.height || 180; // CHANGE
+            const frame = ownerFrame.getBoundingClientRect(), box = card.getBoundingClientRect();
+            const account = surface.matches('.trellis-account-panel') && surface.getBoundingClientRect();
+            const width = box.width || Math.min(310, root.innerWidth - 16);
+            let height = box.height || 180;
+            if (account) {
+                // Home and the library use a fixed menu inside a larger dialog. If neither side
+                // fits, scroll the help body in the taller gap while keeping its header accessible.
+                const beside = Math.max(account.left, root.innerWidth - account.right);
+                const available = Math.floor(Math.max(account.top, root.innerHeight - account.bottom) - 16);
+                const fixedHeight = card.offsetHeight - body.offsetHeight;
+                const limit = beside < width + 16 && available > fixedHeight ? available + 'px' : '';
+                if (card.style.maxHeight !== limit) {
+                    card.style.maxHeight = limit;
+                    height = card.getBoundingClientRect().height || height;
+                }
+            }
             const bound = point => ({ x: Math.max(8, Math.min(point.x, root.innerWidth - width - 8)), y: Math.max(8, Math.min(point.y, root.innerHeight - height - 8)) }); // CHANGE
             const saved = preferences.workflowPositions[surface.dataset.quickstartSurface || 'dialog']; // CHANGE
             const valid = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y); // CHANGE
@@ -1129,7 +1143,7 @@
             const corners = [{ x: root.innerWidth - width - 8, y: 8 }, { x: 8, y: 8 }, { x: root.innerWidth - width - 8, y: root.innerHeight - height - 8 }, { x: 8, y: root.innerHeight - height - 8 }]; // CHANGE
             const planner = surface.dataset.quickstartSurface === 'plan'; // NEW
             const candidates = [...sides, ...corners].map(bound), preferred = valid ? bound({ x: frame.left + saved.x, y: frame.top + saved.y }) : planner ? bound({ x: 16, y: root.innerHeight - height - 16 }) : candidates[0]; // CHANGE
-            const targetBoxes = (Array.isArray(nodes) ? nodes : [nodes]).filter(Boolean).map(node => node.getBoundingClientRect()); // CHANGE
+            const targetBoxes = account ? [account] : (Array.isArray(nodes) ? nodes : [nodes]).filter(Boolean).map(node => node.getBoundingClientRect());
             // Settings can open on Garden while the next control is on Project.
             // Keep navigation and dialog actions reachable during both steps.
             if (surface.dataset.quickstartSurface === 'settings') {

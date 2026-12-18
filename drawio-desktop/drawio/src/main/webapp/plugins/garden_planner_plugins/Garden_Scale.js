@@ -39,13 +39,7 @@ Draw.loadPlugin(function (ui) {
     );
 
     // -------------------- Cell classification --------------------
-    function isGardenBed(cell) {
-        return !!cell && cell.getAttribute && (
-            cell.getAttribute("garden_bed") === "1" ||
-            cell.getAttribute("gardenBed") === "1" ||
-            cell.getAttribute("is_garden_bed") === "1"
-        );
-    }
+    function isGardenBed(cell) { return window.TrellisSpatial.bed(cell); }
 
     function isPlantCircle(cell) {
         return !!cell && cell.getAttribute && cell.getAttribute("plant_tiler") === "1";
@@ -55,9 +49,7 @@ Draw.loadPlugin(function (ui) {
         return !!cell && cell.getAttribute && cell.getAttribute("tiler_group") === "1";
     }
 
-    function isGardenModule(cell) {
-        return !!cell && cell.getAttribute && cell.getAttribute("garden_module") === "1";
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
     function getModelParent(cell) {
         return model && model.getParent ? model.getParent(cell) : null;
@@ -76,14 +68,7 @@ Draw.loadPlugin(function (ui) {
         return null;
     }
 
-    function findGardenModuleAncestor(cell) {
-        let cur = cell;
-        while (cur) {
-            if (isGardenModule(cur)) return cur;
-            cur = getModelParent(cur);
-        }
-        return null;
-    }
+    function findGardenModuleAncestor(cell) { return window.TrellisSpatial.gardenAncestor(model, cell, isGardenModule); }
 
     // -------------------- Internal state --------------------
     const model = graph.getModel && graph.getModel();

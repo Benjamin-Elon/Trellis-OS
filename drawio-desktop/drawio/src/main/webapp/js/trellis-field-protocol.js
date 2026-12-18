@@ -7,6 +7,16 @@
     'use strict';
     const SCHEMA = 1;
     const MAX_BYTES = 32 * 1024 * 1024;
+    const CHUNK_BYTES = 512 * 1024;
+    const MAX_CHUNKS = Math.ceil(MAX_BYTES / CHUNK_BYTES);
+    const MAX_CHUNK_BASE64 = Math.ceil(CHUNK_BYTES / 3) * 4;
+
+    // Limit serialized transfers, not the combined offline queue of unsent operations.
+    function exceedsTransferLimit(text, maximum = MAX_BYTES) {
+        // UTF-8 occupies one to three bytes per UTF-16 code unit (four per surrogate pair).
+        return text.length > maximum ||
+            (text.length * 3 > maximum && new TextEncoder().encode(text).byteLength > maximum);
+    }
     const ID = /^[A-Za-z0-9_.:-]{1,160}$/;
     const STATES = ['TODO', 'DOING', 'DONE'];
     function fail(message) { throw new Error(message); }
@@ -41,7 +51,7 @@
         return { state: value.state, completedDay: value.state === 'DONE' ? calendarDay(value.completedDay) : null };
     }
     function parse(input, expectedKind) {
-        if (typeof input === 'string' && input.length > MAX_BYTES) fail('Field package is too large.');
+        if (typeof input === 'string' && exceedsTransferLimit(input)) fail('Field package is too large.');
         const value = typeof input === 'string' ? JSON.parse(input) : input;
         if (!value || value.schema !== SCHEMA || value.kind !== expectedKind) fail('Unsupported field package.');
         identifier(value.diagramId, 'diagram identity');
@@ -64,7 +74,7 @@
             if (value.assigneeId) identifier(value.assigneeId, 'assignee identity'); // NEW
             return { type: value.type, alertId: value.alertId, boardId: value.boardId, title: value.title.trim(), assigneeId: value.assigneeId || '', due: value.due ? calendarDay(value.due) : null }; // NEW
         } // NEW
-        if (typeof value.baseline !== 'string' || value.baseline.length > MAX_BYTES) fail('A current alert baseline is required.'); // NEW
+        if (typeof value.baseline !== 'string' || exceedsTransferLimit(value.baseline)) fail('A current alert baseline is required.'); // NEW
         if (value.type === 'deleteTask') identifier(value.linkedTaskId, 'linked task identity'); // NEW
         return { type: value.type, alertId: value.alertId, baseline: value.baseline, ...(value.type === 'deleteTask' ? { linkedTaskId: value.linkedTaskId } : {}) }; // NEW
     } // NEW
@@ -172,5 +182,5 @@
         const remaining = { ...updates, operations: updates.operations.filter(op => !acknowledged.has(op.id)) };
         return { work: mergeUpdates(work, remaining).work, pending: remaining };
     }
-    root.TrellisFieldProtocol = Object.freeze({ SCHEMA, MAX_BYTES, identifier, alertCommand, normalizeAnnotation, calendarDay, version, compareVersions, progress, validateWork, validateUpdates, mergeUpdates, refreshWork });
+    root.TrellisFieldProtocol = Object.freeze({ SCHEMA, MAX_BYTES, CHUNK_BYTES, MAX_CHUNKS, MAX_CHUNK_BASE64, exceedsTransferLimit, identifier, alertCommand, normalizeAnnotation, calendarDay, version, compareVersions, progress, validateWork, validateUpdates, mergeUpdates, refreshWork });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

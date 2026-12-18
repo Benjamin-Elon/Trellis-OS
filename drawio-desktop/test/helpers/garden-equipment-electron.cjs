@@ -52,6 +52,7 @@ app.whenReady().then(async () => { // NEW
             source.value.setAttribute('linkedTo',[card.id,bedTask.id].join(','));
             graph.__trellisModules={findExistingCompanionTask:target=>target===garden?taskModule:null};void 0;
         `); // NEW
+        await run(require('./fixture-source.cjs').pluginRuntime());
         for (const name of ['Garden_Equipment.js', 'Garden_Task_Manager.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
         await initializeNativeGarden(win); // CHANGE: task types, tools and capabilities come from a real accepted native catalog.
         await run('window.__surfacePluginLoader=Draw.loadPlugin;Draw.loadPlugin=()=>{};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')) + ';Draw.loadPlugin=window.__surfacePluginLoader;delete window.__surfacePluginLoader;void 0;'); // NEW: exercise shared surfaces during native interaction checks.

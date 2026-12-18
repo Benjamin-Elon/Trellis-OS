@@ -6,6 +6,7 @@ import path from "node:path"; // CHANGE
 import { canonical, digest, signRecord } from "../src/main/trellis-share-protocol.js"; // CHANGE
 import { applyOwnerTradeApproval, ownerCoverageDecision } from "../src/main/trellis-exchange-owner-approval.js"; // CHANGE
 import { tradeTermsDigest } from "../src/main/trellis-exchange-preparation.js"; // CHANGE
+import { createExchangeSourceService } from '../src/main/trellis-exchange-source-service.js';
 import { createExchangeOrigin } from "../src/main/trellis-exchange-origin.js"; // CHANGE
 import { createPeerSubmissions } from "../src/main/trellis-peer-submissions.js"; // CHANGE
 import { prepareSeedRequest, seedListingDigest, seedRequestApprovalId, seedRequestDeliveryId, seedRequestWithdrawalId, seedReservationId } from "../src/main/trellis-seed-request.js"; // CHANGE
@@ -94,6 +95,33 @@ for (const amendment of [{ label: 'increase', seeds: 75 }, { label: 'reduce a pa
     } // CHANGE
     throw new Error('Amendment source recovery did not finish: ' + errors.at(-1)); // CHANGE
 }); // CHANGE
+
+test('private supplier approval pins pickup details to the reviewed agreement before later farm changes',async t=>{
+    const f=await fixture(t,{ownerIntake:true}), {alice,bob,directory,cropRef}=f;
+    const F=globalThis.TrellisFulfillmentCore;
+    const farm={...F.empty(),pickup:true,area:'Village',revision:1};
+    const submit=async(command,id)=>{
+        const base=await alice.store.workspaceRead('inventory',alice.userId);
+        await alice.store.workspaceCommand('inventory',alice.userId,{command,baseRevision:command.kind==='inventory'?null:base.revision},id,[await alice.transport.endpoint()]);
+    };
+    await submit({kind:'farm.settings',farm,address:'Original gate'},'first-farm');
+    const proof=await directory.exportEvidence({diagramIds:[alice.anchor.diagramId,bob.anchor.diagramId],identityIds:[alice.identityId,bob.identityId],listingIds:[]});
+    await alice.store.retainProof(proof,directory.proofRepository,[alice,bob].map(row=>({scope:{kind:'project',id:row.canvas.shareId}})));
+    const sources=[alice,bob].map(s=>({anchor:s.anchor,garden:{...s.garden,pageId:''}}));
+    const agreement={id:'trade',gardens:sources,originAnchor:bob.anchor,originGarden:sources[1].garden};
+    const line={from:sources[0].garden,to:sources[1].garden,cropRef,varietyRef:'',seeds:10};
+    const termsDigest=digest(canonical([line,F.price(farm,'pickup',0,'USD')]));
+    const inventory={kind:'approve',garden:line.from,actorIdentityId:alice.identityId,agreementId:agreement.id,termsDigest,
+        communityProof:proof,originAnchor:bob.anchor,sources,pickupRevision:1,commitments:[{lineId:'line-0',reservationId:'reservation-0',line}]};
+    await submit({kind:'inventory',inventory},'pickup-approval');
+    await submit({kind:'farm.settings',farm:{...farm,revision:2},address:'New gate'},'new-farm');
+    const source=createExchangeSourceService({agreement,garden:line.from,canvas:alice.canvas,store:alice.store,transport:alice.transport,writeImmutable,isOnline:()=>true});
+    const inspect=termsDigest=>source.operate({kind:'inspect',termsDigest,approvalId:'pickup-approval'});
+    const result=await inspect(termsDigest);
+    assert.equal(result.pickupAddress,'Original gate');
+    assert.doesNotMatch(JSON.stringify(result.gardenEvidence),/Original gate|New gate/);
+    assert.equal((await inspect(digest('another order'))).pickupAddress,undefined);
+});
 
 test('withdraw an accepted undelivered request and release its local barter and wanted hold atomically', async t => { // CHANGE
     const f = await fixture(t, { ownerIntake: true }), { alice, bob, directory, cropRef } = f; // CHANGE

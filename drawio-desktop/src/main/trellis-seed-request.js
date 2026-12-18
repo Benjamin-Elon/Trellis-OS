@@ -5,6 +5,7 @@ import { exchangeAgreementScope } from './trellis-exchange-channel-policy.js'; /
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // CHANGE
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchange_Core.js'; // CHANGE
 
+import { F, farmFor } from './trellis-fulfillment-service.js';
 const Exchange = globalThis.TrellisExchangeCore; // CHANGE
 const requireThat = (condition, message) => { if (!condition) throw Object.assign(new Error(message), { code: 'EXCHANGE_COMMAND_REJECTED' }); }; // CHANGE
 const same = (left, right) => canonical(left) === canonical(right); // CHANGE
@@ -24,12 +25,13 @@ function gardenScope(directory, garden, owner) { // CHANGE
 export function prepareSeedRequest(directory, communityId, identityId, operation, at) { // CHANGE
     const data = operation?.data, id = seedRequestId(identityId, operation?.id); // CHANGE
     requireThat((directory.metadata || directory).community?.id === communityId && !(directory.metadata || directory).archived && (directory.member ? directory.member(identityId) : directory.members.has(identityId)), 'Current community membership is required for a seed request.'); // CHANGE
-    requireThat(operation.kind === 'trade.propose' && (operation.communityId === undefined || operation.communityId === communityId) && !operation.target && data && Object.keys(data).every(key => ['garden', 'offers', 'barter', 'wantId'].includes(key)), 'Choose available seeds and a receiving garden.'); // CHANGE
+    requireThat(operation.kind === 'trade.propose' && (operation.communityId === undefined || operation.communityId === communityId) && !operation.target && data && Object.keys(data).every(key => ['garden', 'offers', 'barter', 'wantId', 'fulfillment'].includes(key)), 'Choose available seeds and a receiving garden.'); // CHANGE
     requireThat(Array.isArray(data.offers) && data.offers.length > 0 && data.offers.length <= 32 && new Set(data.offers.map(row => row?.id)).size === data.offers.length, 'Choose distinct availability listings for the request.'); // CHANGE
     const receiver = gardenScope(directory, data.garden, identityId); // CHANGE
     const offers = data.offers.map(row => { // CHANGE
         requireThat(row && Object.keys(row).every(key => ['id', 'seeds', 'listingDigest'].includes(key)), 'Review the exact listing and whole seed count.'); // CHANGE
-        const listing = directory.listing ? directory.listing(safeId(row.id)) : directory.exchangeListings?.[safeId(row.id)]; // CHANGE
+        const source = directory.listing ? directory.listing(safeId(row.id)) : directory.exchangeListings?.[safeId(row.id)];
+        const listing = source && { ...source, fulfillment: farmFor(directory, source.garden.diagramId) }; // CHANGE
         requireThat(listing?.type === 'offer' && listing.owner !== identityId && row.listingDigest === seedListingDigest(listing), 'The availability listing changed or belongs to your own inventory.'); // CHANGE
         requireThat(Number.isSafeInteger(row.seeds) && row.seeds > 0 && row.seeds <= listing.seeds, 'Request a positive whole quantity within the advertised availability.'); // CHANGE
         return { listing, seeds: row.seeds }; // CHANGE
@@ -57,20 +59,30 @@ export function prepareSeedRequest(directory, communityId, identityId, operation
         requireThat(offers.every(({ listing, seeds }) => listing.terms.price.currency === currency && seeds === listing.seeds), 'Request the full quoted quantity for each sale line in its advertised currency.'); // CHANGE
         price = { currency, amount: offers.reduce((total, { listing }) => total + listing.terms.price.amount, 0) }; // CHANGE
     } // CHANGE
+    let fulfillment;
+    if (first.fulfillment) {
+        const review = data.fulfillment;
+        requireThat(review, 'Review shipping, delivery or pickup first.');
+        try {
+            fulfillment = F.price(first.fulfillment, review.method, price?.amount || 0, price?.currency || first.fulfillment.currency, review.country);
+            if (fulfillment.fee === null) fulfillment = F.quoted(fulfillment, review.fee, review.messageId);
+        } catch (error) { requireThat(false, error.message); }
+    }
+    requireThat(canonical(fulfillment || null) === canonical(data.fulfillment || null), 'The fulfillment terms changed. Review a new request.');
     const agreement = { id, originAnchor: receiver.anchor, originGarden: receiver.garden, gardens: [receiver, supplier] }; // CHANGE
     exchangeAgreementScope(agreement); // CHANGE
     const partyGardens = { [identityId]: [receiver.garden], [first.owner]: [supplier.garden] }; // CHANGE
     const state = Exchange.empty(); // CHANGE
     if (want) state.wants[want.id] = { ...want, garden: receiver.garden }; // CHANGE
     const listingQuotes = offers.map(({ listing, seeds }) => ({ // CHANGE: immutable reviewed quotes remain available after a listing or agreement changes.
-        id: listing.id, digest: seedListingDigest(listing), name: listing.name || '', area: listing.area || '', garden: listing.garden, advertisedSeeds: listing.seeds, requestedSeeds: seeds, terms: listing.terms // CHANGE
+        id: listing.id, digest: seedListingDigest(listing), ...(fulfillment ? { arrangements:F.summary({...first.fulfillment,ship:false,pickup:false,delivery:false,[fulfillment.method]:true}) } : {}), name: listing.name || '', area: listing.area || '', garden: listing.garden, advertisedSeeds: listing.seeds, requestedSeeds: seeds, terms: listing.terms // CHANGE
     })); // CHANGE
-    const terms = { id, listingQuotes, parties: [identityId, first.owner], partyGardens, lines, communityId, offerId: first.id, ...(want ? { wantId: want.id, wantedLines } : {}), ...(price ? { price } : {}) }; // CHANGE
+    const terms = { id, listingQuotes, ...(fulfillment ? { fulfillment } : {}), parties: [identityId, first.owner], partyGardens, lines, communityId, offerId: first.id, ...(want ? { wantId: want.id, wantedLines } : {}), ...(price ? { price } : {}) }; // CHANGE
     return { agreement, state: Exchange.apply(state, { id: operation.id, kind: 'trade.propose', at, data: terms }, { identityId, member: true, can: garden => same(garden, receiver.garden) }) }; // CHANGE
 } // CHANGE
 
 /** Review tokens cover the public quote and source identity, independent of display decoration. */ // CHANGE
 export function seedListingDigest(listing) { // CHANGE
     const { type, id, owner, garden, cropRef, varietyRef = '', seeds, terms, wantId, area = '', name = '' } = listing; // CHANGE
-    return digest(canonical({ type, id, owner, garden, cropRef, varietyRef, seeds, ...(terms ? { terms } : {}), ...(wantId ? { wantId } : {}), area, name })); // CHANGE
+    return digest(canonical({ type, id, owner, garden, cropRef, varietyRef, seeds, ...(listing.fulfillment ? { fulfillment: listing.fulfillment } : {}), ...(terms ? { terms } : {}), ...(wantId ? { wantId } : {}), area, name })); // CHANGE
 } // CHANGE

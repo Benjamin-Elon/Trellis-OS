@@ -5,6 +5,8 @@ import { coordinatorCandidates } from './trellis-coordinator-policy.js'; // NEW
 import { validateExchangeRoute } from './trellis-exchange-routing.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Fulfillment_Core.js';
+
 /** Check the existing encrypted metadata wire shape without decrypting private content during replay. */ // NEW
 function encryptedEnvelope(envelope, canvas, channelId) { // NEW
     const p = envelope?.payload, sender = p?.sender?.payload; // NEW
@@ -82,7 +84,17 @@ export function applyExchangeRecord(previous, proposal, canvas) { // NEW
     safeId(record.id); // NEW
     const workspace = record.type === 'owner-workspace'; // CHANGE: private project-owner accounts are not attached to a physical garden.
     if ((!workspace && (!record.garden || Object.keys(record.garden).some(key => !['diagramId', 'pageId', 'gardenId'].includes(key)))) || !record.preparedPosition || Object.keys(record.preparedPosition).some(key => !['epoch', 'sequence', 'hash'].includes(key))) throw new Error('Invalid encrypted Exchange scope.'); // CHANGE
-    if (!['trade', 'program', 'listing', 'source-outcome', 'channel', 'owner-workspace', 'wanted-capacity'].includes(record.type) || (workspace ? record.workspace?.projectId !== canvas.diagramId : record.garden?.diagramId !== canvas.diagramId) || !Number.isSafeInteger(record.revision) || record.revision < 1 || !/^[a-f0-9]{64}$/.test(record.requestHash) || Object.keys(record).some(key => !['id', 'type', 'garden', 'workspace', 'ownerEndpoints', 'ownerView', 'procurement', 'csaCalendar', 'csa', 'intake', 'revision', 'previousDigest', 'requestHash', 'preparedPosition', 'prepare', 'release', 'handover', 'amendment', 'settlement', 'envelope', 'vaultKeyId', 'route'].includes(key))) throw new Error('Invalid encrypted Exchange head.'); // CHANGE
+    if (!['trade', 'program', 'listing', 'source-outcome', 'channel', 'owner-workspace', 'wanted-capacity', 'farm-settings'].includes(record.type) || (workspace ? record.workspace?.projectId !== canvas.diagramId : record.garden?.diagramId !== canvas.diagramId) || !Number.isSafeInteger(record.revision) || record.revision < 1 || !/^[a-f0-9]{64}$/.test(record.requestHash) || Object.keys(record).some(key => !['id', 'type', 'garden', 'workspace', 'ownerEndpoints', 'ownerView', 'farm', 'farmView', 'procurement', 'csaCalendar', 'csa', 'intake', 'revision', 'previousDigest', 'requestHash', 'preparedPosition', 'prepare', 'release', 'handover', 'amendment', 'settlement', 'envelope', 'vaultKeyId', 'route'].includes(key))) throw new Error('Invalid encrypted Exchange head.'); // CHANGE
+    if (record.type === 'farm-settings') {
+        if (record.id !== 'farm-settings' || record.farm?.revision !== record.revision || Object.keys(record.garden).length !== 1 || archiveChange?.archived || proposal.kind !== 'workspace-command') throw new Error('Invalid project fulfillment settings.');
+        globalThis.TrellisFulfillmentCore.policy(record.farm);
+        encryptedEnvelope(record.farmView, canvas, 'farm-view-' + canvas.shareId);
+        const parsed = inspectDiagram(previous.xml);
+        for (const { deviceId } of record.farmView.payload.envelopes) {
+            const device = canvas.members.find(m => m.deviceId === deviceId) || canvas.retiredMembers?.find(m => m.deviceId === deviceId && m.epoch === previous.epoch && m.acceptedThrough >= previous.sequence + 1);
+            if (!parsed.store.users.some(u => u.id === device?.userId && u.admin && !u.disabled && hasCanvasAccess(parsed, u.id, proposal.at))) throw new Error('Only project administrators can receive the pickup address.');
+        }
+    } else if (record.farm !== undefined || record.farmView !== undefined) throw new Error('Unexpected project terms.');
     if (record.csa !== undefined) { // NEW
         const value = record.csa; // NEW
         if (record.type !== 'program' || value.version !== 1 || typeof value.owner !== 'string' || !value.owner || !Number.isSafeInteger(value.year) || typeof value.active !== 'boolean' || Object.keys(value).some(key => !['version', 'owner', 'year', 'active', 'lock', 'budget', 'contacts', 'availability'].includes(key)) || value.lock !== undefined && !/^[a-f0-9]{64}$/.test(value.lock)) throw new Error('Invalid CSA accepted metadata.'); // NEW
@@ -121,7 +133,7 @@ export function applyExchangeRecord(previous, proposal, canvas) { // NEW
         if (change.root !== archiveChange.afterRoot) throw new Error('Encrypted Exchange archive update does not match its accepted predecessor.'); // NEW
         archiveRoot = change.root; // NEW
     } // NEW
-    if (!prior && !workspace) { // CHANGE: owner accounts survive removal of their last physical garden.
+    if (!prior && !workspace && record.type !== 'farm-settings') { // CHANGE: owner accounts survive removal of their last physical garden.
         const parsed = inspectDiagram(previous.xml), page = parsed.document.pages.find(page => (page.container?.getAttribute('id') || '') === (record.garden.pageId || '')); // NEW
         if (!parsed.cells.some(cell => cell.id === record.garden.gardenId && cell.node.ownerDocument === page?.doc && (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1'))) throw new Error('The originating garden no longer exists.'); // NEW
     } // NEW

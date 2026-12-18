@@ -40,6 +40,7 @@ app.whenReady().then(async () => {
             void 0;
         `);
         await win.webContents.executeJavaScript(editor.slice(editor.indexOf('function Dialog('), editor.indexOf('var ErrorDialog =')) + '\n;void 0;'); // CHANGE: do not send prototype functions through Electron IPC.
+        await win.webContents.executeJavaScript(require('./fixture-source.cjs').pluginRuntime());
         const taskManager = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Task_Manager.js'), 'utf8'); // CHANGE
         await win.webContents.executeJavaScript(taskManager.slice(taskManager.indexOf('function applyTaskButtonStyle('), taskManager.indexOf('const SCHEDULE_PX_PER_HOUR')) + '\ngraph.__trellisTaskUi={applyButtonStyle:applyTaskButtonStyle};void 0;'); // CHANGE: preview uses production Task button styles.
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Guide.js'), 'utf8'));

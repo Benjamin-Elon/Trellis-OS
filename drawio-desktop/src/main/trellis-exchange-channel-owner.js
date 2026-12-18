@@ -79,6 +79,7 @@ export function createExchangeChannelOwner({ agreement, directory, deviceId, key
     /** Only the agreement status and participants’ terms belong in a member reply. */ // CHANGE
     function agreementView(snapshot) { // CHANGE
         const { localApprovals, sourceCoverage, transferEvidence, receiptEvidence, amendmentWork, ...agreement } = structuredClone(snapshot.trade || snapshot.state.trades[accepted.id]); // CHANGE
+        if (!['accepted','handing-over','completed','closed-partial'].includes(agreement.status)) delete agreement.pickupAddress;
         return { agreement: { ...agreement, sourceSettlementPending: ['completed', 'cancelled', 'closed-partial'].includes(agreement.status) && !snapshot.archived, ...(amendmentWork ? { amendmentStage: amendmentWork.stage } : {}) }, position: snapshot.position }; // CHANGE
     } // CHANGE
     /** An exact lookup is a new authorized read; its snapshot cannot refresh by replaying the same read ID. */ // NEW

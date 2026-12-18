@@ -171,6 +171,7 @@ function makeHarness(options = {}) {
         isDelayedSelection() { return false; },
         getCells(initialCell) { return [initialCell]; }
     };
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     const graphHandler = new context.mxGraphHandler();
     graphHandler.graph = graph;

@@ -9,6 +9,7 @@ module.exports = function harness(t, options = {}) { // CHANGE
     w.HTMLCanvasElement.prototype.getContext = () => ({ fillStyle: '#000000', fillRect() {}, getImageData: () => ({ data: [0, 0, 0, 255] }) }); // NEW
     w.HTMLCanvasElement.prototype.toDataURL = () => ''; w.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 100, height: 24 }); // NEW
     w.HTMLElement.prototype.scrollIntoView = function () {}; w.document.execCommand = () => false; // NEW
+    w.eval(require('./fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'js/app.min.js'), 'utf8'));
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW: controller fixtures use the same reversible save boundary as production. // NEW

@@ -63,9 +63,10 @@ export function validateWorkspaceIntent(state, proposal, canvas) { // CHANGE
 /** One coordinator-signed commit contains both the original signed edit and all encrypted derived effects. */ // CHANGE
 export function applyWorkspaceEffects(previous, changed, proposal, effects, canvas, acceptedAt = proposal.at) { // CHANGE
     if (effects === undefined) { if (proposal.kind === 'workspace-command' || proposal.kind === 'workspace-maintenance' || previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'save') error('The accepted owner command is missing its encrypted result.'); return changed; } // CHANGE
-    if (!Array.isArray(effects) || effects.length > 128 || new Set(effects.map(record => record?.id)).size !== effects.length || effects.some(record => !['vault', 'owner-workspace', 'wanted-capacity'].includes(record?.type))) error('Invalid accepted owner-workspace effects.'); // CHANGE
+    if (!Array.isArray(effects) || effects.length > 128 || new Set(effects.map(record => record?.id)).size !== effects.length || effects.some(record => !['vault', 'owner-workspace', 'wanted-capacity', 'farm-settings'].includes(record?.type))) error('Invalid accepted owner-workspace effects.'); // CHANGE
     if (proposal.kind !== 'workspace-command' && proposal.kind !== 'save' && proposal.kind !== 'workspace-maintenance') error('This operation cannot derive owner-workspace effects.'); // CHANGE
     if (proposal.kind === 'workspace-command' && !effects.some(record => record.id === workspaceId(proposal.workspace.scope))) error('The owner command changed a different workspace.'); // CHANGE
+    if (effects.some(record => record.type === 'farm-settings') && (proposal.kind !== 'workspace-command' || !workspacePrincipal(previous, canvas, proposal.userId, proposal.deviceId, proposal.workspace.scope.ownerIdentityId, acceptedAt).user.admin)) error('Only project administrators can set farm options.');
     if (effects.some(record => record.type === 'wanted-capacity') && proposal.kind !== 'workspace-command') error('Only the signed owner request can derive wanted capacity.'); // CHANGE
     let next = changed; // CHANGE
     for (const record of effects) { // CHANGE
@@ -201,7 +202,15 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
             if (importing && (Object.keys(intent.command.value?.seeds?.reservations || {}).length || Object.keys(intent.command.value?.seeds?.receipts || {}).length)) error('Standalone setup cannot import Exchange obligations or receipts.'); // CHANGE
             const facts = domain(() => ownerFacts(changed.xml, selected.ownerIdentityId)); let next = maintenance?.next, tasks = [], csaCalendar = false; // CHANGE
             if (proposal.kind === 'save') await validateSourceLocations(previous, changed.xml, selected, current.value, facts); // CHANGE
-            if (intent?.command.kind === 'seed-request.withdraw') { // CHANGE
+            if (intent?.command.kind === 'farm.settings') {
+                const { user } = workspacePrincipal(previous, canvas, proposal.userId, proposal.deviceId, selected.ownerIdentityId, acceptedAt);
+                if (!user.admin) error('Only project administrators can set farm options.');
+                const { farm, address } = intent.command;
+                domain(() => globalThis.TrellisFulfillmentCore.policy(farm));
+                if (farm.revision !== (previous.exchangeRecords?.['farm-settings']?.revision || 0) + 1) error('Farm settings changed. Refresh before saving.');
+                if (typeof address !== 'string' || address.length > 500 || farm.pickup && !address.trim()) error('Enter a private pickup address.');
+                next = structuredClone(current.value);
+            } else if (intent?.command.kind === 'seed-request.withdraw') { // CHANGE
                 withdrawal = await withdrawnRequest(previous, current.value, selected, proposal, intent.command, acceptedAt); // CHANGE
                 next = withdrawal.next; // CHANGE
             } else if (intent?.command.kind === 'inventory') { // CHANGE
@@ -283,9 +292,31 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
                 if (record) add(record); // CHANGE
             } // CHANGE
             if (intent) { // CHANGE
-                const outcomeId = 'workspace-outcome-' + digest(proposal.id), outcome = { version: 2, kind: 'workspace-outcome', operationId: proposal.id, intentHash: proposal.workspace.intentHash, intent, ...(signedSeedRequest ? { signedSeedRequest, communityEntry } : {}) }, head = { id: outcomeId, ...await vault.sealHead(outcome, outcomeId, ring) }; // CHANGE
+                let pickupAddress;
+                const approval = intent.command.kind === 'inventory' && intent.command.inventory;
+                if (approval?.pickupRevision !== undefined) {
+                    const farm = previous.exchangeRecords?.['farm-settings'];
+                    if (approval.kind !== 'approve' || !approval.commitments?.length || !farm?.farm.pickup || farm.revision !== approval.pickupRevision) error('Review current pickup terms before approving.');
+                    pickupAddress = (await vault.openAcceptedHead(farm, digest(canonical(farm)), ring)).address;
+                }
+                const outcomeId = 'workspace-outcome-' + digest(proposal.id), outcome = { version: 2, kind: 'workspace-outcome', operationId: proposal.id, intentHash: proposal.workspace.intentHash, intent, ...(pickupAddress ? { pickupAddress } : {}), ...(signedSeedRequest ? { signedSeedRequest, communityEntry } : {}) }, head = { id: outcomeId, ...await vault.sealHead(outcome, outcomeId, ring) }; // CHANGE
                 const address = await archive.storeHead(head); next.historyRoot = (await archive.prepare(next.historyRoot || null, outcomeId, address)).afterRoot; // CHANGE: exact source-command recovery survives successor adoption without retaining a lifetime command map.
             } // CHANGE
+            if (intent?.command.kind === 'farm.settings') {
+                const { farm, address } = intent.command, key = 'farm-settings', priorFarm = previous.exchangeRecords?.[key];
+                const recipients = [...ownerEndpoints];
+                for (const admin of inspectDiagram(previous.xml).store.users) {
+                    if (admin.admin && !admin.disabled && admin.portableIdentityId && admin.portableIdentityId !== selected.ownerIdentityId)
+                        recipients.push(...await transport.workspaceRecipients(canvas, state, admin.portableIdentityId));
+                }
+                const privateTerms = { address, revision: farm.revision };
+                const record = { id: key, type: key, garden: { diagramId: canvas.diagramId }, farm, revision: farm.revision,
+                    previousDigest: digest(canonical(priorFarm || null)), requestHash, preparedPosition: position(previous),
+                    farmView: await transport.seal(privateTerms, recipients, 'farm-view-' + canvas.shareId),
+                    ...await vault.sealHead(privateTerms, key, ring) };
+                if (state.exchangeArchiveRoot) record.archiveChange = { ...await archive.prepare(state.exchangeArchiveRoot, key, null), archived: false };
+                add(record);
+            }
             const ownerView = ownerEndpoints.length ? await transport.seal(next, ownerEndpoints, 'owner-workspace-' + id) : undefined; // CHANGE
             csaCalendar ||= Object.values(next.plans).some(plan => plan.csa?.enabled || Object.hasOwn(plan.csa || {}, 'recurrence')); // NEW: cached CSA work discovery survives unrelated workspace saves.
             const record = { id, type: 'owner-workspace', workspace: selected, ownerEndpoints, ...(csaCalendar ? { csaCalendar: 1 } : {}), ...(ownerView ? { ownerView } : {}), revision: (prior?.revision || 0) + 1, previousDigest: digest(canonical(prior || null)), requestHash, preparedPosition: position(previous), ...await vault.sealHead(next, id, ring) }; // CHANGE
@@ -301,12 +332,19 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
         if (!address) return null; // CHANGE
         const head = await archive.readHead(address), result = await vault.openAcceptedHead(head, address, await vault.load(state)); // CHANGE
         if (result?.kind !== 'workspace-outcome' || result.operationId !== operationId || digest(canonical(result.intent)) !== result.intentHash) error('The exact owner outcome changed its accepted identity.'); // CHANGE
-        return includeRequest ? { intent: result.intent, signedSeedRequest: result.signedSeedRequest, communityEntry: result.communityEntry } : result.intent; // CHANGE // CHANGE
+        return includeRequest ? { intent: result.intent, pickupAddress: result.pickupAddress, signedSeedRequest: result.signedSeedRequest, communityEntry: result.communityEntry } : result.intent; // CHANGE // CHANGE
     } // CHANGE
     async function sealMaintenance(state, maintenance) { // CHANGE
         if (maintenance.kind !== 'amendment') return maintenance; // CHANGE
         const { plan } = maintenance, recipients = state.exchangeVault?.recipients || [await transport.endpoint()]; // CHANGE
         return { ...amendmentCommandIdentity(maintenance), certificate: maintenance.certificate, planEnvelope: await transport.seal(plan, recipients, 'amendment-source-' + canvas.shareId) }; // CHANGE
     } // CHANGE
-    return { read, prepare, outcome, settledAgreement, maintained, sealMaintenance }; // CHANGE
+    async function farmAddress(state, principal, deviceId) {
+        const head = state.exchangeRecords?.['farm-settings'];
+        if (!head || !principal.user.admin) return undefined;
+        if (deviceId === canvas.coordinatorDeviceId) return (await vault.openAcceptedHead(head, digest(canonical(head)), await vault.load(state))).address;
+        if (head.farmView.payload.envelopes.some(e => e.deviceId === deviceId)) return (await transport.open(head.farmView, 'farm-view-' + canvas.shareId)).address;
+        return null;
+    }
+    return { read, farmAddress, prepare, outcome, settledAgreement, maintained, sealMaintenance }; // CHANGE
 } // CHANGE

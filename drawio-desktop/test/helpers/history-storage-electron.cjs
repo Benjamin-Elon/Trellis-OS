@@ -14,6 +14,15 @@ app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1200, height: 760, webPreferences: { sandbox: false, nodeIntegration: true, contextIsolation: false, backgroundThrottling: false } }); // NEW
     const run = code => win.webContents.executeJavaScript(code), load = name => run(read(name) + '\n;void 0;'); // NEW
     const settle = () => run('new Promise(resolve=>setTimeout(resolve,200))'); // NEW
+    async function resize(width) {
+        // A hidden window can deliver Chromium's resize after the native setSize call returns.
+        await run(`window.resized = new Promise(resolve => {
+            const timer = setTimeout(() => resolve(false), 5000);
+            window.addEventListener('resize', () => { clearTimeout(timer); resolve(true); }, { once: true });
+        }); void 0;`);
+        win.setSize(width, 760);
+        assert.equal(await run('window.resized'), true, 'Chromium received resize to ' + width);
+    }
     async function snapshot(name) { // NEW
         await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); // NEW
         fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
@@ -22,6 +31,8 @@ app.whenReady().then(async () => { // NEW
         fs.mkdirSync(output, { recursive: true }); // NEW
         for (const usersFirst of [true, false]) { // NEW
             await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html><html style="color-scheme:light"><head><meta charset="utf-8"></head><body class="geEditor" style="margin:0;height:100vh;font:13px Arial,sans-serif"><div class="geMenubarContainer" id="header"><div class="geFilenameContainer">Garden plan.drawio</div><div class="geMenubar" id="menubar"><a class="geItem" tabindex="0">Open</a><a class="geItem" tabindex="0">Edit</a><a class="geItem" tabindex="0">View</a><a class="geItem" tabindex="0">Arrange</a><a class="geItem" tabindex="0">Extras</a><a class="geItem" tabindex="0">Help</a><div class="geStatus"><span>All changes saved</span></div><div class="geButtonContainer"><button>Share</button></div></div></div><div class="geToolbarContainer" id="toolbar"><span style="padding:0 12px">100%　↶　↷　│　＋</span></div><div style="grid-row:3;grid-column:1/-1;display:flex;min-height:0"><div id="graph" tabindex="0" style="flex:1;position:relative;background:repeating-linear-gradient(0deg,transparent,transparent 19px,#eee 20px),repeating-linear-gradient(90deg,#fff,#fff 19px,#eee 20px)"></div><div id="format" style="width:240px;border-left:1px solid #ccc;padding:12px;box-sizing:border-box">Diagram<br><br>Grid　☑<br><br>Page View　☑</div></div></body></html>`)); // NEW
+            // Each plugin ordering starts a fresh renderer with its own history token sequence.
+            service.forget(win.webContents.id);
             await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); await load('mxgraph/mxClient.js'); // NEW
             for (const source of [...runtimeScripts(), ...historyScripts()]) await run(source + '\n;void 0;'); // NEW
             await load('js/trellis-popup.js'); // CHANGE: use the same top-layer presentation as the desktop.
@@ -79,9 +90,10 @@ app.whenReady().then(async () => { // NEW
             await run('button.click();void 0;'); await settle(); assert.equal(await run("popover.matches(':popover-open')"), true, 'Storage reopens deliberately'); // CHANGE
             await run("events.fireEvent(new mxEventObject('fileLoaded'));void 0;"); await settle(); assert.equal(await run("popover.hidden&&!popover.matches(':popover-open')"), true, 'document changes release the top layer'); // CHANGE
             await run('button.click();void 0;'); await settle(); // CHANGE
-            win.setSize(420, 760); await settle(); assert.equal(await run('button.hidden&&popover.hidden'), true); // NEW
+            assert.doesNotMatch(await run('button.textContent'), /error/i);
+            await resize(420); assert.equal(await run('button.hidden&&popover.hidden'), true);
             if (usersFirst) await snapshot('narrow'); // NEW
-            win.setSize(1200, 760); await settle(); assert.equal(await run('!button.hidden'), true); // NEW
+            await resize(1200); assert.equal(await run('!button.hidden'), true);
             await run('button.click();void 0;'); await settle(); // CHANGE
             const historyPoint = await run("(()=>{const link=popover.querySelector('.trellis-history-storage-link'),r=link.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(!link.contains(document.elementFromPoint(x,y)))throw Error('View history is covered');return{x,y}})()"); // CHANGE
             for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(historyPoint.x), y: Math.round(historyPoint.y), button: 'left', clickCount: 1 }); await settle(); // CHANGE: verify the action through Chromium rather than a synthetic click.

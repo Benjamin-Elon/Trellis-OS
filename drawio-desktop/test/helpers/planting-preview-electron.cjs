@@ -16,11 +16,17 @@ app.whenReady().then(async () => { // CHANGE
     const win = new BrowserWindow({ show: false, width: 1000, height: 750, webPreferences: { sandbox: false, backgroundThrottling: false } }); // CHANGE
     try { // CHANGE
         const host = path.join(profile, 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:900px;height:650px;overflow:auto"></div></body>'); await win.loadFile(host); // CHANGE: captured native definitions use the application's secure file-origin crypto API.
-        await win.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // CHANGE
-        const webapp = path.join(root, 'drawio/src/main/webapp'); // CHANGE
-        await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
-        await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8')); // CHANGE
-        await win.webContents.executeJavaScript('window.measurePreviewGeometry=' + measurePreviewGeometry.toString() + '; void 0;'); // CHANGE: expose measurements without returning an unclonable function over Electron IPC.
+        const webapp = path.join(root, 'drawio/src/main/webapp');
+        // Each rotation runs in a new renderer with its own globals.
+        async function loadPreviewRuntime(target) {
+            const run = script => target.webContents.executeJavaScript(script);
+            await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;');
+            await run(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8'));
+            await run(require('./fixture-source.cjs').pluginRuntime());
+            await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8'));
+            await run('window.measurePreviewGeometry=' + measurePreviewGeometry.toString() + '; void 0;');
+        }
+        await loadPreviewRuntime(win);
         await win.webContents.executeJavaScript(` // CHANGE
             window.graph = new mxGraph(document.getElementById('graph')); // CHANGE
             graph.isSpecialColor=()=>false; // CHANGE
@@ -398,10 +404,8 @@ app.whenReady().then(async () => { // CHANGE
             const angleWindow=new BrowserWindow({show:false,width:1000,height:750,webPreferences:{sandbox:false,backgroundThrottling:false}}); // CHANGE
             try { // CHANGE
                 await angleWindow.loadFile(host); // CHANGE: each isolated graph window uses the same secure fixture host.
-                await angleWindow.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true;'); // CHANGE: geometry-only windows use the existing explicit model-test scheduler surface. // CHANGE
-                await angleWindow.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); // CHANGE: each isolated renderer needs the same production preference dependency as the primary preview window.
-                await angleWindow.webContents.executeJavaScript(fs.readFileSync(path.join(webapp,'mxgraph/mxClient.js'),'utf8')); // CHANGE
-                await angleWindow.webContents.executeJavaScript('window.measurePreviewGeometry=' + measurePreviewGeometry.toString() + '; void 0;'); // CHANGE
+                await angleWindow.webContents.executeJavaScript('window.__TRELLIS_PLANTING_SCHEDULER_TEST__=true;');
+                await loadPreviewRuntime(angleWindow);
                 await angleWindow.webContents.executeJavaScript(` // CHANGE
                     window.graph=new mxGraph(document.getElementById('graph'));graph.isSpecialColor=()=>false; // CHANGE
                     graph.convertValueToString=cell=>cell.value?.getAttribute?cell.value.getAttribute('label')||'':String(cell.value||''); // CHANGE

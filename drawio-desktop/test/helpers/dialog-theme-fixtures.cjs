@@ -51,6 +51,7 @@ async function panelSnapshots(t, shared, output) { // NEW
     const actions = new Map(); h.ui.actions = { get: key => actions.get(key), addAction(key, funct) { const action = { funct }; actions.set(key, action); return action; } }; // NEW
     h.ui.showDialog = (node, width, height) => { const shell = doc.createElement('div'); shell.className = 'geDialog'; shell.style.cssText = 'position:fixed;left:24px;top:24px;padding:12px;width:' + width + 'px;height:' + height + 'px;overflow:auto'; shell.append(node); doc.body.append(shell); h.ui.dialog = { container: shell }; }; // NEW
     h.ui.hideDialog = () => h.ui.dialog?.container.remove(); // NEW
+    w.eval(require('./fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Task_Manager.js'), 'utf8')); // NEW
     const module = h.vertex('theme-tasks', null, { task_module: '1', label: 'Garden tasks' }); // NEW
     const result = h.graph.__trellisTaskManager.ensureMainBoardInTaskModule(module), board = result?.board || result; // NEW

@@ -59,6 +59,16 @@ module.exports = async function gardenLoading({ window, until, profile, output }
     assert.ok(accessHandler); const holdAccess = (event, args) => { if (args.action === 'trellisIdentity' && args.method === 'getSession') { accessReplies.push(() => accessHandler(event, args)); return; } return accessHandler(event, args); }; // NEW
     accessIpc.removeListener('rendererReq', accessHandler); accessIpc.on('rendererReq', holdAccess); // NEW
     try { // NEW
+        await run(`(() => {
+            const editor=smokeUi.editor, original=editor.setStatus;
+            window.gardenUnavailableSeen=false;
+            editor.setStatus=function(message,...args) {
+                if (String(message).includes('Garden unavailable')) gardenUnavailableSeen=true;
+                return original.call(this,message,...args);
+            };
+            window.restoreGardenStatus=()=>{ editor.setStatus=original; };
+            TrellisPreferences.install(smokeUi).bucket('appearance',[],{global:true}).patch({canvasView:'Aerial'});
+        })()`);
         await run(`window.accessDenialSeen=false;window.accessObserver=new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1&&(node.matches('.trellis-users-access-unavailable')||node.querySelector('.trellis-users-access-unavailable')))accessDenialSeen=true;});accessObserver.observe(document.body,{childList:true,subtree:true});window.loadingResult=null;TrellisGardenHome.openPath(smokeUi,${JSON.stringify(project.path)}).then(value=>loadingResult=value,error=>loadingResult=String(error));void 0;`); // NEW
         await until(() => accessReplies.length > 0 && run(`!!document.querySelector('.trellis-garden-loading')&&smokeUi.getCurrentFile()!=null`), 'garden membership IPC held', 20000); // NEW
         await new Promise(resolve => setTimeout(resolve, 250)); // NEW: permit deferred startup callbacks and multiple Chromium paints.
@@ -82,9 +92,12 @@ module.exports = async function gardenLoading({ window, until, profile, output }
             throw error;
         } // NEW
         assert.equal(await run(`Trellis.users.isLoggedIn()&&!document.querySelector('.trellis-users-access-overlay,.trellis-garden-loading')&&!accessDenialSeen`), true); // NEW
+        await wait(`smokeUi.editor.graph.__trellisGeographic?.active() && document.querySelector('.trellis-map-surface canvas') &&
+            document.querySelector('.trellis-garden-dashboard-picker-name')?.textContent==='Select garden…'`, 'unselected Aerial overview');
+        assert.equal(await run('gardenUnavailableSeen || !!smokeUi.editor.graph.__trellisGeographic.focused()'), false);
     } finally { // NEW
         accessIpc.removeListener('rendererReq', holdAccess); if (!accessIpc.listeners('rendererReq').includes(accessHandler)) accessIpc.on('rendererReq', accessHandler); accessReplies.splice(0).forEach(reply => reply()); releaseIdentityStatuses(); // CHANGE
-        await run(`window.accessObserver?.disconnect();void 0;`); // NEW
+        await run(`window.accessObserver?.disconnect();window.restoreGardenStatus?.();void 0;`);
     } // NEW
     // NEW: create through the shipped Projects action and hold real reference preparation behind one opaque cover.
     const { ipcMain } = require('electron'), [handler] = ipcMain.listeners('rendererReq'); let releaseCreation, releaseCities, releaseTemplates, creationCalls = 0, holdCities = true, holdTemplates = true; // CHANGE

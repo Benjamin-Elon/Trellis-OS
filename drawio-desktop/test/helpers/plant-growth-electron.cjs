@@ -25,6 +25,7 @@ app.whenReady().then(async () => { // NEW
             window.Draw={loadPlugin:callback=>callback(ui)}; void 0; // NEW
         `); // NEW
         await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW
+        await win.webContents.executeJavaScript(require('./fixture-source.cjs').pluginRuntime());
         for (const file of ['Garden_Scheduler_Shared_Core.js', 'Planting_Group.js', 'Garden_Dashboard.js', 'Vertex_Linking_Standalone.js']) await win.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', file), 'utf8')); // CHANGE: load the real link-visibility owner too.
         const result = await win.webContents.executeJavaScript(` // NEW
             (async()=>{ // NEW

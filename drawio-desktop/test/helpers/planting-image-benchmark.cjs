@@ -69,6 +69,7 @@ app.whenReady().then(async () => { // NEW
         fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:relative;width:1260px;height:880px;overflow:auto"></div></body>'); // NEW
         await win.loadFile(host); // NEW
         await win.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
+        await win.webContents.executeJavaScript(require('./fixture-source.cjs').pluginRuntime());
         await load('mxgraph/mxClient.js'); // NEW
         await win.webContents.executeJavaScript([ // NEW
             "window.Graph=mxGraph; window.Editor={}; window.mxUtils.isNode=mxUtils.isNode;", // NEW

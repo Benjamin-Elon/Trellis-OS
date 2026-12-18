@@ -209,3 +209,19 @@ jobs:
       - name: Build and publish assets
         working-directory: drawio-desktop
         run: ${{ matrix.command }} # CHANGE: hosted mail credentials never enter the desktop build.
+
+  checksums:
+    name: Verify draft downloads and attach SHA256SUMS
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Hash the complete draft package set
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/scripts/release-checksums.cjs

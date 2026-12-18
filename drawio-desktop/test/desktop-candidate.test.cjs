@@ -54,6 +54,35 @@ test('candidate CI is branch-only, nonpublishing, native, and retains only repor
     }
 });
 
+test('draft checksums require all architectures and reject incomplete or changed packages', async t => {
+    const { requiredAssets, packages, checksums } = require('../../.github/scripts/release-checksums.cjs');
+    const { version } = require('../package.json');
+    const names = requiredAssets(version);
+    assert.equal(names.length, 15);
+    const digest = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+    const assets = names.map((name, i) => ({ name, id: 'pkg-' + i, state: 'uploaded', size: 3, digest: 'sha256:' + digest }));
+    const draft = { isDraft: true, tagName: 'v' + version, assets };
+    const files = packages(draft, version);
+    assert.throws(() => packages({ ...draft, isDraft: false }, version), /published/);
+    assert.throws(() => packages({ ...draft, tagName: 'v0.0.0' }, version));
+    for (const asset of assets) {
+        assert.throws(() => packages({ ...draft, assets: assets.filter(other => other !== asset) }, version), /exactly one/);
+    }
+    assert.throws(() => packages({ ...draft, assets: assets.concat(assets[0]) }, version), /exactly one/);
+    assert.throws(() => packages({ ...draft, assets: [{ ...assets[0], state: 'new' }, ...assets.slice(1)] }, version), /Incomplete/);
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'trellis-checksums-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    for (const file of names) fs.writeFileSync(path.join(dir, file), 'abc');
+    assert.equal(await checksums(dir, files), names.map(name => digest + '  ' + name + '\n').join(''));
+    fs.writeFileSync(path.join(dir, names[0]), 'bad');
+    await assert.rejects(checksums(dir, files), /Wrong digest/);
+    fs.writeFileSync(path.join(dir, names[0]), 'ab');
+    await assert.rejects(checksums(dir, files), /Wrong size/);
+    const workflow = require('js-yaml').load(fs.readFileSync(path.join(root, '../.github/workflows/release.yml'), 'utf8'));
+    assert.deepEqual(workflow.jobs.checksums.needs, ['validate', 'build']);
+    assert.ok(workflow.jobs.checksums.steps.some(step => step.run === 'node .github/scripts/release-checksums.cjs'));
+});
+
 test('a modified ASAR payload cannot qualify even when its header and file length match', async t => {
     const asar = require('@electron/asar');
     const { verifyIntegrity } = require('../scripts/inspect-desktop-archive.cjs');

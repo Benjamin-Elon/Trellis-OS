@@ -35,6 +35,8 @@ Use separate source directories for tests and packaging. Do not change the sourc
 
 No platform requires publisher signing for this release. Publish the SHA-256 digest of each artifact, verify its archive and warn about unknown publishers and unnotarized Mac downloads. A warning alone is expected; failure to install or launch normally blocks the release. Do not turn off operating system protections.
 
+The stable draft workflow downloads all 14 desktop packages and the AppImage integration bundle and attaches SHA256SUMS. Require a successful checksums job after the last build or asset replacement, then independently compare the files tested on each OS with that manifest. Do not publish a draft with missing, stale or mismatching checksums.
+
 ## Cross-device walkthrough
 
 Use independent disposable accounts on separate computers. Create a garden with a scaled bed, plantings and a schedule. Compare dates, area and exported quantities. Switch Map and Diagram modes and verify saved placement after reopening. Edit from both machines, disconnect during submission, revoke a role, transfer authority, reconnect and compare documents, permissions and signed receipts. Confirm rejected edits have no stock effect and accepted transfers settle once. Withdraw an exact location and verify the shared view updates after synchronization. Switch identities and verify private caches remain separate. Test recovery from an interrupted save and a backup. Exercise seller contributions using synthetic records only.

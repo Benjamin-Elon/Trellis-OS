@@ -637,6 +637,7 @@ function makeHarness(options = {}) {
     if (options.beforeInstall) options.beforeInstall({ board, stagedLane, stagedCard, card1, addCell: add }); // NEW: simulate saved projection caches before a fresh plugin session starts.
     vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     context.window.TrellisLocalView={install:() => ({registerPresentation(_name,adapter) { const api={refresh:() => adapter.restore()}; api.refresh(); return api; }})}; // NEW: renderer contract; canonical/Undo assertions live in shipped-mxGraph fixtures.
+    vm.runInContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-popup.js'), 'utf8'), context); // NEW: exercise the desktop dependency without changing unrelated legacy fixture assertions.
     vm.runInContext(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-overlay-viewport.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(TASK_MANAGER_PATH, "utf8"), context, { filename: TASK_MANAGER_PATH });

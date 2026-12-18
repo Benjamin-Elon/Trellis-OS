@@ -13,4 +13,11 @@ function runScript(file, context) {
     return scripts.get(file).runInContext(context);
 }
 
-module.exports = { source, runScript };
+// Standalone fixtures skip index.html. Supply the same shared editor scripts, in production order.
+function pluginRuntime() {
+    const path = require('node:path');
+    return ['spatial', 'plugin-ui', 'task-overlay'].map(name =>
+        source(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-' + name + '.js'))).join('\n');
+}
+
+module.exports = { source, runScript, pluginRuntime };

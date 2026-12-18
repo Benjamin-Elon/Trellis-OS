@@ -67,7 +67,18 @@ test('native CSA owner and independent subscriber publish enroll message allocat
     f.alice.runtime.start();
     await runtimeOperation('CSA publish through production facade', () => submit(alice, { kind: 'csa.publish', communityId: f.entry.id, operationId: 'native-publish', data: { ...f.data, id: seasonId } }));
     await waitForRuntime('CSA directory offer', async () => (await bob.list({ communityId: f.entry.id })).offers.some(row => row.id === seasonId));
+    const before = (await bob.list({ communityId: f.entry.id })).offers.find(row => row.id === seasonId);
+    const matchingSession = { identityId: 'bob', generation: 1 };
+    assert.equal(await bob.basket(before, matchingSession), null);
+    const previewBasket = await alice.read({ seasonId, method: 'basketPreview' });
+    await submit(alice, { kind: 'csa.basket.share', target: seasonId, operationId: 'native-basket', data: { enabled: true, previewDigest: previewBasket.previewDigest, offerRevision: before.offerRevision } });
+    await waitForRuntime('CSA reviewed basket revision', async () => (await bob.list({ communityId: f.entry.id })).offers.some(row => row.id === seasonId && row.offerRevision > before.offerRevision));
     const offer = (await bob.list({ communityId: f.entry.id })).offers.find(row => row.id === seasonId);
+    assert.equal(offer.basket, undefined);
+    const shared = await bob.basket(offer, matchingSession);
+    assert.equal(shared.pickups[0].items[0].qty, 1);
+    assert.equal((await bob.list({ communityId: f.entry.id })).enrollments.length, 0);
+    assert.doesNotMatch(JSON.stringify(shared), /allocations|forecast|PRIVATE ADDRESS|enrollments|kgPerPlant|resources|recipe/);
     await runtimeOperation('CSA subscriber requests without producer canvas', () => submit(bob, { kind: 'csa.request', communityId: f.entry.id, target: seasonId, operationId: 'native-request', data: { id: 'native-enrollment', sizeId: 'base', count: 1, pickupId: 'pickup-2026-06-01', offerRevision: offer.offerRevision } }), 60000);
     await submit(alice, { kind: 'csa.decide', target: seasonId, operationId: 'native-accept', data: { enrollmentId: 'native-enrollment', accept: true } });
     const member = await bob.read({ seasonId });

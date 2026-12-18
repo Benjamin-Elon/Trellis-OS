@@ -23,6 +23,7 @@ async function initialize(win) { // NEW
     await run('const style=document.createElement("style");style.textContent=' + JSON.stringify(css) + ';document.head.appendChild(style);window.ui=new App();window.graph=ui.editor.graph;window.Draw={loadPlugin:callback=>callback(ui)};void 0'); // NEW
     const xml = '<mxfile><diagram id="fold-controls" name="Controls"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>'; // NEW
     await run('Promise.resolve(ui.fileLoaded(new LocalFile(ui,' + JSON.stringify(xml) + ',"Controls.drawio")))'); // NEW
+    await run(require('./fixture-source.cjs').pluginRuntime());
     for (const name of ['Trellis_UI_Cleanup.js', 'Modules_Standalone.js', 'Deep_Click_Through.js', 'Trellis_Context_Menu.js', ...(process.argv.includes('--linker-first') ? ['Vertex_Linking_Standalone.js', 'Planting_Group.js'] : ['Planting_Group.js', 'Vertex_Linking_Standalone.js'])]) await load('plugins/garden_planner_plugins/' + name); // CHANGE: the default desktop linker also responds to selection during release.
     await load('plugins/garden_planner_plugins/Garden_Task_Manager.js'); // CHANGE: task replay must coexist with the planting and linking plugins.
     await scenarios.initialize(run); // CHANGE: share the identical fixture through production startup.

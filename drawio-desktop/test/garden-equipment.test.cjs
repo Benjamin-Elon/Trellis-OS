@@ -105,6 +105,7 @@ function loadPlugin(options = {}) {
             })));
             const PRESETS = new Map(`);
     }
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(source, context, { filename: PLUGIN_PATH });
     for (const [kind, payload] of Object.entries(graph.__trellisEquipment.starterDefinitions())) moduleCell.value.setAttribute(kind, JSON.stringify(payload)); // CHANGE: new native garden fixtures start with explicit creation defaults.
     return { api: graph.__trellisEquipment, graph, model, root, moduleCell, taskCell, document, context, actions };

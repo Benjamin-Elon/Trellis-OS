@@ -4815,6 +4815,23 @@ test("Harvest-window suggestions synchronize visible Demand and CSA date control
     assert.deepEqual(Array.from(csaDates).map(input => input.value), ["2026-07-01", "2026-07-31", "2026-07-01", "2026-07-31"]);
 });
 
+test("Self Sufficiency shortages open farm matching for the same saved project and year", async t => {
+    const h = createYearPlannerHarness();
+    t.after(() => h.dom.window.close());
+    savePlan(h, 2026, plan => addSelfUse(plan, { qty: 100 }));
+    deferOwnerPlan(h);
+    h.graph.__trellisOwnerWorkspace.gardenRef = { diagramId: 'kitchen-garden' };
+    let route;
+    h.window.TrellisInventories = { openExchange: options => { route = options; } };
+    await h.openModal(2026);
+    await h.settle(60);
+    h.findButton('Find matching farm shares').click();
+    assert.equal(route.matchProjectId, 'kitchen-garden');
+    assert.equal(route.year, 2026);
+    assert.equal(route.matchCsa, true);
+    assert.equal(route.garden, h.moduleCell);
+});
+
 test("Self Sufficiency strip edits household fields, lines, package repair flow, and nutrition warnings", async t => {
     const harness = createYearPlannerHarness({
         nutritionByPlantIds: {

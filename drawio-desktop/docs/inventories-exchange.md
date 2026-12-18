@@ -1,5 +1,109 @@
 # Inventories and The Grand Exchange
 
+## Shipping, pickup and local delivery
+
+Open **The Grand Exchange → Settings** and choose a project. A project
+administrator can edit **Farm settings** once for all the project's gardens.
+Other members can review the public options. Use the listing preview to try
+a destination and example price before saving.
+
+- Under **Shipping**, search **Ships to** and check one or more countries.
+  Each group has its own fee and optional free-shipping threshold. A group
+  set to **Worldwide** covers all remaining countries. You can also offer free
+  shipping or ask buyers to request a quote.
+- **Local pickup** supports multiple weekly windows or pickup by appointment.
+  Use a general area and a city center for public distance estimates. Enter the
+  street address only in the private pickup field. Buyers see that address
+  after acceptance of a pickup agreement.
+- **Local delivery** uses a radius in miles, a fee, an order minimum and the
+  days you check. Farm shares follow the season calendar. A delivery fee applies
+  once per distribution, regardless of the number of shares.
+- Under **My receiving preferences**, choose your own country, city, methods,
+  pickup range and available days. Your private settings follow your signed-in
+  identity. Shipping requests include the destination country. The directory
+  excludes receiving preferences and private pickup addresses.
+
+A seed order combines compatible lines from one supplier inventory. Review
+the item subtotal, method, fee and total before sending. For **By quote**, use
+**Request private quote**. The seller replies in Member Hub with the reference
+and fee shown in the instructions. Select **Check for reply** and confirm the
+price before sending the seed request. An inquiry reserves no stock.
+
+**Supplies** combines packs across gardens and estimates the fee once for
+each supplier order. Place the order directly with the supplier. Changes to
+farm settings apply to new requests. Accepted agreements and published farm
+shares retain their terms.
+
+## Sourcing seeds for the year
+
+Open **Year Plan → Seed sourcing** to review the saved plan across your gardens.
+The annual total for a variety combines its growth stages. Outstanding scheduled
+sowings and the remaining published requirement can describe the same seeds,
+so Trellis uses the larger count. A completed sowing releases its planned
+requirement and deducts the quantity actually used.
+
+- **Adjust allocation** assigns a second variety of the same crop across the
+  year's sowings. Review any differences in the saved crop references first.
+  The allocation leaves planting names, the garden map and forecasts unchanged.
+- Agreed deliveries can cover a need before receipt. Pending requests are
+  shown separately. An assignment without backing stock or an active agreement
+  leaves a shortfall. Only received seeds are available for mixed sowings.
+- **Sown so far** shows recorded quantities. Use **Record sowing** for a linked
+  task on the current page and enter the date and each variety's actual count.
+  **Edit sowing** lets you correct the split or use **Undo sowing** to reopen
+  the task and restore both balances. In a managed garden, save the document
+  to commit the task and its inventory effects.
+
+**Exchange Home** and **Seeds → Matches** use the selected project and year.
+Choose all communities or filter to one. Exact varieties come first. When
+only 60 of 100 seeds are available, alternative varieties are suggested for
+the remaining 40. For equally useful offers, the lowest comparable total
+including fees wins. Ties favor gifts, then reciprocal swaps. Sales use the
+full advertised lot. **Needs confirmation** keeps uncertain options visible
+without counting them toward a shortage. Incompatible offers stay in Browse. **Supplies → Shopping list** keeps supplier packs and orders separate.
+
+Surplus suggestions require a posted want and exclude protected sowings and
+reserved stock. Reciprocal swaps require the same grower to offer a swap and
+request something you can spare. **Personal requests** covers your posted
+wants without a planned sowing and does not add shopping list demand.
+Matching reads member listings and authorized agreements. Annual requirements
+and assignments stay private. Suggestions never send a request, publish an
+offer or place an order automatically.
+
+## Matching farm shares to personal use
+
+In **Farm shares → Find a farm share**, select a household project and year.
+Matching uses the saved Year Planner plan and the signed-in owner's gardens in
+that project. Save changes to personal-use targets before refreshing. The
+Self Sufficiency shortage view can open the same search directly. Exchange
+Home shows a shortcut when a subscription could improve coverage.
+
+- Growers can open **Manage farm shares → Season settings → Share expected
+  basket contents**, review the scheduled recipes for every share size and
+  approve sharing. They can stop sharing in the same place. Quantities are
+  private by default. Community members request them through the authenticated
+  coordinator. The directory contains no basket quantities.
+- Annual coverage counts usable home production and known accepted pickups.
+  Pending requests and missed pickups contribute nothing. Elapsed weeks stay in
+  the annual calculation. Recommendations cover remaining weeks only. Moved
+  pickups use the new date, and storage follows the planner's shelf-life rules.
+  A plant quantity uses the household's own weight conversion where available.
+- **Best overall** divides useful additional kilograms by the remaining shortage
+  plus unused delivered kilograms. Within five percentage points of the best
+  score, lower seasonal cost wins, then lower excess, greater useful weight and
+  farm name. Other modes favor coverage, cost per useful kilogram or total cost.
+  A budget applies to recommendations in the preferred currency. Unconvertible
+  offers stay in separate price groups and cannot pass a budget check.
+- Change size, count or first pickup to recalculate locally. Compare up to four
+  alternatives against the same household. Each column assumes only that one
+  additional subscription. Grocery savings use saved package prices. Missing
+  inputs limit the estimate. Seasons without shared weights retain date-based
+  discovery.
+
+Review the original-currency quote before requesting enrollment. A request
+still requires grower approval. Offer changes or a capacity conflict require
+a fresh review. The household plan, budget, savings and rankings stay local.
+
 ## Integration into local main <!-- NEW -->
 
 The [main integration record](exchange-main-integration.md) describes the combined behavior and its separate regression evidence. Phase sign-offs below describe the historical Exchange worktree candidate. Garden editor drafts remain discarded under main's saved-content policy; durable Exchange transaction recovery is retained. <!-- NEW -->
@@ -12,7 +116,7 @@ The Grand Exchange opens a full-window workspace above the splash, garden or Yea
 
 The main button opens **Home** with actions that need attention, the next pickup, shortcuts and recent updates. Planner, activity and event links open the relevant tools directly. Available sections depend on the services in the current build.
 
-- **Seeds** has Find seeds, My listings and My exchanges. Browse available or wanted seeds and review the terms before sending a private request. To post publicly, choose Offer seeds or Ask for seeds, choose a community and garden, enter details and review the preview. Changing the browsing community leaves the publication audience intact. Crop thumbnails appear alongside names when artwork is available.
+- **Seeds** has Matches, Find seeds, My listings and My exchanges. Browse available or wanted seeds and review the terms before sending a private request. To post publicly, choose Offer seeds or Ask for seeds, choose a community and garden, enter details and review the preview. Changing the browsing community leaves the publication audience intact. Crop thumbnails appear alongside names when artwork is available.
 - **Farm shares** lets subscribers find a farm share, review enrollment costs and see upcoming pickups or a calendar in My subscriptions. Manage farm shares gives producers Pickup day, Subscribers and Season settings. New season uses a saved plan and its own community selector. Each subscriber conversation keeps its own draft. A pickup shows the share size and count effective for that scheduled pickup, including approved increases.
 - **Events & courses** has Browse and Manage. More filters narrows results by date, type, location, format or cost. For activities requiring registration, contact the organiser and wait for confirmation.
 - **Supplies** brings together Shopping list, Orders, Stock and Catalogues. Review combined quantities across all gardens before creating an order draft. Place or cancel the order directly with the supplier. Record the result and any deliveries in Orders, then confirm when stock has been updated.

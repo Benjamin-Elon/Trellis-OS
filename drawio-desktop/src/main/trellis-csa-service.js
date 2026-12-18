@@ -5,10 +5,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { canonical, digest, safeId } from './trellis-share-protocol.js';
 import { readJson } from './trellis-input-policy.js';
-import { writeAtomic } from './trellis-syncthing-service.js';
+import { writeAtomic } from './trellis-file-persistence.js';
 import { verifyCommunityAuthority } from './trellis-community-current-state.js';
 const collectionCommands = new Set(['csa.collect', 'csa.missed', 'csa.collection.correct']);
-const commands = new Set(['csa.availability', 'csa.publish', 'csa.withdraw', 'csa.republish', 'csa.correct', 'csa.capacity', 'csa.request', 'csa.request.withdraw', 'csa.decide', 'csa.increase', 'csa.apply', 'csa.message', 'csa.bulk', 'csa.pickup.change', 'csa.collect', 'csa.missed', 'csa.collection.correct', 'csa.end', 'csa.read', 'csa.unread']);
+const commands = new Set(['csa.basket.share', 'csa.availability', 'csa.publish', 'csa.withdraw', 'csa.republish', 'csa.correct', 'csa.capacity', 'csa.request', 'csa.request.withdraw', 'csa.decide', 'csa.increase', 'csa.apply', 'csa.message', 'csa.bulk', 'csa.pickup.change', 'csa.collect', 'csa.missed', 'csa.collection.correct', 'csa.end', 'csa.read', 'csa.unread']);
 const optional = filename => readJson(filename).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
 export function createCsaService({ identities, communities, now = Date.now }) {
     let queue = Promise.resolve(), catalogQueue = Promise.resolve(), refreshTask, pendingTask, cacheScope, expectedContacts = 0; const activityCache = new Map(); // NEW
@@ -89,9 +89,58 @@ export function createCsaService({ identities, communities, now = Date.now }) {
             try { const result = await read({ seasonId }); if (result.season) enrollments.push({ ...result, seasonId }); else errors.push({ seasonId, reason: 'Waiting for the CSA coordinator.' }); }
             catch (error) { errors.push({ seasonId, reason: error.message }); }
         }
-        let offers = [];
-        if (input.communityId) { const directory = await communities.exchangeDirectory({ communityId: input.communityId }); offers = directory.listings.filter(row => row.type === 'program' && row.visible !== false && row.csaRoute).map(row => ({ ...row, pickupDates: row.pickupDates.filter(pickup => pickup.opensAt > now()) })); }
-        unchanged(session); return { enrollments, offers, errors };
+        const result = new Map(), discoveryErrors = [];
+        const scopes = input.communityId ? [{ id: safeId(input.communityId) }] :
+            input.allCommunities ? (await communities.list({ scope: 'accessible' })).communities : [];
+        for (const community of scopes) {
+            const communityId = community.id;
+            try {
+                const cursors = new Set(), found = [];
+                let cursor;
+                do {
+                    unchanged(session);
+                    const page = await communities.exchangeDirectory({ communityId, ...(cursor ? { cursor } : {}) });
+                    for (const row of page.listings) {
+                        if (row.type !== 'program' || row.visible === false || !row.csaRoute) continue;
+                        found.push({ ...row, communityId, communityName: community.name || '',
+                            pickupDates: row.pickupDates.filter(pickup => pickup.opensAt > now()) });
+                    }
+                    cursor = page.next;
+                    if (cursor && cursors.has(canonical(cursor))) throw new Error('The community directory changed.');
+                    if (cursor) cursors.add(canonical(cursor));
+                } while (cursor);
+                for (const row of found) {
+                    const prior = result.get(row.id);
+                    if (!prior || prior.communityId === row.communityId && prior.offerRevision < row.offerRevision) result.set(row.id, row);
+                }
+            } catch (error) {
+                unchanged(session);
+                if (!input.allCommunities) throw error;
+                discoveryErrors.push({ communityId, reason: error.message });
+            }
+        }
+        unchanged(session);
+        return { enrollments, offers: [...result.values()], errors, ...(input.allCommunities ? { discoveryErrors } : {}) };
+    }
+
+    // Browsing must not add every advertised farm to the member's durable subscription contacts.
+    async function basket(offer, session) {
+        unchanged(session);
+        const communityId = offer.communityId, seasonId = offer.id;
+        const directory = await communities.exchangeDirectory({ communityId, listingIds: [seasonId], includeSources: true });
+        unchanged(session);
+        const facts = directory.facts || communityProofFacts(directory.proof, directory.entry);
+        const listing = directory.listings.find(row => row.id === seasonId && row.type === 'program');
+        if (!facts.member(session.identityId) || !listing?.visible || listing.offerRevision !== offer.offerRevision) return null;
+        const route = { ...listing.csaRoute, entry: directory.entry, evidence: facts.evidence(listing.csaRoute.anchor.shareId) };
+        const reply = await send(session, { seasonId, communityId, route, garden: listing.garden }, { method: 'basket' });
+        unchanged(session);
+        const value = reply.basket;
+        if (value?.seasonId !== seasonId || value.offerRevision !== offer.offerRevision) return null;
+        if (!Array.isArray(value.pickups) || !value.pickups.every(pickup => Array.isArray(pickup.items) &&
+            pickup.items.every(item => typeof item.cropRef === 'string' && typeof item.name === 'string' &&
+                Number.isFinite(item.qty) && item.qty > 0 && ['kg','plant'].includes(item.unit)))) return null;
+        return value;
     }
     async function checkPending(session) { // CHANGE
         unchanged(session); const pending = await load(session, 'pending', {}), results = [];
@@ -154,5 +203,5 @@ export function createCsaService({ identities, communities, now = Date.now }) {
         if (cacheScope !== canonical([session.identityId, session.generation])) return []; // NEW
         return [...activityCache.values()].flatMap(entry => entry.rows.map(row => ({ row, expires: entry.expires, authorized: () => { unchanged(session); return true; } }))); // NEW
     } // NEW
-    return { activityComplete: session => cacheScope === canonical([session.identityId, session.generation]) && activityCache.size === expectedContacts && [...activityCache.values()].every(entry => entry.expires > Date.now()), activityEntries, refreshActivity, command, read, list, pendingActions, retry, supported: () => true };
+    return { activityComplete: session => cacheScope === canonical([session.identityId, session.generation]) && activityCache.size === expectedContacts && [...activityCache.values()].every(entry => entry.expires > Date.now()), activityEntries, refreshActivity, command, read, list, basket, pendingActions, retry, supported: () => true };
 }

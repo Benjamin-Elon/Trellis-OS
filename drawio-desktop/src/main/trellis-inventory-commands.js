@@ -275,7 +275,7 @@ function approvedCommitments(command, context) { // NEW
 
 /** Pin public trust and explicitly approved source effects in the existing protected inventory receipt ledger. */ // NEW
 function authorizeAgreement(previous, inventory, command, context, proposal, canvas) { // CHANGE
-    requireThat(Object.keys(command).every(key => ['kind', 'garden', 'actorIdentityId', 'agreementId', 'termsDigest', 'communityProof', 'authorization', 'originAnchor', 'sources', 'commitments'].includes(key)), 'Agreement authorization cannot store private terms or supplied authority.'); // NEW
+    requireThat(Object.keys(command).every(key => ['kind', 'garden', 'actorIdentityId', 'agreementId', 'termsDigest', 'communityProof', 'authorization', 'originAnchor', 'sources', 'commitments', 'pickupRevision'].includes(key)), 'Agreement authorization cannot store private terms or supplied authority.'); // NEW
     const key = authorizationKey(command), prior = inventory.receipts[key], bootstrap = previous.community?.bootstrap?.payload?.data?.entry; // CHANGE
     requireThat(command.originAnchor && Array.isArray(command.sources) && command.sources.length > 0 && command.sources.length <= 128, 'Choose the pinned originating and source gardens.'); // CHANGE
     // Existing pins retain discovery provenance. Renewing current garden approval never reopens or expands that discovery decision. // NEW

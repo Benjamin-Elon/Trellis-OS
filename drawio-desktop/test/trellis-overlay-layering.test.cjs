@@ -205,10 +205,7 @@ test("custom Trellis dialogs render at the editor dialog layer", () => { // CHAN
     assert.match(yearPlanner, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(yearPlanner, /z-index:" \+ TRELLIS_DIALOG_Z \+ "/);
     const scheduler = readPlugin("Garden_Scheduler_Dialog.js");
-    assert.match(scheduler, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(scheduler, /function elevateTrellisDialog/);
-    assert.match(scheduler, /dlg\.container\.style\.zIndex = String\(TRELLIS_DIALOG_Z\)/);
-    assert.match(scheduler, /dlg\.bg\.style\.zIndex = String\(TRELLIS_DIALOG_Z - 1\)/);
     const readyScheduler = scheduler.slice(scheduler.indexOf('function createScheduler(')); // CHANGE: the native loading shell hands off to this same owner rather than creating a separate dialog layer.
     const showDialogCount = (readyScheduler.match(/ui\.showDialog\(/g) || []).length; // CHANGE
     const elevateCount = (readyScheduler.match(/elevateTrellisDialog\(ui\)/g) || []).length; // CHANGE
@@ -216,38 +213,27 @@ test("custom Trellis dialogs render at the editor dialog layer", () => { // CHAN
     assert.equal(elevateCount, showDialogCount + 1, "scheduler should elevate direct dialogs and its deferred loading handoff"); // CHANGE
     assert.match(readyScheduler, /showScheduler\(tabsContainer,[\s\S]*?elevateTrellisDialog\(ui\)/); // CHANGE: the deferred form keeps the ordinary owned-dialog layer.
     const taskManager = readPlugin("Garden_Task_Manager.js");
-    assert.match(taskManager, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(taskManager, /function elevateTaskManagerDialog\(\)/);
-    assert.match(taskManager, /dlg\.container\.style\.zIndex = String\(TRELLIS_DIALOG_Z\)/);
-    assert.match(taskManager, /dlg\.bg\.style\.zIndex = String\(TRELLIS_DIALOG_Z - 1\)/);
     assert.equal((taskManager.match(/ui\.showDialog\(/g) || []).length, 1);
     const gardenBeds = readPlugin("Garden_Beds.js");
-    assert.match(gardenBeds, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(gardenBeds, /function elevateBedConditionsDialog\(\)/);
-    assert.match(gardenBeds, /dlg\.container\.style\.zIndex = String\(TRELLIS_DIALOG_Z\)/);
-    assert.match(gardenBeds, /dlg\.bg\.style\.zIndex = String\(TRELLIS_DIALOG_Z - 1\)/);
     assert.equal((gardenBeds.match(/ui\.showDialog\(/g) || []).length, (gardenBeds.match(/elevateBedConditionsDialog\(\)/g) || []).length - 1);
     const plantTiler = readPlugin("Planting_Group.js");
-    assert.match(plantTiler, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(plantTiler, /function elevateTrellisDialog\(\)/);
-    assert.match(plantTiler, /dlg\.container\.style\.zIndex = String\(TRELLIS_DIALOG_Z\)/);
-    assert.match(plantTiler, /dlg\.bg\.style\.zIndex = String\(TRELLIS_DIALOG_Z - 1\)/);
     assert.equal((plantTiler.match(/ui\.showDialog\(/g) || []).length, (plantTiler.match(/elevateTrellisDialog\(\)/g) || []).length - 1);
     const irrigation = readPlugin("Garden_Irrigation_Planner.js");
-    assert.match(irrigation, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(irrigation, /function showDialog\(node, w, h\)[\s\S]*ui\.showDialog\(node, w, h, true, true\);[\s\S]*elevateTrellisDialog\(\);/);
     assert.match(irrigation, /function elevateTrellisDialog\(\)/);
-    assert.match(irrigation, /dlg\.container\.style\.zIndex = String\(TRELLIS_DIALOG_Z\)/);
-    assert.match(irrigation, /dlg\.bg\.style\.zIndex = String\(TRELLIS_DIALOG_Z - 1\)/);
     assert.equal((irrigation.match(/ui\.showDialog\(/g) || []).length, 1);
     const databaseTools = readPlugin("Trellis_Database_Tools.js");
-    assert.match(databaseTools, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(databaseTools, /function elevateTrellisDialog\(ui\)/);
     assert.match(databaseTools, /ui\.showDialog\(buildRestoreDialog\(ui\), 560, 320, true, true\);[\s\S]*elevateTrellisDialog\(ui\);/);
     const updatesLinks = readPlugin("Trellis_Updates_Links.js");
-    assert.match(updatesLinks, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(updatesLinks, /function elevateTrellisDialog\(ui\)/);
     assert.match(updatesLinks, /ui\.showDialog\(buildDialog\(ui\), 960, 620, true, true\);[\s\S]*elevateTrellisDialog\(ui\);/);
+    for (const plugin of [scheduler, plantTiler, taskManager, gardenBeds, irrigation, databaseTools, updatesLinks]) {
+        assert.ok(plugin.includes('TrellisPluginUI?.elevateDialog('));
+    }
     const dashboard = readPlugin("Garden_Dashboard.js");
     assert.match(dashboard, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(dashboard, /z-index:' \+ TRELLIS_DIALOG_Z \+ '/); // CHANGE: the dashboard's current overlay uses a single-quoted style string.
@@ -269,4 +255,13 @@ test("non-control graph overlays stay below controls", () => {
     assert.doesNotMatch(changeMap, /zIndex: 9999/);
     assert.doesNotMatch(changeMap, /zIndex: 9998/);
     assert.match(changeMap, /zIndex: String\(GRAPH_OVERLAY_Z\.ANNOTATION\)/);
+});
+
+test('shared dialog elevation keeps the backdrop immediately below the active dialog', () => {
+    const window = {};
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), { window });
+    const dialog = { bg: { style: {} }, container: { style: {} } };
+    window.TrellisPluginUI.elevateDialog({ dialog });
+    assert.equal(dialog.bg.style.zIndex, String(DIALOG_LAYER - 1));
+    assert.equal(dialog.container.style.zIndex, String(DIALOG_LAYER));
 });

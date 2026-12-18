@@ -474,17 +474,14 @@
                 } // CHANGE
             }
         }; // CHANGE
-        function registerMenu() { // NEW
-            root.TrellisContextMenu.install(ui); root.TrellisContextMenu.register({ // NEW
-                id: 'objectDetails', priority: 850, addItems(menu, clicked) { // NEW
-                    const cell = core.detailsOwner(clicked, model()); if (!cell) return; // NEW
-                    const policy = users(), editable = graph.isEnabled() && (!policy || !policy.canEditCell || policy.canEditCell(cell)); // NEW
-                    if (!hasContent(cell) && !editable) return; // CHANGE
-                    menu.addSeparator(); menu.addItem((hasContent(cell) ? editable ? 'Edit details…' : 'View details…' : 'Add details…') + (cell !== clicked ? ' (planting group)' : ''), null, () => open(cell)); // CHANGE
-                } // NEW
-            }); // NEW
-        } // NEW
-        if (root.TrellisContextMenu) registerMenu(); else mxscript('plugins/garden_planner_plugins/Trellis_Context_Menu.js', registerMenu); // NEW
+        root.TrellisPluginUI.registerContextMenu(ui, {
+            id: 'objectDetails', priority: 850, addItems(menu, clicked) { // NEW
+                const cell = core.detailsOwner(clicked, model()); if (!cell) return; // NEW
+                const policy = users(), editable = graph.isEnabled() && (!policy || !policy.canEditCell || policy.canEditCell(cell)); // NEW
+                if (!hasContent(cell) && !editable) return; // CHANGE
+                menu.addSeparator(); menu.addItem((hasContent(cell) ? editable ? 'Edit details…' : 'View details…' : 'Add details…') + (cell !== clicked ? ' (planting group)' : ''), null, () => open(cell)); // CHANGE
+            } // NEW
+        });
         requestRefresh(); // NEW
     } // NEW
 })(globalThis); // NEW

@@ -64,6 +64,15 @@
             assert(row.allocations.reduce((n, item) => n + item.quantity, 0) <= row.quantity * row.product.packQuantity + 1e-8, 'Garden allocations exceed the order.'); // NEW
             return row; // NEW
         })) }; // NEW
+        if (value.project) result.project=id(value.project);
+        if (value.fulfillment) {
+            const { revision, method, country, subtotal, fee, total }=value.fulfillment;
+            assert(Number.isSafeInteger(revision) && revision>0 && ['ship','delivery','pickup'].includes(method) &&
+                value.fulfillment.currency===result.currency && Number.isFinite(subtotal) && subtotal>=0 &&
+                Math.abs(subtotal-result.lines.reduce((n,line)=>n+line.product.price*line.quantity,0))<0.005 &&
+                (fee===null && total===null || Number.isFinite(fee) && fee>=0 && Number.isFinite(total) && Math.abs(total-subtotal-fee)<0.00001),'Review the supplier order total.');
+            result.fulfillment={revision,method,currency:result.currency,subtotal,fee,total,...(country?{country}: {})};
+        }
         assert(['draft', 'ordered', 'cancelled', 'received'].includes(result.status) && /^[A-Z]{3}$/.test(result.currency), 'Invalid order state or currency.'); // NEW
         return result; // NEW
     } // NEW
@@ -149,8 +158,8 @@
         return [...all.values()]; // NEW
     } // NEW
     /** Project requirements retain their garden identity, but stock pools and supplier packs are consumed only once. */ // NEW
-    function purchaseId(supplier, currency, product) { return JSON.stringify([supplier, currency, product.sku, product.ref, product.varietyRef, product.unit, product.packQuantity, product.price]); } // NEW
-    function bom(input, requirements, shared = [], stock = {}, projectDefaults) { // NEW
+    function purchaseId(supplier, currency, product, project='') { return JSON.stringify([...(project?[project]:[]),supplier, currency, product.sku, product.ref, product.varietyRef, product.unit, product.packQuantity, product.price]); } // NEW
+    function bom(input, requirements, shared = [], stock = {}, projectDefaults, delivery) { // NEW
         const state = normalize(input), catalogues = availableCatalogues(state, shared), remainingStock = new Map(), rows = [], groups = new Map(); // NEW
         const pools = state.orders.filter(order => order.status !== 'draft').flatMap(order => order.lines.map(line => ({ line, remaining: order.status === 'cancelled' ? 0 : Math.max(0, line.quantity * line.product.packQuantity - line.received) }))); // NEW
         const sorted = [...requirements].sort((a, b) => String(a.needDate || '9999').localeCompare(String(b.needDate || '9999')) || a.id.localeCompare(b.id)); // NEW
@@ -158,23 +167,49 @@
             const required = number(requirement.quantity, 'requirement'), known = own(stock, requirement.stockKey || resource(requirement)); // NEW
             const pool = requirement.stockKey || resource(requirement); // NEW
             if (known && !remainingStock.has(pool)) remainingStock.set(pool, Math.max(0, number(stock[pool], 'stock balance'))); // NEW
-            const available = Math.min(required, known ? remainingStock.get(pool) : number(state.manual[requirement.id] || 0, 'manual availability')); // NEW
+            const assigned = requirement.section === 'seeds' ? (requirement.substitute || 0) + (requirement.incoming || 0) : 0;
+            const available = Math.min(Math.max(0, required - assigned), known ? remainingStock.get(pool) : number(state.manual[requirement.id] || 0, 'manual availability'));
             if (known) remainingStock.set(pool, remainingStock.get(pool) - available); // NEW
-            const coverage = orderCoverage(pools, requirement, Math.max(0, required - available)), needed = Math.max(0, required - available - coverage.outstanding); // CHANGE
+            const coverage = orderCoverage(pools, requirement, Math.max(0, required - assigned - available)), needed = Math.max(0, required - assigned - available - coverage.outstanding); // CHANGE
             const selected = state.overrides[requirement.gardenKey] || projectDefaults || state.defaults; // NEW
             const eligible = catalogues.filter(cat => cat.section === requirement.section && (selected[cat.section] || []).includes(cat.id)).flatMap(cat => cat.items.filter(item => item.ref === requirement.ref && item.varietyRef === String(requirement.varietyRef || '') && item.unit === requirement.unit && (!item.availableFrom || !requirement.needDate || item.availableFrom <= requirement.needDate) && (!item.availableTo || !requirement.needDate || item.availableTo >= requirement.needDate)).map(item => ({ catalogue: cat, product: item }))); // NEW
+            if (delivery) {
+                for (const option of eligible) {
+                    const {product,catalogue}=option;
+                    if (product.price==null || !product.packQuantity) continue;
+                    const subtotal=Math.ceil(needed/product.packQuantity)*product.price;
+                    option.subtotal=subtotal;
+                    option.method=globalThis.TrellisFulfillmentCore.options(delivery.farms.get(catalogue.id),delivery.preferences,subtotal,catalogue.currency,{needDate:requirement.needDate})[0];
+                }
+                eligible.sort((a,b)=>(a.method?.level??1)-(b.method?.level??1) || a.catalogue.currency.localeCompare(b.catalogue.currency) ||
+                    (a.method?.total??Infinity)-(b.method?.total??Infinity));
+            }
             const mapping = state.mappings[requirement.id] || state.mappings[JSON.stringify([requirement.gardenKey, resource(requirement)])] || state.mappings[resource(requirement)]; // CHANGE: planning selections apply to new plantings while garden overrides remain independent.
             let chosen = mapping && eligible.find(row => row.catalogue.id === mapping.catalogueId && row.product.id === mapping.productId && row.catalogue.revision === mapping.revision); // NEW
             const issue = requirement.issue || (coverage.reconciliation ? 'Inventory reconciliation needed' : known && state.manual[requirement.id] > 0 ? 'Review manual availability against recorded stock' : needed > 0 && !chosen ? 'Choose a supplier product' : chosen && !chosen.product.packQuantity ? 'Pack conversion needed' : ''); // CHANGE
             const row = { ...clone(requirement), required, available, manual: !known, onOrder: coverage.outstanding, needed, issue, eligible, chosen: chosen || null }; // NEW
             rows.push(row); // NEW
             if (!chosen || issue || needed <= 1e-8) continue; // NEW
-            const key = purchaseId(chosen.catalogue.supplier, chosen.catalogue.currency, chosen.product); // CHANGE: identical supplier products consolidate even when offered in multiple catalogues.
-            const group = groups.get(key) || { id: key, supplier: chosen.catalogue.supplier, currency: chosen.catalogue.currency, catalogueId: chosen.catalogue.id, product: chosen.product, section: requirement.section, allocations: [], needed: 0 }; // NEW
+            const project = delivery?.farms.has(chosen.catalogue.id) ? chosen.catalogue.projectId : '';
+            const key = purchaseId(chosen.catalogue.supplier, chosen.catalogue.currency, chosen.product, project); // CHANGE: identical supplier products consolidate even when offered in multiple catalogues.
+            const group = groups.get(key) || { id: key, ...(project ? {project}:{}), supplier: chosen.catalogue.supplier, currency: chosen.catalogue.currency, catalogueId: chosen.catalogue.id, product: chosen.product, section: requirement.section, allocations: [], needed: 0 }; // NEW
             group.needed += needed; group.allocations.push({ key: requirement.id, gardenKey: requirement.gardenKey, garden: requirement.garden, quantity: needed }); groups.set(key, group); // NEW
         } // NEW
         const purchases = [...groups.values()].map(group => { const packs = Math.ceil((group.needed - 1e-9) / group.product.packQuantity); return { ...group, packs, excess: Math.max(0, packs * group.product.packQuantity - group.needed), estimate: group.product.price === null ? null : Math.round(packs * group.product.price * 100) / 100 }; }); // NEW
-        return { rows, purchases, unresolved: rows.filter(row => row.issue), totals: purchases.reduce((total, row) => { if (row.estimate !== null) total[row.currency] = Math.round(((total[row.currency] || 0) + row.estimate) * 100) / 100; return total; }, {}) }; // NEW
+        if (delivery) {
+            const suppliers=new Map();
+            for(const row of purchases) {
+                const key=JSON.stringify([row.project||'',row.supplier,row.currency]);
+                if(!suppliers.has(key)) suppliers.set(key,[]);
+                suppliers.get(key).push(row);
+            }
+            for(const lines of suppliers.values()) {
+                const first=lines[0], farm=delivery.farms.get(first.catalogueId);
+                if (!farm || lines.some(row=>row.estimate===null)) continue;
+                first.methods=globalThis.TrellisFulfillmentCore.options(farm,delivery.preferences,lines.reduce((n,row)=>n+row.estimate,0),first.currency);
+            }
+        }
+        return { rows, purchases, unresolved: rows.filter(row => row.issue), totals: purchases.reduce((total, row) => { if (row.estimate !== null) total[row.currency] = Math.round(((total[row.currency] || 0) + row.estimate + (row.methods?.[0]?.fee || 0)) * 100) / 100; return total; }, {}) }; // NEW
     } // NEW
     /** Transplant completion mirrors seed usage, preserving the first historical baseline and reversible corrections. */ // NEW
     function reconcileStarters(input, tasks) { // NEW

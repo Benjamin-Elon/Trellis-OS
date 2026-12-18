@@ -37,7 +37,7 @@ export async function writeAtomic(filename, data, options = {}) { // CHANGE
 
 /** Link fully flushed immutable bytes without replacing an existing record, including competing retries. */ // CHANGE
 export async function writeImmutable(filename, value, options = {}) { // CHANGE
-    const { canonicalText = false, encoding = 'utf8', mode = 0o600, createParents = true, directoryMode, beforeCommit = () => {} } = options; // CHANGE
+    const { allowIdentical = true, canonicalText = false, encoding = 'utf8', mode = 0o600, createParents = true, directoryMode, beforeCommit = () => {} } = options; // CHANGE
     const serialized = canonicalText ? value : JSON.stringify(value); // CHANGE
     if (createParents) await fs.mkdir(path.dirname(filename), { recursive: true, ...(directoryMode === undefined ? {} : { mode: directoryMode }) }); // CHANGE
     const temporary = filename + '.' + crypto.randomUUID() + '.tmp'; let failure; // CHANGE
@@ -46,7 +46,12 @@ export async function writeImmutable(filename, value, options = {}) { // CHANGE
         if (options.mode !== undefined) await fs.chmod(temporary, mode); // CHANGE
         await beforeCommit(temporary); // CHANGE
         try { await fs.link(temporary, filename); } // CHANGE
-        catch (error) { if (error.code !== 'EEXIST' || !(await readBounded(filename, LIMITS.diagram, null)).equals(Buffer.from(serialized, encoding))) throw error; } // CHANGE: collision checks compare exact stored bytes for every supported encoding.
+        catch (error) { if (!allowIdentical || error.code !== 'EEXIST' || !(await readBounded(filename, LIMITS.diagram, null)).equals(Buffer.from(serialized, encoding))) throw error; } // CHANGE: collision checks compare exact stored bytes for every supported encoding.
     } catch (error) { failure = error; throw error; } // CHANGE
     finally { await removeTemporary(temporary, failure); } // CHANGE
 } // CHANGE
+
+/** Replace private JSON only after flushing it. The caller retains its own queue and session checks. */
+export function writeAtomicJson(filename, value, options) {
+    return writeAtomic(filename, JSON.stringify(value), options);
+}

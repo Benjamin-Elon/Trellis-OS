@@ -8,12 +8,8 @@ export async function readOptional(filename) { // NEW
     return readBoundedJson(filename) /* CHANGE */.catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
 } // NEW
 
-export async function atomicJson(filename, value) { // NEW
-    await fs.mkdir(path.dirname(filename), { recursive: true }); // NEW
-    const temporary = filename + '.' + crypto.randomUUID() + '.tmp'; // NEW
-    try { await fs.writeFile(temporary, JSON.stringify(value), { mode: 0o600, flush: true }); await fs.rename(temporary, filename); } // NEW
-    finally { await fs.rm(temporary, { force: true }); } // NEW
-} // NEW
+import { writeAtomicJson as atomicJson } from './trellis-file-persistence.js';
+export { atomicJson };
 
 /** Refuse links and special files; a retained folder never imports data through a junction. */ // NEW
 async function fingerprint(filename) { // NEW

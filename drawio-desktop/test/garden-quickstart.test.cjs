@@ -51,6 +51,7 @@ function fixture(options = {}) { // NEW
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/mxgraph/src/util/mxEvent.js'), 'utf8')); // NEW
     w.Editor = { moveImage: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' }; // NEW
     for (const name of ['trellis-popup.js', 'trellis-personal-preferences.js', 'trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // CHANGE: test the production popup lifecycle rather than a substitute.
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(source);
     const api = graph.__trellisQuickstart; // CHANGE
     Object.defineProperty(w.document, 'hidden', { get: () => false, configurable: true }); // CHANGE

@@ -8,6 +8,7 @@ async function schedulerFixture(t, plantOverrides = {}, { unpublished = false, r
     let api; t.after(() => api?.__testDispose()); // NEW: retire secondary callbacks before the native graph's teardown.
     const h = await fixture(t, unpublished ? { options: { now: () => 0 } } : undefined), w = h.w, graph = h.graph; // CHANGE: hold only the autosave clock when testing an unpublished garden.
     let garden = h.create('garden'); await h.settle(); if (!unpublished) await h.save(); graph.clearSelection(); await h.settle(); // CHANGE
+    w.eval(require('./fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Planting_Group.js'), 'utf8')); // CHANGE
     const value = w.mxUtils.createXmlDocument().createElement('object'); value.setAttribute('garden_bed', '1'); value.setAttribute('label', 'Scheduler bed'); // CHANGE
     let bed = graph.insertVertex(garden, null, value, 200, 200, 150, 300, 'dashed=1;'); await h.settle(); if (!unpublished) await h.save(); graph.clearSelection(); await h.settle(); // CHANGE

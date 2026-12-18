@@ -536,6 +536,7 @@ app.whenReady().then(async () => { // NEW
         `); // NEW
         await run('window.TrellisNarrationAssetBase=' + JSON.stringify(pathToFileURL(path.join(webapp, 'audio/narration/')).href)); // NEW
         for (const name of ['js/trellis-popup.js', 'js/trellis-personal-preferences.js', 'js/trellis-quickstart-catalog.js', 'js/trellis-narration-catalog.js', 'audio/narration/manifest.js', 'js/trellis-narration.js']) await run(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE: load the production popup dependency for hint checks.
+        await run(require('./fixture-source.cjs').pluginRuntime());
         if (process.argv.includes('--contextual-help')) {
             // Exercise Chromium's real external script loader twice, with one installed graph controller.
             const url = pathToFileURL(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Quickstart.js')).href;

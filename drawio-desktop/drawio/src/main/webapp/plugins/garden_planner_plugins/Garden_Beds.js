@@ -12,7 +12,6 @@ Draw.loadPlugin(function (ui) {
     const model = graph.getModel && graph.getModel();
     if (!model) return;
     const GRAPH_OVERLAY_Z = Object.freeze({ ANNOTATION: 10000, CONNECTION: 10010, CONTROL: 10020, CONTROL_TOP: 10030 });
-    const TRELLIS_DIALOG_Z = 2000000000;
     const BED_NAME_FALLBACK = "Garden Bed";
     const OVERLAY_MIN_WIDTH = 190;
     const OVERLAY_PADDING_X = 16;
@@ -175,10 +174,7 @@ Draw.loadPlugin(function (ui) {
     const BED_DRAG_SUPPRESS_THRESHOLD_PX = 4; // NEW
     const selectedBedOverlayDrag = { candidate: null, startPoint: null, suppressed: false }; // NEW
 
-    function isGardenBed(cell) {
-        if (!cell || !cell.getAttribute) return false;
-        return cell.getAttribute("garden_bed") === "1" || cell.getAttribute("gardenBed") === "1" || cell.getAttribute("is_garden_bed") === "1";
-    }
+    function isGardenBed(cell) { return window.TrellisSpatial.bed(cell); }
 
     function getCellAttr(cell, key, fallback) {
         if (!cell || !cell.getAttribute) return fallback || "";
@@ -635,16 +631,9 @@ Draw.loadPlugin(function (ui) {
         section.appendChild(row);
     }
 
-    function isGardenModule(cell) {
-        return !!cell && cell.getAttribute && cell.getAttribute("garden_module") === "1";
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
-    function findGardenModuleAncestor(cell) {
-        for (let cur = cell; cur; cur = model.getParent ? model.getParent(cur) : null) {
-            if (isGardenModule(cur)) return cur;
-        }
-        return null;
-    }
+    function findGardenModuleAncestor(cell) { return window.TrellisSpatial.gardenAncestor(model, cell, isGardenModule); }
 
     function resolveUnitSystem(cell) {
         const moduleCell = findGardenModuleAncestor(cell);
@@ -763,11 +752,7 @@ Draw.loadPlugin(function (ui) {
         return { units, section, refresh };
     }
 
-    function elevateBedConditionsDialog() {
-        const dlg = ui && ui.dialog;
-        if (dlg && dlg.bg && dlg.bg.style) dlg.bg.style.zIndex = String(TRELLIS_DIALOG_Z - 1);
-        if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
-    }
+    function elevateBedConditionsDialog() { window.TrellisPluginUI?.elevateDialog(ui); }
 
     /** Open the existing editor above an optional owning draft; notify it after each applied bed change. */ // CHANGE
     function showConditionEditorDialog(targetCell, options = {}) { // CHANGE

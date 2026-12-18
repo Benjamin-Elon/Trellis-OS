@@ -1,10 +1,10 @@
+import { sameGarden } from './trellis-garden-reference.js';
 /** Main-only inventory source operations use accepted garden receipts, including durable encrypted terminal rejection. */ // NEW
 import path from 'node:path'; // NEW
 import { canonical, digest, safeId } from './trellis-share-protocol.js'; // NEW
 import { createExchangeArchive } from './trellis-exchange-archive.js'; // NEW
 import { amendmentCommandIdentity } from './trellis-trade-amendment.js'; // CHANGE
 import { createExchangeVault } from './trellis-exchange-vault.js'; // NEW
-const sameGarden = (left, right) => left?.diagramId === right?.diagramId && (left?.pageId || '') === (right?.pageId || '') && left?.gardenId === right?.gardenId; // NEW
 const requireThat = (condition, message) => { if (!condition) throw Object.assign(new Error(message), { code: 'EXCHANGE_SOURCE_INVALID' }); }; // NEW
 
 /** Agreement and source scope come from verified registration, never an inbound packet's identity or garden selection. */ // NEW
@@ -71,7 +71,13 @@ export function createExchangeSourceService({ agreement, garden, canvas, store, 
         const source = await store.inventoryEvidence(selected, scope.id, input.termsDigest); // NEW: the returned accepted position must cover the selected earlier approval.
         const proposal = approval.receipt?.payload?.proposal?.payload; // NEW
         const command = approval.command || proposal?.inventory, approvalReceipt = ['inventory-command', 'workspace-command'].includes(proposal?.kind) && ['approve', 'authorize'].includes(command?.kind) ? approval.receipt : null; // CHANGE // NEW
-        available(); return { position: source.record.payload.position, inventoryRecord: source.record, gardenEvidence: source.gardenEvidence, approvalReceipt, ...(approval.workspaceIntent ? { workspaceIntent: approval.workspaceIntent } : {}) }; // NEW
+        let pickupAddress;
+        if (approvalReceipt && command.pickupRevision && command.agreementId === scope.id && command.termsDigest === input.termsDigest) {
+            const outcome = await store.workspaceOutcome(proposal.workspace.scope,input.approvalId);
+            requireThat(outcome?.pickupAddress && digest(canonical(outcome.intent)) === proposal.workspace.intentHash, 'The approved pickup details are unavailable.');
+            pickupAddress = outcome.pickupAddress;
+        }
+        available(); return { ...(pickupAddress ? { pickupAddress } : {}), position: source.record.payload.position, inventoryRecord: source.record, gardenEvidence: source.gardenEvidence, approvalReceipt, ...(approval.workspaceIntent ? { workspaceIntent: approval.workspaceIntent } : {}) }; // NEW
     } // NEW
     async function operate(input) { // NEW
         available(); requireThat(['inspect', 'lookup', 'command'].includes(input.kind) && /^[a-f0-9]{64}$/.test(input.termsDigest), 'Choose an immutable agreement source operation.'); // NEW

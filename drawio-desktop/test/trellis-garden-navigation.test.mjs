@@ -5,6 +5,7 @@ import {assertButtonContract} from './helpers/button-contract.cjs';
 
 async function canvas(t,options) {
     const f=fixture(t,options), {w,graph:g,garden,ui,value}=f;
+    if (options?.opening) ui.editor=Object.assign(new w.mxEventSource(),ui.editor);
     for (const name of ['spatial','garden-placement','reference-core','project-location','location-editor','gestures','map-hierarchy','geographic-core','geographic-renderer','geographic'])
         w.eval(read('js/trellis-'+name+'.js'));
     w.Graph=class extends w.mxGraph {constructor(...args){super(...args);w.preview=this;}};
@@ -46,6 +47,138 @@ async function canvas(t,options) {
     await settle();
     return {...f,S,other,team,anchor,map,control,menu,choose,zoom,settle,button};
 }
+
+async function openingCanvas(t,mode='Aerial') {
+    const f=await canvas(t,{opening:true}), {w,ui,graph,garden,other,settle}=f;
+    const file={fileObject:{path:'overview.drawio'}}, messages=[], folds=[];
+    ui.editor.setStatus=message=>messages.push(message);
+    garden.style=other.style='module=1;';
+    w.eval(read('plugins/garden_planner_plugins/Modules_Standalone.js'));
+    const clusters=graph.__trellisModules.clusters, focus=clusters.focusGarden;
+    clusters.focusGarden=cell=>{folds.push(cell.id);return focus(cell);};
+    w.eval(read('plugins/garden_planner_plugins/Garden_Dashboard.js'));
+    ui.getCurrentFile=()=>file;
+    const preferences=w.TrellisPreferences.install(ui);
+    preferences.bucket('appearance',[],{global:true}).patch({canvasView:mode});
+    preferences.bucket('dashboard',[],{windowLocal:true}).patch({garden:other.id});
+    preferences.bucket('map-camera',[],{pageId:'project'}).patch({view:{
+        garden:other.id,page:'',anchor:{lat:0,lng:.1,bearing:0},center:[.1,0],zoom:22
+    }});
+    const open=async()=>{ui.editor.fireEvent(new w.mxEventObject('fileLoaded','file',file));await settle();};
+    const pins=()=>[...w.document.querySelectorAll('.trellis-map-pin')].filter(p=>!p.inert)
+        .flatMap(p=>p.nodes.map(n=>n.item?.cell.id)).sort();
+    const announce=()=>w.dispatchEvent(new w.CustomEvent('trellisSharingStatusChanged',{detail:{file}}));
+    return {...f,open,pins,announce,messages,folds};
+}
+
+for (const mode of ['Map','Aerial']) test(mode+' opens and reopens with all project gardens visible and no selection',async t=>{
+    const {w,open,pins,messages,folds,map,control,garden,other,settle,button}=await openingCanvas(t,mode);
+    await open();
+    assert.equal(control.focused(),null);
+    assert.deepEqual(pins(),[garden.id,other.id]);
+    assert.ok(Math.abs(map.getCenter().lng-.05)<.001);
+    assert.deepEqual(folds,[]);
+    assert.equal(w.document.querySelector('.trellis-garden-dashboard-picker-name').textContent,'Select garden…');
+    button('○ Other').click();await settle();
+    assert.equal(control.focused(),other);
+    map.jumpTo({center:[.1,0],zoom:23});
+    await open();
+    assert.equal(control.focused(),null);
+    assert.deepEqual(pins(),[garden.id,other.id]);
+    assert.deepEqual(folds,[]);
+    control.openGarden(garden);await settle();
+    assert.equal(control.focused(),garden);
+    assert.deepEqual(folds,[garden.id]);
+    assert.deepEqual(messages,[]);
+});
+
+test('opening waits for membership, sharing and a late map without attempting to select a garden',async t=>{
+    const {w,graph,open,pins,messages,folds,control,settle,garden,other,announce}=await openingCanvas(t);
+    const mapReady=Promise.withResolvers(), sharingReady=Promise.withResolvers(), create=w.TrellisMap.create;
+    let actor=null, pending=true;
+    Object.assign(graph.__trellisUsers,{isEnabled:()=>true,getCurrentUser:()=>actor,canEditCell:()=>true});
+    graph.__trellisSharing={isPendingCell:()=>pending,whenOpenReady:()=>sharingReady.promise};
+    w.TrellisMap.create=async()=>{await mapReady.promise;return create();};
+    await open();
+    assert.deepEqual(messages,[]);
+    actor={id:'member'};
+    w.dispatchEvent(new w.CustomEvent('trellisUsersSessionChanged'));
+    mapReady.resolve();await settle();
+    assert.deepEqual(pins(),[]);
+    sharingReady.resolve();await settle();
+    pending=false;announce();await settle();
+    assert.deepEqual(pins(),[garden.id,other.id]);
+    assert.equal(control.focused(),null);
+    assert.deepEqual(messages,[]);
+    assert.deepEqual(folds,[]);
+});
+
+test('late opening callbacks respect explicit focus, panning and switching to Diagram',async t=>{
+    const {graph,map,open,control,settle,choose,other}=await openingCanvas(t);
+    for (const action of ['focus','pan','diagram']) {
+        const ready=Promise.withResolvers();
+        graph.__trellisSharing={whenOpenReady:()=>ready.promise};
+        await open();
+        if (action==='focus') control.openGarden(other);
+        if (action==='pan') map.jumpTo({center:[12,25],zoom:10});
+        if (action==='diagram') await choose('Diagram');
+        const before=map.getCenter();
+        ready.resolve();await settle();
+        assert.deepEqual(map.getCenter(),before);
+        assert.equal(control.active(),action!=='diagram');
+        assert.equal(control.focused(),action==='focus'?other:null);
+    }
+});
+
+test('Explore can select a garden while the opening map engine is still loading',async t=>{
+    const {w,map,open,control,settle,button,other}=await openingCanvas(t);
+    const ready=Promise.withResolvers(), create=w.TrellisMap.create;
+    w.TrellisMap.create=async()=>{await ready.promise;return create();};
+    await open();
+    button('○ Other').click();
+    ready.resolve();await settle();
+    assert.equal(control.focused()?.id,other.id);
+    assert.equal(map.getCenter().lng,.1);
+});
+
+test('opening fits the current project across pages without including library pins',async t=>{
+    const {w,ui,graph,garden,other,anchor,open,pins,control,settle}=await openingCanvas(t);
+    const second=new w.mxGraphModel(), third=garden.clone();
+    third.id='third';
+    anchor(garden,-15);anchor(other,15);anchor(third,30);
+    second.add(second.getRoot().children[0],third);
+    ui.currentPage={id:'a',root:graph.model.getRoot()};
+    ui.pages=[ui.currentPage,{id:'b',root:second.getRoot()}];
+    w.trellisGardenLibrary={list:async()=>({gardens:[
+        {diagramId:'other-project',name:'Neighbor',available:true,mapGardens:[{lng:0,lat:0,name:'Neighbor garden'}]}
+    ]})};
+    await open();await settle();
+    assert.deepEqual(pins(),[garden.id,other.id,third.id]);
+    assert.equal(control.focused(),null);
+    assert.equal(ui.currentPage.id,'a');
+});
+
+test('overview uses only located readable gardens and stays in Map when none remain',async t=>{
+    const {open,pins,map,garden,other,control,S,anchor}=await openingCanvas(t,'Map');
+    anchor(garden,-90);other.denied=true;
+    await open();
+    assert.deepEqual(pins(),[garden.id]);
+    assert.ok(Math.abs(map.getCenter().lng+90)<.001);
+    assert.equal(control.focused(),null);
+    garden.value.removeAttribute(S.key);
+    await open();
+    assert.deepEqual(pins(),[]);
+    assert.ok(control.active() && !control.focused());
+});
+
+test('Diagram still restores its remembered garden on file open',async t=>{
+    const {graph,open,other,control,folds}=await openingCanvas(t,'Diagram');
+    graph.clearSelection();
+    await open();
+    assert.equal(control.active(),false);
+    assert.equal(graph.getSelectionCell()?.id,other.id);
+    assert.deepEqual(folds,[other.id]);
+});
 
 test('Diagram offers a remembered geographic destination at workspace fit without changing startup',async t=>{
     const {w,graph:g,ui,control,settle,zoom,choose,garden,team,menu,button}=await canvas(t);
@@ -1194,4 +1327,20 @@ test('panning reuses the directory, Explore controls, tile coverage and garden p
     assert.ok(tree?.isConnected);
     assert.deepEqual([builds,coverage],before);
     control.dispose();
+});
+
+test('navigation, garden clusters and scale overlays agree on historical visual markers', t => {
+    const { w, graph, value, ui } = fixture(t, { plugins: ['Modules_Standalone.js', 'Garden_Scale.js'] });
+    const markers = [{ garden_module: '1' }, { trellis_garden_module: '1' }, { module_type: 'garden' }, { label: 'Plain' }];
+    const cells = markers.map((attrs, i) => graph.insertVertex(null, 'marker' + i, value(attrs), 0, 0, 290, 230, 'swimlane;module=1;'));
+    const nav = w.TrellisSpatial.entries(ui, () => true).map(entry => entry.cell);
+    const clusters = graph.__trellisModules.clusters.listGardens();
+    for (const [index, cell] of cells.entries()) {
+        const garden = index < 3;
+        assert.equal(nav.includes(cell), garden);
+        assert.equal(clusters.includes(cell), garden);
+        assert.equal(w.TrellisGardenScale._test.resolveTargetCellForOverlay(cell), garden ? cell : null);
+        const child = graph.insertVertex(cell, 'child' + index, value({ gardenBed: '1' }), 0, 0, 10, 10);
+        assert.equal(w.TrellisSpatial.gardenAncestor(graph.model, child), garden ? cell : null);
+    }
 });

@@ -75,3 +75,19 @@ test('annotations count Unicode points and completion days are real calendar dat
     assert.equal(p.normalizeAnnotation(' a\n b '), 'a b');
     assert.throws(() => p.progress({ state: 'DONE', completedDay: '2026-02-30' }), /completion/);
 });
+
+test('field packages enforce UTF-8 bytes and allow the exact transport boundary', () => {
+    for (const text of ['ascii', '\u4e00', '\ud83c\udf31', 'ab\u00e9']) {
+        const bytes = Buffer.byteLength(text);
+        assert.equal(p.exceedsTransferLimit(text, bytes), false);
+        assert.equal(p.exceedsTransferLimit(text, bytes - 1), true);
+    }
+    const blank = { ...work(), name: '' };
+    const padding = 36047003 - Buffer.byteLength(JSON.stringify(blank));
+    const input = JSON.stringify({ ...blank, name: '\u4e00'.repeat(Math.floor(padding / 3)) + 'a'.repeat(padding % 3) });
+    assert.equal(Buffer.byteLength(input), 36047003);
+    assert.ok(input.length < p.MAX_BYTES);
+    assert.throws(() => p.validateWork(input), /too large/);
+    assert.equal(p.CHUNK_BYTES * p.MAX_CHUNKS, p.MAX_BYTES);
+    assert.equal(Buffer.alloc(p.CHUNK_BYTES).toString('base64').length, p.MAX_CHUNK_BASE64);
+});

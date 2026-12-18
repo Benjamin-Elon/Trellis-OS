@@ -1,10 +1,10 @@
+import { sameGarden } from './trellis-garden-reference.js';
 /** Source-local stock plans for the exact proposed revision of an accepted agreement. */ // CHANGE
 import { canonical, digest } from './trellis-share-protocol.js'; // CHANGE
 import { tradeTermsDigest } from './trellis-exchange-preparation.js'; // CHANGE
 import { seedReservationId } from './trellis-seed-request.js'; // CHANGE
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // CHANGE
 
-const sameGarden = (a, b) => a?.diagramId === b?.diagramId && (a?.pageId || '') === (b?.pageId || '') && a?.gardenId === b?.gardenId; // CHANGE
 export const amendmentGardenKey = garden => canonical([garden.diagramId, garden.pageId || '', garden.gardenId]); // CHANGE
 
 export function amendmentPlans(trade, gardens) { // CHANGE

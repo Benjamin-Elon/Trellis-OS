@@ -1,3 +1,4 @@
+import { writeAtomicJson } from './trellis-file-persistence.js';
 /** Country currency defaults and cached display estimates. Agreement values never pass through this service. */ // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
@@ -43,11 +44,7 @@ export function createExchangeRates({ directory, fetchRate = globalThis.fetch, n
         return cachePromise; // NEW
     } // NEW
     async function persist(value) { // NEW
-        writeQueue = writeQueue.catch(() => {}).then(async () => { // NEW
-            await fs.mkdir(directory, { recursive: true }); // NEW
-            const temporary = filename + '.tmp'; // NEW
-            await fs.writeFile(temporary, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temporary, filename); // NEW
-        }); // NEW
+        writeQueue = writeQueue.catch(() => {}).then(() => writeAtomicJson(filename, value));
         return writeQueue; // NEW
     } // NEW
     /** Only currency codes reach Frankfurter; amounts and agreement contents stay on this device. */ // NEW

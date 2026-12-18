@@ -1,26 +1,17 @@
+import { writeAtomicJson as persist } from './trellis-file-persistence.js';
 /** Capability-addressed ciphertext mailboxes. This process has no identity or project credentials. */ // NEW
 import fs from 'node:fs/promises'; // NEW
 import path from 'node:path'; // NEW
 import crypto from 'node:crypto'; // NEW
 import http from 'node:http'; // NEW
 import { isIP } from 'node:net'; // NEW
-import { acquireHostingLock } from './trellis-hosted-pilot.js'; // NEW: reuse stale-owner recovery in an isolated broker root.
+import { acquireHostingLock } from './trellis-hosting-lock.js'; // NEW: reuse stale-owner recovery in an isolated broker root.
 
 const kinds = new Set(['pairing', 'project-invitation', 'community-invitation', 'community-public']); // NEW
 const hash = value => crypto.createHash('sha256').update(value).digest('hex'); // NEW
 const secret = () => crypto.randomBytes(32).toString('base64url'); // NEW
 const failure = (status, message) => Object.assign(new Error(message), { status }); // NEW
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(value); // NEW
-
-/** Flush before rename so a successful response always refers to a recoverable mailbox. */ // NEW
-async function persist(filename, value) { // NEW
-    const temporary = filename + '.' + crypto.randomUUID() + '.tmp'; // NEW
-    try { // NEW
-        const handle = await fs.open(temporary, 'wx', 0o600); // NEW
-        try { await handle.writeFile(JSON.stringify(value)); await handle.sync(); } finally { await handle.close(); } // NEW
-        await fs.rename(temporary, filename); // NEW
-    } finally { await fs.rm(temporary, { force: true }); } // NEW
-} // NEW
 
 /** One process owns the root. Limits apply to ciphertext and active exchanges, independently of hosted coverage. */ // NEW
 export async function createExchangeBroker({ root, now = Date.now, maxExchanges = 512, maxMessageBytes = 16 * 1024 * 1024, maxExchangeBytes = 64 * 1024 * 1024, maxMessages = 1024 } = {}) { // NEW

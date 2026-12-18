@@ -19,7 +19,7 @@ const cacheName=(xyz,kind)=>tileKey(xyz).replace(/\.png$/,kind==='streets'?'.pbf
 
 export function mapAccess(state,identity,managed=false) {
     const {cells,store}=state;
-    const members=store.users.filter(u=>u.portableIdentityId===identity && !u.disabled);
+    const members=store.users.filter(u=>u.portableIdentityId===identity && !u.disabled && !u.pending);
     const projectId=cells.find(c=>c.node.hasAttribute('trellis_users_diagram_id'))?.node.getAttribute('trellis_users_diagram_id') ||
         cells.find(c=>c.parentId==='0' && c.node.hasAttribute('trellis_history_id'))?.node.getAttribute('trellis_history_id');
     if(!projectId) throw Error('Save this project with its Trellis identity first.');
@@ -27,8 +27,10 @@ export function mapAccess(state,identity,managed=false) {
         throw Object.assign(Error('Active project membership required.'),{revoked:true,projectId});
     const gardens=[];
     let unlocated=0;
-    for(const {node} of cells) {
-        if(!S.garden(node)) continue;
+    for(const cell of cells) {
+        const {node}=cell;
+        if(!S.garden(node) || ((managed || store.usersEnabled) &&
+            !hasCanvasAccess(state,members[0].id,Date.now(),[cell]))) continue;
         const a=S.anchor(node.getAttribute(S.key)), geometry=node.getElementsByTagName('mxGeometry')[0];
         const collapsed=geometry?.parentNode?.getAttribute('collapsed')==='1';
         const alternateBounds=collapsed && Array.from(geometry.getElementsByTagName('mxRectangle'))
@@ -82,6 +84,10 @@ function plan(access,prefs) {
     return {layers,skipped};
 }
 const overlaps=S.overlaps;
+function prioritized(layer,priority) {
+    const rank=({garden:{a}})=>priority?.size && priority.has([a.lat,a.lng].join('/'))?1:0;
+    return [...layer.values()].sort((a,b)=>rank(b)-rank(a) || a.distance-b.distance || b.xyz[0]-a.xyz[0]);
+}
 function summary(coverage,prefs,files,progress={},index={}) {
     const layers={};
     for(const kind of kinds) {
@@ -113,15 +119,15 @@ async function atomic(file,data,valid) {
     try {await fs.writeFile(tmp,data);if(valid()) await fs.rename(tmp,file);}
     finally {await fs.rm(tmp,{force:true});}
 }
-async function inventory(dir,layers) {
+async function inventory(dir,layers,prune=true) {
     const files=new Map();
     const names=(await fs.readdir(dir).catch(()=>[])).filter(name=>cached.test(name));
     for(let i=0;i<names.length;i+=16) {
         await Promise.all(names.slice(i,i+16).map(async name=>{
             const file=path.join(dir,name);
-            if(!layers?.streets.has(name) && !layers?.aerial.has(name) && !layers?.satellite.has(name))
-                await fs.rm(file,{force:true});
-            else {
+            if(!layers?.streets.has(name) && !layers?.aerial.has(name) && !layers?.satellite.has(name)) {
+                if(prune) await fs.rm(file,{force:true});
+            } else {
                 const info=await fs.stat(file).catch(()=>null);
                 if(info) files.set(name,info);
             }
@@ -131,7 +137,7 @@ async function inventory(dir,layers) {
 }
 
 export function createMapManager({online=()=>true,networkCost=mapNetwork(online,null),fetchMap=fetch,
-    diagnostic=()=>{},statfs=fs.statfs,
+    diagnostic=()=>{},notify=()=>{},statfs=fs.statfs,
     aerial,imagery=imagerySession,streets=signal=>vectorSource(signal,Date.now(),fetchMap)}={}) {
     const jobs=new Map(), locks=new Map();
     // An explicitly supplied single source must never contact a public fallback.
@@ -164,6 +170,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
         const job=jobs.get(dir);
         if(job) stop(job,'access revoked');
         jobs.delete(dir);
+        notify(identity,projectId);
         await inventory(dir);
         for(const file of ['credits.json','preferences.json','imagery.json']) await fs.rm(path.join(dir,file),{force:true});
     }
@@ -171,6 +178,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
     function changed(job,kind,xyz) {
         job.changes.push({version:++job.version,kind,xyz});
         if(job.changes.length>512) job.changes.shift();
+        notify(job.identity,job.access.projectId);
     }
     function snapshot(job,{since,epoch}) {
         const incremental=epoch===job.epoch && Number.isSafeInteger(since) &&
@@ -207,7 +215,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
         if(network==='unknown' && !prefs.override && !once) return 'Paused · Trellis can’t tell if this connection is metered.';
     }
     function retryNetwork(job,ctx) {
-        if(!job.prefs.paused && (job.prefs.streets || job.prefs.aerial) && job.access.gardens.length)
+        if(!job.library && !job.prefs.paused && (job.prefs.streets || job.prefs.aerial) && job.access.gardens.length)
             job.timer=setTimeout(()=>request(ctx,'resume').catch(()=>{}),60000).unref();
     }
     function classify(job,network) {
@@ -317,7 +325,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
         }
         try {
             await check();
-            const ordered=[...detail.values()].sort((a,b)=>a.distance-b.distance || b.xyz[0]-a.xyz[0]);
+            const ordered=prioritized(detail,run.priority);
             for(const item of ordered) {
                 if(!active()) return;
                 const prior=index[item.name], pending=!files.get(item.name)?.size &&
@@ -354,7 +362,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
     }
     async function refresh(job,ctx,mode,once) {
         const {dir,prefs,access}=job, token=new AbortController();
-        const run=job.run={controller:token,mode,once};
+        const run=job.run={controller:token,mode,once,priority:ctx.priority};
         diagnostic('started',mode);
         const active=()=>!token.signal.aborted && ctx.current() && jobs.get(dir)===job;
         const verify=async()=>{
@@ -370,7 +378,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
         async function downloadStreets() {
             const kind='streets';
             const layer=job.progress.layers[kind];
-            const ordered=[...job.coverage.layers[kind].values()].sort((a,b)=>a.distance-b.distance || b.xyz[0]-a.xyz[0]);
+            const ordered=prioritized(job.coverage.layers[kind],run.priority);
             layer.state='downloading';
             let failures=0, missing=false, source;
             for(const {name,xyz} of ordered) {
@@ -448,12 +456,46 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
             if(job.run===run) {
                 clearInterval(job.check);
                 job.run=null;
-                if(ctx.current() && jobs.get(dir)===job && !prefs.paused)
+                if(!job.library && ctx.current() && jobs.get(dir)===job && !prefs.paused)
                     job.timer=setTimeout(()=>request(ctx,'resume').catch(()=>{}),delay).unref();
             }
         }
     }
-    const initialProbe=Symbol('initial map connection check');
+    const initialProbe=Symbol('initial map connection check'), prefetch=Symbol('idle garden download');
+    // Keep idle work outside the per-project lock. Opening the project takes
+    // ownership immediately, including during a connection check or transfer.
+    async function warm(ctx,network,signal) {
+        const job=await request(ctx,prefetch);
+        if(!job || job.run || signal.aborted || !ctx.current()) return;
+        const {prefs,dir,coverage}=job;
+        const valid=()=>!signal.aborted && ctx.current() && jobs.get(dir)===job;
+        const due=kind=>{
+            if(!prefs[kind]) return false;
+            for(const {name} of coverage.layers[kind].values()) {
+                const file=job.files.get(name),record=job.index[name];
+                if(kind==='streets') {
+                    if(!file || Date.now()-file.mtimeMs>=WEEK) return true;
+                } else if(!record || record.retry || (!file?.size && !record.missing) ||
+                    Date.now()-record.checked>=WEEK) return true;
+            }
+            return false;
+        };
+        if(prefs.paused || (!kinds.some(due) && !(prefs.aerial &&
+            [...coverage.layers.satellite.keys()].some(name=>job.index[name]?.retry)))) return;
+        job.progress=summary(coverage,prefs,job.files,{},job.index);
+        job.hint=costs.includes(network)?network:'unknown';
+        const cost=await networkCost(job.hint,false);
+        if(!valid() || job.run || restriction(cost,prefs,false)) return;
+        classify(job,cost);
+        const cancel=()=>stop(job,'idle ended');
+        signal.addEventListener('abort',cancel,{once:true});
+        job.check=setInterval(()=>recheck(job,ctx,{}).catch(cancel),30000).unref();
+        try {
+            await refresh(job,ctx,'background',false);
+        } finally {
+            signal.removeEventListener('abort',cancel);
+        }
+    }
     async function request(ctx,method,input={}) {
         const base=path.join(ctx.base,hash(ctx.identity));
         let access;
@@ -464,7 +506,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
         }
         const scope=access.projectId,dir=path.join(base,hash(scope));
         const job=jobs.get(dir);
-        if(method==='resume' && job?.run && job.revision===access.revision && ctx.current() && job.current())
+        if(method==='resume' && !job?.library && job?.run && job.revision===access.revision && ctx.current() && job.current())
             return recheck(job,ctx,input);
         // Serialize configuration and initial scans across windows, never the background transfer.
         const previous=locks.get(dir);
@@ -481,7 +523,10 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
         if(!ctx.current()) throw Error('Map session expired.');
         const scope=access.projectId,config=path.join(dir,'preferences.json');
         let job=jobs.get(dir);
-        const fresh=!job || job.revision!==access.revision || !job.current();
+        const library=ctx.library===true;
+        if(library && ![prefetch,'footprint','tile'].includes(method)) throw Error('Unsupported library operation.');
+        if(library && job && !job.library && job.current() && (method===prefetch || job.revision!==access.revision)) return null;
+        const fresh=!job || job.revision!==access.revision || !job.current() || (!library && job.library);
         const current=()=>ctx.current() && jobs.get(dir)===job;
         if(fresh) {
             if(job) stop(job,'project changed');
@@ -490,20 +535,37 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
                 if(error.code!=='ENOENT') throw error;
                 return JSON.stringify(fallback);
             }));
-            const prefs=preferences(defaults,await read(config,{})), coverage=plan(access,prefs);
+            const prefs=preferences(defaults,await read(config,{}));
+            // A background pass is a subset of the saved coverage, never a change of settings.
+            const footprint=plan(access,{...prefs,streetsRadius:0,aerialRadius:0});
+            const coverage=library?footprint:plan(access,prefs);
             const credits=await read(path.join(dir,'credits.json'),[]);
             const index=await read(path.join(dir,'imagery.json'),{});
-            for(const name of Object.keys(index)) if(!coverage.layers.aerial.has(name) && !coverage.layers.satellite.has(name)) delete index[name];
-            const files=await inventory(dir,coverage.layers);
+            if(!library) for(const name of Object.keys(index)) if(!coverage.layers.aerial.has(name) && !coverage.layers.satellite.has(name)) delete index[name];
+            const files=await inventory(dir,coverage.layers,!library);
             if(!ctx.current()) throw Error('Map session expired.');
-            job={dir,revision:access.revision,prefs,access,current:ctx.current,network:'unknown',hint:'unknown',
+            job={dir,library,footprint,identity:ctx.identity,revision:access.revision,prefs,access,current:ctx.current,network:'unknown',hint:'unknown',
                 coverage,files,index,status:'',epoch:randomUUID(),changes:[],version:(job?.version||0)+1,
                 credits,progress:summary(coverage,prefs,files,{},index),started:false};
             jobs.set(dir,job);
         }
+        if(method===prefetch) return job;
+        if(method==='footprint') {
+            const layers={};
+            for(const kind of kinds) {
+                const tiles=[...job.footprint.layers[kind].values()];
+                const saved=item=>job.files.get(item.name)?.size;
+                const available=tiles.some(saved) || kind==='aerial' && [...job.footprint.layers.satellite.values()].some(saved);
+                layers[kind]=available?tiles.map(item=>item.xyz):[];
+            }
+            const {credits,changes,epoch,version}=snapshot(job,input);
+            return {...layers,credits,changes,epoch,version};
+        }
+        if(library && input.id) throw Error('Archives are project specific.');
         if(method==='tile' && !input.id) {
             const kind=input.vector===true?'streets':'aerial', name=cacheName(input.tile,kind);
-            if(!job.coverage.layers[kind].has(name)) return null;
+            const layers=(library?job.footprint:job.coverage).layers;
+            if(!layers[kind].has(name)) return null;
             const data=job.files.get(name)?.size ? await fs.readFile(path.join(dir,name)).catch(()=>null) : null;
             if(kind==='aerial' && input.composite && current()) {
                 const background=[];
@@ -513,19 +575,19 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
                     while(z>8) {
                         z--;x>>=1;y>>=1;
                         const xyz=[z,x,y],key=cacheName(xyz,'aerial');
-                        if(!job.coverage.layers.aerial.has(key) || !job.files.get(key)?.size) continue;
+                        if(!layers.aerial.has(key) || !job.files.get(key)?.size) continue;
                         const bytes=await fs.readFile(path.join(dir,key)).catch(()=>null);
                         if(!current()) return null;
                         if(bytes?.length) {background.push({xyz,bytes});break;}
                     }
-                    for(const [key,{xyz}] of job.coverage.layers.satellite) {
+                    for(const [key,{xyz}] of layers.satellite) {
                         if(!job.files.get(key)?.size || !overlaps(input.tile,xyz)) continue;
                         const bytes=await fs.readFile(path.join(dir,key)).catch(()=>null);
                         if(!current()) return null;
                         if(bytes?.length) background.push({xyz,bytes});
                     }
                 }
-                return {image:data?.length?data:null,background};
+                return {image:data?.length?data:null,background,opaque:!!data?.length && job.index[name]?.partial===false};
             }
             return current() && data?.length ? data : null;
         }
@@ -544,6 +606,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
             if(!current()) throw Error('Expired map request.');
             job.prefs=prefs;
             job.coverage=coverage;
+            job.footprint=plan(access,{...prefs,streetsRadius:0,aerialRadius:0});
             if(method==='clear') {
                 job.credits=[];job.files.clear();job.index={};
                 await fs.rm(path.join(dir,'imagery.json'),{force:true});
@@ -557,6 +620,7 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
             job.changes=[];
             job.progress=summary(coverage,prefs,job.files,{},job.index);
             job.status='Automatic downloads off.';
+            notify(ctx.identity,scope);
         }
         const manual=method==='retry';
         // Let saved tiles pass through the project lock while Windows checks connection cost.
@@ -622,5 +686,5 @@ export function createMapManager({online=()=>true,networkCost=mapNetwork(online,
         }
         return {...result,total,...snapshot(job,input)};
     }
-    return {request,initialize,revoke,cancelExpired(){for(const [dir,job] of jobs) if(!job.current()){stop(job);jobs.delete(dir);}}};
+    return {request,warm,initialize,revoke,cancelExpired(){for(const [dir,job] of jobs) if(!job.current()){stop(job);jobs.delete(dir);}}};
 }

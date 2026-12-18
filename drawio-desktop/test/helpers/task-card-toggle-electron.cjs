@@ -12,9 +12,16 @@ app.whenReady().then(async () => { // NEW
     const win = new BrowserWindow({ show: false, width: 1100, height: 800, webPreferences: { sandbox: false, backgroundThrottling: false } }); // NEW
     try { // NEW
         await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;left:40px;top:40px;width:1000px;height:700px;overflow:auto"></div></body>')); // NEW
-        const run = script => win.webContents.executeJavaScript(script); // NEW
+        const run = async script => {
+            try { return await win.webContents.executeJavaScript(script); }
+            catch (error) {
+                const errors = await win.webContents.executeJavaScript('window.errors || []');
+                throw new Error([script.slice(0,150), ...errors, error.message].join('\n'));
+            }
+        };
         await run('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await run(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8'));
+        await run(require('./fixture-source.cjs').pluginRuntime());
         await run(fs.readFileSync(path.join(webapp,'js/trellis-personal-preferences.js'),'utf8')); await run(fs.readFileSync(path.join(webapp,'js/trellis-local-view.js'),'utf8')); // NEW: mirror the task presentation dependencies loaded by index.html. // NEW
         await run(fs.readFileSync(path.join(webapp, 'js/trellis-edit-context.js'), 'utf8'));
         const cleanup = (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // NEW
@@ -111,6 +118,23 @@ app.whenReady().then(async () => { // NEW
         assert.deepEqual(await run("[card.getAttribute('schedule_duration_minutes'),card.geometry.height,undoManager.history.length]"), ['120',160,1]);
         assert.equal(await run("undoManager.undo();card.getAttribute('schedule_duration_minutes')"),'60');
         assert.equal(await run("undoManager.redo();card.getAttribute('schedule_duration_minutes')"),'120'); // NEW
+        // Seed sourcing must complete the native card and its split in one undoable edit.
+        await run(`
+            Trellis.taskCommands.commitCardPatch(card,{task_type_id:'direct_sowing'},{reflow:false});
+            window.mixture={cropRef:'tomato',varietyRef:'marzano',seeds:40};
+            window.readSowing=()=>['workflow_state','completed','trellis_seed_quantity','trellis_seed_mix_json','card_note'].map(k=>card.getAttribute(k)||'');
+            undoManager.clear();
+            void 0;
+        `);
+        const beforeSowing = await run('readSowing()');
+        assert.equal(await run("graph.__trellisTaskManager.recordSowing(card,100,mixture,'Tray A','2026-11-24')"),true);
+        const afterSowing = ['DONE','2026-11-24','100',JSON.stringify({cropRef:'tomato',varietyRef:'marzano',seeds:40}),'Tray A'];
+        assert.deepEqual(await run('readSowing()'),afterSowing);
+        assert.deepEqual(await run('undoManager.undo();readSowing()'),beforeSowing);
+        assert.deepEqual(await run('undoManager.redo();readSowing()'),afterSowing);
+        assert.equal(await run("graph.__trellisTaskManager.reopenSowing(card)"),true);
+        assert.deepEqual(await run('readSowing()'),['TODO','','','','Tray A']);
+        assert.deepEqual(await run('errors'),[]);
         console.log('Native task card selection, toggling, refresh and drag checks passed'); // NEW
     } finally { win.destroy(); } // NEW
     app.quit(); // NEW

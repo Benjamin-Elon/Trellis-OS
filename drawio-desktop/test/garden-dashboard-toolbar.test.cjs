@@ -27,6 +27,7 @@ test('workspace navigation uses shared joined segments and retains the inline Ta
     const dom = new JSDOM('<!doctype html><div id="dashboard-host"></div>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // CHANGE
     const { window } = dom; window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // CHANGE
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
+    window.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE
     window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), group = toolbar.workspaceWrap, segments = [...group.querySelectorAll('button')], badge = toolbar.workspaceTasksBtn.__trellisTaskBadge; // CHANGE
@@ -60,6 +61,7 @@ test('garden and inventory dropdowns coordinate toggles, focus, and owner lifecy
     const { window } = dom, document = window.document; // NEW
     window.Draw = { loadPlugin() {} }; window.ui = { editor: { graph: { destroy() {}, removeListener() {} }, removeListener() {} } }; // NEW
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // NEW
+    window.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Inventories.js']) window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins', name), 'utf8')); // NEW
     window.eval(exchangeDashboardSource()); const toolbar = window.exchangeDashboard.mount(), garden = { id: 'first' }; window.exchangeDashboard.setGarden(garden); // NEW
@@ -92,6 +94,7 @@ test('Grand Exchange toolbar resolves current garden, dismisses on hide, and dis
     window.mxEvent = { addListener: (node, event, handler) => node.addEventListener(event, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // NEW
     window.trellisIdentity = { getSession: async () => ({ identityId: 'alice' }), onStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); }, onLocked() {} }; // NEW
     window.trellisExchange = { status: async () => finish === null ? new Promise(resolve => { finish = resolve; }) : { qualified, reason: 'Exchange is not ready.' } }; // NEW
+    window.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Inventories.js']) window.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins', name), 'utf8')); // NEW
     const permanentListeners = new Set(listeners); assert.equal(permanentListeners.size, 2); // NEW: the window-lifetime draft identity guardian survives graph disposal.
@@ -170,6 +173,7 @@ function dashboardContextHarness() {
         saveResolvedGardenSelection() {},
         toolbarRefreshTimer: null, lastToolbarContext: null, activeToolbarModule: null
     };
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(functions.join("\n"), context, { filename: DASHBOARD_PATH });
     return {
         context, graph, model, renders, shareSelections,
@@ -1151,6 +1155,7 @@ test('contextual dashboard hides irrelevant tools, keeps sharing and messages, a
     let selection = [{ id: 'selected' }]; // CHANGE: exercise empty selection without replacing the production selection reader.
     const w = dom.window; w.Draw = { loadPlugin() {} }; w.ui = { editor: { graph: { destroy() {}, removeListener() {}, getSelectionCells: () => selection } }, removeListener() {}, getCurrentFile: () => ({ isModified: () => false }) }; // CHANGE
     w.mxEvent = { addListener: (node, type, handler) => node.addEventListener(type, handler), consume(event) { event.preventDefault(); event.stopPropagation(); } }; // CHANGE
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(PROJECT_ROOT, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE
     let eligible = true, allowed = true, enabled = true, open = false, closed = 0; // CHANGE

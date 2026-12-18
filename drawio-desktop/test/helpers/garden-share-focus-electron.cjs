@@ -118,6 +118,7 @@ app.whenReady().then(async () => {
         const webapp = path.join(__dirname, '../../drawio/src/main/webapp'); // NEW
         await window.webContents.executeJavaScript('window.mxLoadResources=false;window.mxLoadStylesheets=false;'); // NEW
         await window.webContents.executeJavaScript(fs.readFileSync(path.join(webapp, 'mxgraph/mxClient.js'), 'utf8') + '\nvoid 0;'); // NEW
+        await window.webContents.executeJavaScript(require('./fixture-source.cjs').pluginRuntime());
         const source = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Garden_Dashboard.js'), 'utf8'); // CHANGE
         const eventStart = source.indexOf('    function stopToolbarNativeControlEvent(evt)');
         const eventEnd = source.indexOf('    function taskManagerApi()', eventStart);

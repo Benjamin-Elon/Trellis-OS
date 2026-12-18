@@ -71,6 +71,7 @@ function loadPlugin(options = {}) {
     }
     context.window.open = href => openedLinks.push(href);
 
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(readProjectFile("drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Updates_Links.js"), context, { filename: pluginPath });
     return { context, callbacks, sentMessages, openedLinks, releaseCalls, document: dom.window.document };
 }

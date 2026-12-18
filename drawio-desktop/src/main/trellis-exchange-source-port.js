@@ -1,3 +1,4 @@
+import { sameGarden } from './trellis-garden-reference.js';
 import { readCommunityProof } from './trellis-community-proof-reader.js'; // NEW
 import { proofBudget } from './trellis-proof-store.js'; // NEW
 import { createProofRepository } from './trellis-proof-repository.js'; // NEW
@@ -9,7 +10,6 @@ import { readJson, LIMITS } from './trellis-input-policy.js'; // NEW
 import { canonical, digest, makeId, safeId, SYNC_PROTOCOL, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import { verifyGardenEvidence } from './trellis-community-protocol.js'; // NEW
 import { verifyExchangeAuthorityResponse, verifyExchangeCoordinatorEndpoint, requireExchangeAuthorityProgress } from './trellis-exchange-evidence.js'; // NEW
-const sameGarden = (left, right) => left?.diagramId === right?.diagramId && (left?.pageId || '') === (right?.pageId || '') && left?.gardenId === right?.gardenId; // NEW
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); }; // NEW
 const optional = filename => readJson(filename, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
 

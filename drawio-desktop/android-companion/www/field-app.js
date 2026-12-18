@@ -219,7 +219,7 @@ async function sync() {
                 if (!fresh.length) continue; // CHANGE: don't create another signed file every poll.
                 for (const operation of fresh) { // NEW: each photo-bearing action is independently bounded and retryable.
                     const updates = { ...record.pending, operations: [operation] }; // NEW
-                    if (new TextEncoder().encode(JSON.stringify(updates)).length > p.MAX_BYTES - 65536) throw Error('This field update exceeds its transfer limit.'); // NEW
+                    if (p.exceedsTransferLimit(JSON.stringify(updates), p.MAX_BYTES - 65536)) throw Error('This field update exceeds its transfer limit.'); // NEW
                     const signed = await signUpdates(updates, installed, credentials); // NEW
                     if (!stillCurrent()) return; // NEW
                     await nativeCall('writeRecord', { identityId: installed.identityId, relative: 'field/' + record.work.diagramId + '/' + record.work.workerId + '/updates/' + signed.payload.id + '.json', text: JSON.stringify(signed) }); // NEW

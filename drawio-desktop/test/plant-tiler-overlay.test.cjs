@@ -343,6 +343,7 @@ test('allocation hides bed controls across lifecycle and view changes while pres
     graph.graphHandler.isPropagateSelectionCell = () => false; // CHANGE: select nested beds directly without the separate click-through plugin.
     graph.convertValueToString = cell => cell.getAttribute('label') || ''; // CHANGE
     window.Draw = { loadPlugin: callback => callback({ editor: { graph }, actions: { get: () => null }, hideDialog() {} }) }; // CHANGE
+    window.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     window.eval(fs.readFileSync(path.join(path.dirname(plantTilerPath),'../../js/trellis-personal-preferences.js'),'utf8')); // NEW
     window.eval(readPlantTilerSource()); // CHANGE: exercise the complete production plugin rather than duplicating its visibility logic.
     const xmlValue = attrs => { // CHANGE
@@ -426,6 +427,7 @@ function loadBedPanelFixture(t, pluginOrder = ['Planting_Group.js', 'Garden_Beds
     graph.convertValueToString = cell => cell.getAttribute('label') || ''; // CHANGE
     const ui = { editor: { graph }, actions: { get: () => null }, hideDialog() {}, showDialog() {} }; // CHANGE
     window.Draw = { loadPlugin: callback => callback(ui) }; // CHANGE
+    window.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     window.eval(fs.readFileSync(path.join(pluginRoot,'../../js/trellis-personal-preferences.js'),'utf8')); // NEW
     for (const name of [...pluginOrder, ...(clickThrough ? ['Deep_Click_Through.js'] : [])]) window.eval(fs.readFileSync(path.join(pluginRoot, name), 'utf8')); // CHANGE
     const xml = attrs => { const value = window.mxUtils.createXmlDocument().createElement('object'); for (const [key, text] of Object.entries(attrs)) value.setAttribute(key, text); return value; }; // CHANGE

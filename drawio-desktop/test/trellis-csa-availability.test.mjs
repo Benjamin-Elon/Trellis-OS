@@ -2,6 +2,24 @@ import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import { setup } from './helpers/csa-integration.mjs'; // NEW
 import { validatePublicListing } from '../src/main/trellis-exchange-discovery.js'; // NEW
+test('reviewed member basket is opt-in, revision-bound and revocable before delivery', async t => {
+    const f = await setup(t);
+    await f.command('publish','csa.publish',f.data);
+    assert.equal((await f.read('bob','basket')).basket,null);
+    const { basket, previewDigest } = await f.read('alice','basketPreview');
+    const data = {enabled:true,offerRevision:basket.offerRevision,previewDigest};
+    await assert.rejects(f.command('wrong','csa.basket.share',{...data,previewDigest:'wrong'}),/review/i);
+    await assert.rejects(f.command('foreign','csa.basket.share',data,'bob'),/owner|producer/i);
+    await f.command('allow','csa.basket.share',data);
+    const shared = (await f.read('bob','basket')).basket;
+    assert.equal(shared.pickups[0].items[0].cropRef,f.cropRef);
+    assert.doesNotMatch(JSON.stringify(shared),/recipe|yield|forecast|location|enrollments|kgPerPlant|allocations/);
+    await assert.rejects(f.command('stale','csa.request',{id:'member',sizeId:'base',count:1,offerRevision:1,pickupId:shared.pickups[0].id},'bob'),/changed/);
+    await assert.rejects(f.command('capacity','csa.request',{id:'member',sizeId:'base',count:2,offerRevision:2,pickupId:shared.pickups[0].id,reviewedPickupIds:shared.pickups.map(p=>p.id)},'bob'),/capacity/);
+    await f.command('off','csa.basket.share',{enabled:false,offerRevision:shared.offerRevision});
+    assert.equal((await f.read('bob','basket')).basket,null);
+    await assert.rejects(f.owner.authorizeDelivery({seasonId:'season',identityId:'bob',endpoint:await f.bob.transport.endpoint()},false,shared),/sharing changed/);
+});
 test('producer availability publication preserves private recipes and commercial targets and is retry-safe', async t => { // NEW
     const f = await setup(t); await f.command('publish', 'csa.publish', f.data); // NEW
     const before = await f.read(), account = await f.alice.store.workspaceRead('csa', f.alice.userId); // NEW

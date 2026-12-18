@@ -223,3 +223,16 @@ test('transplant lead adjustment keeps the primary date and chooses the nearest 
     assert.equal(limit.sowISO, '2026-06-14'); // CHANGE
     assert.equal(limit.primaryDateISO, '2026-06-22'); // CHANGE
 }); // CHANGE
+
+test('cached sowing windows use the same strict calendar as the calculation engine', () => {
+    const state = { windowFeasible: true, activeSowingSeasonId: 'spring', startISO: '2026-02-28',
+        sowingSeasons: [{ id: 'spring', startISO: '2026-02-01', endISO: '2026-04-01' }] };
+    for (const startISO of ['2026-02-29', '2026-02-30', '2026-04-31']) {
+        assert.equal(h.applyDateToExistingSowingWindows(state, { startISO }).applied, false);
+        assert.equal(state.startISO, '2026-02-28');
+        assert.equal(h.classifySelectedSowDate({ ...state, startISO }).status, 'missing');
+    }
+    assert.equal(h.applyDateToExistingSowingWindows(state, { startISO: '2026-03-01' }).classification.status, 'feasible');
+    assert.equal(h.resolveMethodBehavior, s.resolveMethodBehavior);
+    assert.equal(h.solveGddTemperatureOffset, s.solveGddTemperatureOffset);
+});

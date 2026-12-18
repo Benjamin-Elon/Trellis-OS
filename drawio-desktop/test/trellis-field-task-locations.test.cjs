@@ -7,7 +7,8 @@ function functions(file, names) { // CHANGE
     traverse(parse(source), { FunctionDeclaration({ node }) { if (names.includes(node.id?.name)) found.push(source.slice(node.start, node.end)); } }); // CHANGE
     assert.equal(found.length, names.length); return found.join('\n'); // CHANGE
 } // CHANGE
-const normalization = functions('plugins/garden_planner_plugins/Vertex_Linking_Standalone.js', ['isTilerGroup', 'findTilerGroupAncestor', 'normalizeForLinkingAndPrimary']); // CHANGE
+const normalization = functions('js/trellis-task-overlay.js', ['isTilerGroup']) + '\n' +
+    functions('plugins/garden_planner_plugins/Vertex_Linking_Standalone.js', ['findTilerGroupAncestor', 'normalizeForLinkingAndPrimary']); // CHANGE
 const locations = functions('js/trellis-field-runtime.js', ['readable', 'linkedPlantingGroups', 'gardenObjectKind']); // CHANGE
 for (const scenario of ['direct', 'child', 'duplicates', 'missing', 'unreadable-group', 'unreadable-child', 'no-field-id']) test('field task locations preserve planting identity: ' + scenario, () => { // CHANGE
     const bed = { id: 'bed', garden_bed: '1', trellis_field_object_id: 'bed-field' }, group = { id: 'group', parent: bed, tiler_group: '1', trellis_field_object_id: 'group-field' }, child = { id: 'child', parent: group, plant_tiler: '1' }; // CHANGE

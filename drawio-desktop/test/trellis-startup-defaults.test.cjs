@@ -12,73 +12,15 @@ const editorUiPath = path.join(projectRoot, "drawio/src/main/webapp/js/diagramly
 const appBundlePath = path.join(projectRoot, "drawio/src/main/webapp/js/app.min.js");
 const integrateBundlePath = path.join(projectRoot, "drawio/src/main/webapp/js/integrate.min.js");
 
-const trellisDefaultPluginIds = [
-    "trellisUpdatesLinks",
-    "trellisDatabaseTools",
-    "trellisUiCleanup",
-    "gardenReferences", // NEW: portable catalogs load before user policy and garden editors.
-    "trellisUsers",
-    "trellisSyncthing", // NEW
-    "trellisContextMenu",
-    "trellisObjectDetails", // NEW
-    "gardenSuccession",
-    "plantingGroup",
-    "gardenTasks",
-    "gardenGuide", // CHANGE: Task Guide is available on fresh and migrated installs.
-    "gardenQuickstart", // NEW
-    "gardenRoadmapCore", // NEW
-    "gardenRoadmaps", // NEW
-    "gardenModules",
-    "gardenParenting",
-    "gardenScheduler",
-    "gardenClickThrough",
-    "gardenLinking",
-    "tidyContextMenu",
-    "createdChangeMap",
-    "trellisInventories", // NEW
-    "gardenDashboard",
-    "gardenPlanner",
-    "gardenAllocate",
-    "gardenScale",
-    "gardenBeds",
-    "gardenStructures", // NEW
-    "gardenEquipment",
-    "gardenIrrigationPlanner"
-];
+const { defaults, inventory, registry, base, roadmap } = require('../scripts/trellis-plugins.cjs');
+const { runScript } = require('./helpers/fixture-source.cjs');
+function provideRoadmapCore(context) {
+    runScript(path.join(projectRoot, 'drawio/src/main/webapp', registry[roadmap.core]), vm.createContext(context.window));
+    assert.equal(typeof context.window[roadmap.required]?.layoutRoadmap, 'function');
+}
 
-const trellisDefaultPluginPaths = [
-    "plugins/garden_planner_plugins/Trellis_Updates_Links.js",
-    "plugins/garden_planner_plugins/Trellis_Database_Tools.js",
-    "plugins/garden_planner_plugins/Trellis_UI_Cleanup.js",
-    "plugins/garden_planner_plugins/Garden_References.js", // NEW
-    "plugins/garden_planner_plugins/Trellis_Users.js",
-    "plugins/garden_planner_plugins/Trellis_Syncthing.js", // NEW
-    "plugins/garden_planner_plugins/Trellis_Context_Menu.js",
-    "plugins/garden_planner_plugins/Trellis_Object_Details.js", // NEW
-    "plugins/garden_planner_plugins/Bed_Succession_Navigator.js",
-    "plugins/garden_planner_plugins/Planting_Group.js",
-    "plugins/garden_planner_plugins/Garden_Task_Manager.js",
-    "plugins/garden_planner_plugins/Garden_Guide.js", // CHANGE
-    "plugins/garden_planner_plugins/Garden_Quickstart.js", // NEW
-    "plugins/garden_planner_plugins/Garden_Roadmap_Core.js", // NEW
-    "plugins/garden_planner_plugins/Garden_Roadmap_Manager.js", // NEW
-    "plugins/garden_planner_plugins/Modules_Standalone.js",
-    "plugins/garden_planner_plugins/Planting_Group_Parenting_Controls.js",
-    "plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js",
-    "plugins/garden_planner_plugins/Deep_Click_Through.js",
-    "plugins/garden_planner_plugins/Vertex_Linking_Standalone.js",
-    "plugins/garden_planner_plugins/Tidy_Context_Menu.js",
-    "plugins/garden_planner_plugins/Created_Change_Map.js",
-    "plugins/garden_planner_plugins/Trellis_Inventories.js", // NEW
-    "plugins/garden_planner_plugins/Garden_Dashboard.js",
-    "plugins/garden_planner_plugins/Year_Planner.js",
-    "plugins/garden_planner_plugins/Allocate_Planner.js",
-    "plugins/garden_planner_plugins/Garden_Scale.js",
-    "plugins/garden_planner_plugins/Garden_Beds.js",
-    "plugins/garden_planner_plugins/Garden_Structures.js", // NEW
-    "plugins/garden_planner_plugins/Garden_Equipment.js",
-    "plugins/garden_planner_plugins/Garden_Irrigation_Planner.js"
-];
+const trellisDefaultPluginIds = defaults.map(([id]) => id);
+const trellisDefaultPluginPaths = trellisDefaultPluginIds.map(id => registry[id]);
 
 function readProjectFile(filePath) {
     return fs.readFileSync(filePath, "utf8");
@@ -341,8 +283,8 @@ for (const filePath of [appPath, appBundlePath, integrateBundlePath]) {
         vm.runInNewContext(runtimeAssignment(desktop, 'main'), context);
         assert.match(source, /if \(!App\.desktopPluginsHandled\) App\.loadPlugins\(App\.trellisDefaultPlugins\)/);
         // Already-present domain modules isolate the desktop pass from async dependency loading.
-        for (const name of ['AllocationCore', 'SeedsCore', 'ProcurementCore', 'Procurement', 'OwnerWorkspaceCore',
-            'OwnerWorkspace', 'ExchangeCore', 'PlannerCore']) context.window['Trellis' + name] = {};
+        provideRoadmapCore(context);
+        for (const [, name] of inventory) context.window[name] = {};
         await context.App.main();
         for (const script of trellisDefaultPluginPaths) assert.equal(requests.filter(url => url === './' + script).length, 1, script);
         assert.equal(new Set(requests).size, requests.length);
@@ -355,9 +297,9 @@ for (const filePath of [appPath, appBundlePath, integrateBundlePath]) {
         requests.length = 0;
         context.App.pluginsLoaded = {};
         mxSettings.setPlugins(['plantTiler', 'plantingGroup', '/plugins/garden_planner_plugins/Plant_Tiler.js',
-            './plugins/garden_planner_plugins/Planting_Group.js', 'gardenTasks', '../bad.js', 'outside.js']);
+            './plugins/garden_planner_plugins/Planting_Group.js', 'gardenTasks', 'bedsucc', 'gardenSuccession', '../bad.js', 'outside.js']);
         await context.App.main();
-        assert.deepEqual(requests, ['./plugins/garden_planner_plugins/Planting_Group.js', './plugins/garden_planner_plugins/Garden_Task_Manager.js']);
+        assert.deepEqual(requests, ['./plugins/garden_planner_plugins/Planting_Group.js', './plugins/garden_planner_plugins/Garden_Task_Manager.js', './' + registry.gardenSuccession]);
         assert.deepEqual(external, dev ? [] : ['outside.js']);
     });
 }
@@ -368,7 +310,7 @@ for (const filePath of [appPath, appBundlePath, integrateBundlePath]) { // NEW
         for (const field of ['pluginRegistry', 'publicPlugin', 'trellisDefaultPlugins']) vm.runInNewContext(runtimeAssignment(source, field), context); // NEW
         assert.deepEqual(Array.from(context.App.publicPlugin), trellisDefaultPluginIds); // NEW
         assert.deepEqual(Array.from(context.App.trellisDefaultPlugins), trellisDefaultPluginIds); // NEW
-        trellisDefaultPluginIds.forEach((id, index) => assert.equal(context.App.pluginRegistry[id], trellisDefaultPluginPaths[index])); // NEW
+        for (const [id, url] of Object.entries(registry)) assert.equal(context.App.pluginRegistry[id], url); // NEW
         assert.ok(context.App.publicPlugin.indexOf('gardenRoadmapCore') < context.App.publicPlugin.indexOf('gardenRoadmaps')); // NEW
     }); // NEW
 
@@ -382,7 +324,7 @@ for (const filePath of [appPath, appBundlePath, integrateBundlePath]) { // NEW
         assert.equal(context.App.embedModePluginsCount, 1); // NEW
         assert.equal(context.App.pluginsLoaded[context.App.pluginRegistry.gardenRoadmaps], true); // NEW: stored-path loading must wait for dependencies too.
         requests[0].fail('injected failure'); assert.equal(context.App.embedModePluginsCount, 0); assert.equal(requests.length, 1); // NEW
-        context.App.loadPlugins(['gardenRoadmaps']); assert.equal(requests.length, 2); requests[1].done(); // NEW
+        context.App.loadPlugins(['gardenRoadmaps']); assert.equal(requests.length, 2); provideRoadmapCore(context); requests[1].done(); // NEW
         assert.equal(requests.length, 3); assert.match(requests[2].url, /Garden_Roadmap_Manager.js$/); // CHANGE
         requests[2].done(); context.App.loadPlugins(['gardenRoadmapCore', 'gardenRoadmaps']); assert.equal(requests.length, 3); // CHANGE
     }); // NEW
@@ -410,21 +352,50 @@ for (const filePath of [appPath, appBundlePath, integrateBundlePath]) { // NEW
         for (const field of ['pluginRegistry', 'loadRoadmapPlugin']) vm.runInNewContext(runtimeAssignment(source, field), context); // NEW
         context.App.loadRoadmapPlugin('gardenRoadmaps'); assert.equal(requests[0].url, './plugins/garden_planner_plugins/Garden_Roadmap_Core.js'); // NEW
         assert.equal(context.App.pluginsLoaded['./' + context.App.pluginRegistry.gardenRoadmaps], true); // NEW
-        requests[0].done(); assert.equal(requests[1].url, './plugins/garden_planner_plugins/Garden_Roadmap_Manager.js'); // NEW
+        provideRoadmapCore(context); requests[0].done(); assert.equal(requests[1].url, './' + registry[roadmap.manager]); // NEW
     }); // NEW
 } // NEW
 
 for (const filePath of [appPath, appBundlePath, integrateBundlePath]) { // NEW
     test(path.basename(filePath) + ' inventory consumers wait for shared cores, deduplicate, and retry failed loads', async () => { // NEW
         const source = readProjectFile(filePath), requests = [], context = { App: { pluginsLoaded: {}, embedModePluginsCount: 0 }, PLUGINS_BASE_PATH: '.', window: {}, console: { error() {} }, mxscript: (url, done, id, key, noWrite, fail) => requests.push({ url, done, fail }) }; // NEW
+        context.window = context; // Browser globals and window share the same realm.
         for (const field of ['pluginRegistry', 'inventoryPluginId', 'loadInventoryPlugin']) vm.runInNewContext(runtimeAssignment(source, field), context); // NEW
         assert.equal(context.App.inventoryPluginId('./plugins/garden_planner_plugins/Year_Planner.js'), 'gardenPlanner'); // NEW
         context.App.loadInventoryPlugin('gardenPlanner'); context.App.loadInventoryPlugin('trellisInventories'); context.App.loadInventoryPlugin('gardenPlanner'); // NEW
-        assert.equal(requests.length, 1); assert.equal(requests[0].url, './plugins/garden_planner_plugins/Trellis_Allocation_Core.js'); // NEW
-        requests[0].fail('injected missing dependency'); await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(context.App.embedModePluginsCount, 0); // NEW
+        assert.equal(requests.length, 1); assert.equal(requests[0].url, './' + base + inventory[0][0]); // NEW
+        // The browser can report a successful script request without the expected global export.
+        requests[0].done();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(requests.length, 1);
+        assert.equal(context.App.embedModePluginsCount, 0);
         context.App.loadInventoryPlugin('gardenPlanner'); assert.equal(requests.length, 2); // NEW
-        for (const [index, global] of [[1, 'TrellisAllocationCore'], [2, 'TrellisSeedsCore'], [3, 'TrellisProcurementCore'], [4, 'TrellisProcurement'], [5, 'TrellisOwnerWorkspaceCore'], [6, 'TrellisOwnerWorkspace'], [7, 'TrellisExchangeCore'], [8, 'TrellisPlannerCore']]) { context.window[global] = {}; requests[index].done(); await new Promise(resolve => setTimeout(resolve, 0)); } // CHANGE
-        assert.equal(requests[9].url, './plugins/garden_planner_plugins/Year_Planner.js'); // CHANGE
-        context.App.loadInventoryPlugin('gardenPlanner'); assert.equal(requests.length, 10); // CHANGE
+        // Exercise each actual dependency. A missing export must fail even when the manifest looks right.
+        const registrations = [];
+        context.document = { baseURI: 'file:///trellis/' };
+        context.URL = URL;
+        context.CustomEvent = CustomEvent;
+        context.dispatchEvent = event => registrations.push(event.type);
+        context.Draw = { loadPlugin: plugin => registrations.push(plugin) };
+        const sandbox = vm.createContext(context);
+        for (const [index, [file, name]] of inventory.entries()) {
+            const request = requests[index + 1];
+            assert.equal(request.url, './' + base + file);
+            runScript(path.join(projectRoot, 'drawio/src/main/webapp', base, file), sandbox);
+            assert.ok(context.window[name], file + ' must provide ' + name);
+            request.done();
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        assert.equal(requests.at(-1).url, './' + registry.gardenPlanner);
+        context.App.loadInventoryPlugin('gardenPlanner');
+        assert.equal(requests.length, inventory.length + 2);
+        context.App.loadInventoryPlugin('trellisInventories');
+        assert.equal(requests.at(-1).url, './' + registry.trellisInventories);
+        assert.equal(requests.length, inventory.length + 3);
+        for (const request of requests.slice(-2))
+            runScript(path.join(projectRoot, 'drawio/src/main/webapp', request.url), sandbox);
+        assert.equal(typeof registrations[0], 'function');
+        assert.equal(typeof context.TrellisInventories.showMenu, 'function');
+        assert.ok(registrations.includes('trellisInventoriesReady'));
     }); // NEW
 } // NEW

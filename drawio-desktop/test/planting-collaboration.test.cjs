@@ -90,6 +90,7 @@ test('page identity and independent objects survive planting activity aggregatio
 
 test('live preview redraws and cancellation produce no pending work or holds; release claims the group normally', async t => { // CHANGE
     const h = await plantingFixture(t), { graph, w } = h, tile = h.circles[0]; // CHANGE
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Planting_Group.js'), 'utf8')); await h.settle(); await h.save(); // CHANGE
     graph.getCompositeParent = cell => cell; const handler = graph.graphHandler; handler.maxLivePreview = 32; handler.allowLivePreview = true; graph.setSelectionCell(tile); await h.settle(); // CHANGE
     const baseline = h.ui.getFileData(), history = h.undo.history.length; h.activityCalls.length = 0; // CHANGE

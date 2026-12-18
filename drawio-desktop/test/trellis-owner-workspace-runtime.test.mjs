@@ -34,6 +34,14 @@ test('native approved owners keep private shared accounts through peer acceptanc
         await runtimeOperation('Alice shared stock', () => write(coordinator, 1, 100, 'alice-stock')); // CHANGE
         await waitForRuntime('private owner peer editing readiness', async () => { await peer.poll(); return peer.listStatus().some(status => status.shareId === canvas.shareId && status.editingAvailability?.available === true); }); // CHANGE
         await runtimeOperation('Bob peer private stock', () => write(peer, 2, 25, 'bob-stock')); // CHANGE
+        const farm={...globalThis.TrellisFulfillmentCore.empty(),pickup:true,area:'Village',revision:1};
+        const query={shareId:canvas.shareId,farmSettings:true};
+        await runtimeOperation('accept project pickup settings from another administrator',async()=>{
+            const base=await peer.workspaceAction(2,query);
+            await peer.workspaceAction(2,{...query,baseRevision:base.revision,operationId:'bob-farm',command:{kind:'farm.settings',farm,address:'Private farm gate'}});
+            assert.equal((await coordinator.workspaceAction(1,query)).address,'Private farm gate');
+            assert.equal((await coordinator.workspaceAction(1,{shareId:canvas.shareId})).address,undefined);
+        });
         const recurrence = { frequency: 'monthly', weekday: 1, ordinal: 'last' }; // CHANGE
         const plan = { year: 2026, crops: [{ id: 'tomato', plantId: '1', cropRef, seedsReq: 2 }], csa: { enabled: true, boxesPerWeek: 2, start: '2026-06-01', end: '2026-08-31', recurrence, components: [{ cropId: 'tomato', qty: 1, unit: 'kg' }] } }; // CHANGE
         await runtimeOperation('accept Bob’s private CSA planning calendar', async () => { // CHANGE
@@ -60,6 +68,7 @@ test('native approved owners keep private shared accounts through peer acceptanc
         await runtimeOperation('restart workspace peer', () => peer.start()); peer.setContext(2, { diagramPath: joined.diagramPath, diagramId: 'owner-runtime', userId: 'bob' }); // CHANGE
         await waitForRuntime('owner view after restart', async () => { await peer.poll(); return (await peer.workspaceAction(2, { shareId: canvas.shareId })).value.seeds.items[0].seeds === 25; }); // CHANGE
         assert.deepEqual((await peer.workspaceAction(2, { shareId: canvas.shareId })).value.plans['2026'].csa.recurrence, recurrence); // CHANGE
+        assert.equal((await peer.workspaceAction(2,query)).address,'Private farm gate');
         const peerIdentity = await peer.getTransportIdentity(); // CHANGE
         await waitForRuntime('successor reconnection and verified authority', async () => { await peer.poll(); return coordinator.memberConnections().connections[peerIdentity.deviceId]?.connected === true && peer.listStatus().some(status => status.shareId === canvas.shareId && status.editingAvailability?.available === true); }); // CHANGE
         await coordinator.communities.refreshExchangeKeys({ shareId: canvas.shareId }); // CHANGE
@@ -67,6 +76,8 @@ test('native approved owners keep private shared accounts through peer acceptanc
         try { const handoff = await runtimeOperation('exact owner-workspace handoff', () => coordinator.handoffCoordinators({ deadline: Date.now() + 45000 }), 55000); assert.equal(handoff.complete, true, JSON.stringify(handoff)); } finally { clearInterval(peerTimer); } // CHANGE
         await runtimeOperation('accepted work after owner-workspace succession', () => write(peer, 2, 30, 'bob-after-handoff')); // CHANGE
         const successorAccount = await peer.workspaceAction(2, { shareId: canvas.shareId }); // CHANGE
+        assert.deepEqual(successorAccount.farm,farm);
+        assert.equal((await peer.workspaceAction(2,query)).address,'Private farm gate');
         assert.equal(successorAccount.value.seeds.items[0].seeds, 30); // CHANGE
         assert.deepEqual(successorAccount.value.plans['2026'].csa.recurrence, recurrence); // CHANGE
         const inherited = await peer.collaborationAction(2, { shareId: canvas.shareId, kind: 'history-state' }), restored = inspectDiagram(inherited.xml), sourcePage = restored.document.pages[0].doc; // CHANGE

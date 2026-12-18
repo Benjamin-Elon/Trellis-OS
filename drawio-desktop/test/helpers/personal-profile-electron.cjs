@@ -21,7 +21,9 @@ app.whenReady().then(async () => { // NEW
             const canvas=document.createElement('canvas');canvas.width=canvas.height=96;const ctx=canvas.getContext('2d');ctx.fillStyle='#387a43';ctx.fillRect(0,0,96,96);ctx.fillStyle='#f2b544';ctx.fillRect(40,0,16,96);window.photo=canvas.toDataURL('image/png'); // NEW
             window.profileFields=TrellisProfileUI.editor(document.getElementById('profile'),{displayName:'Garden Alice',aboutMe:'I grow food and teach.\\nI enjoy working with neighbors.',email:'contact@example.test',phone:'+1 555 0100',website:'https://example.test',avatar:{version:'1',dataUrl:photo,editing:{sourceDataUrl:photo,shape:'hexagon',centerX:.5,centerY:.5,zoom:1}}}); // NEW
             void 0; // NEW: keep renderer-only controllers inside Chromium.
-        `); await load('plugins/garden_planner_plugins/Modules_Standalone.js'); // NEW
+        `);
+        await run(require('./fixture-source.cjs').pluginRuntime());
+        await load('plugins/garden_planner_plugins/Modules_Standalone.js'); // NEW
         await run("document.querySelector('.trellis-avatar-edit').click();new Promise((resolve,reject)=>{let attempts=0;const ready=()=>{if(document.querySelector('.trellis-avatar-control').trellisAvatarEdit?.image)resolve();else if(attempts++>200)reject(Error('Photo did not decode'));else setTimeout(ready,10)};ready()})"); // NEW
         await run("document.querySelector('[data-avatar-shape=circle]').click();document.querySelector('[data-avatar-action=save]').click();void 0"); // NEW
         assert.equal(await run('profileFields.value().avatar.editing.shape'), 'circle'); assert.equal(await run("document.querySelector('.trellis-avatar-control').getBoundingClientRect().width"), 58); // NEW // NEW

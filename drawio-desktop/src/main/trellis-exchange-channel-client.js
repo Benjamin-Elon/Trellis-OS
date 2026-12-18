@@ -1,3 +1,4 @@
+import { sameGarden } from './trellis-garden-reference.js';
 import { proofBudget } from './trellis-proof-store.js'; // NEW
 import { createProofRepository } from './trellis-proof-repository.js'; // NEW
 import { createProofVerificationCache } from './trellis-proof-verification-cache.js'; // NEW
@@ -13,7 +14,6 @@ import { prepareProofInput, proofInputReferences } from './trellis-proof-input.j
 import { requireExchangePositionProgress, verifyExchangeGardenReceipt } from './trellis-exchange-evidence.js'; // NEW
 export const PRIVATE_DELIVERY_TIMEOUT_MS = 30000; // CHANGE: allow bounded native metadata replication before returning pending.
 const same = (left, right) => canonical(left) === canonical(right); // NEW
-const sameGarden = (left, right) => left?.diagramId === right?.diagramId && (left?.pageId || '') === (right?.pageId || '') && left?.gardenId === right?.gardenId; // NEW
 
 /** Main supplies its current authenticated session and source-accepted route. Renderer payloads cannot choose either. */ // NEW
 export function createExchangeChannelClient({ route, sourceAnchor, directory, profile, deviceId, keys, session, assertSession, transport, isOnline = () => false, writeAtomic, writeImmutable, onPublish = async () => {}, timeoutMs = PRIVATE_DELIVERY_TIMEOUT_MS, prepareEvidence, retainProof, monotonic = () => performance.now() }) { // NEW

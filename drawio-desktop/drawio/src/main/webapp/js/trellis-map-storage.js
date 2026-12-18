@@ -41,7 +41,7 @@
             <div class="map-actions"><button type="button" name="pause">Pause</button><button type="button" name="retry">Download now</button></div>
             <label><input type="checkbox" name="override" aria-describedby="${help}">Allow automatic downloads when Trellis can’t tell if the connection is metered</label>
             <small id="${help}">Leave this off if you have a data cap or pay for data. Downloads still pause on metered connections.</small>
-            <small>Automatic layers and radii apply to this project on this device. Tile requests may reveal approximate garden locations to Protomaps, USDA NAIP, OpenAerialMap and ESA WorldCover’s public AWS storage.</small>
+            <small>These settings apply to this project on this device. While signed in and idle, Trellis can download Garden only coverage for accessible Library projects before you open them. Tile requests may reveal approximate garden locations to Protomaps, USDA NAIP, OpenAerialMap and ESA WorldCover’s public AWS storage.</small>
             <div class="map-actions"><button type="button" name="add">Import PMTiles or MBTiles</button><button type="button" name="clear">Clear maps</button></div>
             <div class="map-files"></div><small class="credits"></small>`;
         container.append(details);
@@ -53,13 +53,119 @@
         let prefs={}, dirty=false, previewId=0, active=false, baseBytes=0, otherBytes=0, busy=false;
         let poll=0, epoch, version, packStamp, loading=!!bridge && authorised(), checking=false;
         const cache=new Map(), pending=new Map(), queue=[];
-        let used=0, running=0;
-        function invalidate(changes) {
-            const affected=tile=>!changes || changes.some(c=>c.kind==='aerial' && S.overlaps(c.xyz,tile));
-            for(const [key,entry] of cache) if(affected(entry.tile)) {
-                cache.delete(key);used-=entry.data?.byteLength||0;
+        let used=0, running=0, decodeAhead=false;
+        const bitmapBytes=256*256*4;
+        const library=new Map(), owners={aerial:new Map(),streets:new Map()};
+        let libraryZoom=6, warmController, destinations=[], aerialView=false, scan=0;
+        function rebuild(changes) {
+            libraryZoom=6;
+            for(const kind of kinds) {
+                const index=owners[kind];
+                index.clear();
+                for(const [id,entry] of library) for(const xyz of entry.info?.[kind]||[]) {
+                    const key=xyz.join('/');
+                    if(!index.has(key)) index.set(key,[]);
+                    index.get(key).push(id);
+                    if(kind==='aerial') libraryZoom=Math.max(libraryZoom,xyz[0]);
+                }
             }
-            for(const [key,work] of pending) if(affected(work.tile)) {
+            if(!changes) revision++;
+            invalidate(changes);
+            refresh({reset:!changes,changes});
+            scheduleWarm();
+        }
+        async function updateLibrary(id) {
+            const entry=library.get(id);
+            if(!entry || !enabled || !authorised()) return;
+            const old=entry.info, seq=++entry.seq;
+            const info=await invoke('footprint',{projectId:id,since:old?.version,epoch:old?.epoch}).catch(()=>null);
+            if(!enabled || !authorised() || entry!==library.get(id) || seq!==entry.seq) return;
+            if((!info && !old) || (info && old && old.epoch===info.epoch && old.version===info.version)) return;
+            entry.info=info;
+            if(!old && !info?.aerial.length && !info?.streets.length) return;
+            rebuild(info?.changes);
+        }
+        const offLibrary=preview?null:bridge?.onLibraryChange?.(updateLibrary);
+        function directory(projects,current) {
+            if(!bridge?.onLibraryChange || preview) return;
+            const next=new Map(projects.filter(p=>p.diagramId!==current && p.available &&
+                !p.departing && p.mapGardens?.length).map(p=>[p.diagramId,JSON.stringify(p.mapGardens)]));
+            let changed=false;
+            for(const [id,item] of library) if(next.get(id)!==item.key) {
+                library.delete(id); changed=true;
+            }
+            if(changed) rebuild();
+            const ticket=++scan;
+            for(const [id,key] of next) if(!library.has(id)) library.set(id,{seq:0,key});
+            // Bound parallel accepted-document reads even in large libraries.
+            void (async()=>{
+                const ids=[...next.keys()];
+                for(let i=0;i<ids.length && ticket===scan && enabled;i+=2)
+                    await Promise.all(ids.slice(i,i+2).map(updateLibrary));
+            })();
+        }
+        // Only warm local reads, using the same bounded cache and cancellation
+        // path as the visible map. Never request new network coverage here.
+        async function scheduleWarm() {
+            warmController?.abort();
+            if(!destinations.length || !enabled || !authorised()) return;
+            const controller=warmController=new AbortController();
+            await new Promise(done=>setTimeout(done,0));
+            const unique=new Set();
+            for(const a of destinations.slice(0,8)) {
+                if(controller.signal.aborted || !S.anchor({...a,v:1,bearing:0})) continue;
+                const item={a,cell:{geometry:{width:1,height:1}}};
+                for(const kind of aerialView?['aerial','streets']:['streets']) {
+                    const tiles=S.tiles(item,kind).reverse();
+                    const max=tiles[0]?.[0];
+                    for(const tile of tiles) {
+                        if(controller.signal.aborted || unique.size>=32) return;
+                        if(tile[0]<max-1) break;
+                        const key=tile.join('/');
+                        if(!(kind==='aerial'?allowed:roads).has(key) && !owners[kind].has(key)) continue;
+                        if(unique.has(kind+key)) continue;
+                        unique.add(kind+key);
+                        const data=await read(tile,controller.signal,kind==='streets',true).catch(()=>null);
+                        if(kind==='aerial' && data && decodeAhead && !controller.signal.aborted)
+                            await prepareBitmap(key,data,controller.signal);
+                    }
+                }
+            }
+        }
+        function warm(points,aerial) {
+            destinations=points;
+            aerialView=aerial;
+            return scheduleWarm();
+        }
+        // Software can draw a ready bitmap on the first frame. Charge decoded
+        // pixels to the same budget and transfer each bitmap to just one view.
+        async function prepareBitmap(key,data,signal) {
+            const hit=cache.get(key);
+            if(!hit || hit.bitmap) return;
+            const bitmap=await createImageBitmap(new Blob([data])).catch(()=>null);
+            if(!bitmap) return;
+            if(signal.aborted || !decodeAhead || cache.get(key)!==hit || hit.bitmap) return bitmap.close();
+            hit.bitmap=bitmap;used+=bitmapBytes;trim();
+        }
+        function takeBitmap(tile) {
+            const hit=cache.get(tile.join('/'));
+            if(!enabled || !authorised() || !hit?.bitmap) return null;
+            const bitmap=hit.bitmap;
+            hit.bitmap=null;used-=bitmapBytes;
+            return bitmap;
+        }
+        function forget(key) {
+            const entry=cache.get(key);
+            if(entry.bitmap) {entry.bitmap.close();used-=bitmapBytes;}
+            used-=entry.data?.byteLength||0;
+            cache.delete(key);
+        }
+        function invalidate(changes) {
+            const affected=(key,tile)=>!changes || changes.some(c=>c.kind===(key.startsWith('s:')?'streets':'aerial') && S.overlaps(c.xyz,tile));
+            for(const [key,entry] of cache) if(affected(key,entry.tile)) {
+                forget(key);
+            }
+            for(const [key,work] of pending) if(affected(key,work.tile)) {
                 pending.delete(key);
                 work.resolve(null);
             }
@@ -67,11 +173,10 @@
         function remember(key,tile,data) {
             cache.set(key,{tile,data});
             used+=data?.byteLength||0;
-            while(cache.size>256 || used>24*1024*1024) {
-                const oldest=cache.keys().next().value;
-                used-=cache.get(oldest).data?.byteLength||0;
-                cache.delete(oldest);
-            }
+            trim();
+        }
+        function trim() {
+            while(cache.size>256 || used>24*1024*1024) forget(cache.keys().next().value);
         }
         function error(e) { if (enabled) status.textContent=e.message; }
         let downloadable=false;
@@ -140,7 +245,7 @@
             const changes=reset?null:data.changes||[];
             const changed=reset || changes.length || wasLoading!==loading || JSON.stringify(credits)!==JSON.stringify(data.credits||[]);
             if(reset) revision++;
-            if(reset || changes.length) invalidate(changes);
+            if(reset || changes.length) {invalidate(changes);scheduleWarm();}
             version=data.version;epoch=data.epoch;packStamp=next;
             credits=data.credits||[];
             vector=credits.some(c=>c.startsWith('Protomaps'));
@@ -172,9 +277,8 @@
             });
             update();
         }
-        function maxZoom() { return Math.min(24,Math.max(highest,...packs.filter(p=>!p.vector).map(p=>p.maxZoom))); }
-        async function streets(tile,signal) {
-            const ticket=revision, current=()=>enabled && ticket===revision && !signal?.aborted && authorised();
+        function maxZoom() { return Math.min(24,Math.max(highest,libraryZoom,...packs.filter(p=>!p.vector).map(p=>p.maxZoom))); }
+        async function streetData(tile,current) {
             for(const p of packs) {
                 if (!current()) return null;
                 if (!p.vector || tile[0]>p.maxZoom) continue;
@@ -185,9 +289,17 @@
                     return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
                 return bytes.buffer;
             }
-            if (!current() || !vector || !roads.has(tile.join('/'))) return null;
-            const data=await invoke('tile',{tile,vector:true});
-            return data && current() ? new Uint8Array(data).buffer : null;
+            const key=tile.join('/');
+            if(current() && vector && roads.has(key)) {
+                const data=await invoke('tile',{tile,vector:true});
+                if(data && current()) return new Uint8Array(data).buffer;
+            }
+            for(const projectId of owners.streets.get(key)||[]) {
+                if(!current()) break;
+                const data=await invoke('libraryTile',{projectId,tile,vector:true}).catch(()=>null);
+                if(data && current()) return new Uint8Array(data).buffer;
+            }
+            return null;
         }
         // Limit concurrent canvas decodes. Abandoned viewport requests leave the queue
         // without cancelling work still needed by a second consumer.
@@ -200,7 +312,7 @@
                     work.resolve(null);continue;
                 }
                 running++;
-                compose(tile,current).then(data=>{
+                (work.street?streetData:compose)(tile,current).then(data=>{
                     if(current()) remember(key,tile,data);
                     work.resolve(current()?data:null);
                 },work.reject).finally(()=>{
@@ -209,15 +321,16 @@
                 });
             }
         }
-        async function read(tile,signal) {
+        async function read(tile,signal,street=false,speculative=false) {
             if(!enabled || !bridge || !authorised() || signal?.aborted) return null;
-            const key=tile.join('/'), hit=cache.get(key), ticket=revision;
+            const key=(street?'s:':'')+tile.join('/'), hit=cache.get(key), ticket=revision;
             // MapLibre transfers ownership of the ArrayBuffer to its worker.
             if(hit) { cache.delete(key);cache.set(key,hit);return hit.data?.slice(0)??null; }
             let work=pending.get(key);
             if(!work) {
-                work={key,tile,users:0,...Promise.withResolvers()};
-                pending.set(key,work);queue.push(work);
+                work={key,tile,street,users:0,...Promise.withResolvers()};
+                pending.set(key,work);
+                if(speculative) queue.push(work);else queue.unshift(work);
             }
             work.users++;
             const abort=()=>{
@@ -275,13 +388,20 @@
                 } catch { if(!current()) return null; }
             }
             let tile=requested;
-            while(tile[0]>6 && !allowed.has(tile.join('/'))) tile=parent(tile);
-            if(!allowed.has(tile.join('/')) || !current()) return output();
-            const local=await invoke('tile',{tile,composite:true});
-            if(!current()) return null;
-            if(!await draw(local?.image??local,tile)) {
-                for(const part of local?.background||[]) if(await draw(part.bytes,part.xyz)) break;
+            while(tile[0]>6 && !allowed.has(tile.join('/')) && !owners.aerial.has(tile.join('/'))) tile=parent(tile);
+            const key=tile.join('/'), sources=owners.aerial.get(key)||[], backgrounds=[];
+            for(const projectId of allowed.has(key)?[null,...sources]:sources) {
+                if(!current()) return null;
+                const local=projectId ? await invoke('libraryTile',{projectId,tile}).catch(()=>null) :
+                    await invoke('tile',{tile,composite:true});
+                if(!current()) return null;
+                if(!visible && tile===requested && local?.opaque && local.image?.byteLength)
+                    return new Uint8Array(local.image).buffer;
+                if(await draw(local?.image??local,tile)) return output();
+                backgrounds.push(...(local?.background||[]));
             }
+            for(const part of backgrounds.sort((a,b)=>b.xyz[0]-a.xyz[0]))
+                if(await draw(part.bytes,part.xyz)) break;
             return output();
         }
         function schedule() {
@@ -312,7 +432,10 @@
         function reconcile(notify=true) {
             const next=new Set(), streetKeys=new Set();
             const access=authorised();
-            if(!access) { poll++;packs=[];packStamp=undefined;credits=[];vector=false;loading=false; }
+            if(!access) {
+                scan++;library.clear();owners.aerial.clear();owners.streets.clear();libraryZoom=6;warm([],false);
+                poll++;packs=[];packStamp=undefined;credits=[];vector=false;loading=false;
+            }
             for(const item of access?entries():[]) {
                 if(!item.a) continue;
                 try {
@@ -371,8 +494,11 @@
             }
             reload();
         } else details.hidden=true;
-        return {read,maxZoom,streets,loading:()=>loading,credits:()=>credits,streetZoom:()=>Math.max(vector?15:0,...packs.filter(p=>p.vector).map(p=>p.maxZoom)),reconcile,dispose(){
-            invalidate();queue.length=0;
+        return {read,maxZoom,directory,warm,takeBitmap,decodeAhead(value){decodeAhead=value;},
+            streets:(tile,signal)=>read(tile,signal,true),loading:()=>loading,
+            credits:()=>[...new Set([...credits,...[...library.values()].flatMap(e=>e.info?.credits||[])])],
+            streetZoom:()=>Math.max(vector || owners.streets.size?15:0,...packs.filter(p=>p.vector).map(p=>p.maxZoom)),reconcile,dispose(){
+            warm([],false);offLibrary?.();library.clear();invalidate();queue.length=0;
             enabled=false;revision++;packs=[];allowed.clear();
             clearTimeout(timer);roads.clear();root.removeEventListener('trellisOfflineMapsChanged',sync);
         }};
@@ -400,15 +526,33 @@
             clearTimeout(timer);
             timer=setTimeout(async()=>{ // CHANGE
                 const networkChanged=changed; changed=false;
+                if(networkChanged && root.trellisMapStorage.onLibraryChange)
+                    root.trellisMapStorage.request('activity',{network:connectionCost(),changed:true}).catch(()=>{});
                 await resumeSaved(()=>!disposed && ready(),networkChanged);
             },changed?0:1800);
         };
+        const inputEvents=['pointerdown','pointermove','keydown','wheel','touchstart'];
+        let last=0, trailing;
+        const activity=()=>{
+            clearTimeout(trailing);
+            const send=()=>{
+                last=Date.now();
+                root.trellisMapStorage.request('activity',{network:connectionCost()}).catch(()=>{});
+            };
+            if(Date.now()-last>=500) send();else trailing=setTimeout(send,500);
+        };
+        if(root.trellisMapStorage.onLibraryChange) {
+            for(const name of inputEvents) root.addEventListener(name,activity,{capture:true,passive:true});
+            activity();
+        }
         const events=['online','offline','trellisUsersSessionChanged','trellisUsersStoreChanged'];
         for(const name of events) root.addEventListener(name,sync);
         navigator.connection?.addEventListener('change',sync);
         file?.addListener?.('contentChanged',sync);
         sync();
-        return ()=>{disposed=true;file?.removeListener?.(sync);clearTimeout(timer);for(const name of events) root.removeEventListener(name,sync);
+        return ()=>{disposed=true;clearTimeout(trailing);
+            for(const name of inputEvents) root.removeEventListener(name,activity,true);
+            file?.removeListener?.(sync);clearTimeout(timer);for(const name of events) root.removeEventListener(name,sync);
             navigator.connection?.removeEventListener('change',sync);};
     }
     root.TrellisMapStorage = {create,monitor,resumeSaved,renderCredits};

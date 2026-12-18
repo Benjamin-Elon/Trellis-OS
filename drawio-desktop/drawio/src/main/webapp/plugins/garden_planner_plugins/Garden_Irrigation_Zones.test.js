@@ -113,6 +113,7 @@ function installPlugin(moduleCell) {
     global.window.TrellisReferenceCore = { requireGarden: cell => assert.ok(cell) }; // CHANGE: provide the same reference port used by production.
     const catalogs = new WeakMap(); // NEW
     graph.__trellisReferences = { scopeForConsumer: cell => cell, catalog: cell => catalogs.get(cell), saveCatalog: (cell, key, data) => catalogs.set(cell, data) }; // NEW
+    vm.runInThisContext(fs.readFileSync(path.join(__dirname, '../../js/trellis-spatial.js'), 'utf8'));
     const pluginPath = path.join(__dirname, "Garden_Irrigation_Planner.js");
     vm.runInThisContext(fs.readFileSync(pluginPath, "utf8"), { filename: pluginPath });
     callbacks[0]({ editor: { graph }, actions: { addAction() {} } });

@@ -12,7 +12,6 @@
     const RELEASES_API_URL = "https://api.github.com/repos/Benjamin-Elon/trellis-studio/releases?per_page=10";
     const CHANGELOG_URL = "plugins/garden_planner_plugins/trellis_changelog.json";
     const SUMMARY_LIMIT = 220;
-    const TRELLIS_DIALOG_Z = 2000000000;
 
     const DEFAULT_APP_INFO = Object.freeze({
         productName: "TrellisOS", // CHANGE: TrellisOS branding.
@@ -54,11 +53,7 @@
         while (node.firstChild) node.removeChild(node.firstChild);
     }
 
-    function elevateTrellisDialog(ui) {
-        const dlg = ui && ui.dialog;
-        if (dlg && dlg.bg && dlg.bg.style) dlg.bg.style.zIndex = String(TRELLIS_DIALOG_Z - 1);
-        if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
-    }
+    function elevateTrellisDialog(ui) { window.TrellisPluginUI?.elevateDialog(ui); }
 
     function normalizeVersion(value) {
         const match = text(value).trim().match(/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/);

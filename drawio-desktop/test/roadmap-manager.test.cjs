@@ -26,6 +26,7 @@ function harness(t, extraPlugins = []) {
     const ui = { editor: { graph, getGraphXml: () => new w.mxCodec().encode(model) }, alert: message => alerts.push(message), showDialog: body => { dialogs.push(body); w.document.body.appendChild(body); }, hideDialog: () => { dialogs.forEach(body => body.remove()); dialogs.length = 0; }, actions: { get: key => actions.get(key) || { funct() {} }, addAction: (key, fn) => { const action = { funct: fn }; actions.set(key, action); return action; } }, menus: { createPopupMenu() {}, get: () => ({ funct() {} }) }, format: { refresh() {} } };
     w.Draw = { loadPlugin: fn => fn(ui) };
     w.ExportDialog = { exportFile(editorUi) { return editorUi.editor.getGraphXml(); } };
+    w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-popup.js'), 'utf8')); // NEW: match the required desktop presentation dependency.
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.eval(fs.readFileSync(path.join(webapp, 'js/trellis-local-view.js'), 'utf8')); // NEW

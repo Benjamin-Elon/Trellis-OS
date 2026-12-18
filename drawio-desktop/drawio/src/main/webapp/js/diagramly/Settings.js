@@ -15,75 +15,77 @@ var mxSettings =
 	defaultFormatWidth: (screen.width < 600) ? '0' : '240',
 
 	trellisStartupDefaultsKey: '.trellisStartupDefaults.v1', // NEW
-	trellisDefaultPluginIds: [ // NEW
-		'trellisUpdatesLinks', // NEW
-		'trellisDatabaseTools', // NEW
-		'trellisUiCleanup', // NEW
-		'gardenReferences', // NEW: portable garden catalogs.
-		'trellisUsers', // NEW
-		'trellisSyncthing', // NEW: sharing entry points remain available before diagram login.
-		'trellisContextMenu', // NEW
-		'trellisObjectDetails', // NEW: object details load on fresh and migrated installations.
-		'gardenSuccession', // NEW
-		'plantingGroup', // NEW
-		'gardenTasks', // NEW
-		'gardenGuide', // CHANGE
-		'gardenQuickstart', // NEW
-		'gardenRoadmapCore', // NEW
-		'gardenRoadmaps', // NEW
-		'gardenModules', // NEW
-		'gardenParenting', // NEW
-		'gardenScheduler', // NEW
-		'gardenClickThrough', // NEW
-		'gardenLinking', // NEW
-		'tidyContextMenu', // NEW
-		'createdChangeMap', // NEW
-		'trellisInventories', // NEW
-		'gardenDashboard', // NEW
-		'gardenPlanner', // NEW
-		'gardenAllocate', // NEW
-		'gardenScale', // NEW
-		'gardenBeds', // NEW
-		'gardenStructures', // NEW: portable editable garden footprints.
-		'gardenEquipment', // NEW
-		'gardenIrrigationPlanner' // NEW
+	trellisDefaultPluginIds: [
+	    "trellisUpdatesLinks",
+	    "trellisDatabaseTools",
+	    "trellisUiCleanup",
+	    "gardenReferences",
+	    "trellisUsers",
+	    "trellisSyncthing",
+	    "trellisContextMenu",
+	    "trellisObjectDetails",
+	    "gardenSuccession",
+	    "plantingGroup",
+	    "gardenTasks",
+	    "gardenGuide",
+	    "gardenQuickstart",
+	    "gardenRoadmapCore",
+	    "gardenRoadmaps",
+	    "gardenModules",
+	    "gardenParenting",
+	    "gardenScheduler",
+	    "gardenClickThrough",
+	    "gardenLinking",
+	    "tidyContextMenu",
+	    "createdChangeMap",
+	    "trellisInventories",
+	    "gardenDashboard",
+	    "gardenPlanner",
+	    "gardenAllocate",
+	    "gardenScale",
+	    "gardenBeds",
+	    "gardenStructures",
+	    "gardenEquipment",
+	    "gardenIrrigationPlanner"
 	], // NEW
-	trellisDefaultPluginPaths: { // NEW
-		trellisUpdatesLinks: 'plugins/garden_planner_plugins/Trellis_Updates_Links.js', // NEW
-		trellisDatabaseTools: 'plugins/garden_planner_plugins/Trellis_Database_Tools.js', // NEW
-		trellisUiCleanup: 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js', // NEW
-		gardenReferences: 'plugins/garden_planner_plugins/Garden_References.js', // NEW
-		trellisUsers: 'plugins/garden_planner_plugins/Trellis_Users.js', // NEW
-		trellisSyncthing: 'plugins/garden_planner_plugins/Trellis_Syncthing.js', // NEW
-		trellisContextMenu: 'plugins/garden_planner_plugins/Trellis_Context_Menu.js', // NEW
-		trellisObjectDetails: 'plugins/garden_planner_plugins/Trellis_Object_Details.js', // NEW
-		gardenSuccession: 'plugins/garden_planner_plugins/Bed_Succession_Navigator.js', // NEW
-		plantingGroup: 'plugins/garden_planner_plugins/Planting_Group.js', // CHANGE
-		plantTiler: 'plugins/garden_planner_plugins/Planting_Group.js', // NEW
-		gardenTasks: 'plugins/garden_planner_plugins/Garden_Task_Manager.js', // NEW
-		gardenGuide: 'plugins/garden_planner_plugins/Garden_Guide.js', // CHANGE
-		gardenQuickstart: 'plugins/garden_planner_plugins/Garden_Quickstart.js', // NEW
-		gardenRoadmapCore: 'plugins/garden_planner_plugins/Garden_Roadmap_Core.js', // NEW
-		gardenRoadmaps: 'plugins/garden_planner_plugins/Garden_Roadmap_Manager.js', // NEW
-		gardenModules: 'plugins/garden_planner_plugins/Modules_Standalone.js', // NEW
-		gardenParenting: 'plugins/garden_planner_plugins/Planting_Group_Parenting_Controls.js', // NEW
-		gardenScheduler: 'plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js', // NEW
-		gardenClickThrough: 'plugins/garden_planner_plugins/Deep_Click_Through.js', // NEW
-		gardenLinking: 'plugins/garden_planner_plugins/Vertex_Linking_Standalone.js', // NEW
-		tidyContextMenu: 'plugins/garden_planner_plugins/Tidy_Context_Menu.js', // NEW
-		createdChangeMap: 'plugins/garden_planner_plugins/Created_Change_Map.js', // NEW
-		trellisAllocationCore: 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', // NEW
-		trellisSeedsCore: 'plugins/garden_planner_plugins/Trellis_Seeds_Core.js', // NEW
-		trellisExchangeCore: 'plugins/garden_planner_plugins/Trellis_Exchange_Core.js', // NEW
-		trellisInventories: 'plugins/garden_planner_plugins/Trellis_Inventories.js', // NEW
-		gardenDashboard: 'plugins/garden_planner_plugins/Garden_Dashboard.js', // NEW
-		gardenPlanner: 'plugins/garden_planner_plugins/Year_Planner.js', // NEW
-		gardenAllocate: 'plugins/garden_planner_plugins/Allocate_Planner.js', // NEW
-		gardenScale: 'plugins/garden_planner_plugins/Garden_Scale.js', // NEW
-		gardenBeds: 'plugins/garden_planner_plugins/Garden_Beds.js', // NEW
-		gardenStructures: 'plugins/garden_planner_plugins/Garden_Structures.js', // NEW
-		gardenEquipment: 'plugins/garden_planner_plugins/Garden_Equipment.js', // NEW
-		gardenIrrigationPlanner: 'plugins/garden_planner_plugins/Garden_Irrigation_Planner.js' // NEW
+	trellisDefaultPluginPaths: {
+	    "trellisUpdatesLinks": "plugins/garden_planner_plugins/Trellis_Updates_Links.js",
+	    "trellisDatabaseTools": "plugins/garden_planner_plugins/Trellis_Database_Tools.js",
+	    "trellisUiCleanup": "plugins/garden_planner_plugins/Trellis_UI_Cleanup.js",
+	    "gardenReferences": "plugins/garden_planner_plugins/Garden_References.js",
+	    "trellisUsers": "plugins/garden_planner_plugins/Trellis_Users.js",
+	    "trellisSyncthing": "plugins/garden_planner_plugins/Trellis_Syncthing.js",
+	    "trellisContextMenu": "plugins/garden_planner_plugins/Trellis_Context_Menu.js",
+	    "trellisObjectDetails": "plugins/garden_planner_plugins/Trellis_Object_Details.js",
+	    "gardenSuccession": "plugins/garden_planner_plugins/Bed_Succession_Navigator.js",
+	    "plantingGroup": "plugins/garden_planner_plugins/Planting_Group.js",
+	    "gardenTasks": "plugins/garden_planner_plugins/Garden_Task_Manager.js",
+	    "gardenGuide": "plugins/garden_planner_plugins/Garden_Guide.js",
+	    "gardenQuickstart": "plugins/garden_planner_plugins/Garden_Quickstart.js",
+	    "gardenRoadmapCore": "plugins/garden_planner_plugins/Garden_Roadmap_Core.js",
+	    "gardenRoadmaps": "plugins/garden_planner_plugins/Garden_Roadmap_Manager.js",
+	    "gardenModules": "plugins/garden_planner_plugins/Modules_Standalone.js",
+	    "gardenParenting": "plugins/garden_planner_plugins/Planting_Group_Parenting_Controls.js",
+	    "gardenScheduler": "plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js",
+	    "gardenClickThrough": "plugins/garden_planner_plugins/Deep_Click_Through.js",
+	    "gardenLinking": "plugins/garden_planner_plugins/Vertex_Linking_Standalone.js",
+	    "tidyContextMenu": "plugins/garden_planner_plugins/Tidy_Context_Menu.js",
+	    "createdChangeMap": "plugins/garden_planner_plugins/Created_Change_Map.js",
+	    "trellisInventories": "plugins/garden_planner_plugins/Trellis_Inventories.js",
+	    "gardenDashboard": "plugins/garden_planner_plugins/Garden_Dashboard.js",
+	    "gardenPlanner": "plugins/garden_planner_plugins/Year_Planner.js",
+	    "gardenAllocate": "plugins/garden_planner_plugins/Allocate_Planner.js",
+	    "gardenScale": "plugins/garden_planner_plugins/Garden_Scale.js",
+	    "gardenBeds": "plugins/garden_planner_plugins/Garden_Beds.js",
+	    "gardenStructures": "plugins/garden_planner_plugins/Garden_Structures.js",
+	    "gardenEquipment": "plugins/garden_planner_plugins/Garden_Equipment.js",
+	    "gardenIrrigationPlanner": "plugins/garden_planner_plugins/Garden_Irrigation_Planner.js",
+	    "trellisAllocationCore": "plugins/garden_planner_plugins/Trellis_Allocation_Core.js",
+	    "trellisSeedsCore": "plugins/garden_planner_plugins/Trellis_Seeds_Core.js",
+	    "trellisExchangeCore": "plugins/garden_planner_plugins/Trellis_Exchange_Core.js",
+	    "trellisPlannerCore": "plugins/garden_planner_plugins/Trellis_Planner_Core.js",
+	    "plantTiler": "plugins/garden_planner_plugins/Planting_Group.js",
+	    "bedsucc": "plugins/garden_planner_plugins/Bed_Succession_Navigator.js"
 	}, // NEW
 
 	// NOTE: Hardcoded in index.html due to timing of JS loading

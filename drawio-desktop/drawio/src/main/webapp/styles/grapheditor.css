@@ -1067,6 +1067,39 @@ div.geFormatContainer {
 	height: 100%;
 }
 
+.geStatus:has(> .trellis-history-progress, > .trellis-history-notice) {
+    column-gap: 8px;
+}
+
+.geStatus:has(> .trellis-history-progress) > :is(.trellis-save-message, .trellis-history-notice) {
+    display: none;
+}
+
+.geStatus > .trellis-history-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: inherit;
+    font-size: inherit;
+}
+
+.trellis-history-progress::before {
+    content: '';
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: trellis-history-spin 800ms linear infinite;
+}
+
+@keyframes trellis-history-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+    .trellis-history-progress::before { animation: none; }
+}
+
 .geStatus *[data-action] {
 	cursor: pointer;
 }

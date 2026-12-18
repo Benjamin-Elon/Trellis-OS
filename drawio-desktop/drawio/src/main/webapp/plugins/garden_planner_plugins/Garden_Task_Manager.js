@@ -52,7 +52,6 @@ const TASK_VIEW_MODES = ['FULL', 'WEEK']; // CHANGE: Day mode now normalizes to 
 const TASK_WORKFLOW_STATES = ['STAGED', 'TODO', 'DOING', 'DONE'];
 const WEEK_DAY_LANE_KEYS = ['WEEK_SUN', 'WEEK_MON', 'WEEK_TUE', 'WEEK_WED', 'WEEK_THU', 'WEEK_FRI', 'WEEK_SAT'];
 const GRAPH_OVERLAY_Z = Object.freeze({ ANNOTATION: 10000, CONNECTION: 10010, CONTROL: 10020, CONTROL_TOP: 10030 });
-const TRELLIS_DIALOG_Z = 2000000000; // CHANGE: match host editor dialog layer ordering
 
 function applyTaskButtonStyle(button, variant, options) {
     const semanticVariant = variant || 'neutral';
@@ -2210,17 +2209,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     const taskTransactions = createTaskTransactionRunner({ model });
 
     // Garden-module helpers
-    function isGardenModule(cell) { return getAttr(cell, 'garden_module') === '1'; }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
     function isTaskModule(cell) { return getAttr(cell, 'task_module') === '1'; }
-    function findGardenModuleAncestor(cell) {
-        if (!cell) return null;
-        let cur = cell;
-        while (cur) {
-            if (isGardenModule(cur)) return cur;
-            cur = model.getParent(cur);
-        }
-        return null;
-    }
+    function findGardenModuleAncestor(cell) { return window.TrellisSpatial.gardenAncestor(model, cell, isGardenModule); }
 
     function taskModulesApi() {
         return graph && graph.__trellisModules;
@@ -6255,12 +6246,35 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         noteFeedback.style.fontSize = '12px';
         div.appendChild(noteFeedback);
 
-        let seedQuantityInput = null; // NEW
+        let seedQuantityInput = null, seedMixInput = null, seedMixSource = null; // NEW
         if (['direct_sowing', 'seedling_starting'].includes(getAttr(card, 'task_type_id'))) { // NEW
             seedQuantityInput = document.createElement('input'); seedQuantityInput.type = 'number'; seedQuantityInput.min = '0'; seedQuantityInput.step = '1'; // NEW
             seedQuantityInput.value = getAttr(card, 'trellis_seed_quantity') || ''; seedQuantityInput.placeholder = 'Use planned requirement'; // NEW
             seedQuantityInput.title = 'Correct the seed count used by this sowing. Blank uses the germination-adjusted planting requirement.'; // NEW
             addRow('Seeds used:', seedQuantityInput); // NEW
+            // Corrections on an existing sowing share the same undoable task edit as total usage.
+            const mixRaw = getAttr(card, 'trellis_seed_mix_json');
+            const workspace = graph.__trellisOwnerWorkspace;
+            try {
+                const source = getLinkedCellsOf(card).find(cell => getAttr(cell,'plant_id'));
+                const garden = source && findGardenModuleAncestor(source);
+                const year = Number(String(source && (getAttr(source,'sow_date') || getAttr(source,'indoor_start')) || getAttr(card,'start')).slice(0,4));
+                const S = window.TrellisSeedsCore;
+                if (workspace && garden && S?.allocationFor && workspace.gardens().includes(garden)) {
+                    workspace.assertCurrent();
+                    const target = S.portable({plantId:getAttr(source,'plant_id'), varietyId:getAttr(source,'variety_id')},JSON.parse(getAttr(garden,'trellis_references_json') || 'null'));
+                    const assigned = S.allocationFor(workspace.snapshot.seeds, year, target);
+                    if (assigned) seedMixSource = assigned.source;
+                }
+            } catch (_) { /* Unavailable private plans do not prevent ordinary task edits. */ }
+            if (mixRaw || seedMixSource) {
+                const mix = mixRaw && JSON.parse(mixRaw);
+                if (mix) seedMixSource = {cropRef:mix.cropRef,varietyRef:mix.varietyRef};
+                seedMixInput = document.createElement('input'); seedMixInput.type = 'number'; seedMixInput.min = '0'; seedMixInput.step = '1';
+                seedMixInput.value = String(mix?.seeds || 0);
+                const label = window.TrellisInventories?.seedName?.(workspace, seedMixSource) || 'Substitute';
+                addRow(label + ' (of total):', seedMixInput);
+            }
         } // NEW
 
         let startInput = null;
@@ -6280,7 +6294,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             addRow('End date:', endInput);
         }
 
-        const dateNote = document.createElement('p'); dateNote.textContent = 'Where the start date is editable, changing it shifts the end by the existing task duration. Completed tasks have note-only editing.'; dateNote.style.fontSize = '12px'; div.appendChild(dateNote); // NEW: explain available and read-only dates beside the editor fields.
+        const dateNote = document.createElement('p'); dateNote.textContent = 'Where the start date is editable, changing it shifts the end by the existing task duration. Completed tasks allow corrections to notes and seed usage.'; dateNote.style.fontSize = '12px'; div.appendChild(dateNote); // NEW: explain available and read-only dates beside the editor fields.
 
         const error = document.createElement('div');
         error.style.color = 'var(--trellis-red,#b91c1c)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
@@ -6328,6 +6342,14 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 if (value !== '' && (!Number.isSafeInteger(Number(value)) || Number(value) < 0)) { error.textContent = 'Enter a nonnegative whole seed count.'; seedQuantityInput.focus(); return false; } // NEW
                 attributes.trellis_seed_quantity = value === '' ? null : String(Number(value)); // NEW
             } // NEW
+            if (seedMixInput) {
+                const count = seedMixInput.valueAsNumber;
+                if (!Number.isSafeInteger(count) || count < 0 || count && (seedQuantityInput.value === '' || count > Number(seedQuantityInput.value))) {
+                    error.textContent = 'Enter total seeds used and the number of substitute seeds included in that total.'; return false;
+                }
+                const mix = count ? JSON.stringify({ ...seedMixSource, seeds: count }) : null;
+                if ((getAttr(card,'trellis_seed_mix_json') || null) !== mix) attributes.trellis_seed_mix_json = mix;
+            }
             let dateChanged = false;
             if (startInput && currentRange && startInput.value !== currentRange.startISO) {
                 const nextEnd = updateComputedEnd();
@@ -6378,7 +6400,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (evt.key === 'Escape') ui.hideDialog();
         });
 
-        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, datesEditableAtOpen ? 310 : 230, true, true, {  title: 'Task card', cells: [card], save: applyCardEdit }); // CHANGE
+        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, (datesEditableAtOpen ? 310 : 230) + (seedMixInput ? 60 : 0), true, true, {  title: 'Task card', cells: [card], save: applyCardEdit }); // CHANGE
         noteInput.focus();
     }
 
@@ -6554,11 +6576,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         return saveSelectedWeekDayWorkHours(board, dayIndex, Object.assign({}, dayWindow, { closed: true }));
     }
 
-    function elevateTaskManagerDialogImpl() {
-        const dlg = ui && ui.dialog;
-        if (dlg && dlg.bg && dlg.bg.style) dlg.bg.style.zIndex = String(TRELLIS_DIALOG_Z - 1);
-        if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
-    }
+    function elevateTaskManagerDialogImpl() { window.TrellisPluginUI?.elevateDialog(ui); }
 
     function showTaskManagerDialogImpl(node, width, height, modal, closable, editorSpec) {
         if (!node.dataset.quickstartSection) window.TrellisQuickstartCatalog?.bindSurface(node, 'tasks', { objectId: editorSpec?.cells?.[0]?.id }); // CHANGE: retain specialized task and roadmap form ownership.
@@ -6867,9 +6885,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         });
     }
 
-    function applyCardWorkflowActions(cards, action, skipAlertPrompt = false) { // CHANGE
+    function applyCardWorkflowActions(cards, action, skipAlertPrompt = false, sowing = null) { // CHANGE
         const selected = uniqueKanbanCards(cards);
-        if (action === 'DONE' && !skipAlertPrompt && graph.__trellisObservations?.confirmCompletion(selected, () => taskCommands.applyCardWorkflowActions(cards, action, true))) return 0; // NEW
+        if (action === 'DONE' && !skipAlertPrompt && graph.__trellisObservations?.confirmCompletion(selected, () => taskCommands.applyCardWorkflowActions(cards, action, true, sowing))) return 0; // NEW
         const affectedBoards = new Map();
         let changedCount = 0;
         if (!selected.length) return 0;
@@ -6880,6 +6898,12 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 if (!board) return;
                 const patch = buildWorkflowPatch(card.value, action, buildCardWorkflowContext(board));
                 if (!patch || !patch.attributes) return;
+                if (sowing && selected.length === 1 && (action === 'DONE' || action === 'TODO')) {
+                    patch.attributes.trellis_seed_quantity = sowing.trellis_seed_quantity;
+                    patch.attributes.trellis_seed_mix_json = sowing.trellis_seed_mix_json;
+                    if (action === 'DONE' && sowing.completed) patch.attributes.completed = sowing.completed;
+                    if (Object.hasOwn(sowing, CARD_NOTE_ATTR)) patch.attributes[CARD_NOTE_ATTR] = sowing[CARD_NOTE_ATTR];
+                }
                 if (applyCardPatchInsideUpdate(card, patch.attributes)) {
                     changedCount += 1;
                     affectedBoards.set(board.id || board.getId && board.getId() || changedCount, board);
@@ -7027,7 +7051,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         const root = model.getRoot(); // CHANGE
         (function visit(cell) { // CHANGE
             if (!cell) return; // CHANGE
-            if ((getAttr(cell, 'garden_module') === '1' || getAttr(cell, 'trellis_garden_module') === '1' || getAttr(cell, 'module_type') === 'garden') && listBoardsForGarden(cell).includes(board)) matches.push(cell); // CHANGE
+            if (isGardenModule(cell) && listBoardsForGarden(cell).includes(board)) matches.push(cell); // CHANGE
             immediateChildren(cell).forEach(visit); // CHANGE
         })(root); // CHANGE
         return matches.length === 1 ? matches[0] : findGardenModuleAncestor(card); // CHANGE
@@ -7438,6 +7462,23 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
     }
 
     graph.__trellisTaskManager = Object.assign({}, graph.__trellisTaskManager || {}, {
+        reopenSowing(card) {
+            if (!['direct_sowing','seedling_starting'].includes(getAttr(card,'task_type_id')) || !isKanbanCard(card) ||
+                !(getAttr(card,'completed') || getAttr(card,'workflow_state') === 'DONE')) return false;
+            return taskCommands.applyCardWorkflowActions([card],'TODO',false,{ trellis_seed_quantity:null, trellis_seed_mix_json:null }) > 0;
+        },
+        recordSowing(card, total, mix, note, date) {
+            if (!['direct_sowing','seedling_starting'].includes(getAttr(card,'task_type_id')) || !isKanbanCard(card)) return false;
+            if (!Number.isSafeInteger(total) || total < 0) throw new Error('Enter a whole seed count.');
+            const changes = { trellis_seed_quantity:String(total), trellis_seed_mix_json:mix ? JSON.stringify(mix) : null };
+            if (date !== undefined) {
+                if (!parseTaskCalendarISO(date)) throw new Error('Enter a valid sowing date.');
+                changes.completed = date;
+            }
+            if (note !== undefined) Object.assign(changes,buildCardNotePatch(card.value,note)?.attributes);
+            if (getAttr(card,'completed') || getAttr(card,'workflow_state') === 'DONE') return taskCommands.commitCardPatch(card,changes,{ reflow:false });
+            return taskCommands.applyCardWorkflowActions([card],'DONE',false,changes) > 0;
+        },
         teamWorkload,
         createPlotTask,
         fieldScheduleForTasks, // NEW: read-only agenda projection shared with the Android exporter.
@@ -9908,21 +9949,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
     // -------------------- Context menu installer --------------------
     (function addMenuHook() {
-        function registerTrellisContextMenuContributor(contributor) {
-            function finishRegistration() {
-                if (!window.TrellisContextMenu) return;
-                window.TrellisContextMenu.install(ui);
-                window.TrellisContextMenu.register(contributor);
-            }
 
-            if (window.TrellisContextMenu) {
-                finishRegistration();
-            } else if (typeof mxscript === "function") {
-                mxscript("plugins/garden_planner_plugins/Trellis_Context_Menu.js", finishRegistration);
-            }
-        }
-
-        registerTrellisContextMenuContributor({
+        window.TrellisPluginUI?.registerContextMenu(ui, {
             id: "gardenTasks",
             priority: 500,
             addItems: function (menu, cell, evt) {

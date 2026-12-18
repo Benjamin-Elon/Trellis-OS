@@ -9,13 +9,13 @@
         const json = (cell, key, fallback) => { const raw = attr(cell, key); return raw ? JSON.parse(raw) : fallback; };
         const users = () => graph.__trellisUsers || root.Trellis?.users;
         const actor = () => users()?.isEnabled() ? users().getCurrentUser()?.id || '' : 'local-owner';
-        const isGarden = cell => ['garden_module', 'trellis_garden_module'].some(key => attr(cell, key) === '1') || attr(cell, 'module_type') === 'garden';
+        const isGarden = cell => root.TrellisSpatial.garden(cell);
         const gardens = () => Object.values(model.cells || {}).filter(isGarden);
         function pageGardens() { // NEW: off-page roots use draw.io's existing page cache without changing the selection.
             const entries = gardens().map(cell => ({ cell, page: ui.currentPage })); // NEW
             for (const page of ui.pages || []) if (page !== ui.currentPage) { ui.updatePageRoot?.(page); function visit(cell) { if (!cell) return; if (isGarden(cell)) entries.push({ cell, page }); (cell.children || []).forEach(visit); } visit(page.root); } return entries; // NEW
         } // NEW
-        function gardenFor(cell) { const seen = new Set(); while (cell && !seen.has(cell)) { if (isGarden(cell)) return cell; seen.add(cell); cell = model.getParent(cell); } return null; }
+        function gardenFor(cell) { return root.TrellisSpatial.gardenAncestor(model, cell); }
         function owner(cell) { // CHANGE: accepted ownership can advance before the displayed XML refreshes.
             if (!users()?.isEnabled()) return true;
             const access = users().getAccessSummary?.(cell), userId = actor();

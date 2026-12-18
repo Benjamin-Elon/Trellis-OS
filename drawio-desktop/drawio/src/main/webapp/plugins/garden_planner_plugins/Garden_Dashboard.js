@@ -66,12 +66,7 @@ Draw.loadPlugin(function (ui) {
         return !!cell && getStyleSafe(cell).includes("module=1");
     }
 
-    function isGardenModule(cell) {
-        return (
-            isModule(cell) &&
-            !!(cell.getAttribute && cell.getAttribute("garden_module") === "1")
-        );
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
     function isTaskModule(cell) {
         return !!(cell && cell.getAttribute && cell.getAttribute("task_module") === "1");
@@ -100,15 +95,7 @@ Draw.loadPlugin(function (ui) {
         return null;
     }
 
-    function findGardenModuleAncestor(graph, cell) {
-        const m = graph.getModel();
-        let cur = cell;
-        while (cur) {
-            if (isGardenModule(cur)) return cur;
-            cur = m.getParent(cur);
-        }
-        return null;
-    }
+    function findGardenModuleAncestor(graph, cell) { return window.TrellisSpatial.gardenAncestor(graph.getModel(), cell, isGardenModule); }
 
     function findTaskModuleAncestor(graph, cell) {
         const m = graph.getModel();
@@ -1193,6 +1180,8 @@ Draw.loadPlugin(function (ui) {
         if (!dashboardDiagramIsOpen()) return;
         if (startupGardenFocusDone) return;
         startupGardenFocusDone = true;
+        // Map and Aerial open on the project. Only Diagram restores a garden selection.
+        if (graph.__trellisGeographic?.active()) return;
         const clusters = graph.__trellisModules && graph.__trellisModules.clusters; // NEW
         if (clusters) { // CHANGE: cluster navigation shares the normal startup garden fallback.
             const selected = resolveDashboardToolbarContext().moduleCell; // NEW

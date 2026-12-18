@@ -2,7 +2,7 @@ import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import { referenceCore as R } from '../src/main/trellis-reference-database.js'; // NEW
 import '../src/main/trellis-owner-workspace.js'; // NEW
-import { purchasingFacts, householdNeeds } from '../src/main/trellis-procurement-projection.js'; // NEW
+import { purchasingFacts, householdNeeds, householdProfile } from '../src/main/trellis-procurement-projection.js';
 import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 const P = globalThis.TrellisProcurementCore, W = globalThis.TrellisOwnerWorkspaceCore; // NEW
 const references = R.putCatalog(R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }), 'irrigation_catalog_json', { version: 1, items: [{ id: 'pipe', name: 'Tubing', category: 'pipe_tubing', stockState: 'unknown', stockQuantity: 0 }] }); // NEW
@@ -15,6 +15,25 @@ function xml(method = 'transplant.indoor', done = false) { // NEW
     return '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/>' + cell('1', '0', { trellis_users_json: users }) + garden('north', 'a') + garden('south', 'a') + garden('other', 'b') + cell('bed-assembly', 'north', { irrigation_assembly: '1', irrigation_assembly_type: 'bed', irrigation_bed_template_json: { templateModel: 'bom', partState: 'planned', resolvedBomParts: [{ partId: 'pipe', quantity: 12, unit: 'm' }] } }) + '</root></mxGraphModel></diagram></mxfile>'; // NEW
 } // NEW
 function workspace() { const value = W.empty({ projectId: 'diagram', ownerIdentityId: 'alice' }); value.plans['2027'] = { year: 2027, crops: [{ id: 'tomato', plantId: '1', cropRef, germRate: 0.8, kgPerPlant: 1, method: 'transplant.indoor', packages: [] }], selfSufficiency: { enabled: false, lines: [] } }; return value; } // NEW
+test('saved personal-use lines project real planner weeks, shortages and package prices', () => {
+    const value = workspace(), garden = { pageId: 'page', gardenId: 'north' }, plan = value.plans['2027'];
+    assert.match(householdProfile(xml(), value, garden, 2027).reason, /Self Sufficiency/);
+    assert.match(householdProfile(xml(), value, garden, 2028).reason, /Save/);
+    plan.crops[0].packages = [{unit:'kg',baseType:'kg',baseQty:1,price:5}];
+    plan.selfSufficiency = { enabled:true, lines:[{id:'food',cropId:'tomato',qty:2,unit:'kg',frequency:'week',from:'2027-02-01',to:'2027-02-28'}] };
+    const before = structuredClone(value);
+    const profile = householdProfile(xml(),value,garden,2027);
+    assert.ok(profile.needs.length >= 4);
+    assert.equal(profile.needs[0].cropRef,cropRef);
+    assert.equal(profile.crops[0].prices.find(n => n != null),5);
+    assert.equal(profile.crops[0].short.length,profile.weeks.length);
+    assert.match(profile.needs[0].from,/^2027-/);
+    assert.deepEqual(value,before);
+    plan.selfSufficiency.lines.push({ ...plan.selfSufficiency.lines[0], id: 'unknown', unit: 'unknown-crate' });
+    assert.equal(householdProfile(xml(),value,garden,2027).incomplete, true);
+    plan.selfSufficiency.lines.shift();
+    assert.match(householdProfile(xml(),value,garden,2027).reason, /conversions/);
+});
 test('accepted planting projection separates owner gardens and infers seeds or starters from scheduler methods', () => { // NEW
     const value = workspace(), seeded = purchasingFacts(xml(), value, 2027); // NEW
     assert.equal(seeded.gardens.length, 2); assert.equal(seeded.requirements.filter(row => row.section === 'seeds').length, 2); // NEW

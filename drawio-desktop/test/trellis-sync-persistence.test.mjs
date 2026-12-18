@@ -67,3 +67,14 @@ test('permanent atomic replacement failure is bounded and preserves the previous
     assert.ok(attempts.length > 0 && attempts.length < 20); assert.equal(new Set(attempts).size, 1);
     assert.equal(await fs.readFile(filename, 'utf8'), 'previous'); assert.deepEqual(await fs.readdir(path.dirname(filename)), ['accepted.json']);
 });
+
+test('exclusive creation rejects identical content and a cancelled replacement leaves no staging file', async t => {
+    const filename = await recordPath(t), record = { id: 'garden' };
+    await writeImmutable(filename, record);
+    await assert.rejects(writeImmutable(filename, record, { allowIdentical: false }), { code: 'EEXIST' });
+    await assert.rejects(writeAtomic(filename, 'new', {
+        beforeCommit: () => { throw Error('Session changed'); }
+    }), /Session changed/);
+    assert.deepEqual(JSON.parse(await fs.readFile(filename, 'utf8')), record);
+    assert.deepEqual(await fs.readdir(path.dirname(filename)), [path.basename(filename)]);
+});

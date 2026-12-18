@@ -89,20 +89,30 @@ Draw.loadPlugin(function (ui) {
         if (isPendingCell(cell)) { await incoming?.reviewTargets([key], { label: 'Open current version', isCurrent, run: () => isCurrent() ? open(descriptor, isCurrent) : false }); return false; } // CHANGE
         return open(descriptor, isCurrent); // CHANGE
     } // CHANGE
+    // Progress is displayed alongside the editor's status without changing
+    // ownership of the save countdown or the native callback.
+    function saveStatusText() {
+        const host = ui.statusContainer;
+        if (!host) return ui.editor.getStatus?.() ?? '';
+        return Array.from(host.childNodes).filter(node => !node.classList?.contains('trellis-history-progress') && node !== recoveryStatusNode)
+            .map(node => node.textContent).join('');
+    }
     /** Preserve unrelated notices, callbacks and alerts when refreshing local save progress. */ // NEW
     function setSaveStatus(current, message, submitting = false) { // NEW
         if (file() !== current || !isCollaborative()) return; // NEW
-        const visible = ui.statusContainer?.textContent ?? ui.editor.getStatus?.() ?? ''; // NEW
+        const visible = saveStatusText();
         const owned = saveStatusOwner?.file === current && saveStatusOwner.generation === contextGeneration && saveStatusOwner.message === visible; // NEW
         const saved = current.allChangesSavedKey && window.mxResources?.get?.(current.allChangesSavedKey); // NEW
-        if (!submitting && (ui.editor.statusFunction || ui.statusContainer?.querySelector('.geStatusAlert') || visible && !owned && visible !== saved)) return; // NEW
+        if (ui.editor.statusFunction || ui.statusContainer?.querySelector('.geStatusAlert, [data-action]')) return;
+        if (!submitting && visible && !owned && visible !== saved) return;
         if (!message && !owned) return; // NEW
         if (visible !== message) status(message); // NEW
+        if (message) ui.statusContainer?.querySelector('.geStatusDiv')?.classList.add('trellis-save-message');
         saveStatusOwner = message ? { file: current, generation: contextGeneration, message } : null; // NEW
     } // NEW
     /** Drop only our own text when a file or author context is invalidated. */ // NEW
     function clearSaveStatus() { // NEW
-        const visible = ui.statusContainer?.textContent ?? ui.editor.getStatus?.() ?? ''; // NEW
+        const visible = saveStatusText();
         if (saveStatusOwner?.message === visible && !ui.editor.statusFunction) status(''); // NEW
         saveStatusOwner = null; // NEW
     } // NEW

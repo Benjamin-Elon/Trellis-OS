@@ -2354,6 +2354,10 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
   } // CHANGE
   graph.addListener('trellisSessionHistoryChanged', renderSkippedActions); // CHANGE
+  graph.addListener('trellisSessionHistoryProgress', () => {
+    const busy = graph.__trellisSessionHistory.busy();
+    for (const control of skippedActionsWrap?.querySelectorAll('[data-skipped-action-id] button') || []) control.disabled = busy;
+  });
 
   function updateHistoryUI() {
     if (!panel || !historyRailWrap || !historyPreview || !historyStatus) return;
@@ -2978,7 +2982,6 @@ Draw.loadPlugin(function (ui) {
 
   // -------------------- Context eligibility --------------------
 
-  const MODULE_STYLE_KEYS = ['garden_module'];
 
   function hasStyleFlag(cell, key, expected) {
     if (!cell || !key) return false;
@@ -2987,18 +2990,9 @@ Draw.loadPlugin(function (ui) {
     return re.test(st);
   }
 
-  function hasAttrOrStyleFlag(cell, key, expected) {
-    return getAttrStr(cell, key) === expected || hasStyleFlag(cell, key, expected);
-  }
 
   function isModuleCell(cell) {
-    if (!cell) return false;
-
-    for (let i = 0; i < MODULE_STYLE_KEYS.length; i++) {
-      if (hasAttrOrStyleFlag(cell, MODULE_STYLE_KEYS[i], '1')) return true;
-    }
-
-    return false;
+    return window.TrellisSpatial.gardenFrom(cell, (target, key) => hasStyleFlag(target, key, '1') ? '1' : getAttrStr(target, key));
   }
 
   function isDiagramRootContext(cell) {
@@ -3054,21 +3048,8 @@ Draw.loadPlugin(function (ui) {
 
   // -------------------- Context menu --------------------
 
-  function registerTrellisContextMenuContributor(contributor) {
-    function finishRegistration() {
-      if (!window.TrellisContextMenu) return;
-      window.TrellisContextMenu.install(ui);
-      window.TrellisContextMenu.register(contributor);
-    }
 
-    if (window.TrellisContextMenu) {
-      finishRegistration();
-    } else if (typeof mxscript === "function") {
-      mxscript("plugins/garden_planner_plugins/Trellis_Context_Menu.js", finishRegistration);
-    }
-  }
-
-  registerTrellisContextMenuContributor({
+  window.TrellisPluginUI?.registerContextMenu(ui, {
     id: "createdChangeMap",
     priority: 700,
     addItems: function (menu, cell, evt) {

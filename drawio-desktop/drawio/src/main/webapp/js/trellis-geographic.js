@@ -31,7 +31,9 @@
         }
         let best;
         for (const [x,y,right,bottom] of areas) {
-            const margin=Math.min(32,(right-x)/6,(bottom-y)/6);
+            // Opening pins need room for labels and the imagery notice that can
+            // appear after the camera has settled. Keep ordinary drill-downs tight.
+            const margin=Math.min(s.hold?.projectOnly ? 72 : 32,(right-x)/6,(bottom-y)/6);
             const w=right-x-2*margin,h=bottom-y-2*margin;
             const scale=Math.min(w/dx,h/dy);
             if (!best || scale>best.scale || scale===best.scale && w*h>best.w*best.h)
@@ -121,7 +123,10 @@
             if (modes.includes(value)) {
                 const select=()=>{
                     excursion=null;
-                    if (session) session.shortcutPreference=null;
+                    if (session) {
+                        session.shortcutPreference=null;
+                        if (value!==mode) session.opening=null;
+                    }
                     const last=value==='Diagram' ? (active()?mode:preferred()) : value;
                     personal().patch({canvasView:value,...(last==='Diagram'?{}:{lastGeographicView:last})});
                     apply(value);
@@ -521,6 +526,7 @@
             host.className='trellis-map-host'; hud.className='trellis-map-hud trellis-surfaces';
             box.before(host); box.after(hud);
             const s = session = root.TrellisGeographicCore.session({...owner(),host,hud,
+                projectStart:!!destination?.overview, opening:destination?.overview ? {} : null,
                 shortcutPreference:destination?.shortcut ? preferred() : destination?.shortcutPreference,
                 background:view.getBackgroundPane?.(),canvas:el(hud,'canvas'),pins:el(hud,'div')},{
                 current:s=>session===s,mode:()=>mode,draw,
@@ -531,6 +537,14 @@
                         button(s.notice,'Switch to Map',()=>choose('Map'));
                 },
                 onMove(s,end){
+                    if(end || !s.engine.map.capabilities?.moveEnd) warmVisible(s);
+                    // Resize also emits move. Only a real camera change supersedes a pending fit.
+                    const initial=s.opening?.camera;
+                    if (initial) {
+                        const map=s.engine.map, center=map.getCenter();
+                        if (initial.zoom!==map.getZoom() || initial.lng!==center.lng || initial.lat!==center.lat)
+                            s.opening=null;
+                    }
                     graph.__trellisModules?.hideCreationOverlay?.();
                     if (end || !s.engine.map.capabilities?.moveEnd) queueCameraSave(s);
                     else cancelCameraSave(s);
@@ -602,6 +616,7 @@
                 if (session!==s || !Array.isArray(rows)) return;
                 const wasAvailable=localAccess();
                 if (dataset.block(s,rows)) {
+                    s.storage?.directory?.(s.projects,s.project);
                     if (wasAvailable!==localAccess()) {
                         invalidateAccess(s);
                         if (localAccess()) root.dispatchEvent(new CustomEvent('trellisOfflineMapsChanged'));
@@ -619,11 +634,34 @@
             };
             const map=await s.replace(level);
             if (!map || s!==session) return;
-            const item = s.items.find(i=>i.a && snapshots.get(ui.currentPage)?.selection.some(c=>inside(c,i.cell))) ||
-                s.items.find(i=>i.a && i.page===ui.currentPage);
             // Preserve the diagram snapshot while browsing an unselected map.
             graph.refresh(); api.notify?.();
             s.camera=projectId() && preferences.bucket('map-camera',[],{pageId:'project'}); // NEW
+            if (s.projectStart) {
+                loadDirectory(s);
+                draw();
+                // Explore is available while the map engine loads. Honor a choice
+                // made there before the camera existed.
+                if (s.focused && s.target && !s.placement) return focus(s.target,true);
+                if (!s.opening || !permitted()) return;
+                s.opening.camera=overviewCamera(map);
+                // Membership can replace this session. Sharing can also replace the model
+                // before its next status notification, so read the accepted gardens again.
+                try { await graph.__trellisSharing?.whenOpenReady?.(); }
+                catch {
+                    // The document opener owns authentication and sharing failures.
+                    s.opening=null;
+                    return;
+                }
+                if (s!==session || !s.opening) return;
+                s.opening.ready=true;
+                if (!localAccess()) return; // A pending replica will collect when access changes.
+                collect();
+                api.notify?.();
+                return;
+            }
+            const item = s.items.find(i=>i.a && snapshots.get(ui.currentPage)?.selection.some(c=>inside(c,i.cell))) ||
+                s.items.find(i=>i.a && i.page===ui.currentPage);
             const camera=destination?.camera || (s.camera && s.camera.read('view',null));
             // Older views copied the garden bearing into the camera. Keep the anchor intact.
             const saved=camera && {...camera,bearing:0};
@@ -689,7 +727,7 @@
                 if (pending || !s.waitingForView) s.pendingFocus=null;
                 if (pending) return focus(pending);
             }
-            if(waiting && !s.waitingForView && s.engine && !s.target && !target) {
+            if(!s.projectStart && waiting && !s.waitingForView && s.engine && !s.target && !target) {
                 const first=s.items.find(i=>i.a && i.page===ui.currentPage);
                 if(first) focus(first,true,false,{explicit:false});
             }
@@ -725,7 +763,33 @@
                 });
             });
         }
+        function warmVisible(s) {
+            clearTimeout(s.warmTimer);
+            if(!s.storage?.warm) return;
+            s.warmTimer=setTimeout(()=>{
+                if(session!==s || !s.engine || !localAccess()) return;
+                const map=s.engine.map, points=[],visible=[];
+                function include(a) {
+                    const p=map.project([a.lng,a.lat]);
+                    if(p.x<0 || p.x>box.clientWidth || p.y<0 || p.y>box.clientHeight) return false;
+                    points.push(a);
+                    return true;
+                }
+                for(const item of s.items) if(item.a) include(item.a);
+                for(const p of s.projects) if(p.diagramId!==s.project && p.mapGardens?.length) {
+                    const indexes=[];
+                    p.mapGardens.forEach((a,i)=>{if(include(a)) indexes.push(i);});
+                    if(indexes.length) visible.push({id:p.diagramId,indexes});
+                }
+                root.trellisMapStorage?.request('activity',{visible}).catch(()=>{});
+                s.storage.warm(points,mode==='Aerial');
+            },100);
+        }
         function moveCamera(map,camera) {
+            if(Array.isArray(camera.center) && session?.engine?.map===map) {
+                const [lng,lat]=camera.center;
+                session.storage?.warm?.([{lng,lat}],mode==='Aerial');
+            }
             if (!reducedMotion() && map?.easeTo) map.easeTo({...camera,duration:450});
             else map?.jumpTo(camera);
         }
@@ -754,6 +818,7 @@
             changePage(item);
             const target=s.byKey.get(item.key);
             if (!target?.a) return;
+            s.opening=null;
             s.select(target,explicit);
             s.savedPinKey=null;
             s.hold=null;
@@ -771,6 +836,7 @@
             tree(); draw();
         }
         function fit(items) {
+            session.opening=null;
             const map = session?.engine?.map, bounds=S.extent(items.flatMap(S.corners));
             if (!map || !bounds) return;
             session.hold=null;
@@ -810,6 +876,7 @@
         }
         function drill(s,node) {
             if (s!==session || !permitted() || !s.hierarchy?.[node.depth].includes(node)) return;
+            s.opening=null;
             if (node.item) {
                 s.rememberOverview(ui.currentPage);
                 s.panel.hidden=true;
@@ -848,12 +915,30 @@
             moveCamera(map,drillCamera(s,box,points,maxZoom));
             draw();
         }
+        function overviewCamera(map) {
+            const {lng,lat}=map.getCenter();
+            return {lng,lat,zoom:map.getZoom()};
+        }
+        function fitOpeningOverview(s) {
+            const opening=s.opening;
+            if (!opening?.ready || !localAccess() || opening.fitted===s.located) return;
+            // A pending garden may become visible on the next sharing notification.
+            // Keep the default world camera when no authorized garden has a location.
+            if (!s.waitingForView) s.opening=null;
+            if (!s.located.length) return;
+            opening.fitted=s.located;
+            opening.camera=null;
+            s.hold={depth:5,projectOnly:true};
+            const map=s.engine.map;
+            map.jumpTo(drillCamera(s,box,s.located.flatMap(S.corners),23));
+            opening.camera=overviewCamera(map);
+        }
         function render(time) {
             const s=session;
             if (!s?.engine) return;
             s.frame=0;
             if (switching) return;
-            const map=s.engine.map,z=map.getZoom(),w=box.clientWidth,h=box.clientHeight;
+            const map=s.engine.map,w=box.clientWidth,h=box.clientHeight;
             if (s.actor!==users()?.getCurrentUser?.()?.id || s.project!==projectId() || s.file!==ui.getCurrentFile?.()) {
                 reload(true);return;
             }
@@ -861,6 +946,8 @@
                 invalidateAccess(s);return;
             }
             if (!w || !h) return;
+            fitOpeningOverview(s);
+            const z=map.getZoom();
             // The editor owns a private preview. Storage, camera history and
             // publishing continue to see only the committed entries in s.items.
             if (!s.hierarchy) dataset.hierarchy(s,projectName(s.projects.find(p=>p.diagramId===s.project && !p.departing)));
@@ -869,8 +956,10 @@
                 const center=map.getCenter();
                 if (s.hold.zoom==null) Object.assign(s.hold,{zoom:z,lng:center.lng,lat:center.lat});
                 else if (Math.abs(s.hold.zoom-z)>.00001) s.hold=null;
-                else if (Math.abs(S.wrap(s.hold.lng-center.lng))>1e-8 || Math.abs(s.hold.lat-center.lat)>1e-8)
+                else if (Math.abs(S.wrap(s.hold.lng-center.lng))>1e-8 || Math.abs(s.hold.lat-center.lat)>1e-8) {
                     s.hold.branch=null;
+                    s.hold.projectOnly=false;
+                }
             }
             map.capabilities?.wrapFit?.(!!s.hold?.wrap);
             s.depth=s.placement ? 5 : (s.hold?.depth??H.level(z,s.depth));
@@ -925,6 +1014,7 @@
             draw();
         }
         function startPlacement(s) {
+            s.opening=null;
             s.savedPinKey=null;
             s.engine.map.stop?.();
             s.popover.close();
@@ -1240,6 +1330,8 @@
             if (s.communities.length) {s.locationStatus.textContent='Updating locations…';draw();}
             const result=await dataset.directory(s);
             if (!result || s!==session) return;
+            s.storage?.directory?.(s.projects,s.project);
+            warmVisible(s);
             s.locationStatus.textContent=locationLabel(result.status,result.time);
             tree();draw();
         }
@@ -1349,14 +1441,15 @@
             });
         }
         /** Discard stale adapters on every document or actor change, including asynchronous initialisation. */
-        function restorePreferredView() {
+        function restorePreferredView(overview=false) {
             if (disposed) return;
             if (session?.shortcutPreference && preferred()===session.shortcutPreference) return;
             if (returnView() && preferred()===excursion.preference) return;
             excursion=null;
             // Avoid covering the blank startup workspace before a project opens.
             const file=ui.getCurrentFile?.();
-            apply(file?.fileObject?.path || file?.__trellisStarterSetup ? preferred() : personal().read('canvasView','Diagram'));
+            apply(file?.fileObject?.path || file?.__trellisStarterSetup ? preferred() : personal().read('canvasView','Diagram'),
+                overview && file ? {overview:true} : undefined);
         }
         // Applying a map preference calls stopEditing. A live reset or storage
         // notification must leave an unfinished Diagram label with its owner.
@@ -1372,11 +1465,12 @@
             picker?.();
             excursion=null;
             if (session) leave(!file);
-            restorePreferredView();
+            restorePreferredView(true);
         }
         function onPage() {
             diagramGestures?.reset();
             if (session) {
+                session.opening=null;
                 session.gestures?.reset();
                 cancelCameraSave(session);
                 if (session.file===ui.getCurrentFile?.()) session.document=model.getRoot();

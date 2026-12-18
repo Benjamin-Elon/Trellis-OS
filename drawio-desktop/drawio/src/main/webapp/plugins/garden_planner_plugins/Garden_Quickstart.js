@@ -16,8 +16,7 @@
     function id(cell) { return String(cell && (cell.id || cell.getId && cell.getId()) || ''); } // NEW
     function isBed(cell) { return ['garden_bed', 'gardenBed', 'is_garden_bed'].some(key => attr(cell, key) === '1'); } // NEW
     function gardenOf(cell, model) { // NEW
-        while (cell) { if (attr(cell, 'garden_module') === '1') return cell; cell = model.getParent ? model.getParent(cell) : cell.parent; }
-        return null;
+        return root.TrellisSpatial.gardenAncestor(model, cell);
     }
     /** Current-page descendants only; model roots may also contain inactive pages. */ // NEW
     function descendants(model, parent) {
@@ -653,7 +652,7 @@
             showButton.addEventListener('click', () => { const row = rows[0]; acknowledge(); show({ section: rows.length === 1 ? row.section : 'management', context: row.context }); });
             const dismiss = element('button', 'Dismiss', managementNotice); dismiss.type = 'button'; root.Trellis?.ui?.applyButtonStyle?.(dismiss, 'close', { compact: true }); dismiss.addEventListener('click', acknowledge); parent.appendChild(managementNotice);
         }
-        function gardens() { return descendants(model(), graph.getDefaultParent()).filter(cell => attr(cell, 'garden_module') === '1'); } // NEW
+        function gardens() { return descendants(model(), graph.getDefaultParent()).filter(root.TrellisSpatial.garden); } // NEW
         function currentGarden() { return gardens().find(cell => id(cell) === progress().gardenId) || null; } // NEW
         function progress() { // NEW
             const key = documentId() + ':' + pageId() + ':' + (preferences.journey || 'creator');

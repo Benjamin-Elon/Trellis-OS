@@ -179,6 +179,7 @@ function makeHarness(options = {}) {
         mxConstants: { STYLE_ROTATION: "rotation" }
     };
 
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     return { document, graph, layer, bed, bed2: extraBeds[0] || null, tiler1, tiler2: extraCells[0] || null, tiler3: extraCells[1] || null, bedAssembly: bedAssemblies[0] || null, bedAssembly2: bedAssemblies[1] || null, outsideBedAssembly: bedAssemblies[2] || null, getSelected: () => selectedCells.slice() };
 }

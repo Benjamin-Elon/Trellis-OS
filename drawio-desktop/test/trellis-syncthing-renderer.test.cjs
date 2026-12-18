@@ -589,6 +589,25 @@ test('save countdown refreshes at five seconds, rounds up, and restarts on edits
     h.edit(); assert.match(h.status(), /20 seconds remaining$/); h.compose(true); await h.advance(30000); assert.equal(h.status(), 'Waiting for editing to finish…'); h.compose(false); assert.match(h.status(), /20 seconds remaining$/); // NEW
 }); // NEW
 
+test('history progress does not take ownership of save countdowns or actionable notices', async t => {
+    const h = await countdownHarness(t);
+    h.edit();
+    const progress = h.window.document.createElement('span');
+    progress.className = 'trellis-history-progress';
+    progress.textContent = 'Undoing…';
+    h.ui.statusContainer.appendChild(progress);
+    await h.advance(5000);
+    assert.match(h.status(), /15 seconds remaining/);
+    let clicks = 0;
+    h.ui.editor.setStatus('Review changes', () => { clicks++; });
+    h.ui.statusContainer.appendChild(progress);
+    await h.advance(5000);
+    h.ui.statusContainer.querySelector('button').click();
+    assert.equal(clicks, 1);
+    progress.remove();
+    assert.equal(h.status(), 'Review changes');
+});
+
 test('countdown refreshes and edits preserve warning text and actionable status controls', async t => { // NEW
     const h = await countdownHarness(t); h.edit(); h.ui.editor.setStatus('Recovery checkpoint failed: Disk full'); await h.advance(5000); h.controller.activity(); h.current.fileChanged(); assert.equal(h.status(), 'Recovery checkpoint failed: Disk full'); // NEW
     let clicked = false; h.ui.editor.setStatus('Review conflicting changes', () => { clicked = true; }); await h.advance(30000); const control = h.ui.statusContainer.querySelector('button'); assert.ok(control); control.click(); assert.equal(clicked, true); assert.equal(h.status(), 'Review conflicting changes'); // NEW

@@ -31,6 +31,12 @@ export function createOwnerAccountingHistory({ archive, seal, open }) { // CHANG
             const record = await yearTotal(row.year), key = S.key(row), amount = row.plannedSeeds ?? row.seeds, total = (record.totals[key] || 0) + direction * amount; // CHANGE
             if (!Number.isSafeInteger(total) || total < 0) throw new Error('Retained sowing protection disagrees with its exact task effect.'); // CHANGE
             if (total) record.totals[key] = total; else delete record.totals[key]; // CHANGE
+            if (row.mix) {
+                record.mixed ||= {};
+                const used = (record.mixed[key] || 0) + direction * row.mix.seeds;
+                if (!Number.isSafeInteger(used) || used < 0) throw new Error('Retired seed mix disagrees with the sowing record.');
+                if (used) record.mixed[key] = used; else delete record.mixed[key];
+            }
         } // CHANGE
         for (const task of tasks) if (!before.seeds.usage[task.id]) { // CHANGE
             const saved = await entry(root, taskKey(task.id)); // CHANGE
@@ -43,14 +49,16 @@ export function createOwnerAccountingHistory({ archive, seal, open }) { // CHANG
             delete before.seeds.usage[id]; changed = true; // CHANGE
         } // CHANGE
         if (changed) for (const value of totals.values()) root = await store(root, value); // CHANGE
-        const archivedUsage = {}; // CHANGE
+        const archivedUsage = {}, archivedMix = {}; // CHANGE
         for (const plan of Object.values(next.plans)) { // CHANGE
             const value = await yearTotal(Number(plan.year)); // CHANGE
             if (Object.keys(value.totals).length) archivedUsage[value.year] = value.totals; // CHANGE
+            if (Object.keys(value.mixed || {}).length) archivedMix[value.year] = value.mixed;
         } // CHANGE
         for (const value of [before, next]) { // CHANGE
             value.seeds.usage = structuredClone(before.seeds.usage); // CHANGE
             if (Object.keys(archivedUsage).length) value.seeds.archivedUsage = structuredClone(archivedUsage); else delete value.seeds.archivedUsage; // CHANGE
+            if (Object.keys(archivedMix).length) value.seeds.archivedMix = structuredClone(archivedMix); else delete value.seeds.archivedMix;
             if (root) value.historyRoot = root; // CHANGE
         } // CHANGE
         return { previous: before, proposed: next }; // CHANGE

@@ -83,6 +83,17 @@ async function run() { // CHANGE
                 await until('loginAccountHost.querySelector(".trellis-account-menu").open&&loginAccountHost.querySelector(".trellis-account-panel").getBoundingClientRect().height>0', host + ' account visible'); // CHANGE
                 assert.deepEqual(window.getContentSize(), [width, height], 'Account captures must use the requested viewport'); // CHANGE
                 const metrics = await window.webContents.executeJavaScript('(()=>{const panel=loginAccountHost.querySelector(".trellis-account-panel"),rect=panel.getBoundingClientRect(),host=loginAccountHost.closest(".trellis-splash-root,.trellis-projects-root").getBoundingClientRect(),points=[[rect.left+8,rect.top+8],[rect.right-8,rect.top+8],[rect.left+8,rect.bottom-8],[rect.right-8,rect.bottom-8]];return {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:innerWidth,height:innerHeight,host:{left:host.left,right:host.right,top:host.top,bottom:host.bottom},overflow:panel.scrollWidth>panel.clientWidth+1,unclipped:points.every(([x,y])=>{const hit=document.elementFromPoint(x,y);return !!hit&&panel.contains(hit)}),actions:[...panel.querySelectorAll("button")].map(button=>button.querySelector(".trellis-member-action-label")?.textContent ?? button.textContent)}})()'); // CHANGE
+                if (!metrics.unclipped) {
+                    const hits = await window.webContents.executeJavaScript(`(() => {
+                        const panel = loginAccountHost.querySelector('.trellis-account-panel');
+                        const { left, right, top, bottom } = panel.getBoundingClientRect();
+                        return [[left+8,top+8],[right-8,top+8],[left+8,bottom-8],[right-8,bottom-8]].map(([x,y]) => {
+                            const hit = document.elementFromPoint(x,y);
+                            return { x, y, inside: panel.contains(hit), tag: hit?.tagName, classes: hit?.getAttribute('class') };
+                        });
+                    })()`);
+                    console.error('Account panel hit test', { host, zoom, metrics, hits });
+                }
                 assert.ok(metrics.left >= -1 && metrics.right <= metrics.width + 1 && metrics.top >= -1 && metrics.bottom <= metrics.height + 1, JSON.stringify(metrics)); assert.equal(metrics.overflow, false, host + ' account horizontal overflow'); assert.equal(metrics.unclipped, true, host + ' account must escape host clipping'); // CHANGE
                 assert.ok(metrics.left >= metrics.host.left && metrics.right <= metrics.host.right && metrics.top >= metrics.host.top && metrics.bottom <= metrics.host.bottom, JSON.stringify(metrics)); fs.writeFileSync(path.join(output, 'account-' + host + '-' + width + 'x' + height + '-zoom-' + zoom + '.geometry.json'), JSON.stringify(metrics)); // CHANGE
                 for (const label of ['Messages', 'User settings', 'Change password', 'Connect a device', 'Manage devices', 'Log out']) assert.ok(metrics.actions.includes(label), label); // CHANGE

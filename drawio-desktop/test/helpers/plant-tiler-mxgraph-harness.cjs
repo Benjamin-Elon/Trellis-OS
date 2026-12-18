@@ -11,6 +11,7 @@ function loadPlantTilerMxGraph(options = {}) { // CHANGE
     window.mxLoadResources = false; window.mxLoadStylesheets = false; // CHANGE
     if (!options.window) window.HTMLCanvasElement.prototype.getContext = () => null; // CHANGE: retain native canvas support in Chromium.
     const webapp = path.join(__dirname, '../../drawio/src/main/webapp'); // CHANGE
+    window.eval(require('./fixture-source.cjs').pluginRuntime());
     window.eval(source(path.join(webapp, 'mxgraph/mxClient.js'))); // CHANGE
     options.phase?.('creating native graph'); // CHANGE
     const graph = new window.mxGraph(window.document.getElementById('graph')); // CHANGE

@@ -4,11 +4,12 @@ import { verifyExchangeCoordinatorEndpoint, requireExchangePositionProgress } fr
 import { canonical, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Fulfillment_Core.js';
 const PUBLIC_FIELDS = Object.freeze({ // NEW
     catalogue: ['id', 'communityId', 'garden', 'owner', 'name', 'catalogue'], // NEW
     offer: ['id', 'communityId', 'garden', 'cropRef', 'varietyRef', 'seeds', 'area', 'owner', 'name', 'description', 'terms', 'wantId'], // CHANGE
     want: ['id', 'communityId', 'garden', 'cropRef', 'varietyRef', 'seeds', 'area', 'owner', 'name', 'description'], // NEW
-    program: ['id', 'communityId', 'garden', 'name', 'year', 'start', 'end', 'weekday', 'currency', 'timeZone', 'sizes', 'capacity', 'area', 'operator', 'offerRevision', 'visible', 'pickupDates', 'recurrence', 'csaRoute', 'cropAvailability'] // NEW
+    program: ['id', 'communityId', 'garden', 'name', 'year', 'start', 'end', 'weekday', 'currency', 'timeZone', 'sizes', 'capacity', 'area', 'operator', 'offerRevision', 'visible', 'pickupDates', 'recurrence', 'csaRoute', 'cropAvailability', 'fulfillment'] // NEW
 }); // NEW
 const positive = value => typeof value === 'number' && Number.isFinite(value) && value > 0; // NEW
 const currency = value => typeof value === 'string' && /^[A-Z]{3}$/.test(value); // NEW
@@ -45,6 +46,7 @@ export function validatePublicListing(type, listing, proof) { // CHANGE: produce
     if (!proof.payload.members.some(member => member.identityId === listing.operator)) throw new Error('The advertised CSA operator needs current garden access.'); // NEW
     if (listing.offerRevision !== undefined) { // NEW
         if (!Number.isSafeInteger(listing.offerRevision) || listing.offerRevision < 1 || typeof listing.visible !== 'boolean' || !Array.isArray(listing.pickupDates) || new Set(listing.pickupDates.map(row => row.id)).size !== listing.pickupDates.length || listing.pickupDates.some(row => Object.keys(row).some(key => !['id', 'date', 'opensAt', 'closesAt'].includes(key)) || !validDate(row.date) || !Number.isFinite(row.opensAt) || !Number.isFinite(row.closesAt) || row.opensAt >= row.closesAt)) throw new Error('Invalid public CSA pickup schedule.'); // NEW
+        if (listing.fulfillment !== undefined && globalThis.TrellisFulfillmentCore.policy(listing.fulfillment).ship) throw Error('Farm shares must use local distribution.');
         for (const pickup of listing.pickupDates) safeId(pickup.id); // NEW
         if (!listing.recurrence || Object.keys(listing.recurrence).some(key => !['frequency', 'weekday', 'ordinal'].includes(key)) || !['weekly', 'biweekly', 'monthly'].includes(listing.recurrence.frequency) || listing.recurrence.weekday !== listing.weekday) throw new Error('Invalid public CSA recurrence.'); // NEW
         const route = listing.csaRoute; // NEW

@@ -42,6 +42,7 @@ async function initialize(win) { // NEW
         await run(fs.readFileSync(path.join(webapp, 'js', name), 'utf8'));
     }
     await run('TrellisLocalView.install(ui);void 0');
+    await run(require('./fixture-source.cjs').pluginRuntime());
     for (const name of ['Modules_Standalone.js', 'Deep_Click_Through.js']) { // NEW
         await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // NEW
     } // NEW

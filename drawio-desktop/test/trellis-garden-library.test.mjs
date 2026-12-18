@@ -30,7 +30,7 @@ async function fixture(t, options = {}) { // CHANGE
         const canvasesRoot = path.join(root, 'gardens', identityId); // CHANGE
         await options.seedTransport?.({ identityId, profileRoot, profilePath, canvasesRoot }); // CHANGE: load production-format legacy fixtures before the first transport initialization.
         let config = { folders: [], devices: [], defaults: { folder: {}, device: {} }, options: {} }, child;
-        const service = createSyncthingService({ profilePath, userDataPath: profileRoot, documentsPath: root, canvasesRoot, binaryRoot: path.dirname(binaries), platform: 'win32', arch: 'x64', setStartup: async () => {}, spawn() { child = new EventEmitter(); child.kill = () => child.emit('exit', 0); return child; }, fetch: async (url, args) => {
+        const service = createSyncthingService({ ...options.transportOptions, profilePath, userDataPath: profileRoot, documentsPath: root, canvasesRoot, binaryRoot: path.dirname(binaries), platform: 'win32', arch: 'x64', setStartup: async () => {}, spawn() { child = new EventEmitter(); child.kill = () => child.emit('exit', 0); return child; }, fetch: async (url, args) => {
             const endpoint = new URL(url).pathname.slice(6); logs.push({ identityId, endpoint, method: args.method }); let result = {};
             if (endpoint === 'system/status') result = { myID: 'A'.repeat(56) + '-device' };
             else if (endpoint === 'config') { if (args.method === 'PUT') config = JSON.parse(args.body); else result = structuredClone(config); }
@@ -47,6 +47,20 @@ async function fixture(t, options = {}) { // CHANGE
     await identities.create({ license: testLicense, homeCityId: testHomeCity.cityId, username: 'Alice', password: 'library-password' }); // CHANGE: identities require a catalog home city.
     return { root, identities, library, logs, services, legacyService, makeTransport }; // CHANGE
 }
+
+test('closed library maps require the accepted identity, replica and worker without binding an editor',async t=>{
+    let current;
+    const f=await fixture(t,{transportOptions:{getIdentitySession:()=>current}});
+    current=f.identities.session();
+    const garden=await f.library.create({fullImage:imageFixtures.fullImage,name:'Idle garden'});
+    const row=(await f.library.list({scope:'map'})).gardens.find(g=>g.path===garden.path);
+    const state=await f.library.mapState(row,current);
+    assert.ok(state.store.users.some(u=>u.portableIdentityId===current.identityId && u.id===row.workerId));
+    await assert.rejects(f.library.mapState({...row,workerId:'other'},current));
+    const old=current;
+    current=null;
+    await assert.rejects(f.library.mapState(row,old));
+});
 
 test('only a map listing returns authorized local garden points and revocation removes them', async t=>{
     const f=await fixture(t), garden=await f.library.create({fullImage:imageFixtures.fullImage,name:'Mapped garden'});

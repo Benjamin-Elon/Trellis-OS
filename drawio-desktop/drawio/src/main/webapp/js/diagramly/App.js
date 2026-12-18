@@ -284,75 +284,78 @@ App.startTime = new Date();
  * Defines plugin IDs for loading via p URL parameter. Update the table at
  * https://www.drawio.com/doc/faq/supported-url-parameters
  */
-App.pluginRegistry = {    'trellisUpdatesLinks': 'plugins/garden_planner_plugins/Trellis_Updates_Links.js',            // NEW
-    'trellisDatabaseTools': 'plugins/garden_planner_plugins/Trellis_Database_Tools.js',          // NEW
-    'trellisUiCleanup': 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js',                  // NEW
-    'gardenReferences': 'plugins/garden_planner_plugins/Garden_References.js', // NEW
-    'trellisUsers': 'plugins/garden_planner_plugins/Trellis_Users.js',                            // NEW
-    'trellisSyncthing': 'plugins/garden_planner_plugins/Trellis_Syncthing.js',                     // NEW
-    'trellisContextMenu': 'plugins/garden_planner_plugins/Trellis_Context_Menu.js',              // NEW
-    'trellisObjectDetails': 'plugins/garden_planner_plugins/Trellis_Object_Details.js', // NEW
-    'gardenSuccession': 'plugins/garden_planner_plugins/Bed_Succession_Navigator.js',           // CHANGE
-    'plantingGroup': 'plugins/garden_planner_plugins/Planting_Group.js', // CHANGE: canonical plugin name.
-    'plantTiler': 'plugins/garden_planner_plugins/Planting_Group.js',                               // CHANGE
-    'gardenTasks': 'plugins/garden_planner_plugins/Garden_Task_Manager.js',                     // CHANGE
-    'gardenGuide': 'plugins/garden_planner_plugins/Garden_Guide.js', // CHANGE: selected-task instructions.
-    'gardenQuickstart': 'plugins/garden_planner_plugins/Garden_Quickstart.js', // NEW: first garden and invitee orientation.
-    'gardenRoadmapCore': 'plugins/garden_planner_plugins/Garden_Roadmap_Core.js', // NEW
-    'gardenRoadmaps': 'plugins/garden_planner_plugins/Garden_Roadmap_Manager.js', // NEW
-    'gardenModules': 'plugins/garden_planner_plugins/Modules_Standalone.js',                    // CHANGE
-    'gardenParenting': 'plugins/garden_planner_plugins/Planting_Group_Parenting_Controls.js',   // CHANGE
-    'gardenScheduler': 'plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js',              // CHANGE
-    'gardenClickThrough': 'plugins/garden_planner_plugins/Deep_Click_Through.js',                // CHANGE
-    'gardenLinking': 'plugins/garden_planner_plugins/Vertex_Linking_Standalone.js',              // CHANGE
-    'tidyContextMenu': 'plugins/garden_planner_plugins/Tidy_Context_Menu.js',                    // CHANGE
-    'createdChangeMap': 'plugins/garden_planner_plugins/Created_Change_Map.js',                  // CHANGE
-    'trellisAllocationCore': 'plugins/garden_planner_plugins/Trellis_Allocation_Core.js', // NEW
-    'trellisSeedsCore': 'plugins/garden_planner_plugins/Trellis_Seeds_Core.js', // NEW
-    'trellisExchangeCore': 'plugins/garden_planner_plugins/Trellis_Exchange_Core.js', // NEW
-    'trellisPlannerCore': 'plugins/garden_planner_plugins/Trellis_Planner_Core.js', // NEW
-    'trellisInventories': 'plugins/garden_planner_plugins/Trellis_Inventories.js', // NEW
-    'gardenDashboard': 'plugins/garden_planner_plugins/Garden_Dashboard.js',                     // NEW
-    'gardenPlanner': 'plugins/garden_planner_plugins/Year_Planner.js',                           // CHANGE
-    'gardenAllocate': 'plugins/garden_planner_plugins/Allocate_Planner.js',                       // NEW
-    'gardenScale': 'plugins/garden_planner_plugins/Garden_Scale.js',                             // CHANGE
-    'gardenBeds': 'plugins/garden_planner_plugins/Garden_Beds.js',
-    'gardenStructures': 'plugins/garden_planner_plugins/Garden_Structures.js', // NEW
-	'gardenEquipment': 'plugins/garden_planner_plugins/Garden_Equipment.js',                              // CHANGE
-    'gardenIrrigationPlanner': 'plugins/garden_planner_plugins/Garden_Irrigation_Planner.js' }; // NEW
+App.pluginRegistry = {
+    "trellisUpdatesLinks": "plugins/garden_planner_plugins/Trellis_Updates_Links.js",
+    "trellisDatabaseTools": "plugins/garden_planner_plugins/Trellis_Database_Tools.js",
+    "trellisUiCleanup": "plugins/garden_planner_plugins/Trellis_UI_Cleanup.js",
+    "gardenReferences": "plugins/garden_planner_plugins/Garden_References.js",
+    "trellisUsers": "plugins/garden_planner_plugins/Trellis_Users.js",
+    "trellisSyncthing": "plugins/garden_planner_plugins/Trellis_Syncthing.js",
+    "trellisContextMenu": "plugins/garden_planner_plugins/Trellis_Context_Menu.js",
+    "trellisObjectDetails": "plugins/garden_planner_plugins/Trellis_Object_Details.js",
+    "gardenSuccession": "plugins/garden_planner_plugins/Bed_Succession_Navigator.js",
+    "plantingGroup": "plugins/garden_planner_plugins/Planting_Group.js",
+    "gardenTasks": "plugins/garden_planner_plugins/Garden_Task_Manager.js",
+    "gardenGuide": "plugins/garden_planner_plugins/Garden_Guide.js",
+    "gardenQuickstart": "plugins/garden_planner_plugins/Garden_Quickstart.js",
+    "gardenRoadmapCore": "plugins/garden_planner_plugins/Garden_Roadmap_Core.js",
+    "gardenRoadmaps": "plugins/garden_planner_plugins/Garden_Roadmap_Manager.js",
+    "gardenModules": "plugins/garden_planner_plugins/Modules_Standalone.js",
+    "gardenParenting": "plugins/garden_planner_plugins/Planting_Group_Parenting_Controls.js",
+    "gardenScheduler": "plugins/garden_planner_plugins/Garden_Scheduler_Dialog.js",
+    "gardenClickThrough": "plugins/garden_planner_plugins/Deep_Click_Through.js",
+    "gardenLinking": "plugins/garden_planner_plugins/Vertex_Linking_Standalone.js",
+    "tidyContextMenu": "plugins/garden_planner_plugins/Tidy_Context_Menu.js",
+    "createdChangeMap": "plugins/garden_planner_plugins/Created_Change_Map.js",
+    "trellisInventories": "plugins/garden_planner_plugins/Trellis_Inventories.js",
+    "gardenDashboard": "plugins/garden_planner_plugins/Garden_Dashboard.js",
+    "gardenPlanner": "plugins/garden_planner_plugins/Year_Planner.js",
+    "gardenAllocate": "plugins/garden_planner_plugins/Allocate_Planner.js",
+    "gardenScale": "plugins/garden_planner_plugins/Garden_Scale.js",
+    "gardenBeds": "plugins/garden_planner_plugins/Garden_Beds.js",
+    "gardenStructures": "plugins/garden_planner_plugins/Garden_Structures.js",
+    "gardenEquipment": "plugins/garden_planner_plugins/Garden_Equipment.js",
+    "gardenIrrigationPlanner": "plugins/garden_planner_plugins/Garden_Irrigation_Planner.js",
+    "trellisAllocationCore": "plugins/garden_planner_plugins/Trellis_Allocation_Core.js",
+    "trellisSeedsCore": "plugins/garden_planner_plugins/Trellis_Seeds_Core.js",
+    "trellisExchangeCore": "plugins/garden_planner_plugins/Trellis_Exchange_Core.js",
+    "trellisPlannerCore": "plugins/garden_planner_plugins/Trellis_Planner_Core.js",
+    "plantTiler": "plugins/garden_planner_plugins/Planting_Group.js",
+    "bedsucc": "plugins/garden_planner_plugins/Bed_Succession_Navigator.js"
+}; // NEW
 
 App.publicPlugin = [
-    'trellisUpdatesLinks',                                  // NEW
-    'trellisDatabaseTools',                                  // NEW
-    'trellisUiCleanup',                                      // NEW
-    'gardenReferences', // NEW
-    'trellisUsers',                                          // NEW
-    'trellisSyncthing',                                      // NEW
-    'trellisContextMenu',                                    // NEW
-    'trellisObjectDetails', // NEW
-    'gardenSuccession',                                       // CHANGE
-    'plantingGroup',                                             // CHANGE
-    'gardenTasks',                                            // CHANGE
-    'gardenGuide', // CHANGE
-    'gardenQuickstart', // NEW
-    'gardenRoadmapCore', // NEW
-    'gardenRoadmaps', // NEW
-    'gardenModules',                                          // CHANGE
-    'gardenParenting',                                        // CHANGE
-    'gardenScheduler',                                        // CHANGE
-    'gardenClickThrough',                                     // CHANGE
-    'gardenLinking',                                          // CHANGE
-    'tidyContextMenu',                                        // NEW
-    'createdChangeMap',                                       // NEW
-    'trellisInventories', // NEW
-    'gardenDashboard',                                        // NEW
-    'gardenPlanner',                                          // NEW
-    'gardenAllocate',                                         // NEW
-    'gardenScale',                                            // CHANGE
-    'gardenBeds',                                              // CHANGE
-    'gardenStructures', // NEW
-	'gardenEquipment',
-    'gardenIrrigationPlanner'                                  // NEW
+    "trellisUpdatesLinks",
+    "trellisDatabaseTools",
+    "trellisUiCleanup",
+    "gardenReferences",
+    "trellisUsers",
+    "trellisSyncthing",
+    "trellisContextMenu",
+    "trellisObjectDetails",
+    "gardenSuccession",
+    "plantingGroup",
+    "gardenTasks",
+    "gardenGuide",
+    "gardenQuickstart",
+    "gardenRoadmapCore",
+    "gardenRoadmaps",
+    "gardenModules",
+    "gardenParenting",
+    "gardenScheduler",
+    "gardenClickThrough",
+    "gardenLinking",
+    "tidyContextMenu",
+    "createdChangeMap",
+    "trellisInventories",
+    "gardenDashboard",
+    "gardenPlanner",
+    "gardenAllocate",
+    "gardenScale",
+    "gardenBeds",
+    "gardenStructures",
+    "gardenEquipment",
+    "gardenIrrigationPlanner"
 ];
 
 App.trellisDefaultPlugins = App.publicPlugin.slice(); // NEW
@@ -1429,8 +1432,9 @@ App.embedModePluginsCount = 0;
 /** Load Roadmap dependencies by completion, independently of unrelated plugin timing. */ // NEW
 App.loadRoadmapPlugin = function(pluginId)
 {
+	var dependency = {"core":"gardenRoadmapCore","manager":"gardenRoadmaps","required":"TrellisRoadmapCore"};
 	var roadmapBase = PLUGINS_BASE_PATH === '.' ? './' : PLUGINS_BASE_PATH; // NEW: desktop dependency URLs share the stored-plugin canonical path.
-	if (pluginId === 'gardenRoadmaps' && !App.roadmapManagerRequested) { App.roadmapManagerRequested = true; App.embedModePluginsCount++; App.pluginsLoaded[roadmapBase + App.pluginRegistry.gardenRoadmaps] = true; } // CHANGE: reserve the stored Manager path while its pure dependencies load.
+	if (pluginId === dependency.manager && !App.roadmapManagerRequested) { App.roadmapManagerRequested = true; App.embedModePluginsCount++; App.pluginsLoaded[roadmapBase + App.pluginRegistry[dependency.manager]] = true; } // CHANGE: reserve the stored Manager path while its pure dependencies load.
 	App.roadmapScriptLoads = App.roadmapScriptLoads || {}; // NEW
 	function load(path, complete)
 	{
@@ -1442,20 +1446,22 @@ App.loadRoadmapPlugin = function(pluginId)
 		App.pluginsLoaded[url] = true; // NEW: also deduplicate the stored-path loading branch.
 		mxscript((typeof window.drawDevUrl === 'undefined' ? '' : window.drawDevUrl) + url, function()
 		{
+			if (path === App.pluginRegistry[dependency.core] && !window[dependency.required]) { failed('Missing ' + dependency.required); return; }
 			entry.done = true; var waiters = entry.waiters.splice(0); // NEW
 			waiters.forEach(function(callback) { callback(); }); // NEW
-		}, null, null, true, function(message)
+		}, null, null, true, failed);
+		function failed(message)
 		{
 			delete App.roadmapScriptLoads[url]; delete App.pluginsLoaded[url]; // NEW: a later request may retry.
 			entry.waiters.length = 0; // NEW: never initialize Manager without its dependencies.
-			if (App.roadmapManagerRequested && !App.roadmapManagerLoaded) { App.roadmapManagerRequested = false; App.embedModePluginsCount--; delete App.pluginsLoaded[roadmapBase + App.pluginRegistry.gardenRoadmaps]; } // CHANGE
+			if (App.roadmapManagerRequested && !App.roadmapManagerLoaded) { App.roadmapManagerRequested = false; App.embedModePluginsCount--; delete App.pluginsLoaded[roadmapBase + App.pluginRegistry[dependency.manager]]; } // CHANGE
 			if (window.console) console.error('Roadmap dependency unavailable:', message); // NEW
-		}); // NEW
+		}
 	}
-	load(App.pluginRegistry.gardenRoadmapCore, function()
+	load(App.pluginRegistry[dependency.core], function()
 	{
-		if (pluginId !== 'gardenRoadmaps') return; // NEW
-		load(App.pluginRegistry.gardenRoadmaps, function() { App.roadmapManagerLoaded = true; }); // CHANGE: Core now registers native roadmap rendering.
+		if (pluginId !== dependency.manager) return; // NEW
+		load(App.pluginRegistry[dependency.manager], function() { App.roadmapManagerLoaded = true; }); // CHANGE: Core now registers native roadmap rendering.
 	}); // NEW
 }; // NEW
 
@@ -1465,7 +1471,7 @@ App.loadRoadmapPlugin = function(pluginId)
 /** Load pure inventory dependencies before their consumers, including persisted plugin lists. */ // NEW
 App.inventoryPluginId = function(value) { // NEW
     var path = String(value || '').replace(/^(?:\.\/|\/)/, ''); // NEW
-    return ['trellisInventories', 'gardenPlanner'].filter(function(id) { return path === id || path === App.pluginRegistry[id]; })[0] || null; // NEW
+    return ["trellisInventories","gardenPlanner"].filter(function(id) { return path === id || path === App.pluginRegistry[id]; })[0] || null; // NEW
 }; // NEW
 App.loadInventoryPlugin = function(pluginId) { // NEW
     var prefix = String(PLUGINS_BASE_PATH || ''), base = (typeof window.drawDevUrl === 'undefined' ? '' : window.drawDevUrl) + prefix + (prefix && prefix.charAt(prefix.length - 1) !== '/' ? '/' : ''); // NEW
@@ -1473,7 +1479,7 @@ App.loadInventoryPlugin = function(pluginId) { // NEW
     if (App.pluginsLoaded[target]) return; // NEW
     App.pluginsLoaded[target] = true; App.embedModePluginsCount++; // NEW
     App.inventoryDependencies = App.inventoryDependencies || {}; // NEW
-    var dependencies = [['Trellis_Allocation_Core.js', 'TrellisAllocationCore'], ['Trellis_Seeds_Core.js', 'TrellisSeedsCore'], ['Trellis_Procurement_Core.js', 'TrellisProcurementCore'], ['Trellis_Procurement.js', 'TrellisProcurement'], ['Trellis_Owner_Workspace_Core.js', 'TrellisOwnerWorkspaceCore'], ['Trellis_Owner_Workspace.js', 'TrellisOwnerWorkspace'], ['Trellis_Exchange_Core.js', 'TrellisExchangeCore'], ['Trellis_Planner_Core.js', 'TrellisPlannerCore']]; // CHANGE: purchasing, inventory and planner entrypoints share the same domain modules.
+    var dependencies = [["Trellis_Allocation_Core.js","TrellisAllocationCore"],["Trellis_Seeds_Core.js","TrellisSeedsCore"],["Trellis_Fulfillment_Core.js","TrellisFulfillmentCore"],["Trellis_Fulfillment.js","TrellisFulfillment"],["Trellis_Procurement_Core.js","TrellisProcurementCore"],["Trellis_Procurement.js","TrellisProcurement"],["Trellis_Seed_Matching_Core.js","TrellisSeedMatchingCore"],["Trellis_Seed_Matching.js","TrellisSeedMatching"],["Trellis_CSA_Matching_Core.js","TrellisCsaMatchingCore"],["Trellis_CSA_Matching.js","TrellisCsaMatching"],["Trellis_Owner_Workspace_Core.js","TrellisOwnerWorkspaceCore"],["Trellis_Owner_Workspace.js","TrellisOwnerWorkspace"],["Trellis_Exchange_Core.js","TrellisExchangeCore"],["Trellis_Planner_Core.js","TrellisPlannerCore"]]; // CHANGE: purchasing, inventory and planner entrypoints share the same domain modules.
     function fail(error) { delete App.pluginsLoaded[target]; App.embedModePluginsCount--; console.error('Inventories dependency unavailable:', error); } // NEW
     function next(index) { // NEW
         if (index === dependencies.length) { mxscript(target, null, null, null, true, fail); return; } // NEW
@@ -1497,8 +1503,8 @@ App.loadPlugins = function(plugins, useInclude)
 		{
 			try
 			{
-                if (plugins[i] === 'trellisInventories' || plugins[i] === 'gardenPlanner') { App.loadInventoryPlugin(plugins[i]); continue; } // NEW
-				if (plugins[i] === 'gardenRoadmapCore' || plugins[i] === 'gardenRoadmaps') { App.loadRoadmapPlugin(plugins[i]); continue; } // NEW
+                if (["trellisInventories","gardenPlanner"].indexOf(plugins[i]) >= 0) { App.loadInventoryPlugin(plugins[i]); continue; } // NEW
+				if (["gardenRoadmapCore","gardenRoadmaps"].indexOf(plugins[i]) >= 0) { App.loadRoadmapPlugin(plugins[i]); continue; } // NEW
 				if (App.pluginRegistry[plugins[i]] != null)
 				{
 					var url = (PLUGINS_BASE_PATH === '.' ? './' : PLUGINS_BASE_PATH) + App.pluginRegistry[plugins[i]];

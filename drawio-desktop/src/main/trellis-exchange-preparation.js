@@ -1,3 +1,4 @@
+import { gardenKey } from './trellis-garden-reference.js';
 /** Cross-garden preparation advances accepted encrypted heads, using the existing garden receipts for every effect. */ // NEW
 import { canonical, digest, safeId, verifyRecord } from './trellis-share-protocol.js'; // NEW
 import { verifyExchangeGardenReceipt, verifySourceApproval, verifySourceInventory } from './trellis-exchange-evidence.js'; // NEW
@@ -5,12 +6,11 @@ import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exch
 const E = globalThis.TrellisExchangeCore; // NEW
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); }; // NEW
 const same = (left, right) => canonical(left) === canonical(right); // NEW
-const gardenKey = garden => canonical([garden?.diagramId, garden?.pageId || '', garden?.gardenId]); // NEW
 const operationId = value => 'exchange-preparation-' + digest(canonical(value)); // NEW
 
 /** Lifecycle, messages and delivery progress never change the approved seed and financial terms. */ // NEW
 export function tradeTermsDigest(trade) { // NEW
-    return digest(canonical({ id: trade.id, parties: trade.parties, partyGardens: trade.partyGardens, lines: trade.lines, price: trade.price || null, substitutions: trade.substitutions || [], communityId: trade.communityId || null, offerId: trade.offerId || null, ...(trade.listingQuotes ? { listingQuotes: trade.listingQuotes } : {}), wantId: trade.wantId || null, ...(trade.wantedLines ? { wantedLines: trade.wantedLines } : {}), pickup: trade.pickup || null })); // NEW
+    return digest(canonical({ id: trade.id, parties: trade.parties, partyGardens: trade.partyGardens, lines: trade.lines, price: trade.price || null, substitutions: trade.substitutions || [], communityId: trade.communityId || null, offerId: trade.offerId || null, ...(trade.listingQuotes ? { listingQuotes: trade.listingQuotes } : {}), wantId: trade.wantId || null, ...(trade.wantedLines ? { wantedLines: trade.wantedLines } : {}), ...(trade.fulfillment ? { fulfillment: trade.fulfillment } : {}), pickup: trade.pickup || null })); // NEW
 } // NEW
 
 function sourceExpectation(snapshot, binding, position) { // NEW

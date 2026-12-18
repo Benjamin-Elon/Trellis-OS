@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {createMapManager} from '../../src/main/trellis-map-manager.js';
 import {mapTransport} from '../../src/main/trellis-map-network.js';
 import {decodeTile} from '../../src/main/trellis-imagery.js';
@@ -12,7 +13,15 @@ const dir=path.resolve(process.env.TRELLIS_IMAGERY_TEST||'');
 assert.equal(path.dirname(dir),path.resolve(os.tmpdir()));
 assert.match(path.basename(dir),/^trellis-imagery-/);
 app.setPath('userData',dir);
-app.disableHardwareAcceleration();
+const benchmark=process.argv.includes('--zoom-cache');
+if(benchmark) {
+    // Match the geographic fixture. Hidden windows otherwise get one frame
+    // per second on Windows, including the frame that asks for a tile.
+    for(const flag of ['enable-unsafe-swiftshader','disable-background-timer-throttling',
+        'disable-backgrounding-occluded-windows','disable-renderer-backgrounding','disable-frame-rate-limit'])
+        app.commandLine.appendSwitch(flag);
+}
+else app.disableHardwareAcceleration();
 const offline=process.argv.includes('--offline');
 async function verify() {
     await app.whenReady();
@@ -24,7 +33,19 @@ async function verify() {
             if(url.startsWith('https://api.imagery.hotosm.org/')) return Response.json({features:[]});
             return transport(url,options);
         }});
-    const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true}});
+    const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});
+    if(benchmark) {
+        await win.loadFile(fileURLToPath(new URL('geographic-host.html',import.meta.url)));
+        const runs=process.env.TRELLIS_ZOOM_BENCHMARK==='1'?3:1;
+        for(let i=0;i<runs;i++) {
+            const samples=await win.webContents.executeJavaScript('('+benchmarkZoom.toString()+')()');
+            console.log('Library zoom timing',JSON.stringify(samples));
+            assert.deepEqual(samples.map(s=>s.driver),['MapLibre','MapLibre','software','software']);
+            assert.deepEqual(samples.map(s=>s.reads),[1,0,1,0]);
+        }
+        win.destroy();
+        return;
+    }
     await win.loadURL('data:text/html,<body></body>');
     for(const name of ['trellis-spatial','trellis-map-storage']) {
         const script=await fs.readFile(new URL('../../drawio/src/main/webapp/js/'+name+'.js',import.meta.url),'utf8');
@@ -90,5 +111,90 @@ async function verify() {
         assert.ok(output>0);
     }
     win.destroy();
+}
+// Run inside the shipped map host. Measure the first frame whose centre
+// contains the fixture tile, including GPU upload and the configured fade.
+async function benchmarkZoom() {
+    const item={a:{lat:42.3,lng:12.345},cell:{geometry:{width:100,height:100}}};
+    const tiles=TrellisSpatial.tiles(item,'aerial');
+    const z=tiles.at(-1)[0],n=2**z;
+    const tile=[z,Math.floor((item.a.lng+180)/360*n),Math.floor((1-Math.asinh(Math.tan(item.a.lat*Math.PI/180))/Math.PI)/2*n)];
+    const image=document.createElement('canvas');
+    image.width=image.height=256;
+    const ctx=image.getContext('2d');
+    ctx.fillStyle='#ff00ff';ctx.fillRect(0,0,256,256);
+    const png=await (await new Promise(done=>image.toBlob(done))).arrayBuffer();
+    const host=document.getElementById('graph'), samples=[];
+    const frame=()=>new Promise(done=>requestAnimationFrame(done));
+    await TrellisMap.load();
+    for(const level of [1,2]) for(const warm of [false,true]) {
+        let reads=0,engine;
+        const ready=Promise.withResolvers();
+        window.trellisMapStorage={onLibraryChange:()=>()=>{},request:async(method,input)=>{
+            if(method==='list') return {packs:[],prefs:{},credits:[],version:1,epoch:'one',bytes:0};
+            if(method==='footprint') return {aerial:[tile],streets:[],epoch:'two',version:1,credits:['fixture']};
+            if(method==='libraryTile' && String(input.tile)===String(tile)) {
+                reads++;
+                await new Promise(done=>setTimeout(done,40));
+                return {image:png,opaque:true};
+            }
+            return null;
+        }};
+        const store=TrellisMapStorage.create({},document.createDocumentFragment(),()=>[],change=>{
+            engine?.refresh(change);
+            if(store.credits().includes('fixture')) ready.resolve();
+        },()=>true);
+        store.directory([{diagramId:'two',available:true,mapGardens:[item.a]}],'one');
+        await ready.promise;
+        let start,delivery,readMs;
+        const source={...store,takeBitmap(xyz) {
+            const bitmap=store.takeBitmap(xyz);
+            if(bitmap && start) {delivery=performance.now()-start;readMs=0;}
+            return bitmap;
+        },async read(xyz,signal) {
+            const before=performance.now();
+            const result=await store.read(xyz,signal);
+            if(start && result && String(xyz)===String(tile)) {
+                delivery??=performance.now()-start;
+                readMs??=performance.now()-before;
+            }
+            return result;
+        }};
+        engine=await TrellisMap.create(host,source,()=>{},level);
+        engine.setMode('Aerial');
+        const map=engine.map;
+        // Start on an already rendered map, with the local raster shader
+        // ready. The destination's garden tiles have never been on screen.
+        map.jumpTo({center:[11,42],zoom:16});
+        if(map.once) await new Promise(done=>map.once('idle',done));
+        else for(let i=0;i<5;i++) await frame();
+        if(warm) {
+            await store.warm([item.a],true);
+            if(!reads) throw Error('No speculative read');
+        }
+        reads=0;
+        const canvas=map.getCanvas?.()||host.querySelector('canvas');
+        const gl=map.getCanvas && canvas.getContext('webgl2'), pixel=new Uint8Array(4);
+        start=performance.now();
+        let elapsed;
+        function check(){
+            const x=canvas.width>>1,y=canvas.height>>1;
+            if(gl) gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            else pixel.set(canvas.getContext('2d').getImageData(x,y,1,1).data);
+            if(pixel[0]>200 && pixel[1]<60 && pixel[2]>200) elapsed??=performance.now()-start;
+        }
+        if(gl) map.on('render',check);
+        map.jumpTo({center:[item.a.lng,item.a.lat],zoom:21});
+        while(elapsed===undefined && performance.now()-start<10000) {
+            await frame();
+            if(!gl) check();
+        }
+        if(elapsed===undefined) throw Error('Missing garden pixel '+level+' '+pixel+' reads '+reads);
+        samples.push({driver:gl?'MapLibre':'software',warm,reads,readMs:Math.round(readMs),delivery:Math.round(delivery),ms:Math.round(elapsed)});
+        store.directory([],'one');
+        if(await store.read(tile)) throw Error('Stale library tile after removal');
+        engine.dispose();store.dispose();
+    }
+    return samples;
 }
 verify().then(()=>app.exit(0)).catch(e=>{console.error(e);app.exit(1);});

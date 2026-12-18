@@ -17,6 +17,19 @@ test('Exchange IPC preserves pre-submission classification, uncertainty, and its
     context.crypto = webcrypto; // NEW
     vm.runInNewContext(await fs.readFile(new URL('../src/main/electron-preload.js', import.meta.url), 'utf8'), context); // NEW
     const exchange = bridges.get('trellisExchange'); // NEW
+    const seen = [];
+    const matching = exchange.csaMatches({ projectId: 'diagram', year: 2027, mode: 'balanced' }, result => seen.push(result));
+    const query = messages.at(-1).value;
+    assert.equal(query.action, 'trellisExchange');
+    assert.equal(query.method, 'csaMatches');
+    assert.equal(query.payload.year, 2027);
+    const directory = reqId => listeners.get('trellisCsaDirectory').forEach(receive => receive({}, { reqId, data: 'available' }));
+    directory('retired-frame'); directory(query.reqId);
+    assert.deepEqual(seen, ['available']);
+    listeners.get('mainResp').forEach(receive => receive({}, { reqId: query.reqId, data: { offers: [] } }));
+    assert.deepEqual(await matching, { offers: [] });
+    directory(query.reqId);
+    assert.equal(seen.length, 1);
     for (const code of ['EXCHANGE_OFFLINE', 'EXCHANGE_OUTCOME_UNCERTAIN']) { // NEW
         const pending = exchange.command({ kind: 'offer.publish', operationId: 'original-id', communityId: 'community' }), request = messages.at(-1).value; // NEW
         assert.equal(request.action, 'trellisExchange'); assert.equal(request.payload.operationId, 'original-id'); // NEW

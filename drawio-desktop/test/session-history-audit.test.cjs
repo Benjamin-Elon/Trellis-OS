@@ -146,10 +146,12 @@ test('audit: guarded Undo must request membership review before moving a member'
     let checks = 0; // NEW
     h.managed(async () => { checks++; return { ok: true }; }); // NEW: review must finish before preflight acquires holds.
     const pending = h.undo.undo(); // CHANGE
+    assert.equal(h.graph.__trellisSessionHistory.progress().stage, 'review');
     assert.ok(preview() && role.parent === b && h.undo.indexOfNextAdd === cursor, 'Review must precede the change');
     const choose = label => [...preview().querySelectorAll('button')].find(button => button.textContent === label).click(); // NEW
     choose('Cancel'); // NEW
     assert.equal(await pending, false); // NEW
+    assert.equal(h.graph.__trellisSessionHistory.progress(), null);
     assert.equal(checks, 0); // NEW
     assert.ok(role.parent === b && h.undo.indexOfNextAdd === cursor); // NEW
     const inverse = h.undo.undo();

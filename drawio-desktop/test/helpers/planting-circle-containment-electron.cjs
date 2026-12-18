@@ -21,6 +21,7 @@ app.whenReady().then(async () => { // CHANGE
             window.ui={editor:Object.assign(new mxEventSource(),{graph,undoManager:undo}),actions:{get:()=>null},getXmlFileData:()=>new mxCodec().encode(graph.model),getCurrentFile:()=>null,hideDialog(){}}; // CHANGE
             window.Draw={loadPlugin:callback=>callback(ui)};window.errors=[];addEventListener('error',event=>errors.push(event.message));void 0; // CHANGE
         `); // CHANGE
+        await win.webContents.executeJavaScript(require('./fixture-source.cjs').pluginRuntime());
         for (const name of ['js/trellis-local-view.js', 'js/trellis-edit-context.js', 'plugins/garden_planner_plugins/Garden_Scheduler_Shared_Core.js', 'plugins/garden_planner_plugins/Planting_Group.js', 'plugins/garden_planner_plugins/Deep_Click_Through.js']) await run(fs.readFileSync(path.join(webapp, name), 'utf8')); // CHANGE
         await run(` // CHANGE
             const value=attrs=>{const node=mxUtils.createXmlDocument().createElement('object');Object.entries(attrs).forEach(([key,entry])=>node.setAttribute(key,entry));return node;}; // CHANGE

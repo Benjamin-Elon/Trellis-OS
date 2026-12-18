@@ -17,7 +17,9 @@ app.whenReady().then(async () => { // NEW
     const native = controller.tray; let canceled = false, approved = false, destructionAttempts = 0; // NEW
     if (mode === 'retry') { const destroy = native.destroy.bind(native); native.destroy = () => { if (++destructionAttempts === 1) throw Error('Expected native destruction failure'); destroy(); }; } // NEW
     const {waitUntil,createServiceWork}=await import('../../src/main/trellis-service-work.js');
+    let mapResets = 0;
     const context = vm.createContext({ process, waitUntil,
+        libraryMaps: { reset() { mapResets++; } },
         mapAuthorization:createServiceWork('Map authorization'), regionalMaps:{cancelExpired(){}},
         mobileGatewayService:null, deviceConnectionsService:null, invitationExchangesService:null,
         fieldWorker:null, journalService:null, eventsService:null, gardenCommunityService:null,
@@ -27,7 +29,8 @@ app.whenReady().then(async () => { // NEW
     const window = { isDestroyed: () => false }; // NEW
     const lifecycle = createLifecycleCoordinator({ getWindows: () => [window], prepare: async () => approved ? {} : null, validate: async () => true, release: async () => {}, discard: async () => {}, destroy: async () => {}, stop: context.stopTrellisResources, exit: () => app.quit(), onError: error => { if (mode !== 'service-error') throw error; } }); // NEW
     assert.equal(await lifecycle.requestQuit(), false); canceled = !native.isDestroyed(); assert.equal(canceled, true); // NEW
+    assert.equal(mapResets, 0, 'a cancelled quit keeps maps active');
     app.on('before-quit', event => { if (lifecycle.state !== 'ready to exit') { event.preventDefault(); void lifecycle.requestQuit(); } }); // NEW
-    app.once('will-quit', () => { assert.equal(native.isDestroyed(), true); console.log('TRELLIS_TRAY_EXIT:' + JSON.stringify({ canceled, destroyed: native.isDestroyed(), mode })); }); // NEW
+    app.once('will-quit', () => { assert.equal(mapResets, 1); assert.equal(native.isDestroyed(), true); console.log('TRELLIS_TRAY_EXIT:' + JSON.stringify({ canceled, destroyed: native.isDestroyed(), mode })); }); // NEW
     approved = true; await lifecycle.requestQuit(); // NEW
 }).catch(error => { console.error(error); quitFixture(1); }); // NEW

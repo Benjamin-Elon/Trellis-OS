@@ -524,6 +524,9 @@
             function add(nodes,opacity,inert) {
                 if (s.placement) return;
                 for(const node of nodes) {
+                    // A project can span several places in the hierarchy. Its live
+                    // garden items identify the whole project across those branches.
+                    if (s.hold?.projectOnly && !node.item) continue;
                     if (!inert && scoped && !selected(node)) continue;
                     if (!visible(node.coord)) continue;
                     const {x,y}=projected.get(node.item) || projectPoint(node.coord);

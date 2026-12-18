@@ -314,8 +314,11 @@ test('planting task lines project fixed-size rows and scaling cards independentl
         getCellCenter: () => ({ x: 400, y: 50, w: 100, h: 40 }),
         mxPoint: class { constructor(x, y) { this.x = x; this.y = y; } }
     });
-    vm.runInContext(sourceBetween(planting, 'function sideToward(', 'function mapStatusToKey(') +
-        sourceBetween(planting, 'function createOrUpdateLine(', 'function refreshLines('), context);
+    context.window = context;
+    vm.runInContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
+    const { sideToward, anchorOnSide } = context.TrellisTaskOverlay.create(context.graph);
+    Object.assign(context, { sideToward, anchorOnSide });
+    vm.runInContext(sourceBetween(planting, 'function createOrUpdateLine(', 'function refreshLines('), context);
     const poly = { node: { parentNode: pane, querySelectorAll: () => [pathNode] }, redraw() {} };
     const entry = {
         panelLeft: 70, panelTop: 20, lines: new Map([['card', poly]]),

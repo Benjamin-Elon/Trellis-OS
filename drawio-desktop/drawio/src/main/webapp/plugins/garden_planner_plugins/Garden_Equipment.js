@@ -1211,12 +1211,7 @@ Draw.loadPlugin(function (ui) {
     // Garden module discovery
     // -------------------------------------------------------------------------
 
-    function isGardenModule(cell) {
-        if (!cell) return false;
-        return getCellAttr(cell, "garden_module") === "1" ||
-            getCellAttr(cell, "trellis_garden_module") === "1" ||
-            getCellAttr(cell, "module_type") === "garden";
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
     function findAncestorGardenModule(cell) {
         let cur = cell;
@@ -1464,14 +1459,7 @@ Draw.loadPlugin(function (ui) {
         return result; // CHANGE
     } // CHANGE
 
-    function gardenAncestor(cell) { // NEW
-        const seen = new Set(); // CHANGE
-        for (let current = cell; current && !seen.has(current); current = model.getParent(current)) { // CHANGE
-            seen.add(current); // CHANGE
-            if (getCellAttr(current, 'garden_module') === '1' || getCellAttr(current, 'trellis_garden_module') === '1' || getCellAttr(current, 'module_type') === 'garden') return current; // CHANGE
-        } // CHANGE
-        return null; // CHANGE
-    } // CHANGE
+    function gardenAncestor(cell) { return window.TrellisSpatial.gardenAncestor(model, cell); }
 
     /** Multiple planting links are intentionally unresolved: combining their quantities would invent a job. */ // NEW
     function linkedPlanningSources(taskCell, moduleCell) { // CHANGE

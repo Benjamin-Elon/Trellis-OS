@@ -26,7 +26,6 @@ Draw.loadPlugin(function (ui) {
     const DEBUG_PLANT_TILER = false;
     const DEBUG_BED_FIT = false;
     const GRAPH_OVERLAY_Z = Object.freeze({ ANNOTATION: 10000, CONNECTION: 10010, CONTROL: 10020, CONTROL_TOP: 10030 });
-    const TRELLIS_DIALOG_Z = 2000000000;
 
     function applyTilerButtonStyle(button, variant, options) {
         if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === "function") {
@@ -402,11 +401,7 @@ Draw.loadPlugin(function (ui) {
         try { return (await bridge.query(opened.dbId, sql, params || [])).rows; } finally { await bridge.close(opened.dbId); } // CHANGE
     }
 
-    function elevateTrellisDialog() {
-        const dlg = ui && ui.dialog;
-        if (dlg && dlg.bg && dlg.bg.style) dlg.bg.style.zIndex = String(TRELLIS_DIALOG_Z - 1);
-        if (dlg && dlg.container && dlg.container.style) dlg.container.style.zIndex = String(TRELLIS_DIALOG_Z);
-    }
+    function elevateTrellisDialog() { window.TrellisPluginUI?.elevateDialog(ui); }
 
     async function execAll(sql, params, referenceContext) { // CHANGE
         if (!referenceContext) throw new Error('A native garden reference view is required.'); // CHANGE
@@ -3772,9 +3767,7 @@ Draw.loadPlugin(function (ui) {
         return !!cell && getStyleSafe(cell).includes("module=1");
     }
 
-    function isGardenModule(cell) {
-        return isModule(cell) && (window.TrellisSpatial?.garden?.(cell) ?? getXmlAttr(cell, "garden_module", "") === "1");
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
     installGardenModuleOverlay();
 
@@ -3789,23 +3782,9 @@ Draw.loadPlugin(function (ui) {
     }
 
     // -------------------- Garden Bed helpers --------------------
-    function isGardenBed(cell) {
-        return !!cell && cell.getAttribute && (
-            cell.getAttribute("garden_bed") === "1" ||
-            cell.getAttribute("gardenBed") === "1" ||
-            cell.getAttribute("is_garden_bed") === "1"
-        );
-    }
+    function isGardenBed(cell) { return window.TrellisSpatial.bed(cell); }
 
-    function findGardenModuleAncestor(graph, cell) {
-        const m = graph.getModel();
-        let cur = cell;
-        while (cur) {
-            if (isGardenModule(cur)) return cur;
-            cur = m.getParent(cur);
-        }
-        return null;
-    }
+    function findGardenModuleAncestor(graph, cell) { return window.TrellisSpatial.gardenAncestor(graph.getModel(), cell, isGardenModule); }
 
     const PATH_SNAP_EPS = 1e-7; // CHANGE: model-space tolerance; never depends on viewport zoom.
 
@@ -5827,25 +5806,11 @@ Draw.loadPlugin(function (ui) {
     }
 
 
-
     // ---------- Popup menu: register deterministic Trellis contributor ----------
     if (graph && graph.popupMenuHandler) {
         graph.popupMenuHandler.selectOnPopup = false;
         log("Registering ordered popup contributor");
 
-        function registerTrellisContextMenuContributor(contributor) {
-            function finishRegistration() {
-                if (!window.TrellisContextMenu) return;
-                window.TrellisContextMenu.install(ui);
-                window.TrellisContextMenu.register(contributor);
-            }
-
-            if (window.TrellisContextMenu) {
-                finishRegistration();
-            } else if (typeof mxscript === "function") {
-                mxscript("plugins/garden_planner_plugins/Trellis_Context_Menu.js", finishRegistration);
-            }
-        }
 
         // Helpers must be defined BEFORE factoryMethod uses them
         function hitTestCell(evt) {
@@ -5909,7 +5874,7 @@ Draw.loadPlugin(function (ui) {
         // CHANGE: detail actions now belong to the selected planting header.
 
 
-        registerTrellisContextMenuContributor({
+        window.TrellisPluginUI?.registerContextMenu(ui, {
             id: "plantTiler",
             priority: 300,
             addItems: function (menu, cell, evt) {
@@ -8590,7 +8555,6 @@ Draw.loadPlugin(function (ui) {
     }
 
 
-
     function addTileAtSlot(graph, groupCell, abbr, r, c, spacingXpx, spacingYpx, iconDiamPx, disabledSet, bandPx, fontPx) {
         if (disabledSet && disabledSet.has(`${r},${c}`)) return null;
 
@@ -9087,7 +9051,6 @@ Draw.loadPlugin(function (ui) {
     })();
 
 
-
     const GRAPH_OVERLAY_LAYER_CLASS = Object.freeze({ annotation: 'trellis-graph-annotation-layer', connection: 'trellis-graph-connection-layer', control: 'trellis-graph-control-layer', controlTop: 'trellis-graph-control-top-layer' }); // CHANGE: migrated planting overlay.
 
     const GRAPH_OVERLAY_LAYER_Z = Object.freeze({ annotation: GRAPH_OVERLAY_Z.ANNOTATION, connection: GRAPH_OVERLAY_Z.CONNECTION, control: GRAPH_OVERLAY_Z.CONTROL, controlTop: GRAPH_OVERLAY_Z.CONTROL_TOP }); // CHANGE: migrated planting overlay.
@@ -9387,7 +9350,12 @@ Draw.loadPlugin(function (ui) {
     const taskScheduleOverlay = (function () { // CHANGE: planting-group owner of Cards, Schedule and Spacing.
         const LINK_ATTR = 'linkedTo'; // CHANGE: migrated planting overlay.
 
-        const DEBUG_VERTEX_LINKING_CONSOLE = false; // CHANGE: migrated planting overlay.
+        const {
+            getAttr, isKanbanCard, findKanbanBoardAncestor, compareTaskCardsByStartDate,
+            parseTaskOverlayDate, getTaskDateRange, findLaneAncestor, getLaneColorForCard,
+            stripHtmlAndPlaceholders, getRawTextLabel, getCellCenter, sideToward, anchorOnSide,
+            getLaneStatusKeyForTask, isTilerGroup, dispatchYearFilterChangedForTaskOverlay, getLinkSet
+        } = window.TrellisTaskOverlay.create(graph);
 
         function applyPlantingOverlayButtonStyle(button, variant, options) { // CHANGE: migrated planting overlay.
             if (window.Trellis && window.Trellis.ui && typeof window.Trellis.ui.applyButtonStyle === 'function') { // CHANGE: migrated planting overlay.
@@ -9405,71 +9373,14 @@ Draw.loadPlugin(function (ui) {
             return button; // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
-        function vertexLinkLog() { // CHANGE: migrated planting overlay.
-            if (!DEBUG_VERTEX_LINKING_CONSOLE) return; // CHANGE: migrated planting overlay.
-            try { console.log.apply(console, arguments); } catch (_) { } // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
 
-        function ensureValueIsElementUndoable(cell) { // CHANGE: migrated planting overlay.
-            if (!cell) return null; // CHANGE: migrated planting overlay.
-            const v = cell.value; // CHANGE: migrated planting overlay.
-            if (v && typeof v !== 'string' && v.getAttribute) return v; // CHANGE: migrated planting overlay.
-
-            const doc = mxUtils.createXmlDocument(); // CHANGE: migrated planting overlay.
-            const obj = doc.createElement('object'); // CHANGE: migrated planting overlay.
-            if (typeof v === 'string') obj.setAttribute('label', v); // CHANGE: migrated planting overlay.
-            else obj.setAttribute('label', ''); // CHANGE: migrated planting overlay.
-
-            // Make this change undoable                                                   
-            model.setValue(cell, obj); // CHANGE: migrated planting overlay.
-            return cell.value; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function setCellAttrUndoable(cell, attr, value) { // CHANGE: migrated planting overlay.
-            ensureValueIsElementUndoable(cell); // CHANGE: migrated planting overlay.
-            const change = new mxCellAttributeChange(cell, attr, value); // CHANGE: migrated planting overlay.
-            model.execute(change); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function getAttr(cell, key) { // CHANGE: migrated planting overlay.
-            const v = cell && cell.value; // CHANGE: migrated planting overlay.
-            return (v && v.getAttribute) ? v.getAttribute(key) : null; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function isKanbanCard(cell) { // CHANGE: migrated planting overlay.
-            return !!cell && getAttr(cell, 'kanban_card') === '1'; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function isKanbanBoard(cell) { // CHANGE: migrated planting overlay.
-            return !!cell && (getAttr(cell, 'board_key') === 'KANBAN_BOARD'); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function findKanbanBoardAncestor(cell) { // CHANGE: migrated planting overlay.
-            const m = graph.getModel(); // CHANGE: migrated planting overlay.
-            let cur = cell; // CHANGE: migrated planting overlay.
-            while (cur) { // CHANGE: migrated planting overlay.
-                if (isKanbanBoard(cur)) return cur; // CHANGE: migrated planting overlay.
-                cur = m.getParent(cur); // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-            return null; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function isGardenModuleCell(cell) { // CHANGE: migrated planting overlay.
-            return !!cell && getAttr(cell, 'garden_module') === '1'; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
+        function isGardenModuleCell(cell) { return window.TrellisSpatial.garden(cell); } // CHANGE: migrated planting overlay.
 
         function isGardenDashboardCell(cell) { // CHANGE: migrated planting overlay.
             return !!cell && getAttr(cell, 'garden_dashboard') === '1'; // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
-        function findGardenModuleAncestor(cell) { // CHANGE: migrated planting overlay.
-            let cur = cell; // CHANGE: migrated planting overlay.
-            while (cur) { // CHANGE: migrated planting overlay.
-                if (isGardenModuleCell(cur)) return cur; // CHANGE: migrated planting overlay.
-                cur = model.getParent(cur); // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-            return null; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
+        function findGardenModuleAncestor(cell) { return window.TrellisSpatial.gardenAncestor(model, cell, isGardenModuleCell); } // CHANGE: migrated planting overlay.
 
         function findDashboardCellInModule(moduleCell) { // CHANGE: migrated planting overlay.
             if (!moduleCell) return null; // CHANGE: migrated planting overlay.
@@ -9494,55 +9405,6 @@ Draw.loadPlugin(function (ui) {
             return Number.isFinite(year) && year > 1900 && year < 3000 ? year : new Date().getFullYear(); // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
-        function compareTaskCardsByStartDate(a, b) { // CHANGE: migrated planting overlay.
-            const aRange = getTaskDateRange(a); // CHANGE: migrated planting overlay.
-            const bRange = getTaskDateRange(b); // CHANGE: migrated planting overlay.
-            const aHasDate = !!aRange; // CHANGE: migrated planting overlay.
-            const bHasDate = !!bRange; // CHANGE: migrated planting overlay.
-
-            if (aHasDate !== bHasDate) return aHasDate ? -1 : 1; // CHANGE: migrated planting overlay.
-            if (aHasDate && bHasDate && aRange.startDay !== bRange.startDay) return aRange.startDay - bRange.startDay; // CHANGE: migrated planting overlay.
-
-            const aLabel = (getRawTextLabel(a) || getAttr(a, 'title') || a.id || '').toLowerCase(); // CHANGE: migrated planting overlay.
-            const bLabel = (getRawTextLabel(b) || getAttr(b, 'title') || b.id || '').toLowerCase(); // CHANGE: migrated planting overlay.
-            if (aLabel < bLabel) return -1; // CHANGE: migrated planting overlay.
-            if (aLabel > bLabel) return 1; // CHANGE: migrated planting overlay.
-
-            return String(a.id || '').localeCompare(String(b.id || '')); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function parseTaskOverlayDate(raw) { // CHANGE: migrated planting overlay.
-            if (!raw) return null; // CHANGE: migrated planting overlay.
-            const match = String(raw).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); // CHANGE: migrated planting overlay.
-            if (!match) return null; // CHANGE: migrated planting overlay.
-            const year = Number(match[1]); // CHANGE: migrated planting overlay.
-            const month = Number(match[2]); // CHANGE: migrated planting overlay.
-            const day = Number(match[3]); // CHANGE: migrated planting overlay.
-            if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null; // CHANGE: migrated planting overlay.
-            const utc = Date.UTC(year, month - 1, day); // CHANGE: migrated planting overlay.
-            const date = new Date(utc); // CHANGE: migrated planting overlay.
-            if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null; // CHANGE: migrated planting overlay.
-            return { // CHANGE: migrated planting overlay.
-                iso: match[0], // CHANGE: migrated planting overlay.
-                date, // CHANGE: migrated planting overlay.
-                dayNumber: Math.floor(utc / 86400000) // CHANGE: migrated planting overlay.
-            }; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function getTaskDateRange(card) { // CHANGE: migrated planting overlay.
-            const start = parseTaskOverlayDate(getAttr(card, 'start')); // CHANGE: migrated planting overlay.
-            if (!start) return null; // CHANGE: migrated planting overlay.
-            const rawEnd = getAttr(card, 'end'); // CHANGE: migrated planting overlay.
-            const end = rawEnd ? parseTaskOverlayDate(rawEnd) : start; // CHANGE: migrated planting overlay.
-            if (!end || end.dayNumber < start.dayNumber) return null; // CHANGE: migrated planting overlay.
-            return { // CHANGE: migrated planting overlay.
-                start, // CHANGE: migrated planting overlay.
-                end, // CHANGE: migrated planting overlay.
-                startDay: start.dayNumber, // CHANGE: migrated planting overlay.
-                endDay: end.dayNumber, // CHANGE: migrated planting overlay.
-                durationDays: end.dayNumber - start.dayNumber + 1 // CHANGE: migrated planting overlay.
-            }; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
 
         function taskDateRangeOverlapsYear(card, year) { // CHANGE: migrated planting overlay.
             const range = getTaskDateRange(card); // CHANGE: migrated planting overlay.
@@ -9744,238 +9606,7 @@ Draw.loadPlugin(function (ui) {
             return groups; // CHANGE: migrated planting overlay.
         } // CHANGE: migrated planting overlay.
 
-        function findLaneAncestor(cell) { // CHANGE: migrated planting overlay.
-            const m = graph.getModel(); // CHANGE: migrated planting overlay.
-            let cur = cell ? m.getParent(cell) : null; // CHANGE: migrated planting overlay.
-            while (cur) { // CHANGE: migrated planting overlay.
-                if (getAttr(cur, 'lane_key')) return cur; // CHANGE: migrated planting overlay.
-                cur = m.getParent(cur); // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-            return null; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
 
-        function getRawStyleValue(cell, key) { // CHANGE: migrated planting overlay.
-            const s = (cell && cell.getStyle && cell.getStyle()) || ''; // CHANGE: migrated planting overlay.
-            const m = s.match(new RegExp('(?:^|;)' + key + '=([^;]*)')); // CHANGE: migrated planting overlay.
-            return m ? m[1] : null; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function isRealColor(c) { // CHANGE: migrated planting overlay.
-            if (!c) return false; // CHANGE: migrated planting overlay.
-            const v = String(c).trim().toLowerCase(); // CHANGE: migrated planting overlay.
-            if (v === 'none' || v === 'default') return false; // CHANGE: migrated planting overlay.
-            return true; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function getLaneColorForCard(card) { // CHANGE: migrated planting overlay.
-            if (!isKanbanCard(card)) return null; // CHANGE: migrated planting overlay.
-            const lane = findLaneAncestor(card); // CHANGE: migrated planting overlay.
-            if (!lane) { // CHANGE: migrated planting overlay.
-                vertexLinkLog('[ManualLinker] getLaneColorForCard: no lane for card', // CHANGE: migrated planting overlay.
-                    card && card.id); // CHANGE: migrated planting overlay.
-                return null; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            const style = lane.getStyle ? lane.getStyle() : ''; // CHANGE: migrated planting overlay.
-            const laneFill = getRawStyleValue(lane, 'swimlaneFillColor'); // CHANGE: migrated planting overlay.
-            const laneFillColor = getRawStyleValue(lane, 'fillColor'); // CHANGE: migrated planting overlay.
-            const laneStroke = getRawStyleValue(lane, 'strokeColor'); // CHANGE: migrated planting overlay.
-
-            let picked = null; // CHANGE: migrated planting overlay.
-            if (isRealColor(laneFill)) picked = laneFill; // CHANGE: migrated planting overlay.
-            else if (isRealColor(laneFillColor)) picked = laneFillColor; // CHANGE: migrated planting overlay.
-            else if (isRealColor(laneStroke)) picked = laneStroke; // CHANGE: migrated planting overlay.
-
-            vertexLinkLog('[ManualLinker] getLaneColorForCard', { // CHANGE: migrated planting overlay.
-                cardId: card && card.id, // CHANGE: migrated planting overlay.
-                laneId: lane && lane.id, // CHANGE: migrated planting overlay.
-                laneStyle: style, // CHANGE: migrated planting overlay.
-                laneFill, // CHANGE: migrated planting overlay.
-                laneFillColor, // CHANGE: migrated planting overlay.
-                laneStroke, // CHANGE: migrated planting overlay.
-                pickedColor: picked // CHANGE: migrated planting overlay.
-            }); // CHANGE: migrated planting overlay.
-
-            return picked; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        const STRIP_PLACEHOLDERS = true; // CHANGE: migrated planting overlay.
-
-        function decodeBasicEntities(s) { // CHANGE: migrated planting overlay.
-            // minimal decode for common entities used in labels
-            return s // CHANGE: migrated planting overlay.
-                .replace(/&nbsp;/g, ' ') // CHANGE: migrated planting overlay.
-                .replace(/&amp;/g, '&') // CHANGE: migrated planting overlay.
-                .replace(/&lt;/g, '<') // CHANGE: migrated planting overlay.
-                .replace(/&gt;/g, '>'); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function stripHtmlAndPlaceholders(s) { // CHANGE: migrated planting overlay.
-            // Remove HTML tags
-            s = s.replace(/<[^>]*>/g, ''); // CHANGE: migrated planting overlay.
-            // Decode common entities
-            s = decodeBasicEntities(s); // CHANGE: migrated planting overlay.
-            // Optionally remove %placeholder% tokens
-            if (STRIP_PLACEHOLDERS) s = s.replace(/%[^%]+%/g, ''); // CHANGE: migrated planting overlay.
-            // Normalize whitespace
-            return s.replace(/\s+/g, ' ').trim(); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function getRawTextLabel(cell) { // CHANGE: migrated planting overlay.
-            if (!cell) return ''; // CHANGE: migrated planting overlay.
-            const v = cell.value; // CHANGE: migrated planting overlay.
-            if (v == null) return ''; // CHANGE: migrated planting overlay.
-
-            if (typeof v === 'string') { // CHANGE: migrated planting overlay.
-                return stripHtmlAndPlaceholders(v); // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            // XML <object> case
-            if (v.getAttribute) { // CHANGE: migrated planting overlay.
-                // Prefer explicit 'label' attribute if present
-                const lbl = v.getAttribute('label'); // CHANGE: migrated planting overlay.
-                if (lbl != null && lbl !== '') return stripHtmlAndPlaceholders(lbl); // CHANGE: migrated planting overlay.
-                // Fallback: textContent of the node subtree (plain text)
-                let txt = ''; // CHANGE: migrated planting overlay.
-                try { txt = v.textContent || ''; } catch (_) { } // CHANGE: migrated planting overlay.
-                return stripHtmlAndPlaceholders(txt); // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            // Fallback
-            return stripHtmlAndPlaceholders(String(v)); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function getCellCenter(cell) { // CHANGE: migrated planting overlay.
-            if (!cell) return null; // CHANGE: migrated planting overlay.
-
-            const view = graph.getView(); // CHANGE: migrated planting overlay.
-            const m = graph.getModel(); // CHANGE: migrated planting overlay.
-
-            // First try the cell itself                                               
-            let st = view.getState(cell); // CHANGE: migrated planting overlay.
-            if (st && m.isVisible(cell)) { // CHANGE: migrated planting overlay.
-                return { // CHANGE: migrated planting overlay.
-                    x: st.x + st.width / 2, // CHANGE: migrated planting overlay.
-                    y: st.y + st.height / 2, // CHANGE: migrated planting overlay.
-                    w: st.width, // CHANGE: migrated planting overlay.
-                    h: st.height // CHANGE: migrated planting overlay.
-                }; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            // Fallback: if this is a Kanban task card that is currently hidden,       
-            // anchor overlays to its parent lane instead of dropping the link.        
-            if (isKanbanCard(cell)) { // CHANGE: migrated planting overlay.
-                const lane = findLaneAncestor(cell); // CHANGE: migrated planting overlay.
-                if (lane) { // CHANGE: migrated planting overlay.
-                    const laneState = view.getState(lane); // CHANGE: migrated planting overlay.
-                    if (laneState && m.isVisible(lane)) { // CHANGE: migrated planting overlay.
-                        return { // CHANGE: migrated planting overlay.
-                            x: laneState.x + laneState.width / 2, // CHANGE: migrated planting overlay.
-                            y: laneState.y + laneState.height / 2, // CHANGE: migrated planting overlay.
-                            w: laneState.width, // CHANGE: migrated planting overlay.
-                            h: laneState.height // CHANGE: migrated planting overlay.
-                        }; // CHANGE: migrated planting overlay.
-                    } // CHANGE: migrated planting overlay.
-                } // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            // No usable geometry                                                      
-            return null; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function sideToward(srcCenter, dstCenter) { // CHANGE: migrated planting overlay.
-            const dx = dstCenter.x - srcCenter.x; // CHANGE: migrated planting overlay.
-            const dy = dstCenter.y - srcCenter.y; // CHANGE: migrated planting overlay.
-            if (Math.abs(dx) >= Math.abs(dy)) { // CHANGE: migrated planting overlay.
-                return dx >= 0 ? 'right' : 'left'; // CHANGE: migrated planting overlay.
-            } else { // CHANGE: migrated planting overlay.
-                return dy >= 0 ? 'bottom' : 'top'; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function anchorOnSide(center, side, t) { // CHANGE: migrated planting overlay.
-            // center: {x, y, w, h}, side: 'left'|'right'|'top'|'bottom', t in [0,1]           
-            const c = center; // CHANGE: migrated planting overlay.
-            const tt = Math.max(0, Math.min(1, t == null ? 0.5 : t)); // CHANGE: migrated planting overlay.
-            if (!c) return null; // CHANGE: migrated planting overlay.
-            if (side === 'left') { // CHANGE: migrated planting overlay.
-                return { x: c.x - c.w / 2, y: c.y - c.h / 2 + tt * c.h }; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-            if (side === 'right') { // CHANGE: migrated planting overlay.
-                return { x: c.x + c.w / 2, y: c.y - c.h / 2 + tt * c.h }; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-            if (side === 'top') { // CHANGE: migrated planting overlay.
-                return { x: c.x - c.w / 2 + tt * c.w, y: c.y - c.h / 2 }; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-            if (side === 'bottom') { // CHANGE: migrated planting overlay.
-                return { x: c.x - c.w / 2 + tt * c.w, y: c.y + c.h / 2 }; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-            // Fallback: center                                                                 
-            return { x: c.x, y: c.y }; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function mapStatusToKey(raw) { // CHANGE: migrated planting overlay.
-            if (!raw) return null; // CHANGE: migrated planting overlay.
-            raw = String(raw).trim().toUpperCase(); // CHANGE: migrated planting overlay.
-
-            if (raw.includes('UPCOMING')) { // CHANGE: migrated planting overlay.
-                if (raw.includes('YEAR')) return 'UPCOMING_YEAR'; // CHANGE: migrated planting overlay.
-                if (raw.includes('MONTH')) return 'UPCOMING_MONTH'; // CHANGE: migrated planting overlay.
-                return 'UPCOMING_WEEK'; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            if (raw.includes('STAGED')) return 'TODO_STAGED'; // CHANGE: migrated planting overlay.
-            if (raw === 'TODO') return 'TODO'; // CHANGE: migrated planting overlay.
-            if (raw === 'DOING') return 'DOING'; // CHANGE: migrated planting overlay.
-
-            if (raw.includes('DONE')) { // CHANGE: migrated planting overlay.
-                if (raw.includes('WEEK')) return 'DONE_WEEK'; // CHANGE: migrated planting overlay.
-                if (raw.includes('MONTH')) return 'DONE_MONTH'; // CHANGE: migrated planting overlay.
-                if (raw.includes('YEAR')) return 'DONE_YEAR'; // CHANGE: migrated planting overlay.
-                return 'DONE'; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            if (raw.includes('ARCHIVED')) return 'ARCHIVED'; // CHANGE: migrated planting overlay.
-
-            return raw; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function getLaneStatusKeyForTask(card) { // CHANGE: migrated planting overlay.
-            if (!card) return null; // CHANGE: migrated planting overlay.
-            const lane = findLaneAncestor(card); // CHANGE: migrated planting overlay.
-            let laneRaw = lane ? getAttr(lane, 'lane_key') : null; // CHANGE: migrated planting overlay.
-
-            if (laneRaw) { // CHANGE: migrated planting overlay.
-                const key = String(laneRaw).trim().toUpperCase(); // CHANGE: migrated planting overlay.
-                vertexLinkLog('[LaneStatus] from lane_key', { cardId: card.id, laneId: lane && lane.id, laneRaw, key }); // CHANGE: migrated planting overlay.
-                return key || null; // CHANGE: migrated planting overlay.
-            } // CHANGE: migrated planting overlay.
-
-            const statusRaw = getAttr(card, 'status'); // CHANGE: migrated planting overlay.
-            const mapped = mapStatusToKey(statusRaw); // CHANGE: migrated planting overlay.
-            vertexLinkLog('[LaneStatus] from status', { cardId: card.id, statusRaw, mapped }); // CHANGE: migrated planting overlay.
-            return mapped; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function isTilerGroup(cell) { // CHANGE: migrated planting overlay.
-            return !!cell && getAttr(cell, 'tiler_group') === '1'; // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function dispatchYearFilterChangedForTaskOverlay(card, year) { // CHANGE: migrated planting overlay.
-            try { // CHANGE: migrated planting overlay.
-                window.dispatchEvent(new CustomEvent('yearFilterChanged', { // CHANGE: migrated planting overlay.
-                    detail: { moduleCellId: null, taskCardId: card && card.id || null, year: year == null ? null : year } // CHANGE: migrated planting overlay.
-                })); // CHANGE: migrated planting overlay.
-            } catch (_) { } // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
-
-        function getLinkSet(cell) { // CHANGE: migrated planting overlay.
-            if (!cell) return new Set(); // CHANGE: migrated planting overlay.
-            const val = cell.value; // CHANGE: migrated planting overlay.
-            const raw = (val && val.getAttribute) ? val.getAttribute(LINK_ATTR) : null; // CHANGE: migrated planting overlay.
-            if (!raw) return new Set(); // CHANGE: migrated planting overlay.
-            return new Set(String(raw).split(',').map(s => s.trim()).filter(Boolean)); // CHANGE: migrated planting overlay.
-        } // CHANGE: migrated planting overlay.
         const MODE_CARDS = 'cards'; // CHANGE: migrated planting overlay.
         const MODE_SCHEDULE = 'schedule'; // CHANGE: migrated planting overlay.
         const MODE_SPACING = 'spacing'; // CHANGE: migrated planting overlay.
@@ -12651,8 +12282,7 @@ Draw.loadPlugin(function (ui) {
             return null; // NEW
         } // NEW
         function gardenFor(cell) { // NEW
-            for (let current = cell; current; current = model.getParent(current)) if (getXmlAttr(current, 'garden_module', '') === '1') return current; // NEW
-            return null; // NEW
+            return window.TrellisSpatial.gardenAncestor(model, cell);
         } // NEW
         /** Resolve a local preference without creating diagram metadata or changing the saved drawing. */ // NEW
         function growthPreferenceIdentity(garden) { // NEW

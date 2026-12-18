@@ -122,6 +122,7 @@ export function createCsaRuntime({ profile, canvases, storeFor, transport, confi
         if (usable(local) && local.coordinatorDeviceId === transportDevice) {
             const service = ownerFor(local); permitted();
             const result = value.operation ? await service.command(value) : await service.read(value);
+            if (result?.basket) await service.authorizeDelivery(value, result.owner === true, result.basket);
             permitted(); return result;
         }
         const key = canonical([route.anchor, transportDevice]), previous = queues.get(key) || Promise.resolve();
@@ -190,7 +191,7 @@ export function createCsaRuntime({ profile, canvases, storeFor, transport, confi
             const evidence = await originEvidence(canvas, (await service.inspect(value.seasonId))?.garden || value.operation?.data?.garden); // CHANGE
             await publishEvidence(canvas, evidence); // NEW
             const response = await transport.seal({ requestId: value.requestId, evidence, ...(error ? { error } : { result }) }, [value.endpoint], 'csa-reply-' + id);
-            await service.authorizeDelivery(value, result?.owner === true); // CHANGE: recheck recipient identity and producer privileges after encryption and before delivery.
+            await service.authorizeDelivery(value, result?.owner === true, result?.basket); // Recheck sharing consent after encryption.
             if (!usable(canvas)) return;
             const output = path.join(base, 'replies', safeId(member.deviceId) + '.json');
             await writeAtomic(output, JSON.stringify(response)); await announce(id, base, [output]); handled.set(key, stamp); onChange();
@@ -208,7 +209,7 @@ export function createCsaRuntime({ profile, canvases, storeFor, transport, confi
             const route = await routeFor(canvas), stamp = canonical([season.id, season.offerRevision, route.endpoint]);
             const publicationKey = canvas.shareId + ':' + season.id; // NEW
             if (published.get(publicationKey) === stamp || !facts.member(season.owner)) continue; // CHANGE
-            const listing = { id: season.id, communityId: season.communityId, garden: season.garden, name: season.name, year: season.year, start: season.pickups[0].plannedDate, end: season.pickups.at(-1).plannedDate, weekday: season.recurrence.weekday, currency: season.currency, timeZone: season.timeZone, sizes: season.sizes, capacity: season.capacity, area: season.area, operator: season.owner, offerRevision: season.offerRevision, visible: season.visible, pickupDates: season.pickups.filter(row => !row.cancelled).map(row => ({ id: row.id, date: row.date, opensAt: row.window.opensAt, closesAt: row.window.closesAt })), recurrence: season.recurrence, csaRoute: route };
+            const listing = { ...(season.fulfillment ? {fulfillment:season.fulfillment}:{}), id: season.id, communityId: season.communityId, garden: season.garden, name: season.name, year: season.year, start: season.pickups[0].plannedDate, end: season.pickups.at(-1).plannedDate, weekday: season.recurrence.weekday, currency: season.currency, timeZone: season.timeZone, sizes: season.sizes, capacity: season.capacity, area: season.area, operator: season.owner, offerRevision: season.offerRevision, visible: season.visible, pickupDates: season.pickups.filter(row => !row.cancelled).map(row => ({ id: row.id, date: row.date, opensAt: row.window.opensAt, closesAt: row.window.closesAt })), recurrence: season.recurrence, csaRoute: route };
             if (season.cropAvailability !== undefined) listing.cropAvailability = globalThis.TrellisProcurementCore.availability(season.cropAvailability); // NEW: serialize only producer-reviewed public crop/date summaries.
             if (!usable(canvas)) return; // NEW
             const result = await transport.publishCsa({ canvas, entry, advertisement: { id: season.id, type: 'program', garden: season.garden, listing } });

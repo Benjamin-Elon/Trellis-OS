@@ -76,8 +76,9 @@ export function createExchangeVault({ canvas, transport, writeImmutable }) { // 
         await archive.assertRoot(state.exchangeArchiveRoot); // CHANGE
         const workspaces = new Map(); // CHANGE
         for (const head of Object.values(state.exchangeRecords || {})) { // CHANGE
-            if (head.type !== 'owner-workspace' && !(state.seedRequestProtocol === 1 && head.type === 'trade')) continue; // CHANGE
+            if (head.type !== 'farm-settings' && head.type !== 'owner-workspace' && !(state.seedRequestProtocol === 1 && head.type === 'trade')) continue; // CHANGE
             const value = await openAcceptedHead(head, digest(canonical(head)), ring); // CHANGE
+            if (head.type === 'farm-settings') continue;
             if (head.type === 'owner-workspace') { await archive.assertRoot(value.historyRoot); workspaces.set(head.workspace.ownerIdentityId, value); } // CHANGE
             else { // CHANGE
                 const trade = value.state?.trades?.[head.id]; // CHANGE

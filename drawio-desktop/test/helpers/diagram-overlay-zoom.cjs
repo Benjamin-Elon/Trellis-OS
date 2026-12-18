@@ -83,6 +83,7 @@ module.exports = async function verifyDiagram(win, run, webapp) {
     await run('graph.view.scaleAndTranslate(1.2,200,160);centerDiagram();frames()');
     await verify('pinch');
     await run('outline.destroy();graph.clearSelection();graph.removeCells([garden]);frames()');
+    await run(require('./fixture-source.cjs').pluginRuntime());
     await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8') + '\n;void 0');
     const point = await run(`(() => {
         const r = rect(graph.container);

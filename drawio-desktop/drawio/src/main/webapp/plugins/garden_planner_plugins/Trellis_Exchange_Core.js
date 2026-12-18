@@ -166,6 +166,7 @@
         case 'trade.amend': { // CHANGE
             const trade = state.trades[target]; // CHANGE
             assert(trade && tradeAccess(trade, context) && ['delivered', 'awaiting-validation', 'accepted', 'paused'].includes(trade.status) && !trade.handovers.length && !trade.handoverIntent, 'Only an unfulfilled trade without a pending handover can propose new terms.'); // CHANGE
+            assert(!trade.fulfillment || !data.lines && !Object.hasOwn(data, 'price'), 'Request new terms to change the price or contents of a reviewed order.');
             assert(!trade.amendment, 'Resolve the existing amendment before proposing another change.'); // CHANGE
             assert(Object.keys(data).every(key => ['lines', 'price', 'substitutions'].includes(key)), 'Only seed lines, price and substitution approvals may change.'); // CHANGE
             const represented = representedParty(trade, {}, context), terms = { lines: data.lines || trade.lines, price: Object.hasOwn(data, 'price') ? data.price : trade.price || null, substitutions: data.substitutions || trade.substitutions || [] }; // CHANGE

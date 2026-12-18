@@ -5,6 +5,32 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { makeCity, makePlant, makeInputs } = require('./garden-scheduler-harness.cjs');
 
+// Delay the real access check in the disposable editor. Inspect the visible
+// notification before allowing the normal coordinator and edit to run.
+async function checkedHistory(direction) {
+    const sharing = graph.__trellisSharing, check = sharing.preflightHistory;
+    const slot = smokeUi.statusContainer, progress = () => slot.querySelector('.trellis-history-progress');
+    let seen = false;
+    sharing.preflightHistory = async function (proposal) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        await frames();
+        const indicator = progress(), rect = indicator?.getBoundingClientRect();
+        seen = !!indicator && indicator.textContent.startsWith(direction === 'undo' ? 'Undoing' : 'Redoing') &&
+            rect.width > 0 && rect.height > 0 && rect.left < innerWidth && rect.top < innerHeight &&
+            getComputedStyle(indicator, '::before').content !== 'none' &&
+            !undo.canUndo() && !undo.canRedo() && !smokeUi.actions.get('undo').isEnabled() && !smokeUi.actions.get('redo').isEnabled();
+        if (!seen) console.log('CLUSTER_STAGE: history progress missing ' + JSON.stringify({
+            direction, rect, state: graph.__trellisSessionHistory.progress(), text: indicator?.textContent
+        }));
+        return check.call(this, proposal);
+    };
+    try {
+        const applied = await undo[direction]();
+        if (applied && (!seen || progress() || graph.__trellisSessionHistory.progress())) throw Error('Incorrect ' + direction + ' progress lifecycle');
+        return applied;
+    } finally { sharing.preflightHistory = check; }
+}
+
 /** Collect detached canonical facts at native publication, before deferred listeners or saves. */
 async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded, enterDiagramView) { // CHANGE
     const sharing = Trellis.sharing, history = graph.__trellisSessionHistory, guard = TrellisSessionHistory;
@@ -115,7 +141,7 @@ async function exerciseHistory(makeCity, makePlant, makeInputs, titles, folded, 
     check(!recordedDrift.length && !diff(saved, accepted).length, 'History publication, live layout and signed save must agree'); // NEW
     for (const direction of ['undo', 'redo']) {
         const target = direction === 'undo' ? before : saved;
-        const applied = await undo[direction]();
+        const applied = await checkedHistory(direction);
         const differences = diff(target, capture());
         stage(direction, { ...state(), applied, differences });
         if (!applied) {
@@ -166,7 +192,7 @@ async function gardenHistory(enterDiagramView) {
         const baseline = TrellisSessionHistory.capture(await Trellis.sharing.historyXml()).objects;
         check([...baseline.values()].some(cell => cell.id === bed.id) === saved, 'unexpected save state');
         for (const [direction, position] of [['undo',1], ['undo',0], ['redo',1], ['redo',2]]) {
-            check(await undo[direction](), direction + ' to ' + position + ' saved=' + saved);
+            check(await checkedHistory(direction), direction + ' to ' + position + ' saved=' + saved);
             await frames();
             check(undo.indexOfNextAdd === position && !history.listSkipped().length &&
                 ids.every(id => !!model.getCell(id) === (position > 0)) &&
@@ -196,6 +222,7 @@ module.exports = async function ({ run, project, until }) {
         return true;
     })()`);
     await until(available, 'history coordinator');
+    await run('window.checkedHistory = ' + checkedHistory + '; void 0;');
     if (process.argv.includes('--garden-history')) {
         assert.equal(await run('(' + gardenHistory + ')(' + enterDiagramView + ').catch(error=>{console.log("CLUSTER_STAGE: history "+error.stack);throw error})'), true);
         console.log('GARDEN_HISTORY_OK');

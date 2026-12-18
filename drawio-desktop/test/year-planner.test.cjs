@@ -119,6 +119,7 @@ function createHarness() {
     });
 
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), "Trellis_Allocation_Core.js"), "utf8"), context); // NEW
+    vm.runInContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), "Trellis_Planner_Core.js"), "utf8"), context); // NEW
     vm.runInContext(PLUGIN_SOURCE, context, { filename: PLUGIN_PATH });
 

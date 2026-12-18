@@ -19,7 +19,7 @@ app.whenReady().then(async () => { // NEW
         const host = path.join(app.getPath('userData'), 'host.html'); fs.writeFileSync(host, '<!doctype html><body style="margin:0"><div id="graph" style="position:absolute;inset:0;overflow:auto;background:#fff"></div></body>'); await win.loadFile(host); // CHANGE: use the application's secure file-origin crypto behavior.
         const run = script => win.webContents.executeJavaScript(script).catch(error => { throw new Error(error.message + "\nRenderer script:\n" + script, { cause: error }); }); // NEW
         await run("window.mxLoadResources=false;window.mxLoadStylesheets=false;window.urlParams={grid:'0'};window.DOM_PURIFY_CONFIG={};window.Editor=function(){};window.EditorUi=function(){};void 0;"); // NEW
-        for (const file of ["mxgraph/mxClient.js", "js/sanitizer/purify.min.js", "js/grapheditor/Graph.js"]) await run(fs.readFileSync(path.join(webapp, file), "utf8") + "\n;void 0;"); // NEW
+        for (const file of ["js/trellis-personal-preferences.js", "mxgraph/mxClient.js", "js/sanitizer/purify.min.js", "js/grapheditor/Graph.js"]) await run(fs.readFileSync(path.join(webapp, file), "utf8") + "\n;void 0;"); // NEW
         const temporaryGraphFactory = fs.readFileSync(path.join(webapp, "js/grapheditor/EditorUi.js"), "utf8").match(/EditorUi\.prototype\.createTemporaryGraph = function\(stylesheet\)[\s\S]*?\n};/)[0]; // NEW
         await run(temporaryGraphFactory + "\n;void 0;"); // NEW
         const stylesheet = fs.readFileSync(path.join(webapp, "styles/default.xml"), "utf8"); // NEW
@@ -41,6 +41,7 @@ app.whenReady().then(async () => { // NEW
             void 0; // NEW
         `); // NEW
         await run(fs.readFileSync(path.join(webapp, "js/trellis-overlay-viewport.js"), "utf8") + "\n;TrellisOverlayViewport.install(graph);void 0;");
+        await run(require('./fixture-source.cjs').pluginRuntime());
         await run(fs.readFileSync(path.join(webapp, "plugins/garden_planner_plugins/Garden_Irrigation_Planner.js"), "utf8") + "\n;void 0;"); // NEW
         await run(` // NEW
             window.api=graph.__trellisIrrigationPlanner; // NEW

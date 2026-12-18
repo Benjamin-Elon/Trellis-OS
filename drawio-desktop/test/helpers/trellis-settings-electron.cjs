@@ -43,7 +43,7 @@ app.whenReady().then(async () => { // NEW
         `); // NEW
         for (const name of ['trellis-reference-core', 'trellis-reference-drafts', 'trellis-project-location', 'trellis-project-license', 'trellis-popup', 'trellis-settings', 'trellis-garden-home', 'trellis-quickstart-catalog', 'trellis-narration-catalog', 'trellis-narration']) await load('js/' + name + '.js'); // NEW
         await run("document.head.appendChild(document.createElement('style')).textContent=" + JSON.stringify(fs.readFileSync(path.join(webapp, 'maps/canvas.css'), 'utf8')) + ';void 0;');
-        await load('js/trellis-spatial.js');
+        await run(require('./fixture-source.cjs').pluginRuntime());
         await load('js/trellis-map-storage.js');
         await load('js/trellis-gestures.js');
         await load('js/trellis-map.js');

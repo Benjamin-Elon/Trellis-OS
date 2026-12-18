@@ -459,9 +459,7 @@ Draw.loadPlugin(function (ui) {
 
 
     // ---- Helpers for module typing ----                                               
-    function isGardenModule(cell) {
-        return window.TrellisSpatial?.garden?.(cell) ?? (!!cell && getXmlFlag(cell, "garden_module"));
-    }
+    function isGardenModule(cell) { return window.TrellisSpatial.garden(cell); }
 
     function isTeamModule(cell) {
         return !!cell && getXmlFlag(cell, "team_module");
@@ -2131,7 +2129,7 @@ Draw.loadPlugin(function (ui) {
         } // NEW
 
         function isGardenBedCell(cell) {
-            return hasTrellisFlag(cell, "garden_bed") || hasTrellisFlag(cell, "gardenBed") || hasTrellisFlag(cell, "is_garden_bed");
+            return window.TrellisSpatial.bedFrom(cell, (target, key) => hasTrellisFlag(target, key) ? '1' : '');
         } // NEW
 
         function isIrrigationAssemblyCell(cell) {
@@ -4774,21 +4772,8 @@ Draw.loadPlugin(function (ui) {
         setModuleExternalMarginValue(cell, marginPx); // NEW
     });
 
-    function registerTrellisContextMenuContributor(contributor) {
-        function finishRegistration() {
-            if (!window.TrellisContextMenu) return;
-            window.TrellisContextMenu.install(ui);
-            window.TrellisContextMenu.register(contributor);
-        }
 
-        if (window.TrellisContextMenu) {
-            finishRegistration();
-        } else if (typeof mxscript === "function") {
-            mxscript("plugins/garden_planner_plugins/Trellis_Context_Menu.js", finishRegistration);
-        }
-    }
-
-    registerTrellisContextMenuContributor({
+    window.TrellisPluginUI?.registerContextMenu(ui, {
         id: "modules",
         priority: 100,
         addItems: function (menu, cell, evt) {

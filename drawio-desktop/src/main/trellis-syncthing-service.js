@@ -476,7 +476,7 @@ export function createSyncthingService(options) {
         await initialize(); const canvas = canvasById(input.shareId), session = await authorizeAcceptedCanvas(callerId, canvas), store = collaborationStore(canvas); // CHANGE
         assertSession(); if (!input.command) { // CHANGE
             if (runtimeReady && !stopped && !stopping && !identitySync?.paused && !canvas.paused && !canvas.revoked && !canvas.localRemoved && !canvas.projectRetired && !canvas.projectFenced) await communities.publishExchangeEndpoint({ shareId: canvas.shareId }); // CHANGE: publish the approved device's bounded delivery hint even before its first owner command.
-            return store.workspaceRead(callerId, session.userId, assertSession); // CHANGE
+            return store.workspaceRead(callerId, session.userId, assertSession, input.farmSettings === true); // CHANGE
         } // CHANGE
         if (!runtimeReady || stopped || stopping || identitySync?.paused || canvas.paused || canvas.localRemoved || canvas.revoked || canvas.projectRetired || canvas.projectFenced || !editingAvailability(canvas).available) throw Object.assign(new Error('The owner workspace is pending a verified coordinator connection. Your draft is preserved.'), { code: 'PEER_DEPENDENCY_PENDING' }); // CHANGE
         await communities.publishExchangeEndpoint({ shareId: canvas.shareId }); // CHANGE
@@ -1301,6 +1301,29 @@ export function createSyncthingService(options) {
         const frames = selected ? [] : structuredClone(input.coordination.ancestry), history = frames.map(frame => { const previous = { deviceId: frame.authority.payload.deviceId, publicKey: predecessorKey, epoch: frame.authority.payload.parent.epoch, sequence: frame.authority.payload.parent.sequence }; predecessorKey = frame.transition.payload.successorPublicKey; return previous; }); // CHANGE
         return { coordinatorDeviceId: value.coordinatorDeviceId, coordinatorPublicKey: value.coordinatorPublicKey, coordinatorEpoch: value.epoch.startsWith('initial-') ? undefined : value.epoch, ...(selected ? { coordinatorAncestryRef: selected.ancestryRef } : { coordinatorAncestry: frames }), coordinatorHistory: history, members: structuredClone(value.members), retiredMembers: structuredClone(value.retiredMembers), bootstrapMembers: structuredClone(value.members), membershipVersion: value.membershipVersion, genesisCoordinatorPublicKey: input.genesisCoordinatorPublicKey || input.coordinatorPublicKey }; // CHANGE
     } // CHANGE
+    // A directory listing is only a hint. Read the accepted document without
+    // manufacturing an editor session or changing the window's active project.
+    async function libraryMapDocument({shareId,diagramId,workerId},identityId) {
+        await initialize();
+        const canvas=canvasById(shareId);
+        const check=()=>{
+            if(options.getIdentitySession?.()?.identityId!==identityId ||
+                (options.identityId && options.identityId!==identityId) ||
+                canvas.diagramId!==diagramId || canvas.pending || canvas.pendingTransport ||
+                canvas.revoked || canvas.localRemoved || canvas.projectRetired || canvas.projectFenced ||
+                registry.find(row=>row.shareId===shareId)!==canvas)
+                throw Error('Library map access unavailable.');
+        };
+        check();
+        const state=await canvasState(canvas);
+        const listing=await canvasListing(canvas);
+        check();
+        const members=state.store.users.filter(u=>u.portableIdentityId===identityId);
+        if(!listing.available || !state.store.usersEnabled || members.length!==1 || members[0].id!==workerId ||
+            members[0].disabled || members[0].pending || !hasCanvasAccess(state,workerId))
+            throw Error('Active library membership required.');
+        return state;
+    }
     /** Offline maps inherit the same verified roster as shared document operations. */ // NEW
     async function mapDocument(callerId,filename) {
         await initialize();
@@ -1890,5 +1913,5 @@ export function createSyncthingService(options) {
         catch (err) { sessions.set(callerId, session); old.paused = wasPaused; await configureCanvas(old); await persist(); throw err; }
         finally { await fs.rm(source, { force: true }); }
     }
-    return { fieldProcessing, registerHostedProject, acceptHostingOffer, hostedProjectStatus, retainProjectProof: (shareId, ref, source, origins, budget) => collaborationStore(canvasById(shareId)).retainProof(ref, source, origins, budget), projectProofRepository: shareId => collaborationStore(canvasById(shareId)).proofRepository, publishMemberProfile, csa, workspaceAction, exchangeRequest, exchangeRoutes, exchangeActivity, exchange, acceptExchangeReference: input => exchange.acceptReference(canvasById(input.shareId), input), exchangeSubmit, exchangeSubmissionStatus, inventoryAction, handoffCoordinators, prepareCanvas, isProjectReady, cancelVerification, activityAction, activityForCaller, onActivity: listener => { events.on('activity', listener); return () => events.off('activity', listener); }, memberConnections, communities, configureMetadataChannel: metadataChannels.configure, announceMetadataIndex: metadataChannels.announceIndex, hasBackgroundWork: () => registry.some(canvas => !canvas.localRemoved && !canvas.revoked), backgroundStatus: () => ({ state: !runtimeReady ? starting ? 'initializing' : 'unavailable' : identitySync?.paused ? 'paused' : 'syncing', reason: lastError }), initialize, start, stop, poll, setProjectNaming, projectImages, collaborationAction, mapDocument, shareInfo, setupCanvas, reshareCanvas, createInviteBlock, createDeviceInvite, joinCanvas, resumeJoin, requestMembership, listRequests, membershipOutcome, setPaused, setPausedForContext, storeCropArtwork, assetPath, readAsset, isManagedAssetRequest, exportHistory, importHistory, historyStorage, recovery, setContext, forgetContext: id => { sessions.delete(id); for (const activity of activityServices.values()) activity.forget(id); for (const store of collaborationStores.values()) store.forget(id); }, listStatus, hasCanvases: () => registry.length > 0, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, savedHash: digest, listCanvases, getRegistrationIssues: () => registrationIssues.map(issue => ({ ...issue })), getTransportIdentity, configureIdentityMetadata, approveLibraryDevice, retireLibraryDevices, registerLibraryDownload, removeLibraryDownload, libraryDescriptor, libraryAccessEvidence, libraryDevice, ...projectTransport }; // CHANGE: reuse the managed sharing engine for identity and community metadata.
+    return { fieldProcessing, registerHostedProject, acceptHostingOffer, hostedProjectStatus, retainProjectProof: (shareId, ref, source, origins, budget) => collaborationStore(canvasById(shareId)).retainProof(ref, source, origins, budget), projectProofRepository: shareId => collaborationStore(canvasById(shareId)).proofRepository, publishMemberProfile, csa, workspaceAction, exchangeRequest, exchangeRoutes, exchangeActivity, exchange, acceptExchangeReference: input => exchange.acceptReference(canvasById(input.shareId), input), exchangeSubmit, exchangeSubmissionStatus, inventoryAction, handoffCoordinators, prepareCanvas, isProjectReady, cancelVerification, activityAction, activityForCaller, onActivity: listener => { events.on('activity', listener); return () => events.off('activity', listener); }, memberConnections, communities, configureMetadataChannel: metadataChannels.configure, announceMetadataIndex: metadataChannels.announceIndex, hasBackgroundWork: () => registry.some(canvas => !canvas.localRemoved && !canvas.revoked), backgroundStatus: () => ({ state: !runtimeReady ? starting ? 'initializing' : 'unavailable' : identitySync?.paused ? 'paused' : 'syncing', reason: lastError }), initialize, start, stop, poll, setProjectNaming, projectImages, collaborationAction, libraryMapDocument, mapDocument, shareInfo, setupCanvas, reshareCanvas, createInviteBlock, createDeviceInvite, joinCanvas, resumeJoin, requestMembership, listRequests, membershipOutcome, setPaused, setPausedForContext, storeCropArtwork, assetPath, readAsset, isManagedAssetRequest, exportHistory, importHistory, historyStorage, recovery, setContext, forgetContext: id => { sessions.delete(id); for (const activity of activityServices.values()) activity.forget(id); for (const store of collaborationStores.values()) store.forget(id); }, listStatus, hasCanvases: () => registry.length > 0, onStatus: listener => { events.on('status', listener); return () => events.off('status', listener); }, savedHash: digest, listCanvases, getRegistrationIssues: () => registrationIssues.map(issue => ({ ...issue })), getTransportIdentity, configureIdentityMetadata, approveLibraryDevice, retireLibraryDevices, registerLibraryDownload, removeLibraryDownload, libraryDescriptor, libraryAccessEvidence, libraryDevice, ...projectTransport }; // CHANGE: reuse the managed sharing engine for identity and community metadata.
 }

@@ -351,6 +351,43 @@ test('tile consumers share work, discard cancelled requests and forget a previou
     assert.equal(reads,before+1);
 });
 
+test('library tiles are shared across zoom reads, refreshed by layer and dropped on directory loss',async t=>{
+    const {window:w}=new JSDOM('<body></body>',{runScripts:'outside-only'});
+    t.after(()=>w.close());
+    w.eval(read('js/trellis-spatial.js'));w.eval(read('js/trellis-map-storage.js'));
+    const tile=[16,11,12],street=[15,5,6],calls=[];
+    const ready=Promise.withResolvers();
+    let change,version=1;
+    w.trellisMapStorage={
+        onLibraryChange(fn){change=fn;return ()=>{change=null;};},
+        request:async(method,input)=>{
+            if(method==='list') return {packs:[],prefs:{},credits:[],version:1,bytes:0};
+            if(method==='footprint') return {aerial:[tile],streets:[street],credits:['fixture'],epoch:'garden',
+                version,changes:version===1?null:[{kind:'streets',xyz:street}]};
+            assert.equal(method,'libraryTile');
+            assert.equal(input.projectId,'joined');
+            calls.push(input.vector?'street':'aerial');
+            return input.vector?Uint8Array.of(version):{image:Uint8Array.of(version),opaque:true};
+        }
+    };
+    const store=w.TrellisMapStorage.create({},w.document.body,()=>[],()=>{if(store.credits().includes('fixture')) ready.resolve();},()=>true);
+    store.directory([{diagramId:'joined',available:true,mapGardens:[{lat:0,lng:0}]},
+        {diagramId:'pin',available:true,mapPreviews:[{lat:0,lng:0}]}],'here');
+    await ready.promise;
+    const image=await store.read(tile);
+    structuredClone(image,{transfer:[image]});
+    assert.equal(new Uint8Array(await store.read(tile))[0],1);
+    assert.equal(new Uint8Array(await store.streets(street))[0],1);
+    version++;await change('joined');
+    assert.equal(new Uint8Array(await store.streets(street))[0],2);
+    assert.equal(new Uint8Array(await store.read(tile))[0],1);
+    assert.deepEqual(calls,['aerial','street','street']);
+    store.directory([],'here');
+    assert.equal(await store.read(tile),null);
+    assert.equal(await store.streets(street),null);
+    store.dispose();assert.equal(change,null);
+});
+
 test('oversized gardens never suppress later gardens and mixed zoom uses the available parent',async t=>{
     const {window:w}=new JSDOM('<body>',{runScripts:'outside-only'});t.after(()=>w.close());
     // This fixture returns no tile bytes, so only the compositor's initial context is needed.

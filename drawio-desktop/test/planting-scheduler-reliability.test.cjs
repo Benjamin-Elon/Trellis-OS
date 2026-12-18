@@ -15,11 +15,7 @@ const schedulerPath = path.join(
     'garden_planner_plugins',
     'Garden_Scheduler_Dialog.js'
 );
-const schedulerCorePaths = [
-    'Garden_Scheduler_Shared_Core.js',
-    'Garden_Scheduler_Annual_Core.js',
-    'Garden_Scheduler_Perennial_Core.js'
-].map(fileName => path.join(
+const schedulerCorePaths = require('../scripts/trellis-plugins.cjs').scheduler.map(([fileName]) => path.join(
     __dirname,
     '..',
     'drawio',
@@ -4069,15 +4065,13 @@ test('task manager edit hours dialog uses a readable table layout and preserves 
 
 test('task manager dialog calls use Trellis dialog elevation', () => {
     const source = fs.readFileSync(taskManagerPath, 'utf8');
-    assert.match(source, /const TRELLIS_DIALOG_Z = 2000000000;/);
     assert.match(source, /function createTaskDialogRuntime\(\{\s*ui,\s*document,\s*commands,\s*adapters\s*\}\)/);
     assert.match(source, /const taskDialogs = createTaskDialogRuntime\(\{/);
     assert.match(source, /function showEditCardDialog\(card\) \{ return taskDialogs\.showEditCardDialog\(card\); \}/);
     assert.match(source, /taskDialogs\.showEditHoursDialog\(b\)/);
     assert.match(source, /taskDialogs\.showBulkEditCardsDialog\(cards\)/);
     assert.match(source, /function elevateTaskManagerDialog\(\)/);
-    assert.match(source, /dlg\.container\.style\.zIndex = String\(TRELLIS_DIALOG_Z\)/);
-    assert.match(source, /dlg\.bg\.style\.zIndex = String\(TRELLIS_DIALOG_Z - 1\)/);
+    assert.match(source, /TrellisPluginUI\?\.elevateDialog\(ui\)/);
     const directCalls = (source.match(/ui\.showDialog\(/g) || []).length;
     const wrapperCalls = (source.match(/taskDialogs\.showTaskManagerDialog\(/g) || []).length;
     assert.equal(directCalls, 1);

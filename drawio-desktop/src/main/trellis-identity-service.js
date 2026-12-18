@@ -1,3 +1,4 @@
+import { writeAtomicJson, writeImmutable } from './trellis-file-persistence.js';
 import { listBounded, readJson, parseJson, LIMITS } from './trellis-input-policy.js'; // NEW
 /** Main-process identity owner: protected credentials, signed events and pairing. // NEW */
 import fs from 'node:fs/promises';
@@ -12,11 +13,8 @@ import '../../drawio/src/main/webapp/js/trellis-identity-protocol.js'; // NEW: t
 const protocol = globalThis.TrellisIdentityProtocol;
 const id = () => crypto.randomUUID();
 const validId = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(value)) throw new Error('Invalid identity identifier.'); return value; };
-async function atomic(filename, value) {
-    await fs.mkdir(path.dirname(filename), { recursive: true, mode: 0o700 });
-    const temporary = filename + '.' + id() + '.tmp';
-    try { await fs.writeFile(temporary, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temporary, filename); }
-    finally { await fs.rm(temporary, { force: true }); }
+function atomic(filename, value) {
+    return writeAtomicJson(filename, value, { directoryMode: 0o700 });
 }
 async function json(filename, budget) { return readJson(filename, LIMITS.metadata, budget); } // CHANGE: trust inputs are bounded before crypto work.
 
@@ -77,8 +75,7 @@ export function createIdentityService(options) {
     }
     async function writeEvent(identityId, record) {
         const filename = path.join(metadataRoot(identityId), 'events', validId(record.payload.id) + '.json');
-        await fs.mkdir(path.dirname(filename), { recursive: true, mode: 0o700 });
-        try { await fs.writeFile(filename, JSON.stringify(record), { flag: 'wx', mode: 0o600 }); }
+        try { await writeImmutable(filename, record, { directoryMode: 0o700, allowIdentical: false }); }
         catch (err) { if (err.code !== 'EEXIST' || protocol.canonical(await json(filename)) !== protocol.canonical(record)) throw err; }
     }
     /** A separately signed authority ledger never publishes password envelopes or identity vault material. */ // NEW
@@ -91,9 +88,14 @@ export function createIdentityService(options) {
     } // NEW
     async function writeAuthority(record) { // NEW
         const filename = path.join(metadataRoot(record.payload.identityId), 'authority-events', validId(record.payload.id) + '.json'); // NEW
-        const existing = await json(filename).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // NEW
-        if (existing) { if (protocol.canonical(existing.payload) !== protocol.canonical(record.payload)) throw Error('Public identity authority record conflicts.'); return; } // NEW
-        await atomic(filename, record); // NEW
+        try { await writeImmutable(filename, record, { directoryMode: 0o700, allowIdentical: false }); }
+        catch (error) {
+            if (error.code !== 'EEXIST') throw error;
+            // Signatures may differ on replay. Compare signed content without replacing the original.
+            const existing = await json(filename);
+            if (protocol.canonical(existing.payload) !== protocol.canonical(record.payload))
+                throw Error('Public identity authority record conflicts.');
+        }
     } // NEW
     async function publishIdentityEvent(identityId, record, privateKey) { // NEW
         const authority = await publicEvent(record, privateKey); await writeEvent(identityId, record); await writeAuthority(authority); // NEW

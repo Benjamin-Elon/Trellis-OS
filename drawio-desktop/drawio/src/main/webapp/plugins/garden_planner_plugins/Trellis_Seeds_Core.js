@@ -18,6 +18,16 @@
         const state = clone(value || { version: VERSION, items: [], usage: {}, reservations: {}, receipts: {}, initialized: false }); // NEW
         if (!Array.isArray(state.items) || state.items.length > 10000) fail('Invalid seed items.'); // NEW
         state.usage ||= {}; state.reservations ||= {}; state.receipts ||= {}; // NEW
+        if (state.allocations != null) {
+            if (!Array.isArray(state.allocations) || state.allocations.length > 10000) fail('Invalid annual seed allocations.');
+            const targets = new Set();
+            for (const a of state.allocations) {
+                const id = JSON.stringify([a.year, key(a)]);
+                if (!Number.isInteger(a.year) || !Number.isSafeInteger(a.seeds) || a.seeds < 1 || targets.has(id) ||
+                    a.source?.cropRef !== a.cropRef || key(a.source) === key(a)) fail('Check annual seed allocations.');
+                targets.add(id);
+            }
+        }
         for (const log of [state.usage, state.reservations, state.receipts]) { if (!log || typeof log !== 'object' || Array.isArray(log)) fail('Invalid seed accounting log.'); Object.keys(log).forEach(operationId); } // NEW
         const seen = new Set(); // NEW
         state.items.forEach(item => { // NEW
@@ -72,11 +82,25 @@
         const quantity = Math.ceil(Math.max(0, finite(operation.seeds, 'seed usage'))); // NEW
         const prior = state.usage[operation.id]; // NEW
         if (prior && Number(prior.revision || 0) >= operation.revision) { // NEW
-            if (prior.revision === operation.revision && (prior.active !== !!operation.completed || prior.seeds !== quantity)) fail('Conflicting seed-usage revision.'); // NEW
+            if (prior.revision === operation.revision && (prior.active !== !!operation.completed || prior.seeds !== quantity || JSON.stringify(prior.mix) !== JSON.stringify(operation.mix))) fail('Conflicting seed-usage revision.'); // NEW
             return state; // NEW
         } // NEW
-        if (prior?.active) find(state, prior).seeds += prior.seeds; // NEW
-        if (operation.completed) find(state, operation).seeds -= quantity; // NEW
+        if (prior?.active) {
+            find(state, prior).seeds += prior.seeds - (prior.mix?.seeds || 0);
+            if (prior.mix) find(state, prior.mix).seeds += prior.mix.seeds;
+        }
+        if (operation.completed) {
+            const original = find(state, operation);
+            if (operation.mix) {
+                const alt = find(state, operation.mix), n = operation.mix.seeds;
+                const allocation = allocationFor(state, operation.year, operation);
+                if (!allocation || key(allocation.source) !== key(alt) || !Number.isSafeInteger(n) || n <= 0 || n > quantity ||
+                    n > allocation.seeds - substituted(state, allocation, operation.id)) fail('Review the annual substitution before completing this sowing.');
+                if (alt.seeds < n || quantity > n && original.seeds < quantity - n) fail('Receive the seeds before recording this mixture.');
+                alt.seeds -= n;
+            }
+            original.seeds -= quantity - (operation.mix?.seeds || 0);
+        }
         state.usage[operation.id] = { ...clone(operation), seeds: quantity, active: !!operation.completed }; // NEW
         return state; // NEW
     } // NEW
@@ -111,7 +135,35 @@
         if (!cropRef || crop.varietyId && !varietyRef) fail('A published plan crop needs an accepted portable reference.'); // NEW
         return { cropRef, varietyRef }; // NEW
     } // NEW
+    const allocationFor = (state, year, target) => state.allocations?.find(a => a.year === Number(year) && key(a) === key(target));
+    function substituted(state, allocation, except) {
+        const archived = state.archivedMix?.[allocation.year]?.[key(allocation)] || 0;
+        return Object.values(state.usage).reduce((n, row) => row.active && row.id !== except && row.mix &&
+            row.year === allocation.year && key(row) === key(allocation) ? n + row.mix.seeds : n, archived);
+    }
+    // Annual assignments stay beside private stock, independent of the crop plan and CSA lock.
+    function allocate(input, plans, references, year, data) {
+        const state = normalize(input), target = portable(data.target, references), plan = plans[year];
+        if (!Number.isInteger(year) || !plan || !Number.isSafeInteger(data.seeds) || data.seeds < 0) fail('Choose a saved year and a whole seed count.');
+        const current = allocationFor(state, year, target);
+        const source = data.seeds ? portable(data.source, references) : current?.source;
+        if (!source || target.cropRef !== source.cropRef || key(source) === key(target)) fail('Choose another variety of the same crop.');
+        validateDefinitions([target, source], references);
+        const used = current ? substituted(state, current) : 0;
+        if (used && (data.seeds < used || key(source) !== key(current.source))) fail('Keep the substitute seeds already sown.');
+        state.allocations = (state.allocations || []).filter(a => a !== current);
+        if (data.seeds) {
+            const remaining = requirements({ [year]: plan }, state, references)[key(target)] || 0;
+            if (data.seeds - used > remaining) fail('The substitution exceeds the remaining annual requirement.');
+            const item = state.items.find(i=>key(i)===key(source)), protectedSeeds = requirements(plans, state, references)[key(source)] || 0;
+            // An assignment against incoming seeds is intent only. It cannot create stock or release protection.
+            if (data.includeIncoming !== true && data.seeds - used > (item ? Math.max(0, item.seeds - protectedSeeds - held(state, item)) : 0)) fail('Receive enough uncommitted seeds first.');
+            state.allocations.push({ year, ...target, source, seeds: data.seeds, ...(data.includeIncoming === true ? {includeIncoming:true} : {}) });
+        }
+        return state;
+    }
     function requirements(plans, input, references) { // NEW
+        const requested = [];
         const state = normalize(input), result = {}, ambiguous = new Set(auditUsage(plans, state, references).map(row => row.id)); // CHANGE
         for (const plan of Object.values(plans || {})) { // NEW
             const totals = {}; // NEW
@@ -122,9 +174,24 @@
             } // NEW
             for (const [cropKey, total] of Object.entries(totals)) { // NEW
                 const used = Object.values(state.usage).filter(row => row.active && !ambiguous.has(row.id) && Number(row.year) === Number(plan.year) && key(row) === cropKey).reduce((sum, row) => sum + (row.plannedSeeds ?? row.seeds), 0); // CHANGE: uncertain legacy evidence cannot silently release protected stock.
-                result[cropKey] = (result[cropKey] || 0) + Math.max(0, total - used - (state.archivedUsage?.[plan.year]?.[cropKey] || 0)); // NEW
+                const remaining = Math.max(0, total - used - (state.archivedUsage?.[plan.year]?.[cropKey] || 0));
+                const assignment = state.allocations?.find(a => a.year === Number(plan.year) && key(a) === cropKey);
+                const amount = assignment ? Math.min(remaining, Math.max(0, assignment.seeds - substituted(state, assignment))) : 0;
+                result[cropKey] = (result[cropKey] || 0) + remaining;
+                if (amount) requested.push({ assignment, amount, cropKey });
             } // NEW
         } // NEW
+        // Never free original seed protection against a substitute balance that disappeared.
+        const pools = new Map();
+        for (const {assignment} of requested) {
+            const id = key(assignment.source), item = state.items.find(i => key(i) === id);
+            pools.set(id, item ? Math.max(0,item.seeds - (result[id] || 0) - held(state,item)) : 0);
+        }
+        for (const {assignment,amount,cropKey} of requested.sort((a,b)=>a.assignment.year-b.assignment.year || a.cropKey.localeCompare(b.cropKey,'en'))) {
+            const id = key(assignment.source), count = Math.min(amount,pools.get(id));
+            result[cropKey] -= count; result[id] = (result[id] || 0) + count;
+            pools.set(id,pools.get(id)-count);
+        }
         return result; // NEW
     } // NEW
     /** Audit protection evidence without rewriting historical actual deductions from today's plan. */ // NEW
@@ -153,7 +220,7 @@
             const sources = [...new Set(String(values.linkedTo || '').split(',').map(id => id.trim()).filter(Boolean))].map(id => cells[JSON.stringify([task.pageId || '', id])]).filter(cell => cell?.attributes.plant_id && gardenFor(cell) === gardenKey); // NEW
             if (!sources.length) continue; if (sources.length !== 1) fail('A sowing task needs one unambiguous source planting.'); // NEW
             const source = sources[0], fields = source.attributes, reference = portable({ plantId: fields.plant_id, varietyId: fields.variety_id }, references); // NEW
-            const year = Number(String(fields.sow_date || fields.indoor_start || values.start || '').slice(0, 4)); // NEW
+            const year = Number(String((values.task_type_id === 'seedling_starting' && fields.indoor_start) || fields.sow_date || fields.indoor_start || values.start || '').slice(0, 4)); // NEW
             if (!Number.isInteger(year) || year < 1900 || year > 9999) fail('A sowing task needs its plan year.'); // NEW
             const stage = growthStage(fields.growth_stage_key); // NEW
             const crops = (plans[year]?.crops || []).filter(crop => (crop.cropRef ? key(crop) === key(reference) : String(crop.plantId) === fields.plant_id && String(crop.varietyId || '') === String(fields.variety_id || '')) && growthStage(crop.growthStageKey) === stage); // CHANGE: stages share stock, but never borrow each other's germination requirement.
@@ -162,6 +229,12 @@
             const rate = rates[0] || 1, plannedSeeds = Math.ceil(Number(fields.plant_count) / rate), quantity = corrected !== '' ? Number(corrected) : plannedSeeds; // NEW
             if (!(rate > 0 && rate <= 1) || !Number.isSafeInteger(quantity) || quantity < 0 || !Number.isSafeInteger(plannedSeeds) || plannedSeeds < 0) fail('Enter a nonnegative whole seed quantity for this sowing task.'); // NEW
             const id = JSON.stringify([source.id, values.scheduler_task_key || task.id]), row = { ...reference, id, year, growthStageKey: stage, requirementBasis: { plantCount: Number(fields.plant_count), germRate: rate, growthStageKey: stage }, seeds: quantity, plannedSeeds, correction: corrected, completed: !!values.completed || values.workflow_state === 'DONE' }; // CHANGE: retain the accepted completion's requirement evidence for later audits.
+            if (row.completed && /^\d{4}-\d{2}-\d{2}$/.test(values.completed)) row.sownDate = values.completed;
+            if (values.trellis_seed_mix_json) {
+                const mix = JSON.parse(values.trellis_seed_mix_json);
+                if (!Number.isSafeInteger(mix?.seeds) || mix.seeds < 1 || mix.seeds > quantity || mix.cropRef !== row.cropRef || key(mix) === key(row)) fail('Check the sowing variety mix and total seeds used.');
+                row.mix = { cropRef: mix.cropRef, varietyRef: mix.varietyRef || '', seeds: mix.seeds };
+            }
             if (result.has(id) && JSON.stringify(result.get(id)) !== JSON.stringify(row)) fail('Sowing task representations disagree. Reconcile them before saving.'); // NEW
             result.set(id, row); // NEW
         } // NEW
@@ -178,7 +251,11 @@
             const evidence = prior?.active ? { growthStageKey: prior.growthStageKey, requirementBasis: prior.requirementBasis } : {}; // NEW: retain original completion evidence even if the planting or plan later changes.
             if (hinted) { state = usage(state, { ...task, ...evidence, seeds: !task.completed && prior ? prior.seeds : task.seeds, plannedSeeds: prior?.active ? prior.plannedSeeds ?? prior.seeds : task.plannedSeeds, revision }); continue; } // CHANGE
             if (!prior && !task.completed) continue; // NEW
-            if (prior && prior.active === task.completed && String(prior.correction || '') === task.correction) continue; // NEW
+            if (prior && prior.active === task.completed && String(prior.correction || '') === task.correction && JSON.stringify(prior.mix) === JSON.stringify(task.mix)) {
+                // A date correction leaves the original quantity and plan evidence intact.
+                if (task.sownDate && prior.sownDate !== task.sownDate) prior.sownDate = task.sownDate;
+                continue;
+            }
             state = usage(state, { ...task, ...evidence, seeds: !task.completed && prior ? prior.seeds : task.seeds, plannedSeeds: prior?.active ? prior.plannedSeeds ?? prior.seeds : task.plannedSeeds, revision: Number(prior?.revision || 0) + 1 }); // CHANGE
         } // NEW
         return state; // NEW
@@ -204,6 +281,7 @@
             return cover(proposed); // NEW
         } // NEW
         const next = { ...expected, items: clone(proposed.items) }; // NEW
+        if (proposed.allocations) next.allocations = clone(proposed.allocations);
         for (const item of expected.items) { // NEW
             let target = next.items.find(row => key(row) === key(item)); // NEW
             const old = previous.items.find(row => key(row) === key(item)); // NEW
@@ -306,7 +384,8 @@
         if (state.receipts[receiptId]) { if (state.receipts[receiptId].kind !== 'receipt' || JSON.stringify(state.receipts[receiptId].lines) !== JSON.stringify(lines)) fail('Receipt terms changed.'); return state; } // NEW
         for (const line of lines) { // NEW
             if (!Number.isSafeInteger(line.seeds) || line.seeds <= 0) fail('Invalid received seed quantity.'); // NEW
-            find(state, line).seeds += line.seeds; // NEW
+            const item = find(state, line); item.seeds += line.seeds;
+            if (item.stockEntered === false) item.stockEntered = true;
         } // NEW
         state.receipts[receiptId] = { kind: 'receipt', lines: clone(lines) }; return state; // NEW
     } // NEW
@@ -314,5 +393,5 @@
         const state = normalize(input); // NEW
         return { version: VERSION, initialized: false, items: state.items.map(item => ({ ...item, seeds: 0 })), usage: {}, reservations: {}, receipts: {} }; // NEW
     } // NEW
-    root.TrellisSeedsCore = Object.freeze({ VERSION, ATTR, key, normalize, portable, validateDefinitions, counts, availability, planningStatus, initialize, usage, requirements, auditUsage, sowings, reconcile, prepare, validate, transition, adjust, reserve, rebalanceReservations, release, handover, receive, reset }); // CHANGE
+    root.TrellisSeedsCore = Object.freeze({ VERSION, ATTR, key, normalize, portable, validateDefinitions, counts, availability, planningStatus, initialize, usage, requirements, allocate, allocationFor, substituted, auditUsage, sowings, reconcile, prepare, validate, transition, adjust, reserve, rebalanceReservations, release, handover, receive, reset }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

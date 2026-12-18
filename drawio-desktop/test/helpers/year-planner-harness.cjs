@@ -230,6 +230,7 @@ function createYearPlannerHarness(options = {}) {
     const editing = options.editingHolds ? installEditingHolds(context, graph, options.editingHolds) : null; // CHANGE: opt in to real navigation and claim lifecycles.
     window.Trellis ||= {}; window.Trellis.users = { getCurrentUser: () => ({ id: 'fixture-member', portableIdentityId: 'fixture-identity' }), getDiagramKey: () => 'fixture-document' }; // NEW
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_Allocation_Core.js'), 'utf8'), context); // NEW
+    vm.runInContext(require('./fixture-source.cjs').pluginRuntime(), context);
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), 'Trellis_Planner_Core.js'), 'utf8'), context); // NEW
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), '../../js/trellis-personal-preferences.js'), 'utf8'), context); // NEW
     vm.runInContext(fs.readFileSync(path.join(path.dirname(PLUGIN_PATH), '../../js/trellis-popup.js'), 'utf8'), context); // NEW

@@ -53,14 +53,16 @@
         ].join('\n'); document.head.append(style); // NEW
     } // NEW
     /** Presence-only seasonal Gantt. Exact quantities and production forecasts never enter this renderer. */ // NEW
-    function renderAvailability(host, summary, pickups = [], needs = []) { // NEW
+    function renderAvailability(host, summary, pickups = [], needs = [], withBasket = false) {
         installStyles(); host.replaceChildren(); // NEW
         if (!summary?.length) { host.append(el('p', 'Crop availability not published.')); return; } // NEW
         const rows = P().availability(summary), dates = rows.flatMap(row => row.periods.flatMap(period => [period.from, period.to])); // NEW
         if (!dates.length) { host.append(el('p', 'No advertised availability periods.')); return; } // NEW
         dates.sort(); const start = Date.parse(dates[0] + 'T12:00:00Z'), end = Date.parse(dates.at(-1) + 'T12:00:00Z') + 86400000, span = end - start; // NEW
         const position = day => (Date.parse(day + 'T12:00:00Z') - start) / span * 100; // NEW
-        host.append(el('h4', 'Crops through the season'), el('p', 'Producer-published availability · quantities are not specified', 'procurement-muted')); // NEW
+        host.append(el('h4', 'Crops through the season'), el('p', withBasket
+            ? 'Grower’s published crop dates and your selected pickups'
+            : 'Producer-published availability · quantities are not specified', 'procurement-muted'));
         const scroll = el('div', undefined, 'csa-availability-scroll'), chart = el('table', undefined, 'csa-availability'), head = el('thead'), labels = el('tr'), body = el('tbody'); // NEW
         labels.append(el('th', 'Crop')); const axis = el('th'), track = el('div', undefined, 'csa-availability-track'); // NEW
         const first = new Date(start); first.setUTCDate(1); // NEW
@@ -78,7 +80,7 @@
         const pickupRow = el('tr'); pickupRow.append(el('th', 'Pickup dates')); const pickupCell = el('td'), pickupTrack = el('div', undefined, 'csa-availability-track'); // NEW
         for (const pickup of pickups) { const day = pickup.date || pickup.plannedDate; if (!day || pickup.cancelled || position(day) < 0 || position(day) > 100) continue; const marker = el('span', '◇', 'csa-availability-pickup'); marker.style.left = position(day) + '%'; marker.title = day; marker.setAttribute('aria-label', 'Pickup ' + day); pickupTrack.append(marker); } // NEW
         pickupCell.append(pickupTrack); pickupRow.append(pickupCell); body.append(pickupRow); chart.append(head, body); scroll.append(chart); host.append(scroll); // NEW
-        if (matching.matches.length) host.append(el('p', 'Why this season? ' + matching.matches.map(row => row.name + ' overlaps ' + row.periods + ' shortfall period(s)').join(' · '))); // NEW
+        if (matching.matches.length && !withBasket) host.append(el('p', 'Why this season? ' + matching.matches.map(row => row.name + ' overlaps ' + row.periods + (row.periods === 1 ? ' shortfall period' : ' shortfall periods')).join(' · ')));
         host.append(el('p', 'Your household needs stay private. Suggestions do not fulfill demand.', 'procurement-muted')); // NEW
     } // NEW
     /** Producer editing is a public-data preview with a separate explicit publication action. */ // NEW
@@ -100,10 +102,10 @@
         actions.append(button('Preview availability', () => run(() => { const rows = P().availability(draft); renderAvailability(preview, rows, season.pickups); previewed = JSON.stringify(rows); })), button('Publish reviewed availability', () => run(async () => { const rows = P().availability(draft); if (previewed !== JSON.stringify(rows)) { renderAvailability(preview, rows, season.pickups); previewed = JSON.stringify(rows); throw new Error('Review the updated preview, then publish the availability summary.'); } await publish(rows); }), 'confirm', "Publish the reviewed crop-availability periods.")); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         panel.append(editor, actions, preview); host.append(panel); render(); // NEW
     } // NEW
-    async function mount({ view, cataloguesPanel, purchasingPanel, options = {}, openOrders }) { // NEW
+    async function mount({ view, cataloguesPanel, purchasingPanel, options = {}, openOrders, findSeeds }) { // NEW
         installStyles(); cataloguesPanel.classList.add('trellis-procurement'); purchasingPanel.classList.add('trellis-procurement'); // NEW
         const api = root.trellisInventories; let loading = false, starterDraft = null, stockDirty = false; // CHANGE
-        let disposed = false, current, selectedProject = options.garden?.diagramId || options.ui?.editor?.graph?.__trellisSharing?.context?.().diagramId || '', selectedGarden = '', year = Number(options.year) || new Date().getFullYear(), section = 'seeds', selectedCatalogue = '', purchasingTab = 'Shopping list', editorDraft = null, dirty = false, communityId = '', communityCatalogues = [], generation = 0, initialContext = true; // CHANGE
+        let disposed = false, current, selectedProject = options.garden?.diagramId || options.ui?.editor?.graph?.__trellisSharing?.context?.().diagramId || '', selectedGarden = '', year = Number(options.year) || new Date().getFullYear(), section = 'seeds', selectedCatalogue = '', purchasingTab = 'Shopping list', editorDraft = null, dirty = false, communityId = '', communityCatalogues = [], communityFarms = {}, generation = 0, initialContext = true; // CHANGE
         view.onClose(() => { disposed = true; generation++; editorDraft = null; current = null; }); // NEW
         view.dirty(() => dirty || stockDirty); // NEW: use the existing dialog discard guard for purchasing edits.
         const listed = await api.list(); if (disposed) return; // NEW
@@ -150,7 +152,7 @@
             for (const value of P().SECTIONS) { const tab = button(value[0].toUpperCase() + value.slice(1), () => switchScope(null, () => { section = value; selectedCatalogue = ''; })); tab.setAttribute('aria-pressed', String(section === value)); sections.append(tab); } // NEW
             cataloguesPanel.append(sections); // NEW
             const controls = el('div', undefined, 'procurement-toolbar'); // NEW
-            const community = select([{ id: '', name: 'Project catalogues' }, ...communities.map(row => ({ id: row.id, name: row.name }))], communityId, value => { communityId = value; void run(async () => { communityCatalogues = value ? (await api.procurementCatalogues({ communityId: value })).catalogues : []; renderCatalogues(); }); }); // NEW
+            const community = select([{ id: '', name: 'Project catalogues' }, ...communities.map(row => ({ id: row.id, name: row.name }))], communityId, value => { communityId = value; void run(async () => { const page = value ? await api.procurementCatalogues({ communityId:value }) : {}; communityCatalogues=page.catalogues||[]; communityFarms=page.farms||{}; renderCatalogues(); }); }); // NEW
             controls.append(field('Community', community), button('New catalogue', () => { if (dirty) { view.status.textContent = 'Save or discard the current catalogue first.'; return; } editorDraft = { id: uid('catalogue'), name: '', section, supplier: '', currency: 'USD', scope: 'project', items: [] }; selectedCatalogue = editorDraft.id; dirty = true; renderCatalogues(); })); // NEW
             cataloguesPanel.append(controls); // NEW
             const split = el('div', undefined, 'procurement-split'), list = el('div', undefined, 'procurement-panel procurement-list'), detail = el('div', undefined, 'procurement-panel'); // NEW
@@ -166,6 +168,7 @@
             for (const source of communityCatalogues.filter(row => row.section === section)) { // NEW
                 const adopted = current.state.adopted.find(row => row.id === source.id), row = el('div', undefined, 'procurement-notice' + (source.withdrawn ? ' warning' : '')); // NEW
                 row.append(el('strong', source.name + ' · v' + source.revision + (source.withdrawn ? ' · Withdrawn' : ''))); // NEW
+                if (root.TrellisFulfillmentCore) row.append(el('small',root.TrellisFulfillmentCore.summary(communityFarms[source.id])));
                 if (!adopted || source.revision > adopted.revision) row.append(button('Review version', () => { detail.replaceChildren(el('h4', source.name + ' · version review'), el('p', 'Products: ' + (adopted?.items.length || 0) + ' → ' + source.items.length), el('p', 'Existing orders retain their product and price snapshots.')); const changes = table(['SKU', 'Previous pack / price', 'Proposed pack / price']); for (const product of source.items) { const previous = adopted?.items.find(row => row.id === product.id), tr = el('tr'); td(tr, product.sku); td(tr, previous ? previous.packQuantity + ' / ' + previous.price : 'New'); td(tr, product.packQuantity + ' / ' + product.price); changes.body.append(tr); } detail.append(changes.scroll, button('Adopt reviewed version', () => run(() => command('catalogue.adopt', { id: source.id, revision: source.revision })), 'confirm', "Use this supplier catalogue version for the selected project or item.")); })); // NEW // CHANGE: P2 tooltip scope and prerequisites. // CHANGE: plain-language UI.
                 list.append(row); // NEW
             } // NEW
@@ -232,6 +235,10 @@
         function renderBom() { // NEW
             const bom = current.bom, visibleRows = bom.rows.filter(row => !selectedGarden || row.gardenKey === selectedGarden); // NEW
             const summary = el('div', undefined, 'procurement-toolbar procurement-panel'); summary.append(el('span', 'Estimated purchase · all gardens: ' + (Object.entries(bom.totals).map(([currency, total]) => money(total, currency)).join(' · ') || 'No priced purchases')), el('span', bom.unresolved.length + ' to review across all gardens')); const unpriced = bom.purchases.filter(row => row.estimate === null).length; if (unpriced) summary.append(el('span', 'Excludes ' + unpriced + ' unpriced purchase line(s)')); // CHANGE
+            const projected={...bom.totals};
+            const totals=()=>{
+                summary.firstChild.textContent='Estimated purchase · all gardens: '+(Object.entries(projected).map(([currency,total])=>money(total,currency)).join(' · ')||'No priced purchases');
+            };
             purchasingPanel.append(summary); // NEW
             for (const warning of current.warnings || []) purchasingPanel.append(el('p', warning, 'procurement-notice warning')); // NEW
             const groups = new Map(); // NEW
@@ -243,8 +250,12 @@
                     const tr = el('tr'); td(tr, row.name + ' · ' + row.garden); if (row.section !== 'irrigation') root.TrellisCropArt?.thumbnail(tr.firstChild, row.name.split(/ · | \/ /)[0]); td(tr, row.required + ' ' + row.unit); // NEW
                     if (row.manual) { const amount = input(current.state.manual[row.id] || 0, () => {}, 'number'), box = el('div'); box.append(field('Manual available', amount), button('Save available', () => run(() => command('manual.set', { key: row.id, quantity: Number(amount.value) })))); td(tr, box); } else { const box = el('div', row.available + ' ' + row.unit); if (current.state.manual[row.id] > 0) box.append(el('p', 'Previous manual coverage: ' + current.state.manual[row.id]), button('Use recorded stock', () => run(() => command('manual.set', { key: row.id, quantity: 0 })), undefined, "Use recorded inventory stock as the availability quantity.")); td(tr, box); } // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
                     td(tr, Number(row.onOrder.toFixed(3))); td(tr, row.issue.includes('reconciliation') ? 'Reconcile receipt' : Number(row.needed.toFixed(3))); // NEW
-                    const picker = select([{ id: '', name: row.issue || 'Choose supplier product' }, ...row.eligible.map((offer, index) => ({ id: String(index), name: offer.catalogue.supplier + ' · ' + offer.product.name + ' · ' + offer.product.sku + (offer.catalogue.withdrawn ? ' · Withdrawn' : '') }))], row.chosen ? String(row.eligible.findIndex(offer => offer.catalogue.id === row.chosen.catalogue.id && offer.product.id === row.chosen.product.id)) : '', () => {}); // NEW
+                    const picker = select([{ id: '', name: row.issue || 'Choose supplier product' }, ...row.eligible.map((offer, index) => ({ id: String(index), name: offer.catalogue.supplier + ' · ' + offer.product.name + ' · ' + offer.product.sku + (offer.method?' · '+money(offer.subtotal,offer.catalogue.currency)+' · '+root.TrellisFulfillmentCore.describe(offer.method):'') + (offer.catalogue.withdrawn ? ' · Withdrawn' : '') }))], row.chosen ? String(row.eligible.findIndex(offer => offer.catalogue.id === row.chosen.catalogue.id && offer.product.id === row.chosen.product.id)) : '', () => {}); // NEW
                     const choice = el('div'); choice.append(picker, button('Remember selection', () => run(async () => { const offer = row.eligible[Number(picker.value)]; if (picker.value === '' || !offer) throw new Error('Choose a supplier product.'); await command('mapping.set', { key: JSON.stringify([row.gardenKey, P().resource(row)]), mapping: { catalogueId: offer.catalogue.id, productId: offer.product.id, revision: offer.catalogue.revision } }); }))); // NEW
+                    if (row.section === 'seeds') {
+                        if (row.substitute || row.incoming) choice.append(el('span', (row.substitute || 0) + ' substitutes · ' + (row.incoming || 0) + ' incoming'));
+                        if (findSeeds && root.trellisExchange?.seedMatches && row.needed > 0) choice.append(button('Find seed matches', () => run(() => findSeeds(selectedProject, year, P().stockKey(row))), 'open'));
+                    }
                     if (row.issue) choice.append(el('p', row.issue, 'procurement-muted')); td(tr, choice); grid.append(tr); // NEW
                 } // NEW
                 panel.append(grid.scroll); purchasingPanel.append(panel); // NEW
@@ -253,12 +264,28 @@
             const purchases = el('section', undefined, 'procurement-panel'); purchases.append(el('h4', 'Combined supplier purchases · all gardens')); // NEW
             if (bom.purchases.length) purchases.append(el('p', 'A draft combines the quantities below across all gardens. It stays in Orders until you place the order directly with the supplier.'));
             const grouped = new Map(); // NEW
-            for (const row of bom.purchases) { const key = JSON.stringify([row.supplier, row.currency]); if (!grouped.has(key)) grouped.set(key, []); grouped.get(key).push(row); } // NEW
+            for (const row of bom.purchases) { const key = JSON.stringify([row.project||'',row.supplier, row.currency]); if (!grouped.has(key)) grouped.set(key, []); grouped.get(key).push(row); } // NEW
             for (const rows of grouped.values()) { // NEW
                 const group = el('div'); group.append(el('h4', rows[0].supplier + ' · ' + rows[0].currency)); // NEW
                 for (const row of rows) { const detail = el('details'); detail.append(el('summary', row.product.name + ' · ' + row.packs + ' pack(s) · ' + money(row.estimate, row.currency) + ' · excess ' + Number(row.excess.toFixed(3)) + ' ' + row.product.unit)); for (const allocation of row.allocations) detail.append(el('p', allocation.garden + ' · ' + allocation.quantity + ' ' + row.product.unit)); group.append(detail); } // NEW
+                const options=rows[0].methods;
+                let fulfillment;
+                if(options) {
+                    const methods=options.filter(o=>o.currency), description=el('p');
+                    let prior=options[0]?.fee || 0;
+                    const show=id=>{
+                        const selected=methods.find(m=>m.method===id);
+                        if(!selected) {description.textContent=options.map(o=>o.reason).join(' · ');return;}
+                        const {level,reason,...quote}=selected;
+                        fulfillment=quote;
+                        projected[quote.currency]+=(quote.fee||0)-prior;prior=quote.fee||0;totals();
+                        description.textContent='Products '+money(quote.subtotal,quote.currency)+' · '+root.TrellisFulfillmentCore.describe(selected);
+                    };
+                    const choice=select(methods.map(m=>({id:m.method,name:root.TrellisFulfillmentCore.methods[m.method]})),methods[0]?.method,show);
+                    choice.setAttribute('aria-label','Supplier order method');show(choice.value);group.append(choice,description);
+                } else group.append(el('small','Confirm shipping or collection directly with the supplier.'));
                 group.append(button('Create supplier order draft', () => run(async () => {
-                    await command('order.create', { id: uid('order'), purchaseIds: rows.map(row => row.id) });
+                    await command('order.create', { id: uid('order'), ...(fulfillment ? {fulfillment}:{}), purchaseIds: rows.map(row => row.id) });
                     if (!disposed) openOrders?.();
                 }), 'confirm', "Create a supplier order draft from the reviewed shortages and pack quantities.")); purchases.append(group); // NEW // CHANGE: P2 tooltip scope and prerequisites.
             } // NEW
@@ -271,7 +298,8 @@
                 panel.append(el('p', 'Orders are private records. Place or cancel orders directly with your supplier.', 'procurement-muted'));
                 if (order.lines.every(line => Number.isFinite(line.product.price))) {
                     const total = order.lines.reduce((sum, line) => sum + line.quantity * line.product.price, 0);
-                    panel.append(el('strong', 'Order total · ' + money(total, order.currency)));
+                    if (order.fulfillment) panel.append(el('p','Products '+money(total,order.currency)+' · '+root.TrellisFulfillmentCore.describe(order.fulfillment)));
+                    else panel.append(el('strong', 'Order total · ' + money(total, order.currency)));
                 }
                 const referenceInput = input(order.reference, () => {}), actions = el('div', undefined, 'procurement-actions'); // NEW
                 actions.append(field('External order reference', referenceInput), button('Save reference', () => run(() => command('order.update', { id: order.id, reference: referenceInput.value })))); // NEW
@@ -314,7 +342,11 @@
             if (root.TrellisInventories?.openSeeds) purchasingPanel.append(button('Open seed inventory', () => root.TrellisInventories.openSeeds({ garden: reference() }))); // NEW
         } // NEW
         await load(); // NEW
-        return { show(name) { if (current && purchasingTab !== name) { purchasingTab = name; renderPurchasing(); } }, reload: load, needs: () => current?.needs || [], dirty: () => dirty || stockDirty }; // CHANGE
+        return { async focusSeeds(project, season) {
+            if (loading || dirty || stockDirty) throw new Error('Finish the current Supplies edit before opening seed packs.');
+            selectedProject = project; year = season; section = 'seeds'; selectedGarden = ''; selectedCatalogue = '';
+            await load();
+        }, show(name) { if (current && purchasingTab !== name) { purchasingTab = name; renderPurchasing(); } }, reload: load, needs: () => current?.needs || [], dirty: () => dirty || stockDirty }; // CHANGE
     } // NEW
     root.TrellisProcurement = Object.freeze({ mount, renderAvailability, availabilityEditor }); // NEW
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

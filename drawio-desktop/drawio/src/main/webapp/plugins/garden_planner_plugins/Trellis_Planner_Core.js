@@ -1680,13 +1680,9 @@
                 return String(cell && (typeof cell.getId === "function" ? cell.getId() : cell.id) || "");
             } // CHANGE
 
-            function isGardenBedCell(cell) { // CHANGE
-                return !!cell && (
-                    DiagramStore.getCellAttr(cell, "garden_bed", "") === "1"
-                    || DiagramStore.getCellAttr(cell, "gardenBed", "") === "1"
-                    || DiagramStore.getCellAttr(cell, "is_garden_bed", "") === "1"
-                );
-            } // CHANGE
+            function isGardenBedCell(cell) {
+                return !!cell && root.TrellisSpatial.bedFrom(cell, DiagramStore.getCellAttr);
+            }
 
             function nonGenericBedName(tilerGroup) {
                 const parent = tilerGroup && (tilerGroup.parent || tilerGroup.getParent && tilerGroup.getParent());
@@ -1764,8 +1760,8 @@
 
                 return tilerGroup => {
                     if (usesPortable) { // CHANGE
-                        let garden = tilerGroup.parent; // CHANGE
-                        while (garden && DiagramStore.getCellAttr(garden, 'garden_module', '') !== '1' && DiagramStore.getCellAttr(garden, 'trellis_garden_module', '') !== '1') garden = garden.parent; // CHANGE
+                        const garden = root.TrellisSpatial.gardenAncestor(null, tilerGroup.parent,
+                            cell => root.TrellisSpatial.gardenFrom(cell, DiagramStore.getCellAttr));
                         try { // CHANGE
                             if (!garden) throw new Error('Missing planting location.'); // CHANGE
                             if (!references.has(garden)) references.set(garden, JSON.parse(DiagramStore.getCellAttr(garden, 'trellis_references_json', 'null'))); // CHANGE

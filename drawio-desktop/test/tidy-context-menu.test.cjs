@@ -133,6 +133,7 @@ function loadTidyContributor(selectedCells = []) {
         register(contributor) { contributors.push(contributor); }
     };
 
+    vm.runInNewContext(require("./helpers/fixture-source.cjs").pluginRuntime(), context);
     vm.runInNewContext(fs.readFileSync(PLUGIN_PATH, "utf8"), context, { filename: PLUGIN_PATH });
     assert.equal(contributors.length, 1);
     return { contributor: contributors[0], graph, document: dom.window.document, ui, window: dom.window }; // CHANGE

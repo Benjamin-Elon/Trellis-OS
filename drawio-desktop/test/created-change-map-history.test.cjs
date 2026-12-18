@@ -176,6 +176,7 @@ function loadPlugin(options = {}) {
     if (options.storageFails) dom.window.Storage.prototype.setItem = () => { throw Error('Storage full'); }; // NEW
     if (options.floating) ui.formatWindow = {}; // NEW
     actions.format = { funct: () => ui.toggleFormatPanel() }; // NEW: exercise the same route as the toolbar and shortcut.
+    vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
     vm.runInNewContext(fs.readFileSync(pluginPath, "utf8"), context, { filename: pluginPath });
     const storageButton = document.querySelector('.trellis-history-storage-button'); // CHANGE: JSDOM needs a visible anchor for the production popup's visibility checks.
     if (storageButton) storageButton.getBoundingClientRect = () => ({ left: 760, top: 10, right: 880, bottom: 30, width: 120, height: 20 }); // CHANGE

@@ -1,3 +1,4 @@
+import { gardenKey } from './trellis-garden-reference.js';
 import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // NEW
 /** Owner-approved local inventory results advance agreements without preparing or compensating remote stock. */ // CHANGE
 import { canonical, digest } from './trellis-share-protocol.js'; // CHANGE
@@ -6,7 +7,6 @@ import { tradeTermsDigest } from './trellis-exchange-preparation.js'; // CHANGE
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchange_Core.js'; // CHANGE
 const E = globalThis.TrellisExchangeCore; // CHANGE
 const requireThat = (condition, message) => { if (!condition) throw Object.assign(new Error(message), { code: 'EXCHANGE_COMMAND_REJECTED' }); }; // CHANGE
-const gardenKey = garden => canonical([garden.diagramId, garden.pageId || '', garden.gardenId]); // CHANGE
 
 /** Verify what the recognized source accepted; current permissions and stock are exclusively that source's responsibility. */ // CHANGE
 export function verifyOwnerApprovalResult(certificate, source, trade, identityId, originAnchor) { // CHANGE

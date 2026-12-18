@@ -1092,7 +1092,7 @@
             const frame = frameFor(owner); // CHANGE
             if (surface !== owner || ownerFrame !== frame) { // CHANGE
                 finishDrag(true); surface = owner; ownerFrame = frame; canvasPlacement = null; placementTarget = null; placementKey = ''; // CHANGE
-                card.style.maxHeight = '';
+                if (card.style.maxHeight) card.style.maxHeight = '';
                 sizeObserver?.disconnect(); sizeObserver?.observe(card); if (frame) sizeObserver?.observe(frame); // CHANGE
             } // CHANGE
             const layer = owner && stackingPath(owner)[0]; // CHANGE
@@ -1118,16 +1118,22 @@
         /** Relative preferred positions survive recentering; avoidance is temporary and never persisted. */ // CHANGE
         function placeCompanion(nodes) { // CHANGE
             if (!surface || !ownerFrame || dragging) return; // CHANGE
-            const frame = ownerFrame.getBoundingClientRect();
-            // On narrow screens the guide must scroll rather than cover the account menu.
-            const account = surface.closest?.('.trellis-account-panel') || surface.querySelector?.('.trellis-account-menu[open] .trellis-account-panel');
-            const panel = account?.getBoundingClientRect();
-            const beside = panel && Math.max(panel.left, root.innerWidth - panel.right) >= 326;
-            const space = panel && Math.max(panel.top, root.innerHeight - panel.bottom) - 16;
-            const cap = panel?.height && !beside && space >= 64 ? Math.floor(space) + 'px' : '';
-            if (card.style.maxHeight !== cap) card.style.maxHeight = cap;
-            const box = card.getBoundingClientRect();
-            const width = box.width || Math.min(310, root.innerWidth - 16), height = box.height || 180; // CHANGE
+            const frame = ownerFrame.getBoundingClientRect(), box = card.getBoundingClientRect();
+            const account = surface.matches('.trellis-account-panel') && surface.getBoundingClientRect();
+            const width = box.width || Math.min(310, root.innerWidth - 16);
+            let height = box.height || 180;
+            if (account) {
+                // Home and the library use a fixed menu inside a larger dialog. If neither side
+                // fits, scroll the help body in the taller gap while keeping its header accessible.
+                const beside = Math.max(account.left, root.innerWidth - account.right);
+                const available = Math.floor(Math.max(account.top, root.innerHeight - account.bottom) - 16);
+                const fixedHeight = card.offsetHeight - body.offsetHeight;
+                const limit = beside < width + 16 && available > fixedHeight ? available + 'px' : '';
+                if (card.style.maxHeight !== limit) {
+                    card.style.maxHeight = limit;
+                    height = card.getBoundingClientRect().height || height;
+                }
+            }
             const bound = point => ({ x: Math.max(8, Math.min(point.x, root.innerWidth - width - 8)), y: Math.max(8, Math.min(point.y, root.innerHeight - height - 8)) }); // CHANGE
             const saved = preferences.workflowPositions[surface.dataset.quickstartSurface || 'dialog']; // CHANGE
             const valid = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y); // CHANGE
@@ -1137,8 +1143,7 @@
             const corners = [{ x: root.innerWidth - width - 8, y: 8 }, { x: 8, y: 8 }, { x: root.innerWidth - width - 8, y: root.innerHeight - height - 8 }, { x: 8, y: root.innerHeight - height - 8 }]; // CHANGE
             const planner = surface.dataset.quickstartSurface === 'plan'; // NEW
             const candidates = [...sides, ...corners].map(bound), preferred = valid ? bound({ x: frame.left + saved.x, y: frame.top + saved.y }) : planner ? bound({ x: 16, y: root.innerHeight - height - 16 }) : candidates[0]; // CHANGE
-            const targetBoxes = (Array.isArray(nodes) ? nodes : [nodes]).filter(Boolean).map(node => node.getBoundingClientRect()); // CHANGE
-            if (panel?.height) targetBoxes.push(panel);
+            const targetBoxes = account ? [account] : (Array.isArray(nodes) ? nodes : [nodes]).filter(Boolean).map(node => node.getBoundingClientRect());
             // Settings can open on Garden while the next control is on Project.
             // Keep navigation and dialog actions reachable during both steps.
             if (surface.dataset.quickstartSurface === 'settings') {

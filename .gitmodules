@@ -1,0 +1,3 @@
+[submodule "mystery-lawns-website"]
+    path = mystery-lawns-website
+    url = https://github.com/Benjamin-Elon/mystery-lawns-website.git

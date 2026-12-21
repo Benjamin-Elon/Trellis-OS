@@ -13,25 +13,19 @@ test('offscreen capture subscribes before repaint and rejects empty images', asy
     assert.equal(contents.listenerCount('paint'), 0);
 });
 
-test('hidden capture repaints unavailable surfaces and never accepts an empty frame', async () => {
-    let repaints = 0;
+test('native capture keeps the window hidden and propagates capture failures', async () => {
     const frame = { isEmpty: () => false };
     const contents = {
-        isDestroyed: () => false,
-        invalidate() { repaints++; },
+        isOffscreen: () => false,
         async capturePage(rect, options) {
             assert.equal(rect, undefined);
             assert.deepEqual(options, { stayHidden: true, stayAwake: true });
-            if (!repaints) throw Error('Current display surface not available for capture');
-            if (repaints === 1) throw Error('UnknownVizError');
-            return repaints === 2 ? { isEmpty: () => true } : frame;
+            return frame;
         }
     };
     assert.equal(await captureHiddenFrame(contents), frame);
-    assert.equal(repaints, 3);
     contents.capturePage = async () => { throw Error('Unexpected capture failure'); };
     await assert.rejects(captureHiddenFrame(contents), /Unexpected capture failure/);
-    assert.equal(repaints, 3);
 });
 
 test('loading and destroyed renderers do not queue JavaScript or report readiness', async () => { // NEW

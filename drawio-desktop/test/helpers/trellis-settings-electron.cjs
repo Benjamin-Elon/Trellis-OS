@@ -200,6 +200,7 @@ app.whenReady().then(async () => { // NEW
         await run('ui.hideDialog();void 0;'); // CHANGE
         await load('js/trellis-geographic-core.js');
         await load('js/trellis-geographic-renderer.js');
+        await load('js/trellis-globe.js');
         await load('js/trellis-geographic.js');
         await require('./garden-location-picker.cjs')({run,win,output,webapp});
         await require('./settings-save-feedback.cjs')({ run, win, output }); // NEW: ordinary Settings waits for persistence and retains applied settings across Retry/cancellation.

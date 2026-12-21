@@ -79,7 +79,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run('getComputedStyle(entry).backgroundColor'), await run(`(()=>{const sample=document.createElement('span');sample.style.backgroundColor='var(--trellis-surface-header,#e5e7eb)';entry.append(sample);const color=getComputedStyle(sample).backgroundColor;sample.remove();return color;})()`)); assert.match(await run('document.querySelector("[role=tooltip]").textContent'), /app update/); // CHANGE: assert the current theme's neutral token rather than an obsolete fixed color.
         assert.equal(await run('getComputedStyle(document.querySelector("[role=tooltip]")).backgroundColor'), 'rgb(255, 253, 250)'); // NEW: detached explanations carry the library scope.
         key('Return'); await settle(); assert.equal(await run('!!document.querySelector("[role=dialog]")'), false); await capture('home-unavailable'); // NEW
-        key('Escape'); assert.equal(await run('!!document.querySelector("[role=tooltip]")'), false); assert.equal(await run('document.activeElement===entry'), true); // NEW
+        key('Escape'); await settle(); assert.equal(await run('!!document.querySelector("[role=tooltip]")'), false); assert.equal(await run('document.activeElement===entry'), true); // NEW
         await run('qualified=true;window.dispatchEvent(new Event("focus"));void 0;'); await settle(); assert.equal(await run('getComputedStyle(entry).backgroundColor'), 'rgb(245, 220, 137)'); // NEW
         // Hidden windows have no reliable OS hover target; ask Chromium to evaluate its real hover rule. // NEW
         await run('entry.style.transition="none";void 0;'); // NEW: measure the target color independently of hidden compositor animation timing.

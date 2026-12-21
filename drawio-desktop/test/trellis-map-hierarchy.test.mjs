@@ -103,9 +103,10 @@ test('local keys survive removal and distinguish identical garden ids across pag
     assert.equal(both[1].key,hierarchy({items:[b]})[5][0].key);
 });
 
+const data=gunzipSync(fs.readFileSync(new URL('../drawio/src/main/webapp/maps/localities.json.gz',import.meta.url)));
+const resolve=globalThis.TrellisLocalities.resolver(JSON.parse(data));
+
 test('shipped offline locality index separates border cities and covers rural and island points',()=>{
-    const data=gunzipSync(fs.readFileSync(new URL('../drawio/src/main/webapp/maps/localities.json.gz',import.meta.url)));
-    const resolve=globalThis.TrellisLocalities.resolver(JSON.parse(data));
     const a=resolve(-79.08,43.09),b=resolve(-79.05,43.09);
     assert.equal(a.country.id,'CAN');assert.equal(b.country.id,'USA');
     assert.equal(a.city.name,b.city.name);assert.notEqual(a.city.id,b.city.id);
@@ -119,4 +120,47 @@ test('shipped offline locality index separates border cities and covers rural an
     assert.ok(region.length>10 && region.every(([lng])=>lng>-81 && lng<-70));
     assert.deepEqual(resolve.boundary('region','unknown'),[]);
     assert.deepEqual(resolve(0,0),{});
+});
+
+const montreal=point(-73.59,45.51),sherbrooke=point(-71.9,45.4),toronto=point(-79.38,43.65);
+const paris=point(2.35,48.85),lyon=point(4.83,45.76);
+const world=s=>hierarchy({locate:resolve,...s});
+
+test('Earth counts a project once per country and narrows only within the winning country',()=>{
+    const state={items:[{a:paris},{a:paris}],projects:[
+        local('across',[paris,lyon,lyon,montreal]),local('two',[montreal]),local('three',[montreal])],
+        communities:[group('C',published('two',lyon),published('public',toronto),published('other',lyon))]};
+    const levels=world(state);
+    const city=H.earthDestination(levels,paris);
+    assert.equal(city.name,'Near Montréal');
+    assert.ok(levels[2].includes(city),'the original node can be drilled directly');
+    assert.deepEqual(city.children.map(n=>n.kind).sort(),['community','project','project']);
+    state.projects[2].mapGardens.push(sherbrooke);
+    assert.equal(H.earthDestination(world(state),paris).name,'Quebec');
+    state.projects[2].mapGardens.push(toronto);
+    assert.equal(H.earthDestination(world(state),paris).name,'Canada');
+});
+
+test('Earth breaks country ties by current project, then nearest readable garden across the date line',()=>{
+    const state={items:[{a:paris}],projects:[local('local',[montreal])]};
+    assert.equal(H.earthDestination(world(state),montreal).name,'Near Paris');
+    state.items=[];
+    state.projects.push(local('france',[paris,lyon]));
+    assert.equal(H.earthDestination(world(state),montreal).name,'Near Montréal');
+    assert.equal(H.earthDestination(world(state),lyon).name,'France');
+    const islands=world({projects:[local('samoa',[point(-172.4,-13.55)]),local('fiji',[point(179,-16.5)])]});
+    assert.equal(H.earthDestination(islands,point(-179,-16)).name,'Near Labasa');
+});
+
+test('Earth ignores revoked or public-only projects and never chooses an unassigned place',()=>{
+    const state={items:[{a:point(0,0)},{name:'Unplaced'}],projects:[
+        local('canada',[montreal]),{...local('leaving',[lyon]),departing:true},{...local('offline',[paris]),available:false}],
+        communities:[group('C',published('canada',montreal),published('public',lyon))]};
+    assert.equal(H.earthDestination(world(state),paris).name,'Near Montréal');
+    state.blocked=new Set(['canada']);
+    assert.ok(world(state)[5].some(g=>g.published));
+    assert.equal(H.earthDestination(world(state),paris),undefined);
+    assert.equal(H.earthDestination(world({items:[{a:montreal}],locate:()=>({})}),paris),undefined);
+    const incomplete=world({items:[{a:montreal}],locate:()=>({country:{id:'CAN',name:'Canada'}})});
+    assert.equal(H.earthDestination(incomplete,paris).kind,'country');
 });

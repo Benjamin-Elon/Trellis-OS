@@ -18,10 +18,10 @@ export const RELEASE_URL_BASE = 'https://github.com/Benjamin-Elon/trellis-studio
 
 function usage() {
 	return `Usage:
-  yarn release:prepare
-  yarn release:prepare 1.0.0-rc.1
-  yarn release:prepare --bump patch|minor|major
-  yarn release:prepare --dry-run 1.0.0-rc.1`;
+  npm run release:prepare
+  npm run release:prepare -- 1.0.0-rc.1
+  npm run release:prepare -- --bump patch|minor|major
+  npm run release:prepare -- --dry-run 1.0.0-rc.1`;
 }
 
 export function isValidReleaseVersion(version) {
@@ -137,6 +137,8 @@ export function isExpectedRemote(remoteUrl) {
 	return normalizeRemoteUrl(remoteUrl) === EXPECTED_REMOTE;
 }
 
+const releaseFiles = ['drawio-desktop/package.json', 'drawio-desktop/package-lock.json'];
+
 function resolvePaths() {
 	const scriptPath = fileURLToPath(import.meta.url);
 	const appDir = path.resolve(path.dirname(scriptPath), '..');
@@ -146,19 +148,19 @@ function resolvePaths() {
 		appDir,
 		repoRoot,
 		packageJsonPath: path.join(appDir, 'package.json'),
-		packageJsonRepoPath: 'drawio-desktop/package.json',
+		lockPath: path.join(appDir, 'package-lock.json'),
 	};
 }
 
 export function resolveCommand(command, args, platform = process.platform, env = process.env) {
-	if (platform === 'win32' && command === 'yarn') {
+	if (platform === 'win32' && command === 'npm') {
 		return {
 			command: env.ComSpec || 'cmd.exe',
-			args: ['/d', '/s', '/c', 'yarn', ...args],
-			displayCommand: `yarn ${args.join(' ')}`.trim(),
-			resolvedCommand: `${env.ComSpec || 'cmd.exe'} /d /s /c yarn ${args.join(' ')}`.trim(),
-			windowsYarn: true,
-		}; // Release CLI: Windows cannot reliably spawn yarn.cmd directly from Node.
+			args: ['/d', '/s', '/c', 'npm', ...args],
+			displayCommand: `npm ${args.join(' ')}`.trim(),
+			resolvedCommand: `${env.ComSpec || 'cmd.exe'} /d /s /c npm ${args.join(' ')}`.trim(),
+			windowsNpm: true,
+		}; // Release CLI: Windows cannot reliably spawn npm.cmd directly from Node.
 	}
 
 	return {
@@ -166,7 +168,7 @@ export function resolveCommand(command, args, platform = process.platform, env =
 		args,
 		displayCommand: `${command} ${args.join(' ')}`.trim(),
 		resolvedCommand: `${command} ${args.join(' ')}`.trim(),
-		windowsYarn: false,
+		windowsNpm: false,
 	};
 }
 
@@ -203,8 +205,8 @@ export function formatCommandFailure({ command, args, cwd, resolved, result, cap
 		lines.push(`stdout:\n${stdout}`);
 	}
 
-	if (resolved.windowsYarn && result.error != null) {
-		lines.push('hint: Yarn must be run through cmd.exe on Windows.');
+	if (resolved.windowsNpm && result.error != null) {
+		lines.push('hint: npm must be run through cmd.exe on Windows.');
 	}
 
 	return lines.join('\n');
@@ -254,10 +256,27 @@ async function readPackage(packageJsonPath) {
 	return JSON.parse(raw);
 }
 
-async function writePackageVersion(packageJsonPath, version) {
-	const pkg = await readPackage(packageJsonPath);
-	pkg.version = version;
-	await fs.writeFile(packageJsonPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+export function validateLockVersion(lock, version) {
+	if (!version || lock.version !== version || lock.packages?.['']?.version !== version) {
+		throw new Error(`Both root versions in package-lock.json must match ${version}.`);
+	}
+}
+
+async function writePackageVersion(paths, pkg, lock, version) {
+	// Keep the resolved dependency tree untouched. Restore the first file if the second write fails.
+	const { writeAtomic } = await import('../src/main/trellis-file-persistence.js');
+	const original = await fs.readFile(paths.packageJsonPath, 'utf8');
+	const replace = async (file, data) => writeAtomic(file, data, { mode: (await fs.stat(file)).mode & 0o777 });
+	const serialize = value => JSON.stringify(value, null, 2) + '\n';
+	lock.version = version;
+	lock.packages[''].version = version;
+	await replace(paths.packageJsonPath, serialize({ ...pkg, version }));
+	try {
+		await replace(paths.lockPath, serialize(lock));
+	} catch (error) {
+		await replace(paths.packageJsonPath, original);
+		throw error;
+	}
 }
 
 function requireCleanWorktree(repoRoot) {
@@ -268,14 +287,12 @@ function requireCleanWorktree(repoRoot) {
 	}
 }
 
-function requireOnlyPackageChanged(repoRoot, packageJsonRepoPath) {
+function requireOnlyReleaseFilesChanged(repoRoot) {
 	const lines = captureCommand('git', ['status', '--porcelain'], repoRoot).stdout
 		.split(/\r?\n/)
 		.filter(Boolean);
-	const unexpected = lines.filter((line) => line.substring(3).replace(/\\/g, '/') !== packageJsonRepoPath);
-
-	if (unexpected.length > 0) {
-		throw new Error(`Release prep only expects ${packageJsonRepoPath} to change.\n${unexpected.join('\n')}`);
+	if (lines.length !== releaseFiles.length || !releaseFiles.every(file => lines.includes(` M ${file}`))) {
+		throw new Error(`Release prep expects only ${releaseFiles.join(' and ')} to change.\n${lines.join('\n')}`);
 	}
 }
 
@@ -353,9 +370,10 @@ function printPlan({ branch, currentVersion, version, tag, dryRun }) {
 	const prefix = dryRun ? '[dry-run] ' : '';
 
 	console.log(`${prefix}Release preparation plan:`);
-	console.log(`${prefix}- Run yarn install --frozen-lockfile`);
-	console.log(`${prefix}- Run yarn test`);
-	console.log(`${prefix}- Update drawio-desktop/package.json ${currentVersion} -> ${version}`); // CHANGE: printed order matches delayed version write.
+	console.log(`${prefix}- Run npm ci`);
+	console.log(`${prefix}- Run npm run electron:install`);
+	console.log(`${prefix}- Run npm test`);
+	console.log(`${prefix}- Update ${releaseFiles.join(' and ')} ${currentVersion} -> ${version}`); // CHANGE: printed order matches delayed version write.
 	console.log(`${prefix}- Commit Release ${tag}`);
 	console.log(`${prefix}- Create annotated tag ${tag}`);
 	console.log(`${prefix}- Push branch ${branch}`);
@@ -376,7 +394,7 @@ function createReleasePrepareOperations(overrides = {}) {
 		requireTagDoesNotExist,
 		printPlan,
 		writePackageVersion,
-		requireOnlyPackageChanged,
+		requireOnlyReleaseFilesChanged,
 		runCommand,
 		...overrides,
 	}; // CHANGE: allow tests to inject release side effects without changing CLI behavior.
@@ -398,6 +416,8 @@ export async function runReleasePrepare(argv = process.argv.slice(2), releaseOpe
 	const paths = operations.resolvePaths();
 	const pkg = await operations.readPackage(paths.packageJsonPath);
 	const currentVersion = pkg.version;
+	const lock = await operations.readPackage(paths.lockPath);
+	validateLockVersion(lock, currentVersion);
 
 	operations.requireCleanWorktree(paths.repoRoot);
 	const branch = operations.readCurrentBranch(paths.repoRoot);
@@ -417,20 +437,22 @@ export async function runReleasePrepare(argv = process.argv.slice(2), releaseOpe
 	operations.requireTagDoesNotExist(paths.repoRoot, tag);
 	operations.printPlan({ branch, currentVersion, version, tag, dryRun: options.dryRun });
 
-	operations.runCommand('yarn', ['install', '--frozen-lockfile'], paths.appDir);
-	operations.runCommand('yarn', ['test'], paths.appDir); // CHANGE: version is written only after install and tests pass.
+	operations.runCommand('npm', ['ci'], paths.appDir);
+	operations.runCommand('npm', ['run', 'electron:install'], paths.appDir);
+	operations.runCommand('npm', ['test'], paths.appDir); // CHANGE: version is written only after install and tests pass.
+	operations.requireCleanWorktree(paths.repoRoot);
 
 	if (options.dryRun) {
-		console.log('[dry-run] No files changed, commits created, tags created, or pushes performed.');
+		console.log('[dry-run] No versions changed, commits created, tags created, or pushes performed.');
 		console.log(`[dry-run] Actions: ${ACTIONS_URL}`);
 		console.log(`[dry-run] Draft release URL after tag build: ${RELEASE_URL_BASE}/${tag}`);
 		return;
 	}
 
-	await operations.writePackageVersion(paths.packageJsonPath, version); // CHANGE: defer package version mutation until release validation succeeds.
-	operations.requireOnlyPackageChanged(paths.repoRoot, paths.packageJsonRepoPath);
+	await operations.writePackageVersion(paths, pkg, lock, version);
+	operations.requireOnlyReleaseFilesChanged(paths.repoRoot);
 
-	operations.runCommand('git', ['add', paths.packageJsonRepoPath], paths.repoRoot);
+	operations.runCommand('git', ['add', '--', ...releaseFiles], paths.repoRoot);
 	operations.runCommand('git', ['commit', '-m', `Release ${tag}`], paths.repoRoot);
 	operations.runCommand('git', ['tag', '-a', tag, '-m', `TrellisOS ${version}`], paths.repoRoot); // CHANGE: TrellisOS branding.
 	operations.runCommand('git', ['push', 'origin', `HEAD:${branch}`], paths.repoRoot);

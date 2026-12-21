@@ -8323,6 +8323,90 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Use design mode to build and inspect a watering network. For the parts catalogue, open Inventories and choose Irrigation.",
+      "file": "clip-0601.mp3",
+      "duration": 9.288,
+      "bytes": 111789,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "On the selected garden, choose Enter Irrigation Design Mode to connect a bed.",
+      "file": "clip-0602.mp3",
+      "duration": 6.048,
+      "bytes": 72909,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select the areas to share. Open Member Hub and choose Share selected areas. To add a computer, use Sync.",
+      "file": "clip-0603.mp3",
+      "duration": 8.136,
+      "bytes": 97965,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select the areas to share. In Project, open Sharing and Sync and choose Share selected areas. To add a computer, use Sync.",
+      "file": "clip-0604.mp3",
+      "duration": 9.456,
+      "bytes": 113805,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Select a garden and choose Task recipes beside Garden Settings. In This Garden, duplicate a recipe to make a variation without changing the original.",
+      "file": "clip-0605.mp3",
+      "duration": 11.352,
+      "bytes": 136557,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Open Messages in Member Hub. Choose the intended project or community before opening a conversation or request. Requests have their own review controls.",
+      "file": "clip-0606.mp3",
+      "duration": 11.832,
+      "bytes": 142317,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

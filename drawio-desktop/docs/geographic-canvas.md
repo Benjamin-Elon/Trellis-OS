@@ -22,6 +22,10 @@ Map and Aerial always keep north at the top, including while you place a garden 
 
 In Diagram, Map and Aerial, slide two fingers together to pan in any direction. Spread them apart to zoom in or pinch them together to zoom out. A mouse wheel scrolls the canvas. Hold **Ctrl** while scrolling to zoom. On a flat map, zoom follows the pointer or the midpoint of your pinch. As the globe comes into view, zoom stays centered on the screen. You can still pan while pinching. These gestures also work over map pins and in the location preview.
 
+The globe in Map and Aerial has an offline botanical star atlas. Zoom out past the globe limit to see **Earth** above the planet. Click the label or the planet to zoom to the country where you have access to the most mapped projects. The planet stays clickable after the label fades. Zoom back in or press **Escape** to return to the same spot instead. **Fit** returns to your gardens.
+
+Each project counts once in each country where you can see its gardens. Public pins alone don’t count. Ties favor the open project’s country, then the country with the nearest accessible garden to your last globe center. If all your mapped locations in the chosen country share a region or city, Earth zooms straight there and shows the next level of pins. If no country can be identified, Earth returns to your previous globe view.
+
 Use one finger to drag an editable object, location pin or garden handle. Adding a second finger cancels the drag and navigates the canvas. Scroll inside Explore or a details panel to read it without moving the map.
 
 Map and Aerial use the same camera. They show read-only previews of garden contents. Open a garden in Diagram to edit it. Placement and explicit community sharing are the only changes you can save from Explore. If a graphics reset requires switching to the flat map, the location draft and camera stay open. Losing access discards the affected draft and removes private previews.

@@ -58,7 +58,7 @@
         "join-email-reply": "To use email, enter the sender’s address and choose Open reply email. Review and send the draft in your mail app.", // NEW
         "settingsIntro": "Settings separates the shared project location from each garden's units and layout defaults.", // CHANGE
         "planIntro": "In Year Planner, choose crops and plan how much to grow.", // NEW
-        "irrigationIntro": "In Irrigation, build and inspect a watering network.", // NEW
+        "irrigationIntro": "Use design mode to build and inspect a watering network. For the parts catalogue, open Inventories and choose Irrigation.", // NEW
         "allocationIntro": "In Allocate, turn your year plan into plantings.", // NEW
         "projectsIntro": "Garden Projects is where you create, join, and share projects.", // NEW
         "cropPickerIntro": "Use this picker to choose crops for the year plan.", // NEW
@@ -159,11 +159,12 @@
         "finishOrCloseTheOpenDialogThen": "Finish or close this dialog to return to Quickstart.", // CHANGE
         "openGardenSettingsToConfigureThisGarden": "Open Garden Settings.", // CHANGE
         "chooseAddGardenBedTheBedUses": "Choose Add Garden Bed to place a bed with your saved dimensions.", // CHANGE
-        "openIrrigationToConnectOneBedYou": "Open Irrigation to connect one bed.", // CHANGE
+        "enter-irrigation-design": "On the selected garden, choose Enter Irrigation Design Mode to connect a bed.",
         "openPlanYearToCreateASmall": "Choose Plan to start a sales plan.", // CHANGE
         "openPlanYearToCreateASmall2": "Choose Plan to start a self-use plan.", // CHANGE
         "openAllocateAfterSavingTheYearPlan": "Choose Allocate to create a planting from the year plan.", // CHANGE
-        "chooseShareToInviteAUserOr": "Choose Share to invite someone, or Garden project sync to add a computer." /* CHANGE */, // CHANGE: project terminology.
+        "invite-from-hub": "Select the areas to share. Open Member Hub and choose Share selected areas. To add a computer, use Sync.",
+        "invite-from-menu": "Select the areas to share. In Project, open Sharing and Sync and choose Share selected areas. To add a computer, use Sync.",
         "openGardenProjectsThenChooseAnExisting": "Open Garden Projects to share with a community.", // CHANGE
         "saveAYearPlanWithPositiveDemand": "Save a year plan with positive demand before allocating. Finish the planning step first.", // NEW
         "ifTheControlIsHiddenSelectThe": " If the control is hidden, select the garden module again. Close another open dialog or mode, then retry.", // NEW

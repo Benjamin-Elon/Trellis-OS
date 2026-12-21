@@ -1343,7 +1343,7 @@
         graph.__trellisQuickstart?.offerFirstBed?.(garden);
         if (shared) { // NEW
             const action = ui.actions.get('trellisShareGardenProject'); // NEW
-            if (!action) throw new Error('The project was created. Use the garden Share button to invite collaborators.'); // NEW
+            if (!action) throw new Error('The project was created. Reopen the project and choose “Share selected areas” to invite collaborators.'); // NEW
             await action.funct(); // NEW
         } // NEW
         return true; // NEW

@@ -70,7 +70,7 @@
     ]);
 
     section('recipes', 'Task recipes', 'Planning', [
-        ["This Garden contains reusable schedules. Duplicate a recipe when you need a variation without changing its original definition."], // CHANGE: explain decisions and consequences.
+        ["Select a garden and choose Task recipes beside Garden Settings. In This Garden, duplicate a recipe to make a variation without changing the original."], // CHANGE: explain decisions and consequences.
         ["Compatible growing methods and grown-for stages determine where a recipe can be used. Timing and recurrence must fit the intended planting."], // CHANGE: explain decisions and consequences.
         ["Recipe changes apply to future use. Existing plantings keep their saved recipe. Review required items when importing from another project."] // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
     ]);
@@ -153,7 +153,7 @@
     ]);
 
     section('messages', 'Messages and conversations', 'Projects', [ // CHANGE
-        ["Choose the intended project or community before opening a conversation or workflow request. Requests use their own review controls."], // CHANGE: explain decisions and consequences.
+        ["Open Messages in Member Hub. Choose the intended project or community before opening a conversation or request. Requests have their own review controls."], // CHANGE: explain decisions and consequences.
         ["Shared conversations include current members; private conversations keep selected participants. Muting changes attention, rather than visible unread history."], // CHANGE: explain decisions and consequences.
         ["An uncertain edit retains its draft and uses Confirm edit. Check sending and confirmation status before submitting the same change again."] // CHANGE: explain decisions and consequences.
     ]); // NEW

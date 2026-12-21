@@ -21,6 +21,7 @@ app.whenReady().then(async () => { // NEW
     const context = vm.createContext({ process, waitUntil,
         libraryMaps: { reset() { mapResets++; } },
         mapAuthorization:createServiceWork('Map authorization'), regionalMaps:{cancelExpired(){}},
+        mapCostChecks: createServiceWork('Map network checks'),
         mobileGatewayService:null, deviceConnectionsService:null, invitationExchangesService:null,
         fieldWorker:null, journalService:null, eventsService:null, gardenCommunityService:null,
         log: { info() {}, warn() {}, error() {} }, sharingTray: controller, inviteMailService: null, clearInterval, identityRefreshTimer: null, memberHubService: null, sharingService: { stop: async () => { assert.equal(native.isDestroyed(), mode !== 'retry'); if (mode === 'service-error') throw Error('Expected service failure'); } }, identityTransports: new Map(), windowsRegistry: [], historyService: null, dbRegistry: new Map(), dbRegistryPaths: new Map() }); // NEW

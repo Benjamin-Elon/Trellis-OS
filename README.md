@@ -28,15 +28,28 @@
 
 **Run TrellisOS locally**
 
-Use Node.js 22.12 or newer and Yarn Classic. From the repository root, run
+Use Node.js 22.12 or newer with npm 10. From the repository root, run
 
 ```powershell
-Set-Location drawio-desktop
-yarn.cmd install --frozen-lockfile
-yarn.cmd start
+cd drawio-desktop
+npm ci
+npm run electron:install
+npm start
 ```
 
-On macOS or Linux, use `cd drawio-desktop` and `yarn` in place of `yarn.cmd`.
+Run both installation commands after a fresh checkout or a lockfile update.
+On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`.
+
+`npm start` opens a fresh development session. If the editor or
+tray is already running from the same checkout, Trellis restarts it with the usual
+prompts for unsaved changes and sharing. Cancel keeps the existing session open.
+The new session opens Home unless you pass a file, for example
+`npm start -- "My Garden.drawio"`.
+
+Press Ctrl+C in the launch terminal or close the editor with X to quit the
+development session, including background sharing. Installed builds retain their
+usual tray behavior. If an older instance cannot respond to a restart request,
+select **Quit TrellisOS** from its tray menu once, then run the start command again.
 
 **Test and release**
 
@@ -46,7 +59,7 @@ See the [shared architecture guide](drawio-desktop/docs/shared-architecture.md) 
 
 The [product audit report](drawio-desktop/docs/product-risk-audit.md) lists the other campaigns and the remaining release checks.
 
-Reserve `yarn.cmd release:prepare` for maintainers preparing a release. It can commit the version, create a tag and push both to the remote repository. Use `yarn.cmd release:prepare --help` to review its options.
+See the [development guide](drawio-desktop/DEVELOPMENT.md) for tests and local packaging. Reserve `npm run release:prepare` for maintainers preparing a release. It can commit both version files, create a tag and push both the branch and tag. Use `npm run release:prepare -- --help` to review its options.
 
 
 **Getting started:**

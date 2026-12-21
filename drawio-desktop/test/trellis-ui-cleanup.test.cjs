@@ -448,6 +448,38 @@ test("joined mode segments preserve control behavior and clear their style when 
     assert.equal(button.style.borderRadius, "6px"); // CHANGE
 }); // CHANGE
 
+test('Project offers selection sharing and messages only when Member Hub is unavailable', t => {
+    for (const hub of [false, true]) {
+        const h = createHarness(false, undefined, false, ({ context }) => {
+            if (hub) Object.assign(context.window, { trellisMemberHub: {}, TrellisMemberHub: {}, trellisIdentity: {} });
+        });
+        t.after(() => h.context.window.close());
+        const called = [];
+        let enabled = true;
+        const share = h.ui.actions.addAction('trellisShareGardenProject', () => called.push('share'));
+        share.label = 'Share selected areas';
+        share.isEnabled = () => enabled;
+        share.getAvailability = () => ({ ok: enabled, reason: 'Invitation access denied.' });
+        h.ui.actions.addAction('trellisAccessMessages', () => called.push('messages')).label = 'Messages';
+        const menu = new TestMenu(h.document);
+        h.menuEntries.file.funct(menu);
+        const sharing = menu.getSubmenu('Sharing & Sync');
+        for (const label of ['Messages', 'Share selected areas']) assert.equal(menu.getVisibleLabels(sharing).includes(label), !hub);
+        if (hub) continue;
+        menu.getSubmenu('Messages', sharing).click();
+        const invite = menu.getSubmenu('Share selected areas', sharing);
+        invite.click();
+        enabled = false;
+        invite.click();
+        assert.deepEqual(called, ['messages', 'share']);
+        const updated = new TestMenu(h.document);
+        h.menuEntries.file.funct(updated);
+        const denied = updated.getSubmenu('Share selected areas', updated.getSubmenu('Sharing & Sync'));
+        assert.equal(denied.getAttribute('aria-disabled'), 'true');
+        assert.equal(denied.title, 'Invitation access denied.');
+    }
+});
+
 test('Project ranks common actions, Member Hub, file tools and direct Home without retired resources or page setup', t => { // CHANGE
     const h = createHarness(); t.after(() => h.context.window.close()); // CHANGE
     const menu = new TestMenu(h.document); h.menuEntries.file.funct(menu); // CHANGE

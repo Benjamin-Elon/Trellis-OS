@@ -84,8 +84,18 @@ app.once('will-quit', () => { clearTimeout(watchdog); clearInterval(parentContro
     await run('TrellisSettings.open(liveTestUi,{tab:"preferences"});void 0');
     await until('!!document.querySelector(".trellis-settings-dialog .trellis-preference-status ul")', 'Settings preference issues'); // CHANGE
     assert.equal(await run('(()=>{const banner=document.querySelector("[data-personal-preference-warning]"),settings=document.querySelector(".trellis-settings-dialog .trellis-preference-status");return !!settings&&banner.querySelector("ul").textContent===settings.querySelector("ul").textContent;})()'), true); // CHANGE
-    await run('liveTestUi.hideDialog();window.discardXml=mxUtils.getXml(new mxCodec().encode(liveTestUi.editor.graph.getModel()));window.discardUndo=liveTestUi.editor.undoManager.history.length;window.discardModified=liveTestUi.getCurrentFile().isModified();[...document.querySelector("[data-personal-preference-warning]").querySelectorAll("button")].find(b=>b.textContent==="Discard invalid preferences").focus();void 0'); // CHANGE
-    win.webContents.focus(); for (const event of [{ type: 'keyDown', keyCode: 'Return' }, { type: 'char', keyCode: '\r' }, { type: 'keyUp', keyCode: 'Return' }]) win.webContents.sendInputEvent(event); // CHANGE
+    // EditorUi.hideDialog queues a zero-delay task to return focus to the graph.
+    await run('liveTestUi.hideDialog();new Promise(resolve=>setTimeout(resolve,0))');
+    win.webContents.focus();
+    assert.equal(await run(`(()=>{
+        window.discardXml=mxUtils.getXml(new mxCodec().encode(liveTestUi.editor.graph.getModel()));
+        window.discardUndo=liveTestUi.editor.undoManager.history.length;
+        window.discardModified=liveTestUi.getCurrentFile().isModified();
+        const button=[...document.querySelector("[data-personal-preference-warning]").querySelectorAll("button")].find(b=>b.textContent==="Discard invalid preferences");
+        button.focus();
+        return document.activeElement===button;
+    })()`), true, 'Discard receives keyboard focus after Settings closes');
+    for (const event of [{ type: 'keyDown', keyCode: 'Return' }, { type: 'char', keyCode: '\r' }, { type: 'keyUp', keyCode: 'Return' }]) win.webContents.sendInputEvent(event);
     await until('!TrellisPreferences.editorPreferenceStatus(liveTestUi).issues.some(issue=>issue.discardable)', 'keyboard discard'); // CHANGE
     assert.equal(await run('(()=>{const bucket=TrellisPreferences.global().bucket("editor",[],{global:true});return !bucket.has("compactMode")&&!bucket.has("customFonts")&&bucket.read("customLibraries").includes("LMissing%20sample")&&mxUtils.getXml(new mxCodec().encode(liveTestUi.editor.graph.getModel()))===discardXml&&liveTestUi.editor.undoManager.history.length===discardUndo&&liveTestUi.getCurrentFile().isModified()===discardModified;})()'), true); // CHANGE
     await run(`new Promise((resolve,reject)=>liveTestUi.setDatabaseItem(null,[{title:'Missing sample',type:'library',size:24,lastModified:Date.now()},{title:'Missing sample',data:'<mxlibrary>[]</mxlibrary>'}],resolve,reject,['filesInfo','files']))`); // NEW

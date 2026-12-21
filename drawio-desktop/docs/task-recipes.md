@@ -2,7 +2,7 @@
 
 A new garden created from the [packaged catalogue](global-catalogue.md) starts with a care recipe for each crop, planting method and harvest form. Varieties inherit the crop default. Edit a recipe in **This Garden**, choose a different starting recipe for one planting, or clear the default to return to the generic method tasks. A garden copied from a template keeps that template’s choices.
 
-Open **Task recipes** from the garden toolbar, or **Import recipes…** at the bottom of the scheduler’s Starting recipe dropdown. The library belongs to the current garden. Each recipe describes a complete task schedule for one crop; a crop can have several recipes for different growing techniques or feeding schedules. <!-- CHANGE -->
+Select the garden on the canvas and choose **Task recipes** beside Garden Settings to open **This Garden**. To import recipes while scheduling a planting, choose **Import recipes…** at the bottom of the Starting recipe dropdown. The library belongs to the current garden. Each recipe describes a complete task schedule for one crop. A crop can have several recipes for different growing techniques or feeding schedules. <!-- CHANGE -->
 
 **This Garden** supports creating, editing, duplicating and deleting recipes. New recipes start with the crop’s assigned default recipe for the selected method and mature stage, falling back to built-in method tasks. Duplicating retains the schedule and allows adapting it to a different crop. Editing a saved recipe keeps its crop fixed. <!-- CHANGE -->
 

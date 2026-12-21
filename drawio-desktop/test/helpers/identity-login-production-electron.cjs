@@ -1,4 +1,5 @@
-if (process.env.TRELLIS_PHASE5_HIDDEN === '1') require('./phase5-hidden-windows.cjs'); // NEW: install after Electron initialization, before importing the production entry.
+const { prepareHiddenCapture, captureHiddenFrame } = require('./renderer-observation.cjs');
+prepareHiddenCapture();
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Real main/preload/Home persistence checks; all files and credentials belong to an isolated test profile. */ // NEW
 const assert = require('node:assert/strict'); // NEW
@@ -8,7 +9,6 @@ const path = require('node:path'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { app, dialog, session } = require('electron'); // NEW
 const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
-const { captureHiddenFrame } = require('./renderer-observation.cjs');
 const quitFixture = createFixtureQuit(app, dialog); // NEW
 const project = path.resolve(__dirname, '../..'); // NEW
 const profile = path.resolve(process.env.TRELLIS_LOGIN_TEST_PROFILE || ''); // NEW
@@ -63,11 +63,14 @@ async function run() { // CHANGE
     } // CHANGE
     /** Exercise native Tab/Shift+Tab at the shell boundary without clicking an editor control. */ // NEW
     async function checkKeyboard() { // NEW
-        await window.webContents.executeJavaScript('(()=>{const gate=document.querySelector(".trellis-identity-gate"),items=[...gate.querySelectorAll("button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,a[href]")].filter(item=>item.getClientRects().length&&(!item.closest("details:not([open])")||item.tagName==="SUMMARY"));window.loginFirstControl=items[0];window.loginLastControl=items.at(-1);window.loginLastControl.focus();})()'); window.webContents.focus(); // NEW
+        window.webContents.focus();
+        await window.webContents.executeJavaScript('(()=>{const gate=document.querySelector(".trellis-identity-gate"),items=[...gate.querySelectorAll("button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,a[href]")].filter(item=>item.getClientRects().length&&(!item.closest("details:not([open])")||item.tagName==="SUMMARY"));window.loginFirstControl=items[0];window.loginLastControl=items.at(-1);window.loginLastControl.focus();})()');
+        assert.equal(await window.webContents.executeJavaScript('document.activeElement===loginLastControl'), true, 'last control receives focus before Tab');
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); await until('document.activeElement===loginFirstControl', 'keyboard forward wrap', 5000); // NEW
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers: ['shift'] }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab', modifiers: ['shift'] }); await until('document.activeElement===loginLastControl', 'keyboard backward wrap', 5000); // NEW
     } // NEW
     async function captureMatrix(name) { // NEW
+        await until('!!document.querySelector(".trellis-identity-gate:not([inert])")', 'login controls released by startup splash');
         for (const [width, height] of [[1440, 900], [1280, 720], [480, 820], [360, 640]]) { await window.webContents.executeJavaScript('void(document.querySelector(".trellis-identity-gate-body").scrollTop=0)'); await capture(name + '-' + width + 'x' + height, width, height); if (await window.webContents.executeJavaScript('(()=>{const body=document.querySelector(".trellis-identity-gate-body");return body.scrollHeight>body.clientHeight+1})()')) { await window.webContents.executeJavaScript('void(document.querySelector(".trellis-identity-gate-body").scrollTop=10000)'); await capture(name + '-bottom-' + width + 'x' + height, width, height); } } // CHANGE: inspect both ends of every scrollable screen at each viewport.
         await checkKeyboard(); window.setContentSize(1280, 720); await window.webContents.setZoomFactor(1.25); await capture(name + '-125-percent', 1280, 720); await window.webContents.setZoomFactor(1); // NEW: exercise the effective viewport at Windows-style scaling without changing the user's display.
     } // NEW
@@ -172,7 +175,7 @@ async function run() { // CHANGE
         assert.match(fs.readFileSync(gardenPath, 'utf8'), /Saved by logout/); // NEW: the explicit save choice must persist the actual model edit.
         await until(gate + '?.textContent.includes("Log in")', 'logout returns to the gate'); assert.equal(fs.existsSync(remembered), false); assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await captureMatrix('login-existing'); // CHANGE
     } else { // CHANGE
-        await until(gate + '?.textContent.includes("Log in")', 'signed-out restart gate'); assert.equal(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), null); assert.equal(fs.existsSync(remembered), false); // CHANGE
+        await until(gate + '?.textContent.includes("Log in") && !document.querySelector(".trellis-identity-gate").inert', 'signed-out restart gate'); assert.equal(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), null); assert.equal(fs.existsSync(remembered), false); // CHANGE
         assert.deepEqual(await window.webContents.executeJavaScript('(()=>{const panel=document.querySelector(".trellis-identity-gate");return {general:panel.textContent.includes("License information & support"),private:panel.textContent.includes("login@example.test"),avatar:!!panel.querySelector(".trellis-avatar-image")};})()'), { general: true, private: false, avatar: false }); // NEW
         await window.webContents.executeJavaScript('void(window.loginRequestedOpen=TrellisGardenHome.openRequested(loginTestUi,{path:' + JSON.stringify(gardenPath) + '}));'); // CHANGE
         assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await capture('login-existing-restart', 480, 820); // CHANGE

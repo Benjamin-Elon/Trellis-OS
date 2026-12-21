@@ -3048,6 +3048,7 @@ Draw.loadPlugin(function (ui) {
         plantingDisposers.push(() => { hideToolbar(); toolbar?.remove(); }); // CHANGE
         let labelInputWrap = null;
         let settingsBtn = null;
+        let recipesBtn = null;
         let addBedBtn = null;
         let addStructureBtn = null; // NEW: structures are layout-only garden children.
         let allocateModeBtn = null; // NEW
@@ -3204,13 +3205,17 @@ Draw.loadPlugin(function (ui) {
             labelInputWrap.className = "trellis-garden-module-label-controls";
             labelInputWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;padding:2px 2px 4px;border-bottom:1px solid var(--trellis-surface-border,#e5e7eb);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             settingsBtn = makeButton("Set Garden Settings", "open");
+            recipesBtn = makeButton("Task recipes", "open");
+            recipesBtn.title = "Manage task recipes for this garden";
             addBedBtn = makeButton("Add Garden Bed", "add");
             addStructureBtn = makeButton("Add Structure", "add"); // NEW
             allocateModeBtn = makeButton("Enter Allocation Mode", "open"); // NEW
             irrigationModeBtn = makeButton("Enter Irrigation Design Mode", "open"); // CHANGE
             toolbar.appendChild(labelInputWrap);
             settingsBtn.setAttribute('data-trellis-quickstart', 'settings'); addBedBtn.setAttribute('data-trellis-quickstart', 'add-bed'); // NEW
+            irrigationModeBtn.setAttribute('data-trellis-quickstart', 'irrigation');
             toolbar.appendChild(settingsBtn);
+            toolbar.appendChild(recipesBtn);
             toolbar.appendChild(addBedBtn);
             toolbar.appendChild(addStructureBtn); // NEW
             toolbar.appendChild(allocateModeBtn); // NEW
@@ -3221,6 +3226,16 @@ Draw.loadPlugin(function (ui) {
                 const moduleCell = activeModuleCell;
                 if (!moduleCell || !isGardenModule(moduleCell)) return;
                 await openGardenSettingsDialogWithOverlaySuppressed(moduleCell);
+            });
+
+            mxEvent.addListener(recipesBtn, "click", async function (evt) {
+                mxEvent.consume(evt);
+                const garden = activeModuleCell;
+                if (activeOverlayMode !== "module" || !garden || !isGardenModule(garden)) return;
+                const library = window.USL?.scheduler?.recipeLibrary;
+                if (!library?.open) { ui.alert?.("The task recipe library is unavailable."); return; }
+                try { await library.open(ui, garden); }
+                catch (error) { if (ui.handleError) ui.handleError(error); else ui.alert?.(error.message); }
             });
 
             mxEvent.addListener(addBedBtn, "click", function (evt) {
@@ -3560,6 +3575,7 @@ Draw.loadPlugin(function (ui) {
             labelInputWrap.style.display = bedMode ? "none" : "flex";
             if (!bedMode) renderGardenModuleLabelInput(moduleCell);
             settingsBtn.style.display = bedMode ? "none" : "";
+            recipesBtn.style.display = bedMode ? "none" : "";
             addBedBtn.style.display = bedMode ? "none" : "";
             addStructureBtn.style.display = bedMode ? "none" : ""; // NEW
             addStructureBtn.disabled = !graph.__trellisStructures || !graph.isEnabled() || graph.isCellLocked(moduleCell) || window.Trellis?.users?.canEditCell?.(moduleCell) === false; // NEW

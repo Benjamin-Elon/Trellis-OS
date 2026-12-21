@@ -408,6 +408,8 @@
         map.capabilities={backend:'MapLibre',vectorStreets:true,moveEnd:true,offsetZoom:true,
             wrapFit(value){if (map.getRenderWorldCopies()!==value) map.setRenderWorldCopies(value);},
             fitGlobe:(...args)=>flat?undefined:fitGlobe(map,...args),
+            // The globe's lower zoom bound varies with latitude, even below getMinZoom().
+            globeMinZoom:()=>flat ? null : map.transform.applyConstrain(map.getCenter(),-Infinity).zoom,
             // A burst can cross the boundary before MapLibre renders the next projection.
             usesGlobe:(from,to)=>!flat && (Math.min(from,to)<mercatorZoom || !!map.transform?.isGlobeRendering)};
         map.on('error', event => {

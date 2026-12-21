@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 786 786">
+  <title>What are you doing out here, Space Cadet? This is Mars, not Earth.</title>
+  <defs>
+    <path id="question" d="M60 374 Q393 207 726 374"/>
+    <path id="cadet" d="M60 411 Q393 303 726 411"/>
+    <path id="answer" d="M60 447 Q393 411 726 447"/>
+    <g id="ink" fill="currentColor" text-anchor="middle" font-family="Garamond, 'Liberation Serif', serif" font-weight="bold">
+      <text font-size="34" letter-spacing=".4"><textPath href="#question" startOffset="50%">What are you doing out here,</textPath></text>
+      <text font-size="63" font-style="italic"><textPath href="#cadet" startOffset="50%">Space Cadet?</textPath></text>
+      <path d="M312 390 Q340 386 381 386 M405 386 Q446 386 474 390" stroke="currentColor" stroke-width="1.3" fill="none"/>
+      <path d="M393 377 L395 384 L402 386 L395 388 L393 395 L391 388 L384 386 L391 384 Z"/>
+      <text font-size="33" letter-spacing=".6"><textPath href="#answer" startOffset="50%">This is Mars, not Earth.</textPath></text>
+    </g>
+  </defs>
+  <use href="#ink" y="1.4" x=".4" color="#ffda91" opacity=".79"/>
+  <use href="#ink" color="#451905" opacity=".97"/>
+</svg>

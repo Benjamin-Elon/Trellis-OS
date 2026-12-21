@@ -1,0 +1,6 @@
+{
+  "stage": "exit",
+  "message": "Electron exited 1",
+  "at": "2026-12-21T19:05:40.274Z",
+  "stderr": "[2124:1221/140536.234:ERROR:content\\browser\\network_service_instance_impl.cc:691] Failed opening SSL key log file: \\\\.\\nllMonFltProxy\\d0e9f28ce8f111b1\r\nLIFECYCLE_ERROR: native menu must be removed before window creation\nLIFECYCLE_ERROR: Error: EPERM: operation not permitted, link 'C:\\Users\\aryeh\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{38831cad-ce47-459f-9830-32c7231ac6fe}\\Temp\\trellis-lifecycle-cUDfu7\\app-data\\draw.io\\trellis-identities\\fbfad3a2-804e-4de8-8f9c-16bc52aa2397\\metadata\\events\\a0459d69-1dff-47d6-a76b-5bb1dadddddd.json.1da0aa69-4f5a-454c-acd0-296768b3ab9b.tmp' -> 'C:\\Users\\aryeh\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{38831cad-ce47-459f-9830-32c7231ac6fe}\\Temp\\trellis-lifecycle-cUDfu7\\app-data\\draw.io\\trellis-identities\\fbfad3a2-804e-4de8-8f9c-16bc52aa2397\\metadata\\events\\a0459d69-1dff-47d6-a76b-5bb1dadddddd.json'\n"
+}

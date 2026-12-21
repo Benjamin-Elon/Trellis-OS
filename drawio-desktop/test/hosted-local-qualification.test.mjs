@@ -19,8 +19,14 @@ test('TAP acceptance rejects a zero exit with missing, skipped, cancelled or par
 test('campaign paths cannot name another workspace, parent, absolute path or sibling', () => { // NEW
     const base = path.join(os.tmpdir(), 'hosted-local'), id = 'run-' + 'a'.repeat(24); assert.equal(path.dirname(campaignPath(base, id)), base); for (const bad of ['../other', base, 'run-' + 'b'.repeat(25), id + '/child']) assert.throws(() => campaignPath(base, bad)); // NEW
 }); // NEW
+test('hosted staging includes the npm lock and verifies it before installing', async () => {
+    const staging = await fs.readFile(new URL('../scripts/package-hosted-pilot.mjs', import.meta.url), 'utf8');
+    assert.match(staging, /'package-lock\.json'/);
+    const dockerfile = await fs.readFile(new URL('../deploy/Dockerfile.hosted', import.meta.url), 'utf8');
+    assert.match(dockerfile, /node scripts\/hosted-local-integrity\.mjs[^]*npm ci --include=dev[^]*npm run electron:install/);
+});
 test('package verification rejects changed bytes, duplicate entries and traversal', async t => { // NEW
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-package-integrity-')); t.after(() => fs.rm(root, { recursive: true, force: true })); const file = { path: 'source.js', sha256: hash('original') }; await fs.writeFile(path.join(root, file.path), 'original'); // NEW
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-package-integrity-')); t.after(() => fs.rm(root, { recursive: true, force: true })); const file = { path: 'package-lock.json', sha256: hash('original') }; await fs.writeFile(path.join(root, file.path), 'original'); // NEW
     const manifest = files => fs.writeFile(path.join(root, 'source-manifest.json'), JSON.stringify({ version: 1, files })); await manifest([file]); assert.equal((await verifyPackage(root)).files, 1); // NEW
     await fs.writeFile(path.join(root, file.path), 'changed'); await assert.rejects(verifyPackage(root), /integrity/); await manifest([file, file]); await fs.writeFile(path.join(root, file.path), 'original'); await assert.rejects(verifyPackage(root), /duplicate/); await manifest([{ ...file, path: '../source.js' }]); await assert.rejects(verifyPackage(root), /Unsafe/); // NEW
 }); // NEW

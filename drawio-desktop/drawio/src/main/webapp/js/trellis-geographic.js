@@ -251,6 +251,7 @@
         }
         function navigate(action) {
             if (transition) return;
+            session?.globe?.reset();
             const current=session, modes=root.Trellis?.interactionModes, irrigation=graph.__trellisIrrigationPlanner;
             if (!modes?.getActive?.() && !irrigation?.isIrrigationModeActive?.()) return action();
             const original=owner();
@@ -420,20 +421,24 @@
             cleanup.push(()=>{if(receiver[name]===routed)receiver[name]=original;});
         }
         function cameraScale(map,value) {
+            session.globe?.reset();
             if (Number.isFinite(value) && value>0) map.jumpTo({zoom:S.zoom(session.target?.a.lat??map.getCenter().lat,value)});
+        }
+        function zoomBy(map,delta) {
+            if (!session.globe?.move(delta)) map.jumpTo({zoom:map.getZoom()+delta});
         }
         // NEW: fast zoom and Fit Window take separate EditorUi paths.
         cameraCommand('lazyZoom',(map,zoomIn,_ignore,_delay,factor)=>{
             const step=Number(factor)>0 ? Number(factor) : graph.zoomFactor||1.2;
-            map.jumpTo({zoom:map.getZoom()+(zoomIn?1:-1)*Math.log2(step)});
+            zoomBy(map,(zoomIn?1:-1)*Math.log2(step));
         });
         cameraCommand('fitDiagramToWindow',()=>fit(session.items.filter(i=>i.a)),ui);
         cameraCommand('resetScrollbars',()=>draw(),ui);
         cameraCommand('zoomTo',cameraScale);
         cameraCommand('zoomActual',map=>cameraScale(map,1));
-        cameraCommand('zoom',(map,factor)=>map.jumpTo({zoom:map.getZoom()+Math.log2(factor)}));
+        cameraCommand('zoom',(map,factor)=>zoomBy(map,Math.log2(factor)));
         for (const [name,sign] of [['zoomIn',1],['zoomOut',-1]]) cameraCommand(name,map=>{
-            map.jumpTo({zoom:map.getZoom()+sign*Math.log2(graph.zoomFactor||1.2)});
+            zoomBy(map,sign*Math.log2(graph.zoomFactor||1.2));
         });
         for(const name of ['fit','fitPages','fitWindow','center']) cameraCommand(name,()=>fit(session.items.filter(i=>i.a)));
         cameraCommand('centerCell',(map,cell)=>{
@@ -496,6 +501,7 @@
                         pending.catch(error=>{ if(owner===session && active()) failed(error); });
                     }
                     else {
+                        session.globe?.reset();
                         session.gestures?.reset();
                         if (session.cameraTimer) remember(session);
                         session.engine?.setMode(mode);
@@ -577,11 +583,15 @@
             s.viewport.moveCamera=camera=>moveCamera(s.engine.map,camera);
             s.viewport.isEasing=()=>s.engine.map.isEasing?.();
             const tools = s.tools = el(hud,'div','trellis-map-tools');
-            button(tools,'Explore',()=>{panel.hidden=!panel.hidden;draw();});
+            button(tools,'Explore',()=>{
+                panel.hidden=!s.globe?.active() && !panel.hidden;
+                s.globe?.reset();
+                draw();
+            });
             function step(inward) {
                 const map=s.engine?.map;
                 if (!map) return;
-                map.jumpTo({zoom:map.getZoom()+(inward?1:-1)});
+                zoomBy(map,inward?1:-1);
             }
             button(tools,'−',()=>step(false)).setAttribute('aria-label','Zoom out');
             button(tools,'+',()=>step(true)).setAttribute('aria-label','Zoom in');
@@ -603,8 +613,10 @@
                 if(session===s) { s.engine?.refresh(change); draw(); }
             },()=>session===s && localAccess());
             measure(s);
-            s.gestures=root.TrellisGestures?.install({box,graph,host,overlay:hud,onBlankTap:point=>{
-                    if (session!==s || s.placement || transition || !localAccess() ||
+            s.gestures=root.TrellisGestures?.install({box,graph,host,overlay:hud,
+                onMapMove:(delta,fresh)=>s.globe?.move(delta,fresh),
+                onBlankTap:point=>{
+                    if (session!==s || s.placement || s.globe?.active() || transition || !localAccess() ||
                         root.TrellisContentPolicy?.isWorkspace?.(ui)===false) return;
                     graph.__trellisModules?.showCreationOverlay?.(hud,point);
                 }});
@@ -634,6 +646,15 @@
             };
             const map=await s.replace(level);
             if (!map || s!==session) return;
+            s.globe=root.TrellisGlobe?.install(s,{
+                enabled:()=>!transition && !picker && !ui.dialogs?.length && !graph.__trellisSchedulingMode?.isActive(),
+                onEarth:origin=>navigate(()=>{
+                    if (s!==session || s.placement || !permitted()) return;
+                    const node=H.earthDestination(hierarchy(s),origin);
+                    if (node) drill(s,node);
+                }),
+                hideMenu:()=>graph.__trellisModules?.hideCreationOverlay?.(),reducedMotion
+            });
             // Preserve the diagram snapshot while browsing an unselected map.
             graph.refresh(); api.notify?.();
             s.camera=projectId() && preferences.bucket('map-camera',[],{pageId:'project'}); // NEW
@@ -815,6 +836,7 @@
             const s=session;
             if (!s || !item?.a || !localAccess() || !readable(item.cell) || !s.byKey.has(item.key)) return;
             if (s.placement) return;
+            s.globe?.reset();
             changePage(item);
             const target=s.byKey.get(item.key);
             if (!target?.a) return;
@@ -836,11 +858,12 @@
             tree(); draw();
         }
         function fit(items) {
+            session.globe?.reset();
             session.opening=null;
             const map = session?.engine?.map, bounds=S.extent(items.flatMap(S.corners));
             if (!map || !bounds) return;
             session.hold=null;
-            map.fitBounds(bounds,{padding:Math.min(64,box.clientWidth/5,box.clientHeight/5),maxZoom:23,duration:450});
+            map.fitBounds(bounds,{padding:Math.min(64,box.clientWidth/5,box.clientHeight/5),maxZoom:23,duration:reducedMotion()?0:450});
         }
         function draw() {
             if (!session?.engine || session.frame) return;
@@ -849,6 +872,9 @@
         function projectName(project) {
             const file=ui.getCurrentFile?.();
             return project?.name || file?.__trellisDisplayName || file?.getTitle?.() || 'Current project';
+        }
+        function hierarchy(s) {
+            return s.hierarchy || dataset.hierarchy(s,projectName(s.projects.find(p=>p.diagramId===s.project && !p.departing)));
         }
         function projectDetails(s) {
             const id=projectId(),project=s.projects.find(p=>p.diagramId===id && !p.departing);
@@ -947,10 +973,11 @@
             }
             if (!w || !h) return;
             fitOpeningOverview(s);
+            s.globe?.sync();
             const z=map.getZoom();
             // The editor owns a private preview. Storage, camera history and
             // publishing continue to see only the committed entries in s.items.
-            if (!s.hierarchy) dataset.hierarchy(s,projectName(s.projects.find(p=>p.diagramId===s.project && !p.departing)));
+            hierarchy(s);
             if (s.hold && !map.isEasing?.()) {
                 // Fit animations can cross several scale bands. Keep the requested tier until the next zoom.
                 const center=map.getCenter();
@@ -1014,6 +1041,7 @@
             draw();
         }
         function startPlacement(s) {
+            s.globe?.reset();
             s.opening=null;
             s.savedPinKey=null;
             s.engine.map.stop?.();
@@ -1063,6 +1091,7 @@
         let picker = null;
         async function pickLocation({name,cell,check,signal,mount}) {
             if (picker || transition || session?.placement || signal.aborted) throw Error('Finish the current placement first.');
+            session?.globe?.reset();
             const original = owner();
             function allowed() {
                 return currentOwner(original) && permitted() && graph.isEnabled() && original.file?.isEditable?.() !== false &&
@@ -1470,6 +1499,7 @@
         function onPage() {
             diagramGestures?.reset();
             if (session) {
+                session.globe?.reset();
                 session.opening=null;
                 session.gestures?.reset();
                 cancelCameraSave(session);

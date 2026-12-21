@@ -49,7 +49,10 @@ test('native scheduler saves, overlay activation and Occupancy row navigation co
     assert.ok(h.graph.__trellisBedSuccessionNavigator.sharesPlantingFootprint(h.source, h.successor)); // NEW
     for (const view of ['schedule', 'spacing']) { const button = h.graph.__trellisPlantingGroup.overlay.registry.get(h.graph.getSelectionCell().id)?.panel.querySelector('[data-planting-view="' + view + '"]'); assert.ok(button, view); button.click(); await tick(); } // CHANGE
     for (const cell of h.graph.getSelectionCell() === h.source ? [h.successor,h.source] : [h.source,h.successor]) { const row = [...w.document.querySelectorAll('[data-occupancy-navigator-row]')].find(node => node.dataset.occupancyNavigatorRow === cell.id); assert.ok(row, cell.id); row.click(); await tick(); assert.equal(h.graph.getSelectionCell(), cell); } // NEW
-    assert.equal(h.quickstart.getState().completion['manual-succession'], true); assert.equal(h.quickstart.getState().progress.stage, 'people'); // NEW
+    assert.equal(h.quickstart.getState().completion['manual-succession'], true);
+    // Completion reads the current selection. The guide advances to People on its next scheduled render.
+    for (let i = 0; i < 10 && h.quickstart.getState().progress.stage === 'manual-succession'; i++) await tick();
+    assert.equal(h.quickstart.getState().progress.stage, 'people');
     assert.equal(h.xml(), before); assert.equal(h.undoManager.canUndo(), false, 'Viewing creates no authored undo edit'); // NEW
     h.graph.removeCells([h.successor]); await tick(); assert.equal(h.quickstart.getState().completion['manual-succession'], false); // NEW
     h.undoManager.undo(); await tick(); assert.equal(h.quickstart.getState().completion['manual-succession'], true); // NEW

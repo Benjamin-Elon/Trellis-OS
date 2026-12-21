@@ -18,8 +18,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - run: npm install -g yarn@1.22.22
-      - run: yarn install --frozen-lockfile --ignore-scripts
+      - run: npm ci --ignore-scripts
       - run: npm ci --prefix android-companion --ignore-scripts
       - name: Check desktop plugin registrations
         run: npm run plugins:check

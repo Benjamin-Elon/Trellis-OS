@@ -1536,13 +1536,24 @@
             }
             return { text: narration.text(values.allocation ? 'locateTheAllocatedPlantingsInsideTheGarden' : 'noAllocatedPlantingsArePresentForThis'), cell: garden, acknowledge: values.allocation ? 'I found the plantings' : 'Continue without plantings' }; // CHANGE
         }
-        function instruction(values) { // CHANGE
+        function sharingEntryInstruction() {
+            const hub = target('member-hub'), share = target('share');
+            const route = hub ? 'invite-from-hub' : 'invite-from-menu';
+            const disabled = share?.disabled || share?.getAttribute('aria-disabled') === 'true';
+            return {
+                ...makePrompt(narration.text(route), disabled ? narration.text('thisControlIsDisabledCheckItsTooltip') : ''),
+                node: share || hub, action: () => invoke('trellisCanvasSync'), label: 'Add another device'
+            };
+        }
+
+        function instruction(values) {
             const key = progress().stage, container = currentSurface(), kind = container?.dataset.quickstartSurface; // CHANGE
             if (pendingExit) return exitInstruction(container, values); // NEW
             if (key === 'finish') return { text: narration.text('walkthrough-finish') }; // NEW
             if (key === 'manual-succession' && preferences.journey !== 'invitee') return successionInstruction(container); // NEW
             const owner = activeOwner(); // NEW
             if (['people', 'community'].includes(key) && ['planting-overlay', 'succession'].includes(owner?.dataset.quickstartSection)) return { text: narration.text('succession-return-garden'), cell: currentGarden() }; // NEW
+            if (key === 'people' && owner?.classList.contains('trellis-member-hub') && target('share', owner)) return sharingEntryInstruction();
             if (owner?.dataset.quickstartSection && !container) { // CHANGE: retired topics retain ownership without offering a dead guide action.
                 const section = owner.dataset.quickstartSection, detail = { text: narration.text('finishOrCloseTheOpenWorkflowBefore') }; // NEW
                 if (catalog.sections[section]?.standalone) Object.assign(detail, { action: () => show({ section, context: helpContext(owner) }), label: 'Guide this workflow' }); // NEW
@@ -1580,10 +1591,18 @@
                 return { mode: kind, text: narration.text('share-create'), node: target('share-create', container) }; // CHANGE
             }
             const pre = prerequisite(key); if (pre) return pre;
-            const entries = { settings: ['settings', narration.text("openGardenSettingsToConfigureThisGarden")], layout: ['add-bed', narration.text("chooseAddGardenBedTheBedUses")], irrigation: ['irrigation', narration.text("openIrrigationToConnectOneBedYou")], plan: ['plan', (progress().demand === 'sales' ? narration.text("openPlanYearToCreateASmall") : narration.text("openPlanYearToCreateASmall2"))], allocation: ['allocation', narration.text("openAllocateAfterSavingTheYearPlan")], people: ['share', narration.text("chooseShareToInviteAUserOr")], community: ['projects', narration.text("openGardenProjectsThenChooseAnExisting")] }; // CHANGE: shared narration catalog.
+            if (key === 'people') return sharingEntryInstruction();
+            const entries = {
+                settings: ['settings', narration.text('openGardenSettingsToConfigureThisGarden')],
+                layout: ['add-bed', narration.text('chooseAddGardenBedTheBedUses')],
+                irrigation: ['irrigation', narration.text('enter-irrigation-design')],
+                plan: ['plan', narration.text(progress().demand === 'sales' ? 'openPlanYearToCreateASmall' : 'openPlanYearToCreateASmall2')],
+                allocation: ['allocation', narration.text('openAllocateAfterSavingTheYearPlan')],
+                community: ['projects', narration.text('openGardenProjectsThenChooseAnExisting')]
+            };
             const entry = entries[key], node = target(entry[0]);
             const recovery = !node && key !== 'community' ? narration.text('ifTheControlIsHiddenSelectThe') : node?.disabled ? narration.text('thisControlIsDisabledCheckItsTooltip') : ''; // CHANGE
-            return { ...makePrompt(entry[1], recovery), node, action: key === 'community' ? () => openProjects('community-sharing') : key === 'people' ? () => invoke('trellisCanvasSync') : null, label: key === 'community' ? 'Open Garden Projects' : 'Add another device' }; // CHANGE: shared narration catalog.
+            return { ...makePrompt(entry[1], recovery), node, action: key === 'community' ? () => openProjects('community-sharing') : null, label: 'Open Garden Projects' }; // CHANGE: shared narration catalog.
         }
         /** Orchestrate the existing turnover scheduler and read-only controls; no tutorial action edits the garden. */ // NEW
         function successionInstruction(container) { // NEW

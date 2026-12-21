@@ -27,11 +27,11 @@ jobs: # NEW
           { git rev-parse HEAD; cat /etc/os-release; node --version; } > .test-artifacts/linux-packages/build-environment.log # NEW
           sudo apt-get update # NEW
           sudo apt-get install --no-install-recommends -y libsecret-1-dev build-essential icnsutils graphicsmagick xz-utils # NEW
-          npm install -g yarn@1.22.22 # NEW
-          yarn install --frozen-lockfile 2>&1 | tee .test-artifacts/linux-packages/dependencies.log # NEW
+          npm ci 2>&1 | tee .test-artifacts/linux-packages/dependencies.log
+          npm run electron:install 2>&1 | tee -a .test-artifacts/linux-packages/dependencies.log
           node scripts/prepare-syncthing.mjs linux x64 2>&1 | tee .test-artifacts/linux-packages/syncthing.log # NEW
       - name: Build AppImage and deb without publishing # NEW
-        run: yarn electron-builder --config electron-builder-linux-mac.json --linux AppImage deb --x64 --publish never --config.directories.output=dist/linux-qualification 2>&1 | tee .test-artifacts/linux-packages/build.log # NEW
+        run: npm exec --offline -- electron-builder --config electron-builder-linux-mac.json --linux AppImage deb --x64 --publish never --config.directories.output=dist/linux-qualification 2>&1 | tee .test-artifacts/linux-packages/build.log
       - name: Inspect actual artifact contents # NEW
         run: node scripts/inspect-linux-packages.cjs dist/linux-qualification 2>&1 | tee .test-artifacts/linux-packages/inspection.log # NEW
       - name: Retain exact packages and hashes # NEW

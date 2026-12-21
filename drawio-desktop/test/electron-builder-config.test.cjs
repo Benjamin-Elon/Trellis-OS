@@ -117,27 +117,37 @@ test('Linux invitation metadata generates a MIME glob and desktop file-open hand
 test('Linux release tests install and use a virtual display with a private session bus', () => { // NEW: parse YAML so misplaced steps or malformed workflow edits fail locally.
     const workflow = require('js-yaml').load(fs.readFileSync(path.join(projectRoot, '../.github/workflows/release.yml'), 'utf8')); // NEW
     const job = workflow.jobs.test, steps = job.steps; // NEW
+    const validation = workflow.jobs.validate.steps.find(step => step.id === 'package').run;
+    assert.match(validation, /package-lock\.json/);
+    assert.match(validation, /validateLockVersion\(lock, process\.argv\[1\]\)/);
+    for (const releaseJob of [job, workflow.jobs.build]) {
+        assert.match(releaseJob.steps.find(step => step.name === 'Install dependencies').run, /^npm ci\s+npm run electron:install\s*$/);
+    }
+    assert.ok(workflow.jobs.build.steps.some(step => step.run === 'npm run syncthing:prepare -- --all'));
+    for (const target of workflow.jobs.build.strategy.matrix.include) assert.match(target.command, /^npm run release-/);
     assert.equal(job['runs-on'], 'ubuntu-latest'); // NEW
     const testIndex = steps.findIndex(step => step.name === 'Run tests'); // NEW
     const setupIndex = steps.findIndex(step => /apt-get install/.test(step.run) && ['xvfb', 'xauth', 'dbus-daemon'].every(name => new RegExp('\\b' + name + '\\b').test(step.run))); // NEW
     assert.ok(setupIndex >= 0 && setupIndex < testIndex, 'display and DBus tools must be installed before tests'); // NEW
     assert.equal(steps[testIndex]['working-directory'], 'drawio-desktop'); // NEW
-    assert.match(steps[testIndex].run, /^dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" yarn test(?:\s*#.*)?$/); // NEW: keep the full suite inside both process-owned services.
+    assert.match(steps[testIndex].run, /^dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" npm test(?:\s*#.*)?$/); // NEW: keep the full suite inside both process-owned services.
     assert.doesNotMatch(steps[testIndex].run, /--no-sandbox|\|\||continue-on-error/); // NEW: preserve sandboxing and failing child exit status.
     assert.notEqual(steps[testIndex]['continue-on-error'], true); // NEW
     const qualification = require('js-yaml').load(fs.readFileSync(path.join(projectRoot, '../.github/workflows/linux-qualification.yml'), 'utf8')); // NEW
     assert.deepEqual(qualification.on, { push: { branches: ['codex/linux-qualification-*'] } }); // NEW: qualification pushes must never trigger a release tag.
     assert.deepEqual(qualification.permissions, { contents: 'read' }); // NEW
     const jobConfig = qualification.jobs.check; // NEW
+    assert.ok(jobConfig.steps.some(step => step.run?.includes('npm exec --offline -- electron-builder install-app-deps')));
     assert.equal(jobConfig['timeout-minutes'], 30); assert.equal(jobConfig.strategy['fail-fast'], false); // NEW
     assert.deepEqual(jobConfig.strategy.matrix, { os: ['ubuntu-24.04', 'ubuntu-26.04'], group: ['focused', 'invitation'] }); // NEW
-    assert.doesNotMatch(jobConfig.steps.map(step => step.run || '').join('\n'), /--no-sandbox|--publish|release:prepare|gh release|git tag|yarn test(?:\s|$)/); // NEW: run only the selected checks and dependency rebuilding.
+    assert.doesNotMatch(jobConfig.steps.map(step => step.run || '').join('\n'), /--no-sandbox|--publish|release:prepare|gh release|git tag|npm test(?:\s|$)/); // NEW: run only the selected checks and dependency rebuilding.
     const evidence = jobConfig.steps.find(step => step.uses === 'actions/upload-artifact@v4'); // NEW
     assert.equal(evidence.if, 'always()'); assert.equal(evidence.with['retention-days'], 14); // NEW
     const packages = require('js-yaml').load(fs.readFileSync(path.join(projectRoot, '../.github/workflows/linux-package-qualification.yml'), 'utf8')); // NEW
     assert.deepEqual(packages.permissions, { contents: 'read' }); assert.deepEqual(packages.on, { push: { branches: ['codex/linux-packages-*'] } }); // NEW
     assert.deepEqual(packages.jobs.runtime.strategy.matrix, { os: ['ubuntu-24.04', 'ubuntu-26.04'], format: ['AppImage', 'deb'] }); // NEW
     const build = packages.jobs.build.steps.find(step => step.name === 'Build AppImage and deb without publishing').run; // NEW
+    assert.match(build, /^npm exec --offline -- electron-builder /);
     assert.match(build, /--linux AppImage deb --x64 --publish never/); assert.doesNotMatch(build, /release-linux|--publish always/); // NEW
 }); // NEW
 

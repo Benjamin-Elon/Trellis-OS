@@ -15,6 +15,7 @@
         'Approve a device request': 'M12 22s9-4 9-11V5l-9-3-9 3v6c0 7 9 11 9 11ZM8 12l3 3 5-6', // CHANGE
         'Manage devices': 'M4 3h16v13H4V3ZM2 16h20v4H2v-4', // CHANGE
         'Account & devices': 'M4 3h16v13H4V3ZM2 16h20v4H2v-4', // CHANGE
+        'Share selected areas': 'M8 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm14-7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm0 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM8 11l8-5M8 13l8 5',
         'Manage access': 'M12 22s9-4 9-11V5l-9-3-9 3v6c0 7 9 11 9 11Z', // CHANGE
         'Log out': 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', // CHANGE
         'Sign out': 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9' // CHANGE
@@ -249,7 +250,11 @@
                 anchor.querySelector('.trellis-member-badge')?.remove();
                 const labelNode = anchor.querySelector('.trellis-member-action-label') || [...anchor.childNodes].find(child => child.nodeType === 3); // CHANGE
                 if (config.label) { if (labelNode) labelNode.textContent = config.label; else anchor.prepend(document.createTextNode(config.label)); } // CHANGE
-                if (anchor.classList.contains('trellis-users-login-button')) { if (labelNode) labelNode.textContent = identity?.username || 'Login'; else anchor.prepend(document.createTextNode(identity?.username || 'Login')); } // CHANGE
+                if (anchor.classList.contains('trellis-users-login-button')) {
+                    anchor.dataset.trellisQuickstart = 'member-hub';
+                    if (labelNode) labelNode.textContent = identity?.username || 'Login';
+                    else anchor.prepend(document.createTextNode(identity?.username || 'Login'));
+                }
                 decorateAction(anchor, 'Member hub'); // CHANGE
                 anchor.title = identity ? 'Open Member hub' : 'Log in to your Trellis identity'; // NEW
                 if (identity && summary) { const label = attentionLabel(summary); if (label) anchor.append(node('span', label, 'trellis-member-badge')); } // CHANGE
@@ -310,6 +315,18 @@
             } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         }
         function login() { void leave(() => { hideNow(); root.TrellisGardenHome?.showProjects(ui); const home = ui.__trellisGardenHome; if (home) { home.showIdentity = true; if (home.panel) home.panel.hidden = false; } }); } // CHANGE
+        // Invitations follow the editor's live selection, independently of project management rights.
+        function refreshShareControl() {
+            if (!visible || view !== 'account') return;
+            const control = body?.querySelector('[data-trellis-quickstart="share"]');
+            if (!control) return;
+            const share = ui.actions?.get?.('trellisShareGardenProject');
+            const state = share?.getAvailability?.();
+            control.disabled = !share || !(state?.ok ?? share.isEnabled?.() ?? true);
+            control.title = control.disabled ? state?.reason || 'Select an area you can share.' : 'Invite someone to selected areas';
+            if (control.disabled) control.setAttribute('aria-description', control.title);
+            else control.removeAttribute('aria-description');
+        }
         function renderAccount() {
             body.replaceChildren();
             const info = node('div', null, 'trellis-member-account'); info.append(node('strong', identity.username));
@@ -322,6 +339,19 @@
                 hideNow(); return root.TrellisInventories.openExchange({ contributions: true });
             }), 'trellis-member-primary', 'open'));
             if (service.directory) body.append(button('Members', () => { view = 'directory'; archiveView = false; void render(); }, 'trellis-member-primary', 'open')); // NEW
+            if (ui.getCurrentFile?.() && ui.actions?.get?.('trellisShareGardenProject')) {
+                const share = button('Share selected areas', () => void leave(() => {
+                    const action = ui.actions?.get?.('trellisShareGardenProject');
+                    if (!action || action.isEnabled?.() === false) { refreshShareControl(); return; }
+                    hideNow();
+                    // Give the invitation dialog a visible return target when it captures focus.
+                    (options.anchor || document.querySelector('.trellis-users-login-button'))?.focus({ preventScroll: true });
+                    return action.funct();
+                }), 'trellis-member-primary', 'open');
+                share.dataset.trellisQuickstart = 'share';
+                body.append(share);
+                refreshShareControl();
+            }
             if (summary?.canManageAccess) body.append(button('Manage access', () => { view = 'manage'; void render(); }, 'trellis-member-primary', "open")); // CHANGE: shared button contract.
             body.append(button('Sign out', () => void perform(async () => { await root.trellisIdentity.lock(); reset(); }), 'trellis-member-link', "close")); // CHANGE: shared button contract.
         }
@@ -882,6 +912,15 @@
         (ui.destroyFunctions ||= []).push(() => { disposed = true; reset(); clearTimeout(timer); root.removeEventListener('resize', position); root.removeEventListener('focus', schedule); document.removeEventListener('keydown', guardKeys, true); document.removeEventListener('keydown', containGuideTab, true); document.removeEventListener('pointerdown', outsidePointer, true); document.removeEventListener('click', outsideClick, true); document.removeEventListener('focusin', rememberEditingFocus, true); }); // CHANGE
         const offStatus = service.onStatus(schedule), offLock = root.trellisIdentity.onLocked(reset);
         const offIdentity = root.trellisIdentity.onStatus(status => void identityChanged(status));
+        const selection = ui.editor?.graph?.getSelectionModel?.();
+        selection?.addListener?.('change', refreshShareControl);
+        root.addEventListener('trellisUsersStoreChanged', refreshShareControl);
+        root.addEventListener('trellisSharingStatusChanged', refreshShareControl);
+        ui.destroyFunctions.push(() => {
+            selection?.removeListener?.(refreshShareControl);
+            root.removeEventListener('trellisUsersStoreChanged', refreshShareControl);
+            root.removeEventListener('trellisSharingStatusChanged', refreshShareControl);
+        });
         root.addEventListener('resize', position); root.addEventListener('focus', schedule);
         const offOpen = service.onOpen?.(target => { if (identity?.identityId === target.identityId) { if (target.workflow?.kind === 'change-rejection') void perform(() => openWorkflow(target.workflow)); else void open({ ...target, view: 'conversation' }); } });
         ui.destroyFunctions.push(() => { offStatus?.(); offLock?.(); offIdentity?.(); offOpen?.(); });

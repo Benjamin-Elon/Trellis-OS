@@ -652,8 +652,12 @@ unmapped plan.
   workload integration. Home uses the same editor with authenticated snapshots.
   Definition changes from Home become reference-review proposals; they are not
   accepted by the Equipment save operation.
+- In the Garden workspace, **Inventories → Irrigation** opens the active garden’s
+  irrigation parts catalogue. This leaves the current design mode unchanged.
+  For layout work, select the garden or a bed and choose **Enter Irrigation Design Mode**.
+  The Garden library still offers Equipment and Seeds.
 - The Inventories dropdown shares the garden picker's rounded shell and uses the <!-- NEW -->
-  shared blue opening style for Equipment and Seeds. Repeating its trigger toggles <!-- NEW -->
+  shared blue opening style for each entry. Repeating its trigger toggles <!-- NEW -->
   the menu closed; opening Select garden closes Inventories and vice versa. Outside <!-- NEW -->
   clicks and focus departure dismiss either dropdown without moving focus. Escape <!-- NEW -->
   dismisses it and returns focus to its launcher. Menus and their listeners are <!-- NEW -->

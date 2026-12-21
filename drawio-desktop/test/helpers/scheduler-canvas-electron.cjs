@@ -72,7 +72,20 @@ app.whenReady().then(async () => {
         phase(name); // CHANGE
         await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
         await run('f.waitFor(()=>!f.owner().getSession().revealPending&&!f.owner().getSession().revealing)'); // CHANGE: inspect the completed minimal browsing pan.
-        const value = await run(`(()=>{const s=f.owner().getSession(),rect=n=>{const b=n.getBoundingClientRect();return {left:b.left,top:b.top,right:b.right,bottom:b.bottom,width:b.width,height:b.height}},host=rect(s.host),occupancy=rect(s.occupancy),column=s.editor?rect(s.editor.column):null,bedState=f.graph.view.getState(f.bed);return {spacing:s.spacing, name:${JSON.stringify(name)},host,occupancy,column,bed:bedState?.shape?.node?rect(bedState.shape.node):null,bedVisible:bedState?.shape?.node?getComputedStyle(bedState.shape.node).visibility:null,rootOverflow:document.body.scrollWidth>innerWidth+1,editorOverflow:!!s.editor&&s.editor.bridge.tabsBody.scrollWidth>s.editor.bridge.tabsBody.clientWidth+2,notice:s.notice.textContent};})()`); // CHANGE
+        // Sample integer layout widths and transformed rectangles together, before capture can advance a frame.
+        const value = await run(`(()=>{
+            const s=f.owner().getSession(), bedState=f.graph.view.getState(f.bed);
+            const rect=n=>{
+                const b=n.getBoundingClientRect();
+                return {left:b.left,top:b.top,right:b.right,bottom:b.bottom,width:b.width,height:b.height,layoutWidth:n.offsetWidth};
+            };
+            return {spacing:s.spacing, name:${JSON.stringify(name)},host:rect(s.host),occupancy:rect(s.occupancy),
+                column:s.editor?rect(s.editor.column):null,bed:bedState?.shape?.node?rect(bedState.shape.node):null,
+                bedVisible:bedState?.shape?.node?getComputedStyle(bedState.shape.node).visibility:null,
+                rootOverflow:document.body.scrollWidth>innerWidth+1,
+                editorOverflow:!!s.editor&&s.editor.bridge.tabsBody.scrollWidth>s.editor.bridge.tabsBody.clientWidth+2,
+                notice:s.notice.textContent};
+        })()`);
         fs.writeFileSync(path.join(output, name + '.html'), await run('document.documentElement.outerHTML')); // CHANGE: retain the actual native DOM when a layout assertion fails.
         results.push(value); fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage()).toPNG());
         assert.equal(await run('getComputedStyle(f.owner().getSession().host).backgroundColor'), 'rgba(0, 0, 0, 0)', name + ' workspace must leave the native graph visible'); // CHANGE
@@ -91,8 +104,8 @@ app.whenReady().then(async () => {
             if (value.host.width >= 824) { // CHANGE
                 assert.ok(Math.abs(value.column.top - value.occupancy.top) <= 1, name + ' top alignment'); // CHANGE
                 // Check exact layout width independently of Chromium's transformed DOMRect float.
-                const expected = Math.min(520, Math.max(380, await run('f.owner().getSession().host.offsetWidth') - 744));
-                assert.equal(await run('f.owner().getSession().editor.column.offsetWidth'), expected);
+                const expected = Math.min(520, Math.max(380, value.host.layoutWidth - 744));
+                assert.equal(value.column.layoutWidth, expected);
                 assert.ok(Math.abs(value.column.width - expected) < 0.001, name + ' rendered editor width: ' + value.column.width);
             } else assert.ok(value.column.top >= value.occupancy.bottom, name + ' stacked panels'); // CHANGE
             assert.ok(Math.abs(value.occupancy.width - (value.host.width - 48 - (value.host.width >= 824 ? value.column.width + 16 : 0))) <= 1, name + ' full preview width');
@@ -367,7 +380,8 @@ app.whenReady().then(async () => {
     await win.setSize(1280, 940); win.webContents.setZoomFactor(1.2);
     await run(`f.waitFor(()=>{
         const s=f.owner().getSession(), container=f.graph.container;
-        return !!s.fitted && !s.stacked && s.host.clientWidth===container.clientWidth &&
+        return Math.abs(innerWidth - ${win.getContentSize()[0]} / 1.2) <= 1 &&
+            !!s.fitted && !s.stacked && s.host.clientWidth===container.clientWidth &&
             Math.abs(s.host.getBoundingClientRect().top-container.getBoundingClientRect().top-container.clientTop)<1;
     })`);
     await check('desktop-zoom120');

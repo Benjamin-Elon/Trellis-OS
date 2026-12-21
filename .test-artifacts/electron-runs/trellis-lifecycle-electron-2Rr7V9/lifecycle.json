@@ -1,0 +1,19 @@
+{
+  "helper": "C:\\Users\\aryeh\\Documents\\GitHub\\Trellis-OS\\drawio-desktop\\test\\helpers\\trellis-lifecycle-electron.cjs",
+  "started": 1797880175089,
+  "parentPid": 25044,
+  "events": [
+    {
+      "at": 1797880240104,
+      "message": "ELECTRON_SHUTDOWN: {\"pid\":18548,\"phase\":\"requested\",\"reason\":\"deadline\",\"at\":\"2026-12-21T19:10:40.102Z\",\"elapsedMs\":65003.329699999995}"
+    }
+  ],
+  "confirmedClose": true,
+  "pid": 18548,
+  "code": 1,
+  "signal": null,
+  "forced": false,
+  "timedOut": true,
+  "cancelled": false,
+  "ended": 1797880295453
+}

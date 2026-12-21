@@ -6,13 +6,14 @@ test('login sample waits for the opening promise before allowing draft and logou
     assert.ok(begin >= 0 && end > begin, 'Exercise the actual native login sample loader.'); // CHANGE
     const gardenPath = '/fixture/Logout test.drawio', sample = { fileObject: { path: '/fixture/startup.drawio' }, savingFile: false, __trellisLocalSavePending: false }; // CHANGE
     let finishOpening, settled = false; const observedStages = []; // CHANGE
-    const renderer = { loginTestUi: { editor: {}, getCurrentFile: () => sample }, TrellisGardenHome: { openRequested: async ui => { // CHANGE
+    const renderer = { loginTestUi: { editor: { graph: { __trellisGeographic: { active: () => false } } }, getCurrentFile: () => sample }, TrellisGardenHome: { openRequested: async ui => { // CHANGE
         sample.fileObject.path = gardenPath; ui.__trellisGardenOpening = {}; // CHANGE: production assigns the file before asynchronous initialization finishes.
         await new Promise(resolve => { finishOpening = () => { settled = true; ui.__trellisGardenOpening = null; resolve(); }; }); // CHANGE
         return true; // CHANGE
     } } }; renderer.window = renderer; vm.createContext(renderer); // CHANGE
     const run = script => vm.runInContext(script, renderer); // CHANGE
     const openSample = vm.runInNewContext('(() => { let stage; return ' + source.slice(begin, end) + '\n; })()', { // CHANGE
+        require: name => { assert.equal(name, './diagram-view.cjs'); return require('./helpers/diagram-view.cjs'); },
         window: { webContents: { executeJavaScript: async script => run(script) } }, gardenPath, output: '/fixture/output', phase: 'restore', path, fs: { writeFileSync: () => {} }, // CHANGE
         until: async (expression, label) => { // CHANGE
             observedStages.push(label); // CHANGE
@@ -21,5 +22,5 @@ test('login sample waits for the opening promise before allowing draft and logou
         } // CHANGE
     }); // CHANGE
     await openSample(); assert.equal(settled, true, 'A matching path must not expose the editor while its opening promise is pending.'); // CHANGE
-    assert.equal(sample.isAutosave(), false); assert.ok(observedStages.includes('sample save idle')); // CHANGE: explicit logout-save coverage remains isolated from automatic saving.
+    assert.equal(sample.isAutosave(), false); assert.ok(observedStages.includes('sample save idle')); assert.ok(observedStages.includes('Diagram mode')); // CHANGE: explicit logout-save coverage remains isolated from automatic saving.
 }); // CHANGE

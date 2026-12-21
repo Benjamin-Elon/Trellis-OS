@@ -312,12 +312,18 @@ for (const adapterFirst of [true, false]) { // NEW
         const { graph, group, w, undo, ui } = foldingFixture(t, { modules: true, adapterFirst }); // NEW
         const cells = ['first', 'second', 'third'].map(id => group(id, graph.getDefaultParent(), true)), baseline = ui.getFileData(); undo.clear(); // NEW
         let calls = 0, nesting = 0, maxNesting = 0, events = 0; const changed = graph.graphModelChanged; // NEW
+        let refreshes = 0;
+        graph.addListener('trellisLocalFoldsRendered', () => {
+            refreshes++;
+            for (const cell of cells) assertFoldRendering(graph, cell, cell.collapsed);
+        });
         graph.graphModelChanged = function () { calls++; maxNesting = Math.max(maxNesting, ++nesting); try { return changed.apply(this, arguments); } finally { nesting--; } }; // NEW
         graph.model.addListener(w.mxEvent.CHANGE, () => events++); // NEW
         graph.cellsFolded(cells, false, false); // NEW: bypass the command's preflight so the render hook itself must enforce the cluster cap.
         assert.equal(cells.filter(cell => !cell.collapsed).length, 2); // NEW
         for (const cell of cells) assertFoldRendering(graph, cell, cell.collapsed); // NEW
         assert.ok(calls >= 1 && calls <= 2); assert.equal(maxNesting, 1); // NEW
+        assert.equal(refreshes, 1);
         assert.equal(events, 0); assert.equal(undo.canUndo(), false); assert.equal(ui.getFileData(), baseline); // NEW
     }); // NEW
 } // NEW

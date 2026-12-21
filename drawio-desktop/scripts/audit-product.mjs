@@ -1,6 +1,5 @@
 /** Focused product audits. Keep each campaign's evidence separate from full release qualification. */
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,7 +102,7 @@ export function validateEvidence(files, report) {
 async function snapshot() {
     const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
     const files = await sourceManifest();
-    files['yarn.lock'] = createHash('sha256').update(await fs.readFile('yarn.lock')).digest('hex');
+    if (!files['package-lock.json'] || files['package-lock.json'] === 'missing') throw Error('Product audit requires package-lock.json.');
     return { revision, files };
 }
 

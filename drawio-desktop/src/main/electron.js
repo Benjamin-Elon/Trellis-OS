@@ -70,6 +70,7 @@ import { createExchangeRates } from './trellis-exchange-rates.js'; // NEW
 import { EventEmitter } from 'node:events'; // NEW
 import { createLifecycleCoordinator, requestWindowReply, cleanupClosedWindow, lastWindowPolicy } from './trellis-lifecycle.js'; // NEW
 import { createLoadingController } from './trellis-loading.js'; // NEW
+import { developmentLaunch, handleDevelopmentRestart, attachDevelopmentTerminal } from './trellis-development.js';
 
 const loadingWindows = new Map(); // NEW: only editor windows may acquire temporary full-speed scheduling.
 // Regional data stays local to one signed-in identity and one open project. // NEW
@@ -88,7 +89,12 @@ function notifyLibraryMap(identity,id) {
         for(const win of windowsRegistry) if(canNotifyWindow(win)) win.webContents.send('trellisLibraryMapChanged',id);
     },200).unref());
 }
-const regionalMaps=createMapManager({notify:notifyLibraryMap,online:mapOnline, networkCost:mapNetwork(mapOnline),
+// A Windows cost check owns a short-lived PowerShell process. Finish outstanding
+// checks on Quit without waiting for any map downloads or starting another probe.
+const mapCostChecks = createServiceWork('Map network checks');
+const networkCost = mapNetwork(mapOnline);
+const regionalMaps=createMapManager({notify:notifyLibraryMap,online:mapOnline,
+    networkCost: (...args) => mapCostChecks.stopped ? Promise.resolve('offline') : mapCostChecks.track(() => networkCost(...args)),
     diagnostic:(event,detail)=>log.info('Regional maps:',event,detail),
     fetchMap:mapTransport(session)});
 const mapAuthorization=createServiceWork('Map authorization');
@@ -543,6 +549,7 @@ const readyEditorWindows = new WeakSet(), busyEditorWindows = new WeakSet(); // 
 const pendingInvitationFiles = new WeakMap(); // NEW: retain native opens while the editor or the file picker is busy.
 const isMac = process.platform === 'darwin'
 const isWin = process.platform === 'win32'
+let developmentSession = false;
 let activeDevicePreferences = {}, devicePreferenceOwner = ''; // NEW
 let enableSpellCheck = false; // CHANGE: a previous user's preference is never loaded before authentication.
 enableSpellCheck = enableSpellCheck != null ? enableSpellCheck : isMac;
@@ -732,7 +739,8 @@ function createWindow(opt = {}) {
 		event.preventDefault(); // NEW
 		if (lifecycle.acceptsWindows) { // CHANGE
 			try { rememberWinSize(mainWindow); } catch (error) { log.warn('Window preferences:', error.message); } // NEW: a preference-write failure must not prevent document confirmation.
-			void lifecycle.requestClose(mainWindow); // NEW
+			if (developmentSession) void lifecycle.requestQuit('development window closed');
+			else void lifecycle.requestClose(mainWindow);
 		} // NEW
 	}); // CHANGE
 	mainWindow.on('closed', () => {
@@ -1254,15 +1262,19 @@ app.whenReady().then(() => {
 		return;
 	}
 
-	//Prevent multiple instances of the application (casuses issues with configuration)
-	const gotTheLock = app.requestSingleInstanceLock({ args: program.args }); // CHANGE: pass parsed file arguments without mistaking the executable or development script for a garden.
+	// Only the eventual owner should open a development launch's file or invitation.
+	const development = developmentLaunch(app, options.trellisBackground);
+	const gotTheLock = app.requestSingleInstanceLock(development ?
+		{ trellisDevelopment: development } : { args: program.args });
 
 	if (!gotTheLock) {
+		if (development) process.send('trellis:duplicate');
 		app.quit()
 		return; // NEW: the second instance must never start another synchronization process.
 	}
 	else {
 		app.on('second-instance', (event, commandLine, workingDirectory, additionalData) => { // CHANGE
+			if (handleDevelopmentRestart(additionalData?.trellisDevelopment, app, lifecycle)) return;
 			const argument = additionalData?.args?.[0]; // CHANGE: use the same first input selected by initial argument loading.
             if (queueConnectionLink(commandLine.find(value => /^trellis:\/\/(?:connect#|community\/)/.test(value)) || argument)) {
                 requestEditorOpen();
@@ -1271,6 +1283,13 @@ app.whenReady().then(() => {
 			const potFile = argument && !argument.startsWith('-') ? path.resolve(workingDirectory, argument) : null; // NEW
 			requestEditorOpen(potFile); // CHANGE: failed reads remain visible through the guarded opening flow.
 		})
+	}
+
+	// Prevent the first window, including one opened from the tray, from inheriting Electron's default menu.
+	if (!isMac) menu.setApplicationMenu(null)
+	if (development) {
+		developmentSession = true;
+		attachDevelopmentTerminal(lifecycle);
 	}
 
 	const background = initializeBackgroundSync(); // CHANGE: resume installed identity transports while credentials remain locked.
@@ -1455,10 +1474,6 @@ app.whenReady().then(() => {
 
 		const menuBar = menu.buildFromTemplate(template)
 		menu.setApplicationMenu(menuBar)
-	}
-	else //hide  menubar in win/linux
-	{
-		menu.setApplicationMenu(null)
 	}
 
 	if (store == null || (!disableUpdate && !store.get('dontCheckUpdates'))) {
@@ -2770,6 +2785,7 @@ async function stopTrellisResources({ deadline }) { // CHANGE
     try { await mapAuthorization.stop({deadline:Math.min(deadline,Date.now()+1500)}); }
     catch (error) { failures.push({error,transport:false}); }
     const owners = [{ service: mobileGatewayService, label: 'Community phone delivery' }, { service: deviceConnectionsService, label: 'Device connections' }, { service: invitationExchangesService, label: 'Invitation exchanges' }, { service: fieldWorker, label: 'Field renderer' }, { service: memberHubService, label: 'Member messages' }, { service: journalService, label: 'Journals' }, { service: eventsService, label: 'Events and courses' }, ...[sharingService, ...identityTransports.values()].filter(Boolean).map(service => ({ service, label: 'Owned transport', transport: true }))].filter(owner => owner.service); // CHANGE
+    owners.push({ service: mapCostChecks, label: 'Map network checks' });
     await Promise.all(owners.map(async owner => { // CHANGE: every owner receives Stop before any drain is awaited.
         try { await waitUntil(Promise.resolve().then(() => owner.service.stop({ deadline })), deadline + (owner.transport ? 3000 : 0), owner.label); } // CHANGE
         catch (error) { failures.push({ error, transport: !!owner.transport }); attempt(() => log.error(owner.label + ' shutdown failed:', error?.code || error?.name || 'STOP_FAILED')); } // CHANGE

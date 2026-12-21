@@ -1,88 +1,46 @@
-## Setup
+# Developing TrellisOS
 
-Installers repo is: https://github.com/mediaslav/drawiodesktop
+Run the commands below from `drawio-desktop` with Node.js 22.12 or newer and npm 10. Use `npm.cmd` on Windows if PowerShell blocks the npm script.
 
-	build/ - resources for installer, don't change file names names there
-	electron-builder.json - main build config
-	sync.js - fetches version from ./draw.io/VERSION for build, and installs draw.io/war/package.json "dependencies"
-	.travis.yml - CI config
-	appveyor.yml - CI config 
-	draw.io/ - draw.io repo as submodule
+## Install and run
 
-Currently CI build are activated from pushing to this repo, not from draw.io.
+```sh
+npm ci
+npm run electron:install
+npm start
+```
 
-## High level workflow
+The desktop project disables automatic install scripts in its local `.npmrc`. This lets npm 10 use the SQLite binaries included for Windows, Linux and macOS on x64 and ARM64 without invoking a compiler during installation. The second command installs the pinned Electron distribution. Repeat it after each clean install. Packaging still uses electron-builder's native rebuild step and requires a platform toolchain, including Visual Studio with Desktop development with C++ on Windows.
 
-1) You push to repo
+Use `npm install` for intentional dependency changes. Review and commit both `package.json` and `package-lock.json`. Check whether new dependencies need explicit installation steps. The [Android companion](android-companion/README.md) and [optional narration generator](docs/narration.md) have separate installations and lockfiles.
 
-2) git hook activates CI, and CI performs build (builder will use version from ./draw.io/VERSION, ignoring version in draw.io/war/package.json)
+## Test
 
-3) After successful build CI drafts new release in github and uploads installers, mac and linux from Travis and windows one from AppVeyor 
-( you'll see new draft here: https://github.com/mediaslav/drawiodesktop/releases )
+```sh
+npm ci --prefix android-companion --ignore-scripts
+npm run plugins:check
+npm run test:architecture
+npm run test:release-prepare
+npm test
+```
 
-4) You wait till all installers get into draft and press "Publish release"
+Install the [icon test dependencies](requirements-icons.txt) with `python -m pip install -r requirements-icons.txt` before the desktop suite. See [test suites](docs/test-suite.md) for environment requirements and [Electron fixtures](docs/electron-test-processes.md) for isolated tests and previews.
 
-Need to open corresponding draft in: https://github.com/mediaslav/drawiodesktop/releases   
-Press "Edit" near relevant draft, make sure you see all needed installers uploaded by CI, and press "Publish release" below
-   
-So manual work is push commit, have lunch, coffee and press "Publish" button.
-Travis OSX builds can spend hour(s) in queue.
+## Build without publishing
 
-## Configuring CI
+Prepare the verified Syncthing distribution for the target, then run the local builder with publishing disabled. For example, to build on Linux x64, run
 
-You must provide certain environment variables for github publishing and code signing
+```sh
+npm run syncthing:prepare -- linux x64
+npm exec --offline -- electron-builder --config electron-builder-linux-mac.json --linux AppImage deb --x64 --publish never
+```
 
-	GH_TOKEN = github token, for publishing    
-	CSC_LINK = Certificate converted to base64-encoded string, or url to cert (*.p12 or *.pfx file) 
-	CSC_KEY_PASSWORD = The password to decrypt the certificate given in CSC_LINK
+The offline flag limits npm's executable lookup. The builder may still download platform tools. The `release-*` scripts can publish assets and are reserved for release jobs.
 
-#### Travis CI - builds OSX and Linux installers
-Define vars at: relevant repo page / "More options" / "Settings" 
+## GitHub Actions and releases
 
-#### AppVeyor CI - Windows NSIS installer
-Define vars at: SETTINGS / Environment / Environment variables, Add variable
+[Shared architecture](../.github/workflows/trellis-architecture.yml) checks plugin registration and contracts on pushes and pull requests. [Linux qualification](../.github/workflows/linux-qualification.yml) and [Linux package qualification](../.github/workflows/linux-package-qualification.yml) exercise focused tests and unpublished artifacts on their respective qualification branches.
 
-## Code signing
+Maintainers can run `npm run release:prepare -- --dry-run --bump patch` from a clean branch with the configured origin. It reinstalls dependencies and runs tests without changing versions, committing, tagging or pushing. Use `npm run release:prepare -- --help` for exact versions and other bump options.
 
-### Windows
-
-To sign an app on Windows, there are two types of certificates: **EV Code Signing Certificate** and 
-**Code Signing Certificate**. Both certificates work with auto-update. The regular (and often cheaper) 
-Code Signing Certificate shows a warning during installation that goes away once enough users installed your application
-and you've built up trust. 
-
-For CI you can use only regular **Code Signing Certificate**, because EV Certificate is bound to a physical USB dongle.
-
-SSL certificate used for website is not suitable for signing apps.  
-
-See [Get a code signing certificate](https://msdn.microsoft.com/windows/hardware/drivers/dashboard/get-a-code-signing-certificate) for Windows.
-And this may be useful: https://cheapsslsecurity.com/#ProtectYourCode
-
-### MacOS
-
-Mac build requires Apple-issued Developer ID certificate, you must be member of https://developer.apple.com/programs/whats-included/
-to receive one. 
-
-#### How to Export Certificate on macOS
-
-1. Open Keychain.
-2. Select `login` keychain, and `My Certificates` category.
-3. Select all required certificates (hint: use cmd-click to select several):
-	* `Developer ID Application:` to sign app for macOS.
-	* `3rd Party Mac Developer Application:` and `3rd Party Mac Developer Installer:` to sign app for MAS (Mac App Store).
-	* `Developer ID Application:` and `Developer ID Installer` to sign app and installer for distribution outside of the Mac App Store.
-	
-	Please note – you can select as many certificates, as need. No restrictions on electron-builder side.
-	All selected certificates will be imported into temporary keychain on CI server.
-4. Open context menu and `Export`.
-
-To encode file to base64 (macOS/linux): `base64 -i yourFile.p12 -o envValue.txt`
-
-## WARNING
-
-draw.io/war/package.json "dependencies" will get into installer, so please put irrelevant ones into "devDependencies", which is ignored by builder.
-Currently it looks like:
-
-	"devDependencies": {
-		"electron": "^1.6.3" <- we obviously don't need to pack electron inside electron as dependency 
-	}
+A real release updates both version files, commits them together, creates an annotated tag and pushes the branch and tag. The [release workflow](../.github/workflows/release.yml) checks both version files against the tag and tests the source before creating a draft and building Windows, Linux and macOS assets. Review the installers, updater metadata and signing status before publishing.

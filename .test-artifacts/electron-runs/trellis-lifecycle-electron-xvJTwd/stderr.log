@@ -1,0 +1,9 @@
+Error occurred in handler for 'trellisMapStorage': Error: Save this project with its Trellis identity first.
+    at mapAccess (file:///C:/Users/aryeh/Documents/GitHub/Trellis-OS/drawio-desktop/src/main/trellis-map-manager.js:25:26)
+    at file:///C:/Users/aryeh/Documents/GitHub/Trellis-OS/drawio-desktop/src/main/electron.js:119:16
+LIFECYCLE_ERROR: Error: Single-window check timed out: !!singleUi.__trellisGardenHome.projectsRoot?.isConnected && !singleUi.__trellisGardenHome.homeTransition
+{"path":"C:\\Users\\aryeh\\AppData\\Local\\Temp\\trellis-lifecycle-Rah9Nj\\documents\\First.drawio","modified":true,"cleanTransitions":[],"spinner":false,"errors":[],"prompts":[],"action":"() => openRequested(ui, { create: true }).catch(error => ui.handleError(error))","busy":"Trellis is busy. Finish the current operation, then open the garden again."}
+    at until (C:\Users\aryeh\Documents\GitHub\Trellis-OS\drawio-desktop\test\helpers\trellis-lifecycle-electron.cjs:187:170)
+    at async verifySingleWindow (C:\Users\aryeh\Documents\GitHub\Trellis-OS\drawio-desktop\test\helpers\trellis-lifecycle-electron.cjs:207:5)
+LIFECYCLE_TIMEOUT
+ELECTRON_SHUTDOWN: fixture cleanup deadline expired

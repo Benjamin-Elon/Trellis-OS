@@ -109,6 +109,45 @@ test('attribution toggle is local per user; badges are bounded, escaped and read
     assert.match(h.badge.description(cell)[0], /Unknown/);
 });
 
+for (const withDimensions of [true, false]) {
+    test('garden badges follow local folds immediately ' + (withDimensions ? 'with dimensions' : 'without dimensions'), t => {
+        const h = fixture(t), { graph, model, w, ui } = h;
+        h.load('js/trellis-local-view.js');
+        const view = w.TrellisLocalView.install(ui);
+        h.load('plugins/garden_planner_plugins/Modules_Standalone.js');
+        if (withDimensions) h.load('plugins/garden_planner_plugins/Garden_Scale.js');
+        const cell = h.create('garden', { garden_module: '1' });
+        model.setStyle(cell, 'swimlane;module=1;collapsible=1;');
+        h.create('child', {}, cell);
+        const geometry = new w.mxGeometry(30, 30, 400, 800);
+        geometry.alternateBounds = new w.mxRectangle(30, 30, 100, 30);
+        model.setGeometry(cell, geometry);
+        graph.view.setScale(0.35);
+        graph.setSelectionCell(cell);
+        const baseline = view.canonical(() => ui.getFileData()), facts = h.badge.read(cell);
+        h.undo.clear();
+        h.advance();
+
+        for (const collapsed of [true, false, true, false]) {
+            graph.foldCells(collapsed, false, [cell]);
+            const state = graph.view.getState(cell);
+            const center = Math.round(state.x + state.width / 2), top = Math.round(state.y + state.height + 8);
+            const badge = graph.container.querySelector('[data-trellis-attribution="garden"]');
+            if (withDimensions) {
+                const chip = graph.container.querySelector('[data-trellis-dimensions="garden"]');
+                assert.equal(parseFloat(chip.style.left), center);
+                assert.equal(parseFloat(chip.style.top), top);
+                assert.equal(chip.textContent, collapsed ? '1.00 m x 30.0 cm' : '4.00 m x 8.00 m');
+            }
+            assert.equal(parseFloat(badge.style.left), center);
+            assert.equal(parseFloat(badge.style.top), withDimensions ? top + 22 + 4 : top);
+            assert.deepEqual(h.badge.read(cell), facts);
+        }
+        assert.equal(view.canonical(() => ui.getFileData()), baseline);
+        assert.equal(h.undo.canUndo(), false);
+    });
+}
+
 test('stacking reserves only visible chips and never adds document or undo changes', t => { // NEW
     const h = fixture(t), cell = h.create('stacked-group', { tiler_group: '1' }); // NEW
     h.graph.setSelectionCell(cell); // NEW

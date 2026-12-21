@@ -146,13 +146,18 @@
         function flushFoldRendering() { // NEW
             if (!pendingFolds || flushingFolds || depth || model.updateLevel || model.endingUpdate || suspended || presentationDepth || mutationDepth || encoding || applying) return; // NEW
             const previous = graph.__trellisLocalViewChanging, internal = graph.__trellisUsersInternalChange; // NEW
+            let rendered = false;
             flushingFolds = true; graph.__trellisLocalViewChanging = true; graph.__trellisUsersInternalChange = true; // NEW
             try { // NEW
                 while (pendingFolds && !model.updateLevel) { // NEW: cluster normalization can enqueue more native folds while processing this batch.
                     const pending = pendingFolds; pendingFolds = null; // NEW
-                    if (pending.root === model.getRoot() && pending.page === pageId()) fold(() => graph.graphModelChanged(pending.changes)); // NEW: obsolete pages are skipped; normalization stays private even through pre-install native references.
+                    if (pending.root !== model.getRoot() || pending.page !== pageId()) continue;
+                    fold(() => graph.graphModelChanged(pending.changes));
+                    rendered = true;
                 } // NEW
             } finally { flushingFolds = false; graph.__trellisLocalViewChanging = previous; graph.__trellisUsersInternalChange = internal; } // NEW
+            // Native fold events precede view validation and private folds never emit model CHANGE.
+            if (rendered) graph.fireEvent(new root.mxEventObject('trellisLocalFoldsRendered'));
         } // NEW
 
         // Presentation journals retain the actual authored cells, including native undo references. // NEW

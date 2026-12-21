@@ -4,10 +4,11 @@ Trellis hides controls unrelated to the current workspace. Relevant actions with
 
 ## Dashboard <!-- CHANGE -->
 
-- Plan, Inventories, Irrigation, Allocate, and Task recipes appear in Garden only. <!-- CHANGE -->
+- The Garden dashboard keeps Plan, Allocate and Inventories beside the year controls. The Grand Exchange stays on the left and Sync on the right.
+- Select a garden on the canvas to open **Task recipes** beside Garden Settings. Select a garden or bed to **Enter Irrigation Design Mode**. **Inventories → Irrigation** opens that garden’s parts catalogue.
 - Year navigation appears in Garden and Tasks. The task-board chooser appears in Tasks when the garden has multiple boards. <!-- CHANGE -->
-- Share follows eligible selected scopes and accepted invitation authority across workspaces. The first-share setup path remains available when Users must be enabled. Unsaved scopes retain the existing save-before-inviting flow. <!-- CHANGE -->
-- Garden and workspace navigation, Sync, Exchange, view options, and Member hub keep their independent availability rules. Access Messages remains available across linked workspaces in builds without Member hub. <!-- CHANGE -->
+- **Member Hub → Share selected areas** uses the current selection across workspaces. The first invitation can start project setup. Trellis saves pending edits and checks permission to invite people to each selected area.
+- Read messages in **Member Hub → Messages**. In builds without Member Hub, find both actions under **Project → Sharing & Sync**. There, **Messages** shows access requests for the active garden across linked workspaces.
 - A hidden inventory launcher closes its popover. If a disappearing control had focus, focus moves to remaining navigation; focus outside the toolbar stays outside. <!-- CHANGE -->
 
 ## Editing and prerequisites <!-- CHANGE -->

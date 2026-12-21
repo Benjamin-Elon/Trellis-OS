@@ -449,6 +449,30 @@ function loadBedPanelFixture(t, pluginOrder = ['Planting_Group.js', 'Garden_Beds
     return { window, graph, ui, xml, moduleCell, bed, bed2, mouse, click, flush, actions, conditions, assertPanels }; // CHANGE: expose existing fixture objects for creation and dialog integration checks.
 } // CHANGE
 
+test('Task recipes opens the current garden library beside settings and stays off bed controls', async t => {
+    const f = loadBedPanelFixture(t), opened = [];
+    const other = f.graph.insertVertex(null, 'other', f.xml({ garden_module: '1', label: 'Other' }), 2050, 0, 500, 500, 'swimlane;module=1;');
+    f.window.USL ||= {};
+    f.window.USL.scheduler = { recipeLibrary: { open: async (ui, garden, options) => opened.push({ ui, garden, options }) } };
+    for (const garden of [f.moduleCell, other]) {
+        f.graph.setSelectionCell(garden);
+        await f.flush();
+        const recipes = f.actions().querySelector('[data-trellis-quickstart=settings]').nextElementSibling;
+        assert.equal(recipes.textContent, 'Task recipes');
+        assert.notEqual(recipes.style.display, 'none');
+        recipes.click();
+        assert.equal(opened.at(-1).ui, f.ui);
+        assert.equal(opened.at(-1).garden, garden);
+        assert.equal(opened.at(-1).options, undefined, 'full library opens on This Garden');
+        f.graph.setSelectionCell(f.bed);
+        await f.flush();
+        assert.equal(recipes.style.display, 'none');
+        recipes.click();
+        assert.equal(f.actions().querySelector('[data-trellis-quickstart=irrigation]').textContent, 'Enter Irrigation Design Mode');
+    }
+    assert.equal(opened.length, 2);
+});
+
 /** Exercise Add Garden Bed through its production toolbar and track real model history. */ // NEW
 async function loadBedCreationFixture(t, pluginOrder) { // NEW
     const f = loadBedPanelFixture(t, pluginOrder); // NEW

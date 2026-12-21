@@ -5,12 +5,40 @@ const fs = require('node:fs'); // NEW
 const path = require('node:path'); // NEW
 const os = require('node:os'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
-const { app, dialog, ipcMain, session } = require('electron'); // CHANGE
+const { app, dialog, ipcMain, Menu, session } = require('electron'); // CHANGE
 const { createFixtureQuit } = require('./electron-shutdown.cjs'); // NEW
 const quitFixture = createFixtureQuit(app, dialog); // NEW
 const profile = process.env.TRELLIS_LIFECYCLE_PROFILE; // NEW
 const mode = process.env.TRELLIS_LIFECYCLE_MODE || 'quit'; // NEW
 if (!profile || path.dirname(path.resolve(profile)) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('trellis-lifecycle-')) throw new Error('Only an isolated lifecycle profile is accepted.'); // NEW
+if (mode.startsWith('development-')) {
+    const { Tray } = require('electron');
+    const setMenu = Tray.prototype.setContextMenu;
+    let tray;
+    process.on('message', message => {
+        if (message === 'fixture:close') windows[0].close();
+    });
+    Tray.prototype.setContextMenu = function(menu) {
+        const result = setMenu.call(this, menu);
+        if (!tray) {
+            tray = this;
+            process.send('fixture:tray');
+        }
+        return result;
+    };
+    app.once('will-quit', () => {
+        if (tray) console.log('LIFECYCLE_TRAY_DISPOSED: ' + tray.isDestroyed());
+    });
+    let approvals = 0;
+    dialog.showMessageBox = async (...args) => {
+        const { title, buttons } = args.at(-1);
+        if (title === 'Keep sharing available') return { response: buttons.indexOf('Quit anyway') };
+        if (title !== 'Unsaved garden changes') throw Error('Unexpected dialog during development restart: ' + title);
+        const choice = ++approvals === 1 ? 'Cancel' : mode === 'development-save' ? 'Save and Close' : 'Discard Changes';
+        console.log('LIFECYCLE_PROMPT: ' + choice);
+        return { response: buttons.indexOf(choice) };
+    };
+}
 for (const name of ['app-data', 'documents', 'user-data', 'session-' + process.pid]) fs.mkdirSync(path.join(profile, name), { recursive: true }); // NEW
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('documents', path.join(profile, 'documents')); // NEW
 app.setPath('userData', path.join(profile, 'user-data')); app.setPath('sessionData', path.join(profile, 'session-' + process.pid)); // NEW
@@ -36,8 +64,17 @@ function watchWindowReadiness(win) { // CHANGE
     const finish = () => { // CHANGE
         if (win.isDestroyed() || !loaded || !appReady) return; // CHANGE
         initializedWindows.add(contentsId); cleanup(); process.stdout.write('LIFECYCLE_READY: ' + contentsId + '\n'); // CHANGE: machine-readable IDs must not acquire FORCE_COLOR numeric formatting.
-        if (mode === 'draft-recovery') { authenticateDocumentFixture(win).then(() => verifyDraftRecovery(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW: exercise recovery with real files and the production renderer.
-        else if (mode === 'single-window') { authenticateDocumentFixture(win).then(() => verifySingleWindow(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
+        if (mode === 'development-save' || mode === 'development-discard' || mode === 'development-file') {
+            authenticateDocumentFixture(win).then(async () => {
+                if (mode !== 'development-file') return editDevelopmentGarden(win);
+                process.send('fixture:opened');
+            }).catch(error => {
+                console.error('LIFECYCLE_ERROR:', error.stack); quitFixture(1);
+            });
+        }
+        else if (mode.startsWith('development-')) return;
+        else if (mode === 'draft-recovery') { authenticateDocumentFixture(win).then(() => verifyDraftRecovery(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW: exercise recovery with real files and the production renderer.
+        else if (mode === 'single-window') { authenticateDocumentFixture(win).then(() => verifySingleWindow(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quitFixture(1); }); }
         else if (mode === 'roster-reset') { authenticateDocumentFixture(win).then(() => verifyRosterReset(win)).then(() => quitFixture()).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack || error); quitFixture(1); }); } // NEW: the existing disposable-fixture quit handler answers coordinator handoff dialogs after real managed projects were created.
         else if (mode === 'invite-file') { authenticateDocumentFixture(win).then(() => verifyInvitationFile(win)).then(quit).catch(error => { console.error('LIFECYCLE_ERROR:', error.stack); quit(); }); } // NEW
         else if (mode !== 'hold' && !quitTimer) quitTimer = setTimeout(quit, mode === 'timeout' ? 30 : 0); // CHANGE: schedule Close/Quit only after the production close handshake is installed.
@@ -49,6 +86,14 @@ function watchWindowReadiness(win) { // CHANGE
 } // CHANGE
 /** Document workflows authenticate through real IPC before awaiting the gated editor callback. */ // CHANGE
 async function authenticateDocumentFixture(win) { // CHANGE
+    if (mode === 'development-file') {
+        await win.webContents.executeJavaScript(`(async () => {
+            if (!await trellisIdentity.getSession()) {
+                const { identities } = await trellisIdentity.list();
+                await trellisIdentity.unlock({ identityId: identities[0].id, password: 'isolated-lifecycle-test-password' });
+            }
+        })()`);
+    }
     await win.webContents.executeJavaScript(`(async()=>{Draw.loadPlugin(ui=>{window.lifecycleFixtureUi=ui;});if(!await trellisIdentity.getSession()){const catalog=await trellisGardenLibrary.cities();const created=await trellisIdentity.create({homeCityId:catalog.cities[0].cityId,username:'Lifecycle Test',password:'isolated-lifecycle-test-password',keepLoggedIn:true,license:{version:'3',termsVersion: '3', declaration: 'ordinary',oathCompletedAt:new Date().toISOString(),name:'Lifecycle Test',signature:'Lifecycle Test',email:'lifecycle@example.test'}});await trellisIdentity.saveProfile({...created.session,profile:{displayName:'Lifecycle Test'}});}})()`); // CHANGE: create a complete synthetic profile before testing document readiness.
     const run = code => win.webContents.executeJavaScript(code);
     const deadline = Date.now() + 30000;
@@ -60,7 +105,34 @@ async function authenticateDocumentFixture(win) { // CHANGE
     }
     await require('./identity-onboarding.cjs').resumeIdentity(run, until, 'lifecycleFixtureUi');
     await until('!lifecycleFixtureUi.openingFile', 'initial file');
+    if (mode === 'development-file') {
+        const expected = path.join(profile, 'documents', 'Dev.drawio');
+        await until('lifecycleFixtureUi.getCurrentFile()?.fileObject?.path === ' + JSON.stringify(expected) + ' && !lifecycleFixtureUi.__trellisGardenOpening', 'requested development file');
+    }
 } // CHANGE
+
+/** A local garden exercises renderer save/discard without a remote coordinator. */
+async function editDevelopmentGarden(win) {
+    const filename = path.join(profile, 'documents', 'Dev.drawio');
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: filename });
+    const edited = await win.webContents.executeJavaScript(`(async () => {
+        const ui = lifecycleFixtureUi;
+        while (ui.__trellisCheckingDrafts || !ui.dialog?.container.querySelector('.trellis-splash-root')) {
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        ui.hideDialog();
+        const xml = '<mxfile><diagram id="dev"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
+        const file = new LocalFile(ui, xml, 'Dev.drawio');
+        file.__trellisDisableDrafts = true;
+        file.isAutosave = () => false;
+        await ui.fileLoaded(file);
+        ui.editor.graph.insertVertex(null, 'start-test-cell', 'Development edit', 30, 30, 120, 40);
+        file.setModified(true);
+        return file.isModified();
+    })()`);
+    if (!edited) throw Error('Expected a modified garden');
+    process.send('fixture:edited');
+}
 
 /** Library persistence establishes saved one-admin rosters before observing native disposal. */ // NEW
 async function verifyRosterReset(win) { // NEW
@@ -137,6 +209,7 @@ async function verifyRosterReset(win) { // NEW
             const state = await run(`({closed:resetUi.getCurrentFile()===null,empty:!resetUi.editor.graph.getDefaultParent().getAttribute('trellis_users_json'),rootReplaced:resetUi.editor.graph.model.getRoot()!==resetOldRoot,undo:resetUi.editor.undoManager.history.length,depth:resetUi.__trellisDocumentResetDepth||0,pending:Trellis.sharing.permissionChanges().length})`); // NEW
             assert.deepEqual(state, { closed: true, empty: true, rootReplaced: true, undo: 0, depth: 0, pending: 0 }); // NEW
             assert.equal(await run(`!!document.querySelector('.trellis-splash-root')`), true); // NEW
+            if (process.platform !== 'darwin') assert.equal(win.isMenuBarVisible(), false, 'Home must have no native menu bar');
         } // NEW
         for (let cycle = 0; cycle < 2; cycle++) { // NEW
             console.log('LIFECYCLE_ROSTER_STAGE: close/reopen ' + (cycle + 1)); await closeToHome(); // NEW
@@ -186,18 +259,34 @@ async function verifySingleWindow(win) { // NEW
         const deadline = Date.now() + 10000; while (Date.now() < deadline) { if (await run(code)) return; await new Promise(resolve => setTimeout(resolve, 25)); } throw new Error('Single-window check timed out: ' + code + '\n' + await run('JSON.stringify({ path: singleUi.getCurrentFile()?.fileObject?.path, modified: singleUi.getCurrentFile()?.isModified(), cleanTransitions: window.singleCleanTransitions, dialog: singleUi.dialog?.container?.textContent?.slice(0,1200), spinner: singleUi.spinner?.active, errors: singleErrors, prompts: window.singlePromptDetails, action: singleUi.actions.get("new").funct.toString().slice(0,600), busy: document.querySelector(".trellis-editor-open-notice")?.textContent })')); // CHANGE
     } // NEW
     await run('new Promise(resolve => Draw.loadPlugin(ui => { window.singleUi = ui; window.singlePrompts = 0; window.singleErrors = []; ui.handleError = error => singleErrors.push(error.message); resolve(); }))'); // NEW
-    await until('!singleUi.__trellisCheckingDrafts && !!singleUi.dialog?.container?.querySelector(".trellis-splash-root")'); await run('singleUi.hideDialog()'); // NEW: draft discovery owns startup until its real Home transition has finished.
+    await until('!singleUi.__trellisCheckingDrafts && !!singleUi.dialog?.container?.querySelector(".trellis-splash-root")');
+    if (process.platform !== 'darwin') assert.equal(win.isMenuBarVisible(), false, 'Splash must have no native menu bar');
+    await run('singleUi.hideDialog()');
     assert.equal(await run('TrellisGardenHome.openPath(singleUi, ' + JSON.stringify(first) + ')'), true); // NEW
-    await run('(async () => { await window.Trellis?.sharing?.whenDocumentReady?.(); return true; })()'); // CHANGE: await classification inside the renderer without returning its file object.
+    // Opening a local file can schedule a metadata save after classification.
+    // Wait for the same initialization as the roster fixture before exercising New.
+    await run(`(async () => {
+        await Trellis.users.whenLoginRestored();
+        await Trellis.sharing.whenDocumentReady();
+        await TrellisProjectLicense.migrate(singleUi);
+        await Trellis.sharing.settleObjectEdits({ release: true });
+    })()`);
     app.emit('second-instance', {}, [], profile, { args: [] }); app.emit('activate'); // NEW
     assert.equal(windows.length, 1); assert.equal(await run('singleUi.getCurrentFile().fileObject.path'), first); // NEW
-    await run(`(() => { // CHANGE
-        const file = singleUi.getCurrentFile(), setModified = file.setModified; window.singleCleanTransitions = []; // CHANGE
+    // Test readiness and invoke New in the same renderer turn so a transient
+    // dialog or background save can't take the editor between those steps.
+    await until(`(() => {
+        const file = singleUi.getCurrentFile();
+        if (singleUi.dialog || singleUi.spinner?.active || file.savingFile || file.__trellisCollaborativeSaving ||
+            singleUi.__trellisCheckingDrafts || singleUi.__trellisGardenOpening || singleUi.__trellisGardenHome.homeTransition ||
+            !singleUi.menubarContainer.offsetHeight || !singleUi.toolbarContainer.offsetHeight) return false;
+        const setModified = file.setModified; window.singleCleanTransitions = [];
         singleUi.editor.setAutosave(false); file.clearAutosave(); file.isAutosave = () => false; // CHANGE: this navigation fixture needs a stable unsaved edit.
         file.setModified = function(value) { if (!value && this.isModified() && singleCleanTransitions.length < 5) singleCleanTransitions.push(new Error().stack); return setModified.apply(this, arguments); }; // CHANGE
         file.setModified(true); window.singlePromptDetails = []; // CHANGE
         singleUi.confirm = (text, cancel) => { singlePrompts++; singlePromptDetails.push({ text, stack: new Error().stack }); cancel(); }; // CHANGE
-        singleUi.actions.get('new').funct(); // CHANGE
+        singleUi.actions.get('new').funct();
+        return true;
     })()`); // CHANGE
     const projectsReady = '!!singleUi.__trellisGardenHome.projectsRoot?.isConnected && !singleUi.__trellisGardenHome.homeTransition'; // CHANGE: mounting the picker does not finish its asynchronous Home transition.
     await until(projectsReady); assert.deepEqual(await run('singlePromptDetails'), []); assert.equal(windows.length, 1); // CHANGE
@@ -261,6 +350,9 @@ async function verifyInvitationFile(win) { // NEW
     console.log('LIFECYCLE_INVITATION_FILE: passed'); // NEW
 } // NEW
 app.on('browser-window-created', (_event, win) => { // CHANGE
+    if (process.platform !== 'darwin' && Menu.getApplicationMenu() !== null) {
+        console.error('LIFECYCLE_ERROR: native menu must be removed before window creation');
+    }
     windows.push(win); win.hide(); win.webContents.setBackgroundThrottling(false); // CHANGE: hidden test windows must finish startup without background scheduling delays.
     win.webContents.on('render-process-gone', (_event, details) => console.error('LIFECYCLE_ERROR: renderer', details.reason)); // NEW
     watchWindowReadiness(win); // CHANGE

@@ -78,7 +78,9 @@ The diagram has a movable, collapsible card. Use the move handle beside **Quicks
 
 The creator walkthrough’s layout stage remains available without a standalone Beds and layout topic. It always checks the intended garden selection. Without it, the guide highlights the garden and says **Select [garden name] to show its layout controls**. It does not silently select another garden. Missing settings, hidden or disabled controls, active modes, read-only access, delayed controls, and unavailable features have explicit prerequisite or retry instructions.
 
-The irrigation milestone reads committed connectivity from a water source to a bed in the selected garden. **Analysis** is available for an optional hydraulic check after the connection. <!-- CHANGE -->
+The irrigation step highlights **Enter Irrigation Design Mode** on the selected garden. **Inventories → Irrigation** opens the parts catalogue. The irrigation milestone reads committed connectivity from a water source to a bed in the selected garden. **Analysis** is available for an optional hydraulic check after the connection. <!-- CHANGE -->
+
+For invitations, select the areas to include. Quickstart highlights the editor’s **Member Hub** button, then **Share selected areas** inside it. On builds without Member Hub, use **Project → Sharing & Sync → Share selected areas**. The guide keeps **Add another device** available for computer setup.
 
 ## Integration contract
 
@@ -137,19 +139,19 @@ Also run `node --test test/year-planner.test.cjs test/year-planner-dom.test.cjs 
 
 The focused Electron check uses native mouse and keyboard input with the real graph and Quickstart plugin, verifying movement, refresh stability, cancellation, dialog-relative movement, nested-picker ownership, Escape priority, persistent header access, position restoration, narrow windows, and unchanged graph contents and selection. It writes `.test-artifacts/quickstart-drag-electron.png`. <!-- NEW -->
 
-Run the three-screen regression check from the `drawio-desktop` directory in PowerShell. The Electron harness uses a temporary profile and a test project.
+Run the editor workflow regression check from the `drawio-desktop` directory in PowerShell. The Electron harness uses a temporary profile and a test project.
 
 ```powershell
 $env:TRELLIS_QUICKSTART_SMOKE = '1'
 $env:TRELLIS_QUICKSTART_SURFACES = '1'
 $env:TRELLIS_PHASE5_HIDDEN = '1'
 try {
-    & .\node_modules\electron\dist\electron.exe test/helpers/garden-home-production-electron.cjs
+    node scripts/run-production-smoke.cjs
 } finally {
     Remove-Item Env:TRELLIS_QUICKSTART_SMOKE, Env:TRELLIS_QUICKSTART_SURFACES, Env:TRELLIS_PHASE5_HIDDEN
 }
 ```
 
-The check records the plugin URL and screenshots in `.test-artifacts/garden-home-production/<process-id>`. It opens Settings, Irrigation and Year Planner, checks for one guide and zero legacy help buttons, and verifies that the dashboard leaves the Irrigation controls and guide visible. It also opens the crop picker and checks that Help → Quickstart stays with the picker until it closes.
+The check records the plugin URL and screenshots in `.test-artifacts/garden-home-production/<process-id>`. It opens the irrigation catalogue and Task recipes, then opens Share selected areas and cancels the invitation. In Settings, Irrigation Design Mode and Year Planner, it checks for one guide and zero legacy help buttons. It verifies that the dashboard leaves the irrigation controls and guide visible and that Help → Quickstart stays with the crop picker until it closes.
 
 If an older question-mark button appears, save your work and fully quit the desktop app before running `npm start` in the intended checkout. A second launch can focus the existing window. Compare the running editor’s `graph.__trellisQuickstart.scriptUrl` with the local plugin path. Startup normalizes duplicate and outdated paths while respecting a previously disabled plugin.

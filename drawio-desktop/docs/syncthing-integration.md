@@ -90,7 +90,8 @@ Windows runner; that runner tests its own x64 service, not ARM64 execution.
 ## First Share And Join
 
 1. Enable Users and log in. Select the modules, boards, or garden beds to invite
-   someone to, then choose **Share**. <!-- CHANGE -->
+   someone to, then choose **Member Hub → Share selected areas**. If Member Hub
+   is unavailable, choose **Project → Sharing & Sync → Share selected areas**.
 2. Share confirms that editing grants do not limit what recipients download.
    Save pending edits; then move the XML into an isolated folder under
    `Documents/Trellis/Shared Canvases/<share-id>/`.

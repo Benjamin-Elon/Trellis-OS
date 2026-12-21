@@ -198,6 +198,8 @@
                 next.setMode(mode());
                 if (old) map.jumpTo(s.state());
                 const previous=surface;
+                s.globe?.dispose();
+                s.globe=null;
                 surface=slot;
                 s.level=level;s.engine=next;
                 s.gestures?.setMap(map);
@@ -228,6 +230,7 @@
         s.release=()=>{
             generation++;
             clearTimeout(s.recovery);
+            s.globe?.dispose();
             s.gestures?.dispose();s.engine?.dispose();s.storage?.dispose();
             surface?.remove();
         };

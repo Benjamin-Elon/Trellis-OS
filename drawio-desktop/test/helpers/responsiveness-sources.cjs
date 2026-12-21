@@ -17,6 +17,7 @@ function sourceInventory(project) { // NEW
     for (const [relative, filename] of Object.entries({ 'package.json': 'package.json', 'mxClient.js': 'drawio/src/main/webapp/mxgraph/mxClient.js', 'index.html': 'drawio/src/main/webapp/index.html' })) inventory.set(relative, path.join(project, filename)); // CHANGE
     const locks = ['yarn.lock', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml'].filter(name => fs.existsSync(path.join(project, name))); // NEW
     if (!locks.length) throw new Error('Qualification requires the checkout dependency lockfile.'); // NEW
+    if (fs.existsSync(path.join(project, '.npmrc'))) inventory.set('.npmrc', path.join(project, '.npmrc'));
     for (const name of locks) inventory.set(name, path.join(project, name)); // NEW: freeze every actual dependency lock; additions, removals and changed bytes invalidate the candidate.
     /** Preserve existing frozen aliases while covering every other editor resource and plugin. */ // CHANGE
     function resources(directory, prefix = '') { // CHANGE

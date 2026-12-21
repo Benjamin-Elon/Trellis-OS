@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const source = fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-member-hub.js'), 'utf8'); // NEW
 const { assertButtonContract } = require('./helpers/button-contract.cjs'); // CHANGE
 const settle = () => new Promise(resolve => setTimeout(resolve, 30)); // NEW
-function fixture(t, { profiles = false } = {}) { // NEW
+function fixture(t, { profiles = false, editor } = {}) { // NEW
     const dom = new JSDOM('<!doctype html><button id="account">Alex</button><textarea id="editor">Unsaved garden draft</textarea>', { url: 'https://trellis.test', runScripts: 'outside-only', pretendToBeVisual: true });
     t.after(() => dom.window.close()); const w = dom.window, calls = [], listeners = {}, group = { key: 'garden-key', kind: 'project', id: 'garden', name: 'Willow Garden', count: 1, canSend: true, canManageAccess: false };
     let identity = { identityId: 'alex', username: 'Alex', generation: 1 }, count = 1;
@@ -27,12 +27,53 @@ function fixture(t, { profiles = false } = {}) { // NEW
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8')); // NEW
     w.Draw = { loadPlugin() {} }; w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8')); // CHANGE: exercise the real shared style contract.
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js/trellis-quickstart-catalog.js'), 'utf8')); // NEW
-    w.eval(source); const ui = { getCurrentFile: () => null }, controller = w.TrellisMemberHub.install(ui), anchor = w.document.getElementById('account'); controller.bind(anchor);
+    w.eval(source); const ui = { getCurrentFile: () => null, editor }, controller = w.TrellisMemberHub.install(ui), anchor = w.document.getElementById('account'); controller.bind(anchor);
     const click = label => { const control = [...w.document.querySelectorAll('.trellis-member-hub button')].find(button => button.textContent.trim().startsWith(label)); assert.ok(control, 'missing button: ' + label); control.click(); };
     return { w, ui, controller, anchor, click, calls, listeners, identity: value => { identity = value; } }; // CHANGE
 } // NEW
 
 /** Directory fixtures expose only already-authorized data while exercising the production controller. */ // NEW
+test('editor Share follows selection even without Manage access, then hands focus to the invitation', async t => {
+    let notifySelection, reason = 'Select at least one area.', project = null;
+    const selection = { addListener(key, fn) { assert.equal(key, 'change'); notifySelection = fn; }, removeListener(fn) { assert.equal(fn, notifySelection); notifySelection = null; } };
+    const f = fixture(t, { editor: { graph: { getSelectionModel: () => selection } } });
+    const opened = [], share = {
+        isEnabled: () => !reason,
+        getAvailability: () => ({ ok: !reason, reason }),
+        funct() { opened.push({ visible: f.controller.getState().visible, focus: f.w.document.activeElement }); }
+    };
+    f.ui.actions = { get: key => key === 'trellisShareGardenProject' ? share : null };
+    f.ui.getCurrentFile = () => project;
+    f.anchor.classList.add('trellis-users-login-button');
+    await settle();
+    await f.controller.open({ anchor: f.anchor });
+    const findShare = () => f.w.document.querySelector('[data-trellis-quickstart="share"]');
+    assert.equal(findShare(), null, 'no selection sharing without an open file');
+    project = {};
+    await f.controller.open({ anchor: f.anchor });
+    assert.equal(f.anchor.dataset.trellisQuickstart, 'member-hub');
+    const control = findShare();
+    assert.equal(control.textContent, 'Share selected areas');
+    assert.ok(control.querySelector('svg[aria-hidden="true"]'));
+    assert.equal(control.disabled, true);
+    assert.equal(control.getAttribute('aria-description'), reason);
+    reason = 'Invitation access denied.';
+    notifySelection();
+    assert.equal(control.title, reason);
+    control.click();
+    assert.equal(opened.length, 0);
+    reason = '';
+    f.w.dispatchEvent(new f.w.Event('trellisUsersStoreChanged'));
+    assert.equal(control.disabled, false);
+    assert.equal(control.hasAttribute('aria-description'), false);
+    control.focus();
+    control.click();
+    await settle();
+    assert.deepEqual(opened, [{ visible: false, focus: f.anchor }]);
+    for (const dispose of f.ui.destroyFunctions) dispose();
+    assert.equal(notifySelection, null);
+});
+
 test('Messages routes current-project drafts to its existing workflow and preserves the inbox return state', async t => { // NEW
     const f = fixture(t), file = {}; f.ui.getCurrentFile = () => file; f.ui.editor = {graph: {__trellisReferences: {}}}; let opened = 0; f.w.Trellis = {users: {openWorkflowMessagesDialog() {opened++; return {ok: true};}}}; await settle(); await f.controller.open({view: 'inbox', groupKey: 'garden-key'}); // NEW
     f.click('Reference changes in current project'); await settle(); assert.equal(opened, 1); assert.equal(f.controller.getState().visible, false); await f.controller.open(); assert.equal(f.controller.getState().view, 'inbox'); // NEW

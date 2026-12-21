@@ -20,7 +20,7 @@ function exchangeDashboardSource() { // NEW
         function refreshCanvasViewControls() {} function scheduleViewportToolbarRefresh() {} // CHANGE
         function handleCanvasPreferenceStorage() {} function closeCanvasViewOptions() {} // CHANGE
         function handlePlanButtonFlashRequested() {} function handleDashboardDiagramOpened() {} // CHANGE: omitted metrics/startup subsystems have no resources in this toolbar-only fixture.
-        const IRRIGATION_MODE_CHANGED_EVENT = 'trellisIrrigationModeChanged', PLAN_BUTTON_FLASH_EVENT = 'usl:yearPlanButtonFlashRequested'; // CHANGE
+        const PLAN_BUTTON_FLASH_EVENT = 'usl:yearPlanButtonFlashRequested'; // CHANGE
         const planButtonFlashTimersByModuleId = new Map(), pendingPlanButtonFlashByModuleId = new Map(), toolbarBoundsObserver = null, model = { removeListener() {} }; // CHANGE
         graph.getSelectionModel ||= () => null; // CHANGE: native selection disposal is covered by plugin-disposal-native.
         function dashboardDiagramIsOpen() { return true; } function resolveDashboardToolbarContext() { return lastToolbarContext; } // NEW

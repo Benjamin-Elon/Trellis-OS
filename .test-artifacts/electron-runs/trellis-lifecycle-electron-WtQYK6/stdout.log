@@ -1,0 +1,4 @@
+
+LIFECYCLE_READY: 1
+LIFECYCLE_EXIT: {"ready":true,"windows":1,"initialized":1,"alive":0,"handles":["Pipe","Socket","Socket","ChildProcess"]}
+LIFECYCLE_NATIVE_QUIT

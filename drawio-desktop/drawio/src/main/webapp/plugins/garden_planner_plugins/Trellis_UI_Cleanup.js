@@ -1308,7 +1308,11 @@ Draw.loadPlugin(function (ui) {
         file: [ // CHANGE
             'trellisGardenProjects', 'save', '-', // CHANGE
             { label: 'Export & Print', items: [{ custom: 'gardenExport' }, { menu: 'exportAs', label: 'Export Diagram' }, { menu: 'embed' }, '-', 'print'] }, // CHANGE: paper setup belongs to the print job.
-            { label: 'Sharing & Sync', items: ['trellisUsers', 'trellisCanvasSync', 'trellisIncomingChanges'] }, // CHANGE
+            { label: 'Sharing & Sync', items: [
+                'trellisUsers',
+                ...(window.trellisMemberHub && window.TrellisMemberHub && window.trellisIdentity ? [] : ['trellisAccessMessages', 'trellisShareGardenProject']),
+                'trellisCanvasSync', 'trellisIncomingChanges'
+            ] },
             { label: 'File Tools', items: ['saveAs', 'import', 'properties'] }, { additional: true }, '-', 'trellisHome' // CHANGE: inventories own equipment access; Home follows even unclassified commands.
         ], // CHANGE
         edit: [ // CHANGE
@@ -1429,7 +1433,12 @@ Draw.loadPlugin(function (ui) {
     }
 
     /** Explain facts we can establish; native actions without a reason retain an honest fallback. */ // CHANGE
-    function unavailableActionReason(actionKey) { // CHANGE
+    function unavailableActionReason(actionKey) {
+        if (actionKey === 'trellisShareGardenProject') {
+            const reason = getAction(actionKey)?.getAvailability?.()?.reason;
+            if (reason) return reason;
+        }
+        if (actionKey === 'trellisAccessMessages') return 'Select a garden to review access messages.';
         if (actionKey === 'undo' && ui.canUndo && !ui.canUndo()) return 'There are no changes to undo.'; // CHANGE
         if (actionKey === 'redo' && ui.canRedo && !ui.canRedo()) return 'There are no changes to redo.'; // CHANGE
         const graph = ui.editor && ui.editor.graph; // CHANGE
@@ -1451,7 +1460,8 @@ Draw.loadPlugin(function (ui) {
             catch (error) { ui.handleError?.(error); } // CHANGE: retain the native menu's synchronous error reporting.
         }, parent || null, null, enabled); // CHANGE
         if (row) { // CHANGE
-            row.setAttribute('aria-disabled', String(!enabled)); // CHANGE
+            row.setAttribute('aria-disabled', String(!enabled));
+            if (actionKey === 'trellisShareGardenProject') row.setAttribute('data-trellis-quickstart', 'share');
             if (ui.menus && ui.menus.addShortcut) ui.menus.addShortcut(row, action, menu.hideShortcuts); // CHANGE: unavailable explanations take precedence over shortcut tooltips below.
             if (!enabled) { // CHANGE
                 const reason = unavailableActionReason(actionKey); // CHANGE

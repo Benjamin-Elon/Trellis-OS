@@ -157,7 +157,7 @@ The separate shared run `full-20261215-201215` reported changing source inputs. 
 
 ## How to verify the next candidate
 
-Use a clean dependency installation from the locked Yarn graph and a supported Python executable in `PYTHON`. Use a dedicated test profile and one unchanged source snapshot. Run the native scenarios serially. Retain the original failure reports even when a retry passes.
+Run `npm ci` followed by `npm run electron:install`. Set `PYTHON` to a supported Python executable. Use a dedicated test profile and one unchanged source snapshot. Run the native scenarios serially. Retain the original failure reports even when a retry passes.
 
 1. Run `node scripts/prepare-terms.mjs --check` and `node scripts/audit-product.mjs A B`. Recheck task ownership, permission changes, old frames, annual totals, and occupancy after reopening.
 2. Set `TRELLIS_SYNCTHING_RUNTIME_TEST=1` and `TRELLIS_PROOF_NATIVE_TEST=1`. Run `node --test --test-concurrency=1 test/trellis-proof-native.test.mjs test/trellis-coordination-runtime.test.mjs test/trellis-peer-runtime.test.mjs test/trellis-garden-communities-runtime.test.mjs test/trellis-hosted-pilot-runtime.test.mjs`. The isolated fixtures use QUIC by default. Repeat the shared loopback cases with `TRELLIS_TEST_LOOPBACK_PROTOCOL=tcp`. Keep TCP and remote-device evidence separate. Clear the overrides afterward.

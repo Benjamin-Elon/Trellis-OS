@@ -604,7 +604,7 @@ for (const topic of ['projects', 'history', 'structures', 'roadmap']) test('reti
 test('dashboard registration follows supported workspaces without adding help buttons', async () => { // CHANGE
     const f = fixture(); await f.flush(); f.w.ui = f.ui; f.w.eval(require('./helpers/contextual-dashboard-fixture.cjs').contextualDashboardSource()); // CHANGE
     const toolbar = f.w.exchangeDashboard.mount(), team = f.cell('team-help', { team_module: '1' }, f.parent); f.select(team); f.w.exchangeDashboard.render('team'); await f.flush(); // CHANGE
-    assert.equal(toolbar.leftControls.querySelector('[data-trellis-quickstart-help]'), null); assert.equal(f.w.TrellisQuickstartCatalog.resolveRegistration(toolbar.leftControls).section, 'team'); // CHANGE
+    assert.equal(toolbar.controls.querySelector('[data-trellis-quickstart-help]'), null); assert.equal(f.w.TrellisQuickstartCatalog.resolveRegistration(toolbar.controls).section, 'team'); // CHANGE
 }); // CHANGE
 
 test('allocation Guide layout still opens the creator layout stage and counts a committed bed without a contextual layout topic', async () => { // NEW
@@ -1293,6 +1293,30 @@ test('corrupt progress is recoverable and failed storage reports session-only pr
     const f=fixture({storage:{'trellis.quickstart.v1:identity:alice':'{broken'}}); await start(f); assert.doesNotMatch(f.text(),/cannot be restored/); // CHANGE: retired progress keys are ignored.
     Object.defineProperty(Object.getPrototypeOf(f.w.localStorage), 'setItem', { value() { throw new Error('full'); } }); // NEW
     f.press('Collapse'); await f.flush(); f.press('Expand'); await f.flush(); assert.match(f.text(), /could not be saved/); // CHANGE
+});
+
+test('walkthrough follows irrigation design, the Member Hub invitation and its Project menu fallback', async () => {
+    const f = fixture();
+    await start(f);
+    f.select(f.garden);
+    const design = f.target('irrigation'), hub = f.target('member-hub');
+    await stage(f, 'irrigation');
+    assert.match(f.text(), /Enter Irrigation Design Mode/);
+    assert.ok(design.classList.contains('trellis-quickstart-target'));
+    await stage(f, 'people');
+    assert.match(f.text(), /Open Member Hub and choose Share selected areas/);
+    assert.ok(hub.classList.contains('trellis-quickstart-target'));
+    const panel = f.w.document.createElement('section');
+    panel.className = 'trellis-member-hub';
+    panel.dataset.quickstartSection = 'accounts';
+    const share = f.target('share', 'button', panel);
+    f.w.document.body.append(panel);
+    await f.flush();
+    assert.ok(share.classList.contains('trellis-quickstart-target'));
+    panel.remove();
+    hub.remove();
+    await f.flush();
+    assert.match(f.text(), /In Project, open Sharing and Sync and choose Share selected areas/);
 });
 
 test('irrigation can highlight source and bed cells before their contextual controls exist', async () => { // NEW

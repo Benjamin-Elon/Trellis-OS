@@ -8,28 +8,27 @@ async function observeRenderer(contents, source, fallback = false) { // NEW
     } catch (_) { return fallback; } // NEW: navigation/destruction remains an unavailable observation, never a successful assertion.
     finally { clearTimeout(timer); } // NEW: settled observations leave no fixture-owned timer.
 } // NEW
-// A hidden Chromium window may temporarily lose its display surface during a resize or restart.
+
+// Windows Electron 45 can discard a hidden native window's display surface across restart.
+// Install before loading the production entry. An explicit fixture mode still takes priority.
+function prepareHiddenCapture() {
+    const mode = process.env.TRELLIS_PHASE5_HIDDEN;
+    if (mode === '1' || (mode == null && process.platform === 'win32' && parseInt(process.versions.electron, 10) >= 45)) {
+        require('./phase5-hidden-windows.cjs');
+    }
+}
+
 async function captureHiddenFrame(contents) {
-    if (contents.isOffscreen?.()) {
+    let frame;
+    if (contents.isOffscreen()) {
         // Offscreen renderers publish their own frames and may have no display surface at all.
         const painted = require('node:events').once(contents, 'paint', { signal: AbortSignal.timeout(OBSERVATION_MS) });
         contents.invalidate();
-        const [, , image] = await painted;
-        if (image.isEmpty()) throw new Error('Offscreen renderer returned an empty frame');
-        return image;
+        [, , frame] = await painted;
+    } else {
+        frame = await contents.capturePage(undefined, { stayHidden: true, stayAwake: true });
     }
-    const deadline = Date.now() + OBSERVATION_MS;
-    for (;;) {
-        try {
-            const frame = await contents.capturePage(undefined, { stayHidden: true, stayAwake: true });
-            if (!frame.isEmpty()) return frame;
-            if (Date.now() >= deadline) throw new Error('Hidden renderer returned an empty frame');
-        } catch (error) {
-            if (Date.now() >= deadline || contents.isDestroyed() ||
-                !/Current display surface not available for capture|UnknownVizError/.test(error.message)) throw error;
-        }
-        contents.invalidate();
-        await new Promise(resolve => setTimeout(resolve, 50));
-    }
+    if (frame.isEmpty()) throw new Error('Hidden renderer returned an empty frame');
+    return frame;
 }
-module.exports = { observeRenderer, captureHiddenFrame, OBSERVATION_MS };
+module.exports = { observeRenderer, prepareHiddenCapture, captureHiddenFrame, OBSERVATION_MS };

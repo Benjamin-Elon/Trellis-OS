@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Validate tag and package version
+      - name: Validate tag, package and lockfile versions
         id: package
         shell: bash
         run: |
@@ -62,6 +62,12 @@ jobs:
             exit 1
           fi
 
+          node --input-type=module -e '
+            import { validateLockVersion } from "./drawio-desktop/scripts/release-prepare.mjs";
+            import lock from "./drawio-desktop/package-lock.json" with { type: "json" };
+            validateLockVersion(lock, process.argv[1]);
+          ' "${version}"
+
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
@@ -80,12 +86,11 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Install Yarn
-        run: npm install -g yarn@1.22.22
-
       - name: Install dependencies
         working-directory: drawio-desktop
-        run: yarn install --frozen-lockfile
+        run: |
+          npm ci
+          npm run electron:install
 
       - name: Install icon test Python dependencies
         working-directory: drawio-desktop
@@ -98,7 +103,7 @@ jobs:
 
       - name: Run tests
         working-directory: drawio-desktop
-        run: dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" yarn test # CHANGE: retain normal sandboxing and propagate the suite's exit status.
+        run: dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24 -nolisten tcp" npm test # CHANGE: retain normal sandboxing and propagate the suite's exit status.
 
   release-init:
     name: Create draft release
@@ -155,19 +160,19 @@ jobs:
         include:
           - name: Windows x64
             os: windows-latest
-            command: yarn run release-win
+            command: npm run release-win
           - name: Windows arm64 # NEW: package the architecture-specific service on this release target too.
             os: windows-latest
-            command: yarn run release-win-arm64
+            command: npm run release-win-arm64
           - name: Linux
             os: ubuntu-latest
-            command: yarn run release-linux
+            command: npm run release-linux
           - name: macOS x64
             os: macos-15-intel
-            command: yarn run release-mac-x64
+            command: npm run release-mac-x64
           - name: macOS arm64
             os: macos-15
-            command: yarn run release-mac-arm64
+            command: npm run release-mac-arm64
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -188,17 +193,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsecret-1-dev icnsutils graphicsmagick xz-utils rpm
 
-      - name: Install Yarn
-        run: npm install -g yarn@1.22.22
-
       - name: Install dependencies
         working-directory: drawio-desktop
-        run: yarn install --frozen-lockfile
+        run: |
+          npm ci
+          npm run electron:install
 
       # NEW: binaries are deliberately ignored in Git and never downloaded by the installed application.
       - name: Prepare verified Syncthing distributions
         working-directory: drawio-desktop
-        run: yarn run syncthing:prepare --all
+        run: npm run syncthing:prepare -- --all
 
       - name: Verify bundled Syncthing transport
         working-directory: drawio-desktop

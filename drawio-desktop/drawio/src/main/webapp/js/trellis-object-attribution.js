@@ -61,6 +61,10 @@
         graph.container.addEventListener('mouseleave', () => { hovered = null; render(); });
         graph.getSelectionModel?.().addListener('change', render);
         graph.addListener?.('trellisModuleLayoutChanged', render);
+        graph.addListener?.('trellisLocalFoldsRendered', () => {
+            // Garden Scale renders attribution after updating the dimension chip, when installed.
+            if (!graph.__gardenScaleController) render();
+        });
         model.addListener?.('change', render);
         for (const event of ['scale', 'translate', 'scaleAndTranslate']) graph.view?.addListener?.(event, render);
         root.TrellisPreferences.install(ui).subscribe(() => { preferences.clear(); render(); }); // NEW

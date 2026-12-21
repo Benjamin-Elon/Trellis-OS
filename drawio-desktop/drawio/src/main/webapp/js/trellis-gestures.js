@@ -4,7 +4,7 @@
 
     const pinchTolerance=4; // CSS pixels of separation change before zoom begins.
     const wheelPixelsPerZoomLevel=200; // A 100-pixel wheel step changes the map zoom by 0.5.
-
+    const markers='.trellis-location-pin,.trellis-map-pin,.trellis-placement-graph,.trellis-return-earth';
 
     function diagramMove(graph, from, to, factor) {
         const box=graph.container, view=graph.view;
@@ -43,7 +43,7 @@
         }
     }
 
-    function install({box,graph,host,overlay,map,enabled=()=>true,onBlankTap}) {
+    function install({box,graph,host,overlay,map,enabled=()=>true,onBlankTap,onMapMove}) {
         const events=new AbortController(), touches=new Map();
         const on=(node,name,fn)=>node.addEventListener(name,fn,{capture:true,passive:false,signal:events.signal});
         const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
@@ -51,13 +51,13 @@
             const r=box.getBoundingClientRect();
             return {x:e.clientX-r.left,y:e.clientY-r.top};
         };
-        const move=(from,to,factor=1)=>{
-            if (map) mapMove(map,box,from,to,factor);
-            else diagramMove(graph,from,to,factor);
+        const move=(from,to,factor=1,fresh=false)=>{
+            if (!map) return diagramMove(graph,from,to,factor);
+            if (!onMapMove?.(Math.log2(factor),fresh)) mapMove(map,box,from,to,factor);
         };
         // Send the first step immediately. Accumulate fractional deltas from faster
         // devices until the next frame, including reversals and momentum.
-        let wheelFrame=0, wheelX=0, wheelY=0;
+        let wheelFrame=0, wheelX=0, wheelY=0, lastZoomWheel=-Infinity;
         function cancelWheel() {
             if (wheelFrame) cancelAnimationFrame(wheelFrame);
             wheelFrame=wheelX=wheelY=0;
@@ -87,7 +87,10 @@
             if (zoom) {
                 const p=local(e);
                 if (dy) {
-                    move(p,p,2**Math.max(-1,Math.min(1,-dy/wheelPixelsPerZoomLevel)));
+                    // Treat trackpad momentum as part of the gesture that reached the zoom limit.
+                    const fresh=e.timeStamp-lastZoomWheel>250;
+                    lastZoomWheel=e.timeStamp;
+                    move(p,p,2**Math.max(-1,Math.min(1,-dy/wheelPixelsPerZoomLevel)),fresh);
                 }
             } else if (dx || dy) {
                 const horizontal=e.shiftKey && !dx;
@@ -139,10 +142,11 @@
             if (!owned || (multi && touches.size!==2)) return;
             const next=sample();
             // Coalesce alternating pointer moves. Keep a fixed baseline through finger jitter.
-            if (multi && Math.abs(next.span-previous.span)>pinchTolerance) pinching=true;
+            const fresh=multi && !pinching && Math.abs(next.span-previous.span)>pinchTolerance;
+            if (fresh) pinching=true;
             const factor=pinching?next.span/previous.span:1;
             if (factor!==1 || next.point.x!==previous.point.x || next.point.y!==previous.point.y)
-                move(previous.point,next.point,factor);
+                move(previous.point,next.point,factor,fresh);
             previous={point:next.point,span:pinching?next.span:previous.span};
         }
         function cancelDrag() {
@@ -156,6 +160,7 @@
         }
         function reset() {
             cancelWheel();
+            lastZoomWheel=-Infinity;
             mouse=null;
             cancelAnimationFrame(frame);
             frame=0;
@@ -176,7 +181,7 @@
             const id=e.pointerId,p=local(e);
             if (!touches.size) {
                 suppressed.clear();
-                const marker=e.target.closest('.trellis-location-pin,.trellis-map-pin,.trellis-placement-graph');
+                const marker=e.target.closest(markers);
                 const overGraph=graph && box.contains(e.target);
                 const object=overGraph && map && objectAt(e,p);
                 owned=!!map && !marker && !object;
@@ -245,7 +250,7 @@
             // Scheduling owns preview gestures on a fixed surface, including over a live map.
             if (graph?.__trellisSchedulingMode?.isActive()) return;
             if (target.closest('.trellis-scheduling-canvas')) return;
-            const pin=target.closest('.trellis-map-pin,.trellis-location-pin,.trellis-placement-graph');
+            const pin=target.closest(markers);
             if (e.type==='pointerdown' && e.pointerType!=='touch' && pin?.matches('.trellis-placement-graph')) return;
             if (e.currentTarget===overlay && !pin) return;
             if (!pin && target.closest('input,select,textarea,[contenteditable="true"],[role="dialog"]') && !host?.contains(target)) return;

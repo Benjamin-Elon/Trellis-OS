@@ -251,9 +251,24 @@ function shutdownFixture(overrides = {}) { // NEW
     const context = { libraryMaps: { reset() {} }, regionalMaps:{cancelExpired(){}}, mapAuthorization:require('../src/main/trellis-service-work.js').createServiceWork('Map authorization'), waitUntil: require('../src/main/trellis-service-work.js').waitUntil, process: { pid: 1 }, sharingTray: { tray: native, dispose() { events.push('tray'); native.destroyed = true; } }, // NEW
         log: { info() {}, error() {}, warn() {} }, inviteMailService: { clear() { events.push('mail'); } }, clearInterval() {}, identityRefreshTimer: null, mobileGatewayService: null, deviceConnectionsService: null, invitationExchangesService: null, fieldWorker: null, memberHubService: null, journalService: null, eventsService: null, gardenCommunityService: null, // CHANGE: explicitly represent every optional owner used by the production stop adapter.
         sharingService: { stop: async () => { events.push('transport'); } }, identityTransports: new Map(), windowsRegistry: [], fileWatchRegistry: { unwatchWindow() {} }, historyService: { close() {} }, dbRegistry: new Map(), dbRegistryPaths: new Map(), ...overrides }; // NEW
+    context.mapCostChecks = require('../src/main/trellis-service-work.js').createServiceWork('Map network checks');
     context.disposeSharingTray = productionFunction('src/main/electron.js', 'disposeSharingTray', context); // NEW
     return { context, events, stop: productionFunction('src/main/electron.js', 'stopTrellisResources', context) }; // NEW
 } // NEW
+
+test('Quit waits for a running network cost helper alongside transport shutdown', async () => {
+    const f = shutdownFixture();
+    const probe = Promise.withResolvers();
+    const check = f.context.mapCostChecks.track(() => probe.promise);
+    const closing = f.stop({ deadline: Date.now() + 2500 }).then(() => f.events.push('closed'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(f.events.includes('transport'));
+    assert.ok(!f.events.includes('closed'));
+    assert.equal(f.context.mapCostChecks.stopped, true);
+    probe.resolve('unknown');
+    await Promise.all([check, closing]);
+    assert.ok(f.events.includes('closed'));
+});
 
 test('Quit drains an in-flight map authorization before stopping project verification', async () => {
     let resets = 0;

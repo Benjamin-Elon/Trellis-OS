@@ -5912,15 +5912,15 @@ test("public API is mode-focused while legacy path helpers remain isolated under
     ["deriveAssemblyPaths", "createAssemblyConnection", "bridgeSuggestionsForPorts"].forEach(name => assert.equal(typeof api.__test[name], "function", name));
 });
 
-test("irrigation planner registration and dashboard wiring remain present", () => {
+test("irrigation planner registration and garden inventory catalogue wiring remain present", () => {
     const appSource = fs.readFileSync(path.join(PROJECT_ROOT, "drawio/src/main/webapp/js/diagramly/App.js"), "utf8");
     const bundledSource = fs.readFileSync(path.join(PROJECT_ROOT, "drawio/src/main/webapp/js/app.min.js"), "utf8");
-    const dashboardSource = fs.readFileSync(path.join(PROJECT_ROOT, "drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Dashboard.js"), "utf8");
+    const inventorySource = fs.readFileSync(path.join(PROJECT_ROOT, "drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Inventories.js"), "utf8");
     const { registry } = require("../scripts/trellis-plugins.cjs");
     assertSourceIncludes(appSource, JSON.stringify(registry.gardenIrrigationPlanner), "App plugin registry");
     assertSourceIncludes(bundledSource, "gardenIrrigationPlanner", "Bundled plugin registry"); // CHANGE
     assertSourceOrder(publicPluginAssignment(bundledSource), "gardenEquipment", "gardenIrrigationPlanner", "Bundled public plugin list"); // CHANGE
-    assertSourceIncludes(dashboardSource, "openIrrigationPlannerForModule", "Dashboard launcher wiring"); // CHANGE
+    assertSourceIncludes(inventorySource, "openCatalogManager(options.garden)", "Inventory catalogue launcher"); // CHANGE
 });
 
 test('Quickstart reads required bed fields through native validation without saving the recipe', () => { // NEW

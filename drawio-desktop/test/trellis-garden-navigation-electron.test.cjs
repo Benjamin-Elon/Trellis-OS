@@ -1,7 +1,16 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const { runElectronFixture } = require('./helpers/electron-shutdown.cjs');
+const { runElectronFixture, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('./helpers/electron-shutdown.cjs');
 const path=require('node:path');
+
+const journeyTimeout=90000;
+test('globe journey is reversible and isolated from the saved Earth camera',
+    {timeout:journeyTimeout+PARENT_SHUTDOWN_MS+2*OUTER_MARGIN_MS}, async t=>{
+    const result=await runElectronFixture([require.resolve('./helpers/geographic-electron.cjs'),'--globe-journey'],
+        {timeout:journeyTimeout,signal:t.signal});
+    assert.equal(result.code,0,result.stdout+result.stderr);
+    assert.match(result.stdout,/PASS globe journey/);
+});
 
 for (const backend of ['globe','flat','software']) test('Zoom to fits all US states, the selected state and rotated gardens on '+backend,{timeout:280000},async ()=>{
     const env={...process.env};

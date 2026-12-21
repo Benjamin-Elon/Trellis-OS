@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,22 @@ const web = 'drawio/src/main/webapp/';
 const read = file => readFileSync(path.join(root, file), 'utf8');
 const plugin = id => read(web + manifest.registry[id]);
 const traverse = traverseModule.default || traverseModule;
+
+test('desktop installs and releases use the committed npm lockfile', () => {
+    assert.equal(existsSync(path.join(root, 'yarn.lock')), false, 'Remove the desktop yarn.lock');
+    const pkg = JSON.parse(read('package.json'));
+    const lock = JSON.parse(read('package-lock.json'));
+    assert.equal(lock.version, pkg.version);
+    assert.equal(lock.packages[''].version, pkg.version);
+    for (const group of ['dependencies', 'devDependencies']) {
+        assert.deepEqual(lock.packages[''][group], pkg[group]);
+    }
+    const workflows = '../.github/workflows/';
+    const files = readdirSync(path.join(root, workflows)).filter(name => /\.ya?ml$/.test(name)).map(name => workflows + name);
+    files.push('scripts/release-prepare.mjs', 'scripts/package-hosted-pilot.mjs', 'scripts/audit-product.mjs', 'deploy/Dockerfile.hosted');
+    for (const file of files) assert.doesNotMatch(read(file), /\byarn(?:pkg)?\b/i, file);
+    for (const [name, command] of Object.entries(pkg.scripts)) assert.doesNotMatch(command, /\byarn(?:pkg)?\b/i, name);
+});
 
 // Follow local static imports and re-exports without starting Electron, services or a database.
 test('main-process imports are acyclic and service utilities do not pull in a runtime', () => {

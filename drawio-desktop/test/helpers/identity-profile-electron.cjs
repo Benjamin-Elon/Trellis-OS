@@ -31,13 +31,20 @@ app.whenReady().then(async () => { // NEW
         await run('(' + setup.toString() + ')()'); await until('!!document.querySelector("[data-profile-name=username]")'); await run('profileUi.__trellisIdentityGate.chrome.trellisSplashVisualReady'); // NEW
         assert.equal(await run('TrellisIdentityGate.isReady(profileUi)'), false); assert.equal(await run('[...document.querySelectorAll("button")].some(button=>button.textContent==="Skip")'), false); // NEW
         const expected = {}; // NEW
+        const baseDensity = await run('devicePixelRatio');
+        async function resize(width, height, zoom) {
+            win.setContentSize(width, height);
+            win.webContents.setZoomFactor(zoom);
+            // Electron can acknowledge zoom before the renderer lays out the crop controls.
+            await until(`Math.abs(devicePixelRatio - ${baseDensity * zoom}) < 0.001 && Math.abs(innerWidth - ${width / zoom}) <= 1`);
+        }
         for (const [width, height, zoom] of [[1280, 900, 1], [360, 640, 1], [1280, 900, 1.5]]) { // NEW
-            win.setContentSize(width, height); await win.webContents.setZoomFactor(zoom); await openCrop(); await capture('signup-' + width + '-' + zoom); // NEW
+            await resize(width, height, zoom); await openCrop(); await capture('signup-' + width + '-' + zoom);
             const metrics = await geometry(); metrics.shapeStyle = await run("(()=>{const n=document.querySelector('[data-avatar-shape]'),s=getComputedStyle(n),i=n.firstChild.getBoundingClientRect();return [s.borderWidth,s.lineHeight,s.boxSizing,i.width,i.height]})()"); assert.deepEqual(metrics.photo.slice(0, 2), [58, 58]); assert.ok(metrics.handles.every(handle => handle[0] === 12 && handle[1] === 12), 'corner handles retain 12px geometry inside signup'); expected[width + '-' + zoom] = metrics; // CHANGE
             assert.equal(await run("(()=>{const form=document.querySelector('.trellis-profile-form'),panel=document.querySelector('.trellis-identity-gate-panel');return form.scrollWidth<=form.clientWidth+1&&panel.scrollWidth<=panel.clientWidth+1;})()"), true); // NEW
             await run("document.querySelector('[data-avatar-shape=circle]').click();document.querySelector('[data-avatar-action=cancel]').click();void 0"); assert.equal(await run("document.querySelector('.trellis-avatar-control').dataset.shape"), 'rounded'); // NEW
         } // NEW
-        await win.webContents.setZoomFactor(1); win.setContentSize(1280, 900); await openCrop(); // NEW
+        await resize(1280, 900, 1); await openCrop();
         const photoRect = await run("(()=>{const r=document.querySelector('.trellis-avatar-control').getBoundingClientRect();return{x:r.x,y:r.y};})()"); // NEW
         await run("window.cropBefore=document.querySelector('.trellis-avatar-control').trellisAvatarEdit.centerX;void 0"); // NEW
         win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(photoRect.x + 28), y: Math.round(photoRect.y + 28), button: 'left', clickCount: 1 }); win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(photoRect.x + 36), y: Math.round(photoRect.y + 28), button: 'left' }); win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(photoRect.x + 36), y: Math.round(photoRect.y + 28), button: 'left', clickCount: 1 }); // NEW
@@ -51,7 +58,7 @@ app.whenReady().then(async () => { // NEW
         await run("window.settingsHost=document.createElement('main');settingsHost.className='trellis-surfaces';settingsHost.dataset.trellisSurfaceTheme='parchment';settingsHost.style.cssText='box-sizing:border-box;width:min(520px,100vw);height:100vh;overflow:auto;padding:20px;font:14px Arial;background:#fbf8ed';document.body.append(settingsHost);window.cleanSettings=TrellisProfileUI.mountSettings(settingsHost);void 0"); await until('!!document.querySelector("[data-profile-name=nickname]")'); // CHANGE: compare the same surface theme used by the signup gate.
         assert.equal(await run("document.querySelector('[data-profile-field=displayName]').value"), 'Garden friend'); // NEW
         for (const [width, height, zoom] of [[1280, 900, 1], [360, 640, 1], [1280, 900, 1.5]]) { // NEW
-            win.setContentSize(width, height); await win.webContents.setZoomFactor(zoom); await openCrop(); await capture('settings-' + width + '-' + zoom); const metrics = await geometry(), signup = expected[width + '-' + zoom]; // NEW
+            await resize(width, height, zoom); await openCrop(); await capture('settings-' + width + '-' + zoom); const metrics = await geometry(), signup = expected[width + '-' + zoom];
             assert.deepEqual(metrics.photo, signup.photo); assert.deepEqual(metrics.handles, signup.handles); const shapeStyle = await run("(()=>{const n=document.querySelector('[data-avatar-shape]'),s=getComputedStyle(n),i=n.firstChild.getBoundingClientRect();return [s.borderWidth,s.lineHeight,s.boxSizing,i.width,i.height]})()"); assert.deepEqual(metrics.shapes, signup.shapes, JSON.stringify({ viewport: [width, height, zoom], signup: signup.shapeStyle, settings: shapeStyle })); assert.deepEqual(metrics.actions.map(action => action.slice(1)), signup.actions.map(action => action.slice(1)), 'crop button height and styling match regardless of host width'); // CHANGE
             await run("document.querySelector('[data-avatar-action=cancel]').click();void 0"); // NEW
         } // NEW

@@ -4,6 +4,8 @@ The desktop renderer uses bundled assets and the strict-CSP MapLibre build. It d
 
 ## Credits and redistribution
 
+- The decorative sky, stardust, Moon and Mars in `atlas/` are original AI-generated illustrations from the Trellis globe design study, encoded as WebP. The inscription is a separate SVG. These illustrations and their relative scales are decorative.
+
 - [USDA National Agriculture Imagery Program](https://apps.geo.fpac.usda.gov/geo-imagery/rest/services/naip/conus_naip/ImageServer) supplies natural-color US imagery from the current public mosaic. Acquisition dates and resolution vary. [USDA public domain information](https://www.fpacbc.usda.gov/geospatial-services/customer-services).
 - [ESA WorldCover Sentinel-2 RGBNIR annual composite](https://registry.opendata.aws/esa-worldcover-vito-composites/), approximately 10 m. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Trellis extracts visible bands, adjusts colors, reprojects to Web Mercator and tiles the result. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The imagery is downloaded by byte range from the public ESA WorldCover S2 bucket. No imagery from these two providers ships in the application.
 

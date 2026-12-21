@@ -42,7 +42,7 @@
                 for (const [depth,place] of [area.country,area.region,area.city].entries()) {
                     const label=place?.name || 'Unassigned '+kinds[depth];
                     parent=child(parent,depth,place?.id??null,depth===2 && place?'Near '+label:label);
-                    if (depth<2 && place) parent.placeId=place.id;
+                    if (place) parent.placeId=place.id;
                     path.push(parent);
                 }
                 if (community) {
@@ -50,6 +50,7 @@
                     path.push(parent);
                 }
                 const project=child(parent,4,diagramId,source.name);
+                project.diagramId=diagramId;
                 project.independent=!community;
                 project.current=diagramId===id && !blocked?.has(diagramId);
                 const identity=item?.key ?? (item?.cell?.id!=null ?
@@ -71,6 +72,38 @@
         }
         levels[3].push(...levels[4].filter(p=>p.independent));
         return levels;
+    }
+    // Rank project access across the entire globe, including the far side. A
+    // project may have separate pins in several cities of the same country.
+    function earthDestination(levels,{lng,lat}) {
+        const candidates=[],rad=Math.PI/180,cos=Math.cos(lat*rad);
+        for (const country of levels[0]) {
+            if (country.placeId==null) continue;
+            const ids=new Set(),regions=new Set(),cities=new Set();
+            let current=false,nearest=Infinity;
+            for (const region of country.children) for (const city of region.children) {
+                const projects=city.children.flatMap(n=>n.kind==='community'?n.children:n);
+                for (const project of projects) for (const garden of project.children) {
+                    if (garden.published) continue;
+                    ids.add(project.diagramId);
+                    current ||= project.current;
+                    regions.add(region);
+                    cities.add(city);
+                    // The haversine orders great-circle distances across the date line too.
+                    const [x,y]=garden.coord;
+                    const d=Math.sin((y-lat)*rad/2)**2+cos*Math.cos(y*rad)*Math.sin((x-lng)*rad/2)**2;
+                    nearest=Math.min(nearest,d);
+                }
+            }
+            if (!ids.size) continue;
+            const [region]=regions,[city]=cities;
+            const node=cities.size===1 && city.placeId!=null ? city :
+                regions.size===1 && region.placeId!=null ? region : country;
+            candidates.push({node,count:ids.size,current,nearest});
+        }
+        candidates.sort((a,b)=>b.count-a.count || b.current-a.current || a.nearest-b.nearest ||
+            a.node.key.localeCompare(b.node.key));
+        return candidates[0]?.node;
     }
     function details(node) {
         const n=node.children.length;
@@ -118,5 +151,5 @@
         }
         return markers;
     }
-    root.TrellisMapHierarchy={build,level,zooms,details,layout};
+    root.TrellisMapHierarchy={build,level,zooms,details,layout,earthDestination};
 })(typeof window==='undefined'?globalThis:window);

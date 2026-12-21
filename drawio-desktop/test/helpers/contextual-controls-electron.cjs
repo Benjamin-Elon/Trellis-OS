@@ -1,12 +1,20 @@
 /** Use an isolated hidden browser and the production toolbar source; no live projects or accounts. */ // CHANGE
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict'), { app, BrowserWindow } = require('electron'); // CHANGE
+const { pathToFileURL } = require('node:url');
 const { contextualDashboardSource } = require('./contextual-dashboard-fixture.cjs'); // CHANGE
-const project = path.resolve(__dirname, '../..'), output = path.join(project, '.test-artifacts/contextual-controls'); // CHANGE
+const project = path.resolve(__dirname, '../..'), webapp = path.join(project, 'drawio/src/main/webapp'), output = path.join(project, '.test-artifacts/contextual-controls'); // CHANGE
 const profile = path.join(app.getPath('temp'), 'trellis-contextual-controls-' + process.pid); fs.mkdirSync(profile, { recursive: true }); app.setPath('userData', profile); app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-gpu'); app.commandLine.appendSwitch('in-process-gpu'); // CHANGE
 app.whenReady().then(async () => { // CHANGE
     const win = new BrowserWindow({ show: false, width: 1280, height: 800, webPreferences: { sandbox: false, backgroundThrottling: false } }); // CHANGE
+    win.webContents.on('console-message', event => { if (event.level === 'error') console.error('Renderer: ' + event.message); });
     const run = source => win.webContents.executeJavaScript(source), settle = () => run('new Promise(resolve=>setTimeout(resolve,50))'); // CHANGE
     async function capture(name) { await settle(); await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }); fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); } // CHANGE
+    async function press(keyCode) {
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode });
+        if (keyCode === 'Enter') win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' });
+        win.webContents.sendInputEvent({ type: 'keyUp', keyCode });
+        await settle();
+    }
     /** Verify the rendered text position as well as the layout that centres it. */ // CHANGE
     async function assertYearCentered() { // CHANGE
         const layout = await run(`(() => { const label = toolbar.yearLabel, style = getComputedStyle(label), box = label.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(label); const text = range.getBoundingClientRect(); return { display: style.display, alignItems: style.alignItems, justifyContent: style.justifyContent, height: box.height, horizontalOffset: Math.abs((box.left + box.right - text.left - text.right) / 2) }; })()`); // CHANGE
@@ -15,14 +23,35 @@ app.whenReady().then(async () => { // CHANGE
     } // CHANGE
     try { // CHANGE
         fs.mkdirSync(output, { recursive: true }); // CHANGE
-        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><style>body{margin:0;background:#f5f0e7;font:13px Arial}#dashboard-host{width:100%;height:calc(100vh - 28px);position:relative}</style><input id="outside" aria-label="Outside toolbar"><div id="dashboard-host"></div>')); // CHANGE
+        await win.loadURL('data:text/html,' + encodeURIComponent('<!doctype html><base href="' + pathToFileURL(webapp + path.sep).href + '"><style>body{margin:0;background:#f5f0e7;font:13px Arial}#dashboard-host{width:100%;height:calc(100vh - 28px);position:relative}</style><input id="outside" aria-label="Outside toolbar"><div id="dashboard-host"></div>')); // CHANGE
         await run(`window.Draw={loadPlugin(){}}; window.ui={editor:{graph:{destroy(){},removeListener(){},getSelectionCells:()=>[{id:'selected'}]}},removeListener(){},getCurrentFile:()=>({isModified:()=>false})};window.mxEvent={addListener:(node,type,handler)=>node.addEventListener(type,handler),consume(event){event.preventDefault();event.stopPropagation();}};void 0;`); // CHANGE
-        await run((fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'))); // CHANGE
-        await run(`window.Trellis.users={isEnabled:()=>true,isLoggedIn:()=>true,getEligibleShareScopes:()=>({ok:true}),canInviteScopes:()=>({ok:true})};window.Trellis.sharing={getInfo:()=>({managed:true})};window.contextualBoards=[{id:'one',label:'One'},{id:'two',label:'Two'}];`); // CHANGE
+        await run(require('./fixture-source.cjs').pluginRuntime());
+        for (const script of ['js/trellis-personal-preferences.js', 'plugins/garden_planner_plugins/Trellis_UI_Cleanup.js', 'plugins/garden_planner_plugins/Trellis_Inventories.js']) {
+            await run(fs.readFileSync(path.join(webapp, script), 'utf8'));
+        }
+        await run(`window.contextualBoards=[{id:'one',label:'One'},{id:'two',label:'Two'}];
+            window.Trellis.sharing = { getSyncSummary: () => ({ tone: 'green', statusText: 'Syncing normally' }) };
+            window.catalogues = [];
+            ui.editor.graph.__trellisIrrigationPlanner = { openCatalogManager(garden) { catalogues.push(garden.id); } }; void 0;`);
         await run(contextualDashboardSource()); await run(`window.toolbar=exchangeDashboard.mount();exchangeDashboard.render('garden');void 0;`); await capture('garden-desktop'); // CHANGE
         await assertYearCentered(); // CHANGE: initial render must retain the label's flex layout.
-        win.webContents.focus(); await run('toolbar.workspaceTasksBtn.focus()'); win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await settle(); // CHANGE
-        assert.equal(await run(`toolbar.planBtn.style.display==='none'&&toolbar.workspaceTasksBtn.getAttribute('aria-pressed')==='true'&&!toolbar.shareBtn.disabled`), true); // CHANGE
+        assert.deepEqual(await run(`[...toolbar.leftControls.children].filter(node => node.getClientRects().length).slice(-4).map(node => node.textContent)`), ['Plan', 'Allocate', 'Inventories ▾', 'The Grand Exchange']);
+        assert.equal(await run('toolbar.rightActions.innerText'), 'Sync');
+        assert.equal(await run('toolbar.syncBtn.getBoundingClientRect().top === toolbar.planBtn.getBoundingClientRect().top'), true);
+        win.webContents.focus();
+        await run('toolbar.equipmentBtn.focus()');
+        await press('Enter');
+        assert.equal(await run('document.activeElement.textContent'), 'Equipment');
+        await press('Tab');
+        await press('Tab');
+        assert.equal(await run('document.activeElement.textContent'), 'Irrigation');
+        await capture('garden-inventories');
+        await press('Enter');
+        assert.deepEqual(await run('catalogues'), ['garden']);
+        assert.equal(await run('document.activeElement === toolbar.equipmentBtn'), true);
+        await run('toolbar.workspaceTasksBtn.focus()');
+        await press('Enter');
+        assert.equal(await run(`toolbar.planBtn.style.display==='none'&&toolbar.workspaceTasksBtn.getAttribute('aria-pressed')==='true'&&toolbar.syncBtn.getClientRects().length>0&&!toolbar.syncBtn.disabled`), true);
         win.setSize(480, 800); await settle(); await capture('tasks-narrow'); // CHANGE
         await assertYearCentered(); // CHANGE: verify text geometry when the toolbar wraps.
         assert.equal(await run(`toolbar.panel.getBoundingClientRect().right<=innerWidth&&toolbar.panel.scrollWidth<=toolbar.panel.clientWidth+1`), true); // CHANGE
@@ -34,6 +63,10 @@ app.whenReady().then(async () => { // CHANGE
             win.setSize(width, 800); await settle(); // CHANGE
             for (const mode of ['garden', 'garden', 'tasks', 'team', 'tasks', 'roadmap', 'garden', 'blank', 'tasks', 'garden']) { // CHANGE
                 await run(`exchangeDashboard.render('${mode}');void 0;`); // CHANGE
+                assert.equal(await run('toolbar.panel.getBoundingClientRect().right <= innerWidth && toolbar.panel.scrollWidth <= toolbar.panel.clientWidth + 1'), true, mode + ' at ' + width);
+                if (mode === 'garden') {
+                    assert.equal(await run('toolbar.syncBtn.getBoundingClientRect().top === toolbar.leftControls.lastElementChild.getBoundingClientRect().top'), true, 'Sync shares the last row at ' + width);
+                }
                 if (['garden', 'tasks'].includes(mode)) await assertYearCentered(); // CHANGE
                 else assert.equal(await run(`getComputedStyle(toolbar.yearLabel).display`), 'none'); // CHANGE
             } // CHANGE

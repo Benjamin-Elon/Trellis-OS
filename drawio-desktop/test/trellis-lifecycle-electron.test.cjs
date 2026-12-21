@@ -9,10 +9,11 @@ const profileRuns = new Map(); // NEW: profile teardown awaits every child even 
 const { launchElectronFixture, PARENT_SHUTDOWN_MS, OUTER_MARGIN_MS } = require('./helpers/electron-shutdown.cjs'); // NEW
 
 /** Parent deadline requests normal Quit, then kills only its own recorded process tree. */ // NEW
-function launch(profile, mode = 'quit', forceColor, files = []) { // CHANGE: scope startup file arguments and color overrides to the child.
-    const env = { ...process.env, TRELLIS_LIFECYCLE_PROFILE: profile, TRELLIS_LIFECYCLE_MODE: mode }; delete env.ELECTRON_RUN_AS_NODE; // NEW
+function launch(profile, mode = 'quit', forceColor, files = [], environment = process.env) {
+    const env = { ...environment, TRELLIS_LIFECYCLE_PROFILE: profile, TRELLIS_LIFECYCLE_MODE: mode }; delete env.ELECTRON_RUN_AS_NODE;
     if (forceColor !== undefined) env.FORCE_COLOR = forceColor; // CHANGE: exercise both console formats without changing the parent environment.
-    const shutdown = launchElectronFixture([helper, ...files, ...(mode === 'invite-file' ? [] : ['--no-sandbox'])], { env, stdio: ['pipe', 'pipe', 'pipe'], requestStop: () => fs.writeFile(path.join(profile, String(child.pid) + '.quit'), '') }), { child } = shutdown; // CHANGE: invitation acceptance must run with the production Chromium sandbox.
+    const sandboxed = mode === 'invite-file' || mode.startsWith('development-') || !!env.TRELLIS_DEV_SESSION;
+    const shutdown = launchElectronFixture([helper, ...files, ...(sandboxed ? [] : ['--no-sandbox'])], { env, stdio: ['pipe', 'pipe', 'pipe'], requestStop: () => fs.writeFile(path.join(profile, String(child.pid) + '.quit'), '') }), { child } = shutdown;
     let output = '', stderr = '', closed = false; // CHANGE
     const readyWindows = new Set(), readinessWaiters = new Set(); // CHANGE: readiness and relaunch acknowledgements are independent signals.
     function settleReadiness() { // CHANGE: scanning complete lines also handles markers split across stdout chunks.
@@ -33,6 +34,14 @@ function launch(profile, mode = 'quit', forceColor, files = []) { // CHANGE: sco
     const deadline = setTimeout(() => { void shutdown.stop('deadline'); }, mode === 'hold' ? 95000 : 65000); // CHANGE
     const result = shutdown.result.then(exit => ({ ...exit, output, stderr })).finally(() => { clearTimeout(deadline); closed = true; settleReadiness(); }); // CHANGE
     const record = { child, waitForReadyWindows, waitForReuse, result, terminate, get diagnostics() { return stderr + output; } }; // CHANGE
+    const messages = new Set();
+    child.on('message', message => messages.add(message));
+    record.waitForMessage = async message => {
+        if (!messages.has(message)) await Promise.race([
+            new Promise(resolve => child.on('message', value => { if (value === message) resolve(); })),
+            result.then(() => { throw Error('Missing ' + message + ': ' + record.diagnostics); })
+        ]);
+    };
     const runs = profileRuns.get(profile) || []; runs.push(record); profileRuns.set(profile, runs); return record; // NEW
 } // NEW
 async function profile(t) { // NEW
@@ -109,3 +118,94 @@ test('overlapping production tests use independent profiles and release both', {
     const a = launch(await profile(t)), b = launch(await profile(t)); t.after(a.terminate); t.after(b.terminate); // NEW
     const results = await Promise.all([a.result, b.result]); results.forEach(result => successful(result)); // CHANGE: Array.forEach's index is not the expected window count.
 }); // NEW
+
+/** Exercise the actual start supervisor, substituting only the disposable Electron entry point. */
+async function developmentStart(directory, mode = 'hold', args = []) {
+    const { runDevelopmentSession } = await import('../start.mjs');
+    const { EventEmitter, once } = require('node:events');
+    const terminal = new EventEmitter(), launches = [];
+    const result = runDevelopmentSession(args, (files, env) => {
+        const run = launch(directory, mode, undefined, files, env);
+        launches.push(run);
+        terminal.emit('launch', run);
+        return run.child;
+    }, terminal);
+    async function started(index) {
+        if (launches[index]) return launches[index];
+        return Promise.race([
+            once(terminal, 'launch').then(([run]) => run),
+            result.then(code => { throw Error('Start ended before launch ' + index + ' with code ' + code); })
+        ]);
+    }
+    return { result, started, terminal, launches };
+}
+
+test('development start replaces the open owner once and Ctrl+C quits the fresh editor', { timeout: 180000 }, async t => {
+    const directory = await profile(t);
+    const first = await developmentStart(directory), original = await first.started(0);
+    assert.ok(await original.waitForReadyWindows(1), original.diagnostics);
+    const second = await developmentStart(directory), probe = await second.started(0);
+    successful(await probe.result, 0);
+    const replacement = await second.started(1);
+    assert.equal(await first.result, 0);
+    successful(await original.result);
+    assert.notEqual(replacement.child.pid, original.child.pid);
+    assert.ok(await replacement.waitForReadyWindows(1), replacement.diagnostics);
+    second.terminal.emit('SIGINT');
+    assert.equal(await second.result, 0);
+    successful(await replacement.result);
+    assert.equal(second.launches.length, 2);
+    assert.equal(second.terminal.listenerCount('SIGINT'), 0);
+});
+
+for (const decision of ['save', 'discard']) {
+    test('development start honors cancel then ' + decision + ' and X quits with sharing configured', { timeout: 240000 }, async t => {
+        const directory = await profile(t);
+        const first = await developmentStart(directory, 'development-' + decision);
+        const owner = await first.started(0);
+        await owner.waitForMessage('fixture:edited');
+        const canceled = await developmentStart(directory);
+        assert.equal(await canceled.result, 1, owner.diagnostics);
+        assert.equal(canceled.launches.length, 1);
+        successful(await canceled.launches[0].result, 0);
+        assert.equal(owner.child.exitCode, null);
+        const next = await developmentStart(directory, 'development-hold');
+        const probe = await next.started(0);
+        successful(await probe.result, 0);
+        const fresh = await next.started(1);
+        assert.equal(await first.result, 0);
+        successful(await owner.result);
+        assert.match(owner.diagnostics, /LIFECYCLE_PROMPT: Cancel/);
+        assert.match(owner.diagnostics, decision === 'save' ? /LIFECYCLE_PROMPT: Save and Close/ : /LIFECYCLE_PROMPT: Discard Changes/);
+        const { inspectDiagram } = await import('../src/main/trellis-share-protocol.js');
+        const filename = path.join(directory, 'documents', 'Dev.drawio');
+        if (decision === 'discard') await assert.rejects(fs.stat(filename), { code: 'ENOENT' });
+        else {
+            const { cells } = inspectDiagram(await fs.readFile(filename, 'utf8'));
+            assert.ok(cells.some(({ id }) => id === 'start-test-cell'), owner.diagnostics);
+        }
+        assert.ok(await fresh.waitForReadyWindows(1), fresh.diagnostics);
+        if (process.platform === 'win32') await fresh.waitForMessage('fixture:tray');
+        fresh.child.send('fixture:close');
+        assert.equal(await next.result, 0);
+        successful(await fresh.result);
+        if (process.platform !== 'win32') return;
+        assert.match(fresh.diagnostics, /LIFECYCLE_TRAY_DISPOSED: true/);
+        if (decision !== 'save') return;
+
+        const background = launch(directory, 'development-hold', undefined, ['--trellis-background']);
+        await background.waitForMessage('fixture:tray');
+        const reopened = await developmentStart(directory, 'development-file', [filename]);
+        successful(await (await reopened.started(0)).result, 0);
+        const window = await reopened.started(1);
+        successful(await background.result, 0);
+        assert.match(background.diagnostics, /LIFECYCLE_TRAY_DISPOSED: true/);
+        assert.ok(await window.waitForReadyWindows(1), window.diagnostics);
+        await window.waitForMessage('fixture:tray');
+        await window.waitForMessage('fixture:opened');
+        reopened.terminal.emit('SIGINT');
+        assert.equal(await reopened.result, 0);
+        successful(await window.result);
+        assert.match(window.diagnostics, /LIFECYCLE_TRAY_DISPOSED: true/);
+    });
+}

@@ -374,7 +374,16 @@
         }; // NEW
         const outside = event => { if (!menu.contains(event.target) && !anchor.contains(event.target)) close(); }; // CHANGE: trigger descendants belong to the toggle, including its pointerdown.
         const escape = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); if (anchor.isConnected) anchor.focus(); } }; // NEW
-        for (const [name, action] of [['Equipment', async () => { const source = await provider(options); await source?.equipment(); }], ['Seeds', () => openSeeds(options)]]) { // CHANGE
+        const entries = [
+            ['Equipment', async () => { const source = await provider(options); await source?.equipment(); }],
+            ['Seeds', () => openSeeds(options)]
+        ];
+        // The project library also opens this menu, without a canvas garden.
+        const planner = options.ui?.editor?.graph?.__trellisIrrigationPlanner;
+        if (options.garden && planner?.openCatalogManager) {
+            entries.push(['Irrigation', () => planner.openCatalogManager(options.garden)]);
+        }
+        for (const [name, action] of entries) {
             const item = button(name, () => { close(); if (anchor.isConnected) anchor.focus(); Promise.resolve().then(action).catch(showError); }, 'open'); // NEW // CHANGE: shared button contract.
             item.setAttribute('role', 'menuitem'); root.Trellis?.ui?.applyButtonStyle?.(item, 'open'); menu.append(item); // NEW: inventory entries open editors under the shared blue action contract.
         } // NEW

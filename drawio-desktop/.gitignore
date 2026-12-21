@@ -7,7 +7,7 @@ node_modules
 /.classpath
 /.settings
 package-lock.json
-# CHANGE: the Android companion uses npm ci and needs its dependency lockfile.
+!/package-lock.json
 !/android-companion/package-lock.json
 # NEW: isolate and pin the optional narration generator without changing application dependencies.
 !/tools/narration/package-lock.json

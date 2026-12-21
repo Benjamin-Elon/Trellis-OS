@@ -1,0 +1,12 @@
+{
+  "stage": "cleanup",
+  "message": "Owned subprocesses still running at quit",
+  "stack": "Error: Owned subprocesses still running at quit\n    at App.releaseChildren (C:\\Users\\aryeh\\Documents\\GitHub\\Trellis-OS\\drawio-desktop\\test\\helpers\\electron-fixture-main.cjs:47:23)\n    at Object.onceWrapper (node:events:634:26)\n    at App.emit (node:events:531:35)\n    at App.callbackTrampoline (node:internal/async_hooks:130:17)\n    at app.exit (C:\\Users\\aryeh\\Documents\\GitHub\\Trellis-OS\\drawio-desktop\\test\\helpers\\electron-fixture-main.cjs:29:48)\n    at Timeout._onTimeout (C:\\Users\\aryeh\\Documents\\GitHub\\Trellis-OS\\drawio-desktop\\test\\helpers\\electron-shutdown.cjs:73:120)\n    at listOnTimeout (node:internal/timers:588:17)\n    at process.processTimers (node:internal/timers:523:7)",
+  "at": "2026-12-21T19:10:13.619Z",
+  "pids": [
+    24196
+  ],
+  "executables": [
+    "syncthing.exe"
+  ]
+}

@@ -12,6 +12,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-frame-rate-limit');
 const gardenNavigation=process.argv.includes('--garden-navigation');
 const zoomFraming=process.argv.includes('--zoom-framing');
+const globeJourney=process.argv.includes('--globe-journey');
 const timeout=setTimeout(()=>app.exit(2),gardenNavigation?300000:180000);
 app.whenReady().then(async()=>{
     const win=new BrowserWindow({show:false,width:1100,height:780,webPreferences:{backgroundThrottling:false}});
@@ -54,6 +55,7 @@ app.whenReady().then(async()=>{
         model2.add(model2.getRoot().children[0],third);
         window.pages=[{id:'a',root:g.model.getRoot()},{id:'b',root:model2.getRoot()}];
         g.__trellisUsers={isEnabled:()=>false,getDiagramKey:()=>'demo'};
+        if (${globeJourney}) window.trellisShare={onStatus:fn=>{window.shareStatus=fn;}};
         window.trellisGardenCommunities={list:async()=>({communities:[{id:'local',name:'Local growers',
             gardens:[{diagramId:'demo',joined:true,name:'Demo'}]}]})};
         const state={};window.TrellisPreferences={install:()=>({subscribe:()=>()=>{},bucket:()=>({
@@ -87,6 +89,7 @@ app.whenReady().then(async()=>{
     await wait('window.map && (map.loaded?.() ?? true) && !controller.editing() && !!document.querySelector(".trellis-map-pin[data-kind=garden]:not([inert])")');
     assert.equal(await run('getComputedStyle(g.container).backgroundColor'),'rgba(0, 0, 0, 0)');
     if (zoomFraming) {
+        assert.equal(await run('!!document.querySelector(".trellis-star-atlas")'),process.argv.includes('--globe'));
         await run(`
             window.pinFor=kind=>document.querySelector('.trellis-map-pin[data-kind='+kind+']:not([inert])');
             window.drillPin=kind=>{
@@ -156,6 +159,147 @@ app.whenReady().then(async()=>{
     });
     const settle=()=>run('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
     await debug.sendCommand('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+    if (globeJourney) {
+        await run(`
+            window.sky=document.querySelector('.trellis-star-atlas');
+            window.home=document.querySelector('.trellis-return-earth');
+            window.earthLabel=home.querySelector('.trellis-earth-label');
+            window.midpoint=node=>{
+                const r=node.getBoundingClientRect();
+                return [r.x+r.width/2,r.y+r.height/2];
+            };
+            window.labelOpacity=()=>Number(getComputedStyle(earthLabel).opacity);
+            window.aboveEarth=()=>{
+                const [x,y]=midpoint(document.querySelector('.trellis-map-surface'));
+                const [hx,hy]=midpoint(home),r=earthLabel.getBoundingClientRect();
+                return earthLabel.checkVisibility() && Math.hypot(x-hx,y-hy)<1 && Math.abs(r.left+r.width/2-x)<1 &&
+                    r.bottom<y-24 && r.top>0 && document.elementFromPoint(...midpoint(earthLabel))===earthLabel;
+            };
+            window.panel=document.querySelector('.trellis-map-explore');
+            window.message=()=>document.querySelector('.trellis-orbit-status').textContent;
+            window.camera=()=>[...map.getCenter().toArray(),map.getZoom(),map.getBearing()];
+            window.tool=text=>[...document.querySelectorAll('.trellis-map-tools button')].find(b=>b.textContent===text).click();
+            window.key=(key,repeat=false)=>document.dispatchEvent(new KeyboardEvent('keydown',{key,repeat,bubbles:true,cancelable:true}));
+            window.wheel=(deltaY,ctrlKey=true)=>document.querySelector('.trellis-map-host').dispatchEvent(
+                new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey,deltaY}));
+            map.jumpTo({zoom:2,center:[2.31,48.2]});void 0
+        `);
+        await wait('!sky.hidden && map.transform.isGlobeRendering && map.loaded()');
+        await run(`
+            map.jumpTo({zoom:map.capabilities.globeMinZoom()+.25});
+            wheel(200);wheel(200);wheel(200);key('-',true);void 0
+        `);
+        await wait('window.lastCamera?.zoom===map.getZoom() && map.getZoom()===map.capabilities.globeMinZoom()');
+        await wait('document.querySelector(".trellis-map-pin[data-kind=country]")?.textContent.includes("France")');
+        assert.ok(await run('home.hidden && !earthLabel.checkVisibility() && !panel.hidden && document.querySelector(".trellis-map-pin").checkVisibility()'),
+            'wheel momentum and held keys stop at the real limit');
+        const camera=await run('camera()');
+        const writes=await run('cameraWrites');
+        await run('tool("−");void 0');
+        await wait('aboveEarth() && labelOpacity()===1');
+        assert.ok(await run('home.textContent==="Earth" && !home.title && !home.querySelector(".trellis-pin-count")'));
+        await run('wheel(70,false);tool("−");key("-");tool("−");tool("−")');
+        const inscription='What are you doing out here, Space Cadet? This is Mars, not Earth.';
+        await wait('message()==='+JSON.stringify(inscription));
+        assert.ok(await run(`!panel.checkVisibility() && !document.querySelector('.trellis-map-pin').checkVisibility()
+            && home.checkVisibility() && home.getAttribute('aria-label')==='Return to Earth'
+            && !earthLabel.checkVisibility() && labelOpacity()===0
+            && getComputedStyle(document.querySelector('.trellis-mars'),'::after').opacity==='1'`));
+        assert.deepEqual(await run('camera()'),camera);
+        assert.equal(await run('cameraWrites'),writes);
+        await run('tool("+");key("Escape")');
+        assert.ok(await run('home.hidden && !message() && panel.checkVisibility() && document.querySelector(".trellis-map-pin").checkVisibility()'));
+        assert.deepEqual(await run('camera()'),camera);
+        await debug.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+        await run('pick("Aerial");panel.hidden=true;void 0');
+        await wait('map.loaded()');
+        await touch('touchStart',[700,360],[900,360]);
+        await touch('touchMove',[750,370],[850,370]);
+        await settle();
+        await touch('touchEnd');
+        assert.ok(await run('!home.hidden'),'fresh pinch past the minimum');
+        assert.deepEqual(await run('camera()'),camera);
+        await run('key("Escape");for(let i=0;i<8;i++)wheel(100);void 0');
+        assert.equal(await run('message()'),inscription,'reduced motion arrives immediately');
+        await run('for(let i=0;i<4;i++)wheel(-200);void 0');
+        assert.ok(await run('home.hidden && panel.hidden && !message()'));
+        assert.deepEqual(await run('camera()'),camera);
+        await run('tool("−");for(let i=0;i<4;i++)wheel(-50);void 0');
+        assert.ok(await run('home.hidden'),'fractional zoom returns to Earth');
+        async function returnToLimit() {
+            await run('map.jumpTo({zoom:1,center:[2.31,48.2]});void 0');
+            await wait('!sky.hidden && map.transform.isGlobeRendering');
+            await run('map.jumpTo({zoom:-12});void 0');
+            await wait('map.getZoom()===map.capabilities.globeMinZoom() && document.querySelector(".trellis-map-pin[data-kind=country]")');
+        }
+        async function checkArrival() {
+            await wait(`home.hidden && !document.querySelector(".trellis-map-surface").inert && !map.isEasing()
+                && document.querySelector(".trellis-map-pin[data-kind=community]:not([inert])")?.textContent.includes("Local growers")`);
+            assert.ok(await run('map.getZoom()>10 && Math.abs(map.getCenter().lng-2.31)<.1 && Math.abs(map.getCenter().lat-48.2)<.1'),
+                'the shared city reveals its community');
+            await returnToLimit();
+        }
+        for (const mode of ['Aerial','Map']) {
+            await run(`pick("${mode}");tool("−");tool("−");void 0`);
+            assert.ok(await run('aboveEarth() && labelOpacity()===1 && home.offsetWidth===48 && home.offsetHeight===48'));
+            assert.equal(await run('wheel(100);labelOpacity()'),.5,'halfway from 86% to 79%');
+            assert.ok(await run('wheel(100);!earthLabel.checkVisibility() && home.checkVisibility()'));
+            assert.equal(await run('wheel(-100);labelOpacity()'),.5,'reverse fade');
+            assert.ok(await run('wheel(-100);aboveEarth() && labelOpacity()===1'));
+            const [x,y]=await run('midpoint(earthLabel)');
+            for (const type of ['mousePressed','mouseReleased'])
+                await debug.sendCommand('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+            await checkArrival();
+            const earth=await run('for(let i=0;i<4;i++)tool("−");midpoint(home)');
+            assert.ok(await run('!earthLabel.checkVisibility() && home.checkVisibility()'));
+            await touch('touchStart',earth);
+            await touch('touchEnd');
+            await checkArrival();
+            assert.ok(await run('map.getCanvas().focus();key("-");document.activeElement===home'));
+            for (const type of ['keyDown','keyUp'])
+                await debug.sendCommand('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32});
+            await checkArrival();
+        }
+        await run('pick("Aerial");tool("−");tool("Fit");void 0');
+        await wait('home.hidden && map.getZoom()>6 && sky.hidden');
+        await run('map.stop();map.jumpTo({zoom:1,center:[179.99,-78]});void 0');
+        await wait('!sky.hidden && map.transform.isGlobeRendering');
+        await run('map.jumpTo({zoom:-12});g.zoomOut();void 0');
+        assert.ok(await run('!home.hidden'));
+        const polar=await run('camera()');
+        await run('pick("Map");void 0');
+        assert.ok(await run('home.hidden && panel.hidden'));
+        assert.deepEqual(await run('camera()'),polar);
+        await run('tool("−");map.fire("webglcontextlost");void 0');
+        assert.ok(await run('home.hidden && sky.hidden'));
+        await run('map.fire("webglcontextrestored");tool("−");pick("Diagram");void 0');
+        assert.ok(await run('!home.isConnected && !sky.isConnected && key("-")'));
+        assert.deepEqual(await run('[...lastCamera.center,lastCamera.zoom,lastCamera.bearing]'),polar);
+        await run('pick("Aerial");void 0');
+        await wait('document.querySelector(".trellis-return-earth")?.hidden && map.loaded()');
+        assert.deepEqual(await run('camera()'),polar);
+        // Access can change between departure and activation, before another render.
+        await run('sky=document.querySelector(".trellis-star-atlas");home=document.querySelector(".trellis-return-earth");void 0');
+        await returnToLimit();
+        const beforeRevocation=await run('camera()');
+        assert.ok(await run('tool("−");!home.hidden'));
+        await run('shareStatus([{diagramId:"demo",revoked:true}]);home.click();void 0');
+        assert.ok(await run('home.hidden && !map.isEasing()'));
+        assert.deepEqual(await run('camera()'),beforeRevocation,'no eligible country restores the previous globe');
+        await run('shareStatus([]);void 0');
+        await wait('document.querySelector(".trellis-map-pin[data-kind=country]")');
+        await run('document.querySelector(".trellis-map-explore details .trellis-map-row button:last-child").click()');
+        await wait('!!document.querySelector(".trellis-placing") && !map.isEasing()');
+        await run('map.jumpTo({zoom:1});void 0');
+        await wait('map.transform.isGlobeRendering');
+        await run('map.jumpTo({zoom:-12});tool("−");void 0');
+        await settle();
+        assert.ok(await run('document.querySelector(".trellis-star-atlas").hidden && document.querySelector(".trellis-return-earth").hidden'),
+            'placement keeps its own controls even at the globe limit');
+        assert.deepEqual(errors,[]);
+        console.log('PASS globe journey');
+        win.destroy();return;
+    }
     if (gardenNavigation) {
         const selection=()=>run(`(()=>{
             const visible=n=>n.checkVisibility({visibilityProperty:true,opacityProperty:true});
@@ -684,13 +828,16 @@ app.whenReady().then(async()=>{
     // Two groups and three independent projects share a city and the exact same anchor.
     await run(`
         window.originalDirectory=trellisGardenCommunities;
+        // The local community pin is the midpoint across all pages, not its first garden.
+        const [[west,south],[east,north]]=TrellisSpatial.extent(TrellisSpatial.entries(ui,()=>true).map(i=>[i.a.lng,i.a.lat]));
+        const shared={lng:(west+east)/2,lat:(south+north)/2};
         window.trellisGardenLibrary={list:async({scope})=>({gardens:scope==='map'?[1,2,3].map(i=>({
             diagramId:'independent-'+i,name:'Farm '+i,available:true,
-            mapGardens:[{name:'Bed '+i,lng:2.31,lat:48.2}]
+            mapGardens:[{name:'Bed '+i,...shared}]
         })):[]})};
         window.trellisGardenCommunities={list:async()=>({communities:[...(await originalDirectory.list()).communities,
             {id:'remote',name:'Neighbors',gardens:[{diagramId:'shared',name:'Shared orchard',
-                mapPreviews:[{lng:2.31,lat:48.2,visibility:'exact'}]}]}]})};
+                mapPreviews:[{...shared,visibility:'exact'}]}]}]})};
         window.dispatchEvent(new Event('online'));
         map.jumpTo({zoom:8,center:[2.31,48.2]});void 0;
     `);

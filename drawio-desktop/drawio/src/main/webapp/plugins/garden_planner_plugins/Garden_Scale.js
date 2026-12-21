@@ -432,6 +432,7 @@ Draw.loadPlugin(function (ui) {
     });
 
     graph.addListener('trellisModuleLayoutChanged', refreshOverlayPositions);
+    graph.addListener('trellisLocalFoldsRendered', refreshOverlayPositions);
     graph.view.addListener(mxEvent.SCALE, function () {
         refreshOverlayPositions();
     });

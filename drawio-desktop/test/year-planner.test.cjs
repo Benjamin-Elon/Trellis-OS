@@ -281,6 +281,118 @@ test("PlanningCore coverage week summaries expose canonical week start dates", (
     assert.ok(targetWeek.shortKg > 0);
 });
 
+test("recommendations cover reachable weeks with the same timing and expiry as the preview", () => {
+    const { api } = createHarness();
+    const plan = api.PlanSchema.createEmptyPlan(2026);
+    plan.crops.push(emptyCrop({ shelfLifeDays: 7 }));
+    const line = addDemand(plan, { qty: 10, from: "2026-06-08", to: "2026-06-14" });
+    const candidate = { cropId: "crop_1", kgPerPlant: 1, harvestStart: "2026-06-01", harvestEnd: "2026-06-08" };
+    const suggest = () => api.PlanningCore.recommendPlantCount({ plan, candidate });
+    const served = plantCount => api.PlanningCore.simulateCandidatePlanting({ plan, candidate: { ...candidate, plantCount } }).demandServedKg;
+    assert.equal(suggest().plantCount, 0);
+    assert.equal(suggest().reachableShortKg, 0);
+    assert.equal(served(10), 0);
+    plan.crops[0].shelfLifeDays = 14;
+    assert.equal(suggest().plantCount, 10);
+    assert.equal(served(10), 10);
+
+    plan.crops[0].shelfLifeDays = 7;
+    Object.assign(line, { from: "2026-06-01", to: "2026-06-07" });
+    candidate.harvestEnd = "2026-06-29";
+    addDemand(plan, { qty: 12, from: "2026-07-06", to: "2026-07-12" });
+    assert.equal(suggest().plantCount, 40);
+    assert.equal(suggest().reachableShortKg, 10);
+    assert.equal(served(40), 10);
+    assert.ok(served(39) < 10);
+    assert.equal(served(100), 10);
+});
+
+test("seed requirements apply germination to a whole number of plants", () => {
+    const { api } = createHarness();
+    const plan = api.PlanSchema.createEmptyPlan(2026);
+    plan.crops.push(emptyCrop({ germRate: 0.8 }));
+    addDemand(plan, { qty: 1.1 });
+    const [crop] = api.PlanMath.computePlanCropTotals(plan, api.PlanMath.computePlanWeekly(plan, []));
+    assert.equal(crop.plantsReq, 2);
+    assert.equal(crop.seedsReq, 3);
+});
+
+test("New Year demand belongs to one plan year and retains its original interval", () => {
+    const { api } = createHarness();
+    function totals(frequency, qty = 1, everyN = 1, to = "2027-01-03") {
+        return [2026, 2027].map(year => {
+            const plan = api.PlanSchema.createEmptyPlan(year);
+            plan.crops.push(emptyCrop());
+            addDemand(plan, { frequency, qty, everyN, from: "2026-12-28", to });
+            return api.PlanMath.computePlanWeekly(plan, []).targetTotal.reduce((a, b) => a + b, 0);
+        });
+    }
+    assert.deepEqual(totals("day"), [4, 3]);
+    assert.deepEqual(totals("day", 1, 3), [2, 1]);
+    assert.deepEqual(totals("week"), [1, 0]);
+    assert.deepEqual(totals("week", 1, 2, "2027-01-17"), [1, 1]);
+    assert.deepEqual(totals("month", 31), [4, 3]);
+    assert.deepEqual(totals("month", 31, 2), [4, 0]);
+});
+
+test("template estimates cannot overwrite shifted demand while destination dates are pending", () => {
+    const { api, root, addCell, TestCell } = createHarness();
+    const garden = addCell(root, new TestCell("garden", { garden_module: "1" }));
+    const plan = api.PlanSchema.createEmptyPlan(2026);
+    plan.crops.push(emptyCrop({
+        harvestWindowSource: "sowing_window_estimate", syncharvest: true,
+        harvestStart: "2026-06-01", harvestEnd: "2026-09-30",
+        estimatedHarvestStart: "2026-06-01", estimatedHarvestEnd: "2026-09-30"
+    }));
+    plan.selfSufficiency.lines.push({ id: "home", cropId: "crop_1", qty: 5, unit: "kg", frequency: "week", everyN: 1, from: "2026-06-15", to: "2026-08-31" });
+    const template = api.PlanSchema.serializeForPersistence(plan, { forTemplate: true });
+    template.templateBaseYear = 2026;
+    const copy = api.PlanRepository.rekeyTemplateToPlan(template, 2027, garden);
+    const runtime = api.PlanRuntimeService.recalculate(garden, 2027, copy);
+    assert.equal(copy.crops[0].harvestStart, "2027-06-01");
+    assert.equal(copy.crops[0].estimatedHarvestStart, undefined);
+    assert.equal(copy.selfSufficiency.lines[0].from, "2027-06-15");
+    assert.equal(runtime.cropTotals[0].targetKg, 60);
+});
+
+test("runtime calculations do not silently repair invalid amounts before publishing", () => {
+    const { api } = createHarness();
+    const plan = api.PlanSchema.createEmptyPlan(2026);
+    plan.crops.push(emptyCrop({ packages: [{ unit: "kg", baseType: "kg", baseQty: 1, price: -1 }] }));
+    Object.assign(plan.selfSufficiency, { adults: -1, children: 0.5, nutritionMultiplier: 0 });
+    Object.assign(plan.csa, { enabled: true, boxesPerWeek: 1.5, salePriceMode: "manual", salePricePerBox: -2 });
+    api.PlanMath.computePlanWeekly(plan, []);
+    const codes = api.PlanSchema.validate(plan).map(error => error.code);
+    for (const code of ["crop.package_invalid_price", "self.invalid_adults", "self.invalid_children",
+        "self.invalid_multiplier", "csa.invalid_boxes_per_week", "csa.invalid_price"]) assert.ok(codes.includes(code), code);
+    assert.equal(plan.csa.salePricePerBox, -2);
+    assert.equal(plan.selfSufficiency.children, 0.5);
+});
+
+test("CSA requires a usable recipe and prices only the components scheduled for each pickup", () => {
+    const { api } = createHarness();
+    const plan = api.PlanSchema.createEmptyPlan(2026);
+    plan.crops.push(emptyCrop({ packages: [{ unit: "kg", baseType: "kg", baseQty: 1, price: 2 }] }));
+    Object.assign(plan.csa, {
+        enabled: true, boxesPerWeek: 8, start: "2026-06-01", end: "2026-06-21",
+        recurrence: { frequency: "weekly", weekday: 1 }, components: []
+    });
+    const invalid = code => api.PlanSchema.validate(plan).some(issue => issue.code === code);
+    assert.ok(invalid("csa.missing_components"));
+    const component = { cropId: "crop_1", unit: "kg", qty: 0, everyNWeeks: 0, start: "2026-06-01", end: "2026-06-07" };
+    plan.csa.components.push(component);
+    assert.ok(invalid("csa.component_invalid_quantity"));
+    assert.ok(invalid("csa.component_invalid_interval"));
+    component.qty = component.everyNWeeks = 1;
+    assert.equal(api.PlanSchema.validateCsa(plan).length, 0);
+    const weekly = () => api.PlanMath.computePlanWeekly(plan, []).csa;
+    const prices = () => Array.from(weekly().potentialRevenue).filter(Boolean);
+    assert.deepEqual(prices(), [16]);
+    assert.equal(weekly().componentValuePerBox, 2 / 3);
+    Object.assign(plan.csa, { salePriceMode: "manual", salePricePerBox: 5 });
+    assert.deepEqual(prices(), [40, 40, 40]);
+});
+
 test("PlanningCore recommends the smallest whole plant count for reachable shortage", () => {
     const { api } = createHarness();
     const plan = api.PlanSchema.createEmptyPlan(2026);

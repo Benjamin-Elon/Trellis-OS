@@ -172,7 +172,7 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
         if (proposal.kind === 'project-departure') { // CHANGE
             const user = inspectDiagram(previous.xml).store.users?.find(user => user.id === proposal.departure?.payload?.userId); // CHANGE
             if (user?.portableIdentityId && Object.values(previous.exchangeRecords || {}).some(head => head.csa?.active && head.csa.owner === user.portableIdentityId)) error('Close the active CSA season before leaving its project.'); // NEW
-            if (user?.portableIdentityId && W.hasAssets((await read(previous, { projectId: canvas.diagramId, ownerIdentityId: user.portableIdentityId })).value)) error('Settle seed balances, owned equipment and trade obligations before leaving the project.'); // CHANGE
+            if (user?.portableIdentityId && W.hasAssets((await read(previous, { projectId: canvas.diagramId, ownerIdentityId: user.portableIdentityId })).value)) error('Settle seed balances, starter plants, irrigation stock, supplier orders, owned equipment and trade obligations before leaving the project.'); // CHANGE
             return undefined; // CHANGE
         } // CHANGE
         if (proposal.kind !== 'workspace-command' && proposal.kind !== 'workspace-maintenance' && !(previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'save')) return undefined; // CHANGE
@@ -258,7 +258,8 @@ export function createOwnerWorkspaces({ canvas, transport, writeImmutable }) { /
                     const history = createOwnerAccountingHistory({ archive, seal: async (value, id) => vault.sealHead(value, id, await keys()), open: async (head, address) => vault.openAcceptedHead(head, address, await keys()) }); // CHANGE
                     const accounting = await history.reconcile(current.value, proposed, tasks); // CHANGE
                     next = domain(() => W.derive(accounting.previous, accounting.proposed, tasks, facts.references)); // CHANGE
-                    const starterTasks = domain(() => purchasingFacts(changed.xml, next, 0).starterTasks); // NEW: accepted transplant facts supply usage, never renderer-submitted deductions.
+                    const { starterTasks, installations } = domain(() => purchasingFacts(changed.xml, next, 0)); // NEW: accepted transplant facts supply usage, never renderer-submitted deductions.
+                    next.procurement.irrigation = domain(() => globalThis.TrellisProcurementCore.reconcileIrrigation(next.procurement.irrigation, installations));
                     next.procurement.starters = domain(() => globalThis.TrellisProcurementCore.reconcileStarters(next.procurement.starters, starterTasks)); // NEW
                 } // CHANGE // CHANGE
             } // CHANGE

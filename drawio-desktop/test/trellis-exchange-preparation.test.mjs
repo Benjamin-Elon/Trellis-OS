@@ -17,15 +17,15 @@ test('independent accepted garden stores prepare barter before origin acceptance
     assert.equal(f.calls.filter(call => call.kind === 'prepare').length, 2); const sequence = (await f.alice.store.snapshot()).sequence; await f.create().advance('trade'); assert.equal((await f.alice.store.snapshot()).sequence, sequence); // NEW
 }); // NEW
 
-test('gift acceptance also requires the receiving side approval while reserving only the outgoing whole line', async t => { // NEW
-    const f = await fixture(t, { gift: true }), coordinator = f.create(); // NEW
+test('free seed acceptance also requires the receiving side approval while reserving only the outgoing whole line', async t => { // NEW
+    const f = await fixture(t, { free: true }), coordinator = f.create(); // NEW
     await assert.rejects(coordinator.begin('trade', [f.bindings[0]]), /both trade sides/); // NEW
     await coordinator.begin('trade', f.bindings); const accepted = await f.drain(coordinator); // NEW
     assert.equal(accepted.trade.status, 'accepted'); assert.equal(f.calls.filter(call => call.kind === 'prepare').length, 1); assert.equal(Object.keys(seedsOf(await f.bob.store.snapshot()).reservations).length, 0); // NEW
 }); // NEW
 
 test('accepted source coverage pauses and resumes unchanged trades without rewriting approval, quantities or acceptance order', async t => { // NEW
-    const f = await fixture(t, { gift: true }), coordinator = f.create(); await coordinator.begin('trade', f.bindings); const original = await f.drain(coordinator); // NEW
+    const f = await fixture(t, { free: true }), coordinator = f.create(); await coordinator.begin('trade', f.bindings); const original = await f.drain(coordinator); // NEW
     await correctStock(f.alice, -5, 'garden-negative-stock'); const paused = await coordinator.revalidate('trade'); // NEW
     assert.equal(paused.trade.status, 'paused'); assert.deepEqual(paused.trade.affectedLines, [0]); assert.match(paused.trade.pauseReason, /Garden work/); assert.equal(paused.trade.acceptedOrder, original.trade.acceptedOrder); // NEW
     assert.equal(tradeTermsDigest(paused.trade), f.termsDigest); assert.deepEqual(paused.trade.approvals, original.trade.approvals); assert.equal(seedsOf(await f.alice.store.snapshot()).items[0].seeds, -5); // NEW
@@ -34,7 +34,7 @@ test('accepted source coverage pauses and resumes unchanged trades without rewri
 }); // NEW
 
 test('receiving-only approval revocation pauses future handovers and invalid or unavailable source evidence never fabricates coverage', async t => { // NEW
-    const f = await fixture(t, { gift: true }), coordinator = f.create(); await coordinator.begin('trade', f.bindings); await f.drain(coordinator); const inspect = f.sources.inspect; // NEW
+    const f = await fixture(t, { free: true }), coordinator = f.create(); await coordinator.begin('trade', f.bindings); await f.drain(coordinator); const inspect = f.sources.inspect; // NEW
     f.sources.inspect = async source => { const result = await inspect(source); if (source.party === 'bob') result.gardenEvidence = signRecord({ ...result.gardenEvidence.payload, members: [], exchangeScopes: [] }, f.bob.keys.privateKey); return result; }; // NEW: the trusted source coordinator attests its current human access loss independently of its technical coordination role.
     const paused = await coordinator.revalidate('trade'); assert.equal(paused.trade.status, 'paused'); assert.deepEqual(paused.trade.affectedLines, [0]); assert.match(paused.trade.pauseReason, /no longer authorized/); // NEW
     const before = (await f.alice.store.snapshot()).sequence; f.sources.inspect = async () => { throw offline(); }; await assert.rejects(coordinator.revalidate('trade'), { code: 'EXCHANGE_OFFLINE' }); assert.equal((await f.alice.store.snapshot()).sequence, before); // NEW
@@ -140,7 +140,7 @@ test('source ports retain definitive failed preparation across restart and compe
     f.bob.restart(); const server = f.createPort(f.bob); await withSourcePolling(server, async () => { const failed = f.sourceCalls.find(call => call.binding.party === 'bob' && call.command.kind === 'prepare'); const outcome = await f.sources.lookup(f.bindings[1], failed.operationId); assert.equal(outcome.state, 'rejected'); }); // NEW
 }); // NEW
 
-test('application private runtime resumes accepted gift preparation after restart and community departure without member activity', async t => { // NEW
+test('application private runtime resumes an accepted free seed order after restart and community departure without member activity', async t => { // NEW
     const f = await runtimeFixture(t); await f.stop(); const preparation = f.create(); await preparation.begin('trade', f.bindings); await preparation.advance('trade'); await preparation.advance('trade'); // NEW
     assert.equal((await f.origin.read()).trade.status, 'awaiting-validation'); assert.equal(seedsOf(await f.alice.store.snapshot()).reservations['reservation-0'].status, 'reserved'); // NEW
     for (const source of Object.values(f.gardens)) await source.associate('unbind', { communityId: 'community' }); // NEW
@@ -150,7 +150,7 @@ test('application private runtime resumes accepted gift preparation after restar
 }); // NEW
 
 test('application private runtime compensates failed barter preparation using durable source commands after restart', async t => { // NEW
-    const f = await runtimeFixture(t, { gift: false, bobStock: 30 }); await f.stop(); await f.create().begin('trade', f.bindings); // NEW
+    const f = await runtimeFixture(t, { free: false, bobStock: 30 }); await f.stop(); await f.create().begin('trade', f.bindings); // NEW
     await f.restart(); const recovered = await waitForPreparation(f, 'recovered'); assert.equal(recovered.trade.status, 'awaiting-validation'); assert.match(recovered.preparation.failure, /stock|published plan/); // NEW
     assert.equal(seedsOf(await f.alice.store.snapshot()).reservations['reservation-0'].status, 'released'); assert.equal(seedsOf(await f.alice.store.snapshot()).items[0].seeds, 100); assert.equal(seedsOf(await f.bob.store.snapshot()).items[0].seeds, 30); // NEW
     const steps = recovered.preparation.sources.flatMap(source => source.steps); assert.ok(steps.every(step => step.status === 'released' && step.delivery === 'accepted')); // NEW

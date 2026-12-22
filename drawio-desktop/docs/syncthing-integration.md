@@ -77,6 +77,39 @@ The existing `afterPack` hook copies only the matching binary into
 Supported targets without prepared binaries fail the build explicitly. Legacy
 32-bit and unsupported runtime targets report sharing unavailable.
 
+### Windows sync notice and signing
+
+Before the first verified helper starts, Windows users see **Setting up Trellis
+Sync**. Select **Continue** to resume account setup or background sync. Windows
+may then ask about network access. Choose trusted private networks where
+appropriate. Blocking incoming connections can limit discovery and direct sync.
+Trellis leaves firewall rules to Windows and the user. Account creation or login
+is still required.
+
+The notice is remembered in the user's desktop preferences for each installation
+directory, including across upgrades. A first start from the tray can display it
+without an editor window. Multiple accounts share the same notice. Windows may
+prompt separately if the executable path or firewall policy changes.
+
+Unsigned Trellis builds keep the original Syncthing-signed `syncthing.exe`.
+On a Windows build host, the `afterSign` hook checks the main executable's
+Authenticode signature. For signed builds it brands the staged copy as
+`Trellis Sync.exe`, invokes the same electron-builder signer and checks the
+publisher before the installer is assembled. Signing credentials belong to
+the release environment. A signing or verification failure stops packaging.
+The packaged manifest keeps the upstream checksum in `upstreamBinarySha256`
+and records the shipped helper in `binaryName` and `binarySha256`.
+The original vendor files, authorship, version and license notices are retained.
+
+For release qualification, check a clean Windows 10 and 11 profile with default
+firewall notifications. Verify the notice precedes any Windows dialog, record the
+displayed helper and publisher, and exercise both private access and denial
+on separate profiles or clean VM snapshots. Check sign-in startup, an in-place
+upgrade, installation at another location, and a real transfer on each native
+architecture. Automated tests simulate notice dismissal and signer outcomes.
+
+### Other build targets
+
 On macOS the packaging hook also records a signature-stripped program hash and
 registers the helper for release signing. Runtime permits signature-byte changes
 only after Apple's signature validation and a matching stripped program hash.

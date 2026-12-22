@@ -35,9 +35,9 @@ export function createDirectoryMetadataIndex({ Database, filename, secret = cryp
         } return { complete: !!state.complete, indexed: state.seen, total: state.expected }; // NEW
     } // NEW
     /** Local catalog summaries join the same global ordering, without opening unrelated project documents or images. */ // NEW
-    function replaceLibrary(rows) { // NEW
-        active(); const root = digest(canonical(rows)), id = 'library'; if (db.prepare('SELECT root FROM directory_roots WHERE scope=?').get(id)?.root === root) return { id, root: { hash: root }, count: rows.length }; // NEW
-        transaction(() => { db.prepare('DELETE FROM directory_rows WHERE scope=?').run(id); for (const row of rows) insert(id, root, row, 'library'); db.prepare('INSERT OR REPLACE INTO directory_roots VALUES (?,?,?,?,?,?)').run(id, root, rows.length, rows.length, null, 1); }); return { id, root: { hash: root }, count: rows.length }; // NEW
+    function replaceLibrary(rows, community) { // NEW
+        active(); const root = digest(canonical(rows)), id = community ? 'community:' + community.id : 'library'; if (db.prepare('SELECT root FROM directory_roots WHERE scope=?').get(id)?.root === root) return { id, root: { hash: root }, count: rows.length }; // NEW
+        transaction(() => { db.prepare('DELETE FROM directory_rows WHERE scope=?').run(id); for (const row of rows) insert(id, root, row, community ? 'community' : 'library', community?.name); db.prepare('INSERT OR REPLACE INTO directory_roots VALUES (?,?,?,?,?,?)').run(id, root, rows.length, rows.length, null, 1); }); return { id, root: { hash: root }, count: rows.length }; // NEW
     } // NEW
     function query(sources, { search = '', view = 'all', referenceCity = null, viewerIdentityId = null, accessibleOnly = false, ownedOnly = false, cursor = null, countOnly = false } = {}) { // NEW
         active(); if (typeof search !== 'string' || search.length > 1000 || !['all', 'private', 'shared', 'communities'].includes(view) && !/^community:[A-Za-z0-9_-]{1,160}$/.test(view)) throw proofError('INVALID_PROOF', 'Invalid directory query.'); // NEW

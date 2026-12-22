@@ -8,6 +8,7 @@ import { createMemberMessageArchive, memberConversationId, memberKeys } from './
 import { deliveryId, exportPublicProof, publicationClaim } from './trellis-public-proof.js'; // CHANGE
 import { randomBytes } from 'node:crypto'; // NEW
 import { readPhoto, storePhoto } from './trellis-message-photos.js'; // NEW
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchange_Core.js';
 import { inquiryActor, inquiryInbox, inquiryOffer, inquiryScope } from './trellis-offer-inquiries.js'; // CHANGE
 
 const read = filename => fs.readFile(filename, 'utf8').then(JSON.parse).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
@@ -31,7 +32,7 @@ export function mobileOffers(state) {
             title: row.title || row.name || text?.title || row.cropRef || row.id,
             description: row.description || text?.description || '', city: state.community.homeLocation?.name || row.area || '',
             cityId: state.community.homeLocation?.cityId || '', area: row.area || '', // NEW: use a catalog city for location ordering, never infer coordinates from a pickup address.
-            ...(row.seeds != null ? { seeds: row.seeds } : {}), ...(row.terms?.kind ? { terms: row.terms.kind } : {}) };
+            ...(row.seeds != null ? { seeds: row.seeds } : {}), ...(row.terms?.kind ? { terms: globalThis.TrellisExchangeCore.seedTermsLabel(row.terms) } : {}) };
     });
 }
 

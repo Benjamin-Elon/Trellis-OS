@@ -5,7 +5,7 @@ import '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchang
 
 test('wanted suggestions count distinct project-owner pools and prefer the largest matching suppliers', () => { // CHANGE
     const want = { owner: 'requester', cropRef: 'basil', varietyRef: 'purple', seeds: 19 }; // CHANGE
-    const offer = (id, owner, project, seeds, varietyRef = 'purple') => ({ id, owner, garden: { diagramId: project }, cropRef: 'basil', varietyRef, seeds, terms: { kind: 'gift' } }); // CHANGE
+    const offer = (id, owner, project, seeds, varietyRef = 'purple') => ({ id, owner, garden: { diagramId: project }, cropRef: 'basil', varietyRef, seeds, terms: { kind: 'sale', price: { amount: 0 } } }); // CHANGE
     const rows = [offer('a-main', 'alice', 'one', 12), offer('a-alt', 'alice', 'one', 11), offer('b', 'bob', 'two', 8), offer('c', 'carol', 'three', 30, 'green'), offer('mine', 'requester', 'mine', 25)]; // CHANGE
     const plan = globalThis.TrellisExchangeCore.suggestSuppliers(want, rows); // CHANGE
     assert.deepEqual(plan.allocations.map(({ offer, seeds }) => [offer.id, seeds]), [['a-main', 12], ['b', 7]]); // CHANGE

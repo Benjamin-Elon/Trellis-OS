@@ -21,6 +21,7 @@ import { EventEmitter } from 'node:events';
 import { SYNC_PROTOCOL, SYNCTHING_VERSION, SHARE_SCHEMA, digest, makeId, safeId, canonical, signRecord, verifyRecord, parseXml, inspectDiagram, activeAdmin, hasCanvasAccess, encodeBlock, decodeBlock, inviteFingerprint } from './trellis-share-protocol.js'; // CHANGE
 import { XMLSerializer } from '@xmldom/xmldom'; // NEW: configuration edits use the same structured XML parser.
 import { verifyMacResigning } from './trellis-binary-integrity.js'; // NEW
+import { windowsSyncFilename } from './trellis-windows-sync.js';
 import { assertSharingFileAccess } from './trellis-sharing-files.js'; // NEW
 import { createCollaborationStore } from './trellis-collaboration-store.js'; // NEW
 import { bindLocalOwner, markManagedProject, MANAGED_PROJECT_ATTR } from './trellis-owner-workspace-import.js'; // CHANGE
@@ -744,16 +745,16 @@ export function createSyncthingService(options) {
             return text ? JSON.parse(text) : null; // CHANGE
         } finally { clearTimeout(timeout); requests.delete(controller); } // NEW
     }
-    async function binaryPath() {
+    async function verifiedBinary() {
         const platform = options.platform || process.platform;
         const arch = options.arch || process.arch;
         if (!['win32', 'darwin', 'linux'].includes(platform) || !['x64', 'arm64'].includes(arch)) throw new Error('Syncthing sharing is unavailable for this platform.');
         const dir = path.join(options.binaryRoot, platform + '-' + arch);
-        const executable = path.join(dir, platform === 'win32' ? 'syncthing.exe' : 'syncthing');
         const manifest = JSON.parse(await fs.readFile(path.join(dir, 'manifest.json'), 'utf8').catch(() => { throw new Error('Bundled Syncthing sharing is unavailable. Run the Syncthing bundle preparation step.'); }));
         if (manifest.version !== SYNCTHING_VERSION || manifest.platform !== platform || manifest.arch !== arch) throw new Error('Bundled Syncthing integrity check failed.');
+        const executable = path.join(dir, platform === 'win32' ? windowsSyncFilename(manifest) : 'syncthing');
         if (digest(await fs.readFile(executable)) !== manifest.binarySha256 && !(platform === 'darwin' && process.platform === 'darwin' && await verifyMacResigning(executable, manifest))) throw new Error('Bundled Syncthing integrity check failed.'); // CHANGE: macOS release signing is allowed, code changes are not.
-        return executable;
+        return { executable, binarySha256: manifest.binarySha256 };
     }
     function scheduleRestart() { // NEW: startup failures and crashes share the same finite retry budget.
         if (stopped || restartTimer) return;
@@ -776,8 +777,13 @@ export function createSyncthingService(options) {
         const startGeneration = lifecycleGeneration;
         const operation = (async () => {
             await options.beforeStart?.(); // NEW: signed lifecycle metadata fences retired folders before Syncthing can announce them.
-            const executable = await binaryPath();
+            const { executable, binarySha256 } = await verifiedBinary();
             if (lifecycleGeneration !== startGeneration || options.canStart?.() === false) throw new Error('Sharing startup was cancelled.'); // NEW: do not launch generation after a slow binary integrity check.
+            if (options.beforeLaunch) {
+                const waited = await options.beforeLaunch(path.basename(executable));
+                if (waited && digest(await fs.readFile(executable)) !== binarySha256) throw new Error('Bundled Syncthing integrity check failed.');
+                if (lifecycleGeneration !== startGeneration || options.canStart?.() === false) throw new Error('Sharing startup was cancelled.');
+            }
             const syncthingHome = path.join(profile, 'syncthing'); // NEW: generate identity without starting an unrelated default folder.
             const configPath = path.join(syncthingHome, 'config.xml');
             const isolated = options.loopbackOnly === true;
@@ -786,8 +792,12 @@ export function createSyncthingService(options) {
             if (isolated) loopbackPort ??= await freePort();
             if (!await exists(configPath)) {
                 await fs.mkdir(syncthingHome, { recursive: true });
+                if (lifecycleGeneration !== startGeneration || options.canStart?.() === false) throw new Error('Sharing startup was cancelled.');
                 await new Promise((resolve, reject) => {
-                    const generator = launch(executable, ['generate', '--home=' + syncthingHome], { windowsHide: true, stdio: 'ignore' });
+                    const args = ['generate', '--home=' + syncthingHome];
+                    // The default port probe happens before the loopback-only config can be written.
+                    if (isolated && (options.platform || process.platform) === 'win32') args.push('--no-port-probing');
+                    const generator = launch(executable, args, { windowsHide: true, stdio: 'ignore' });
                     identityChild = generator;
                     const timeout = setTimeout(() => { generator.kill(); reject(new Error('Syncthing identity generation timed out.')); }, 15000);
                     generator.once('error', err => { clearTimeout(timeout); if (identityChild === generator) identityChild = null; reject(err); }); // CHANGE

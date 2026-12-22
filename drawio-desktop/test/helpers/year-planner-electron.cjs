@@ -133,6 +133,21 @@ app.whenReady().then(async () => { // CHANGE
             await click('button("Close")'); await until('!document.querySelector("[data-quickstart-surface=plan]")'); // CHANGE
             await run('manager.reset();void 0;'); console.log(`YEAR_PLAN_NATIVE:${managed ? 'managed' : 'local'} passed`); // CHANGE
         } // CHANGE
+        for (const plugin of ['Trellis_Seeds_Core', 'Trellis_Procurement_Core', 'Trellis_Owner_Workspace_Core',
+            'Trellis_Owner_Workspace', 'Allocate_Planner', 'Garden_Dashboard']) {
+            await load('plugins/garden_planner_plugins/' + plugin + '.js');
+        }
+        const { yearPlanRoundTrip } = require('./year-plan-round-trip.cjs');
+        const roundTrip = await run(`(async () => {
+            const value = mxUtils.createXmlDocument().createElement('object');
+            value.setAttribute('garden_module', '1');
+            value.setAttribute('label', 'New garden');
+            const target = graph.insertVertex(graph.getDefaultParent(), 'workflow', value, 500, 100, 300, 300, 'swimlane;module=1;');
+            try { return await (${yearPlanRoundTrip.toString()})(ui, target, true); }
+            catch (error) { return String(error.stack || error) + ' ' + JSON.stringify(nativeErrors); }
+        })()`);
+        assert.equal(roundTrip, true);
+        console.log('YEAR_PLAN_NATIVE:blank to Allocate passed');
         assert.deepEqual(await run('nativeErrors'), []); clearTimeout(timeout); win.destroy(); app.exit(0); // CHANGE
     } catch (error) { console.error(error); clearTimeout(timeout); win?.destroy(); app.exit(1); } // CHANGE
 }); // CHANGE

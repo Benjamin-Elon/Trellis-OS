@@ -15,7 +15,7 @@ function installExchangeWorkspaceFixture(window) { // NEW
     ownerSeason.pickups.push({ ...pickup, id: 'pickup-future', date: '2030-01-01', plannedDate: '2030-01-01', window: { opensAt: 1893488400000, closesAt: 1893492000000 } }); // NEW
     const seasons = [memberSeason, secondSeason, ownerSeason], records = seasons.map(row => ({ seasonId: row.id, owner: row === ownerSeason, season: row })); // NEW
     const listeners = new Set(), identityListeners = new Set(), lockListeners = new Set(); // NEW
-    const offer = { id: 'tomato', name: 'Black Krim tomato', cropRef: 'tomato-crop', varietyRef: '', seeds: 40, owner: 'bob', garden: otherGarden, area: 'Northside', description: 'Saved from our summer crop.', terms: { kind: 'gift' }, listingDigest: 'a'.repeat(64) }; // NEW
+    const offer = { id: 'tomato', name: 'Black Krim tomato', cropRef: 'tomato-crop', varietyRef: '', seeds: 40, owner: 'bob', garden: otherGarden, area: 'Northside', description: 'Saved from our summer crop.', terms: { kind: 'sale', price: { amount: 0 } }, listingDigest: 'a'.repeat(64) }; // NEW
     const ownOffer = { ...offer, id: 'beans', name: 'Blue Lake beans', owner: 'alice', garden, terms: { kind: 'barter' } }; // NEW
     const wanted = { ...offer, id: 'wanted', name: 'Wanted lettuce', owner: 'bob', terms: undefined }; // NEW
     const program = { id: 'public-season', name: 'Oakwood CSA', area: 'Oakwood', currency: 'USD', sizes: [size], pickupDates: [pickup], offerRevision: 1 }; // NEW

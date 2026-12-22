@@ -43,7 +43,7 @@ async function exchangeAuthority(f, capabilities, gardenId = 'module') { // NEW
 
 function seedAdvertisement(overrides = {}) { // NEW
     const garden = { diagramId: 'diagram', gardenId: 'module' }; // NEW
-    return { id: 'seed-offer', type: 'offer', garden, listing: { id: 'seed-offer', communityId: 'community', garden, cropRef: 'carrot', seeds: 50, owner: 'identity', terms: { kind: 'gift' }, area: 'North district', ...overrides } }; // NEW
+    return { id: 'seed-offer', type: 'offer', garden, listing: { id: 'seed-offer', communityId: 'community', garden, cropRef: 'carrot', seeds: 50, owner: 'identity', terms: { kind: 'sale', price: { amount: 0 } }, area: 'North district', ...overrides } }; // NEW
 } // NEW
 
 async function fixture(t, overrides = {}) { // NEW
@@ -564,7 +564,7 @@ test('community administration and another garden scope cannot publish or withdr
 
 test('public advertisement acceptance rejects private pickup data, nested private terms, and invalid advertised prices', async t => { // NEW
     const f = await fixture(t), state = await exchangeAuthority(f, ['manage_seed_exchange']); // NEW
-    const invalid = [{ pickup: 'Secret address' }, { terms: { kind: 'gift', privateNote: 'Secret agreement' } }, { seeds: -1 }, { terms: { kind: 'sale', price: { amount: 3 } } }, { terms: { kind: 'sale', price: { amount: 3, currency: 'USD', privateNote: 'Secret' } } }, { garden: { diagramId: 'diagram', gardenId: 'module', privateCanvas: 'Secret' } }]; // NEW
+    const invalid = [{ pickup: 'Secret address' }, { terms: { kind: 'sale', price: { amount: 0 }, privateNote: 'Secret agreement' } }, { seeds: -1 }, { terms: { kind: 'sale', price: { amount: 3 } } }, { terms: { kind: 'sale', price: { amount: 3, currency: 'USD', privateNote: 'Secret' } } }, { garden: { diagramId: 'diagram', gardenId: 'module', privateCanvas: 'Secret' } }]; // NEW
     for (const [index, changes] of invalid.entries()) await assert.rejects(f.store.accept(f.record('private-or-invalid-' + index, 'exchange-listing', seedAdvertisement(changes), state.clock + 1, state.heads))); // NEW
     assert.equal(Object.keys((await f.store.read()).state.exchangeListings).length, 0); // NEW
 }); // NEW

@@ -307,7 +307,7 @@
         }
         await load();
     }
-    async function review(form, fields, listing, communityId, identityId, initialMethod, initialProject) {
+    async function review(form, fields, listing, communityId, identityId, initialMethod, initialProject, selectedLines) {
         const api=root.trellisExchange, info=await api.setup({receivingOnly:true,projectId:initialProject});
         if(info.identityId!==identityId) throw Error('Reopen Exchange after switching identity.');
         const farm=listing.fulfillment, prefs=info.preferences, body=box(), status=hint(''), controls=box();
@@ -315,19 +315,22 @@
         const scope=el('div','tf tf-col tf-panel tf-section',style,bold('How would you like to receive it?'),controls,body,status);
         form.append(scope);
         let method=initialMethod, quote, reviewed, revision=0;
-        const currency=listing.terms.price?.currency||farm.currency;
-        const current=()=>fields.filter(x=>x.selected.checked);
-        const offers=()=>current().map(({row,quantity})=>({id:row.id,listingDigest:row.listingDigest,seeds:Number(quantity.value)}));
+        const offers=()=>selectedLines().map(({listing,seeds})=>({id:listing.id,listingDigest:listing.listingDigest,seeds}));
         function render() {
             const seq=++revision;
-            const subtotal=current().reduce((sum,x)=>sum+(x.row.terms.price?.amount||0),0);
+            controls.replaceChildren();
+            body.replaceChildren();status.textContent='';quote=null;reviewed=null;
+            const lines=selectedLines();
+            if(!lines.length) { status.textContent='Select seeds to see the order total.'; return; }
+            let price;
+            try { price=root.TrellisExchangeCore.seedOrderPrice(lines); }
+            catch(error) { status.textContent=error.message; return; }
+            const subtotal=price?.amount ?? 0, currency=price?.currency || farm.currency;
             const rows=F.options(farm,prefs,subtotal,currency);
             method ||= rows[0]?.method;
-            controls.replaceChildren();
             if(farm.ship)controls.append(field('Destination country',select([['','Select a country'],...countries],prefs.location?.country||'',country=>{
                 prefs.location={country,name:''};method='ship';render();
             })));
-            body.replaceChildren();status.textContent='';quote=null;reviewed=null;
             for(const row of rows){
                 const n=el('input');n.type='radio';n.name='tf-request';n.value=row.method;n.checked=method===row.method;
                 n.disabled=!row.currency;n.onchange=()=>{method=row.method;render();};

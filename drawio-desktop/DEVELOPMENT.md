@@ -14,6 +14,8 @@ The desktop project disables automatic install scripts in its local `.npmrc`. Th
 
 Use `npm install` for intentional dependency changes. Review and commit both `package.json` and `package-lock.json`. Check whether new dependencies need explicit installation steps. The [Android companion](android-companion/README.md) and [optional narration generator](docs/narration.md) have separate installations and lockfiles.
 
+To [test The Grand Exchange with a populated marketplace](docs/development-exchange.md), run `npm run dev:populate` once and sign in with your development identity. Confirmed transfers to and from existing projects update their actual inventory. Subsequent `npm start` launches keep your changes.
+
 ## Test
 
 ```sh

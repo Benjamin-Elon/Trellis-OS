@@ -19,6 +19,7 @@ app.whenReady().then(async () => { // NEW
     const {waitUntil,createServiceWork}=await import('../../src/main/trellis-service-work.js');
     let mapResets = 0;
     const context = vm.createContext({ process, waitUntil,
+        syncNotice: null,
         libraryMaps: { reset() { mapResets++; } },
         mapAuthorization:createServiceWork('Map authorization'), regionalMaps:{cancelExpired(){}},
         mapCostChecks: createServiceWork('Map network checks'),

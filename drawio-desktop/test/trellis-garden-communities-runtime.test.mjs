@@ -118,9 +118,9 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
         return directory?.gardens.length === 2;
     }).catch(error => { retainProfile = true; throw error; }); // CHANGE
     const targetState = inspectDiagram(await fs.readFile(target.path, 'utf8')), pageId = targetState.document.pages[0].container?.getAttribute('id') || '', garden = { diagramId: target.entry.diagramId, pageId, gardenId: 'runtime-garden' }; // NEW
-    const offeredKind = trading === 'partial' ? 'barter' : ['sale', 'barter'].includes(trading) ? trading : 'gift'; // CHANGE
-    const sale = offeredKind === 'sale' ? { price: { amount: 9.25, currency: 'CAD' } } : {}; // CHANGE
-    const stock = await alice.inventories.read({ garden }), publication = { kind: 'offer.publish', operationId: 'native-publication', communityId: community.communityId, data: { id: 'native-offer', garden, cropRef: stock.seeds.items[0].cropRef, seeds: trading === 'wanted' ? 11 : 20, name: 'Basil seeds', area: 'North district', terms: { kind: offeredKind, ...sale }, ...(sale.price ? { currencyConfirmed: true } : {}) } }; // CHANGE
+    const swap = ['barter', 'partial'].includes(trading), paid = trading === 'sale';
+    const terms = swap ? { kind: 'barter' } : { kind: 'sale', price: paid ? { amount: 9.25, currency: 'CAD' } : { amount: 0 } };
+    const stock = await alice.inventories.read({ garden }), publication = { kind: 'offer.publish', operationId: 'native-publication', communityId: community.communityId, data: { id: 'native-offer', garden, cropRef: stock.seeds.items[0].cropRef, seeds: trading === 'wanted' ? 11 : 20, name: 'Basil seeds', area: 'North district', terms, ...(paid ? { currencyConfirmed: true } : {}) } }; // CHANGE
     await eventually('producer project accepted backup readiness before publication', async () => { // NEW
         refreshDirectories(); await alice.daemon.poll(); // NEW
         const status = alice.daemon.listStatus().find(row => row.shareId === target.entry.shareId); // NEW
@@ -227,10 +227,10 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
         const receivingState = inspectDiagram(await fs.readFile(receiving.path, 'utf8')); // CHANGE
         const receivingGarden = { diagramId: receiving.entry.diagramId, pageId: receivingState.document.pages[0].container?.getAttribute('id') || '', gardenId: 'runtime-garden' }; // CHANGE
         const localCrop = (await bob.inventories.read({ garden: receivingGarden })).seeds.items[0].cropRef; // CHANGE: projects use independently accepted crop identities.
-        let amount = offeredKind === 'sale' ? 20 : 12; const barterAmount = offeredKind === 'barter' ? 8 : 0; // CHANGE
+        let amount = paid ? 20 : 12; const barterAmount = swap ? 8 : 0; // CHANGE
         let additionalOffer, receivingSecondCrop; // CHANGE
-        if (sale.price) { // CHANGE
-            const secondCrop = stock.seeds.items[1].cropRef, secondPrice = { amount: 3.5, currency: sale.price.currency }; // CHANGE
+        if (paid) { // CHANGE
+            const secondCrop = stock.seeds.items[1].cropRef, secondPrice = { amount: 3.5, currency: terms.price.currency }; // CHANGE
             const publication2 = { ...publication, operationId: 'native-publication-dill', data: { ...publication.data, id: 'native-offer-dill', cropRef: secondCrop, seeds: 7, name: 'Dill seeds', terms: { kind: 'sale', price: secondPrice } } }; // CHANGE
             await publishExact('publish a second crop from the same sale inventory', alice, publication2); // CHANGE
             await eventually('review the second exact sale quote', async () => { // CHANGE
@@ -330,10 +330,11 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
         }, 90000, 40000).catch(error => { retainWorkflowDiagnostic('supplier private agreement read', error); throw error; }); // CHANGE
         assert.deepEqual(offered.approvals, [bob.identityId]); // CHANGE
         assert.equal(offered.lines.length, barterAmount || additionalOffer ? 2 : 1); // CHANGE
-        if (sale.price) { // CHANGE
-            assert.deepEqual(offered.price, { amount: sale.price.amount + additionalOffer.terms.price.amount, currency: sale.price.currency }); // CHANGE
-            assert.deepEqual(offered.listingQuotes.map(row => row.terms.price), [sale.price, additionalOffer.terms.price]); // CHANGE
+        if (paid) { // CHANGE
+            assert.deepEqual(offered.price, { amount: terms.price.amount + additionalOffer.terms.price.amount, currency: terms.price.currency }); // CHANGE
+            assert.deepEqual(offered.listingQuotes.map(row => row.terms.price), [terms.price, additionalOffer.terms.price]); // CHANGE
         } // CHANGE
+        if (!paid && !swap) assert.deepEqual(offered.price, { amount: 0 });
         let requesterReservations; // CHANGE
         await eventually('requester inventory is readable after accepted delivery', async () => { // CHANGE: a handoff receipt can arrive before the replica's current journal dependencies.
             requesterReservations = (await bob.inventories.read({ garden: receivingGarden })).seeds.reservations; return true; // CHANGE: wait only for a verified read; keep reservation assertions outside the retry loop.
@@ -550,7 +551,7 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
 
 test('geographic publication and withdrawal across four real peers',options,t=>scenario(t,{geographic:true})); // NEW
 test('real peers deliver departed-member access and automatically replicate and detach community backup', options, t => scenario(t)); // CHANGE
-test('real owners publish, request, approve and fulfill a gift without sharing the source canvas', options, t => scenario(t, { trading: 'gift' })); // CHANGE
+test('real owners publish, request, approve and fulfill a free seed order without sharing the source canvas', options, t => scenario(t, { trading: 'free' })); // CHANGE
 test('real owners complete a multi-crop sale with each original quote and currency', options, t => scenario(t, { trading: 'sale' })); // CHANGE
 test('real owners reserve and transfer both barter directions independently', options, t => scenario(t, { trading: 'barter' })); // CHANGE
 test('real owners cancel a delivered request and fence delayed supplier approval', options, t => scenario(t, { trading: 'cancel' })); // CHANGE

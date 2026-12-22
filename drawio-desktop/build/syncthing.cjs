@@ -18,8 +18,17 @@ module.exports = async function packageSyncthing(context) {
     const digest = crypto.createHash('sha256').update(binary).digest('hex');
     if (manifest.version !== '2.1.6' || manifest.platform !== platform || manifest.arch !== arch || digest !== manifest.binarySha256) throw new Error('Syncthing bundle integrity check failed.');
     await fs.mkdir(target, { recursive: true });
-    for (const name of await fs.readdir(source)) await fs.copyFile(path.join(source, name), path.join(target, name));
-    if (platform !== 'win32') await fs.chmod(path.join(target, filename), 0o755);
+    for (const name of await fs.readdir(source)) {
+        if (platform === 'win32' && !/^(LICENSE|AUTHORS|README).*\.txt$/i.test(name)) continue;
+        await fs.copyFile(path.join(source, name), path.join(target, name));
+    }
+    if (platform === 'win32') {
+        // Ship the exact verified bytes. Never pick up an extra executable from the vendor cache.
+        await fs.writeFile(path.join(target, filename), binary);
+        manifest.binaryName = filename;
+        manifest.upstreamBinarySha256 = digest;
+        await fs.writeFile(path.join(target, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    } else await fs.chmod(path.join(target, filename), 0o755);
     if (platform === 'darwin' && process.platform === 'darwin') { // NEW: pin program contents across release code signing.
         const { unsignedMacHash } = await import('../src/main/trellis-binary-integrity.js');
         manifest.unsignedMacSha256 = await unsignedMacHash(path.join(target, filename));

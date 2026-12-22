@@ -494,7 +494,11 @@ Draw.loadPlugin(function (ui) {
             await synchronizeContext();
             if (sharingDisposed || file() !== openedFile || generation !== contextGeneration) return; // NEW
             const current = context();
-            if (!current.diagramPath) { info = null; lastStatus = null; classifiedFile = openedFile; settleDocumentReady(); announce(); return; } // CHANGE
+            if (!current.diagramPath) {
+                // The library can open a standalone document directly from local storage.
+                info = openedFile?.__trellisLocalGarden ? { managed: false, localOnly: true } : null;
+                lastStatus = null; classifiedFile = openedFile; settleDocumentReady(); announce(); return;
+            }
             const result = await bridge.getStatus();
             if (sharingDisposed || file() !== openedFile || generation !== contextGeneration) return; // NEW
             const entry = (result.canvases || []).find(canvas => pathKey(canvas.diagramPath) === pathKey(current.diagramPath)); // CHANGE

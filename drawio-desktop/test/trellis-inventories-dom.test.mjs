@@ -362,6 +362,32 @@ async function publicExchangeHarness(t, overrides = {}) { // NEW
     return { ...h, get confirmations() { return h.confirmations; }, commands, lookups, field, change, open, garden: gardens.gardens[0], listeners, setOutcome: value => { outcome = value; }, async setOnline(value) { online = value; listeners.forEach(listener => listener()); await h.settle(); await h.settle(); } }; // CHANGE
 } // NEW
 
+test('the default zero price publishes Free without a currency and swaps stay separate', async t => {
+    const h = await publicExchangeHarness(t);
+    await h.open();
+    const terms = h.field('Advertised terms'), amount = h.field('Advertised price for this listed quantity');
+    const controls = h.field('I confirm this advertised currency').parentElement.parentElement;
+    const preview = h.document.querySelector('[aria-label="Public publication preview"]');
+    assert.deepEqual([...terms.options].map(o=>o.textContent), ['Offer for a price', 'Swap']);
+    assert.equal(amount.value, '0');
+    assert.equal(controls.hidden,true);
+    assert.match(preview.textContent,/Free/);
+    await h.change('Advertised price for this listed quantity','4');
+    assert.equal(controls.hidden,false);
+    await h.change('Advertised terms','barter');
+    assert.equal(amount.disabled,true);
+    assert.match(preview.textContent,/Swap/);
+    await h.change('Advertised terms','sale');
+    await h.change('Advertised price for this listed quantity','');
+    h.button('Publish listing').click(); await h.settle();
+    assert.equal(h.commands.length,0);
+    await h.change('Advertised price for this listed quantity','0');
+    h.button('Publish listing').click(); await h.settle(); await h.settle();
+    assert.deepEqual(h.commands[0].data.terms,{kind:'sale',price:{amount:0}});
+    assert.equal('currencyConfirmed' in h.commands[0].data,false);
+    assert.equal(amount.value,'0');
+});
+
 test('Exchange discovery searches public listings, displays dated estimates, and mounts accessible publication previews', async t => { // NEW
     const h = await publicExchangeHarness(t); await h.open(); const underlying = h.document.querySelector('#underlying'); // NEW
     assert.equal(h.field('Original currency (three-letter code)').value, 'CAD');

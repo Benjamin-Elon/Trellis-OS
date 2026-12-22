@@ -886,6 +886,10 @@ Draw.loadPlugin(function (ui) {
                 const oldId = crop.id;
                 crop.id = Env.uid("crop");
                 idMap.set(oldId, crop.id);
+                // Retain shifted dates while the destination garden calculates a new estimate.
+                delete crop.estimatedHarvestStart;
+                delete crop.estimatedHarvestEnd;
+                delete crop.estimatedHarvestUnavailableReason;
                 PlanSchema.normalizeYieldFieldsForRuntime(crop);
             }
             for (const component of rekeyed.csa.components) {
@@ -1114,7 +1118,7 @@ Draw.loadPlugin(function (ui) {
             const nextPlan = clonePlan(resized.plan, base.year); // CHANGE
             const crop = PlanMath.findCrop(nextPlan, candidate.cropId);
             if (!crop) return { base, coverage: base, demandServedKg: 0, projectedSurplusKg: 0, reason: "missing_crop" };
-            const addSeries = candidateHarvestSeries(nextPlan, candidate, base.weekly);
+            const addSeries = candidateHarvestSeries(nextPlan, { ...candidate, kgPerPlant: candidate.kgPerPlant ?? crop.kgPerPlant }, base.weekly);
             const existingSeries = Array.isArray(crop.__actualHarvestWeeklyKg) ? crop.__actualHarvestWeeklyKg : Array(addSeries.length).fill(0);
             crop.__actualHarvestWeeklyKg = addSeries.map((value, index) => Math.max(0, Number(value) || 0) + Math.max(0, Number(existingSeries[index]) || 0));
             PlanSchema.setCropHarvestWindowSource(crop, "actual_harvest"); // CHANGE: simulated candidate supply behaves like an actual harvest source.
@@ -1137,13 +1141,29 @@ Draw.loadPlugin(function (ui) {
             if (!crop || !Number.isFinite(kgPerPlant) || kgPerPlant <= 0) return { plantCount: 0, reachableShortKg: 0, reason: "missing_yield" };
             const arrays = coverage.weekly && coverage.weekly.perCrop && coverage.weekly.perCrop.get(String(crop.id));
             const weeks = coverage.weekStarts || [];
-            const shelfWeeks = Math.max(0, Math.ceil(Math.max(0, Number(candidate.shelfLifeDays ?? crop.shelfLifeDays) || 0) / 7));
-            const range = PlanMath.weekRangeForWindowClamped(weeks, candidate.harvestStart, PlanMath.lastHarvestDay(candidate.harvestStart, candidate.harvestEnd));
-            if (!range) return { plantCount: 0, reachableShortKg: 0, reason: "no_reachable_horizon" };
-            let reachableShortKg = 0;
-            const end = Math.min(weeks.length - 1, range.b + shelfWeeks);
-            for (let i = range.a; i <= end; i++) reachableShortKg += Math.max(0, Number(arrays && arrays.short && arrays.short[i]) || 0);
-            return { plantCount: Math.max(0, Math.ceil(reachableShortKg / kgPerPlant)), reachableShortKg };
+            const unit = candidateHarvestSeries(coverage.plan, { ...candidate, kgPerPlant, plantCount: 1 }, coverage.weekly);
+            const smallestHarvest = Math.min(...unit.filter(kg => kg > 0));
+            if (!arrays || !Number.isFinite(smallestHarvest)) return { plantCount: 0, reachableShortKg: 0, reason: "no_reachable_horizon" };
+
+            // Include existing inventory. A new harvest can free an earlier batch for a later week.
+            function shortage(count) {
+                const supply = unit.map((kg, i) => (arrays.supply[i] || 0) + kg * count);
+                return sumSeries(PlanMath.buildUsableSupplySeries(supply, arrays.target, crop.shelfLifeDays, weeks).short);
+            }
+            const target = sumSeries(arrays.target);
+            // At this bound each active harvest week alone can supply the whole year's target.
+            let high = Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(target / smallestHarvest));
+            const minimumShort = shortage(high);
+            const reachableShortKg = Math.max(0, sumSeries(arrays.short) - minimumShort);
+            const tolerance = 1e-12 * Math.max(1, target);
+            if (reachableShortKg <= tolerance) return { plantCount: 0, reachableShortKg: 0, reason: "no_reachable_horizon" };
+            let low = 1;
+            while (low < high) {
+                const mid = low + Math.floor((high - low) / 2);
+                if (shortage(mid) <= minimumShort + tolerance) high = mid;
+                else low = mid + 1;
+            }
+            return { plantCount: low, reachableShortKg };
         }
 
         function loadPlanForYear(moduleCell, year) {
@@ -1701,9 +1721,9 @@ Draw.loadPlugin(function (ui) {
     /** Defines the chart's visual encodings once for rendering, legend controls, and hover details. */
     const PLAN_CHART_SERIES = Object.freeze([
         { id: "target", label: "Target demand", tooltipLabel: "Target", field: "targetKg", kind: "line", color: YP_COLORS.primary, lineWidth: 2, dash: [], help: "Weekly demand required by channel and CSA plans." },
-        { id: "available", label: "Available supply", tooltipLabel: "Available", field: "availableSupplyKg", kind: "dashed-line", color: YP_COLORS.success, lineWidth: 2, dash: [6, 3], help: "Harvested inventory available before weekly demand is allocated." },
+        { id: "available", label: "Available supply", tooltipLabel: "Available", field: "availableSupplyKg", kind: "dashed-line", color: YP_COLORS.success, lineWidth: 2, dash: [6, 3], help: "Projected inventory available before weekly demand is allocated." },
         { id: "usable", label: "Usable supply", tooltipLabel: "Usable", field: "usableSupplyKg", kind: "line", color: YP_COLORS.successSoft, lineWidth: 1.5, dash: [], help: "Available supply used to satisfy this week's demand." },
-        { id: "harvest", label: "Harvest", tooltipLabel: "Harvested", field: "harvestKg", kind: "bar", color: YP_COLORS.success, fill: YP_COLORS.successBg, help: "Actual harvested weight recorded during the week." }, // CHANGE: harvest series is record-backed only.
+        { id: "harvest", label: "Harvest", tooltipLabel: "Projected harvest", field: "harvestKg", kind: "bar", color: YP_COLORS.success, fill: YP_COLORS.successBg, help: "Projected weight from scheduled plantings for the week." },
         { id: "shortage", label: "Shortage", tooltipLabel: "Short", field: "shortKg", kind: "area", color: YP_COLORS.danger, fill: YP_COLORS.dangerBg, help: "Demand that remains unmet after available supply is used." },
         { id: "expired", label: "Expired", tooltipLabel: "Expired", field: "expiredKg", kind: "point", color: YP_COLORS.warning, help: "Stored harvest that reaches the end of its shelf life this week." }
     ]);
@@ -1944,7 +1964,7 @@ Draw.loadPlugin(function (ui) {
 
     function cropTimelineSourceMetrics(sourceRow, kind) { // CHANGE
         return kind === "planting"
-            ? sourceMetricText(sourceRow, [["Harvested", "harvestedKg"], ["Carried", "carriedInKg"], ["Used", "usedKg"], ["Inventory", "endingKg"], ["Expired", "expiredKg"]])
+            ? sourceMetricText(sourceRow, [["Projected harvest", "harvestedKg"], ["Carried", "carriedInKg"], ["Used", "usedKg"], ["Inventory", "endingKg"], ["Expired", "expiredKg"]])
             : sourceMetricText(sourceRow, [["Target", "targetKg"], ["Fulfilled", "fulfilledKg"], ["Short", "shortKg"]]);
     } // CHANGE
 
@@ -2309,6 +2329,7 @@ Draw.loadPlugin(function (ui) {
             const varietyCache = new Map();
             const growthStageCache = new Map(); // CHANGE: one active-stage query per plant and refresh.
             let growthStageCacheVersion = 0; // CHANGE: a late query cannot repopulate defaults invalidated by a save or reload.
+            const awaitingShelfDefault = new WeakSet();
             let harvestRequestVersion = 0; // CHANGE: stage changes invalidate asynchronous window suggestions.
             const methodCache = new Map();
             let addCropPickerNodes = []; // CHANGE
@@ -2317,6 +2338,7 @@ Draw.loadPlugin(function (ui) {
             let runtime = null;
             let dashboard = null;
             let refreshTimer = null;
+            let resetting = false, saving = false;
             let pendingRefreshOptions = null;
             let lastProjectCommercialMode; // NEW
             let editorRefs = {};
@@ -2573,7 +2595,7 @@ Draw.loadPlugin(function (ui) {
                 .yp-plan-hero{padding:8px;border:1px solid var(--yp-neutral-300);border-radius:8px;background:linear-gradient(180deg,#fff,var(--yp-neutral-100))}
                 .yp-plan-hero-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
                 .yp-plan-hero-title{font-size:16px;font-weight:700;color:var(--yp-neutral-900)}
-                .yp-plan-hero-sub{display:none}
+                .yp-plan-hero-sub{margin-top:2px;font-size:12px;line-height:1.4;color:var(--trellis-surface-muted,var(--yp-neutral-700));overflow-wrap:anywhere}
                 .yp-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:6px}
                 .yp-kpi-tile{border:1px solid var(--yp-neutral-300);border-radius:6px;background:var(--trellis-surface-base,#fff);padding:6px 7px;min-width:0}
                 .yp-kpi-tile[data-tone="primary"]{border-color:var(--yp-primary-soft);background:var(--yp-primary-bg)}
@@ -2585,6 +2607,11 @@ Draw.loadPlugin(function (ui) {
                 .yp-chip-row{display:flex;flex-wrap:wrap;gap:4px 5px;align-items:center}
                 .yp-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border:1px solid var(--yp-neutral-300);border-radius:999px;background:var(--trellis-surface-base,#fff);color:var(--yp-neutral-900);font:11px Arial,sans-serif;white-space:nowrap}
                 .yp-chip strong{font-weight:700}
+                .yp-check-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;flex:1 0 100%;margin-bottom:2px}
+                .yp-check-overview .yp-chip{display:flex;flex-direction:column;align-items:flex-start;gap:3px;border-radius:5px;padding:6px 9px;font-size:15px;font-weight:700;white-space:normal;overflow-wrap:anywhere}
+                .yp-check-overview .yp-chip strong{font-size:11px;color:var(--yp-neutral-700);font-weight:600}
+                .yp-check-overview button.yp-chip:hover{text-decoration:underline}
+                .yp-plan-check-grid > div{min-width:0}
                 .yp-chip[data-tone="primary"]{border-color:var(--yp-primary-soft);background:var(--yp-primary-bg);color:var(--yp-primary-dark)}
                 .yp-chip[data-tone="success"]{border-color:var(--yp-success);background:var(--yp-success-bg);color:var(--yp-success)}
                 .yp-chip[data-tone="danger"]{border-color:var(--yp-danger);background:var(--yp-danger-bg);color:var(--yp-danger)}
@@ -2656,8 +2683,9 @@ Draw.loadPlugin(function (ui) {
                     .yp-field-grid,.yp-derived-totals,.yp-package-row{grid-template-columns:1fr}
                     .yp-line{display:flex;flex-wrap:wrap}
                     .yp-demand-line{grid-template-columns:1fr}
-                    .yp-plan-check-grid{grid-template-columns:1fr!important}
-                }`; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+                    .yp-plan-check-grid{grid-template-columns:minmax(0,1fr)!important}
+                }
+                @media(max-width:600px){.yp-check-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}`; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             card.appendChild(style);
 
             const header = document.createElement("div");
@@ -2775,13 +2803,16 @@ Draw.loadPlugin(function (ui) {
             chartBox.style.position = "relative";
             const chartControls = document.createElement("div");
             chartControls.className = "yp-row";
-            chartControls.style.marginBottom = "6px";
+            chartControls.style.gridColumn = "1 / -1";
             const planCheckScopeSel = document.createElement("select");
+            planCheckScopeSel.setAttribute("aria-label", "Demand scope");
             const cropFilterSel = document.createElement("select");
+            cropFilterSel.setAttribute("aria-label", "Crop filter");
+            cropFilterSel.style.maxWidth = "100%";
             const cropFilterBadgeHost = document.createElement("span"); // CHANGE: selected planned crops can surface package setup warnings beside the selector.
             const planCheckSummary = document.createElement("div");
             planCheckSummary.className = "yp-plan-check-summary";
-            planCheckSummary.style.cssText = "display:flex;flex-wrap:wrap;gap:5px 14px;padding:7px 8px;margin-bottom:6px;border:1px solid var(--trellis-surface-border,#e0e0e0);border-radius:6px;background:var(--trellis-surface-inset,#fafafa);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            planCheckSummary.style.cssText = "display:flex;flex-wrap:wrap;gap:5px 10px;padding:7px 8px;border:1px solid var(--trellis-surface-border,#e0e0e0);border-radius:6px;background:var(--trellis-surface-inset,#fafafa);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const chartLegend = document.createElement("div");
             chartLegend.className = "yp-chart-legend";
             chartLegend.setAttribute("role", "group");
@@ -2793,7 +2824,7 @@ Draw.loadPlugin(function (ui) {
             const canvas = document.createElement("canvas");
             canvas.width = 900;
             canvas.height = 240;
-            canvas.style.cssText = "width:100%;height:240px;border:1px solid var(--trellis-surface-border,#eee);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            canvas.style.cssText = "box-sizing:border-box;width:100%;height:240px;border:1px solid var(--trellis-surface-border,#eee);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const chartHiddenMessage = document.createElement("div");
             chartHiddenMessage.className = "yp-plan-chart-hidden-message";
             chartHiddenMessage.style.cssText = "display:none;position:absolute;left:50%;top:62%;transform:translate(-50%,-50%);pointer-events:none;padding:6px 9px;border:1px solid var(--trellis-control-border,#bbb);border-radius:5px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 94%,transparent);color:var(--trellis-surface-muted,#555);font-weight:700;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
@@ -2802,6 +2833,7 @@ Draw.loadPlugin(function (ui) {
             chartTooltip.className = "yp-plan-chart-tooltip";
             chartTooltip.style.cssText = "display:none;position:absolute;z-index:2;pointer-events:none;min-width:170px;padding:7px 8px;border:1px solid var(--trellis-control-border,#777);border-radius:5px;background:color-mix(in srgb,var(--trellis-surface-base,#fff) 97%,transparent);box-shadow:0 3px 12px rgba(0,0,0,.18);line-height:1.45;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const totalsBox = document.createElement("div");
+            totalsBox.style.overflowX = "auto";
             planCheckBox.setAttribute('data-trellis-quickstart', 'plan-review'); // CHANGE: review guidance targets the actual Plan Check section.
             selfSufficiencyBox.setAttribute('data-trellis-quickstart', 'plan-demand-self'); demandBox.setAttribute('data-trellis-quickstart', 'plan-demand-sales'); // NEW
             const diagnosticsBox = document.createElement("div");
@@ -2813,8 +2845,9 @@ Draw.loadPlugin(function (ui) {
             chartControls.appendChild(document.createTextNode("Crop filter"));
             chartControls.appendChild(cropFilterSel);
             chartControls.appendChild(cropFilterBadgeHost); // CHANGE
-            chartBox.appendChild(chartControls);
-            chartBox.appendChild(planCheckSummary);
+            planCheckGrid.appendChild(chartControls);
+            planCheckGrid.appendChild(planCheckSummary);
+            planCheckSummary.style.gridColumn = "1 / -1";
             chartBox.appendChild(chartLegend);
             chartBox.appendChild(chartLegendHelp);
             chartBox.appendChild(canvas);
@@ -2964,6 +2997,10 @@ Draw.loadPlugin(function (ui) {
             function yearPlanPencilIconSvg() { // CHANGE
                 return '<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" focusable="false" style="display:block"><path d="M11.9 1.7a1.5 1.5 0 0 1 2.1 2.1l-8.4 8.4-3 .8.8-3 8.5-8.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10.8 2.8l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'; // CHANGE
             } // CHANGE
+
+            function numericEntry(input) {
+                return input.value === "" ? "" : Number(input.value);
+            }
 
             function mkInput(type, value, width) {
                 const input = document.createElement("input");
@@ -3391,7 +3428,7 @@ Draw.loadPlugin(function (ui) {
 
             function statusTone(status) {
                 if (status === "Short" || status === "Missing data") return "danger";
-                if (status === "Expired / timing issue") return "warning";
+                if (status === "Expired / timing issue" || status === "Demand needed") return "warning";
                 if (status === "Surplus" || status === "OK") return "success";
                 if (status === "Unsaved") return "primary";
                 return "neutral";
@@ -4135,6 +4172,8 @@ Draw.loadPlugin(function (ui) {
             function getDashboardStatus() {
                 if (!dashboard) return "OK";
                 if ((dashboard.validationErrors || []).length || (dashboard.cropMetrics || []).some(metric => metric.status === "Missing data")) return "Missing data";
+                if (!dashboard.cropCount) return "Add crops";
+                if (!(dashboard.targetKg > EPS)) return "Demand needed";
                 if (Number(dashboard.shortKg) > EPS) return "Short";
                 if ((dashboard.cropMetrics || []).some(metric => metric.status === "Expired / timing issue")) return "Expired / timing issue";
                 return "OK";
@@ -4166,13 +4205,12 @@ Draw.loadPlugin(function (ui) {
                 return delta > EPS ? `${formatKg(delta)} ${label}${pct}` : `on target${pct}`;
             } // CHANGE
 
-            function planCheckStatusGroups(crops) {
+            function planCheckStatusGroups(metrics) {
                 const groups = { short: [], good: [], excess: [] };
-                for (const crop of (crops || [])) {
-                    const metric = dashboard && dashboard.cropMetricsById && dashboard.cropMetricsById.get(String(crop && crop.id || ""));
+                for (const metric of metrics) {
                     const ratio = cropCoverageRatio(metric);
                     if (!metric || ratio == null || metric.status === "Missing data" || metric.status === "No demand" || metric.status === "Expired / timing issue") continue;
-                    const kind = ratio < PLAN_CHECK_GOOD_MIN_RATIO ? "short" : (ratio > PLAN_CHECK_GOOD_MAX_RATIO ? "excess" : "good");
+                    const kind = metric.status === "Short" || ratio < PLAN_CHECK_GOOD_MIN_RATIO ? "short" : (ratio > PLAN_CHECK_GOOD_MAX_RATIO ? "excess" : "good");
                     const cropId = String(metric.crop && metric.crop.id || "");
                     groups[kind].push({
                         type: kind === "short" ? "shortage" : kind,
@@ -5385,6 +5423,17 @@ Draw.loadPlugin(function (ui) {
                 yearInput.value = String(currentYear);
             }
 
+            function demandSetupAction() {
+                if (!plan.crops.some(crop => cropPackageUnitCount(crop))) {
+                    return createChip("Set up packages", "", "primary", () => openCropPackagesSetup(state.selectedCropId || plan.crops[0].id));
+                }
+                const sales = plan.selfSufficiency.enabled === false && (!window.TrellisProjectLicense || window.TrellisProjectLicense.commercialEnabled(ui, currentYear));
+                return createChip(sales ? "Set up sales demand" : "Set up self-use", "", "primary", () => {
+                    activateSectionTab(sales ? "sales-planning" : "self-sufficiency", { focus: true });
+                    if (!sales && plan.selfSufficiency.enabled !== false && !plan.selfSufficiency.lines.length) openSelfPackagePicker();
+                });
+            }
+
             function renderSummary() {
                 const chartSummary = dashboardChartSummary();
                 const status = getDashboardStatus();
@@ -5400,12 +5449,23 @@ Draw.loadPlugin(function (ui) {
                 title.textContent = `${currentYear} Year Plan`;
                 const sub = document.createElement("div");
                 sub.className = "yp-plan-hero-sub";
-                sub.textContent = `${dashboard.cropCount} crop${dashboard.cropCount === 1 ? "" : "s"} planned`;
+                const owner = graph.__trellisUsers?.getCurrentUser?.()?.name;
+                const scope = plannerWorkspace?.managed ? (owner ? owner + "’s gardens" : "Your gardens") + " in this project"
+                    : plannerWorkspace ? "All gardens in this project" : "This garden";
+                const allocation = loadedExistingForCurrentYear
+                    ? "Allocate uses the last saved plan and excludes drafts."
+                    : "Save a plan with crops to enable Allocate.";
+                sub.textContent = `${scope} · ${allocation}`;
                 titleGroup.appendChild(title);
                 titleGroup.appendChild(sub);
                 const statusRow = document.createElement("div");
                 statusRow.className = "yp-chip-row";
                 statusRow.appendChild(createChip("Status", statusText, statusToneName, null, statusToneName === 'warning' || statusToneName === 'danger' ? { title: 'Review this plan in Plan Check.', primaryTarget: { area: 'plan-check', section: (dashboard && dashboard.diagnostics || []).length ? 'diagnostics' : 'summary' } } : null)); // CHANGE // CHANGE: plain-language UI.
+                if (status === "Demand needed") statusRow.appendChild(demandSetupAction());
+                if (status === "Add crops") statusRow.appendChild(createChip("Choose crops", "", "primary", () => {
+                    activateSectionTab("crop-plan");
+                    addCropsButton.click();
+                }));
                 if (loadedDraftForCurrentYear) statusRow.appendChild(createChip("Draft", "", "primary")); // CHANGE
                 if (dirty) statusRow.appendChild(createChip("Unsaved", "", "primary"));
                 head.appendChild(titleGroup);
@@ -5414,7 +5474,7 @@ Draw.loadPlugin(function (ui) {
                 grid.className = "yp-kpi-grid";
                 grid.appendChild(createKpiTile("Crops", String(dashboard.cropCount), "neutral"));
                 grid.appendChild(createKpiTile("Target", formatKg(chartSummary.targetKg), "primary"));
-                grid.appendChild(createKpiTile("Usable supply", formatKg(chartSummary.usableSupplyKg), "success"));
+                grid.appendChild(createKpiTile("Usable supply", formatKg(chartSummary.usableSupplyKg), chartSummary.shortKg > EPS ? "warning" : chartSummary.targetKg > EPS ? "success" : "neutral"));
                 grid.appendChild(createKpiTile("Total revenue", formatMoney(dashboard.totalFulfilledRevenue), dashboard.totalFulfilledRevenue > EPS ? "success" : "neutral"));
                 heroMain.appendChild(head);
                 heroMain.appendChild(grid);
@@ -5707,11 +5767,17 @@ Draw.loadPlugin(function (ui) {
                 }
             }
 
+            function csaPriceText() {
+                const price = plan.csa.salePricePerBox;
+                if (price == null || price === "") return plan.csa.salePriceMode === "manual" ? "" : "0.00";
+                return Number(price).toFixed(2);
+            }
+
             function syncCsaDerived() {
                 if (!dashboard || !csaRefs.componentValue || !csaRefs.salePrice) return;
                 const metric = dashboard.csaMetric || {};
                 csaRefs.componentValue.value = (Math.max(0, Number(metric.componentValuePerBox) || 0)).toFixed(2);
-                if (document.activeElement !== csaRefs.salePrice) csaRefs.salePrice.value = (Math.max(0, Number(plan.csa && plan.csa.salePricePerBox) || 0)).toFixed(2);
+                if (document.activeElement !== csaRefs.salePrice) csaRefs.salePrice.value = csaPriceText();
                 if (csaRefs.resetSale) { // CHANGE: synchronize disabled help with the sale-price state.
                     csaRefs.resetSale.disabled = (plan.csa && plan.csa.enabled === false) || (plan.csa && plan.csa.salePriceMode !== "manual"); // CHANGE
                     csaRefs.resetSale.title = plan.csa && plan.csa.enabled === false ? "Enable CSA before resetting its sale price." : csaRefs.resetSale.disabled ? "The sale price already uses the derived component value." : "Reset sale value to the derived component value."; // CHANGE
@@ -5813,6 +5879,63 @@ Draw.loadPlugin(function (ui) {
                 };
             } // CHANGE: value totals now follow the selected Plan Check scope and include household grocery value.
 
+            // Build every table from the same crop and demand scope as the chart.
+            function planCheckBreakdown(cropId, scope, crops) {
+                const weekly = runtime.weekly;
+                const matches = line => !cropId || String(line.cropId) === cropId;
+                const levels = plan.channelPriorityLevels;
+                const sources = [], channels = [], priorities = new Map();
+                for (const [id, label] of [["self", "Self"], ["csa", "CSA"], ["sales", "Channel"]]) {
+                    if (scope !== "combined" && scope !== id) continue;
+                    const weeks = PlanMath.buildPlanChartModel(weekly, cropId, { scope: id });
+                    sources.push({ label, weeks });
+                    if (id === "sales") continue;
+                    const lines = id === "self" ? plan.selfSufficiency.lines : plan.csa.components;
+                    channels.push({
+                        label: id === "self" ? "Self Sufficiency" : "CSA",
+                        priority: levels[id], lineCount: lines.filter(matches).length,
+                        ...PlanMath.summarizePlanChartModel(weeks), ...summarizePlanCheckRevenue(cropId, id)
+                    });
+                }
+                if (scope === "combined" || scope === "sales") {
+                    const sales = new Map();
+                    for (const channel of plan.demandChannels) {
+                        if (channel.enabled === false) continue;
+                        sales.set(String(channel.id), {
+                            label: channel.label || channel.id, priority: levels["sales:" + channel.id],
+                            targetKg: 0, usableSupplyKg: 0, shortKg: 0, potentialRevenue: 0, fulfilledRevenue: 0, lineCount: 0
+                        });
+                    }
+                    for (const line of weekly.perDemandLine.values()) {
+                        const channel = sales.get(line.channelId);
+                        if (!channel || !matches(line)) continue;
+                        channel.lineCount++;
+                        channel.targetKg += sumPositiveValues(line.target);
+                        channel.usableSupplyKg += sumPositiveValues(line.usableSupply);
+                        channel.shortKg += sumPositiveValues(line.short);
+                        channel.potentialRevenue += sumPositiveValues(line.potentialRevenue);
+                        channel.fulfilledRevenue += sumPositiveValues(line.fulfilledRevenue);
+                    }
+                    channels.push(...sales.values());
+                }
+                const activeChannels = channels.filter(row => row.lineCount || row.targetKg > EPS);
+                for (const row of activeChannels) {
+                    if (!priorities.has(row.priority)) priorities.set(row.priority, { priority: row.priority });
+                    const total = priorities.get(row.priority);
+                    for (const key of ["targetKg", "usableSupplyKg", "shortKg", "potentialRevenue", "fulfilledRevenue"]) {
+                        total[key] = (total[key] || 0) + row[key];
+                    }
+                }
+                const metrics = crops.map(crop => {
+                    const base = dashboard.cropMetricsById.get(String(crop.id));
+                    const summary = PlanMath.summarizePlanChartModel(PlanMath.buildPlanChartModel(weekly, String(crop.id), { scope }));
+                    const status = scope === "combined" ? base.status : summary.targetKg <= EPS ? "No demand"
+                        : base.status === "Missing data" ? "Missing data" : summary.shortKg > EPS ? "Short" : "OK";
+                    return { crop, ...summary, status, supplyKg: scope === "combined" ? summary.harvestKg : summary.usableSupplyKg };
+                });
+                return { metrics, sources, channels: activeChannels, priorities: [...priorities.values()].sort((a, b) => a.priority - b.priority) };
+            }
+
             function renderPlanCheck() {
                 const cropId = String(plan.cropFilterId || "");
                 const chartScope = ["combined", "self", "csa", "sales"].includes(String(state.planCheckScope || "")) ? String(state.planCheckScope) : "combined";
@@ -5829,7 +5952,7 @@ Draw.loadPlugin(function (ui) {
                     title: "Plan Check",
                     expanded: true, collapsible: false, // CHANGE: selecting the tab is the only outer reveal action.
                     summaryChips: planWarnings.length ? [
-                        createWarningChipWithDetails("Warnings", String(planWarnings.length), "warning", null, { primaryTarget: firstWarningTarget && firstWarningTarget.target || { area: "plan-check", section: "diagnostics" }, diagnosticsLabel: "All warnings" })
+                        createWarningChipWithDetails("Whole plan warnings", String(planWarnings.length), "warning", null, { primaryTarget: firstWarningTarget && firstWarningTarget.target || { area: "plan-check", section: "diagnostics" }, diagnosticsLabel: "All warnings" })
                     ] : [], // CHANGE
                     mountWhenCollapsed: true,
                     renderDetails: details => { details.appendChild(planCheckGrid); details.appendChild(diagnosticsBox); }
@@ -5838,57 +5961,69 @@ Draw.loadPlugin(function (ui) {
                 updateChartLegendState();
                 chartHiddenMessage.style.display = visibleChartSeriesIds.size === 0 ? "block" : "none";
                 chartHitModel = drawPlanChart(canvas, chartModel, visibleChartSeriesIds);
-                const statusGroups = planCheckStatusGroups(visibleCrops); // CHANGE
+                const { metrics, sources, channels, priorities } = planCheckBreakdown(cropId, chartScope, visibleCrops);
+                const statusGroups = planCheckStatusGroups(metrics);
+                const firstShort = chartModel.find(week => week.shortKg > EPS);
+                const coverage = chartSummary.targetKg > EPS ? Math.round(100 * chartSummary.usableSupplyKg / chartSummary.targetKg) + "%" : "—";
+                const extraPlants = metrics.reduce((total, metric) => {
+                    if (metric.shortKg <= EPS) return total;
+                    return metric.crop.kgPerPlant > 0 ? total + PlanMath.wholePlants(metric.shortKg, metric.crop.kgPerPlant) : NaN;
+                }, 0); // CHANGE
+                const overview = document.createElement("div");
+                overview.className = "yp-check-overview";
+                overview.append(
+                    createChip("Extra plants (min.)", Number.isFinite(extraPlants) ? String(extraPlants) : "Check yield", extraPlants ? "warning" : "neutral", null, { title: "Each crop’s shortage divided by its yield and rounded up. Harvest timing and shelf life can increase the count in Allocate." }),
+                    createChip("First shortage", firstShort?.week || "None", firstShort ? "danger" : "neutral"),
+                    createChip("Coverage", coverage, !chartSummary.targetKg ? "neutral" : firstShort ? "warning" : "success"),
+                    createChip("Projected waste", formatKg(chartSummary.expiredKg), chartSummary.expiredKg > EPS ? "warning" : "neutral", null, chartSummary.expiredKg > EPS ? { title: 'Inspect projected inventory that expires before use.', primaryTarget: { area: 'plan-check', chipKind: 'expired' }, chipKind: 'expired' } : null)
+                );
                 setChipRow(planCheckSummary, [
+                    overview,
                     createPlanCheckStatusBadge("Short", "danger", statusGroups.short, "plan-check-status-short"), // CHANGE
                     createPlanCheckStatusBadge("Good", "success", statusGroups.good, "plan-check-status-good"), // CHANGE
                     createPlanCheckStatusBadge("Excess", "success", statusGroups.excess, "plan-check-status-excess"), // CHANGE
                     createChip("Target", formatKg(chartSummary.targetKg), "primary"),
-                    createChip("Harvested", formatKg(chartSummary.harvestKg), chartSummary.harvestKg > EPS ? "success" : "neutral"),
+                    createChip("Projected harvest", formatKg(chartSummary.harvestKg), chartSummary.harvestKg > EPS ? "success" : "neutral"),
                     createChip("Usable", formatKg(chartSummary.usableSupplyKg), chartSummary.usableSupplyKg > EPS ? "success" : "neutral"),
-                    createChip("Expired", formatKg(chartSummary.expiredKg), chartSummary.expiredKg > EPS ? "warning" : "neutral", null, chartSummary.expiredKg > EPS ? { title: 'Inspect expired inventory in Plan Check.', primaryTarget: { area: 'plan-check', chipKind: 'expired' }, chipKind: 'expired' } : null), // CHANGE
                     createChip("Total potential", formatMoney(scopedRevenue.potentialRevenue), "neutral"),
                     createChip("Total fulfilled", formatMoney(scopedRevenue.fulfilledRevenue), scopedRevenue.fulfilledRevenue > EPS ? "success" : "neutral")
                 ]);
+                const note = document.createElement("span");
+                note.className = "yp-plan-check-note";
+                note.style.cssText = "flex-basis:100%;font-size:12px;color:var(--trellis-surface-muted,#666)";
+                note.textContent = "Extra plants assume all yield arrives in time. Projected waste counts inventory that expires before use." +
+                    (chartScope === "combined" ? "" : " Harvest, inventory and expiry are shared across channels for the selected crops.");
+                planCheckSummary.appendChild(note);
 
-                const rows = visibleCrops.map(crop => {
-                    const summary = PlanMath.summarizePlanChartModel(PlanMath.buildPlanChartModel(runtime.weekly, String(crop.id), { scope: chartScope }));
+                const rows = metrics.map(metric => {
+                    const { crop } = metric;
                     const revenue = summarizePlanCheckRevenue(crop.id, chartScope);
-                    const metric = dashboard.cropMetricsById.get(String(crop.id));
-                    return `<tr data-plan-check-crop-id="${htmlAttr(crop.id)}" data-plan-check-row-kind="${metric && (metric.status === "Short" || metric.status === "Expired / timing issue" || metric.status === "Missing data") ? "crop-problem" : "crop"}"><td>${mxUtils.htmlEntities(cropLabel(crop))}</td><td>${summary.targetKg.toFixed(1)}</td><td>${summary.harvestKg.toFixed(1)}</td><td>${summary.usableSupplyKg.toFixed(1)}</td><td>${summary.shortKg.toFixed(1)}</td><td>${summary.expiredKg.toFixed(1)}</td><td>${formatMoney(revenue.potentialRevenue)}</td><td>${formatMoney(revenue.fulfilledRevenue)}</td><td>${mxUtils.htmlEntities(metric ? metric.status : "Missing data")}</td></tr>`; // CHANGE: attention navigation can scroll to the matching crop row.
+                    return `<tr data-plan-check-crop-id="${htmlAttr(crop.id)}" data-plan-check-row-kind="${(metric.status === "Short" || metric.status === "Expired / timing issue" || metric.status === "Missing data") ? "crop-problem" : "crop"}"><td>${mxUtils.htmlEntities(cropLabel(crop))}</td><td>${metric.targetKg.toFixed(1)}</td><td>${metric.harvestKg.toFixed(1)}</td><td>${metric.usableSupplyKg.toFixed(1)}</td><td>${metric.shortKg.toFixed(1)}</td><td>${metric.expiredKg.toFixed(1)}</td><td>${formatMoney(revenue.potentialRevenue)}</td><td>${formatMoney(revenue.fulfilledRevenue)}</td><td>${mxUtils.htmlEntities(metric.status)}</td></tr>`; // CHANGE: attention navigation can scroll to the matching crop row.
                 }).join("");
-                const selfMetric = dashboard.selfSufficiencyMetric || {};
-                const selfSourceRow = `<tr><td>Self Sufficiency</td><td>${(Number(selfMetric.targetKg) || 0).toFixed(1)}</td><td>${(Number(selfMetric.usableSupplyKg) || 0).toFixed(1)}</td><td>${(Number(selfMetric.shortKg) || 0).toFixed(1)}</td><td>${(plan.selfSufficiency && plan.selfSufficiency.lines || []).length}</td><td>${formatMoney(selfMetric.groceryValue)}</td><td>${formatMoney(selfMetric.fulfilledGroceryValue)}</td><td>${Number(selfMetric.shortKg) > EPS ? "Short" : "OK"}</td></tr>`;
-                const csaMetric = dashboard.csaMetric || {};
-                const csaSourceRow = `<tr><td>CSA</td><td>${(Number(csaMetric.targetKg) || 0).toFixed(1)}</td><td>${(Number(csaMetric.usableSupplyKg) || 0).toFixed(1)}</td><td>${(Number(csaMetric.shortKg) || 0).toFixed(1)}</td><td>${(plan.csa && plan.csa.components || []).length}</td><td>${formatMoney(csaMetric.potentialRevenue)}</td><td>${formatMoney(csaMetric.fulfilledRevenue)}</td><td>${Number(csaMetric.shortKg) > EPS ? "Short" : "OK"}</td></tr>`;
-                const salesChannelRows = dashboard.channelMetrics.map(metric => `<tr><td>${mxUtils.htmlEntities(metric.channel.label || metric.channel.id)}</td><td>${metric.targetKg.toFixed(1)}</td><td>${metric.usableSupplyKg.toFixed(1)}</td><td>${metric.shortKg.toFixed(1)}</td><td>${metric.lineCount}</td><td>${formatMoney(metric.potentialRevenue)}</td><td>${formatMoney(metric.fulfilledRevenue)}</td><td>${mxUtils.htmlEntities(metric.status)}</td></tr>`).join("");
-                const channelRows = chartScope === "self"
-                    ? selfSourceRow
-                    : (chartScope === "csa" ? csaSourceRow : (chartScope === "sales" ? salesChannelRows : selfSourceRow + csaSourceRow + salesChannelRows));
-                const priorityRows = (chartScope === "self" || chartScope === "csa")
-                    ? ""
-                    : dashboard.priorityMetrics.map(metric => `<tr><td>${mxUtils.htmlEntities("Level " + metric.priority)}</td><td>${metric.targetKg.toFixed(1)}</td><td>${metric.usableSupplyKg.toFixed(1)}</td><td>${metric.shortKg.toFixed(1)}</td><td>${formatMoney(metric.potentialRevenue)}</td><td>${formatMoney(metric.fulfilledRevenue)}</td></tr>`).join("");
-                const shortageRows = dashboard.shortageWeeks.filter(row => {
-                    if (chartScope === "self") return Number(row.selfShortKg) > EPS;
-                    if (chartScope === "csa") return Number(row.csaShortKg) > EPS;
-                    if (chartScope === "sales") return Number(row.channelShortKg) > EPS;
-                    return true;
-                }).map(row => `<tr data-plan-check-row-kind="shortage-weeks"><td>${mxUtils.htmlEntities(row.week)}</td><td>${row.selfDemandKg.toFixed(1)}</td><td>${row.selfShortKg.toFixed(1)}</td><td>${row.csaDemandKg.toFixed(1)}</td><td>${row.csaShortKg.toFixed(1)}</td><td>${row.channelDemandKg.toFixed(1)}</td><td>${row.channelShortKg.toFixed(1)}</td></tr>`).join(""); // CHANGE
+                const channelRows = channels.map(metric => `<tr><td>${mxUtils.htmlEntities(metric.label)}</td><td>${metric.targetKg.toFixed(1)}</td><td>${metric.usableSupplyKg.toFixed(1)}</td><td>${metric.shortKg.toFixed(1)}</td><td>${metric.lineCount}</td><td>${formatMoney(metric.potentialRevenue)}</td><td>${formatMoney(metric.fulfilledRevenue)}</td><td>${metric.shortKg > EPS ? "Short" : "OK"}</td></tr>`).join("");
+                const priorityRows = priorities.map(metric => `<tr><td>${mxUtils.htmlEntities("Level " + metric.priority)}</td><td>${metric.targetKg.toFixed(1)}</td><td>${metric.usableSupplyKg.toFixed(1)}</td><td>${metric.shortKg.toFixed(1)}</td><td>${formatMoney(metric.potentialRevenue)}</td><td>${formatMoney(metric.fulfilledRevenue)}</td></tr>`).join("");
+                const shortageHead = sources.map(({ label }) => `<th>${label} demand</th><th>${label} short</th>`).join("");
+                const shortageRows = chartModel.map((week, index) => {
+                    if (week.shortKg <= EPS) return "";
+                    const cells = sources.map(({ weeks }) => `<td>${weeks[index].targetKg.toFixed(1)}</td><td>${weeks[index].shortKg.toFixed(1)}</td>`).join("");
+                    return `<tr data-plan-check-row-kind="shortage-weeks"><td>${mxUtils.htmlEntities(week.week)}</td>${cells}</tr>`;
+                }).join("");
                 totalsBox.innerHTML =
                     `
                     <div style="font-weight:700;margin-bottom:6px;">Plan Check totals</div>
-                    <table style="width:100%;border-collapse:collapse;"><thead><tr><th>Crop</th><th>Target</th><th>Harvested</th><th>Usable</th><th>Short</th><th>Expired</th><th>Potential</th><th>Fulfilled</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="9">No crops.</td></tr>'}</tbody></table>
+                    <table style="width:100%;border-collapse:collapse;"><thead><tr><th>Crop</th><th>Target</th><th>Projected harvest</th><th>Usable</th><th>Short</th><th>Expired</th><th>Potential</th><th>Fulfilled</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="9">No crops.</td></tr>'}</tbody></table>
                     <div style="font-weight:700;margin:10px 0 6px;">Channels</div>
                     <table style="width:100%;border-collapse:collapse;"><thead><tr><th>Channel</th><th>Demand</th><th>Usable</th><th>Short</th><th>Lines</th><th>Potential</th><th>Fulfilled</th><th>Status</th></tr></thead><tbody>${channelRows || '<tr><td colspan="8">No channels.</td></tr>'}</tbody></table>
                     <div style="font-weight:700;margin:10px 0 6px;">Priorities</div>
                     <table style="width:100%;border-collapse:collapse;"><thead><tr><th>Priority</th><th>Demand</th><th>Usable</th><th>Short</th><th>Potential</th><th>Fulfilled</th></tr></thead><tbody>${priorityRows || '<tr><td colspan="6">No priority breakdown for this scope.</td></tr>'}</tbody></table>
                     <div style="font-weight:700;margin:10px 0 6px;">Shortage weeks</div>
-                    <table style="width:100%;border-collapse:collapse;"><thead><tr><th>Week</th><th>Self demand</th><th>Self short</th><th>CSA demand</th><th>CSA short</th><th>Channel demand</th><th>Channel short</th></tr></thead><tbody>${shortageRows || '<tr><td colspan="7">No shortage weeks.</td></tr>'}</tbody></table>
-                    <div style="margin-top:9px;"><strong>Value:</strong> Scope potential ${formatMoney(scopedRevenue.potentialRevenue)} | Scope fulfilled ${formatMoney(scopedRevenue.fulfilledRevenue)}. Self ${formatMoney(selfMetric.fulfilledGroceryValue)} | Sales ${formatMoney(dashboard.fulfilledRevenue)} | CSA ${formatMoney(dashboard.csaMetric && dashboard.csaMetric.fulfilledRevenue)}.</div>`;
+                    <table style="width:100%;border-collapse:collapse;"><thead><tr><th>Week</th>${shortageHead}</tr></thead><tbody>${shortageRows || `<tr><td colspan="${1 + 2 * sources.length}">No shortage weeks.</td></tr>`}</tbody></table>
+                    <div style="margin-top:9px;"><strong>Value:</strong> Scope potential ${formatMoney(scopedRevenue.potentialRevenue)} | Scope fulfilled ${formatMoney(scopedRevenue.fulfilledRevenue)}.</div>`;
                 for (const cell of totalsBox.querySelectorAll("th,td")) cell.style.cssText = "border:1px solid var(--trellis-surface-border,#ddd);padding:4px;text-align:left;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 const cropRows = totalsBox.querySelectorAll("table:first-of-type tbody tr");
-                visibleCrops.forEach((crop, index) => {
-                    const metric = dashboard.cropMetricsById.get(String(crop.id));
+                metrics.forEach((metric, index) => {
+                    if (chartScope !== "combined") return;
+                    const { crop } = metric;
                     const statusCell = cropRows[index] && cropRows[index].cells && cropRows[index].cells[8];
                     if (!statusCell || !metric || !cropHasDiagnostics(crop.id)) return;
                     const diagnostics = createDiagnosticsChip("Details", statusTone(metric.status), cropValidationResults(crop.id), null, { popoverTitle: `${cropLabel(crop)} checks` }); // CHANGE // CHANGE: plain-language UI.
@@ -5896,8 +6031,8 @@ Draw.loadPlugin(function (ui) {
                     if (diagnostics) statusCell.appendChild(diagnostics);
                 });
                 diagnosticsBox.innerHTML = dashboard.diagnostics.length
-                    ? `<div style="font-weight:700;margin-bottom:5px;">Plan Check</div><ul style="margin:0 0 0 18px;padding:0;">${dashboard.diagnostics.map(message => `<li>${mxUtils.htmlEntities(message)}</li>`).join("")}</ul>`
-                    : `<div style="color:var(--trellis-green,${YP_COLORS.success});font-weight:700;">Plan Check passed.</div>`;
+                    ? `<div style="font-weight:700;margin-bottom:5px;">Whole plan checks</div><ul style="margin:0 0 0 18px;padding:0;">${dashboard.diagnostics.map(message => `<li>${mxUtils.htmlEntities(message)}</li>`).join("")}</ul>`
+                    : `<div style="color:var(--trellis-green,${YP_COLORS.success});font-weight:700;">Whole plan checks passed.</div>`;
             }
 
             /** View controls never change the plan; keep the same allowlist for rendering and event guards. */ // CHANGE
@@ -5931,7 +6066,7 @@ Draw.loadPlugin(function (ui) {
                 promptSave.textContent = commitReady ? "Save and Close" : "Save draft and close"; // CHANGE
                 exportButton.textContent = loadedDraftForCurrentYear || !commitReady ? "Export draft" : "Export"; // CHANGE
                 reset.textContent = loadedDraftForCurrentYear ? "Discard draft" : (loadedExistingForCurrentYear ? "Reset" : "Clear"); // CHANGE
-                save.title = commitReady ? "Save this garden\'s year plan." : "Save unfinished work as a draft for this garden and year."; // CHANGE
+                save.title = commitReady ? "Save this year’s plan for Allocate." : "Keep unfinished work as a draft. Allocate will still use the last saved plan.";
                 saveClose.title = save.title + " Close the year planner after saving."; // CHANGE
                 promptSave.title = saveClose.title; // CHANGE
                 exportButton.title = loadedDraftForCurrentYear || !commitReady ? "Export the current draft as JSON." : "Export this year plan as JSON."; // CHANGE
@@ -5985,7 +6120,7 @@ Draw.loadPlugin(function (ui) {
                 PlanSchema.clearUnavailableQuantityUnits(plan); // CHANGE: package edits immediately clear row units that no longer exist.
                 runtime = PlanRuntimeService.recalculate(moduleCell, currentYear, plan);
                 const dirty = state.baselineSnapshot ? YearPlanDashboard.isDirty(state, plan) : false;
-                if (dirty && options.notifyEdit !== false) plannerHold?.touch(); // CHANGE: save-time recalculation already owns editing access.
+                if (dirty && !resetting && options.notifyEdit !== false) plannerHold?.touch(); // CHANGE: save-time recalculation already owns editing access.
                 dashboard = YearPlanDashboard.compute(plan, runtime, { dirty, extraDiagnostics: state.extraDiagnostics, extraValidationErrors: state.saveValidationErrors }); // CHANGE: include save-only validation after failed saves.
                 const demandErrors = PlanSchema.validateDemand(plan);
                 const selfSufficiencyErrors = PlanSchema.validateSelfSufficiency(plan);
@@ -6463,8 +6598,25 @@ Draw.loadPlugin(function (ui) {
                     const editing = crop.varietyId !== null && crop.varietyId !== undefined && crop.varietyId !== ""; // CHANGE
                     requestVarietyEditor(crop.plantId, editing ? crop.varietyId : null, crop.id); // CHANGE
                 });
-                kg.addEventListener("input", () => { crop.kgPerPlant = Number(kg.value); crop.kgPerPlantMode = "manual"; updateYieldHint(crop, yieldHint, resetYield); debounceRefresh(); });
-                germ.addEventListener("input", () => { crop.germRate = Math.max(0.01, Math.min(1, Number(germ.value) || 1)); debounceRefresh(); });
+                const basicsError = document.createElement("div");
+                basicsError.setAttribute("role", "alert");
+                basicsError.style.cssText = "color:var(--trellis-red,#b91c1c);grid-column:1/-1";
+                grid.appendChild(basicsError);
+                function checkNumbers() {
+                    const errors = PlanSchema.validateCrop(crop);
+                    const messages = [];
+                    for (const field of [kg, germ, shelf]) {
+                        const error = errors.find(item => item.field === field.dataset.yearPlanField);
+                        field.setAttribute("aria-invalid", String(!!error));
+                        field.setCustomValidity(error?.message || "");
+                        if (error) messages.push(error.message);
+                    }
+                    basicsError.hidden = !messages.length;
+                    basicsError.textContent = messages.join(" ");
+                }
+                checkNumbers();
+                kg.addEventListener("input", () => { crop.kgPerPlant = numericEntry(kg); crop.kgPerPlantMode = "manual"; checkNumbers(); updateYieldHint(crop, yieldHint, resetYield); debounceRefresh(); });
+                germ.addEventListener("input", () => { crop.germRate = numericEntry(germ); checkNumbers(); debounceRefresh(); });
                 method.addEventListener("change", () => {
                     const selectedOption = method.options[method.selectedIndex] || null;
                     crop.method = method.value;
@@ -6510,7 +6662,9 @@ Draw.loadPlugin(function (ui) {
                     }
                 });
                 shelf.addEventListener("input", () => {
-                    crop.shelfLifeDays = Math.max(0, Math.trunc(Number(shelf.value) || 0));
+                    awaitingShelfDefault.delete(crop);
+                    crop.shelfLifeDays = numericEntry(shelf);
+                    checkNumbers();
                     debounceRefresh();
                 });
             }
@@ -6678,10 +6832,10 @@ Draw.loadPlugin(function (ui) {
                     line.unit = firstUnusedPackageUnit(nextCrop, "demand", line.channelId, line); // CHANGE
                     refreshDerived(null, { rebuildDemand: true });
                 });
-                qty.addEventListener("input", () => { line.qty = Math.max(0, Number(qty.value) || 0); debounceRefresh(); });
+                qty.addEventListener("input", () => { line.qty = numericEntry(qty); debounceRefresh(); });
                 unit.addEventListener("change", () => handlePackageUnitSelection(unit, line.cropId, value => { line.unit = value; }, () => refreshDerived(null, { rebuildDemand: true }))); // CHANGE
                 frequency.addEventListener("change", () => { line.frequency = frequency.value; refreshDerived(); });
-                every.addEventListener("input", () => { line.everyN = Math.max(1, Math.trunc(Number(every.value) || 1)); debounceRefresh(); });
+                every.addEventListener("input", () => { line.everyN = numericEntry(every); debounceRefresh(); });
                 // CHANGE: priority is edited on the channel, never a demand line.
                 notes.addEventListener("input", () => { line.notes = notes.value; renderFooter(); });
                 bindPairedDateControls(from, to, {
@@ -6744,10 +6898,10 @@ Draw.loadPlugin(function (ui) {
                 if (!lines.length) {
                     const empty = document.createElement("div");
                     empty.style.cssText = "color:var(--trellis-surface-muted,#666);padding:4px 0 8px;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-                    empty.textContent = "No demand lines in this channel.";
+                    empty.textContent = "No demand lines in this channel. Choose a package to set the quantity and dates.";
                     rows.appendChild(empty);
                 }
-                const add = mkBtn("Manage packages", "add"); // CHANGE
+                const add = mkBtn(lines.length ? "Manage packages" : "Add demand", "add"); // CHANGE
                 add.style.marginTop = "8px";
                 add.disabled = !(plan.crops || []).length; // CHANGE
                 add.title = (plan.crops || []).length ? "Add or remove crop packages for this channel." : "Add crops before managing packages."; // CHANGE
@@ -6987,10 +7141,10 @@ Draw.loadPlugin(function (ui) {
                     line.to = cropAvailabilityEnd(nextCrop);
                     refreshDerived(null, { rebuildSelfSufficiency: true });
                 });
-                qty.addEventListener("input", () => { line.qty = Math.max(0, Number(qty.value) || 0); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE: nutrition coverage is rendered inside cached strip details.
+                qty.addEventListener("input", () => { line.qty = numericEntry(qty); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE: nutrition coverage is rendered inside cached strip details.
                 unit.addEventListener("change", () => handlePackageUnitSelection(unit, line.cropId, value => { line.unit = value; }, () => refreshDerived(null, { rebuildSelfSufficiency: true }))); // CHANGE
                 frequency.addEventListener("change", () => { line.frequency = frequency.value; refreshDerived(null, { rebuildSelfSufficiency: true }); }); // CHANGE
-                every.addEventListener("input", () => { line.everyN = Math.max(1, Math.trunc(Number(every.value) || 1)); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
+                every.addEventListener("input", () => { line.everyN = numericEntry(every); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
                 editPackages.addEventListener("click", () => { if (line.cropId) openCropPackages(line.cropId); });
                 bindPairedDateControls(from, to, {
                     diagnostic: `Self Sufficiency start date cannot be after end date for "${crop ? cropLabel(crop) : line.cropId}".`,
@@ -7019,7 +7173,7 @@ Draw.loadPlugin(function (ui) {
                 children.min = "0"; children.step = "1";
                 const multiplier = mkInput("number", plan.selfSufficiency.nutritionMultiplier ?? 1, 90);
                 multiplier.min = "0.01"; multiplier.step = "0.01";
-                const addLine = mkBtn("Manage packages", "add"); // CHANGE
+                const addLine = mkBtn(plan.selfSufficiency.lines.length ? "Manage packages" : "Add demand", "add"); // CHANGE
                 addLine.setAttribute('data-trellis-quickstart', 'plan-demand-add-self'); // NEW
                 addLine.disabled = !(plan.crops || []).length; // CHANGE
                 addLine.title = (plan.crops || []).length ? "Add or remove crop packages for self-use." : "Add crops before managing packages."; // CHANGE
@@ -7043,12 +7197,12 @@ Draw.loadPlugin(function (ui) {
                 if (!plan.selfSufficiency.lines.length) {
                     const empty = document.createElement("div");
                     empty.style.cssText = "padding:12px;color:var(--trellis-surface-muted,#666);text-align:center;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-                    empty.textContent = "Add crop-specific household consumption lines to plan personal use.";
+                    empty.textContent = "Use Add demand to choose crop packages for your household.";
                     rowsHost.appendChild(empty);
                 }
-                adults.addEventListener("input", () => { plan.selfSufficiency.adults = Math.max(0, Math.trunc(Number(adults.value) || 0)); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
-                children.addEventListener("input", () => { plan.selfSufficiency.children = Math.max(0, Math.trunc(Number(children.value) || 0)); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
-                multiplier.addEventListener("input", () => { plan.selfSufficiency.nutritionMultiplier = Math.max(0.01, Number(multiplier.value) || 1); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
+                adults.addEventListener("input", () => { plan.selfSufficiency.adults = numericEntry(adults); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
+                children.addEventListener("input", () => { plan.selfSufficiency.children = numericEntry(children); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
+                multiplier.addEventListener("input", () => { plan.selfSufficiency.nutritionMultiplier = numericEntry(multiplier); debounceRefresh({ rebuildSelfSufficiency: true }); }); // CHANGE
                 addLine.addEventListener("click", () => {
                     openSelfPackagePicker(); // CHANGE
                 });
@@ -7180,9 +7334,9 @@ Draw.loadPlugin(function (ui) {
                         row.appendChild(remove);
                         rowsHost.appendChild(row);
                         unit.addEventListener("input", () => { pkg.unit = unit.value; debounceRefresh({ rebuildSelfSufficiency: true, rebuildDemand: true, rebuildCsa: true }); });
-                        baseQty.addEventListener("input", () => { pkg.baseQty = Math.max(0, Number(baseQty.value) || 0); debounceRefresh({ rebuildSelfSufficiency: true }); });
+                        baseQty.addEventListener("input", () => { pkg.baseQty = numericEntry(baseQty); debounceRefresh({ rebuildSelfSufficiency: true }); });
                         baseType.addEventListener("change", () => { pkg.baseType = baseType.value; refreshDerived(null, { rebuildSelfSufficiency: true }); });
-                        price.addEventListener("input", () => { pkg.price = price.value === "" ? NaN : Math.max(0, Number(price.value) || 0); debounceRefresh({ rebuildSelfSufficiency: true, rebuildDemand: true }); });
+                        price.addEventListener("input", () => { pkg.price = price.value === "" ? null : Number(price.value); debounceRefresh({ rebuildSelfSufficiency: true, rebuildDemand: true }); });
                         remove.addEventListener("click", () => { if (!removePackageAndLinkedRows(crop, pkg)) return; renderRows(); refreshDerived(null, { rebuildSelfSufficiency: true, rebuildDemand: true, rebuildCsa: true }); }); // CHANGE
                     }
                 }
@@ -7253,8 +7407,8 @@ Draw.loadPlugin(function (ui) {
                         createChip(plan.csa.recurrence ? "Base shares per pickup" : "Boxes/week", String(Math.max(0, Math.trunc(Number(plan.csa.boxesPerWeek) || 0))), "neutral"), // CHANGE
                         csaErrors.length ? createValidationAttentionChip("CSA setup issues", "danger", csaErrors, true, () => { state.csaExpanded = true; renderCsa(true); }) : createChip("Dates", `${start}-${end}`, "neutral"), // CHANGE
                         createChip("Components", String(componentCount), "neutral"),
-                        createChip("Component value", formatMoney(csaMetric.componentValuePerBox), "neutral"),
-                        createChip("Sale value", formatMoney(csaMetric.salePricePerBox), "neutral"),
+                        createChip("Avg. component value", formatMoney(csaMetric.componentValuePerBox), "neutral"),
+                        createChip(plan.csa.salePriceMode === "manual" ? "Sale value" : "Avg. sale value", formatMoney(csaMetric.salePricePerBox), "neutral"),
                         createChip("Potential", formatMoney(csaMetric.potentialRevenue), "neutral"),
                         createChip("Fulfilled", formatMoney(csaMetric.fulfilledRevenue), Number(csaMetric.fulfilledRevenue) > EPS ? "success" : "neutral")
                     ],
@@ -7278,10 +7432,10 @@ Draw.loadPlugin(function (ui) {
                 const end = mkInput("date", plan.csa.end || "", 145);
                 const componentValue = mkInput("number", Math.max(0, Number(plan.csa.__componentValuePerBox) || 0).toFixed(2), 110);
                 componentValue.readOnly = true;
-                componentValue.title = "Derived from CSA component quantities and matching crop package prices.";
-                const salePrice = mkInput("number", Math.max(0, Number(plan.csa.salePricePerBox) || 0).toFixed(2), 110);
+                componentValue.title = "Average value across scheduled pickups. Each pickup uses the prices of the packages in its basket.";
+                const salePrice = mkInput("number", csaPriceText(), 110);
                 salePrice.min = "0"; salePrice.step = "any";
-                salePrice.title = "Whole-box CSA sale value. Editing makes it manual.";
+                salePrice.title = "Automatic prices vary by pickup. Enter a fixed price to use it for every pickup.";
                 const resetSale = mkBtn("Reset", "danger");
                 resetSale.title = "Reset sale value to the derived component value.";
                 setYearPlanField(boxes, "boxesPerWeek");
@@ -7300,12 +7454,13 @@ Draw.loadPlugin(function (ui) {
                     const field = document.createElement("label"); field.append(document.createTextNode(label + " "), input); calendarControls.appendChild(field); // CHANGE
                 } // CHANGE
                 ordinal.parentElement.hidden = frequency.value !== "monthly"; // CHANGE
-                pricingControls.appendChild(document.createTextNode("Component value / box")); pricingControls.appendChild(componentValue); pricingControls.appendChild(document.createTextNode("Sale value / box")); pricingControls.appendChild(salePrice); pricingControls.appendChild(resetSale);
+                pricingControls.appendChild(document.createTextNode("Avg. component value / box")); pricingControls.appendChild(componentValue); pricingControls.appendChild(document.createTextNode("Sale value / box")); pricingControls.appendChild(salePrice); pricingControls.appendChild(resetSale);
                 const rowsHost = document.createElement("div");
                 rowsHost.style.cssText = "display:flex;flex-direction:column;gap:7px;margin-top:10px;";
                 const add = mkBtn("Manage packages", "add"); // CHANGE
                 add.style.marginTop = "8px";
                 add.disabled = !(plan.crops || []).length; // CHANGE
+                setYearPlanField(add, "components");
                 add.title = (plan.crops || []).length ? "Add or remove crop packages for CSA." : "Add crops before managing packages."; // CHANGE
                 details.appendChild(controls); details.appendChild(calendarControls); details.appendChild(pricingControls); details.appendChild(rowsHost); details.appendChild(add); // CHANGE
                 csaRefs = { componentValue, salePrice, resetSale };
@@ -7317,9 +7472,9 @@ Draw.loadPlugin(function (ui) {
                     capacityLabel.textContent = "Base shares per pickup"; refreshSummary(); debounceRefresh(); // CHANGE
                 }; // CHANGE
                 for (const input of [frequency, weekday, ordinal]) input.addEventListener("change", syncCadence); // CHANGE
-                const syncNonDateControls = () => { plan.csa.boxesPerWeek = Math.max(0, Math.trunc(Number(boxes.value) || 0)); refreshSummary(); debounceRefresh(); }; // CHANGE
+                const syncNonDateControls = () => { plan.csa.boxesPerWeek = numericEntry(boxes); refreshSummary(); debounceRefresh(); }; // CHANGE
                 boxes.addEventListener("input", syncNonDateControls);
-                salePrice.addEventListener("input", () => { plan.csa.salePriceMode = "manual"; plan.csa.salePricePerBox = Math.max(0, Number(salePrice.value) || 0); refreshSummary(); debounceRefresh(); });
+                salePrice.addEventListener("input", () => { plan.csa.salePriceMode = "manual"; plan.csa.salePricePerBox = numericEntry(salePrice); refreshSummary(); debounceRefresh(); });
                 resetSale.addEventListener("click", () => { plan.csa.salePriceMode = "auto"; plan.csa.salePricePerBox = Math.max(0, Number(plan.csa.__componentValuePerBox) || 0); salePrice.value = plan.csa.salePricePerBox.toFixed(2); refreshSummary(); refreshDerived(); });
                 bindPairedDateControls(start, end, {
                     diagnostic: "CSA start date cannot be after end date.",
@@ -7354,9 +7509,9 @@ Draw.loadPlugin(function (ui) {
                         row.appendChild(wrapDestinationCropSelect(cropSelect)); row.appendChild(qty); row.appendChild(unit); row.appendChild(document.createTextNode("Every")); row.appendChild(every); row.appendChild(document.createTextNode("weeks")); row.appendChild(from); row.appendChild(to); row.appendChild(remove); // CHANGE
                         rowsHost.appendChild(row);
                         cropSelect.addEventListener("change", () => { const nextCrop = handleCropSelectPackageNavigation(cropSelect, component.cropId); if (!nextCrop) return; component.cropId = cropSelect.value; component.unit = firstUnusedPackageUnit(nextCrop, "csa", "csa", component); renderRows(); refreshDerived(); }); // CHANGE
-                        qty.addEventListener("input", () => { component.qty = Math.max(0, Number(qty.value) || 0); debounceRefresh(); });
+                        qty.addEventListener("input", () => { component.qty = numericEntry(qty); debounceRefresh(); });
                         unit.addEventListener("change", () => handlePackageUnitSelection(unit, component.cropId, value => { component.unit = value; }, () => refreshDerived(null, { rebuildCsa: true }))); // CHANGE
-                        every.addEventListener("input", () => { component.everyNWeeks = Math.max(1, Math.trunc(Number(every.value) || 1)); debounceRefresh(); });
+                        every.addEventListener("input", () => { component.everyNWeeks = numericEntry(every); debounceRefresh(); });
                         bindPairedDateControls(from, to, {
                             diagnostic: `CSA component start date cannot be after end date for "${crop ? crop.plant || crop.id : component.cropId}".`,
                             setStart: value => { component.start = value; },
@@ -7429,6 +7584,7 @@ Draw.loadPlugin(function (ui) {
             } // CHANGE
 
             function saveDraftIfDirty() {
+                if (resetting) return false;
                 if (!plannerCanEdit()) return false; // CHANGE
                 if (!YearPlanDashboard.isDirty(state, plan)) return false;
                 const saved = saveDraft(commitValidationErrors()); saved?.catch?.(error => { if (SessionController.isActive(session)) { state.extraDiagnostics = [error.message]; renderFooter(); } }); // CHANGE: background draft failures remain visible without an unhandled rejection.
@@ -7451,8 +7607,21 @@ Draw.loadPlugin(function (ui) {
                 else if (planCheckHeader) { planCheckHeader.tabIndex = -1; focusAndHighlight(planCheckHeader); } // CHANGE: empty-plan save failures have only the Plan Check list.
             }
 
-            function saveCurrent(closeAfter, requireCommit = false) { const quickstartCapture = graph.__trellisQuickstart?.capture(); return plannerHold?.commit ? plannerHold.commit({ explicit: true, closeAfter, requireCommit, quickstartCapture }) : withPlannerHold(() => commitCurrent(closeAfter, requireCommit, quickstartCapture)); } // CHANGE: capture before asynchronous hold acquisition.
-            function commitCurrent(closeAfter, requireCommit = false, quickstartCapture = null) { // CHANGE
+            function saveCurrent(closeAfter, requireCommit = false) {
+                if (resetting || saving || changingYear) return false;
+                const quickstartCapture = graph.__trellisQuickstart?.capture();
+                saving = true;
+                try {
+                    const result = plannerHold?.commit
+                        ? plannerHold.commit({ explicit: true, closeAfter, requireCommit, quickstartCapture })
+                        : withPlannerHold(() => commitCurrent(closeAfter, requireCommit, quickstartCapture));
+                    if (result?.then) return result.finally(() => { saving = false; });
+                    saving = false;
+                    return result;
+                } catch (error) { saving = false; throw error; }
+            }
+            function commitCurrent(closeAfter, requireCommit = false, quickstartCapture = null) {
+                if (resetting) return false;
                 const savedYear = currentYear; // CHANGE: completion belongs to the submitted year and session.
                 if (!plannerCanEdit()) { syncPlannerAccess(); return false; } // CHANGE
                 state.saveValidationErrors = validateSaveReadiness(); // CHANGE: save-only rule runs for Save/commit readiness and draft diagnostics.
@@ -7501,6 +7670,7 @@ Draw.loadPlugin(function (ui) {
             }
 
             function requestClose() {
+                if (resetting || saving || changingYear) return;
                 if (session.holdLost) { SessionController.close(); DbClient.release()?.catch(() => {}); return; } // CHANGE: closing a frozen editor must neither save nor reacquire its old hold.
                 if (!plannerCanEdit()) { if (plannerIdentityIsCurrent() && YearPlanDashboard.isDirty(state, plan)) { state.closePromptOpen = true; renderFooter(); } else SessionController.close(); return; } // CHANGE: read-only closure never autosaves or discards a dirty draft implicitly.
                 const close = () => { // CHANGE: every draft-close path awaits acceptance and revalidates its owner and remaining edits.
@@ -7840,6 +8010,7 @@ Draw.loadPlugin(function (ui) {
                     packages: defaults && defaults.length ? PlanSchema.clonePlain(defaults) : [] // CHANGE: demand units are user-defined packages only.
                 };
                 if (window.TrellisSeedsCore && DbClient.referenceContext?.store) Object.assign(crop, window.TrellisSeedsCore.portable(crop, DbClient.referenceContext.store)); // NEW
+                awaitingShelfDefault.add(crop);
                 crop.__harvestWindowSourceMissing = false; // CHANGE: new rows already default to the sowing-window source.
                 return crop;
             } // CHANGE
@@ -8356,9 +8527,9 @@ Draw.loadPlugin(function (ui) {
 
             let changingYear = false; // NEW: one pending draft owns the year transition.
             yearInput.addEventListener("change", async () => { // CHANGE
-                if (changingYear) { yearInput.value = String(currentYear); return; } // NEW
+                if (changingYear || resetting || saving) { yearInput.value = String(currentYear); return; } // NEW
                 const nextYear = Number(yearInput.value);
-                if (!Number.isFinite(nextYear) || nextYear < 1900 || nextYear > 3000) { yearInput.value = String(currentYear); return; }
+                if (!Number.isInteger(nextYear) || nextYear < 1900 || nextYear > 3000) { yearInput.value = String(currentYear); return; }
                 if (nextYear === currentYear) return;
                 if (!plannerContextIsCurrent()) { yearInput.value = String(currentYear); syncPlannerAccess(); return; } // CHANGE: a frozen draft cannot read a replacement workspace.
                 if (!plannerCanEdit() && YearPlanDashboard.isDirty(state, plan)) { yearInput.value = String(currentYear); state.closePromptOpen = true; renderFooter(); return; } // CHANGE
@@ -8381,7 +8552,9 @@ Draw.loadPlugin(function (ui) {
             applyTemplate.addEventListener("click", () => {
                 const name = String(templateSel.value || "");
                 const template = name && PlanRepository.loadTemplateByName(name);
-                if (!template) return;
+                if (!template || saving || changingYear || resetting) return;
+                if (YearPlanDashboard.isDirty(state, plan) &&
+                    !confirm(`Replace unsaved changes for ${currentYear} with template "${name}"? This cannot be undone.`)) return;
                 replacePlan(PlanRepository.rekeyTemplateToPlan(template, currentYear, moduleCell), currentYear, loadedExistingForCurrentYear, loadedDraftForCurrentYear, state.lastDraftSavedAt && state.lastDraftSavedAt.toISOString ? state.lastDraftSavedAt.toISOString() : ""); // CHANGE
                 cropChangeHistoryByGarden.get(moduleCell)?.delete(currentYear); // CHANGE: replacement invalidates only this garden/year's action history.
                 renderAll();
@@ -8395,6 +8568,7 @@ Draw.loadPlugin(function (ui) {
             saveTemplate.addEventListener("click", () => {
                 const name = String(templateNameInput.value || "").trim();
                 if (!name) return;
+                if (plannerWorkspace?.managed && !confirm("Save this template in the shared diagram? People with access to the diagram can read its household quantities, prices, sales notes and CSA details.")) return;
                 const template = PlanSchema.serializeForPersistence(plan, { forTemplate: true });
                 template.templateBaseYear = currentYear; template.year = null;
                 PlanRepository.saveTemplateByName(name, template); fillTemplateDropdown(); templateSel.value = name; templateNameInput.value = name; saveTemplate.disabled = false;
@@ -8464,24 +8638,48 @@ Draw.loadPlugin(function (ui) {
                 const suffix = loadedDraftForCurrentYear || !isCommitReady() ? "draft_plan" : "plan"; // CHANGE
                 downloadJson(`${safeName}_${currentYear}_${suffix}.json`, PlanSchema.serializeForPersistence(plan)); // CHANGE
             });
-            reset.addEventListener("click", () => {
-                if (!plannerCanEdit()) { syncPlannerAccess(); return; } // CHANGE
-                if (loadedDraftForCurrentYear) {
-                    if (!confirm(`Discard the saved draft for ${currentYear}?`)) return;
-                    PlanRepository.deleteDraftForYear(moduleCell, currentYear); // CHANGE
-                    const nextWorkingYear = loadWorkingYear(currentYear); // CHANGE
-                    replacePlan(nextWorkingYear.plan, currentYear, nextWorkingYear.loadedCommitted, nextWorkingYear.loadedDraft, nextWorkingYear.draftUpdatedAt); // CHANGE
-                } else {
-                    if (!confirm(`Clear the saved ${currentYear} plan?`)) return;
-                    PlanRepository.deletePlanForYear(moduleCell, currentYear);
-                    PlanRepository.deleteDraftForYear(moduleCell, currentYear); // CHANGE
-                    replacePlan(PlanSchema.createEmptyPlan(currentYear), currentYear, false, false, ""); // CHANGE
+            reset.addEventListener("click", async () => {
+                if (resetting || changingYear || saving) return;
+                if (!plannerCanEdit()) { syncPlannerAccess(); return; }
+                const year = currentYear, discard = loadedDraftForCurrentYear;
+                const message = discard ? `Discard the saved draft for ${year}?`
+                    : loadedExistingForCurrentYear ? `Delete the saved ${year} plan${plannerWorkspace ? " across your gardens in this project" : ""}?`
+                    : `Clear the current ${year} plan?`;
+                if (!confirm(message)) return;
+                const current = () => SessionController.isActive(session) && currentYear === year && plannerCanEdit();
+                resetting = true;
+                card.inert = true;
+                card.setAttribute("aria-busy", "true");
+                reset.disabled = true;
+                try {
+                    if (plannerHold && window.Trellis?.sharing?.getInfo?.()?.managed) await plannerHold.acquire();
+                    if (!current()) return;
+                    const result = discard ? PlanRepository.deleteDraftForYear(moduleCell, year)
+                        : loadedExistingForCurrentYear ? PlanRepository.deletePlanForYear(moduleCell, year) : null;
+                    if (result?.then) await result;
+                    if (!current()) return;
+                    const next = loadWorkingYear(year);
+                    replacePlan(next.plan, year, next.loadedCommitted, next.loadedDraft, next.draftUpdatedAt);
+                    cropChangeHistoryByGarden.get(moduleCell)?.delete(year);
+                    state.saveValidationErrors = [];
+                    renderAll();
+                    YearPlanDashboard.markBaseline(state, plan, null);
+                    refreshDerived(null, { notifyEdit: false });
+                    plannerHold?.complete?.();
+                } catch (error) {
+                    if (!current()) return;
+                    state.extraDiagnostics = [error.message];
+                    renderFooter();
+                    footerStatus.textContent = headerStatus.textContent = "Could not update the saved plan. " + error.message;
+                } finally {
+                    resetting = false;
+                    card.inert = false;
+                    card.removeAttribute("aria-busy");
+                    if (SessionController.isActive(session)) {
+                        reset.disabled = !plannerCanEdit();
+                        syncPlannerAccess();
+                    }
                 }
-                cropChangeHistoryByGarden.get(moduleCell)?.delete(currentYear); // CHANGE: confirmed reset/clear also discards this garden/year's applied labels.
-                state.saveValidationErrors = []; // CHANGE: Reset/Clear deletes stored state instead of saving an empty committed plan.
-                renderAll();
-                YearPlanDashboard.markBaseline(state, plan, null);
-                refreshDerived();
             });
 
             function emitHarvestWindowsNeeded(crops) {
@@ -8532,7 +8730,7 @@ Draw.loadPlugin(function (ui) {
                         crop.estimatedHarvestUnavailableReason = String(result.reason || "No feasible sowing window");
                         if (crop.harvestWindowSource === "sowing_window_estimate") PlanSchema.setCropHarvestWindowSource(crop, "manual", true); // CHANGE: retain the preferred source for retry recovery.
                     }
-                    if (!(Number(crop.shelfLifeDays) > 0) && Number(result.shelfLifeDays) > 0) crop.shelfLifeDays = Math.trunc(Number(result.shelfLifeDays));
+                    if (awaitingShelfDefault.delete(crop) && Number(result.shelfLifeDays) > 0) crop.shelfLifeDays = Math.trunc(Number(result.shelfLifeDays));
                 }
                 refreshDerived(beforeDateRanges);
             });
@@ -8581,7 +8779,8 @@ Draw.loadPlugin(function (ui) {
             SessionController.addWindowListener(session, 'trellisUsersStoreChanged', syncPlannerAccess); // CHANGE: accepted policy can change before the canvas projection.
             SessionController.addWindowListener(session, 'trellisProjectCommercialModeChanged', () => refreshDerived(null, { rebuildCsa: true, rebuildDemand: true, notifyEdit: false })); // NEW: initialization only becomes effective after persistence succeeds.
             if (Env.model.addListener) SessionController.addGraphListener(session, Env.model, 'change', syncPlannerAccess); // CHANGE
-            const guardPlannerMutation = event => { // CHANGE
+            const guardPlannerMutation = event => {
+                if (resetting) { event.preventDefault(); event.stopImmediatePropagation(); return; } // CHANGE
                 const target = event.target.closest?.('button,input,select,textarea'); // CHANGE
                 if (target?.closest('[data-year-plan-strip="demand"],[data-year-plan-strip="csa"]') && window.TrellisProjectLicense && !window.TrellisProjectLicense.commercialEnabled(ui, currentYear) && !(target.tagName === 'BUTTON' && /^(Expand|Collapse)$/.test(target.textContent.trim()))) { event.preventDefault(); event.stopImmediatePropagation(); return; } // CHANGE: a remote mode change takes effect before the next control rebuild, including synthetic input.
                 if (!plannerCanEdit() && target && !isPlannerViewControl(target)) { event.preventDefault(); event.stopImmediatePropagation(); syncPlannerAccess(); } // CHANGE

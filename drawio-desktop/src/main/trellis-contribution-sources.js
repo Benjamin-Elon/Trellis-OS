@@ -7,7 +7,7 @@ function source(target, currency, value, label) {
         target, category: target.type, currency, total, label: String(label).slice(0, 240) };
 }
 function seed(trade, identityId) {
-    if (trade?.status !== 'completed' || !trade.price || !trade.listingQuotes?.length ||
+    if (trade?.status !== 'completed' || !(trade.price?.amount > 0) || !trade.listingQuotes?.length ||
         !trade.listingQuotes.every(row => row.terms.kind === 'sale') || !trade.lines?.length) return null;
     const gardens = trade.partyGardens?.[identityId] || [];
     if (!trade.lines.every(line => gardens.some(g => g.diagramId === line.from.diagramId &&

@@ -63,6 +63,7 @@
     "createDesktopShortcut": false
   },
   "afterPack": "build/fuses.cjs",
+  "afterSign": "build/sign-windows-sync.cjs",
   "fileAssociations": [
     {
       "ext": "trellis-invite",

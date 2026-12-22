@@ -15,6 +15,9 @@ const ownedChildren = new Set(), originalSpawn = childProcess.spawn; // NEW
 childProcess.spawn = (...args) => { const child = originalSpawn(...args); if (child.pid != null) ownedChildren.add(child); child.once('exit', () => ownedChildren.delete(child)); child.once('close', () => ownedChildren.delete(child)); return child; }; syncBuiltinESMExports(); // NEW: the isolated helper records actual owned handles for emergency cleanup.
 const project = path.resolve(__dirname, '../..');
 const physicalMode = process.env.TRELLIS_PHYSICAL_ANDROID_TEST === '1'; // NEW
+if (process.platform === 'win32' && !physicalMode && process.env.TRELLIS_PHYSICAL_OBSERVATIONS_TEST !== '1') {
+    app.trellisHostedLocalTransport = { loopbackOnly: true, loopbackProtocol: 'tcp' };
+}
 const diagnosticMode = process.env.TRELLIS_TEST_DEBUG === '1'; if (diagnosticMode) app.commandLine.appendSwitch('remote-debugging-port', '9223'); // NEW: expose only this isolated test window for bounded failure inspection.
 const output = path.join(project, '.test-artifacts', 'garden-home-production', String(process.pid)); // CHANGE: each run has independent Chromium database locks.
 const resume = physicalMode && process.env.TRELLIS_PHYSICAL_RESUME === '1' ? JSON.parse(fs.readFileSync(path.join(project, '.test-artifacts/android-physical/control.json'), 'utf8')) : null; // NEW
@@ -116,6 +119,11 @@ async function run() {
         await window.webContents.executeJavaScript('TrellisIdentityGate.ensure(smokeUi)'); // CHANGE
     } // NEW
     await until(() => window.webContents.executeJavaScript('!!window.smokeInitialFileLoaded && !smokeUi.openingFile'), 'initial file load'); // CHANGE: the startup file must finish before the smoke opens its own garden.
+    if (process.env.TRELLIS_MARKET_TEST === '1') {
+        await require('./development-market-production.cjs')({ window, until });
+        console.log('MARKET_RESULT:passed');
+        await cleanup(0); return;
+    }
     if (process.env.TRELLIS_FIRST_SAVE_TEST === '1') { // NEW: production feedback, recovery and timings share the real authenticated smoke host.
         await require('./first-save-production.cjs')({ window, until, output }); console.log('FIRST_SAVE_RESULT:passed'); await cleanup(0); return; // NEW
     } // NEW

@@ -8407,6 +8407,20 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Enter zero to offer free seeds, or set a price for the full quantity and confirm its currency. Choose Swap to request seeds in return.",
+      "file": "clip-0607.mp3",
+      "duration": 10.56,
+      "bytes": 127053,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

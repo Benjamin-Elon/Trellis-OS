@@ -26,7 +26,7 @@ This pass covers Trellis desktop, Android, administration, and inherited draw.io
 | Advanced climate settings | Repeated effective values, database table/column names and day-of-year explanations | Actual values stay in their controls; frost dates, estimated-date warnings and weather availability use brief notices; Earlier/Typical/Later labels retain the stored p10/p50/p90 values |
 | Year Plan | Diagnostics; method metadata | Plan checks; planting methods |
 | Task planning | This occurrence / Series | This task / Repeating schedule; preserve the existing series scope |
-| Purchasing | Reconcile delivery | Confirm inventory updated; this records the person's confirmation rather than adding stock |
+| Purchasing | Reconcile delivery | Record receipt adds the delivered quantity to project stock. Correct receipt reverses a safe overstatement. |
 | Irrigation | BOM, irrigation tree, hydraulic checks | Parts, irrigation section, flow and pressure |
 
 ## Acceptance checks <!-- CHANGE -->

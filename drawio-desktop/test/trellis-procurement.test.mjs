@@ -13,11 +13,12 @@ test('shared supplier packs round after garden quantities combine and retain all
     assert.equal(result.purchases.length, 1); assert.equal(result.purchases[0].packs, 1); assert.equal(result.purchases[0].estimate, 3.5); // NEW
     assert.deepEqual(result.purchases[0].allocations.map(row => row.quantity), [60, 40]); // NEW
 }); // NEW
-test('known zero overrides manual availability, while missing stock uses manual coverage', () => { // NEW
-    const state = configured(), req = requirement('a', 60); state.manual.a = 30; // NEW
-    assert.equal(P.bom(state, [req]).rows[0].needed, 30); // NEW
-    const result = P.bom(state, [req], [], { [P.resource(req)]: 0 }); assert.equal(result.rows[0].needed, 60); assert.equal(result.rows[0].manual, false); // NEW
-}); // NEW
+test('the shopping list has a single physical count for all requirements', () => {
+    const state = configured(), req = requirement('a', 60);
+    assert.equal(P.bom(state, [req]).rows[0].needed, 60);
+    assert.equal(P.bom(state, [req], [], { [P.resource(req)]: 30 }).rows[0].needed, 30);
+    assert.throws(() => P.edit(state, { action: 'manual.set', data: { key: 'a', quantity: 30 } }, scope), /Unsupported/);
+});
 test('one stock pool is allocated once, earliest need first', () => { // NEW
     const a = requirement('a', 60), b = { ...requirement('b', 60), needDate: '2027-05-01' }; // NEW
     const result = P.bom(configured(), [a, b], [], { [P.resource(a)]: 80 }); // NEW
@@ -36,22 +37,42 @@ test('draft pack quantities are editable without covering demand and freeze when
 }); // NEW
 test('partial receipts move coverage from outstanding orders into stock without creating another garden purchase', () => { // NEW
     const state = configured(), a = requirement('a', 60), b = requirement('b', 40); // NEW
-    state.orders = [{ id: 'order', supplier: 'Supplier', currency: 'USD', status: 'ordered', lines: [{ id: 'line', catalogueId: 'catalogue', product: cat().items[0], section: 'seeds', quantity: 1, received: 60, reconciled: 60, allocations: [{ key: 'a', gardenKey: 'a', quantity: 60 }, { key: 'b', gardenKey: 'b', quantity: 40 }] }] }]; // NEW
+    state.orders = [{ id: 'order', supplier: 'Supplier', currency: 'USD', status: 'ordered', lines: [{ id: 'line', catalogueId: 'catalogue', product: cat().items[0], section: 'seeds', quantity: 1, received: 60, allocations: [{ key: 'a', gardenKey: 'a', quantity: 60 }, { key: 'b', gardenKey: 'b', quantity: 40 }] }] }]; // NEW
     const result = P.bom(state, [a, b], [], { [P.resource(a)]: 60 }); // NEW
     assert.deepEqual(result.rows.map(row => [row.available, row.onOrder, row.needed]), [[60, 0, 0], [0, 40, 0]]); assert.equal(result.purchases.length, 0); // NEW
 }); // NEW
-test('placed orders cover requirements; drafts do not; receipts block suggestions until reconciled', () => { // NEW
+test('placed orders cover requirements; partial deliveries credit the owner once', () => { // NEW
     let state = configured(); const req = requirement('a', 100); // NEW
     state = P.edit(state, { action: 'order.create', data: { id: 'order', supplier: 'Supplier', currency: 'USD', lines: [{ id: 'line', catalogueId: 'catalogue', product: cat().items[0], section: 'seeds', quantity: 1, allocations: [{ key: 'a', gardenKey: 'a', quantity: 100 }] }] } }, scope); // NEW
     assert.equal(P.bom(state, [req]).rows[0].needed, 100); // NEW
     state = P.edit(state, { action: 'order.update', data: { id: 'order', status: 'ordered' } }, scope); // NEW
     assert.equal(P.bom(state, [req]).rows[0].needed, 0); // NEW
-    state = P.edit(state, { action: 'order.update', data: { id: 'order', lineId: 'line', received: 30 } }, scope); // NEW
-    assert.match(P.bom(state, [req]).rows[0].issue, /reconciliation/); // NEW
-    assert.throws(() => P.edit(state, { action: 'order.update', data: { id: 'order', lineId: 'line', reconcile: true } }, scope), /Confirm/); // NEW
-    state = P.edit(state, { action: 'order.update', data: { id: 'order', lineId: 'line', reconcile: true, stockReviewed: true } }, scope); // NEW
-    assert.equal(P.bom(state, [req], [], { [P.resource(req)]: 30 }).rows[0].needed, 0); // NEW
-    assert.throws(() => P.edit(state, { action: 'order.update', data: { id: 'order', lineId: 'line', received: 101 } }, scope), /Receipt/); // NEW
+    // A new garden can use the same material if the original planting is removed.
+    assert.equal(P.bom(state, [requirement('replacement', 100)]).rows[0].onOrder, 100);
+    const supply = { ...W.empty(scope), procurement: state };
+    const refs = [{ current: 'v', manifests: { v: { heads: { carrot: 'v' } } }, bindings: { carrot: { table: 'Plants' } } }];
+    const receive = (value, received, action = 'order.receive') => W.edit(value, { kind: 'procurement', action, data: { id: 'order', lineId: 'line', received } }, refs);
+    assert.throws(() => receive(supply, 30, 'order.update'), /Record receipt/);
+    assert.throws(() => receive(supply, 101), /exceeds/);
+    assert.throws(() => receive(supply, 0.5), /whole/);
+    const first = receive(supply, 30);
+    assert.deepEqual(receive(first, 30), first);
+    const second = receive(first, 80);
+    assert.equal(second.seeds.items[0].seeds, 80);
+    assert.equal(first.seeds.items[0].seeds, 30);
+    assert.equal(P.bom(second.procurement, [req], [], P.balances(second)).rows[0].onOrder, 20);
+    const complete = receive(second, 100);
+    complete.procurement.orders[0].status = 'received';
+    assert.deepEqual(receive(complete, 80, 'order.correctReceipt'), second);
+    const protectedPlan = structuredClone(complete);
+    protectedPlan.plans['2027'] = { year: 2027, crops: [{ cropRef: 'carrot', seedsReq: 90 }] };
+    assert.throws(() => receive(protectedPlan, 80, 'order.correctReceipt'), /used or reserved/);
+    complete.seeds.items[0].seeds = 10;
+    assert.throws(() => receive(complete, 80, 'order.correctReceipt'), /used or reserved/);
+    complete.seeds.items[0].seeds = 100;
+    complete.seeds = globalThis.TrellisSeedsCore.reserve(complete.seeds, 'gift', [{ cropRef:'carrot', seeds:90 }]);
+    assert.throws(() => receive(complete, 80, 'order.correctReceipt'), /used or reserved/);
+    state = first.procurement;
     state = P.edit(state, { action: 'order.update', data: { id: 'order', status: 'cancelled' } }, scope); // NEW
     assert.equal(P.bom(state, [req], [], { [P.resource(req)]: 30 }).rows[0].needed, 70); // NEW
 }); // NEW
@@ -82,8 +103,8 @@ test('starter usage survives retry, reopen, quantity corrections and historic ba
     state = P.reconcileStarters(state, [task]); assert.equal(state.items[0].plants, 30); // NEW
     const baseline = P.reconcileStarters({ items: [{ cropRef: 'tomato', name: 'Tomato', plants: 30 }] }, [{ ...task, completed: true }]); assert.equal(baseline.items[0].plants, 30); // NEW
 }); // NEW
-test('public catalogue projections exclude orders, mappings, balances and manual availability', () => { // NEW
-    const state = configured(); state.manual.a = 99; // NEW
+test('public catalogue projections exclude orders, mappings and balances', () => { // NEW
+    const state = configured(); state.starters.items.push({ cropRef: 'carrot', plants: 99 }); // NEW
     const pub = P.publication(state); assert.deepEqual(Object.keys(pub).sort(), ['catalogues', 'defaults', 'version']); // NEW
     assert.throws(() => P.validatePublication({ ...pub, orders: [] }, scope), /Invalid public/); // NEW
     assert.throws(() => P.validatePublication(pub, { ...scope, ownerIdentityId: 'bob' }), /publisher/); // NEW

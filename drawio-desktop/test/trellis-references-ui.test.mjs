@@ -37,7 +37,7 @@ function fixture(t, storage, fileHandlers = {}, recipeScope = false) { // CHANGE
     h.ui.showDialog = (panel, _width, _height, _modal, _closable, onClose) => { w.document.body.appendChild(panel); dialogs.push({ panel, onClose }); h.ui.dialog = { container: panel }; };
     h.ui.hideDialog = () => { const dialog = dialogs.pop(); if (dialog) { dialog.panel.remove(); dialog.onClose?.(); } h.ui.dialog = dialogs.length ? { container: dialogs.at(-1).panel } : null; };
     function load(relative) { w.eval(fs.readFileSync(new URL(relative, webapp), 'utf8')); }
-    load('js/trellis-spatial.js'); load('js/trellis-garden-placement.js');
+    load('js/trellis-spatial.js'); load('js/trellis-irrigation-core.js'); load('js/trellis-garden-placement.js');
     load('js/trellis-reference-core.js'); load('js/trellis-garden-home.js'); load('plugins/garden_planner_plugins/Garden_References.js'); // CHANGE: Settings uses the production save-feedback lifecycle.
     const C = w.TrellisReferenceCore, api = h.graph.__trellisReferences;
     function attrs(cell, values) { const node = cell.value?.nodeType === 1 ? cell.value.cloneNode(true) : w.mxUtils.createXmlDocument().createElement('object'); Object.entries(values).forEach(([key, value]) => node.setAttribute(key, value)); model.setValue(cell, node); }
@@ -1346,6 +1346,32 @@ test('an illustrated wishlist item can be reviewed without publishing private st
     assert.equal(fork.status,undefined);
     assert.equal(fork.purchaseCost,undefined);
     assert.ok(fork.relevantTaskTypes.includes('aeration'));
+});
+
+test('standalone irrigation counts and installation changes stay in the owner record, separate from accepted garden definitions', async t => {
+    const h = fixture(t, undefined, {}, true);
+    for (const name of ['Trellis_Seeds_Core', 'Trellis_Procurement_Core', 'Trellis_Owner_Workspace_Core', 'Trellis_Owner_Workspace', 'Garden_Irrigation_Planner'])
+        h.load('plugins/garden_planner_plugins/' + name + '.js');
+    const garden = h.garden('standalone-stock');
+    await h.initialize(garden);
+    const owner = h.w.TrellisOwnerWorkspace, P = h.w.TrellisProcurementCore;
+    const accepted = h.api.catalog(garden, 'irrigation_catalog_json');
+    const part = accepted.items.find(row => P.irrigationMaterial(row).unit === 'each');
+    const material = P.irrigationMaterial(part);
+    const client = await owner.open(h.ui, garden, { detached: true });
+    await client.save({ kind: 'procurement', action: 'stock.set', data: { ...material, quantity: 5 } });
+    const count = () => owner.irrigationView(h.ui, client, garden).items.get(material.ref).quantity;
+    assert.equal(count(), 5);
+    const component = h.graph.insertVertex(garden, 'owned-part', '', 50, 50, 150, 34, '');
+    h.attrs(component, { irrigation_component: '1', irrigation_catalog_part_id: part.id, irrigation_part_state: 'completed' });
+    owner.deriveLocal(h.ui);
+    const reopen = async () => (await owner.open(h.ui, garden, { detached: true })).snapshot.procurement.irrigation.items[0].quantity;
+    assert.equal(await reopen(), 4);
+    h.attrs(component, { irrigation_part_state: 'planned' });
+    owner.deriveLocal(h.ui);
+    assert.equal(await reopen(), 5);
+    assert.deepEqual(h.api.catalog(garden, 'irrigation_catalog_json'), accepted);
+    assert.doesNotMatch(garden.getAttribute('irrigation_catalog_json') || '', /stockQuantity|stockState/);
 });
 
 test('production equipment defaults capture their dependencies and existing irrigation parts retain saved costs', async t => { // NEW

@@ -387,7 +387,8 @@ contextBridge.exposeInMainWorld('trellisGardenLibrary', {
     preview: payload => identityRequest('trellisGardenLibrary', 'preview', payload), // NEW: read-only visual projection for visible library entries.
     onOpenProgress(listener) { const receive = (_event, value) => listener(value); ipcRenderer.on('trellisGardenOpenProgress', receive); return () => ipcRenderer.removeListener('trellisGardenOpenProgress', receive); }, // NEW
     detachOpenProgress: requestId => ipcRenderer.send('trellisGardenOpenProgressCancel', requestId), // NEW
-	prepareOpen: payload => identityRequest('trellisGardenLibrary', 'prepareOpen', payload), // NEW: selected-garden verification retains account ownership. // NEW
+	saveLocalProject: payload => identityRequest('trellisGardenLibrary', 'saveLocalProject', payload),
+    prepareOpen: payload => identityRequest('trellisGardenLibrary', 'prepareOpen', payload), // NEW: selected-garden verification retains account ownership. // NEW
     recipeSources: () => identityRequest('trellisGardenLibrary', 'recipeSources'), recipeSource: payload => identityRequest('trellisGardenLibrary', 'recipeSource', payload), // CHANGE
     referenceTemplates: () => identityRequest('trellisGardenLibrary', 'referenceTemplates'), sendReferenceProposal: payload => identityRequest('trellisGardenLibrary', 'sendReferenceProposal', payload), // NEW
 	dismissAccessNotice: payload => identityRequest('trellisGardenLibrary', 'dismissAccessNotice', payload), // NEW
@@ -431,6 +432,7 @@ contextBridge.exposeInMainWorld('trellisGardenLibrary', {
 });
 contextBridge.exposeInMainWorld('trellisInventories', { // NEW
     procurementRead: payload => identityRequest('trellisInventories', 'procurementRead', payload), // NEW
+    procurementMatches: payload => identityRequest('trellisInventories', 'procurementMatches', payload),
     procurementCommand: payload => identityRequest('trellisInventories', 'procurementCommand', payload), // NEW
     procurementCatalogues: payload => identityRequest('trellisInventories', 'procurementCatalogues', payload), // NEW
     procurementPublish: payload => identityRequest('trellisInventories', 'procurementPublish', payload), // NEW

@@ -19,6 +19,21 @@ fs.mkdirSync(output, { recursive: true }); // NEW
 for (const name of ['app-data/draw.io', 'documents', 'session']) fs.mkdirSync(path.join(profile, name), { recursive: true }); // CHANGE
 app.setPath('appData', path.join(profile, 'app-data')); app.setPath('userData', path.join(profile, 'app-data', 'draw.io')); app.setPath('documents', path.join(profile, 'documents')); app.setPath('sessionData', path.join(profile, 'session')); // CHANGE: initialize every process against the same explicit disposable profile before creating a session.
 app.disableHardwareAcceleration(); // CHANGE: production hidden windows retain Chromium's separate GPU process, matching the bounded Home fixture.
+let syncNotices = 0;
+if (process.platform === 'win32') {
+    // Exercise the real per-user preference over three restarts, without showing either system dialog.
+    app.trellisHostedLocalTransport = { loopbackOnly: true, loopbackProtocol: 'tcp' };
+    const show = dialog.showMessageBox;
+    dialog.showMessageBox = async (...args) => {
+        const options = args.at(-1);
+        if (options.title !== 'Trellis Sync') return show(...args);
+        assert.match(options.detail, /allow Syncthing to communicate/);
+        assert.equal(fs.existsSync(options.icon), true);
+        syncNotices++;
+        return { response: 0 };
+    };
+    app.trellisDisposableFixture = false;
+}
 let window, stage = 'starting'; // NEW
 let documentLoads = 0; // NEW
 app.on('browser-window-created', (_event, created) => { if (!window || window.isDestroyed()) window = created; created.hide(); created.webContents.setBackgroundThrottling(false); created.webContents.on('did-finish-load', () => { if (created === window && ++documentLoads > 1) void created.webContents.executeJavaScript('Draw.loadPlugin(ui=>{window.loginTestUi=ui});void 0').catch(() => {}); }); /* CHANGE: retain a bounded observer if a generic document load occurs. */ created.webContents.on('did-fail-load', (_event, code, message) => console.error('Login test load failed:', code, message)); created.webContents.on('console-message', event => { if (event.level === 'error') console.error('Login test renderer:', event.message); }); }); // CHANGE: transient reference-loading windows must not replace the editor under test.
@@ -122,6 +137,7 @@ async function run() { // CHANGE
     } // CHANGE
     if (phase === 'create') { // CHANGE
         await until(gate + '?.textContent.includes("Create identity") && !document.querySelector(".trellis-identity-gate").inert', 'mandatory startup gate'); // CHANGE
+        assert.equal(syncNotices, 0);
         assert.equal(await window.webContents.executeJavaScript('!!loginTestUi.getCurrentFile()||!!document.querySelector(".trellis-projects-root")'), false); // CHANGE
         assert.match(await window.webContents.executeJavaScript('trellisGardenLibrary.listLocal().then(()=>"unexpected access",error=>error.message)'), /Log in/); // CHANGE
         await captureMatrix('login-empty'); // CHANGE
@@ -183,7 +199,8 @@ async function run() { // CHANGE
         await until('window.loginTestUi?.getCurrentFile()?.fileObject?.path===' + JSON.stringify(gardenPath) + '&&!loginTestUi.__trellisOpenOperation', 'requested file resumes after login'); assert.equal(documentLoads, 1); assert.equal(await window.webContents.executeJavaScript('window.loginRequestedOpen'), true); // CHANGE: preferences never replace the renderer or retire its pending opening promise.
         assert.equal(await window.webContents.executeJavaScript('!!document.querySelector(".trellis-identity-gate")'), false); // CHANGE
     } // CHANGE
-    fs.writeFileSync(path.join(output, phase + '.json'), JSON.stringify({ ok: true, phase, osProtectedStorage: true, mandatoryLogin: true, identityLicense: true }, null, 2)); console.log(JSON.stringify({ ok: true, phase, output })); // CHANGE
+    assert.equal(syncNotices, process.platform === 'win32' && phase === 'create' ? 1 : 0);
+    fs.writeFileSync(path.join(output, phase + '.json'), JSON.stringify({ ok: true, phase, osProtectedStorage: true, mandatoryLogin: true, identityLicense: true, syncNotices }, null, 2)); console.log(JSON.stringify({ ok: true, phase, output })); // CHANGE
     stage = 'shutdown'; quitFixture(0); // CHANGE
 } // CHANGE
 run().catch(error => { console.error('Login test failed at ' + stage, error); clearTimeout(timeout); quitFixture(1); }); // CHANGE

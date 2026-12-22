@@ -3,11 +3,11 @@ const path = require('node:path'); // NEW
 const { runElectronFixture } = require('./helpers/electron-shutdown.cjs'); // NEW
 const test = require('node:test'); // NEW
 
-test('native Quickstart highlights opt-out after three dismissals and preserves focus, drafts and restoration', { timeout: 65000 + 100000 }, async () => { // NEW
+test('native Quickstart keeps tips inline across viewport sizes and preserves native focus and drafts', { timeout: 65000 + 100000 }, async () => { // NEW
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; // NEW
-    const result = await runElectronFixture([path.join(__dirname, 'helpers/quickstart-drag-electron.cjs'), '--dismissal-hint'], { env, timeout: 60000 }); // NEW
+    const result = await runElectronFixture([path.join(__dirname, 'helpers/quickstart-drag-electron.cjs'), '--inline-tips'], { env, timeout: 60000 }); // NEW
     const diagnostics = [result.stdout, result.stderr].filter(Boolean).join('\n'); // NEW
-    assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); assert.match(result.stdout, /Native Quickstart dismissal hint checks passed/); // NEW
+    assert.equal(result.error, undefined, diagnostics); assert.equal(result.status, 0, diagnostics); assert.match(result.stdout, /Native Quickstart inline checks passed/); // NEW
 }); // NEW
 
 test('native contextual help preserves focused drafts, visibility choices, companion ownership and graph state', { timeout: 125000 + 100000 }, async () => { // NEW

@@ -26,6 +26,47 @@
         assert(value && /^[A-Z]{3}$/.test(value.currency) && Number.isFinite(value.amount) && value.amount >= 0, 'An explicit currency and nonnegative amount are required.'); // NEW
         return { amount: value.amount, currency: value.currency }; // NEW
     } // NEW
+    // Free is a display category. Only a positive price quotes a whole lot in a currency.
+    function seedTermsKind(terms) {
+        if (terms?.kind === 'barter' && terms.price === undefined) return 'barter';
+        if (terms?.kind !== 'sale') return null;
+        const price = terms.price;
+        if (price?.amount === 0 && price.currency === undefined) return 'free';
+        if (!Number.isFinite(price?.amount) || price.amount <= 0 || typeof price.currency !== 'string' || !/^[A-Z]{3}$/.test(price.currency)) return null;
+        const scale = 10 ** currencyDigits(price.currency);
+        const units = Math.round(price.amount * scale);
+        return Number.isSafeInteger(units) && units / scale === price.amount ? 'sale' : null;
+    }
+    function seedTermsLabel(terms) {
+        switch (seedTermsKind(terms)) {
+        case 'free': return 'Free';
+        case 'sale': return terms.price.amount + ' ' + terms.price.currency;
+        case 'barter': return 'Swap';
+        default: return 'Unavailable';
+        }
+    }
+    function seedPrice(value) {
+        return value?.amount === 0 ? { amount: 0 } : money(value);
+    }
+    // Each selected listing contributes its quoted price once, regardless of selection order.
+    function seedOrderPrice(offers) {
+        let currency, units = 0;
+        const kind = offers[0]?.listing.terms?.kind;
+        for (const { listing, seeds } of offers) {
+            const category = seedTermsKind(listing.terms);
+            assert(category && listing.terms.kind === kind, 'Choose sales or swaps in a single request.');
+            assert(Number.isSafeInteger(seeds) && seeds > 0 && seeds <= listing.seeds, 'Request a whole seed count within the advertised quantity.');
+            if (category !== 'sale') continue;
+            const price = listing.terms.price;
+            assert(seeds === listing.seeds, 'Request the full quoted quantity for each paid lot.');
+            assert(!currency || price.currency === currency, 'Choose paid lots in one currency.');
+            currency = price.currency;
+            // Sum minor units so the reviewed subtotal is exact for decimal prices.
+            units += Math.round(price.amount * 10 ** currencyDigits(currency));
+            assert(Number.isSafeInteger(units), 'The seed order total exceeds the supported range.');
+        }
+        if (kind === 'sale') return currency ? { amount: units / 10 ** currencyDigits(currency), currency } : { amount: 0 };
+    }
     function tradeAccess(trade, context) { // NEW
         return trade.lines.some(line => context.can?.(line.from, 'manage_seed_exchange') || context.can?.(line.to, 'manage_seed_exchange')); // CHANGE: original participation never overrides a revoked garden grant.
     } // NEW
@@ -122,8 +163,8 @@
         case 'offer.publish': { // NEW
             member(context); actorCan(context, garden(data.garden), 'manage_seed_exchange'); // NEW
             assert(data.id && S().key(data) && Number.isSafeInteger(data.seeds) && data.seeds > 0, 'Offer a positive whole seed count.'); // NEW
-            assert(['sale', 'barter', 'gift'].includes(data.terms?.kind), 'Choose sale, barter or gift.'); // NEW
-            if (data.terms.kind === 'sale') data.terms.price = money(data.terms.price); // NEW
+            assert(seedTermsKind(data.terms), 'Choose a swap or enter a nonnegative seed price with currency for paid lots.');
+            if (data.terms.kind === 'sale') data.terms.price = seedPrice(data.terms.price);
             const prior = state.offers[data.id]; // NEW
             if (prior) assert(sameGarden(prior.garden, data.garden), 'An offer cannot change its source garden.'); // NEW
             state.offers[data.id] = { ...data, owner: prior?.owner || actor, visible: true }; break; // NEW
@@ -149,7 +190,7 @@
                 assert(!sameGarden(line.from, line.to) && Number.isSafeInteger(line.seeds) && line.seeds > 0, 'Invalid seed handover.'); // NEW
             } // NEW
             assert(data.lines.some(line => context.can?.(line.from, 'manage_seed_exchange') || context.can?.(line.to, 'manage_seed_exchange')), 'Choose an authorized receiving garden.'); // NEW
-            if (data.price) data.price = money(data.price); // NEW
+            if (data.price) data.price = seedPrice(data.price); // NEW
             state.trades[data.id] = { ...data, approvals: [actor], approvalActors: { [actor]: actor }, status: 'delivered', handovers: [], receipts: [] }; // CHANGE
             state.threads[data.id] = []; event(state, operation, data.parties, 'Seed trade proposed'); break; // NEW
         } // NEW
@@ -409,7 +450,8 @@
             const pool = JSON.stringify([offer.owner, offer.garden.diagramId]); // CHANGE
             if (pools.has(pool)) continue; // CHANGE
             const seeds = Math.min(remaining, offer.seeds); // CHANGE
-            if (offer.terms?.kind === 'sale' && seeds !== offer.seeds) continue; // CHANGE: sale advertisements quote their entire listed quantity.
+            const category = seedTermsKind(offer.terms);
+            if (!category || category === 'sale' && seeds !== offer.seeds) continue;
             pools.add(pool); allocations.push({ offer, seeds }); remaining -= seeds; // CHANGE
         } // CHANGE
         return { allocations, remaining }; // CHANGE
@@ -424,5 +466,5 @@
                 copy.sizes = row.sizes.map(size => pick(size, ['id', 'name', 'multiplier', 'price'])); return copy; // NEW
             }) }; // NEW
     } // NEW
-    root.TrellisExchangeCore = Object.freeze({ currencyDigits, formatMoney, empty, apply, matches, suggestSuppliers, discovery, validateProgram, sameGarden }); // NEW
+    root.TrellisExchangeCore = Object.freeze({ currencyDigits, formatMoney, seedTermsKind, seedTermsLabel, seedOrderPrice, empty, apply, matches, suggestSuppliers, discovery, validateProgram, sameGarden }); // NEW
 })(typeof window !== 'undefined' ? window : globalThis); // NEW

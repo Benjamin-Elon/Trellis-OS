@@ -69,10 +69,153 @@ function deferOwnerPlan(h) { // NEW
         const submitted = JSON.parse(JSON.stringify(command)); return new Promise((resolve, reject) => writes.push({ command: submitted, reject, accept() { // NEW
             if (submitted.kind === 'plan.publish') { snapshot.plans[submitted.year] = submitted.plan; delete snapshot.drafts[submitted.year]; } // NEW
             else if (submitted.kind === 'plan.draft') snapshot.drafts[submitted.year] = { plan: submitted.plan, updatedAt: new Date().toISOString() }; // NEW
+            else if (submitted.kind === 'plan.discard') delete snapshot.drafts[submitted.year];
+            else if (submitted.kind === 'plan.remove') delete snapshot.plans[submitted.year];
             resolve(snapshot); // NEW
         } })); // NEW
     } }; return { snapshot, writes }; // NEW
 } // NEW
+
+test("Discard and Reset await owner acceptance and keep the editor intact on failure", async t => {
+    const h = createYearPlannerHarness();
+    t.after(() => h.window.close());
+    const published = savePlan(h, 2026);
+    const owner = deferOwnerPlan(h);
+    const draft = JSON.parse(JSON.stringify(published));
+    draft.crops[0].kgPerPlantMode = "manual";
+    draft.crops[0].kgPerPlant = 3;
+    owner.snapshot.drafts[2026] = { plan: draft, updatedAt: new Date().toISOString() };
+    const session = await h.openModal(2026);
+    const yieldValue = () => Number(findYearPlanField(h.document, "kgPerPlant").value);
+    assert.equal(yieldValue(), 3);
+    const discard = h.findButton("Discard draft");
+    discard.click();
+    discard.click();
+    await h.settle();
+    assert.equal(owner.writes.length, 1);
+    assert.equal(owner.writes[0].command.kind, "plan.discard");
+    assert.equal(yieldValue(), 3);
+    owner.writes[0].accept();
+    await h.settle();
+    assert.equal(yieldValue(), 1);
+    assert.equal(session.plan.crops[0].kgPerPlant, 1);
+    assert.equal(owner.snapshot.drafts[2026], undefined);
+
+    h.setControlValue(findYearPlanField(h.document, "kgPerPlant"), 4);
+    const reset = () => [...h.document.querySelectorAll("button")].find(button => button.title.startsWith("Delete the saved plan"));
+    reset().click();
+    await h.settle();
+    assert.equal(owner.writes[1].command.kind, "plan.remove");
+    owner.writes[1].reject(new Error("Owner write declined"));
+    await h.settle();
+    assert.equal(yieldValue(), 4);
+    assert.equal(owner.snapshot.plans[2026].crops[0].kgPerPlant, 1);
+    assert.match(h.document.body.textContent, /Owner write declined/);
+    assert.equal(reset().disabled, false);
+    reset().click();
+    await h.settle();
+    owner.writes[2].accept();
+    await h.settle();
+    assert.equal(session.plan.crops.length, 0);
+    assert.equal(owner.snapshot.plans[2026], undefined);
+});
+
+test("declining template replacement or sharing keeps household values local", async t => {
+    const h = createYearPlannerHarness({ confirmResult: false });
+    t.after(() => h.window.close());
+    const published = savePlan(h, 2026, plan => addSelfUse(plan));
+    h.api.PlanRepository.saveTemplateByName("Copy", { ...published, templateBaseYear: 2026 });
+    deferOwnerPlan(h);
+    h.graph.__trellisOwnerWorkspace.managed = true;
+    const session = await h.openModal(2026);
+    h.setControlValue(findYearPlanField(h.document, "kgPerPlant"), 7);
+    const choice = [...h.document.querySelectorAll("select")].find(sel => [...sel.options].some(o => o.value === "Copy"));
+    choice.value = "Copy";
+    h.findButton("Apply template").click();
+    assert.match(h.confirmations.at(-1), /Replace unsaved changes/);
+    assert.equal(session.plan.crops[0].kgPerPlant, 7);
+    h.setControlValue(h.document.querySelector('input[placeholder="Template name"]'), "Private");
+    h.findButton("Save template").click();
+    assert.match(h.confirmations.at(-1), /shared diagram.*household.*prices.*notes/);
+    assert.equal(h.api.PlanRepository.loadTemplateByName("Private"), null);
+});
+
+test("invalid numbers stay visible through recalculation and can only be saved as drafts", async t => {
+    const h = createYearPlannerHarness();
+    t.after(() => h.window.close());
+    savePlan(h, 2026, plan => { plan.crops[0].baseKgPerPlant = 2; });
+    const session = await h.openModal(2026);
+    const invalid = { germRate: 85, kgPerPlant: 0, shelfLifeDays: -2 };
+    for (const [key, value] of Object.entries(invalid)) h.setControlValue(findYearPlanField(h.document, key), value);
+    await h.settle(180);
+    for (const [key, value] of Object.entries(invalid)) {
+        const field = findYearPlanField(h.document, key);
+        assert.equal(field.getAttribute("aria-invalid"), "true");
+        assert.equal(Number(field.value), value);
+        assert.equal(session.plan.crops[0][key], value);
+    }
+    assert.match(h.document.body.textContent, /germination rate from 0.01 through 1/i);
+    h.findButton("Save draft").click();
+    await h.settle();
+    assert.equal(h.api.PlanRepository.loadPlanForYear(h.moduleCell, 2026).crops[0].kgPerPlant, 1);
+    const saved = h.api.PlanRepository.loadDraftForYear(h.moduleCell, 2026).plan.crops[0];
+    for (const [key, value] of Object.entries(invalid)) assert.equal(saved[key], value);
+});
+
+test("a crop with no demand offers household setup and a first demand action in each channel", async t => {
+    const h = createYearPlannerHarness();
+    t.after(() => h.window.close());
+    savePlan(h, 2026);
+    await h.openModal(2026);
+    assert.match(planHero(h.document).textContent, /Demand needed/);
+    for (const key of ["self", "sales"]) {
+        assert.equal(h.document.querySelector('[data-trellis-quickstart="plan-demand-add-' + key + '"]').textContent, "Add demand");
+    }
+    h.findButton("Set up self-use").click();
+    await h.settle();
+    assert.ok(h.document.querySelector(".yp-picker-dialog"));
+    assert.equal(h.document.querySelector('[data-year-plan-tab="self-sufficiency"]').getAttribute("aria-selected"), "true");
+});
+
+test("Plan Check keeps statuses, priorities, values and shortage dates within the chosen crop and scope", async t => {
+    const h = createYearPlannerHarness();
+    t.after(() => h.window.close());
+    h.addCell(h.moduleCell, new h.TestCell("tomato", {
+        tiler_group: "1", plant_id: "1", plant_name: "Tomato", plant_count: "2", season_start_year: "2026",
+        harvest_start: "2026-06-01", harvest_end: "2026-06-08"
+    }));
+    savePlan(h, 2026, plan => {
+        plan.crops[0].packages[0].price = 2;
+        plan.crops.push(makePlanCrop({ id: "carrot", plantId: 2, plant: "Carrot" }));
+        plan.channelPriorityLevels = { self: 1, "sales:farm_store": 3 };
+        addSelfUse(plan, { qty: 2 });
+        addDemand(plan, { qty: 3 });
+        addDemand(plan, { cropId: "carrot", qty: 9, from: "2026-07-06", to: "2026-07-12" });
+    });
+    await h.openModal(2026);
+    setStripExpanded(h.document, "plan-check", true);
+    h.setControlValue(findCropFilterSelect(h.document), "crop_1", "change");
+    const scope = findPlanCheckScopeSelect(h.document);
+    const summary = () => h.document.querySelector(".yp-plan-check-summary").textContent;
+    const tables = () => [...findStripDetails(h.document, "plan-check").querySelectorAll("table")].map(table => table.tBodies[0]);
+    h.setControlValue(scope, "self", "change");
+    assert.match(summary(), /Coverage\s*100%.*Short\s*0.*Good\s*1/);
+    const [crops, channels, priorities, shortages] = tables();
+    assert.equal(crops.rows[0].cells[8].textContent, "OK");
+    assert.equal(channels.rows.length, 1);
+    assert.equal(channels.rows[0].cells[1].textContent, "2.0");
+    assert.match(priorities.textContent, /Level 1/);
+    assert.doesNotMatch(priorities.textContent, /Level 3/);
+    assert.match(shortages.textContent, /No shortage weeks/);
+    h.setControlValue(scope, "sales", "change");
+    assert.match(summary(), /Extra plants \(min.\)\s*3.*First shortage\s*2026-06-01.*Coverage\s*0%/);
+    assert.match(summary(), /Total potential\s*\$6.00/);
+    assert.equal(tables()[0].rows[0].cells[8].textContent, "Short");
+    assert.equal(tables()[1].rows[0].cells[1].textContent, "3.0");
+    assert.match(tables()[2].textContent, /Level 3/);
+    assert.equal(tables()[3].rows.length, 1);
+    assert.doesNotMatch(tables()[3].textContent, /2026-07/);
+});
 
 test('owner draft Close retains newer entries during acceptance', async t => { // NEW
     const h = createYearPlannerHarness(); t.after(() => h.window.close()); savePlan(h, 2026); const owner = deferOwnerPlan(h), session = await h.openModal(2026); // NEW
@@ -623,7 +766,7 @@ function findDemandChannel(document, channelId = "farm_store") {
 }
 
 function findDemandPackageButton(root) {
-    return Array.from(root.querySelectorAll("button")).find(button => button.textContent === "Manage packages") || null;
+    return Array.from(root.querySelectorAll("button")).find(button => ["Add demand", "Manage packages"].includes(button.textContent)) || null;
 } // CHANGE
 
 function findEnabledToggle(root) { // CHANGE
@@ -1565,7 +1708,7 @@ test("hero stays overview-only for clean and unsaved clean plans", async t => {
     await harness.openModal(2026);
 
     assertHeroOverviewOnly(harness.document);
-    assert.match(planHero(harness.document).textContent, /Status\s*OK/);
+    assert.match(planHero(harness.document).textContent, /Status\s*Demand needed/);
     assert.doesNotMatch(planHero(harness.document).textContent, /Unsaved/);
     assert.equal(attentionStrip(harness.document).style.display, "none");
 
@@ -1744,13 +1887,13 @@ test("CSA setup badge shows count, tooltip, and navigates to the first invalid f
     const badge = findAttentionButton(harness.document, /CSA setup issues/);
     assert.ok(badge);
     assert.match(badge.textContent, /CSA setup issues \(2\)/);
-    assert.match(badge.title, /Enter CSA boxes\/week greater than 0/);
+    assert.match(badge.title, /Enter a positive whole number of boxes per pickup/);
     assert.match(badge.title, /Choose a valid CSA unit for Tomato/);
     badge.click();
     let popover = visibleDiagnosticsPopover(harness.document); // CHANGE
     assert.ok(popover); // CHANGE
     assert.equal(findStripHeader(harness.document, "csa").getAttribute("aria-expanded"), "false"); // CHANGE
-    clickDiagnosticItem(popover, /boxes\/week/); // CHANGE
+    clickDiagnosticItem(popover, /whole number of boxes per pickup/); // CHANGE
 
     assert.equal(findStripHeader(harness.document, "csa").getAttribute("aria-expanded"), "true");
     const boxes = findYearPlanField(harness.document, "boxesPerWeek");
@@ -1806,7 +1949,7 @@ test("Expired attention badge opens Plan Check and highlights the expired summar
     assert.ok(badge);
     badge.click();
 
-    const expiredSummary = findClickableChip(findStripDetails(harness.document, "plan-check"), /^Expired/);
+    const expiredSummary = findClickableChip(findStripDetails(harness.document, "plan-check"), /^Projected waste/);
     assert.equal(findStripHeader(harness.document, "plan-check").getAttribute("aria-expanded"), "true");
     assert.ok(expiredSummary);
     assert.ok(expiredSummary.classList.contains("yp-target-highlight"));
@@ -1957,8 +2100,15 @@ test("CSA diagnostics popover navigates to global and component fields", async t
         {
             name: "boxes",
             configure: plan => { plan.csa.enabled = true; plan.csa.boxesPerWeek = 0; },
-            message: /boxes\/week/,
+            message: /whole number of boxes per pickup/,
             field: "boxesPerWeek",
+            filters: {}
+        },
+        {
+            name: "empty basket",
+            configure: plan => { plan.csa.enabled = true; plan.csa.boxesPerWeek = 1; plan.csa.components = []; },
+            message: /at least one crop package/,
+            field: "components",
             filters: {}
         },
         {
@@ -2521,7 +2671,7 @@ test("Complete demand destinations can still open package management for removal
     const session = await harness.openModal(2026);
 
     const buttons = Array.from(findStripDetails(harness.document, "demand").querySelectorAll("button"));
-    assert.equal(buttons.filter(button => button.textContent === "Manage packages").length, session.plan.demandChannels.length); // CHANGE
+    assert.equal(buttons.filter(button => ["Add demand", "Manage packages"].includes(button.textContent)).length, session.plan.demandChannels.length); // CHANGE
     const addDemandButton = findDemandPackageButton(findDemandChannel(harness.document)); // CHANGE
     assert.equal(addDemandButton.disabled, false); // CHANGE
     assert.match(addDemandButton.title, /Add or remove crop packages/); // CHANGE
@@ -3005,7 +3155,7 @@ test("CSA box pricing updates component value, sale value, reset, and total reve
     assert.equal(findYearPlanField(harness.document, "componentValuePerBox").value, "2.00");
     assert.equal(findYearPlanField(harness.document, "salePricePerBox").value, "2.00");
     assert.match(findKpiText(harness.document, "Total revenue"), /\$20\.00/);
-    assert.match(findStripHeader(harness.document, "csa").textContent, /Component value\s*\$2\.00.*Sale value\s*\$2\.00.*Potential\s*\$2\.00.*Fulfilled\s*\$2\.00/);
+    assert.match(findStripHeader(harness.document, "csa").textContent, /Avg\. component value\s*\$2\.00.*Avg\. sale value\s*\$2\.00.*Potential\s*\$2\.00.*Fulfilled\s*\$2\.00/);
 
     const sale = findYearPlanField(harness.document, "salePricePerBox");
     harness.setControlValue(sale, 5);

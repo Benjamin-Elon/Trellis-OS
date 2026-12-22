@@ -16,7 +16,7 @@ function runScript(file, context) {
 // Standalone fixtures skip index.html. Supply the same shared editor scripts, in production order.
 function pluginRuntime() {
     const path = require('node:path');
-    return ['spatial', 'plugin-ui', 'task-overlay'].map(name =>
+    return ['spatial', 'irrigation-core', 'plugin-ui', 'task-overlay'].map(name =>
         source(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-' + name + '.js'))).join('\n');
 }
 

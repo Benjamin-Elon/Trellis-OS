@@ -10,14 +10,15 @@ const vm = require('node:vm'); // NEW
 const { fileURLToPath, pathToFileURL } = require('node:url'); // CHANGE: fixtures use valid file URLs on Windows too.
 const { Arch } = require('electron-builder');
 const packageSyncthing = require('../build/syncthing.cjs');
+const { finalizeWindowsSync } = require('../build/sign-windows-sync.cjs');
+const { Data, NtExecutable, NtExecutableResource, Resource } = require('resedit');
 
-async function packagingFixture(t, platform, architecture) {
+async function packagingFixture(t, platform, architecture, binary = Buffer.from('isolated packaging fixture')) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-package-test-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const source = path.join(root, 'vendor/syncthing', platform + '-' + architecture);
     await fs.mkdir(source, { recursive: true });
     const filename = platform === 'win32' ? 'syncthing.exe' : 'syncthing';
-    const binary = Buffer.from('isolated packaging fixture');
     const manifest = { version: '2.1.6', platform, arch: architecture, binarySha256: crypto.createHash('sha256').update(binary).digest('hex') };
     await fs.writeFile(path.join(source, filename), binary);
     await fs.writeFile(path.join(source, 'manifest.json'), JSON.stringify(manifest));
@@ -38,6 +39,101 @@ for (const platform of ['win32', 'darwin', 'linux']) {
         });
     }
 }
+
+const signer = { status: 'Valid', subject: 'CN=Trellis test publisher', thumbprint: 'test certificate' };
+const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
+
+async function windowsFixture(t, arch) {
+    const project = path.resolve(__dirname, '..');
+    const icon = await fs.readFile(path.join(project, 'build/icon.ico'));
+    // Use both upstream PEs when staged. CI also exercises the resource changes without downloads.
+    const binary = await fs.readFile(path.join(project, 'vendor/syncthing/win32-' + arch, 'syncthing.exe')).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        const image = NtExecutable.createEmpty(false, false), resources = NtExecutableResource.from(image);
+        image.newHeader.fileHeader.machine = arch === 'x64' ? 0x8664 : 0xaa64;
+        const values = { ProductName: 'Syncthing', LegalCopyright: 'The Syncthing Authors', FileVersion: '2.1.6' };
+        Resource.VersionInfo.create(0, {}, [{ lang: 0, codepage: 0, values }]).outputToResourceEntries(resources.entries);
+        Resource.IconGroupEntry.replaceIconsForResource(resources.entries, 1, 0, [Data.IconFile.from(icon).icons[0].data]);
+        resources.outputResource(image);
+        return Buffer.from(image.generate());
+    });
+    const f = await packagingFixture(t, 'win32', arch, binary);
+    await fs.mkdir(path.join(f.context.packager.projectDir, 'build'));
+    await fs.writeFile(path.join(f.context.packager.projectDir, 'build/icon.ico'), icon);
+    await fs.writeFile(path.join(f.source, 'Trellis Sync.exe'), 'stale vendor file');
+    await packageSyncthing(f.context);
+    return { ...f, icon, branded: path.join(f.target, 'Trellis Sync.exe'), original: path.join(f.target, f.filename),
+        metadata: async () => JSON.parse(await fs.readFile(path.join(f.target, 'manifest.json'))) };
+}
+
+for (const arch of ['x64', 'arm64']) {
+    test('unsigned Windows ' + arch + ' keeps the original Syncthing bytes and name', async t => {
+        const f = await windowsFixture(t, arch);
+        await finalizeWindowsSync(f.context, async () => ({ status: 'NotSigned' }));
+        assert.deepEqual(await fs.readFile(f.original), f.binary);
+        await assert.rejects(fs.access(f.branded), { code: 'ENOENT' });
+        const manifest = await f.metadata();
+        assert.equal(manifest.binaryName, 'syncthing.exe');
+        assert.equal(manifest.binarySha256, sha256(f.binary));
+        assert.equal(manifest.upstreamBinarySha256, manifest.binarySha256);
+    });
+
+    test('Windows ' + arch + ' applies Trellis resources before signing and hashes the final bytes', async t => {
+        const f = await windowsFixture(t, arch);
+        const checked = [];
+        f.context.packager.signIf = async filename => {
+            assert.equal(filename, f.branded);
+            const image = NtExecutable.from(await fs.readFile(filename));
+            assert.equal(image.newHeader.fileHeader.machine, arch === 'x64' ? 0x8664 : 0xaa64);
+            const original = NtExecutable.from(f.binary, { ignoreCert: true });
+            const code = pe => pe.getAllSections().find(section => section.info.name === '.text')?.data;
+            assert.deepEqual(code(image), code(original));
+            const { entries } = NtExecutableResource.from(image);
+            const version = Resource.VersionInfo.fromEntries(entries)[0];
+            const info = version.getStringValues(version.getAllLanguagesForStringValues()[0]);
+            assert.equal(info.ProductName, 'Trellis Sync');
+            assert.equal(info.FileDescription, 'Trellis Sync');
+            assert.equal(info.OriginalFilename, 'Trellis Sync.exe');
+            assert.equal(info.FileVersion, '2.1.6');
+            assert.match(info.LegalCopyright, /Syncthing/);
+            const group = Resource.IconGroupEntry.fromEntries(entries)[0];
+            assert.equal(group.icons.length, Data.IconFile.from(f.icon).icons.length);
+            await fs.appendFile(filename, 'test signing bytes');
+            return true;
+        };
+        await finalizeWindowsSync(f.context, async filename => { checked.push(path.basename(filename)); return signer; });
+        assert.deepEqual(checked, ['Trellis.exe', 'Trellis Sync.exe']);
+        const manifest = await f.metadata();
+        assert.equal(manifest.binaryName, 'Trellis Sync.exe');
+        assert.equal(manifest.upstreamBinarySha256, sha256(f.binary));
+        assert.equal(manifest.binarySha256, sha256(await fs.readFile(f.branded)));
+        await assert.rejects(fs.access(f.original), { code: 'ENOENT' });
+        assert.deepEqual(await fs.readFile(path.join(f.source, f.filename)), f.binary);
+        assert.equal(await fs.readFile(path.join(f.target, 'LICENSE.txt'), 'utf8'), 'Upstream license notice');
+    });
+}
+
+test('a signed release fails on an invalid app, skipped signer, changed publisher, unsigned helper or staged tampering', async t => {
+    const f = await windowsFixture(t, 'x64');
+    await assert.rejects(finalizeWindowsSync(f.context, async () => ({ status: 'HashMismatch' })), /app signature/);
+    f.context.packager.forceCodeSigning = true;
+    await assert.rejects(finalizeWindowsSync(f.context, async () => ({ status: 'NotSigned' })), /app signature/);
+    f.context.packager.signIf = async () => false;
+    await assert.rejects(finalizeWindowsSync(f.context, async () => signer), /skipped/);
+    f.context.packager.signIf = async () => true;
+    for (const result of [{ status: 'NotSigned' }, { ...signer, subject: 'another publisher' }, { ...signer, thumbprint: 'another certificate' }]) {
+        await assert.rejects(finalizeWindowsSync(f.context, async file => file === f.branded ? result : signer), /valid signature/);
+        await assert.rejects(fs.access(f.branded), { code: 'ENOENT' });
+    }
+    await fs.appendFile(f.original, 'changed');
+    await assert.rejects(finalizeWindowsSync(f.context, async () => signer), /integrity/);
+});
+
+test('all supported Windows packagers install the sync signing hook', () => {
+    for (const target of ['win', 'win-arm64', 'appx']) {
+        assert.equal(require('../electron-builder-' + target + '.json').afterSign, 'build/sign-windows-sync.cjs');
+    }
+});
 
 test('packaging rejects missing or modified binaries and does not bundle legacy architectures', async t => {
     const f = await packagingFixture(t, 'win32', 'x64');

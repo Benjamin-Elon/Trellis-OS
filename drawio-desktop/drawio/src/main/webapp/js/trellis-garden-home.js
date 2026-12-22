@@ -300,7 +300,7 @@
             operation.assertActive(); // CHANGE
             const snapshot = options.approval || replacementSnapshot(ui); // CHANGE
             let starterPending = !!options.starterPending; // CHANGE
-            let garden = options.garden ?? true; // CHANGE: Browse also accepts ordinary draw.io diagrams.
+            let garden = options.garden ?? true, localProject; // CHANGE: Browse also accepts ordinary draw.io diagrams.
             if (options.download) { // CHANGE
                 operation.stage('download', { message: 'Waiting for an approved peer to deliver this garden…' }); // CHANGE
                 await operation.wait(root.trellisGardenLibrary.download({ diagramId: options.download })); // CHANGE
@@ -324,13 +324,14 @@
                 if (prepared?.code === 'PROJECT_ACCESS_REMOVED') { const state = ui.__trellisGardenHome; if (state) mergeAccessNotices(state.projectSnapshot, prepared.accessNotices); removeProjectAccess(ui, state, prepared.diagramId); return false; } // CHANGE
                 if (prepared?.ok === false) throw new Error(prepared.reason || 'This garden project is unavailable.'); // NEW
                 operation.diagramId ||= prepared?.diagramId; // NEW
-                if (prepared?.path) filename = prepared.path; // CHANGE
+                if (prepared?.path) filename = prepared.path;
+                localProject = prepared?.localProject; // CHANGE
                 if (prepared?.managed || prepared?.shareId || options.joinRequest) garden = true; // CHANGE
                 if ((options.resumeStarter || options.starterPending !== undefined || options.download) && typeof prepared?.starterPending === 'boolean') starterPending = prepared.starterPending; // CHANGE
             } else operation.skip('check'); // CHANGE
             if (starterPending && !operation.starter) operation.useStarter(false); // NEW
             operation.stage('read'); await operation.paint(); // CHANGE
-            const input = await operation.wait(new Promise((resolve, reject) => { // CHANGE
+            const input = localProject || await operation.wait(new Promise((resolve, reject) => { // CHANGE
                 ui.readGraphFile((entry, data, stat, name, modified) => resolve({ entry, data, stat, name, modified }), reject, filename, true, { prepared: true }); // CHANGE
             })); // CHANGE
             if (!garden && ui.chooseOrdinaryDraft) Object.assign(input, await operation.wait(ui.chooseOrdinaryDraft(input, operation))); // CHANGE
@@ -350,7 +351,41 @@
             } // CHANGE
             await operation.paint(); validateReplacement(ui, snapshot); // CHANGE
             const file = new LocalFile(ui, input.data, input.name || filename.replace(/^.*[\\/]/, '')); // CHANGE
-            file.fileObject = input.entry; file.stat = input.stat; // CHANGE
+            file.fileObject = input.entry; file.stat = input.stat;
+            if (localProject) {
+                const target = { diagramId: operation.diagramId, expectedIdentityId: input.identityId };
+                const attr = 'trellis_owner_workspaces_json';
+                let { revision, documentRevision, workspace } = input;
+                const account = () => ui.editor.graph.getModel().getCell('workspace');
+                file.__trellisLocalGarden = {
+                    async refresh() {
+                        const base = revision;
+                        const { localProject: latest } = await root.trellisGardenLibrary.prepareOpen({ ...target, workspaceOnly: true });
+                        if (!latest || ui.getCurrentFile() !== file) throw Error('Reopen the selected garden.');
+                        if (base !== revision || latest.revision === base) return;
+                        const cell = account();
+                        if (documentRevision !== latest.documentRevision || cell?.getAttribute(attr) !== workspace)
+                            throw Error('This project changed while you were editing it. Reopen it to review the latest inventory.');
+                        // Refresh the hidden account without adding a stock transfer to the canvas undo history.
+                        cell.value.setAttribute(attr, latest.workspace);
+                        revision = latest.revision;
+                        workspace = latest.workspace;
+                    }
+                };
+                file.save = (_revision, success, failure) => {
+                    const persist = async () => {
+                        if (ui.getCurrentFile() !== file) throw Error('Reopen the selected garden.');
+                        await file.__trellisLocalGarden.refresh();
+                        const xml = ui.getFileData(true), raw = account()?.getAttribute(attr);
+                        const result = await root.trellisGardenLibrary.saveLocalProject({ ...target, revision, xml });
+                        revision = documentRevision = result.revision;
+                        workspace = raw;
+                        file.setData(xml);
+                        if (ui.getCurrentFile() === file && xml === ui.getFileData(true)) file.setModified(false);
+                    };
+                    persist().then(() => success?.(), error => failure?.(error));
+                };
+            } // CHANGE
             if (operation.diagramId) file.__trellisLibraryProject = { diagramId: operation.diagramId, login: projectLoginKey(ui.__trellisGardenHome?.session) }; // NEW: late access changes belong to this document and identity generation.
             if (garden) file.__trellisDisableDrafts = true; // CHANGE
             file.setModified(!garden && !!input.modified); // CHANGE

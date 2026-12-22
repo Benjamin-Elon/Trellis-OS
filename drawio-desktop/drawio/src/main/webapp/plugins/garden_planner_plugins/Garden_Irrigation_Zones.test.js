@@ -114,6 +114,7 @@ function installPlugin(moduleCell) {
     const catalogs = new WeakMap(); // NEW
     graph.__trellisReferences = { scopeForConsumer: cell => cell, catalog: cell => catalogs.get(cell), saveCatalog: (cell, key, data) => catalogs.set(cell, data) }; // NEW
     vm.runInThisContext(fs.readFileSync(path.join(__dirname, '../../js/trellis-spatial.js'), 'utf8'));
+    vm.runInThisContext(fs.readFileSync(path.join(__dirname, '../../js/trellis-irrigation-core.js'), 'utf8'));
     const pluginPath = path.join(__dirname, "Garden_Irrigation_Planner.js");
     vm.runInThisContext(fs.readFileSync(pluginPath, "utf8"), { filename: pluginPath });
     callbacks[0]({ editor: { graph }, actions: { addAction() {} } });
@@ -139,6 +140,7 @@ function buildZoneFixture() {
         { id: "pathB", targetEndpointId: "bedB", bedDemand: { flowGpm: 1.0 }, hydraulic: { marginPsi: 7 } },
         { id: "pathC", targetEndpointId: "bedC", bedDemand: { flowGpm: 4.0 }, hydraulic: { marginPsi: -1 } }
     ];
+    for (const [index, bed] of [bedA,bedB,bedC].entries()) writeBedTemplate(bed, analysisBedRecord(paths[index].bedDemand.flowGpm, 12));
     return Object.assign({ moduleCell, source, timer, bedA, bedB, bedC, paths }, installed);
 }
 
@@ -199,12 +201,12 @@ function runZoneTests() {
     assert.strictEqual(summary.emptyZoneCount, 2);
     assert.strictEqual(summary.overCapacityZoneCount, 1);
     assert.strictEqual(summary.zones[1].warnings.includes("Zone demand exceeds source usable flow."), true);
-    api.assignBedsToZone(moduleCell, zones[0].id, ["bedC"]);
-    const assigned = api.resolveEffectiveZoneMembership(moduleCell, api.readZones(moduleCell));
-    assert.strictEqual(assigned.assignment.get("bedC").zoneId, zones[0].id);
-    api.resetBedZoneOverrides(moduleCell, ["bedC"]);
-    const reset = api.resolveEffectiveZoneMembership(moduleCell, api.syncZones(moduleCell));
-    assert.strictEqual(reset.assignment.get("bedC").zoneId, zones[1].id);
+    assert.strictEqual(api.assignBedsToZone, undefined);
+    assert.strictEqual(api.resetBedZoneOverrides, undefined);
+    moduleCell.value.setAttribute("irrigation_zones_json", JSON.stringify({ zones: [{ ...zones[0], pinnedBedIds: ["bedC"], excludedBedIds: ["bedA"] }] }));
+    const membership = api.resolveEffectiveZoneMembership(moduleCell, api.readZones(moduleCell));
+    assert.strictEqual(membership.assignment.get("bedC").zoneId, zones[1].id);
+    assert.strictEqual(membership.assignment.get("bedA").zoneId, zones[0].id);
     moduleCell.value.setAttribute("irrigation_zones_json", JSON.stringify({ version: 1, zones: [{ id: "legacy_manual", originType: "manual", alias: "Legacy", pinnedBedIds: ["bedA"] }] })); // CHANGE
     const legacyIgnored = api.readZones(moduleCell); // CHANGE
     assert.strictEqual(legacyIgnored.some(zone => zone.id === "legacy_manual"), false); // CHANGE
@@ -565,7 +567,7 @@ function feetToUnits(feet) {
 }
 
 function setPipeLength(edgeCell, feet) {
-    edgeCell.geometry = { points: [{ x: 0, y: 0 }, { x: feetToUnits(feet), y: 0 }] };
+    edgeCell.geometry = { sourcePoint: { x: 0, y: 0 }, targetPoint: { x: feetToUnits(feet), y: 0 } };
     return edgeCell;
 }
 
@@ -703,6 +705,45 @@ function runSharedTrunkComponentBomTests() {
     assert.strictEqual(Math.round(findBomRow(bom.rows, "drip_bom").requiredQuantity), 20);
 }
 
+function runAuditRegressionTests() {
+    const { moduleCell, api, zone, bedA, bedB } = buildAnalysisFixture({ sourceProfile: { usableFlowGpm: 3, staticPressurePsi: 18 } });
+    const pipes = api.__test.collectAssemblyEdges(moduleCell);
+    pipes.forEach((pipe, i) => setPipeLength(pipe, [398.8845, 398.8845, 9.56, 18.406][i]));
+    const view = api.__test.buildActiveZoneAnalysis(moduleCell, zone);
+    const summary = api.generateReport(moduleCell);
+    const margin = Math.min(...view.endpointLabels.map(row => row.marginPsi));
+    assert.ok(Math.abs(margin + 0.70) < 0.03);
+    assert.strictEqual(summary.worstHydraulicMarginPsi, margin);
+    assert.strictEqual(summary.worstZoneMarginPsi, margin);
+    assert.strictEqual(summary.zones[0].demandGpm, 3);
+    assert.notStrictEqual(summary.zones[0].status, 'ok');
+    pipes[3].source = bedA;
+    pipes[3].value.setAttribute('irrigation_edge_source_port','0');
+    writeBedTemplate(bedB, analysisBedRecord(2,12));
+    assert.strictEqual(api.zoneSummary(moduleCell).zones[0].demandGpm, 3);
+    assert.strictEqual(api.zoneSummary(moduleCell).overCapacityZoneCount, 0);
+    const split = buildAnalysisFixture();
+    for (const assembly of [split.bedA,split.bedB]) {
+        const id = 'linked_' + assembly.getId();
+        addChild(split.moduleCell,makeCell(id,{ garden_bed:'1' },{ width:100, height:100 }));
+        assembly.value.setAttribute('irrigation_linked_bed_id',id);
+    }
+    writeBedTemplate(split.bedB,analysisBedRecord(2,50));
+    const splitSummary = split.api.readDashboardSummary(split.moduleCell);
+    assert.strictEqual(splitSummary.connectedBedCount,2);
+    assert.strictEqual(splitSummary.satisfactoryBedCount,1);
+    assert.strictEqual(splitSummary.zones[0].status,'error');
+    const direct = buildSourceDirectBedFixture();
+    const first = direct.api.readZones(direct.moduleCell)[0];
+    for (const name of ['South', 'South 2', '']) {
+        direct.api.__test.ZoneModel.updateAlias(direct.moduleCell, first.id, name);
+        const saved = direct.api.readZones(direct.moduleCell);
+        assert.strictEqual(saved.length, 1);
+        assert.strictEqual(saved[0].alias, name);
+        assert.strictEqual(saved[0].id, first.id);
+    }
+}
+
 function runAnalysisSharedTrunkTests() {
     const { moduleCell, api, zone } = buildAnalysisFixture();
     const analysis = api.__test.buildActiveZoneAnalysis(moduleCell, zone);
@@ -746,6 +787,13 @@ function runAnalysisStandaloneEmitterAndRegulatorTests() {
     const zone = installed.api.syncZones(moduleCell).find(item => item.originCellId === "emitterTimer");
     const analysis = installed.api.__test.buildActiveZoneAnalysis(moduleCell, zone);
     const endpoint = analysis.endpointLabels.find(row => row.cellId === "sprayCell");
+    source.value.setAttribute("irrigation_endpoint_profile_json", JSON.stringify({ usableFlowGpm: 0.4, staticPressurePsi: 55 }));
+    installed.api.writeCatalog(moduleCell, analysisCatalog({ spray_analysis: { specs: { flowGpm: 0.5, minOperatingPressurePsi: 30, maxOperatingPressurePsi: 35 } } }));
+    const report = installed.api.generateReport(moduleCell);
+    assert.strictEqual(report.emptyZoneCount, 1);
+    assert.strictEqual(report.zones[0].demandGpm, 0.5);
+    assert.strictEqual(report.overCapacityZoneCount, 1);
+    assert.ok(Math.abs(report.worstHydraulicMarginPsi + 5) < 0.01);
     const sprayBadge = analysis.bedBadges.find(row => row.cellId === "sprayCell"); // NEW
     const regulatorBranch = analysis.branchBadges.find(row => row.edgeId === "emitterRegSpray"); // NEW
     assert.ok(endpoint);
@@ -919,3 +967,5 @@ function run() {
 
 run();
 console.log("Garden_Irrigation_Zones tests passed");
+
+runAuditRegressionTests();

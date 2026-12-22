@@ -146,6 +146,48 @@ app.whenReady().then(async () => { // NEW
                 await run("api.closeIrrigationMode();graph.removeCells(garden.children || []);void 0;"); // NEW
             } // NEW
         } // NEW
+        const installation = await run(`(async () => {
+            graph.view.scaleAndTranslate(1,17,23);
+            const valve = api.readCatalog(garden).items.find(item => item.id === 'valve');
+            const { assembly, partCell: part } = api.__test.createPartAssembly(garden, valve, { x: 200, y: 150 });
+            api.writeCatalog(garden, { items: [{ ...valve, name: 'Unsent valve edit' }] });
+            api.openIrrigationMode(garden, { preserveViewport: true });
+            graph.setSelectionCell(assembly);
+            await frames();
+            const stock = () => api.readCatalog(garden).items.find(item => item.id === 'valve').stockQuantity;
+            const draft = graph.__trellisReferences.getDraft(garden);
+            const start = edits.length;
+            click('Completed');
+            await frames();
+            const hud = graph.container.querySelector('.trellis-irrigation-mode-hud');
+            const controls = ['Disassemble', 'Completed', 'Update stock', 'Dismiss'].map(label =>
+                [...hud.querySelectorAll('button')].find(node => node.textContent === label));
+            const fits = controls.every(node => node && node.scrollWidth <= node.clientWidth + 1 &&
+                bounds(node).x >= bounds(hud).x && bounds(node).x + bounds(node).width <= bounds(hud).x + bounds(hud).width + 1);
+            const completed = serialized();
+            const xmlDoc = mxUtils.parseXml(completed);
+            const reopened = new mxCodec(xmlDoc).decode(xmlDoc.documentElement);
+            const saved = JSON.parse(reopened.getCell(part.id).getAttribute(api.attrs.INSTALLED_PARTS_JSON));
+            const installed = stock();
+            click('Disassemble');
+            const returned = stock(), edit = edits.at(-1), count = edits.length - start;
+            edit.undo();
+            const restored = stock() === installed && part.getAttribute(api.attrs.PART_STATE) === 'completed' &&
+                serialized() === completed;
+            edit.redo();
+            const result = { fits, count, installed, returned, restored, saved, redone: stock() === returned &&
+                part.getAttribute(api.attrs.PART_STATE) === 'planned' && !part.getAttribute(api.attrs.INSTALLED_PARTS_JSON),
+                sameDraft: draft === graph.__trellisReferences.getDraft(garden) };
+            graph.setSelectionCell(assembly);
+            click('Completed');
+            graph.removeCells([assembly]);
+            await frames();
+            result.discarded = stock() === 0 && graph.container.textContent.includes('Parts discarded.');
+            api.closeIrrigationMode();
+            return result;
+        })()`);
+        assert.deepEqual(installation, { fits: true, count: 2, installed: 0, returned: 1, restored: true,
+            saved: [{ partId: "valve", quantity: 1 }], redone: true, sameDraft: true, discarded: true });
         for (const file of ["Garden_Scheduler_Shared_Core.js", "Planting_Group.js"]) await run(fs.readFileSync(path.join(webapp, "plugins/garden_planner_plugins", file), "utf8") + "\n;void 0;"); // NEW: exercise actual growth badges alongside production irrigation controls.
         await run(` // NEW
             window.layeringAssembly=api.__test.createSourceAssembly(garden,'Well',{connectorType:'barb',nominalSize:'3/4',method:'drip',pipeConnection:true,usableFlowGpm:5,staticPressurePsi:45},{x:30,y:40}).assembly; // NEW
@@ -187,6 +229,7 @@ app.whenReady().then(async () => { // NEW
             assert.equal(layering.annotationZ, '10000');assert.equal(layering.controlZ, '10020');assert.equal(layering.entryPointerEvents, 'auto'); // NEW
             assert.equal(layering.hudCount, 1);assert.equal(layering.layerCount, 1); // NEW
         } // NEW
+        await require("./irrigation-accuracy.cjs")(run);
         assert.deepEqual(await run("nativeErrors"), []); // NEW
         console.log("Native irrigation creation preview checks passed"); // NEW
     } finally { win.destroy(); } // NEW

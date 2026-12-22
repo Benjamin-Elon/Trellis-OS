@@ -13,6 +13,8 @@ import { createSyncthingService } from '../src/main/trellis-syncthing-service.js
 import { inspectDiagram, parseXml } from '../src/main/trellis-share-protocol.js'; // CHANGE
 import { referenceCore as C } from '../src/main/trellis-reference-database.js'; // CHANGE
 
+const singleDevice = process.platform === 'win32' ? { loopbackOnly: true, loopbackProtocol: 'tcp' } : {};
+
 async function eventually(check, timeout = 60000) {
     const deadline = Date.now() + timeout;
     let lastError;
@@ -26,7 +28,7 @@ async function eventually(check, timeout = 60000) {
 test('bundled Syncthing generates a private identity, starts its API, registers a folder, and stops', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 45000 }, async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-syncthing-runtime-'));
     const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-    const service = createSyncthingService({ userDataPath: path.join(root, 'profile'), documentsPath: path.join(root, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: event => t.diagnostic('NATIVE_LIFECYCLE: ' + JSON.stringify(event)) }); // CHANGE
+    const service = createSyncthingService({ ...singleDevice, userDataPath: path.join(root, 'profile'), documentsPath: path.join(root, 'documents'), binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: event => t.diagnostic('NATIVE_LIFECYCLE: ' + JSON.stringify(event)) }); // CHANGE
     const priorStops = []; t.after(() => cleanupRuntimeServices([service], root, { priorStops })); // CHANGE
     const started = await service.start();
     assert.match(started.deviceId, /^[A-Z2-7-]{63}$/);
@@ -102,7 +104,7 @@ test('a gardener recipe save reaches the coordinator and is verified by both Syn
 test('mixed profiles disable preconfigured legacy folders and retain local files across native restart and resume', { skip: process.env.TRELLIS_SYNCTHING_RUNTIME_TEST !== '1', timeout: 90000 }, async t => { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-local-only-runtime-')), project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); // CHANGE
     const profile = path.join(root, 'profile'), directory = path.join(profile, 'trellis-sharing'), documents = path.join(root, 'documents'), launches = [], services = [], priorStops = []; // CHANGE
-    const options = { userDataPath: profile, documentsPath: documents, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: event => t.diagnostic('MIXED_LIFECYCLE: ' + JSON.stringify(event)), spawn(binary, args, settings) { launches.push(args); return spawn(binary, args, settings); } }; // CHANGE
+    const options = { ...singleDevice, userDataPath: profile, documentsPath: documents, binaryRoot: path.join(project, 'vendor', 'syncthing'), setStartup: async () => {}, onLifecycle: event => t.diagnostic('MIXED_LIFECYCLE: ' + JSON.stringify(event)), spawn(binary, args, settings) { launches.push(args); return spawn(binary, args, settings); } }; // CHANGE
     t.after(() => cleanupRuntimeServices(services, root, { priorStops })); // CHANGE
     const first = createSyncthingService(options); services.push(first); // CHANGE
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_history_id="mixed-diagram" trellis_users_json="{&quot;usersEnabled&quot;:true,&quot;users&quot;:[{&quot;id&quot;:&quot;admin&quot;,&quot;admin&quot;:true}]}"><mxCell parent="0"/></object></root></mxGraphModel>'; // CHANGE
@@ -121,6 +123,7 @@ test('mixed profiles disable preconfigured legacy folders and retain local files
     await reopened.setPaused({ paused: true }); await reopened.setPaused({ paused: false }); await eventually(noOldFolder, 30000); // CHANGE
     const reopenedStop = reopened.stop(); priorStops.push({ label: 'restart mixed profile', promise: reopenedStop }); assert.deepEqual(await reopenedStop, { ok: true, forced: false }); await reopened.start(); await eventually(noOldFolder, 30000); // CHANGE
     assert.ok(launches.filter(args => args[0] === 'serve').every(args => args.includes('--paused'))); // CHANGE
+    if (process.platform === 'win32') assert.ok(launches.find(args => args[0] === 'generate').includes('--no-port-probing'));
     assert.equal(await fs.readFile(old.diagramPath, 'utf8'), xml); assert.deepEqual((await readRegistrations(registryFile)).find(canvas => canvas.shareId === old.shareId), old); // CHANGE
 }); // CHANGE
 

@@ -11,7 +11,7 @@ const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex'); // CHANGE
 /** Explicit development coverage; shared-boundary changes may require more than one group. */ // CHANGE
 export const developmentGroups = { // CHANGE
-    procurement: ['trellis-procurement.test.mjs', 'trellis-procurement-projection.test.mjs', 'trellis-procurement-ui.test.mjs', 'trellis-csa-availability.test.mjs', 'trellis-owner-workspace.test.mjs', 'trellis-procurement-electron.test.cjs'], // NEW
+    procurement: ['trellis-procurement.test.mjs', 'trellis-supplier-matching.test.mjs', 'trellis-fulfillment.test.mjs', 'trellis-procurement-projection.test.mjs', 'trellis-procurement-ui.test.mjs', 'trellis-csa-availability.test.mjs', 'trellis-owner-workspace.test.mjs', 'trellis-procurement-electron.test.cjs'],
     csa: ['trellis-csa-owner.test.mjs', 'trellis-csa-service.test.mjs', 'trellis-csa-projection.test.mjs', 'year-planner.test.cjs', 'trellis-owner-workspace.test.mjs', 'trellis-coordinator-policy.test.mjs', 'trellis-sync-contract.test.mjs'], // CHANGE
     inventories: ['trellis-inventories.test.mjs', 'trellis-owner-workspace.test.mjs', 'trellis-seed-effects.test.mjs', 'trellis-permissions.test.mjs'], // CHANGE
     domain: ['trellis-exchange-core.test.mjs', 'trellis-exchange-rates.test.mjs', 'trellis-exchange-service.test.mjs', 'trellis-exchange-availability.test.mjs', 'trellis-exchange-coordinator.test.mjs', 'trellis-csa-projection.test.mjs', 'trellis-wanted-capacity.test.mjs', 'trellis-publication.test.mjs', 'year-planner.test.cjs'], // CHANGE
@@ -23,7 +23,7 @@ export const developmentGroups = { // CHANGE
 /** Exact existing scenario names avoid accidentally selecting similarly named workflows. */ // CHANGE
 export const nativeWorkflows = { // CHANGE
     community: 'real peers deliver departed-member access and automatically replicate and detach community backup', // CHANGE
-    gift: 'real owners publish, request, approve and fulfill a gift without sharing the source canvas', // CHANGE
+    free: 'real owners publish, request, approve and fulfill a free seed order without sharing the source canvas', // CHANGE
     sale: 'real owners complete a multi-crop sale with each original quote and currency', // CHANGE
     barter: 'real owners reserve and transfer both barter directions independently', // CHANGE
     cancel: 'real owners cancel a delivered request and fence delayed supplier approval', // CHANGE

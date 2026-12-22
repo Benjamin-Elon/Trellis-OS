@@ -888,7 +888,7 @@ Draw.loadPlugin(function (ui) {
                 harvestStart: context.harvestStart,
                 harvestEnd: context.harvestEnd,
                 kgPerPlant: context.kgPerPlant,
-                shelfLifeDays: crop.shelfLifeDays || context.plantResolution.plant.shelf_life_days || 0
+                shelfLifeDays: crop.shelfLifeDays ?? context.plantResolution.plant.shelf_life_days ?? 0
             }
         });
         if (Number(recommendation.reachableShortKg) <= EPS) return { ok: false, status: "no_fit", reason: "No reachable demand", recommendation };
@@ -960,7 +960,7 @@ Draw.loadPlugin(function (ui) {
                 harvestEnd: context.harvestEnd,
                 kgPerPlant: context.kgPerPlant,
                 plantCount,
-                shelfLifeDays: crop.shelfLifeDays || context.plantResolution.plant.shelf_life_days || 0
+                shelfLifeDays: crop.shelfLifeDays ?? context.plantResolution.plant.shelf_life_days ?? 0
             }
         });
         return { demandServedKg: Math.max(0, Number(simulation && simulation.demandServedKg) || 0), coveragePreview: buildCoveragePreview(simulation, crop.cropId || crop.id) }; // CHANGE

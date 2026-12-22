@@ -53,12 +53,9 @@ export function prepareSeedRequest(directory, communityId, identityId, operation
     const wantedLines = offers.flatMap(({ listing }, index) => matchesWant(listing) ? [index] : []); // CHANGE
     requireThat(offers.every(({ listing }) => !listing.wantId || listing.wantId === want?.id), 'A response to a wanted listing belongs to that requester and allocation.'); // CHANGE
     requireThat(!data.wantId || want?.type === 'want' && want.owner === identityId && Exchange.sameGarden(want.garden, receiver.garden) && wantedLines.length > 0, 'Choose your active wanted listing and a matching variety.'); // CHANGE
-    let price; // CHANGE
-    if (first.terms.kind === 'sale') { // CHANGE
-        const currency = first.terms.price.currency; // CHANGE
-        requireThat(offers.every(({ listing, seeds }) => listing.terms.price.currency === currency && seeds === listing.seeds), 'Request the full quoted quantity for each sale line in its advertised currency.'); // CHANGE
-        price = { currency, amount: offers.reduce((total, { listing }) => total + listing.terms.price.amount, 0) }; // CHANGE
-    } // CHANGE
+    let price;
+    try { price = Exchange.seedOrderPrice(offers); }
+    catch (error) { requireThat(false, error.message); }
     let fulfillment;
     if (first.fulfillment) {
         const review = data.fulfillment;

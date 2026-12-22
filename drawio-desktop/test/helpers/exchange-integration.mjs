@@ -41,7 +41,7 @@ const seedsOf = state => S.normalize(inspectDiagram(state.xml).cells.find(cell =
 const offline = () => Object.assign(new Error('Required source authority is unavailable.'), { code: 'EXCHANGE_OFFLINE' }); // NEW
 
 /** Create fresh signed gardens/community state; each caller owns its files and cleanup. */ // CHANGE
-async function fixture(t, { bobStock = 100, gift = false, ownerIntake = false, peers = {} } = {}) { // NEW
+async function fixture(t, { bobStock = 100, free = false, ownerIntake = false, peers = {} } = {}) { // NEW
     const profile = fixtureProfile(t, ownerIntake ? 'owner-intake' : 'exchange'); // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-exchange-preparation-')), cleanups = []; // CHANGE
     t.after(async () => { // CHANGE
@@ -101,8 +101,8 @@ async function fixture(t, { bobStock = 100, gift = false, ownerIntake = false, p
     }; // NEW
     profile.mark('community-bootstrap'); // CHANGE
     if (ownerIntake) { profile.ready(); return { root, cleanups, alice, bob, gardens, directory, communityRecord, entry, cropRef, profile, discovery, communityTransport }; } // CHANGE
-    const lines = [{ from: alice.garden, to: bob.garden, cropRef, varietyRef: '', seeds: 70 }, ...gift ? [] : [{ from: bob.garden, to: alice.garden, cropRef, varietyRef: '', seeds: 70 }]]; // NEW
-    const partyGardens = { alice: [alice.garden], bob: [bob.garden] }, data = { id: 'trade', communityId: 'community', parties: ['alice', 'bob'], partyGardens, lines }; // NEW
+    const lines = [{ from: alice.garden, to: bob.garden, cropRef, varietyRef: '', seeds: 70 }, ...free ? [] : [{ from: bob.garden, to: alice.garden, cropRef, varietyRef: '', seeds: 70 }]]; // NEW
+    const partyGardens = { alice: [alice.garden], bob: [bob.garden] }, data = { id: 'trade', communityId: 'community', parties: ['alice', 'bob'], partyGardens, lines, ...(free ? { price: { amount: 0 } } : {}) }; // NEW
     let domain = E.apply(E.empty(), { id: 'propose-trade', at: 1, kind: 'trade.propose', data }, { identityId: 'alice', member: true, can: garden => E.sameGarden(garden, alice.garden) }); // NEW
     domain = E.apply(domain, { id: 'approve-trade', at: 2, kind: 'trade.accept', target: 'trade', data: {} }, { identityId: 'bob', can: garden => E.sameGarden(garden, bob.garden), canRepresent: (_trade, party) => party === 'bob' }); // NEW
     const trade = domain.trades.trade, termsDigest = tradeTermsDigest(trade), bindings = []; // NEW
@@ -145,7 +145,7 @@ async function correctStock(source, seeds, operationId) { // NEW
 
 /** Add an encrypted private owner and peer delivery stream to a fresh agreement. */ // CHANGE
 async function channelFixture(t) { // NEW
-    const f = await fixture(t, { gift: true }), agreement = { id: 'trade', originAnchor: f.alice.anchor, originGarden: f.alice.garden, gardens: Object.values(f.gardens).map(source => ({ anchor: source.anchor, garden: source.garden })) }; // NEW
+    const f = await fixture(t, { free: true }), agreement = { id: 'trade', originAnchor: f.alice.anchor, originGarden: f.alice.garden, gardens: Object.values(f.gardens).map(source => ({ anchor: source.anchor, garden: source.garden })) }; // NEW
     const directory = path.join(f.root, 'private-channel'), canvas = { protocolVersion: 6, shareId: 'exchange-' + digest('trade'), diagramId: f.alice.canvas.diagramId, folderPath: directory, coordinatorDeviceId: f.alice.deviceId, coordinatorPublicKey: f.alice.keys.publicKey, members: Object.values(f.gardens).map(source => ({ deviceId: source.deviceId, publicKey: source.keys.publicKey, userId: source.identityId })) }; // NEW
     const channelPolicy = createSeedChannelPolicy({ agreement, transport: f.alice.transport, isOnline: () => true, authority: async anchor => { // NEW
         const source = Object.values(f.gardens).find(source => source.anchor.shareId === anchor.shareId), original = await source.evidence(); // NEW
@@ -201,7 +201,7 @@ async function withSourcePolling(server, operation) { // NEW
 } // NEW
 
 /** Restore private runtimes from accepted registrations, with polling stopped before removal. */ // CHANGE
-async function runtimeFixture(t, options = { gift: true }) { // CHANGE
+async function runtimeFixture(t, options = { free: true }) { // CHANGE
     const f = await fixture(t, options), agreement = { id: 'trade', originAnchor: f.alice.anchor, originGarden: f.alice.garden, gardens: Object.values(f.gardens).map(source => ({ anchor: source.anchor, garden: source.garden })) }; // CHANGE
     const sources = await Promise.all(Object.values(f.gardens).map(async source => ({ anchor: source.anchor, evidence: (await source.store.exchangeAuthority()).evidence, coordinatorEndpoint: await source.transport.endpoint() }))); // NEW
     const bootstrap = await f.alice.transport.seal({ agreement, sources }, sources.map(source => source.coordinatorEndpoint), 'exchange-bootstrap-trade', undefined, { anonymousRecipients: true }); // NEW

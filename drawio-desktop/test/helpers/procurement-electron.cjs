@@ -17,12 +17,31 @@ app.whenReady().then(async () => { // NEW
         await run(fs.readFileSync(path.join(plugins, '../../js/trellis-personal-preferences.js'), 'utf8')); // NEW
         await run("const base = document.createElement('base');base.href=" + JSON.stringify(require('node:url').pathToFileURL(path.join(plugins,'../../index.html')).href) + ";document.head.append(base);void 0;");
         for (const script of ['trellis-crop-catalog.js','trellis-crop-art.js']) await run(fs.readFileSync(path.join(plugins, '../../js', script),'utf8'));
-        for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Procurement_Core.js', 'Trellis_Procurement.js', 'Trellis_Allocation_Core.js', 'Trellis_Events_Core.js', 'Trellis_Events.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(plugins, name), 'utf8')); // NEW
+        for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Procurement_Core.js', 'Trellis_Fulfillment_Core.js', 'Trellis_Supplier_Matching_Core.js', 'Trellis_Procurement.js', 'Trellis_Allocation_Core.js', 'Trellis_Events_Core.js', 'Trellis_Events.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(plugins, name), 'utf8'));
         await run('(' + installProcurementFixture.toString() + ')(window);void 0;'); // NEW
         await run("window.trellisEvents={status:async()=>({identityId:'alice',communities:[]})};void 0;");
         await run("TrellisInventories.openExchange({purchasing:true,year:2027})"); await settle(); // NEW
         assert.equal(await run("tab('Supplies').getAttribute('aria-selected')"), 'true'); await capture('purchasing-desktop'); // NEW
         assert.ok(await run("document.querySelector('.trellis-procurement .trellis-crop-thumbnail')?.naturalWidth > 0"));
+        await run("button('Find supplier matches').click();void 0"); await settle();
+        await run("button('Search more suppliers').click();void 0"); await settle();
+        assert.equal(await run("document.querySelectorAll('.supplier-match-card').length"), 2);
+        const frameMatches = async name => {
+            await settle();
+            await run("document.querySelector('.supplier-matches').scrollIntoView({block:'start',behavior:'instant'});void 0");
+            await capture(name);
+            assert.equal(await run("[...document.querySelectorAll('.exchange-body,.supplier-matches,.supplier-match-card')].every(el=>el.scrollWidth<=el.clientWidth+1)"), true);
+        };
+        await frameMatches('suppliers-desktop');
+        await run("document.querySelectorAll('.supplier-match-card summary')[1].click();void 0");
+        assert.equal(await run("document.querySelectorAll('.supplier-match-card details[open] section').length"), 2);
+        await run("document.querySelectorAll('.supplier-match-card summary')[1].click();void 0");
+        win.setSize(570,950);
+        await frameMatches('suppliers-narrow');
+        await run("Trellis.ui.dialogTheme.setNightMode(true);void 0;");
+        await frameMatches('suppliers-midnight');
+        await run("Trellis.ui.dialogTheme.setNightMode(false);button('Close comparison').click();void 0");
+        win.setSize(1600,1050);
         await run("tab('Home').click();void 0;"); await capture('exchange-home');
         assert.equal(await run("document.querySelectorAll('.exchange-main-nav [role=tab]').length"), 6);
         assert.equal(await run("[...document.querySelectorAll('.exchange-home img')].every(img=>img.naturalWidth>0)"), true);
@@ -33,6 +52,13 @@ app.whenReady().then(async () => { // NEW
         await run("tab('Catalogues').click();void 0;"); await capture('catalogues-desktop'); // NEW
         await run("tab('Shopping list').click();button('Create supplier order draft').click();void 0;"); await settle(); // NEW
         await run("button('Orders').click();void 0;"); assert.equal(await run('procurementFixture.snapshot().state.orders.length'), 1); await capture('orders-desktop'); // NEW
+        await run("button('Mark ordered').click();void 0;"); await settle();
+        await run("field('Total received to date').value=30;field('Total received to date').dispatchEvent(new Event('input'));void 0;");
+        assert.match(await run("button('Record receipt').parentNode.textContent"), /\+30 seeds.*70 seeds still on order/);
+        await run("button('Record receipt').click();void 0;"); await settle();
+        assert.equal(await run('procurementFixture.snapshot().state.orders[0].lines[0].received'), 30);
+        await run("field('Total received to date').value=20;field('Total received to date').dispatchEvent(new Event('input'));button('Correct receipt').click();void 0;"); await settle();
+        assert.equal(await run('procurementFixture.snapshot().state.orders[0].lines[0].received'), 20);
         await run("button('Stock').click();void 0;"); await capture('inventory-desktop'); // NEW
         await run("tab('Farm shares').click();tab('Find a farm share').click();field('CSA community').value='community-a';field('CSA community').dispatchEvent(new Event('change'));void 0;"); await settle(); // NEW
         assert.equal(await run("document.querySelectorAll('.csa-availability-bar').length>0"), true); await capture('csa-availability-desktop'); // NEW
@@ -108,7 +134,7 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run("seedExample.saved.total===100 && seedExample.saved.mix.seeds===40 && seedExample.saved.mix.varietyRef==='marzano'"),true);
         await run('exchangeFixture.lockListeners.forEach(callback=>callback());void 0');
         assert.equal(await run("document.querySelectorAll('.seed-scope').length"),0);
-        console.log('PROCUREMENT_UI_RESULT:' + JSON.stringify({ output, hidden: true, screenshots: 16, fixtureServices: true })); win.destroy(); app.exit(0);
+        console.log('PROCUREMENT_UI_RESULT:' + JSON.stringify({ output, hidden: true, screenshots: 19, fixtureServices: true })); win.destroy(); app.exit(0);
     } catch (error) { console.error(error.stack || error); console.error(await run('document.body.innerText').catch(() => '')); win.destroy(); app.exit(1); } // NEW
 }); // NEW
 

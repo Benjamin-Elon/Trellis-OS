@@ -1,5 +1,19 @@
 # Inventories and The Grand Exchange
 
+## Offering and requesting seeds
+
+In **Seeds → Offer seeds**, choose **Offer for a price**. Leave the price at
+**0** for free seeds. A buyer can request any whole quantity up to the
+advertised count. For a paid offer, enter the total for the entire lot and
+confirm its currency. Choose **Swap** to ask for seeds in return.
+
+**Free** and **For sale** filter the same type of listing by price. In Browse,
+select free and paid seeds from the same grower's inventory in one request.
+All paid lots must use the same currency. Swaps have their own request.
+The order subtotal includes only paid lots. Shipping or delivery may still
+cost money on a free order. Trellis calculates the fee once per order and
+uses the farm currency when all seeds are free.
+
 ## Shipping, pickup and local delivery
 
 Open **The Grand Exchange → Settings** and choose a project. A project
@@ -58,7 +72,7 @@ requirement and deducts the quantity actually used.
 Choose all communities or filter to one. Exact varieties come first. When
 only 60 of 100 seeds are available, alternative varieties are suggested for
 the remaining 40. For equally useful offers, the lowest comparable total
-including fees wins. Ties favor gifts, then reciprocal swaps. Sales use the
+including fees wins. Ties favor free seeds, then reciprocal swaps. Paid offers use the
 full advertised lot. **Needs confirmation** keeps uncertain options visible
 without counting them toward a shortage. Incompatible offers stay in Browse. **Supplies → Shopping list** keeps supplier packs and orders separate.
 
@@ -119,7 +133,7 @@ The main button opens **Home** with actions that need attention, the next pickup
 - **Seeds** has Matches, Find seeds, My listings and My exchanges. Browse available or wanted seeds and review the terms before sending a private request. To post publicly, choose Offer seeds or Ask for seeds, choose a community and garden, enter details and review the preview. Changing the browsing community leaves the publication audience intact. Crop thumbnails appear alongside names when artwork is available.
 - **Farm shares** lets subscribers find a farm share, review enrollment costs and see upcoming pickups or a calendar in My subscriptions. Manage farm shares gives producers Pickup day, Subscribers and Season settings. New season uses a saved plan and its own community selector. Each subscriber conversation keeps its own draft. A pickup shows the share size and count effective for that scheduled pickup, including approved increases.
 - **Events & courses** has Browse and Manage. More filters narrows results by date, type, location, format or cost. For activities requiring registration, contact the organiser and wait for confirmation.
-- **Supplies** brings together Shopping list, Orders, Stock and Catalogues. Review combined quantities across all gardens before creating an order draft. Place or cancel the order directly with the supplier. Record the result and any deliveries in Orders, then confirm when stock has been updated.
+- **Supplies** brings together Shopping list, Orders, Stock and Catalogues. Review combined quantities across all gardens before creating an order draft. Place or cancel the order directly with the supplier. In Orders, preview the change and record the cumulative delivery. Trellis updates your project stock immediately. Enter counts for supplies you already own in Shopping list or Stock.
 - **Activity** groups agreements into Your action needed, Waiting on others and Updates. Each row opens the corresponding exchange or subscription.
 
 Unfinished forms stay in identity-scoped session memory, including reopening during that app session. Locking or changing identity clears private drafts. Existing durable submission IDs and exact-outcome recovery remain separate from drafts. Narrow layouts provide list/detail navigation and a stacked calendar. Shared Parchment and Midnight appearances continue to apply. <!-- NEW -->
@@ -279,9 +293,9 @@ Run these commands from `drawio-desktop` in the isolated Exchange worktree. Grou
 | `npm run test:exchange:trading` | Owner-local approvals, coverage, amendments, withdrawal and production community/request services | <!-- CHANGE -->
 | `npm run test:exchange:transport` | Legacy recovery, encrypted channels/source commands, exact outcomes, archives, keys and accepted-state boundaries | <!-- CHANGE -->
 | `npm run test:exchange:ui` | Inventory/Exchange DOM and Chromium checks, including CSA owner/subscriber controls | <!-- CHANGE -->
-| `npm run test:exchange:native -- --workflow gift` | One independently initialized native production workflow | <!-- CHANGE -->
+| `npm run test:exchange:native -- --workflow free` | One independently initialized native production workflow | <!-- CHANGE -->
 
-Native workflow choices are `gift`, `sale`, `barter`, `cancel`, `amend`, `wanted` and `partial`. A development native command requires an explicit workflow. It uses an anchored exact test-name filter and enables the existing native opt-in only for its child. Missing files, unknown options/workflows, zero matching tests, selected skips, cancellation, forced daemon cleanup and nonzero child exits fail verification. Any filtered-out skip records are listed as intentional exclusions, not selected coverage. <!-- CHANGE -->
+Native workflow choices are `free`, `sale`, `barter`, `cancel`, `amend`, `wanted` and `partial`. A development native command requires an explicit workflow. It uses an anchored exact test-name filter and enables the existing native opt-in only for its child. Missing files, unknown options/workflows, zero matching tests, selected skips, cancellation, forced daemon cleanup and nonzero child exits fail verification. Any filtered-out skip records are listed as intentional exclusions, not selected coverage. <!-- CHANGE -->
 
 Use inventory plus trading checks for shared stock/owner-accounting changes; add domain and transport checks when authorization, accepted records, retries or encrypted delivery change. UI checks do not prove remote accounting. Run the affected native workflow after its local checks. Keep heavy campaigns sequential across chats/worktrees: serial lanes do not prevent another independently launched process from competing for the host. No automatic changed-file selection, cached pass, automatic rerun or shared mutable native fixture is introduced. <!-- CHANGE -->
 

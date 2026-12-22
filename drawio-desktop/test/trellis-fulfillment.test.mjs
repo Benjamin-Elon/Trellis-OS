@@ -56,28 +56,81 @@ test('request prices combined lines once and binds the reviewed terms without ch
     directory.evidence.get('seller').payload.fulfillment={...farm,revision:2};
     assert.throws(request,/listing changed/);
 });
+function seedOrder(prices, counts) {
+    const {directory} = directoryTest();
+    const offers = prices.map((price, i) => {
+        const id = ['tomato', 'basil', 'lettuce'][i];
+        const listing = { ...directory.exchangeListings.tomato, cropRef: id, id, seeds: [100,50,40][i], terms: {kind:'sale',price} };
+        directory.exchangeListings[id] = listing;
+        return { id, seeds:counts[i], listingDigest:seedListingDigest({...listing,fulfillment:farm}) };
+    });
+    function request(lines, fulfillment) {
+        const operation={kind:'trade.propose',id:'request',data:{garden:garden('buyer'),offers:lines,fulfillment}};
+        return Object.values(prepareSeedRequest(directory,'club','buyer',operation,10).state.trades)[0];
+    }
+    return { directory, offers, request };
+}
+test('partial free lines combine with paid lots in either order and incur one fee',()=>{
+    const free={amount:0}, paid={amount:4,currency:'USD'};
+    const {offers,request}=seedOrder([free,paid,free],[20,50,10]);
+    const shipping=F.price(farm,'ship',4,'USD','US');
+    for (const lines of [offers, [offers[1],offers[0],offers[2]]]) {
+        const trade=request(lines,shipping);
+        assert.deepEqual(trade.price,paid);
+        assert.equal(trade.fulfillment.total,7.5);
+        assert.deepEqual(trade.lines.map(line=>line.seeds),lines.map(line=>line.seeds));
+        assert.deepEqual(trade.listingQuotes.map(q=>q.terms.price),lines.map(l=>l.id==='basil'?paid:free));
+    }
+    const freeTrade=request([offers[0],offers[2]],F.price(farm,'ship',0,'USD','US'));
+    assert.deepEqual(freeTrade.price,free);
+    assert.equal(freeTrade.fulfillment.total,3.5);
+    assert.throws(()=>request(offers,{...shipping,total:11,fee:7}),/terms changed/);
+    assert.throws(()=>request([offers[0],{...offers[1],seeds:49}],shipping),/full quoted/);
+    assert.throws(()=>request([{...offers[0],seeds:101}],shipping),/availability/);
+    assert.throws(()=>request([offers[0]],{method:'delivery'}),/minimum/);
+});
+test('mixed order subtotals use the currency precision of paid lots',()=>{
+    for (const [currency,a,b,total] of [['USD',0.1,0.2,0.3],['KWD',0.012,0.023,0.035],['JPY',23,50,73]]) {
+        const {offers,request}=seedOrder([{amount:0},{amount:a,currency},{amount:b,currency}],[10,50,40]);
+        const quote=F.price(farm,'pickup',total,currency);
+        assert.deepEqual(request(offers,quote).price,{amount:total,currency});
+    }
+});
+test('free seeds impose no currency and paid lines must agree even when a free line is first',async()=>{
+    const free={amount:0}, usd={amount:4,currency:'USD'}, cad={amount:5,currency:'CAD'};
+    const {offers,request,directory}=seedOrder([free,usd,cad],[1,50,40]);
+    const pickup=F.price(farm,'pickup',5,'CAD');
+    assert.deepEqual(request([offers[0],offers[2]],pickup).price,cad);
+    assert.throws(()=>request(offers,pickup),/one currency/);
+    await assert.rejects(requestQuote({}, {current:directory},{identityId:'buyer'},offers,'FR',true),/one currency/);
+    const threshold=seedOrder([free,{amount:25,currency:'USD'}],[10,50]);
+    assert.equal(threshold.request(threshold.offers,F.price(farm,'ship',25,'USD','US')).fulfillment.fee,0);
+});
 test('a quote is a private two-person inquiry until the latest supplier reply is reviewed',async()=>{
-    const {directory,offers}=directoryTest();
+    const {directory,offers}=seedOrder([{amount:0},{amount:24,currency:'CAD'}],[8,50]);
     const messages=[],source={entry:{id:'club',genesisHash:'anchor'},current:directory};
     const hub={startConversation:async input=>({id:'thread',participants:['buyer',...input.participants]}),
         send:async input=>{assert.deepEqual(input.participants,['buyer','seller']);messages.push({ordinal:1,text:input.text,author:'buyer'});},
         conversation:async()=>({messages})};
     const quote=send=>requestQuote(hub,source,{identityId:'buyer'},offers,'FR',send);
     await quote(true);assert.equal((await quote(false)).pending,true);
+    assert.match(messages[0].text,/fee in CAD/);
     const token=messages[0].text.split(' ')[2];
     messages.push({ordinal:2,id:'reply',author:'seller',text:token+' 6.50'});
     assert.equal((await quote(false)).quote.total,30.5);
     messages.push({ordinal:3,id:'reply2',author:'seller',text:token+' 7.00'});
     assert.equal((await quote(false)).quote.total,31);
     offers.pop();assert.equal((await quote(false)).pending,true);
+    await quote(true);
+    assert.match(messages.at(-1).text,/fee in USD/);
 });
-test('equally useful seeds compare landed cost before gift preference and set aside unknowns',()=>{
-    const row={id:'tomato',cropRef:'tomato',shortage:20}, base={seeds:20,cropRef:'tomato',terms:{kind:'gift'}};
+test('equally useful seeds compare landed cost before free preference and set aside unknowns',()=>{
+    const row={id:'tomato',cropRef:'tomato',shortage:20}, base={seeds:20,cropRef:'tomato',terms:{kind: 'sale', price: { amount: 0 }}};
     const ship={...farm,delivery:false,pickup:false,groups:[{codes:['US'],rate:'flat',fee:8,over:null}]};
-    const offers=[{...base,id:'gift',fulfillment:ship},{...base,id:'sale',terms:{kind:'sale',price:{amount:2,currency:'USD'}},fulfillment:farm},
+    const offers=[{...base,id:'free',fulfillment:ship},{...base,id:'sale',terms:{kind:'sale',price:{amount:2,currency:'USD'}},fulfillment:farm},
         {...base,id:'legacy'},{...base,id:'never',fulfillment:{...farm,ship:false,delivery:false,pickupDays:[1]}}].map(o=>({...o,owner:o.id,garden:garden(o.id)}));
     const result=globalThis.TrellisSeedMatchingCore.match({rows:[row],preferences:{...prefs,pickupDays:[6]},offers,wants:[],currency:'USD'})[0];
-    assert.deepEqual(result.options.map(o=>o.offer.id),['sale','gift','legacy']);
+    assert.deepEqual(result.options.map(o=>o.offer.id),['sale','free','legacy']);
     assert.equal(result.options[0].suggested,20);
     assert.equal(result.options[2].suggested,0);
 });

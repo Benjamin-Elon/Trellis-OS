@@ -42,7 +42,7 @@ export function createExchangeService({ memberHub, inventories, now = Date.now, 
         if (!current.available) { const accessible = input.communityId ? {} : await communities.list({ scope: 'accessible' }); unchanged(session); return { ...empty(), ...current, ...accessible }; } // CHANGE
         if (input.agreementId) { const result = await coordinator.readExchange({ agreementId: id(input.agreementId), session }); unchanged(session); return { ...empty(), ...result, ...current }; } // NEW
         if (!input.communityId) { const result = await communities.list({ scope: 'accessible' }), privateState = current.workflows?.privateCoordination ? await coordinator.readExchange({ session }) : {}; unchanged(session); return { ...empty(), ...result, ...privateState, ...current }; } // CHANGE
-        const result = await coordinator.readExchange({ communityId: id(input.communityId), cursor: input.cursor, session }); unchanged(session); // NEW
+        const result = await coordinator.readExchange({ communityId: id(input.communityId), cursor: input.cursor, directoryOnly: input.directoryOnly === true, session }); unchanged(session); // NEW
         const preferences = await receivingFor(identities,library,session);
         unchanged(session);
         return { ...result, ...current, preferences }; // NEW
@@ -139,13 +139,15 @@ export function createExchangeService({ memberHub, inventories, now = Date.now, 
         } catch (_) { unchanged(session); incomplete = true; }
         return { deliveries: globalThis.TrellisSeedMatchingCore.commitments(trades, projectId, session.identityId), incomplete };
     }
-    async function seedMatches(input = {}) {
+    async function seedMatches(input = {}, local) {
         const session = await own(), { projectId, year, communityId, expectedIdentityId } = input;
         if (expectedIdentityId && expectedIdentityId !== session.identityId) throw new Error('Your identity changed. Reopen seed matching.');
         if (!projectId || typeof projectId !== 'string' || !Number.isInteger(year) || year < 1900 || year > 9999) throw new Error('Select a project and planning year.');
         const garden = { diagramId: projectId, ownerIdentityId: session.identityId };
-        const activity = await seedTrades(session, projectId);
-        const profile = await inventories.procurementRead({ garden, year }, activity);
+        const generated = local?.hasProject(projectId);
+        const activity = generated ? { deliveries: [] } : await seedTrades(session, projectId);
+        if (local) activity.deliveries.push(...local.deliveries(projectId));
+        const profile = local ? await local.procurement({ garden, year }, activity) : await inventories.procurementRead({ garden, year }, activity);
         unchanged(session);
         const rows = profile.seedRows || [], warnings = [...(profile.warnings || [])];
         const base = { projectId, year, identityId: session.identityId, revision: profile.revision, rows, warnings };
@@ -154,6 +156,10 @@ export function createExchangeService({ memberHub, inventories, now = Date.now, 
         const directory = await communities.list({ scope: 'accessible' }); unchanged(session);
         const sources = (directory.communities || []).filter(row => !communityId || row.id === communityId);
         const offers = [], wants = [], seen = new Set(), ratesByCurrency = {};
+        if (local) for (const source of local.communities) {
+            if (communityId && communityId !== source.id) continue;
+            for (const row of local.directory(source.id)) (row.type === 'offer' ? offers : wants).push({ ...row, communityName: source.name });
+        }
         for (const source of sources) {
             let cursor;
             const cursors = new Set();
@@ -182,24 +188,24 @@ export function createExchangeService({ memberHub, inventories, now = Date.now, 
             } catch (_) { /* Incomparable totals retain their original currency. */ }
             unchanged(session);
         }
-        const preferences = await receivingFor(identities, library, session,projectId); unchanged(session);
+        const preferences = local?.preferences || await receivingFor(identities, library, session,projectId); unchanged(session);
         const matches = globalThis.TrellisSeedMatchingCore.match({ preferences, receiveBy:input.receiveBy, farm:profile.farm, rows, offers, wants, identityId: session.identityId, projectId,
             deliveries: activity.deliveries, currency, rates: ratesByCurrency });
         return { ...base, matches, currency };
     }
-    async function csaMatches(input = {}, onDirectory) {
+    async function csaMatches(input = {}, onDirectory, local) {
         const session = await own(), core = globalThis.TrellisCsaMatchingCore;
         const { projectId, year, communityId, budget = null, mode = 'balanced' } = input;
         if (!core.modes.includes(mode) || budget != null && (!Number.isFinite(budget) || budget < 0)) throw new Error('Check the seasonal budget and ranking.');
         if (input.expectedIdentityId && input.expectedIdentityId !== session.identityId) throw new Error('Reopen Farm shares.');
         const { currency } = await library.getCurrencyPreference();
         unchanged(session);
-        const result = await csa.list({ communityId, allCommunities: true });
+        const result = await (local || csa).list({ communityId, allCommunities: true });
         unchanged(session);
         let reason = '', base = null;
         if (input.match !== false && projectId) {
             try {
-                const profile = await inventories.matchingProfile(projectId, year);
+                const profile = await (local || inventories).matchingProfile(projectId, year);
                 unchanged(session);
                 const today = new Date(now());
                 const date = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -220,7 +226,7 @@ export function createExchangeService({ memberHub, inventories, now = Date.now, 
             onDirectory({ ...result, identityId: session.identityId, needs: base.needs });
         }
         const quotes = new Map();
-        const preferences = await receivingFor(identities,library,session,projectId);
+        const preferences = local?.preferences || await receivingFor(identities,library,session,projectId);
         unchanged(session);
         const contacts = new Map(result.enrollments.map(row => [row.seasonId, row]));
         const queue = [...result.offers];
@@ -238,7 +244,7 @@ export function createExchangeService({ memberHub, inventories, now = Date.now, 
                     quotes.set(offer.currency, offer.currency === currency ? { amount: 1 } :
                         rates.estimate({ base: offer.currency, quote: currency, amount: 1 }).catch(() => null));
                 }
-                try { offer.basket = await csa.basket(offer, session); }
+                try { offer.basket = await (local || csa).basket(offer, session); }
                 catch { unchanged(session); offer.basket = null; offer.basketUnavailable = true; }
                 const rate = await quotes.get(offer.currency);
                 if (rate?.amount > 0) offer.rate = { amount: rate.amount, quote: currency, date: rate.date, stale: !!rate.stale, approximate: !!rate.approximate };

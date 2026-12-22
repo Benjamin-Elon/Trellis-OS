@@ -148,7 +148,7 @@ export function createExchangeCoordinator({ memberHub, identities, communities, 
         } // NEW
         if (operation.target || !data.id || !data.garden) fail('EXCHANGE_INVALID_LISTING', 'Choose a stable listing identity and source garden.'); // NEW
         safeId(data.id); // NEW
-        if (data.terms?.kind === 'sale' && data.currencyConfirmed !== true) fail('EXCHANGE_CURRENCY_CONFIRMATION', 'Confirm the advertised currency before publishing this price.'); // NEW
+        if (globalThis.TrellisExchangeCore.seedTermsKind(data.terms) === 'sale' && data.currencyConfirmed !== true) fail('EXCHANGE_CURRENCY_CONFIRMATION', 'Confirm the advertised currency before publishing this price.'); // NEW
         const previous = source.current.listing ? source.current.listing(data.id) : source.current.exchangeListings?.[data.id], { currencyConfirmed, ...values } = structuredClone(data); // NEW
         const listing = { ...values, communityId, owner: previous?.owner || session.identityId }; // NEW
         validatePublicListing(type, listing); // NEW: private nested fields are rejected before signed publication, including proposals that a coordinator would later reject.

@@ -39,7 +39,7 @@ test('Exchange IPC preserves pre-submission classification, uncertainty, and its
     const preview = bridges.get('trellisInventories').csaPreview({ garden: { diagramId: 'diagram', gardenId: 'garden' }, year: 2024 }), request = messages.at(-1).value; // NEW
     assert.equal(request.method, 'csaPreview'); assert.equal(request.payload.year, 2024); listeners.get('mainResp').forEach(receive => receive({}, { reqId: request.reqId, data: { year: 2024, sourceRevision: 'accepted' } })); // NEW
     assert.deepEqual(await preview, { year: 2024, sourceRevision: 'accepted' }); // NEW
-    for (const method of ['procurementRead', 'procurementCommand', 'procurementCatalogues', 'procurementPublish']) { // NEW
+    for (const method of ['procurementRead', 'procurementMatches', 'procurementCommand', 'procurementCatalogues', 'procurementPublish']) {
         const payload = { garden: { diagramId: 'diagram', gardenId: 'garden' }, year: 2026 }, pending = bridges.get('trellisInventories')[method](payload), request = messages.at(-1).value; // NEW
         assert.equal(request.method, method); assert.equal(request.payload.year, 2026); listeners.get('mainResp').forEach(receive => receive({}, { reqId: request.reqId, data: { accepted: true } })); assert.deepEqual(await pending, { accepted: true }); // NEW
     } // NEW

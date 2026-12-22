@@ -13,8 +13,8 @@ import { prepareSeedRequest, seedListingDigest, seedRequestApprovalId, seedReque
 import { writeAtomic, writeImmutable } from "../src/main/trellis-syncthing-service.js"; // CHANGE
 import { seedsOf, fixture, correctStock, runtimeFixture, localOwnerApproval, recordOwnerApproval } from './helpers/exchange-integration.mjs'; // CHANGE
 
-test('independent owners accept a gift using local reservations and trusted results without remote preparation', async t => { // CHANGE
-    const f = await fixture(t, { gift: true }), donor = await localOwnerApproval(f, f.alice); // CHANGE
+test('independent owners accept a free seed order using local reservations and trusted results without remote preparation', async t => { // CHANGE
+    const f = await fixture(t, { free: true }), donor = await localOwnerApproval(f, f.alice); // CHANGE
     assert.equal(seedsOf(await f.alice.store.snapshot()).reservations['reservation-0'].status, 'reserved'); // CHANGE
     const pending = await recordOwnerApproval(f, f.alice, donor); assert.equal(pending.trade.status, 'awaiting-validation'); // CHANGE
     const recipient = await localOwnerApproval(f, f.bob), accepted = await recordOwnerApproval(f, f.bob, recipient); // CHANGE
@@ -56,7 +56,7 @@ test('owner-local runtime pauses and resumes source shortages without rewriting 
 
 for (const amendment of [{ label: 'increase', seeds: 75 }, { label: 'reduce a paused obligation', seeds: 8, stock: 10 }]) test('private runtime resolves both owner amendment approvals to ' + amendment.label, async t => { // CHANGE
     const errors = []; // CHANGE
-    const f = await runtimeFixture(t, { gift: true, onDiagnostic: error => errors.push(error.stack) }); // CHANGE
+    const f = await runtimeFixture(t, { free: true, onDiagnostic: error => errors.push(error.stack) }); // CHANGE
     await recordOwnerApproval(f, f.alice, await localOwnerApproval(f, f.alice)); // CHANGE
     await recordOwnerApproval(f, f.bob, await localOwnerApproval(f, f.bob)); // CHANGE
     async function send(source, id, kind, data) { // CHANGE
@@ -80,12 +80,12 @@ for (const amendment of [{ label: 'increase', seeds: 75 }, { label: 'reduce a pa
         while (performance.now() < deadline && (await f.origin.read()).trade.status !== 'paused') await new Promise(resolve => setTimeout(resolve, 100)); // CHANGE
         assert.equal((await f.origin.read()).trade.status, 'paused'); // CHANGE
     } // CHANGE
-    await send(f.bob, 'revise-gift', 'trade.amend', { lines: original.lines.map(line => ({ ...line, seeds: amendment.seeds })) }); // CHANGE
-    await send(f.alice, 'approve-revised-gift', 'trade.amend.accept', { proposalId: 'revise-gift' }); // CHANGE
+    await send(f.bob, 'revise-free', 'trade.amend', { lines: original.lines.map(line => ({ ...line, seeds: amendment.seeds })) }); // CHANGE
+    await send(f.alice, 'approve-revised-free', 'trade.amend.accept', { proposalId: 'revise-free' }); // CHANGE
     const staged = await f.origin.read(); // CHANGE
     const { exchangeIntentKey } = await import('../src/main/trellis-exchange-channel-owner.js'); // CHANGE
     const { amendmentPermit } = await import('../src/main/trellis-trade-amendment.js'); // CHANGE
-    const certificate = await f.getOrigin().channelCertificate('trade', 'alice', exchangeIntentKey('approve-revised-gift')); // CHANGE
+    const certificate = await f.getOrigin().channelCertificate('trade', 'alice', exchangeIntentKey('approve-revised-free')); // CHANGE
     assert.deepEqual(certificate.receipt.payload.proposal.payload.exchangeRecord.amendment, staged.trade.amendmentWork.plans.map(plan => amendmentPermit(plan, 'hold'))); // CHANGE
     const deadline = performance.now() + 20000; // CHANGE
     while (performance.now() < deadline) { // CHANGE

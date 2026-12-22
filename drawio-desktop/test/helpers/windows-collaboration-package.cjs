@@ -19,6 +19,9 @@ const artifacts = path.join(candidate.directory, 'artifacts'); // NEW
 const packaged = JSON.parse(asar.extractFile(archive, 'package.json')); // NEW
 const config = JSON.parse(fs.readFileSync(path.join(candidate.sourceRoot, 'packaging-root/electron-builder-win.json'))); // NEW
 const appExecutable = path.join(unpacked, (config.executableName || packaged.productName) + '.exe'); // NEW
+const syncDirectory = path.join(unpacked, 'resources/syncthing/win32-x64');
+const syncManifest = JSON.parse(fs.readFileSync(path.join(syncDirectory, 'manifest.json')));
+const syncExecutable = path.join(syncDirectory, require('../../src/main/trellis-windows-sync.js').windowsSyncFilename(syncManifest));
 const sha512 = filename => crypto.createHash('sha512').update(fs.readFileSync(filename)).digest('base64'); // NEW
 
 /** Check each production file, including recursively stored browser modules. */ // NEW
@@ -64,15 +67,14 @@ test('the packaged contract enables all five garden-5 and community-2 capabiliti
 }); // NEW
 
 test('the matching Syncthing executable and its manifest are outside ASAR', () => { // NEW
-    const binary = path.join(unpacked, 'resources/syncthing/win32-x64/syncthing.exe'); // NEW
-    const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(binary), 'manifest.json'))); // NEW
+    const binary = syncExecutable, manifest = syncManifest;
     assert.equal(manifest.arch, 'x64'); assert.equal(manifest.platform, 'win32'); // NEW
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'), manifest.binarySha256); // NEW
     assert.ok(!asar.listPackage(archive).some(name => name.startsWith(path.sep + 'vendor' + path.sep))); // NEW
 }); // NEW
 
 test('the packaged app and transport executables contain x64 machine headers', () => { // NEW
-    for (const filename of [appExecutable, path.join(unpacked, 'resources/syncthing/win32-x64/syncthing.exe')]) { // NEW
+    for (const filename of [appExecutable, syncExecutable]) {
         const fd = fs.openSync(filename, 'r'), data = Buffer.alloc(4096); // NEW
         try { // NEW
             const count = fs.readSync(fd, data, 0, data.length, 0), offset = data.readUInt32LE(60); // NEW
@@ -84,7 +86,7 @@ test('the packaged app and transport executables contain x64 machine headers', (
 }); // NEW
 
 test('the actual packaged transport reports the pinned version', () => { // NEW
-    const run = spawnSync(path.join(unpacked, 'resources/syncthing/win32-x64/syncthing.exe'), ['--version'], { cwd: output, windowsHide: true, encoding: 'utf8', timeout: 15000 }); // NEW
+    const run = spawnSync(syncExecutable, ['--version'], { cwd: output, windowsHide: true, encoding: 'utf8', timeout: 15000 });
     const manifest = JSON.parse(fs.readFileSync(path.join(candidate.sourceRoot, 'packaging-vendor/win32-x64/manifest.json'))); // NEW
     assert.equal(run.status, 0, run.stderr); assert.ok(run.stdout.includes('v' + manifest.version)); // NEW
 }); // NEW

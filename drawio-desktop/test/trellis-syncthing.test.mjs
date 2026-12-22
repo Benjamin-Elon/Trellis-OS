@@ -878,8 +878,51 @@ test('managed rename retains sharing identity while excluding the local projecti
     assert.equal((await fs.readFile(path.join(result.folderPath, '.stignore'), 'utf8')).split(/\r?\n/).includes('!/Renamed.drawio'), false); // CHANGE
 });
 
+test('a verified branded helper waits for the notice on identity creation and starts with the approved filename', async t => {
+    const displayed = Promise.withResolvers(), dismissed = Promise.withResolvers();
+    const f = await fixture(t, 'A', { beforeLaunch: name => { displayed.resolve(name); return dismissed.promise; } });
+    const folder = path.join(f.root, 'binaries', 'win32-x64');
+    const manifest = JSON.parse(await fs.readFile(path.join(folder, 'manifest.json')));
+    const branded = path.join(folder, 'Trellis Sync.exe');
+    await fs.writeFile(branded, 'branded binary');
+    await fs.writeFile(path.join(folder, 'manifest.json'), JSON.stringify({
+        ...manifest, binaryName: 'Trellis Sync.exe', upstreamBinarySha256: manifest.binarySha256, binarySha256: digest(Buffer.from('branded binary'))
+    }));
+    const identity = f.service.getTransportIdentity();
+    assert.equal(await displayed.promise, 'Trellis Sync.exe');
+    assert.equal(f.spawnCount(), 0);
+    dismissed.resolve();
+    assert.equal((await identity).deviceId, device('A'));
+    assert.equal(f.calls.find(call => call.executable).executable, branded);
+    await f.service.stop();
+    await fs.writeFile(branded, 'modified');
+    await assert.rejects(f.service.start(), /integrity/);
+    assert.equal(f.spawnCount(), 1);
+});
+
+test('a helper changed during the notice is rejected before launch', async t => {
+    const f = await fixture(t, 'A', { beforeLaunch: async name => {
+        await fs.writeFile(path.join(f.root, 'binaries', 'win32-x64', name), 'replaced while waiting');
+        return true;
+    } });
+    await assert.rejects(f.service.start(), /integrity/);
+    assert.equal(f.spawnCount(), 0);
+});
+
+test('stop while the first notice is open cancels startup before generating a new device', async t => {
+    const displayed = Promise.withResolvers(), dismissed = Promise.withResolvers();
+    const f = await fixture(t, 'A', { beforeLaunch: name => { displayed.resolve(name); return dismissed.promise; } });
+    await fs.unlink(path.join(f.userDataPath, 'trellis-sharing', 'syncthing', 'config.xml'));
+    const pending = f.service.start();
+    assert.equal(await displayed.promise, 'syncthing.exe');
+    await f.service.stop();
+    dismissed.resolve();
+    await assert.rejects(pending, /cancelled/);
+    assert.equal(f.spawnCount(), 0);
+});
+
 test('tampered binaries and unsupported architectures never launch', async t => {
-    const f = await fixture(t);
+    const f = await fixture(t, 'A', { beforeLaunch: () => assert.fail('Unverified helpers must not trigger a notice') });
     await fs.writeFile(path.join(f.root, 'binaries', 'win32-x64', 'syncthing.exe'), 'modified binary');
     await assert.rejects(f.service.start(), /integrity/);
     assert.equal(f.spawnCount(), 0);

@@ -55,7 +55,7 @@ The catalog uses `trellis_project_city_catalog_json` on one document identity me
 
 ## User Preferences <!-- NEW -->
 
-Appearance contains Night mode; Help contains contextual-help visibility and Quickstart offer suppression; Narration contains read-aloud; Location contains the personal reference city used for nearby-project discovery. Existing controllers, storage keys, identity boundaries, and completed walkthrough state remain authoritative. View-options and guide shortcuts use the same values. <!-- NEW -->
+**Appearance** contains Night mode. In **Help**, **Show Quickstart automatically** restores or hides inline tips for this user across projects. **Narration** controls read-aloud separately. **Location** contains the personal reference city used for nearby-project discovery. Hiding tips preserves saved progress and leaves **Help → Quickstart** available.
 
 **Performance** appears first, matching the existing parchment cards and native form fields. It contains **Maximum circles per planting** (default 200, range 0–1,000), **Maximum circles per project** (default 1,000, up to the safe-integer ceiling), and **Maximum expanded garden/workspace groups** (default 2, range 1–10). Zero in either circle setting uses summaries only. Each user has separate preferences on this device, reused across projects; signed-out preferences are separate and legacy project-local accounts remain isolated. Each open project window allocates its own budget over eligible plantings on its active page. <!-- NEW -->
 

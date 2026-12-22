@@ -21,7 +21,7 @@ function workspace(){
 const assigned=w=>W.edit(w,{kind:'seeds.allocate',year:2027,data:{target:roma,source:alt,seeds:100}},refs);
 const source={diagramId:'neighbor',gardenId:'g'}, garden={diagramId:'project',gardenId:'home'};
 const trade={id:'agreed',partyGardens:{alice:[garden]},status:'accepted',lines:[{...roma,from:source,to:garden,seeds:100}],handovers:[],receipts:[]};
-const offer=(id,seeds,kind='gift',extra={})=>({id,...roma,owner:'user-'+id,communityId:'one',garden:source,seeds,terms:{kind},...extra});
+const offer=(id,seeds,kind='sale',extra={})=>({id,...roma,owner:'user-'+id,communityId:'one',garden:source,seeds,terms:kind==='sale'?{kind,price:{amount:0}}:{kind},...extra});
 const options={identityId:'alice',projectId:'project',currency:'USD',offers:[],wants:[]};
 test('annual allocation, actual split, correction, retry and reopen share one requirement and preserve the plan',()=>{
     const original=workspace(), proposed=assigned(original);
@@ -75,10 +75,19 @@ test('agreed incoming is counted once across gardens, pending and received lines
 });
 test('exact variety first, fallback only for the remainder and no duplicate advertised stock',()=>{
     const rows=[{...roma,id:S.key(roma),shortage:100}];
-    const offers=[offer('b',200,'gift',alt),offer('a',60),offer('duplicate',60,'gift',{owner:'user-a'})];
+    const offers=[offer('b',200,'sale',alt),offer('a',60),offer('duplicate',60, 'sale',{owner:'user-a'})];
     const [m]=M.match({...options,rows,offers});
     assert.deepEqual(m.options.filter(o=>o.suggested).map(o=>[o.offer.varietyRef,o.seeds]),[['roma',60],['marzano',40]]);
     assert.equal(M.match({...options,rows,offers:[...offers,offer('full',100)]})[0].options.some(o=>o.alternative),false);
+});
+test('a free listing can fill a smaller wanted quantity while an oversized paid lot cannot',()=>{
+    const want={...offer('mine',20),owner:'alice',garden};
+    const free=offer('free',100), paid=offer('paid',50,'sale',{terms:{kind:'sale',price:{amount:1,currency:'USD'}}});
+    const [match]=M.match({...options,rows:[],offers:[paid,free],wants:[want]});
+    assert.deepEqual(match.options.map(o=>[o.offer.id,o.seeds]),[['free',20]]);
+    const suggested=globalThis.TrellisExchangeCore.suggestSuppliers(want,[paid,free]);
+    assert.deepEqual(suggested.allocations,[{offer:free,seeds:20}]);
+    assert.equal(suggested.remaining,0);
 });
 test('after a partial exact match the next whole lot is ranked against the outstanding quantity',()=>{
     const rows=[{...roma,id:S.key(roma),shortage:100}];
@@ -87,14 +96,14 @@ test('after a partial exact match the next whole lot is ranked against the outst
     assert.deepEqual(m.options.filter(o=>o.suggested).map(o=>o.offer.id),['first','fits']);
     assert.equal(m.remaining,0);
 });
-test('gift, real reciprocal swap, comparable whole lots and incomparable totals, with personal wants separate',()=>{
+test('free seeds, real reciprocal swap, comparable whole lots and incomparable totals, with personal wants separate',()=>{
     const rows=[{...roma,id:S.key(roma),planned:45,shortage:45},{...carrot,id:S.key(carrot),spare:50}];
     const sale=(id,amount,currency)=>offer(id,45,'sale',{terms:{kind:'sale',price:{amount,currency}}});
-    const offers=[sale('usd',5,'USD'),sale('eur',3,'EUR'),sale('unknown',1,'NZD'),offer('swap',45,'barter'),offer('gift',45),offer('bad',45,'barter'),offer('big',50,'sale',{terms:{kind:'sale',price:{amount:2,currency:'USD'}}}),offer('basil',25,'gift',{cropRef:'basil',varietyRef:'purple'})];
-    const wants=[offer('their-want',30,'gift',{owner:'user-swap',...carrot}),offer('personal',25,'gift',{owner:'alice',garden,cropRef:'basil',varietyRef:'purple'})];
+    const offers=[sale('usd',5,'USD'),sale('eur',3,'EUR'),sale('unknown',1,'NZD'),offer('swap',45,'barter'),offer('free',45),offer('bad',45,'barter'),offer('big',50,'sale',{terms:{kind:'sale',price:{amount:2,currency:'USD'}}}),offer('basil',25, 'sale',{cropRef:'basil',varietyRef:'purple'})];
+    const wants=[offer('their-want',30, 'sale',{owner:'user-swap',...carrot}),offer('personal',25, 'sale',{owner:'alice',garden,cropRef:'basil',varietyRef:'purple'})];
     const matches=M.match({...options,rows,offers,wants,rates:{EUR:{rate:1.2}}});
     assert.deepEqual(matches.map(m=>m.kind),['shortage','personal','surplus']);
-    assert.deepEqual(matches[0].options.map(o=>o.offer.id),['gift','swap','eur','usd','unknown','big']);
+    assert.deepEqual(matches[0].options.map(o=>o.offer.id),['free','swap','eur','usd','unknown','big']);
     assert.equal(matches[0].options.at(-1).seeds,50);
     assert.equal(matches[0].options[1].swap.seeds,30);
     assert.equal(M.match({...options,rows,offers:[]}).length,0);
@@ -145,7 +154,7 @@ test('an approved alternative reduces the shortfall only while backed by stock o
 test('a response to my planned want stays with that shortfall, while other households’ targeted offers stay out',()=>{
     const rows=[{...roma,id:S.key(roma),planned:100,shortage:100}];
     const wants=[{...offer('mine',100),owner:'alice',garden}];
-    const offers=[offer('yes',60,'gift',{wantId:'mine'}),offer('no',100,'gift',{wantId:'someone-else'})];
+    const offers=[offer('yes',60, 'sale',{wantId:'mine'}),offer('no',100, 'sale',{wantId:'someone-else'})];
     const matches=M.match({...options,rows,offers,wants});
     assert.equal(matches.length,1);
     assert.deepEqual(matches[0].options.map(o=>o.offer.id),['yes']);
@@ -153,7 +162,7 @@ test('a response to my planned want stays with that shortfall, while other house
 });
 test('large directories keep unrelated crops separate and supply suggestions deterministic',()=>{
     const rows=Array.from({length:300},(_,i)=>({id:'c'+i,cropRef:'c'+i,shortage:25}));
-    const offers=Array.from({length:9000},(_,i)=>offer(String(i),25,'gift',{cropRef:'c'+(i%300),varietyRef:''}));
+    const offers=Array.from({length:9000},(_,i)=>offer(String(i),25, 'sale',{cropRef:'c'+(i%300),varietyRef:''}));
     const start=performance.now(), results=M.match({...options,rows,offers});
     assert.equal(results.length,300);assert.equal(results[0].options.length,30);
     assert.ok(results.every(r=>r.remaining===0));

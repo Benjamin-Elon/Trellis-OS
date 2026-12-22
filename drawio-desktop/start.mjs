@@ -86,8 +86,11 @@ export async function runDevelopmentSession(args, start = launch, terminal = pro
         for (const replacement of [false, true]) {
             const env = { ...process.env, TRELLIS_DEV_SESSION: id, TRELLIS_DEV_REPLACEMENT: replacement ? '1' : '0' };
             delete env.ELECTRON_RUN_AS_NODE;
+            delete env.TRELLIS_DEVELOPMENT_MARKET;
+            const flags = new Map([['--populate-exchange', 'populate'], ['--reset-exchange', 'reset']]);
+            if (flags.has(args[0])) env.TRELLIS_DEVELOPMENT_MARKET = flags.get(args[0]);
             let duplicate = false;
-            child = start(args, env);
+            child = start(env.TRELLIS_DEVELOPMENT_MARKET ? args.slice(1) : args, env);
             child.on('message', message => {
                 if (message === 'trellis:owned') {
                     owned = true;

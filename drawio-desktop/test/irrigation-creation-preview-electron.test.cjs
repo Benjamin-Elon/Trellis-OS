@@ -9,5 +9,6 @@ test("native irrigation ghosts match committed assemblies across zoom levels", {
     const result = await runElectronFixture([path.join(__dirname, "helpers/irrigation-creation-preview-electron.cjs")], { env, timeout: 85000 }); // NEW
     assert.equal(result.error, undefined, result.stderr || result.stdout); // NEW
     assert.equal(result.status, 0, result.stderr || result.stdout); // NEW
+    assert.match(result.stdout, /Irrigation accuracy and saved Purchasing projection passed/);
     assert.match(result.stdout, /Native irrigation creation preview checks passed/); // NEW
 }); // NEW

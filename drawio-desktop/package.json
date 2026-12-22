@@ -22,6 +22,9 @@
     "test:community-release": "node ./scripts/test-community-release.mjs",
     "test:coordinator-qualification": "node scripts/check-coordinator-qualification.cjs",
     "start": "node start.mjs",
+    "dev:populate": "node start.mjs --populate-exchange",
+    "dev:reset-exchange": "node start.mjs --reset-exchange",
+    "test:development-exchange": "node --test test/trellis-development.test.mjs test/trellis-development-market.test.mjs test/trellis-exchange-workspace.test.mjs test/trellis-development-market-electron.test.cjs",
     "electron:install": "node node_modules/electron/install.js",
     "syncthing:prepare": "node ./scripts/prepare-syncthing.mjs",
     "test:home-production": "node ./scripts/run-production-smoke.cjs",
@@ -105,6 +108,7 @@
     "electron": "45.7.0",
     "electron-builder": "^26.0.20",
     "jsdom": "^26.1.0",
+    "resedit": "1.7.2",
     "sumchecker": "^3.0.1",
     "undici": "^7.24.4"
   }

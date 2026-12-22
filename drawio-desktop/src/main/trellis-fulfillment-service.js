@@ -4,6 +4,7 @@ import path from 'node:path';
 import { writeImmutable } from './trellis-file-persistence.js';
 import { canonical, digest } from './trellis-share-protocol.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Fulfillment_Core.js';
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchange_Core.js';
 export const F = globalThis.TrellisFulfillmentCore;
 
 export function farmFor(directory, diagramId) {
@@ -95,12 +96,13 @@ export async function requestQuote(hub, directory, session, offers, country, sen
     const listings = offers.map(({ id }) => facts.listing ? facts.listing(id) : facts.exchangeListings[id]);
     const first = listings[0];
     if (!first || first.owner === session.identityId || listings.some((l,i) => l?.type !== 'offer' || l.owner !== first.owner ||
-        l.garden.diagramId !== first.garden.diagramId || l.terms.kind !== first.terms.kind || l.terms.price?.currency !== first.terms.price?.currency ||
+        l.garden.diagramId !== first.garden.diagramId || l.terms.kind !== first.terms.kind ||
         !Number.isSafeInteger(offers[i].seeds) || offers[i].seeds < 1 || offers[i].seeds > l.seeds)) throw new Error('Choose current offers from one grower.');
     const farm = farmFor(facts, first.garden.diagramId);
     if (!farm?.ship) throw new Error('Shipping terms changed.');
-    const currency = first.terms.price?.currency || farm.currency;
-    const price = F.price(farm, 'ship', listings.reduce((sum,l) => sum + (l.terms.price?.amount || 0),0), currency, country);
+    const subtotal = globalThis.TrellisExchangeCore.seedOrderPrice(listings.map((listing, i) => ({ listing, seeds: offers[i].seeds })));
+    const currency = subtotal?.currency || farm.currency;
+    const price = F.price(farm, 'ship', subtotal?.amount ?? 0, currency, country);
     if (price.fee !== null) throw new Error('Refresh to review the published shipping fee.');
     const groupKey = memberGroupKey({ kind:'community', id:directory.entry.id, anchor:directory.entry.genesisHash });
     const expectedIdentityId = session.identityId;

@@ -204,6 +204,7 @@
                     set(garden, C.PROPOSALS, log);
                     defaultChanges.add(model.currentEdit.changes.at(-1));
                     for (const kind of C.CATALOGS) {
+                        if (kind === 'irrigation_catalog_json' && privateStock(kind)) continue;
                         if (C.equal(C.catalog(current, kind), C.catalog(prepared.store, kind))) continue;
                         const payload = C.catalog(prepared.store, kind); // CHANGE
                         if (recipeCopy && payload?.items && C.OPERATIONAL[kind]) { // CHANGE
@@ -221,11 +222,15 @@
                 return { value, manifestId: prepared.store.current };
             } finally { await context.release(); }
         } // CHANGE
+        function privateStock(kind) {
+            return kind === 'equipment_inventory_json' || kind === 'irrigation_catalog_json' && !!root.TrellisOwnerWorkspace;
+        }
         function catalog(cell, kind, options = {}) {
             const garden = gardenFor(cell) || cell; C.requireGarden(garden); // CHANGE
             const store = options.draft ? drafts.get(draftKey(garden))?.candidate || read(garden) : read(garden);
             const accepted = C.catalog(store, kind, attr(cell, C.PIN) || store.current, options.itemId);
             if (!accepted) throw new Error('The garden is missing its accepted ' + kind + ' definitions.');
+            if (kind === 'irrigation_catalog_json' && privateStock(kind)) return accepted;
             const operational = json(garden, kind, {}), archived = json(garden, 'trellis_reference_operations_json', {})[kind] || {}; // CHANGE
             if (accepted.items && operational.items) accepted.items.forEach(item => {
                 const saved = operational.items.find(value => value.id === item.id) || archived[item.id]; // CHANGE: retirement preserves a pinned consumer's existing inventory state.
@@ -233,15 +238,18 @@
             });
             return accepted;
         }
-        function saveCatalog(cell, kind, payload) {
+        function saveCatalog(cell, kind, payload, options = {}) {
             const garden = gardenFor(cell) || cell; C.requireGarden(garden); // CHANGE
             if (!editor(garden)) throw new Error('Editing access is required to propose definitions.');
-            const base = read(garden), prior = drafts.get(draftKey(garden))?.candidate || base;
-            const candidate = C.putCatalog(prior, kind, payload, { source: 'manual', author: actor() });
-            putDraft(garden, prior, candidate); // CHANGE
+            const base = read(garden);
+            if (!options.operationalOnly) {
+                const prior = drafts.get(draftKey(garden))?.candidate || base;
+                const candidate = C.putCatalog(prior, kind, payload, { source: 'manual', author: actor() });
+                putDraft(garden, prior, candidate);
+            }
             // Persist operational fields only; accepted definitions stay unchanged until review.
             const accepted = C.catalog(base, kind), incoming = payload.items || [];
-            if (accepted?.items && C.OPERATIONAL[kind] && kind !== 'equipment_inventory_json') { // CHANGE: equipment ownership/availability stay private in Inventories.
+            if (accepted?.items && C.OPERATIONAL[kind] && !privateStock(kind)) { // CHANGE: equipment ownership/availability stay private in Inventories.
                 const next = catalog(garden, kind);
                 next.items.forEach(item => { const updated = incoming.find(value => value.id === item.id); if (updated) C.OPERATIONAL[kind].forEach(key => { if (updated[key] !== undefined) item[key] = C.clone(updated[key]); }); });
                 transact(() => set(garden, kind, next));
@@ -313,7 +321,7 @@
                 set(cell, C.ATTR, store); set(cell, 'trellis_reference_pending', '0');
                 C.freeze(store);
                 for (const kind of C.CATALOGS) {
-                    if (kind === 'equipment_inventory_json') continue;
+                    if (privateStock(kind)) continue;
                     const payload = C.catalog(store, kind);
                     if (payload) set(cell, kind, C.resetInventory(kind, payload));
                 }
@@ -328,7 +336,7 @@
         function saveCatalogBatch(cell, payloads) { // NEW
             const garden = gardenFor(cell) || cell; C.requireGarden(garden); if (!editor(garden)) throw new Error('Editing access is required to propose definitions.'); // CHANGE
             const prior = drafts.get(draftKey(garden))?.candidate || read(garden), candidate = C.putCatalogBatch(prior, payloads, { source: 'manual', author: actor() }); putDraft(garden, prior, candidate); // NEW
-            for (const [kind, payload] of Object.entries(payloads)) if (C.OPERATIONAL[kind] && kind !== 'equipment_inventory_json') { // CHANGE: ownership and availability are saved through Inventories.
+            for (const [kind, payload] of Object.entries(payloads)) if (C.OPERATIONAL[kind] && !privateStock(kind)) { // CHANGE: ownership and availability are saved through Inventories.
                 const accepted = catalog(garden, kind), incoming = payload.items || []; accepted.items.forEach(item => { const value = incoming.find(next => next.id === item.id); if (value) C.OPERATIONAL[kind].forEach(key => { if (value[key] !== undefined) item[key] = C.clone(value[key]); }); }); transact(() => set(garden, kind, accepted)); // NEW
             } // NEW
             return true; // NEW
@@ -409,11 +417,11 @@
                     return;
                 }
                 const operations = json(cell, 'trellis_reference_operations_json', {}); // NEW
-                for (const [kind, keys] of Object.entries(C.OPERATIONAL)) { operations[kind] ||= {}; for (const item of json(cell, kind, {}).items || []) operations[kind][item.id] = Object.fromEntries(keys.filter(key => item[key] !== undefined).map(key => [key, C.clone(item[key])])); } set(cell, 'trellis_reference_operations_json', operations); // NEW: operational history is separate from immutable reusable definitions and omitted from templates.
+                for (const [kind, keys] of Object.entries(C.OPERATIONAL)) { if (privateStock(kind)) continue; operations[kind] ||= {}; for (const item of json(cell, kind, {}).items || []) operations[kind][item.id] = Object.fromEntries(keys.filter(key => item[key] !== undefined).map(key => [key, C.clone(item[key])])); } set(cell, 'trellis_reference_operations_json', operations); // NEW: operational history is separate from immutable reusable definitions and omitted from templates.
                 set(cell, C.ATTR, preview.store); set(cell, C.PROPOSALS, log);
                 for (const kind of C.CATALOGS) {
                     // The reference store already carries tool definitions. Private inventory lives in the owner workspace.
-                    if (kind === 'equipment_inventory_json' && root.TrellisOwnerWorkspace) continue;
+                    if (root.TrellisOwnerWorkspace && privateStock(kind)) continue;
                     const accepted = C.catalog(preview.store, kind); if (!accepted) continue; const current = catalog(cell, kind); set(cell, kind, { ...accepted, ...(current?.items ? { items: accepted.items.map(item => { const old = current.items.find(value => value.id === item.id); const next = C.resetInventory(kind, { items: [item] }).items[0]; if (old) (C.OPERATIONAL[kind] || []).forEach(key => { if (old[key] !== undefined) next[key] = old[key]; }); return next; }) } : {}) }); }
                 preview.recalculations?.forEach(item => item.apply()); // CHANGE: definitions, consumer pins, schedules and generated tasks share one graph transaction.
             });

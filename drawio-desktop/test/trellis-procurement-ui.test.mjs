@@ -6,14 +6,16 @@ import exchange from './helpers/exchange-workspace-fixture.cjs'; // NEW
 import procurement from './helpers/procurement-fixture.cjs'; // NEW
 const plugins = new URL('../drawio/src/main/webapp/plugins/garden_planner_plugins/', import.meta.url); // NEW
 import matching from './helpers/csa-matching-fixture.cjs';
-async function harness(t, withMatches = false) {
+async function harness(t, withMatches = false, extraRequirements = []) {
     const dom = new JSDOM('<!doctype html><body><button id="entry">Exchange</button><textarea id="underlying">Unsaved plan</textarea>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // NEW
     const { window } = dom; window.structuredClone = structuredClone; // NEW
     exchange.installExchangeWorkspaceFixture(window); // NEW
-    for (const name of ['Trellis_Procurement_Core.js', 'Trellis_Procurement.js', 'Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) window.eval(await fs.readFile(new URL(name, plugins), 'utf8')); // NEW
+    for (const name of ['Trellis_Procurement_Core.js', 'Trellis_Fulfillment_Core.js', 'Trellis_Supplier_Matching_Core.js', 'Trellis_Procurement.js', 'Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) window.eval(await fs.readFile(new URL(name, plugins), 'utf8'));
     const fixture = procurement.installProcurementFixture(window);
+    if (extraRequirements.length) fixture.snapshot().requirements.push(...extraRequirements);
     if (withMatches) {
         window.eval(await fs.readFile(new URL('../../js/trellis-spatial.js', plugins), 'utf8'));
+        window.eval(await fs.readFile(new URL('../../js/trellis-irrigation-core.js', plugins), 'utf8'));
         for (const file of ['Trellis_Planner_Core.js','Trellis_CSA_Matching_Core.js','Trellis_CSA_Matching.js']) {
             window.eval(await fs.readFile(new URL(file,plugins),'utf8'));
         }
@@ -115,6 +117,74 @@ test('purchasing integrates with Exchange and consolidates garden purchases into
     assert.equal(h.fixture.snapshot().bom.rows.find(row => row.id === 'north-carrot').needed, 0); // NEW
     assert.equal(h.document.getElementById('underlying').value, 'Unsaved plan'); // NEW
 }); // NEW
+test('the irrigation shopping list itemizes elevation and withholds unmeasured quantities', async t => {
+    const row = {gardenKey:'north',garden:'North Garden',section:'irrigation',unit:'m',varietyRef:''};
+    const h = await harness(t, false, [
+        {...row,id:'grade',ref:'mainline',name:'Uphill tubing',quantity:15.24,allowanceM:2.6727},
+        {...row,id:'unknown',ref:'secondary',name:'Branch tubing',quantity:0,issue:'Review the pipe route'}
+    ]);
+    const cells = label => [...h.document.querySelectorAll('.procurement-scroll tbody tr')]
+        .find(tr=>tr.textContent.includes(label)).cells;
+    assert.match(cells('Uphill tubing')[1].textContent,/15.24 m.*2.673 m elevation allowance/);
+    assert.equal(cells('Branch tubing')[1].textContent,'Review route');
+    assert.equal(cells('Branch tubing')[4].textContent,'Unknown');
+});
+
+test('a project count, two partial deliveries and a correction update stock and shopping together', async t => {
+    const h = await harness(t);
+    const change = (control, n) => { control.value = String(n); control.dispatchEvent(new h.window.Event('input')); };
+    const carrot = () => [...h.document.querySelectorAll('.procurement-scroll tbody tr')].find(tr => tr.textContent.includes('Carrot'));
+    const key = JSON.stringify(['seeds','carrot','']);
+    const count = carrot().querySelector('input[type=number]');
+    change(count, 5);
+    [...carrot().querySelectorAll('button')].find(node => node.textContent === 'Save count').click(); await h.settle();
+    assert.equal(h.fixture.snapshot().onHand[key], 5);
+    assert.equal(h.fixture.snapshot().bom.rows.filter(r=>r.ref==='carrot').reduce((n, r)=>n+r.available,0),5);
+    h.button('Create supplier order draft').click(); await h.settle();
+    h.button('Mark ordered').click(); await h.settle();
+    for (const n of [30,80,60]) {
+        change(carrot().querySelector('input[type=number]'), n);
+        assert.match(carrot().textContent, new RegExp('→ ' + (5+n) + ' seeds'));
+        h.button(n === 60 ? 'Correct receipt' : 'Record receipt').click(); await h.settle();
+        assert.equal(h.fixture.snapshot().onHand[key], 5+n);
+    }
+    assert.doesNotMatch(h.document.body.textContent, /Confirm inventory updated|Manual available/);
+    h.button('Stock').click(); await h.settle();
+    assert.match(h.document.body.textContent, /Irrigation materials/);
+    assert.equal(carrot().querySelector('input').value, '65');
+});
+test('supplier comparisons toggle saved choices, distinguish coverage, review adoptions and draft a split basket', async t => {
+    const h = await harness(t);
+    const cards = () => h.document.querySelectorAll('.supplier-match-card');
+    const preferences = h.fixture.snapshot().state.mappings;
+    h.button('Find supplier matches').click(); await h.settle();
+    assert.equal(cards().length, 1);
+    assert.match(cards()[0].textContent, /3 of 4 needs covered/);
+    assert.match(h.document.querySelector('.supplier-matches').textContent, /1 uncovered requirement/);
+    h.document.querySelector('.supplier-matches input[type=checkbox]').click(); await h.settle();
+    assert.equal(h.fixture.calls.at(-1).input.unlock, true);
+    h.button('Search more suppliers').click(); await h.settle();
+    assert.equal(cards().length, 2);
+    assert.match(cards()[0].textContent, /1 supplier · 4 of 4/);
+    assert.match(cards()[1].textContent, /2 suppliers · 4 of 4/);
+    assert.match(h.document.querySelector('.supplier-match-savings').textContent, /8.00/);
+    const detail = cards()[1].querySelector('details'), submit = detail.querySelector('button');
+    detail.querySelector('summary').click();
+    assert.match(detail.textContent, /North Garden 60 seeds · Kitchen Garden 40 seeds|Kitchen Garden 40 seeds · North Garden 60 seeds/);
+    assert.equal(submit.disabled, true);
+    detail.querySelector('input').click();
+    assert.equal(submit.disabled, false);
+    submit.click(); await h.settle();
+    assert.equal(h.tab('Orders').getAttribute('aria-selected'), 'true');
+    const state = h.fixture.snapshot().state;
+    assert.equal(state.orders.length, 2);
+    assert.equal(state.adopted[0].id, 'elm-trays');
+    assert.deepEqual(state.mappings, preferences);
+    const call = h.fixture.calls.find(c => c.action === 'orders.match');
+    assert.deepEqual(Object.keys(call.data).sort(), ['basketId', 'reviewed', 'unlock', 'wider']);
+    assert.ok(state.orders.every(o => o.status === 'draft'));
+});
+
 test('catalogue editor stages product changes until explicit save and guards project switching', async t => { // NEW
     const h = await harness(t); h.tab('Catalogues').click(); h.button('New catalogue').click(); // NEW
     const label = name => [...h.document.querySelectorAll('label')].find(node => node.firstChild.textContent === name)?.querySelector('input,select'); // NEW

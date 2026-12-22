@@ -160,7 +160,7 @@
     section('seed-listing', 'Publish a seed listing', 'Management', [ // NEW
         ["The community, listing type, owned garden and crop identify the offer. Verify the source before committing its seed quantity."], // CHANGE: explain decisions and consequences.
         ["Title, general area and description are public. Keep private pickup details out of those fields and enter a whole seed quantity."], // CHANGE: explain decisions and consequences.
-        ["Price and currency form part of the advertised terms. Check the original currency before confirming the amount."], // CHANGE: explain decisions and consequences.
+        ["Enter zero to offer free seeds, or set a price for the full quantity and confirm its currency. Choose Swap to request seeds in return."], // CHANGE: explain decisions and consequences.
         ["The public preview is the offer others will see. After publishing, check for an accepted or pending result before trying again."] // CHANGE: explain decisions and consequences.
     ]); // NEW
     section('csa-publication', 'Publish a CSA season', 'Management', [ // NEW
@@ -260,7 +260,61 @@
         const policy = formPolicies[form]?.[group] || taskPolicies[section]?.[group] || 'explanation'; // NEW
         const [kind, action] = policy.split(':'); return { kind, ...(action ? { action } : {}) }; // NEW
     } // NEW
-    const registrations = new WeakMap(); // NEW
+    // Short, written prompts share the teaching identifiers with the full, narrated instructions.
+    const hints = {
+        settings: { 'settings-source': 'Choose how to set up this garden.', 'settings-identity': 'Give your garden a name.', 'settings-location': 'Set the project location.', 'settings-dimensions': 'Choose units and default bed dimensions.', 'settings-save': 'Save your garden settings.' },
+        plan: {
+            'year-crops': 'Add a crop to begin planning your growing season.',
+            growing: 'Choose a growing method for the selected crop.',
+            harvest: 'Set the harvest window and expected yield.',
+            'crop-packages': 'Choose how to package this crop.',
+            'demand-setup': 'Add a demand line for this crop.',
+            'demand-values': 'Enter the quantity and dates you need.',
+            review: 'Review the warnings in Plan Check.',
+            save: 'Save your plan for the year.'
+        },
+        'crop-picker': { selection: 'Choose the crops you want to grow.', apply: 'Apply your selection to the plan.' },
+        'package-picker': { selection: 'Choose packages for this crop.', apply: 'Apply your package choices.' },
+        allocation: { 'allocation-selection': 'Choose a week and crop to allocate.', 'allocation-setup': 'Choose a bed and review planting defaults.', 'allocation-commit': 'Check the preview and create your planting.' },
+        scheduler: { 'schedule-identity': 'Choose a crop and planting method.', 'schedule-timing': 'Set the planting dates for this season.', 'schedule-tasks-review': 'Review the tasks for this planting.', 'schedule-preview': 'Preview the planting schedule.', 'schedule-commit': 'Save your planting schedule.' },
+        irrigation: { 'irrigation-source': 'Choose a water source for your garden.', 'irrigation-bed': 'Set up irrigation for a bed.', 'irrigation-connect': 'Connect the bed to its water supply.' },
+        'source-create': { 'source-create-details': 'Name your water source and choose a connector.', 'source-create-supply': 'Check flow and pressure before saving.' },
+        'source-edit': { 'source-edit-details': 'Review the water source and connector.', 'source-edit-supply': 'Check flow and pressure before saving.' },
+        'bed-setup': { 'bed-layout': 'Set the row direction and spacing.', 'bed-supply': 'Choose the inlet and row fittings.', 'bed-repairs': 'Correct the highlighted irrigation settings.' },
+        succession: { bed: 'Review the plantings in this bed.', windows: 'Look for gaps between plantings.', edit: 'Inspect the planting you want to adjust.' },
+        'manual-succession': { source: 'Choose a planting to follow.', schedule: 'Schedule the next planting.', navigate: 'Review the linked plantings.' },
+        'planting-overlay': { views: 'Choose a planting view.', spacing: 'Check the spacing between plants.', turnover: 'Review when the bed will be available.' },
+        team: { roles: 'Review team roles.', membership: 'Check who belongs to each team.', access: 'Review what each member can access.' },
+        tasks: { board: 'Choose a task board.', details: 'Review the assignment and due date.', progress: 'Check the status of your tasks.' },
+        recipes: { choose: 'Choose a task recipe.', definition: 'Set up the tasks in this recipe.', save: 'Save your task recipe.' },
+        equipment: { choose: 'Choose a piece of equipment.', rules: 'Set the equipment rules.', save: 'Save your equipment settings.' },
+        accounts: { identity: 'Check which account you are using.', pairing: 'Review your linked devices.', security: 'Check your account security settings.' },
+        access: { invitation: 'Review the project invitation.', approval: 'Check the status of your request.', open: 'Open your shared project.' },
+        'join-request': { 'join-person': 'Review the invitation and your details.', 'join-submit': 'Send your request to join.' },
+        'join-waiting': { 'join-approval': 'Check whether your request has been approved.' },
+        people: { recipient: 'Choose who to invite.', access: 'Review the access you want to grant.', delivery: 'Check how to deliver the invitation.' },
+        'share-invite': { 'share-recipient': 'Choose who to invite.', 'share-access': 'Check permissions before sending the invitation.' },
+        community: { community: 'Choose a community.', garden: 'Choose a garden to share.', status: 'Check the status of your submission.' },
+        'community-create': { 'community-identity': 'Name and describe your community.', 'community-project': 'Choose a garden for the community.' },
+        'community-admit': { 'community-admission': 'Review the garden before submitting it.' },
+        sync: { status: 'Check the project sync status.', device: 'Review devices connected to this project.', recovery: 'Review the available recovery options.' },
+        'exchange-overview': { views: 'Choose an exchange view.', browse: 'Browse available seeds.', activity: 'Review your seed requests.' },
+        'csa-overview': { seasons: 'Browse available CSA seasons.', subscriptions: 'Check your subscriptions.', pickups: 'Review your next pickup.' },
+        management: { responsibilities: 'Check which areas you manage.' },
+        'manage-access': { area: 'Choose an area to manage.', grants: 'Review current permissions.', requests: 'Check pending access requests.', accounts: 'Review the linked accounts.' },
+        'manage-community': { details: 'Review the community details.', reviews: 'Check pending garden submissions.', administrators: 'Review community administrators.' },
+        inventory: { workspace: 'Choose an inventory.', stock: 'Enter the stock on hand.', save: 'Save your inventory changes.' },
+        exchange: { listings: 'Review your seed listings.', publish: 'Check the listing before publishing.', agreements: 'Review your trading agreements.', handover: 'Check the handover details.' },
+        csa: { publication: 'Review your CSA season.', enrollment: 'Check enrollment for this season.', pickup: 'Review pickup arrangements.', revisions: 'Check the latest subscription changes.' },
+        messages: { review: 'Choose a conversation.', audience: 'Check who can read your message.', response: 'Review your reply before sending.' },
+        'seed-listing': { source: 'Choose seed stock to list.', details: 'Describe the seeds you are offering.', terms: 'Set the terms of the exchange.', publish: 'Review and publish your listing.' },
+        'csa-publication': { source: 'Choose a source for the season.', details: 'Set the season and pickup details.', prices: 'Enter the share prices.', publish: 'Review and publish your CSA season.' }
+    };
+    function hintFor(section, group, form) {
+        const parent = { 'irrigation-source': 'irrigation', 'irrigation-bed': 'irrigation', 'share-delivery': 'people', 'sync-device': 'sync' }[section];
+        return hints[form]?.[group] || hints[parent || section]?.[group];
+    }
+    const registrations = new WeakMap();
     /** Dynamic canvas surfaces keep their resolvers after question-mark launchers are removed. */ // NEW
     function registerSurface(host, section, context = {}) { // NEW
         if (!host) return; registrations.set(host, { section, context }); host.dataset.quickstartRegistered = '1'; // NEW
@@ -304,5 +358,5 @@
         ['Tools', 'Tools and support'], // NEW
         ['Management', 'Management'] // NEW
     ].map(([key, title]) => Object.freeze({ key, title, sections: Object.freeze(Object.values(sections).filter(section => section.standalone && (businessTopics.has(section.key) ? 'Business' : section.group) === key).map(section => section.key)) }))); // NEW
-    root.TrellisQuickstartCatalog = Object.freeze({ sections: Object.freeze(sections), browserCategories, workflows, planGroups, journeys, reconcile, bindSurface, bindControls, registerSurface, resolveRegistration, resolveSurface, completionFor, recovery, entries: () => [...new Set([...Object.values(sections).flatMap(value => value.steps.map(step => step.text)), ...Object.values(recovery)])] }); // CHANGE
+    root.TrellisQuickstartCatalog = Object.freeze({ sections: Object.freeze(sections), browserCategories, workflows, planGroups, journeys, reconcile, bindSurface, bindControls, registerSurface, resolveRegistration, resolveSurface, completionFor, hintFor, recovery, entries: () => [...new Set([...Object.values(sections).flatMap(value => value.steps.map(step => step.text)), ...Object.values(recovery)])] }); // CHANGE
 })(typeof window !== 'undefined' ? window : globalThis);

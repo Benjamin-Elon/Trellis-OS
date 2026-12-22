@@ -74,7 +74,9 @@
         if (!command || Object.keys(command).some(name => !['kind', 'items', 'year', 'plan', 'equipment', 'taskTypes', 'capabilities', 'value', 'action', 'data'].includes(name))) fail('Unsupported owner workspace edit.'); // CHANGE
         if (command.kind === 'workspace.import') return normalize(command.value, previous.scope); // CHANGE: accepted orchestration permits this only for the first private account head.
         if (command.kind === 'procurement') { // NEW: only typed actions can change purchasing records or starter balances.
-            next.procurement = root.TrellisProcurementCore.edit(next.procurement, command, next.scope); // NEW
+            const P = root.TrellisProcurementCore;
+            if (['order.receive', 'order.correctReceipt', 'stock.set'].includes(command.action)) P.applyStock(next, command, references);
+            else next.procurement = P.edit(next.procurement, command, next.scope);
             seeds().validateDefinitions(next.procurement.starters.items, references); // NEW
         } else if (command.kind === 'seeds.save') { seeds().validateDefinitions(command.items, references); next.seeds = seeds().normalize({ ...next.seeds, items: command.items.map(item => ({ ...item, stockEntered: true })) }); } // CHANGE: an explicit stock save distinguishes entered zero from an automatic placeholder.
         else if (command.kind === 'seeds.allocate') next.seeds = seeds().allocate(next.seeds, next.plans, references, command.year, command.data);
@@ -99,7 +101,7 @@
     } // CHANGE
     function hasAssets(value) { // CHANGE
         const current = normalize(value); // CHANGE
-        return current.procurement.starters.items.some(item => item.plants !== 0) || current.procurement.orders.some(order => order.status === 'ordered' || order.lines.some(line => line.received !== line.reconciled)) || current.seeds.items.some(item => item.seeds !== 0) || current.equipment.items.some(item => !['wishlist', 'wish'].includes(String(item.status || 'owned'))) || Object.values(current.seeds.receipts).some(row => row.kind === 'agreement-authorization') || Object.values(current.seeds.reservations).some(row => ['reserved', 'paused', 'handed-over'].includes(row.status)); // CHANGE
+        return current.procurement.starters.items.some(item => item.plants !== 0) || current.procurement.irrigation.items.some(item => item.quantity !== 0) || current.procurement.orders.some(order => order.status === 'ordered') || current.seeds.items.some(item => item.seeds !== 0) || current.equipment.items.some(item => !['wishlist', 'wish'].includes(String(item.status || 'owned'))) || Object.values(current.seeds.receipts).some(row => row.kind === 'agreement-authorization') || Object.values(current.seeds.reservations).some(row => ['reserved', 'paused', 'handed-over'].includes(row.status)); // CHANGE
     } // CHANGE
     root.TrellisOwnerWorkspaceCore = { VERSION, LOCAL_OWNER, scope, key, empty, normalize, sowings, equipmentView, planDefinitions, edit, derive, hasAssets }; // CHANGE
 })(typeof globalThis !== 'undefined' ? globalThis : window); // CHANGE

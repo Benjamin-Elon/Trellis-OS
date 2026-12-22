@@ -32,7 +32,9 @@
             const pageId = page.getId?.() || page.node?.getAttribute?.('id') || ''; // CHANGE
             walk(pageRoot, cell => { // CHANGE
                 const key = JSON.stringify([pageId, String(cell.id)]), values = Object.fromEntries(Array.from(cell.value?.attributes || []).map(attr => [attr.name, attr.value])); // CHANGE
-                cells[key] = { id: String(cell.id), key, pageId, parent: cell.parent ? JSON.stringify([pageId, String(cell.parent.id)]) : null, attributes: values }; // CHANGE
+                cells[key] = { id: String(cell.id), key, pageId, parent: cell.parent ? JSON.stringify([pageId, String(cell.parent.id)]) : null, attributes: values,
+                    geometry: cell.collapsed && cell.geometry?.alternateBounds ? { ...cell.geometry, ...cell.geometry.alternateBounds } : cell.geometry,
+                    style: cell.style, source: cell.source?.id, target: cell.target?.id }; // CHANGE
                 if (values.garden_module === '1' || values.trellis_garden_module === '1') gardenKeys.push(key); // CHANGE
             }); // CHANGE
         } // CHANGE
@@ -65,19 +67,63 @@
             else model.setValue(cell, node); // CHANGE
         } finally { if (!edit) model.endUpdate(); } // CHANGE
     } // CHANGE
+    function irrigationDesign(inputs, owner) {
+        const { cells, gardenKeys } = inputs, groups = new Map(), installations = [], requirements = [];
+        const gardens = new Set(gardenKeys);
+        for (const key of gardens) {
+            if (!owner || cells[key].attributes.trellis_owner_user_id === owner) groups.set(key, []);
+        }
+        for (const cell of Object.values(cells)) {
+            let parent = cell;
+            while (parent && !gardens.has(parent.key)) parent = cells[parent.parent];
+            groups.get(parent?.key)?.push(cell);
+        }
+        for (const [key, children] of groups) {
+            const garden = cells[key], raw = garden.attributes.trellis_references_json;
+            if (!raw) continue;
+            const refs = JSON.parse(raw);
+            const result = root.TrellisProcurementCore.irrigationFacts({ ...garden, name: garden.attributes.garden_name || garden.id },
+                children, refs.version === 2 ? root.TrellisReferenceCore.resolveReference(refs) : refs);
+            installations.push(...result.installations);
+            requirements.push(...result.requirements);
+        }
+        return { installations, requirements };
+    }
+    function deriveLocalIrrigation(workspace, inputs) {
+        const state = workspace.procurement;
+        if (state?.irrigation.items.length) state.irrigation = root.TrellisProcurementCore.reconcileIrrigation(
+            state.irrigation, irrigationDesign(inputs).installations);
+    }
+    /** Use the live design for pending edits. Only the accepted document can change managed balances. */
+    function irrigationView(ui, adapter, garden) {
+        adapter.assertCurrent();
+        const owner = adapter.managed && ui.editor.graph.__trellisUsers?.getCurrentUser?.()?.id;
+        if (adapter.managed && (!owner || garden.getAttribute('trellis_owner_user_id') !== owner)) throw new Error('Only the owner can view project stock.');
+        const P = root.TrellisProcurementCore, project = adapter.managed ? adapter.snapshot : local(ui).value;
+        const { installations, requirements } = irrigationDesign(facts(ui), owner);
+        const pool = P.reconcileIrrigation(project.procurement.irrigation, installations);
+        const items = new Map(pool.items.map(row => [row.ref, row])), allocations = new Map(), gardenKey = adapter.cellKey(garden);
+        const stock = Object.fromEntries(pool.items.map(row => [P.resource({ section: 'irrigation', ref: row.ref }), Math.max(0, row.quantity)]));
+        for (const row of P.bom(P.empty(), requirements, [], stock).rows) {
+            if (row.gardenKey === gardenKey) allocations.set(JSON.stringify([row.partId, row.ref]), row.available);
+        }
+        return { items, allocations, canEdit: adapter.snapshot.canEdit };
+    }
     function deriveLocal(ui, edit) { // CHANGE
         if (mode(ui)) return; // CHANGE
         const current = local(ui), inputs = facts(ui); // CHANGE
         if (!inputs.gardenKeys.length) return; // CHANGE
         const references = localReferences(inputs), tasks = W.sowings(inputs.cells, inputs.gardenKeys, current.value), next = W.derive(current.value, current.value, tasks, references); // CHANGE
+        deriveLocalIrrigation(next, inputs);
         if (JSON.stringify(next) !== JSON.stringify(current.value)) writeLocal(ui, next, edit); // CHANGE
     } // CHANGE
-    async function open(ui, garden) { // CHANGE
+    async function open(ui, garden, options = {}) { // CHANGE
         const graph = ui.editor.graph, sharing = graph.__trellisSharing; // CHANGE
         await sharing?.whenDocumentReady?.(); // CHANGE
         const managed = mode(ui), file = ui.getCurrentFile?.(), generation = sharing?.context?.().documentGeneration, userId = graph.__trellisUsers?.getCurrentUser?.()?.id || ''; // CHANGE
         const assertCurrent = () => { if (file !== ui.getCurrentFile?.() || generation !== sharing?.context?.().documentGeneration || userId !== (graph.__trellisUsers?.getCurrentUser?.()?.id || '')) throw new Error('The document or owner changed. Reopen the workspace.'); }; // CHANGE
-        const gardenRef = { diagramId: sharing?.context?.().diagramId || '', pageId: ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '', gardenId: String(garden.id) }; // CHANGE
+        if (!managed && file?.__trellisLocalGarden) { await file.__trellisLocalGarden.refresh(); assertCurrent(); }
+        const gardenRef = { diagramId: sharing?.context?.().diagramId || file?.__trellisLibraryProject?.diagramId || '', pageId: ui.currentPage?.getId?.() || ui.currentPage?.node?.getAttribute('id') || '', gardenId: String(garden.id) }; // CHANGE
         let snapshot, saveQueue = Promise.resolve(), uncertain = null; // CHANGE
         if (managed) { // CHANGE
             if (garden.getAttribute('trellis_owner_user_id') !== userId || !root.trellisInventories) throw new Error('Only the owner may open the shared inventory and annual plan.'); // CHANGE
@@ -101,10 +147,12 @@
                     else await root.trellisInventories.savePlan({ ...input, ...command }); // CHANGE
                     const refreshed = await root.trellisInventories.read({ garden: gardenRef }); assertCurrent(); Object.assign(snapshot, refreshed); // CHANGE
                 } else { // CHANGE
+                    if (file?.__trellisLocalGarden) { await file.__trellisLocalGarden.refresh(); assertCurrent(); }
                     const current = local(ui); if (current.revision !== baseRevision) throw new Error('The local owner workspace changed. Keep the draft and reopen the current account.'); // CHANGE
                     const inputs = facts(ui), references = localReferences(inputs); // CHANGE
                     const saved = command.plan ? { ...command, plan: W.planDefinitions(command.plan, snapshot.references, references) } : command; // CHANGE
                     const next = W.edit(current.value, saved, references), derived = W.derive(current.value, next, W.sowings(inputs.cells, inputs.gardenKeys, next), references); // CHANGE
+                    deriveLocalIrrigation(derived, inputs);
                     writeLocal(ui, derived); Object.assign(snapshot, derived, { equipment: W.equipmentView(derived, references), revision: local(ui).revision }); // CHANGE
                 } // CHANGE
                 if (command.kind.startsWith('plan.') || command.kind === 'seeds.allocate') root.dispatchEvent?.(new root.CustomEvent('trellisOwnerPlanningChanged')); // CHANGE
@@ -113,11 +161,21 @@
         }; // CHANGE
         adapter.save = command => { // CHANGE
             const submitted = clone(command), result = saveQueue.then(async () => { // CHANGE
-                if (uncertain) { const same = JSON.stringify(uncertain.command) === JSON.stringify(submitted); await adapter.persist(uncertain.command, uncertain.baseRevision); uncertain = null; if (same) return snapshot; } // CHANGE: resolve the original exact command before accepting a newer draft.
+                if (uncertain) {
+                    const same = JSON.stringify(uncertain.command) === JSON.stringify(submitted);
+                    // Only an explicit retry may resubmit a deletion. A different write still
+                    // has to match the captured revision if the deletion actually went through.
+                    if (same || !['plan.remove', 'plan.discard', 'procurement'].includes(uncertain.command.kind)) {
+                        await adapter.persist(uncertain.command, uncertain.baseRevision);
+                    }
+                    uncertain = null;
+                    if (same) return snapshot;
+                }
                 uncertain = { command: submitted, baseRevision: snapshot.revision }; const saved = await adapter.persist(submitted, uncertain.baseRevision); uncertain = null; return saved; // CHANGE
             }); saveQueue = result.catch(() => {}); return result; // CHANGE
         }; // CHANGE
-        graph.__trellisOwnerWorkspace = adapter; return adapter; // CHANGE
+        if (!options.detached) graph.__trellisOwnerWorkspace = adapter;
+        return adapter; // CHANGE
     } // CHANGE
     /** Read picker facts without restoring reference drafts, creating metadata, or opening an editable workspace. */ // CHANGE
     async function readPlanningContext(ui, garden) { // CHANGE
@@ -132,9 +190,10 @@
         }); // CHANGE
         const gardenPage = entries.find(entry => { let ancestor = garden; while (ancestor?.parent) ancestor = ancestor.parent; return ancestor === entry.root; }); // CHANGE
         if (!gardenPage || !gardens.includes(garden)) throw new Error('The planning garden is no longer in this project.'); // CHANGE
+        if (!managed && file?.__trellisLocalGarden) await file.__trellisLocalGarden.refresh();
         const snapshot = managed ? await root.trellisInventories.read({ garden: { diagramId: sharing.context().diagramId, pageId: gardenPage.page.getId?.() || gardenPage.page.node?.getAttribute('id') || '', gardenId: String(garden.id) } }) : local(ui).value; // CHANGE
         if (file !== ui.getCurrentFile?.() || generation !== sharing?.context?.().documentGeneration || userId !== (graph.__trellisUsers?.getCurrentUser?.()?.id || '') || managed && garden.getAttribute('trellis_owner_user_id') !== userId) throw new Error('The document or owner changed. Reopen the picker.'); // CHANGE
         return { plans: snapshot.plans || {}, drafts: snapshot.drafts || {}, gardens: gardens.filter(cell => !managed || cell.getAttribute('trellis_owner_user_id') === userId) }; // CHANGE
     } // CHANGE
-    root.TrellisOwnerWorkspace = { ATTR, fields, open, mode, deriveLocal, facts, readPlanningContext }; // CHANGE
+    root.TrellisOwnerWorkspace = { ATTR, fields, open, mode, deriveLocal, facts, readPlanningContext, irrigationView }; // CHANGE
 })(typeof globalThis !== 'undefined' ? globalThis : window); // CHANGE

@@ -12,7 +12,7 @@ The override syncs in signed private identity metadata across your linked deskto
 
 Use **Confirm sales**, a completed seed agreement, or **Farm shares → Manage farm shares → Subscribers**. Confirm only money received. Pickups, inventory receipts, published prices, plans and accepted enrollments alone never generate a contribution. Enter each installment and its payment processing fees separately, including zero fees for a cash payment. The suggested amount comes from the latest accepted terms, including prospective CSA increases. The pilot limits receipts to the remaining agreed amount.
 
-Each confirmation records the current rate and the net amount. Contributions round to the nearest minor unit for each receipt, with ties rounded up. A stale form must be refreshed before confirmation. A completed seed sale must identify you as its outgoing seller. CSA payments require the producer's owner view. Barter, gifts and unpriced transfers are excluded.
+Each confirmation records the current rate and the net amount. Contributions round to the nearest minor unit for each receipt, with ties rounded up. A stale form must be refreshed before confirmation. A completed seed sale must identify you as its outgoing seller. CSA payments require the producer's owner view. Only the paid seed subtotal counts toward a seed sale. Free seeds, swaps, shipping and delivery fees are excluded.
 
 Open a statement and expand its categories for details. To correct a payment, record a refund against the original entry and confirm any replacement separately. Refunds reverse the original rate in the current month. Unused credits carry forward within the same currency. Downloaded CSV files contain private sales information and are stored outside the encrypted ledger.
 

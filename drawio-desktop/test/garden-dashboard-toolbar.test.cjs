@@ -135,6 +135,7 @@ function dashboardContextHarness() {
     const declarations = parse(text).program.body[0].expression.arguments[0].body.body;
     const names = [
         "getStyleSafe", "isModule", "isGardenModule", "isTaskModule", "isTeamModule", "isRoadmapModule",
+        "safeJsonParse", "getPlanYearObject", "getPlanYearDraftObject", "allocationPlanStatus", "savedPlanStatus",
         "getCellAttr", "getDescendants", "findGardenModuleAncestor", "findTaskModuleAncestor",
         "findTeamModuleAncestor", "findRoadmapModuleAncestor", "cellId", "plainTextLabel", "gardenLabel",
         "allModelCells", "collectGardenModules", "linkIdSet", "linkedGardenModulesForCompanion",
@@ -144,7 +145,7 @@ function dashboardContextHarness() {
         "refreshViewportToolbarForSelection", "trellisUsersApi", "selectedCellsForShare", "shareSelectionState",
         "resolveGardenDataExportModule", "exportGardenData", "getToolbarYear", "getModuleCurrentYear", // NEW
         "getAttrYear", "isValidYear", "toInt", "buildDashboardCsvSingleTable", "csvEscape",
-        "computeModuleMetrics", "unitsToAreaM2", "getCropKey", "findPlanCropForTiler",
+        "computeModuleMetrics", "unitsToAreaM2", "getCropKey", "findPlanCropForTiler", "buildPlanIndex", "cropKeyFromParts", "normKeyPart",
         "isTilerGroup", "toNum", "germAdjustedSeeds", "hasCitySet",
         "shouldRenderTilerGroup", "isPerennialTilerGroup", "harvestEndUtcYear", "getFirstNonEmptyAttr", "parseIsoDateToUtcMs"
     ];
@@ -194,6 +195,11 @@ function dashboardContextHarness() {
         toolbarRefreshTimer: null, lastToolbarContext: null, activeToolbarModule: null
     };
     vm.runInNewContext(require('./helpers/fixture-source.cjs').pluginRuntime(), context);
+    for (const node of declarations) {
+        if (node.type === "VariableDeclaration" && /^(ALLOCATE_.*_TITLE|PLAN_YEAR_.*_ATTR)$/.test(node.declarations[0].id.name)) {
+            functions.unshift(text.slice(node.start, node.end));
+        }
+    }
     vm.runInNewContext(functions.join("\n"), context, { filename: DASHBOARD_PATH });
     return {
         context, graph, model, renders, shareSelections,
@@ -728,56 +734,36 @@ test("garden dashboard toolbar groups tools left and project actions right", () 
     assert.match(text, /controls\.appendChild\(leftControls\);[\s\S]*controls\.appendChild\(rightActions\);/);
 });
 
-test("garden dashboard toolbar disables Allocate until the selected year has saved crops", () => {
-    const fullSource = source();
-    const text = viewportToolbarSource();
-    assert.match(fullSource, /const ALLOCATE_NO_PLAN_TITLE = "Create a year plan before allocating\.";[\s\S]*const ALLOCATE_DRAFT_PLAN_TITLE = "Finish and save the year plan draft before allocating\.";[\s\S]*const ALLOCATE_EMPTY_PLAN_TITLE = "Add at least one crop to the year plan before allocating\.";/);
-    assert.match(fullSource, /function allocationPlanStatus\(moduleCell, year\)/);
-    assert.match(fullSource, /const planObj = getPlanYearObject\(moduleCell, year\);/);
-    assert.match(fullSource, /getPlanYearDraftObject\(moduleCell, year\)/);
-    assert.match(fullSource, /const crops = Array\.isArray\(planObj\.crops\) \? planObj\.crops : \[\];/);
-    assert.match(fullSource, /crops\.length[\s\S]*\{ enabled: true, title: "Allocate the current plan" \}/);
-    assert.match(text, /const allocateStatus = allocationPlanStatus\(moduleCell, year\);/);
-    assert.match(text, /setButtonDisabled\(entry\.allocateBtn, gardenToolsDisabled \|\| !allocateStatus\.enabled, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : allocateStatus\.title\);/);
+test("Allocate uses the selected owner's saved year, including draft and read failure states", async () => {
+    const { context } = dashboardContextHarness();
+    const attrs = {};
+    const garden = { getAttribute: name => attrs[name] };
+    const status = () => context.allocationPlanStatus(garden, 2026);
+    assert.equal(status().enabled, false);
+    attrs.plan_year_drafts_json = JSON.stringify({ 2026: { plan: { crops: [{}] } } });
+    assert.match(status().title, /Finish and save/);
+    attrs.plan_year_json = JSON.stringify({ 2026: { crops: [] } });
+    assert.match(status().title, /Add at least one crop/);
+    attrs.plan_year_json = JSON.stringify({ 2026: { crops: [{}] } });
+    assert.equal(status().enabled, true);
+    assert.match(status().title, /draft is excluded/);
 
-    function getCellAttr(cell, key, fallbackValue) {
-        return cell && cell.attrs && Object.prototype.hasOwnProperty.call(cell.attrs, key) ? cell.attrs[key] : fallbackValue;
-    }
-    function safeJsonParse(value, fallbackValue) {
-        try { return JSON.parse(String(value || "")); } catch (_) { return fallbackValue; }
-    }
-    function getPlanYearObject(moduleCell, year) {
-        const raw = getCellAttr(moduleCell, "plan_year_json", "");
-        if (!raw) return null;
-        const root = safeJsonParse(raw, null);
-        if (!root || typeof root !== "object") return null;
-        const obj = root[String(year)];
-        return obj && typeof obj === "object" ? obj : null;
-    }
-    function getPlanYearDraftObject(moduleCell, year) {
-        const raw = getCellAttr(moduleCell, "plan_year_drafts_json", "");
-        if (!raw) return null;
-        const root = safeJsonParse(raw, null);
-        if (!root || typeof root !== "object") return null;
-        const obj = root[String(year)];
-        return obj && typeof obj === "object" ? obj : null;
-    }
-    function allocationPlanStatus(moduleCell, year) {
-        const planObj = getPlanYearObject(moduleCell, year);
-        if (!planObj && getPlanYearDraftObject(moduleCell, year)) return { enabled: false, title: "Finish and save the year plan draft before allocating." };
-        if (!planObj) return { enabled: false, title: "Create a year plan before allocating." };
-        const crops = Array.isArray(planObj.crops) ? planObj.crops : [];
-        return crops.length
-            ? { enabled: true, title: "Allocate the current plan" }
-            : { enabled: false, title: "Add at least one crop to the year plan before allocating." };
-    }
-
-    assert.deepEqual(allocationPlanStatus({ attrs: {} }, 2026), { enabled: false, title: "Create a year plan before allocating." });
-    assert.deepEqual(allocationPlanStatus({ attrs: { plan_year_drafts_json: JSON.stringify({ 2026: { plan: { crops: [{}] } } }) } }, 2026), { enabled: false, title: "Finish and save the year plan draft before allocating." });
-    assert.deepEqual(allocationPlanStatus({ attrs: { plan_year_json: JSON.stringify({ 2026: { crops: [] } }) } }, 2026), { enabled: false, title: "Add at least one crop to the year plan before allocating." });
-    assert.deepEqual(allocationPlanStatus({ attrs: { plan_year_json: JSON.stringify({ 2026: { crops: [{}] } }) } }, 2026), { enabled: true, title: "Allocate the current plan" });
-    assert.deepEqual(allocationPlanStatus({ attrs: { plan_year_json: JSON.stringify({ 2026: { crops: [{}] } }), plan_year_drafts_json: JSON.stringify({ 2026: { plan: { crops: [{}] } } }) } }, 2026), { enabled: true, title: "Allocate the current plan" });
-    assert.deepEqual(allocationPlanStatus({ attrs: { plan_year_json: JSON.stringify({ 2025: { crops: [{}] } }) } }, 2026), { enabled: false, title: "Create a year plan before allocating." });
+    const plans = { 2025: { crops: [{}] } }, drafts = {};
+    context.window.TrellisOwnerWorkspace = { async readPlanningContext(ui, moduleCell) {
+        assert.equal(ui, context.ui);
+        assert.equal(moduleCell, garden);
+        return { plans, drafts };
+    } };
+    assert.equal((await status()).enabled, false);
+    drafts[2026] = { plan: { crops: [{}] } };
+    assert.match((await status()).title, /Finish and save/);
+    delete attrs.plan_year_json;
+    plans[2026] = { crops: [{}] };
+    assert.equal((await status()).enabled, true);
+    assert.match((await status()).title, /draft is excluded/);
+    context.window.TrellisOwnerWorkspace.readPlanningContext = async () => { throw new Error("Owner changed"); };
+    assert.equal((await status()).enabled, false);
+    assert.equal((await status()).title, "Owner changed");
 });
 
 test("garden dashboard blank state keeps controls visible and exposes searchable garden picker", () => {
@@ -1115,6 +1101,28 @@ test("rendered garden toolbar has only the planning and navigation controls plus
     assert.equal(labels.some(label => ["Export", "Export Garden Data", "Table", "Hide Table", "Messages", "Share", "Irrigation", "Task recipes"].includes(label)), false);
     assert.equal(wrap.querySelector(".trellis-garden-dashboard-table"), null);
     assert.deepEqual([...rightActions.children].map(button => button.textContent.trim()), ["Sync"]); // CHANGE: synchronization detail is no longer part of the visible button label.
+});
+
+test("garden export reads the saved owner plan and cancels a pending export on a year change", async () => {
+    const { context, graph, showPage } = dashboardContextHarness();
+    const garden = dashboardCell("main", { garden_module: "1", label: "Main", plan_year_json: '{"2026":{"crops":[{"plant":"Legacy"}]}}' });
+    showPage(garden);
+    graph.selection = [garden];
+    const exports = [];
+    context.downloadCsv = (name, csv) => exports.push(csv);
+    context.window.TrellisOwnerWorkspace = { async readPlanningContext() {
+        return {
+            plans: { 2026: { crops: [{ plant: "Tomato", germRate: 0.8, plantsReq: 2, seedsReq: 3 }] } },
+            drafts: { 2026: { plan: { crops: [{ plant: "Draft" }] } } }
+        };
+    } };
+    await context.exportGardenData();
+    assert.match(exports[0], /Tomato,0\.0,2,0,.*80%,3,/);
+    assert.doesNotMatch(exports[0], /Legacy|Draft/);
+    const pending = context.exportGardenData();
+    garden.attrs.fixturePersonalYear = "2027";
+    await pending;
+    assert.equal(exports.length, 1);
 });
 
 test("garden data export resolves the current garden and year at activation", () => { // NEW

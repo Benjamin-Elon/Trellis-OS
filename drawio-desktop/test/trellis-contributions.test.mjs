@@ -68,10 +68,15 @@ test('the seller alone can record completed sales, CSA increases only affect fut
     api.trade.status='accepted';
     await assert.rejects(sources.current(target,'alice'));
     api.trade.status='completed';
-    for (const kind of ['gift','barter']) {
-        api.trade.listingQuotes[0].terms.kind=kind;
-        await assert.rejects(sources.current(target,'alice'));
-    }
+    api.trade.price = { amount: 0 };
+    api.trade.fulfillment = { subtotal: 0, fee: 3.50, total: 3.50, currency: 'USD' };
+    api.trade.listingQuotes[0].terms = { kind: 'sale', price: { amount: 0 } };
+    await assert.rejects(sources.current(target,'alice'));
+    api.trade.price = { amount: 4, currency: 'USD' };
+    api.trade.listingQuotes.push({ name: 'Basil', terms: { kind: 'sale', price: api.trade.price } });
+    assert.equal((await sources.current(target,'alice')).total,400);
+    api.trade.listingQuotes[0].terms = { kind: 'barter' };
+    await assert.rejects(sources.current(target,'alice'));
     api.enrollment.changes.push({quote:{pickupIds:['b'],perPickup:350}});
     assert.equal((await sources.list('alice')).items[0].total,60000);
     api.record.owner=false;

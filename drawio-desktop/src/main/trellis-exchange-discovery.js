@@ -5,6 +5,7 @@ import { canonical, safeId, verifyRecord } from './trellis-share-protocol.js'; /
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Fulfillment_Core.js';
+import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchange_Core.js';
 const PUBLIC_FIELDS = Object.freeze({ // NEW
     catalogue: ['id', 'communityId', 'garden', 'owner', 'name', 'catalogue'], // NEW
     offer: ['id', 'communityId', 'garden', 'cropRef', 'varietyRef', 'seeds', 'area', 'owner', 'name', 'description', 'terms', 'wantId'], // CHANGE
@@ -29,9 +30,9 @@ export function validatePublicListing(type, listing, proof) { // CHANGE: produce
         if (type === 'offer') { // NEW
             if (listing.wantId !== undefined) safeId(listing.wantId); // CHANGE
             const terms = listing.terms, price = terms?.price; // NEW
-            if (!terms || Object.keys(terms).some(field => !['kind', 'price'].includes(field)) || !['gift', 'sale', 'barter'].includes(terms.kind)) throw new Error('Only advertised trading terms may be public.'); // NEW
-            if (terms.kind === 'sale' && (!price || !currency(price.currency) || typeof price.amount !== 'number' || !Number.isFinite(price.amount) || price.amount < 0 || Object.keys(price).some(field => !['currency', 'amount'].includes(field)))) throw new Error('Confirm an explicit advertised price and currency.'); // NEW
-            if (terms.kind !== 'sale' && price !== undefined) throw new Error('Only sale listings advertise a price.'); // NEW
+            if (!terms || Object.keys(terms).some(field => !['kind', 'price'].includes(field)) ||
+                price && Object.keys(price).some(field => !['currency', 'amount'].includes(field))) throw new Error('Only advertised trading terms may be public.');
+            if (!globalThis.TrellisExchangeCore.seedTermsKind(terms)) throw new Error('Choose a swap, zero for free seeds, or a positive price and currency.');
         } // NEW
         return; // NEW
     } // NEW

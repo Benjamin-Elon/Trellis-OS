@@ -170,12 +170,20 @@ Draw.loadPlugin(function (ui) {
     } // CHANGE
 
     function allocationPlanStatus(moduleCell, year) {
-        const planObj = getPlanYearObject(moduleCell, year);
-        if (!planObj && getPlanYearDraftObject(moduleCell, year)) return { enabled: false, title: ALLOCATE_DRAFT_PLAN_TITLE }; // CHANGE
+        if (window.TrellisOwnerWorkspace?.readPlanningContext) {
+            return window.TrellisOwnerWorkspace.readPlanningContext(ui, moduleCell)
+                .then(({ plans, drafts }) => savedPlanStatus(plans[year], drafts[year]))
+                .catch(error => ({ enabled: false, title: error.message || "Could not check the saved year plan." }));
+        }
+        return savedPlanStatus(getPlanYearObject(moduleCell, year), getPlanYearDraftObject(moduleCell, year));
+    }
+
+    function savedPlanStatus(planObj, draft) {
+        if (!planObj && draft) return { enabled: false, title: ALLOCATE_DRAFT_PLAN_TITLE };
         if (!planObj) return { enabled: false, title: ALLOCATE_NO_PLAN_TITLE }; // CHANGE: Allocate requires a committed plan for the selected toolbar year.
         const crops = Array.isArray(planObj.crops) ? planObj.crops : [];
         return crops.length
-            ? { enabled: true, title: "Allocate the current plan" }
+            ? { enabled: true, title: draft ? "Allocate the saved plan. The draft is excluded." : "Allocate the current plan" }
             : { enabled: false, title: ALLOCATE_EMPTY_PLAN_TITLE }; // CHANGE: a saved empty plan still has no allocatable crop plan.
     }
 
@@ -338,13 +346,12 @@ Draw.loadPlugin(function (ui) {
         return plant || variety || "(Unnamed crop)";
     }
 
-    function computeModuleMetrics(moduleCell, selectedYear) {
+    function computeModuleMetrics(moduleCell, selectedYear, publishedPlan = getPlanYearObject(moduleCell, selectedYear)) {
         const all = getDescendants(moduleCell);
         const tilers = all.filter(isTilerGroup);
         const tilersInYear = tilers.filter((tg) => shouldRenderTilerGroup(tg, selectedYear));
 
-        const planObj = getPlanYearObject(moduleCell, selectedYear);
-        const planIndex = planObj ? buildPlanIndex(planObj) : null;
+        const planIndex = publishedPlan ? buildPlanIndex(publishedPlan) : null;
 
         const byCrop = new Map();
 
@@ -940,11 +947,22 @@ Draw.loadPlugin(function (ui) {
         return !workspace || workspace === "garden" ? moduleCell : null;
     }
 
-    function exportGardenData() { // NEW
+    async function exportGardenData() {
         const moduleCell = resolveGardenDataExportModule();
         if (!moduleCell) return;
         const year = getToolbarYear(moduleCell);
-        const metrics = computeModuleMetrics(moduleCell, year);
+        let plan;
+        if (window.TrellisOwnerWorkspace?.readPlanningContext) {
+            try {
+                const { plans } = await window.TrellisOwnerWorkspace.readPlanningContext(ui, moduleCell);
+                if (resolveGardenDataExportModule() !== moduleCell || getToolbarYear(moduleCell) !== year) return;
+                plan = plans[year] || null;
+            } catch (error) {
+                if (resolveGardenDataExportModule() === moduleCell) window.alert("Could not load the owner's year plan for export. " + error.message);
+                return;
+            }
+        }
+        const metrics = computeModuleMetrics(moduleCell, year, plan);
         const safeName = String(metrics.moduleName || "garden").replace(/[^\w\-]+/g, "_").slice(0, 60);
         downloadCsv(`${safeName}_${year}_dashboard.csv`, buildDashboardCsvSingleTable(metrics, year));
     }
@@ -2385,7 +2403,18 @@ Draw.loadPlugin(function (ui) {
         entry.taskBoardSelect.style.opacity = entry.taskBoardSelect.disabled ? "0.45" : "1";
         entry.taskBoardSelect.style.cursor = entry.taskBoardSelect.disabled ? "not-allowed" : "pointer";
         entry.taskBoardSelect.title = "Task Boards"; // CHANGE
-        const allocateStatus = allocationPlanStatus(moduleCell, year); // CHANGE: gate Allocate from the selected year's saved crop plan.
+        const request = {};
+        entry.planRequest = request;
+        let allocateStatus = gardenToolsDisabled ? { enabled: false } : allocationPlanStatus(moduleCell, year);
+        if (allocateStatus.then) {
+            allocateStatus.then(status => {
+                if (entry.planRequest !== request || dashboardDisposed || activeToolbarModule !== moduleCell ||
+                    !dashboardDiagramIsOpen() || getToolbarYear(moduleCell) !== year) return;
+                setButtonDisabled(entry.allocateBtn, !status.enabled, status.title);
+                renderToolbarAvailability(entry);
+            });
+            allocateStatus = { enabled: false, title: "Checking the saved year plan…" };
+        }
         setButtonDisabled(entry.allocateBtn, gardenToolsDisabled || !allocateStatus.enabled, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : allocateStatus.title); // CHANGE
         renderToolbarAvailability(entry); // CHANGE
         entry.wrap.style.display = "block";
@@ -2442,6 +2471,7 @@ Draw.loadPlugin(function (ui) {
 
     function scheduleViewportToolbarRefresh() {
         if (dashboardDisposed) return; // NEW: window events must not resurrect controls after graph disposal.
+        if (viewportToolbar) viewportToolbar.planRequest = null;
         if (toolbarRefreshTimer) return;
         toolbarRefreshTimer = setTimeout(refreshViewportToolbarForSelection, 0);
     }
@@ -2474,6 +2504,7 @@ Draw.loadPlugin(function (ui) {
     graph.addListener && graph.addListener("trellisClustersChanged", scheduleViewportToolbarRefresh); // NEW
     window.addEventListener('trellisTaskReadStateChanged',scheduleViewportToolbarRefresh); // NEW
     window.addEventListener("trellisSharingStatusChanged", refreshSharingCount); // NEW
+    window.addEventListener("trellisOwnerPlanningChanged", scheduleViewportToolbarRefresh);
     if (graph.getSelectionModel && graph.getSelectionModel().addListener) {
         graph.getSelectionModel().addListener(mxEvent.CHANGE, scheduleViewportToolbarRefresh);
     }
@@ -2512,6 +2543,7 @@ Draw.loadPlugin(function (ui) {
         toolbarBoundsObserver?.disconnect();
         for (const event of ['trellisTaskReadStateChanged', 'trellisTaskBoardSeenStateChanged']) window.removeEventListener(event, scheduleViewportToolbarRefresh); // CHANGE
         window.removeEventListener('trellisSharingStatusChanged', refreshSharingCount); window.removeEventListener(PLAN_BUTTON_FLASH_EVENT, handlePlanButtonFlashRequested); // CHANGE
+        window.removeEventListener("trellisOwnerPlanningChanged", scheduleViewportToolbarRefresh);
         planButtonFlashTimersByModuleId.forEach(clearTimeout); planButtonFlashTimersByModuleId.clear(); pendingPlanButtonFlashByModuleId.clear(); // CHANGE
         clearTimeout(startupFocusTimer); // CHANGE
         model.removeListener?.(scheduleViewportToolbarRefresh); graph.getSelectionModel()?.removeListener?.(scheduleViewportToolbarRefresh);

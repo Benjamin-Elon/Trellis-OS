@@ -64,6 +64,7 @@
     "artifactName": "${productName}-arm64-${version}-windows-arm64-no-installer.${ext}"
   },
   "afterPack": "build/fuses.cjs",
+  "afterSign": "build/sign-windows-sync.cjs",
   "fileAssociations": [
     {
       "ext": "trellis-invite",

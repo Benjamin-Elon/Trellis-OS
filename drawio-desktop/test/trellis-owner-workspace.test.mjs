@@ -214,7 +214,7 @@ test('receiving-only obligations block departure until accepted settlement archi
     const origin = createExchangeOrigin({ canvas: f.canvas, store: f.store, transport: f.A, writeImmutable, gardenEvidence: async () => (await f.store.exchangeAuthority([garden], ['manage_seed_exchange'])).evidence, isOnline: () => true }); // CHANGE
     let initialSize; // CHANGE
     for (let index = 0; index < 3; index++) { // CHANGE
-        const agreementId = 'closed-gift-' + index, termsDigest = digest(agreementId), operationId = 'settle-' + agreementId; // CHANGE
+        const agreementId = 'closed-free-' + index, termsDigest = digest(agreementId), operationId = 'settle-' + agreementId; // CHANGE
         const state = globalThis.TrellisExchangeCore.empty(); state.trades[agreementId] = { id: agreementId, status: 'cancelled', inventoryModel: 'owner', parties: ['alice', 'bob'], lines: [], handovers: [], receipts: [] }; // CHANGE
         await origin.initialize(agreementId, garden, state, 'create-' + agreementId, digest('create-' + agreementId)); // CHANGE: fixture registration isolates settlement; production creation has separate native scenarios.
         const injectHash = digest('fixture-' + agreementId); // CHANGE
@@ -245,7 +245,7 @@ test('receiving-only obligations block departure until accepted settlement archi
         await assert.rejects(command(f, { kind: 'inventory', inventory: { kind: 'approve', garden, agreementId, termsDigest, actorIdentityId: 'alice' } }, 'late-' + agreementId, { revision: null }), /settled/); // CHANGE
     } // CHANGE
     const restarted = f.create(), after = await restarted.workspaceRead('inventory', 'a'); assert.equal(W.hasAssets(after.value), false); // CHANGE
-    const archived = await records().settledAgreement(await restarted.snapshot(), after.value, 'closed-gift-0'); assert.equal(archived.agreementId, 'closed-gift-0'); // CHANGE
+    const archived = await records().settledAgreement(await restarted.snapshot(), after.value, 'closed-free-0'); assert.equal(archived.agreementId, 'closed-free-0'); // CHANGE
 }); // CHANGE
 
 /** Removed task effects leave active metadata while their plan protection and exact reopen identity survive. */ // CHANGE
@@ -379,21 +379,118 @@ test('catalogue publications remain public while purchasing records and starter 
     const bob = await peer.workspaceRead('purchasing-b', 'b'), state = await f.store.snapshot(); // CHANGE: Bob reads through his own approved device.
     assert.equal(bob.publicProcurement.catalogues.length, 1); assert.equal(bob.value.procurement.orders.length, 0); // NEW
     assert.doesNotMatch(canonical(state), /Private starters|private-order|north-demand/); // NEW
-    assert.equal(requiredCoordinatorExtensions(state, f.canvas).procurement, 1); // NEW
+    assert.equal(requiredCoordinatorExtensions(state, f.canvas).procurement, 2); // NEW
     const restarted = f.create(); // CHANGE
     const restored = await restarted.workspaceRead('purchasing', 'a'); assert.equal(restored.value.procurement.orders[0].id, 'private-order'); assert.equal(restored.value.procurement.starters.items[0].plants, 30); // NEW
     assert.deepEqual(P.projectView(state.exchangeRecords).defaults.seeds, [catalogue.id]); // NEW
 }); // NEW
 
-test('native purchasing derives private orders and retries without duplicating stock or drafts', async t => { // NEW
+async function purchasingFixture(t, services = {}) {
     const f = await fixture(t), P = globalThis.TrellisProcurementCore, before = await f.store.snapshot(), parsed = inspectDiagram(before.xml); // NEW
     for (const cell of parsed.cells) if (cell.node.getAttribute('tiler_group') === '1') cell.node.setAttribute('method_id', 'direct_sow.field'); // CHANGE
     assert.equal((await f.store.action('editor', 'a', { kind: 'save', proposalId: 'seed-method', baseXml: before.xml, xml: parsed.document.serialize() })).ok, true); // NEW
     const login = { identityId: 'alice', generation: 1 }, garden = { diagramId: 'diagram', pageId: 'north', gardenId: 'garden' }; // NEW
     const daemon = { listCanvases: async () => [{ shareId: 'project', available: true, path: f.canvas.diagramPath }], setContext() {}, forgetContext() {}, async workspaceAction(caller, input, guard) { guard(); return input.command ? f.store.workspaceCommand(caller, 'a', input, input.operationId, [await f.A.endpoint()]) : f.store.workspaceRead(caller, 'a'); } }; // NEW
-    const service = createInventoryService({ identities: { requireSession: async () => {}, session: () => login }, library: { communitySource: async () => ({ daemon, entry: { shareId: 'project', workerId: 'a' } }) } }); // NEW
+    const service = createInventoryService({ identities: { requireSession: async () => {}, session: () => login }, library: { communitySource: async () => ({ daemon, entry: { shareId: 'project', workerId: 'a' } }) }, ...services });
     const read = () => service.procurementRead({ garden, year: 2026 }); // NEW
     const edit = async (action, data) => service.procurementCommand({ garden, year: 2026, baseRevision: (await read()).revision, action, data }); // NEW
+    return { f, P, service, read, edit, garden, login };
+}
+
+test('one native review creates both supplier drafts, refreshes fees on edits and rejects old terms', async t => {
+    const { service, garden, f, read, edit } = await purchasingFixture(t);
+    const F = globalThis.TrellisFulfillmentCore;
+    const farm = { ...F.empty(), pickup: true, revision: 1, area: 'Local pickup' };
+    await command(f, { kind: 'farm.settings', farm, address: 'PRIVATE ADDRESS' }, 'pickup-terms');
+    const gardens = (await read()).gardens;
+    for (const [i, supplier] of ['Oak', 'Elm'].entries()) {
+        await edit('catalogue.save', { id: supplier, name: supplier, section: 'seeds', supplier, currency: 'USD',
+            items: [{ id: 'packet', name: 'Tomato', ref: cropRef, sku: 'TOM-10', unit: 'seed', packQuantity: 10, price: 5 }] });
+        await edit('catalogue.select', { gardenKey: gardens[i].key, selections: { seeds: [supplier] } });
+    }
+    async function review() {
+        const result = await service.procurementMatches({ garden, year: 2026 });
+        const basket = result.groups[0].choices[0];
+        assert.equal(basket.suppliers, 2);
+        return { garden, year: 2026, action: 'orders.match', baseRevision: result.revision,
+            data: { basketId: basket.id, reviewed: [] } };
+    }
+    const old = await review();
+    await command(f, { kind: 'farm.settings', farm: { ...farm, revision: 2, area: 'New pickup' }, address: 'PRIVATE ADDRESS' }, 'pickup-terms-two');
+    await assert.rejects(service.procurementCommand(old), /changed/);
+    assert.equal((await read()).state.orders.length, 0);
+    const input = await review(), before = await f.store.snapshot();
+    await service.procurementCommand(input);
+    const orders = (await read()).state.orders;
+    assert.equal((await f.store.snapshot()).sequence, before.sequence + 1);
+    assert.equal(orders.length, 2);
+    assert.ok(orders.every(o => o.status === 'draft' && o.fulfillment.total === 5 && o.lines.length === 1));
+    await edit('order.update', { id: orders[0].id, lineId: orders[0].lines[0].id, quantity: 2 });
+    assert.equal((await service.procurementCommand(input)).existing, true);
+    const refreshed = (await read()).state.orders;
+    assert.equal(refreshed.length, 2);
+    assert.equal(refreshed[0].fulfillment.total, 10);
+    assert.equal(refreshed[1].fulfillment.total, 5);
+});
+
+test('matched drafts require review, revalidate community prices, and commit privately once', async t => {
+    const calls = [];
+    const cat = { id: 'seller-cat', owner: 'bob', projectId: 'other', communityId: 'club', revision: 1, scope: 'community',
+        name: 'Seed packets', section: 'seeds', supplier: 'Nursery', currency: 'USD',
+        items: [{ id: 'seed', sku: 'TOM-50', name: 'Tomato', ref: cropRef, unit: 'seed', packQuantity: 50, price: 3 }] };
+    const communities = {
+        list: async () => ({ communities: [{ id: 'club' }, { id: 'club' }] }),
+        async exchangeDirectory(query) {
+            calls.push(query);
+            return query.cursor || query.listingIds ?
+                { listings: [{ id: cat.id, type: 'catalogue', catalogue: cat }] } : { listings: [], next: 'page-2' };
+        }
+    };
+    const { f, service, read, edit, garden } = await purchasingFixture(t, { communities });
+    const matches = wider => service.procurementMatches({ garden, year: 2026, wider });
+    const empty = await matches(false);
+    assert.equal(empty.groups.length, 0);
+    assert.equal(empty.unresolved.length, 2);
+    assert.equal(calls.length, 0);
+    const result = await matches(true);
+    assert.deepEqual(calls, [{ communityId: 'club', cursor: null }, { communityId: 'club', cursor: 'page-2' }]);
+    const basket = result.groups[0].choices[0];
+    assert.equal(basket.covered, 2);
+    assert.equal(basket.reviews[0].id, cat.id);
+    assert.equal((await read()).state.adopted.length, 0);
+    const input = { garden, year: 2026, action: 'orders.match', baseRevision: result.revision,
+        data: { wider: true, basketId: basket.id, reviewed: [] } };
+    await assert.rejects(service.procurementCommand(input), /approve/);
+    input.data.reviewed.push({ id: cat.id, revision: 1 });
+    cat.items[0].price = 4;
+    await assert.rejects(service.procurementCommand(input), /changed/);
+    assert.equal((await read()).state.orders.length, 0);
+    cat.items[0].price = 3;
+    await service.procurementCommand(input);
+    const snapshot = await read(), state = snapshot.state;
+    assert.equal(state.adopted.length, 1);
+    assert.equal(state.orders.length, 1);
+    assert.equal(state.orders[0].lines[0].allocations.length, 2);
+    assert.ok(snapshot.bom.rows.every(r => r.needed > 0));
+    assert.deepEqual(state.defaults.seeds, []);
+    assert.deepEqual(state.mappings, {});
+    assert.equal((await service.procurementCommand(input)).existing, true);
+    assert.doesNotMatch(canonical(await f.store.snapshot()), /matched-|seller-cat|TOM-50/);
+    const next = await matches(true);
+    cat.revision++;
+    const updated = await matches(true);
+    assert.equal(updated.groups.length, 0);
+    assert.ok(updated.warnings.some(message => message.includes('Review the current version')));
+    cat.revision--;
+    await edit('order.update', { id: state.orders[0].id, status: 'ordered' });
+    await assert.rejects(service.procurementCommand({ ...input, baseRevision: next.revision, data: {
+        wider: true, basketId: next.groups[0].choices[0].id, reviewed: []
+    } }), /changed/);
+    assert.equal((await matches(true)).requirements, 0);
+});
+
+test('native purchasing derives private orders and retries without duplicating stock or drafts', async t => {
+    const { f, P, service, read, edit, garden } = await purchasingFixture(t);
     await edit('catalogue.save', { id: 'native-cat', name: 'Tomato seeds', section: 'seeds', supplier: 'Supplier', currency: 'USD', items: [{ id: 'tomato', sku: 'TOM-100', name: 'Tomato', ref: cropRef, unit: 'seed', packQuantity: 100, price: 5 }] }); // NEW
     await edit('catalogue.select', { selections: { seeds: ['native-cat'] } }); // NEW
     let current = await read(); assert.equal(current.requirements.length, 2); // NEW
@@ -405,15 +502,69 @@ test('native purchasing derives private orders and retries without duplicating s
     await assert.rejects(service.procurementCommand({ ...input, data: { ...input.data, purchaseIds: ['changed'] } }), /reused/); // NEW
     await edit('order.update', { id: 'native-order', status: 'ordered' }); // NEW
     current = await read(); assert.ok(current.bom.rows.every(row => row.needed === 0)); // NEW
-    const stockBeforeReceipt = (await f.store.workspaceRead('inventory', 'a')).value.seeds; // NEW
-    await edit('order.update', { id: 'native-order', lineId: 'line-0', received: 10 }); // NEW
-    current = await read(); assert.equal(current.state.orders[0].lines[0].received, 10); assert.equal(current.state.orders[0].lines[0].reconciled, 0); assert.equal(current.state.starters.items.length, 0); // NEW
-    assert.deepEqual((await f.store.workspaceRead('inventory', 'a')).value.seeds, stockBeforeReceipt); // NEW
-    await service.saveSeeds({ garden, baseRevision: current.revision, items: [{ cropRef, seeds: 10, unit: 'seed', seedsPerUnit: 1 }] }); // NEW
-    await edit('order.update', { id: 'native-order', lineId: 'line-0', reconcile: true, stockReviewed: true }); // NEW
-    current = await read(); assert.equal(current.state.orders[0].lines[0].reconciled, 10); assert.ok(current.bom.rows.every(row => row.needed === 0)); // NEW
+    const receipt = { garden, year: 2026, baseRevision: current.revision, action: 'order.receive', data: { id: 'native-order', lineId: 'line-0', received: 10 } };
+    await service.procurementCommand(receipt);
+    const sequence = (await f.store.snapshot()).sequence;
+    await service.procurementCommand(receipt);
+    assert.equal((await f.store.snapshot()).sequence, sequence);
+    current = await read();
+    assert.equal(current.state.orders[0].lines[0].received, 10);
+    assert.equal(current.onHand[P.resource(current.requirements[0])], 10);
+    assert.equal(current.bom.rows.reduce((sum, row) => sum + row.onOrder, 0), 10);
+    assert.ok(current.bom.rows.every(row => row.needed === 0));
+    await assert.rejects(service.procurementCommand({ ...receipt, data: { ...receipt.data, received: 15 } }), /changed|conflict/i);
+    await edit('order.receive', { ...receipt.data, received: 100 });
+    await edit('order.update', { id: 'native-order', status: 'received' });
+    await edit('order.correctReceipt', { ...receipt.data, received: 80 });
+    const restored = (await f.create().workspaceRead('inventory', 'a')).value;
+    assert.equal(restored.seeds.items[0].seeds, 80);
+    assert.equal(restored.procurement.orders[0].status, 'ordered');
+    assert.equal(restored.procurement.orders[0].lines[0].received, 80);
     assert.doesNotMatch(canonical(await f.store.snapshot()), /native-order|line-0/); // NEW
 }); // NEW
+
+test('accepted irrigation installations draw on private project stock once, and disassembly restores it', async t => {
+    const part = { id: 'tee', name: 'Tee', category: 'fitting', specs: { nominalSize: '1/2' } };
+    const southDefinitions = R.putCatalog(definitions, 'irrigation_catalog_json', { version: 1, items: [part] });
+    const f = await fixture(t, { southDefinitions }), P = globalThis.TrellisProcurementCore;
+    const material = P.irrigationMaterial(part);
+    const edit = async (action, data, id) => command(f, { kind: 'procurement', action, data }, id);
+    const read = async (store = f.store) => (await store.workspaceRead('inventory', 'a')).value.procurement;
+    const change = async (id, state) => {
+        const before = await f.store.snapshot(), parsed = inspectDiagram(before.xml);
+        const item = parsed.cells.find(c => c.id === 'fitting');
+        let xml;
+        if (!item) xml = before.xml.replace('</root>', cell('fitting', 'garden-south', {
+            irrigation_component: '1', irrigation_catalog_part_id: part.id, irrigation_part_state: state
+        }) + '</root>');
+        else {
+            item.node.setAttribute('irrigation_part_state', state);
+            xml = parsed.document.serialize();
+        }
+        const result = await f.store.action('editor', 'a', { kind: 'save', proposalId: id, baseXml: before.xml, xml });
+        assert.equal(result.ok, true, result.message);
+    };
+    await change('planned-fitting', 'planned');
+    await edit('stock.set', { ...material, quantity: 0 }, 'count-fitting');
+    const product = { ref: material.ref, unit: material.unit, name: material.name, id: 'tee-pack', sku: 'TEES', packQuantity: 4, price: 5 };
+    await edit('order.create', { id: 'fittings', supplier: 'Supply', currency: 'USD', lines: [{
+        id: 'tee-line', catalogueId: 'parts', section: 'irrigation', product, quantity: 1,
+        allocations: [{ key: 'tee', gardenKey: 'south', quantity: 1 }]
+    }] }, 'buy-fittings');
+    await edit('order.update', { id: 'fittings', status: 'ordered' }, 'ordered-fittings');
+    const delivery = { id: 'fittings', lineId: 'tee-line', received: 4 };
+    await edit('order.receive', delivery, 'receive-fittings');
+    assert.equal((await read()).irrigation.items[0].quantity, 4);
+    await change('fit-tee', 'completed');
+    assert.equal((await read()).irrigation.items[0].quantity, 3);
+    await assert.rejects(edit('order.correctReceipt', { ...delivery, received: 0 }, 'unsafe-return'), /used or reserved/);
+    assert.equal((await read()).orders[0].lines[0].received, 4);
+    await edit('order.correctReceipt', { ...delivery, received: 3 }, 'safe-return');
+    assert.equal((await read(f.create())).irrigation.items[0].quantity, 2);
+    await change('undo-tee', 'planned');
+    assert.equal((await read()).irrigation.items[0].quantity, 3);
+    assert.doesNotMatch(canonical(await f.store.snapshot()), /tee-line|tee-pack|stockQuantity/);
+});
 
 test('accepted purchased-transplant completion deducts starter stock exactly once and restores it on reopening', async t => { // NEW
     const f = await fixture(t), initial = await f.store.snapshot(), parsed = inspectDiagram(initial.xml); // NEW

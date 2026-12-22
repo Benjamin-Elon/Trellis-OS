@@ -59,8 +59,18 @@ test('first confirmed collection freezes the whole pickup while future expected 
     assert.deepEqual(state.programs.season.distributions['2026-06-01'], original); // NEW
     assert.equal(state.programs.season.distributions['2026-06-08'].items[0].allocations.reduce((sum, row) => sum + row.allocated, 0), 0); // NEW
 }); // NEW
+test('seed offers need a valid price or a swap and free offers carry no currency',()=>{
+    const publish=terms=>apply(E.empty(),'offer.publish',{id:'offer',garden:source,cropRef:'tomato',seeds:50,terms});
+    const free={kind:'sale',price:{amount:0}};
+    assert.deepEqual(E.discovery(publish(free)).offers[0].terms,free);
+    for(const price of [undefined,{amount:-1},{amount:'0'},{amount:3},{amount:1.23,currency:'JPY'},{amount:NaN,currency:'USD'},{amount:0,currency:'CAD'}]) {
+        assert.throws(()=>publish({kind:'sale',price}),/price/);
+    }
+    assert.throws(()=>publish({kind:'barter',price:{amount:0}}),/price/);
+    assert.throws(()=>publish({kind:'unknown'}),/price/);
+});
 test('publishing private-garden offers needs seed authority and exposes no private pickup details', () => { // NEW
-    const data = { id: 'offer', garden: source, cropRef: 'tomato', varietyRef: 'roma', seeds: 100, terms: { kind: 'gift' }, pickup: 'Home address' }; // NEW
+    const data = { id: 'offer', garden: source, cropRef: 'tomato', varietyRef: 'roma', seeds: 100, terms: { kind: 'sale', price: { amount: 0 } }, pickup: 'Home address' }; // NEW
     const state = apply(E.empty(), 'offer.publish', data); // NEW
     assert.equal(state.offers.offer.garden.diagramId, 'private-source'); assert.equal(E.discovery(state).offers[0].pickup, undefined); // NEW
     assert.throws(() => apply(state, 'offer.withdraw', {}, 'offer', context('bob', { communityAdmin: true, can: () => false })), /access/); // NEW
@@ -87,7 +97,7 @@ test('partial fulfillment counts receipts once and competing commitments cannot 
 }); // NEW
 test('same-crop variety substitutions are suggested after exact matches and need explicit approval', () => { // NEW
     let state = apply(E.empty(), 'want.publish', { id: 'wanted', garden: receiving, cropRef: 'tomato', varietyRef: 'roma', seeds: 30 }, null, context('bob')); // NEW
-    for (const [id, varietyRef] of [['other', 'cherry'], ['exact', 'roma']]) state = apply(state, 'offer.publish', { id, garden: source, cropRef: 'tomato', varietyRef, seeds: 50, terms: { kind: 'gift' } }); // NEW
+    for (const [id, varietyRef] of [['other', 'cherry'], ['exact', 'roma']]) state = apply(state, 'offer.publish', { id, garden: source, cropRef: 'tomato', varietyRef, seeds: 50, terms: { kind: 'sale', price: { amount: 0 } } }); // NEW
     assert.deepEqual(E.matches(state, state.wants.wanted).offers.map(row => [row.id, row.substitution]), [['exact', false], ['other', true]]); // NEW
     const trade = proposal('trade', { wantId: 'wanted' }); trade.lines[0].varietyRef = 'cherry'; // NEW
     state = apply(state, 'trade.propose', trade); state = apply(state, 'trade.accept', {}, 'trade', context('bob')); // NEW

@@ -23,11 +23,11 @@ test('development and acceptance arguments cannot silently narrow one another', 
     assert.throws(() => parseVerificationArgs(['--phase2', '--phase3'])); // NEW
     assert.throws(() => parseVerificationArgs(['--dev', '--phase3', '--group', 'csa'])); // NEW // CHANGE
     assert.equal(parseVerificationArgs(['--list']).list, true); // CHANGE
-    assert.equal(parseVerificationArgs(['--dev', '--group', 'native', '--workflow', 'gift']).workflow, 'gift'); // CHANGE
+    assert.equal(parseVerificationArgs(['--dev', '--group', 'native', '--workflow', 'free']).workflow, 'free'); // CHANGE
     for (const argv of [ // CHANGE
         ['--unknown'], ['--dev'], ['--dev', '--group'], ['--dev', '--group', 'missing'], ['--group', 'domain'], // CHANGE
         ['--dev', '--phase2', '--group', 'domain'], ['--dev', '--group', 'native'], // CHANGE
-        ['--dev', '--group', 'native', '--workflow', 'missing'], ['--dev', '--group', 'ui', '--workflow', 'gift'], // CHANGE
+        ['--dev', '--group', 'native', '--workflow', 'missing'], ['--dev', '--group', 'ui', '--workflow', 'free'], // CHANGE
         ['--phase2', '--phase2'], ['--list', '--phase2'], ['--dev', '--group', 'ui', '--group', 'domain'] // CHANGE
     ]) assert.throws(() => parseVerificationArgs(argv), undefined, argv.join(' ')); // CHANGE
 }); // CHANGE
@@ -35,7 +35,7 @@ test('development and acceptance arguments cannot silently narrow one another', 
 test('each named group selects present files once and keeps legacy recovery out of owner trading', async () => { // CHANGE
     const names = await fs.readdir(path.join(project, 'test')); // CHANGE
     for (const group of Object.keys(developmentGroups)) { // CHANGE
-        const options = parseVerificationArgs(['--dev', '--group', group, ...(group === 'native' ? ['--workflow', 'gift'] : [])]); // CHANGE
+        const options = parseVerificationArgs(['--dev', '--group', group, ...(group === 'native' ? ['--workflow', 'free'] : [])]); // CHANGE
         const [lane] = developmentLanes(options, names); // CHANGE
         assert.equal(lane.concurrency, 1); assert.equal(lane.files.length, new Set(lane.files).size); // CHANGE
         assert.throws(() => developmentLanes(options, names.filter(name => name !== lane.files[0])), /Missing selected test file/); // CHANGE
@@ -72,10 +72,10 @@ test('native workflow selectors match exactly one existing top-level scenario', 
 async function reportedLane(t, changes = {}) { // CHANGE
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-verification-')); // CHANGE
     t.after(() => fs.rm(directory, { recursive: true, force: true })); // CHANGE
-    const native = changes.native !== false, name = changes.name || nativeWorkflows.gift; // CHANGE
+    const native = changes.native !== false, name = changes.name || nativeWorkflows.free; // CHANGE
     const file = native ? 'trellis-garden-communities-runtime.test.mjs' : 'trellis-exchange-core.test.mjs'; // CHANGE
     let invocation; // CHANGE
-    const lane = { name: native ? 'native' : 'domain', files: [file], ...(native && !changes.acceptance ? { workflow: nativeWorkflows.gift } : {}) }; // CHANGE
+    const lane = { name: native ? 'native' : 'domain', files: [file], ...(native && !changes.acceptance ? { workflow: nativeWorkflows.free } : {}) }; // CHANGE
     const execute = async input => { // CHANGE
         invocation = input; const absolute = path.join(project, 'test', file); // CHANGE
         const skipped = changes.skipped || false, counts = { tests: 1, passed: skipped ? 0 : 1, failed: 0, skipped: skipped ? 1 : 0, cancelled: 0, todo: 0 }; // CHANGE
@@ -98,11 +98,11 @@ test('selected native workflow sets opt-in, preserves exact filtering, and recor
     const { result, invocation, directory } = await reportedLane(t, { extra: true }); // CHANGE
     assert.equal(result.status, 'passed'); assert.equal(invocation.env.TRELLIS_SYNCTHING_RUNTIME_TEST, '1'); // CHANGE
     assert.ok(invocation.args.includes('--test-concurrency=1')); // CHANGE
-    assert.ok(invocation.args.includes('--test-name-pattern=^' + nativeWorkflows.gift + '$')); // CHANGE
+    assert.ok(invocation.args.includes('--test-name-pattern=^' + nativeWorkflows.free + '$')); // CHANGE
     assert.deepEqual(result.selection.intentionallyExcluded, ['unrelated workflow']); // CHANGE
     assert.equal(result.selection.scope, 'one exact top-level scenario and its descendants'); assert.match(result.selection.excludedScope, /all other top-level scenarios/); // CHANGE
     assert.equal(result.confirmedCleanup, true); assert.ok(result.hashes['events.ndjson']); // CHANGE
-    assert.equal(JSON.parse(await fs.readFile(path.join(directory, 'report.json'), 'utf8')).selection.workflow, nativeWorkflows.gift); // CHANGE
+    assert.equal(JSON.parse(await fs.readFile(path.join(directory, 'report.json'), 'utf8')).selection.workflow, nativeWorkflows.free); // CHANGE
 }); // CHANGE
 
 test('acceptance does not inherit development selection and rejects skipped coverage', async t => { // CHANGE
@@ -146,7 +146,7 @@ test('explicit files stay inside existing Exchange/CSA coverage and cannot narro
     for (const argv of [ // CHANGE
         ['--file', 'trellis-csa-owner.test.mjs'], ['--phase3', '--file', 'trellis-csa-owner.test.mjs'], // CHANGE
         ['--dev', '--file', '../trellis-csa-owner.test.mjs'], ['--dev', '--file', 'C:\\trellis-csa-owner.test.mjs'], // CHANGE
-        ['--dev', '--file', 'trellis-csa-owner.test.mjs', '--group', 'csa'], ['--dev', '--file', 'trellis-csa-owner.test.mjs', '--workflow', 'gift'], // CHANGE
+        ['--dev', '--file', 'trellis-csa-owner.test.mjs', '--group', 'csa'], ['--dev', '--file', 'trellis-csa-owner.test.mjs', '--workflow', 'free'], // CHANGE
         ['--dev', '--group', 'csa', '--test-name', 'one test'], ['--dev', '--file'], ['--dev', '--file', 'trellis-csa-owner.test.mjs', '--test-name'], // CHANGE
         ['--dev', '--file', 'trellis-csa-owner.test.mjs', '--file', 'trellis-csa-owner.test.mjs'] // CHANGE
     ]) assert.throws(() => parseVerificationArgs(argv), undefined, argv.join(' ')); // CHANGE

@@ -1,6 +1,6 @@
 # Garden reference data and review workflows <!-- CHANGE -->
 
-New garden modules embed their reusable definitions in the diagram. Garden Settings offers **Local defaults** and garden templates from the current diagram (including other pages) and readable, locally available Garden Library diagrams. A template creates an empty garden through the existing module factory, retaining fresh ownership and linked module identities. It copies definitions, units, dimensions, paths, city settings, and circle limits. Equipment becomes wishlist inventory; irrigation stock becomes unknown with zero quantity. People, tasks, plantings, collaboration history, and pending proposals are omitted.
+New garden modules embed their reusable definitions in the diagram. Garden Settings offers **Local defaults** and garden templates from the current diagram (including other pages) and readable, locally available Garden Library diagrams. A template creates an empty garden through the existing module factory, retaining fresh ownership and linked module identities. It copies definitions, units, dimensions, paths, city settings, and circle limits. Equipment starts on the wishlist. Templates carry no private irrigation counts. The new garden draws from its owner’s existing project stock. People, tasks, plantings, collaboration history, and pending proposals are omitted.
 
 The local SQLite database supplies creation defaults only. Restoring or editing that source does not replace a garden’s accepted definitions. Trellis garden workflows require document-owned reference definitions. Older gardens without them are unsupported and are rejected when opening, replacing, or publishing a document. There is no automatic conversion and saved files are not deleted. Unfinished new gardens remain supported through their required setup flow. <!-- CHANGE -->
 
@@ -13,6 +13,16 @@ Unsent work is stored in IndexedDB under the diagram, page, garden, and active u
 Proposals and item decisions appear in **Messages** and editor-hosted Reference changes. An editor, including an administrator, may propose. Only the receiving garden's current owner may accept or decline; administrator rank does not override that rule. Owners can select items, explicitly map foreign identities, choose values for overlapping fields, and preview again before accepting. Required dependencies must already exist or be included. Arrays are merged as complete values. Already decided items and stale previews are rejected. Actions refresh their host without opening another manager. <!-- CHANGE -->
 
 Existing retirement flags and proposals retain their semantics: retired definitions stay hidden from future picker choices while immutable revisions remain available to pinned consumers. This cleanup adds no replacement retirement UI. Inventory state needed by retired, pinned equipment remains separate from reusable definitions and is omitted from templates. <!-- CHANGE -->
+
+## Irrigation stock
+
+Your project stock covers all your gardens. Count materials in **Supplies → Stock** or edit the on-hand quantity in the irrigation catalog or bill of materials. The quantity is the project total. The bill of materials calculates each garden’s shortage using its allocation. Only the owner can see and edit counts.
+
+Choose **Completed** when you install parts. Trellis deducts fittings, bed materials and measured pipe lengths from tracked stock. If an installation exceeds the count, Trellis records the shortfall and makes zero available to other gardens. **Update stock** opens the affected parts. Enter the quantities left after installation. Existing installations are accounted for when you first count a material.
+
+Choose **Disassemble** to return the installed materials and keep the layout as planned. Changes to a completed layout adjust stock by the difference in measured quantities. If Trellis cannot measure a pipe, check the route in the bill of materials. A missing measurement leaves the previous deduction in place.
+
+**Delete** discards completed parts without adding them to stock. Disconnecting a completed pipe has the same effect. To recover the materials and remove the layout, disassemble first and then delete the planned items. Undo and redo restore the drawing and inventory together.
 
 ## Existing plantings
 

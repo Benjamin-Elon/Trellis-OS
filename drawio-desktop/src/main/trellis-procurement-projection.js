@@ -1,7 +1,8 @@
 /** Accepted planting and irrigation facts adapted to purchasing without opening or editing a canvas. */ // NEW
 import '../../drawio/src/main/webapp/js/trellis-spatial.js'; // NEW: use the same physical scale as the editor.
+import '../../drawio/src/main/webapp/js/trellis-irrigation-core.js';
 import { permissionSnapshot } from './trellis-permission-policy.js'; // NEW
-import { inspectDiagram, digest, canonical } from './trellis-share-protocol.js'; // CHANGE
+import { inspectDiagram } from './trellis-share-protocol.js'; // CHANGE
 import { referenceCore as R } from './trellis-reference-database.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Planner_Core.js'; // NEW
@@ -9,14 +10,13 @@ import '../../drawio/src/main/webapp/js/trellis-project-license.js'; // NEW
 const P = globalThis.TrellisProcurementCore, S = globalThis.TrellisSeedsCore; // NEW
 const parse = (value, fallback) => value ? JSON.parse(value) : fallback; // NEW
 const complete = cell => !!cell.attributes.completed || cell.attributes.workflow_state === 'DONE'; // NEW
-const irrigationReference = part => 'irrigation:' + digest(canonical({ category: part.category || '', connectors: part.connectors || {}, specs: part.specs || {} })); // NEW: garden-local part IDs cannot imply compatibility across independent catalogues.
 /** Ownership is resolved through parents; page-qualified keys prevent cross-page collisions. */ // NEW
 export function purchasingFacts(xml, workspace, year) { // NEW
     const policy = permissionSnapshot(inspectDiagram(xml)), cells = policy.cells; // CHANGE
     const owner = policy.store.users.find(row => row.portableIdentityId === workspace.scope.ownerIdentityId); // CHANGE
     const gardens = Object.values(cells).filter(cell => (cell.attributes.garden_module === '1' || cell.attributes.trellis_garden_module === '1') && (!owner ? cell.attributes.trellis_owner_user_id === workspace.scope.ownerIdentityId : cell.attributes.trellis_owner_user_id === owner.id)); // NEW
     const gardenSet = new Set(gardens.map(cell => cell.key)), requirements = [], stock = {}, starterTasks = [], warnings = [], materials = new Map(), earlierStock = {}; // CHANGE
-    const earlierSeeds = {}, futureSeeds = {};
+    const earlierSeeds = {}, futureSeeds = {}, installations = [];
     const gardenOf = cell => { const seen = new Set(); while (cell && !seen.has(cell.key)) { if (gardenSet.has(cell.key)) return cell; seen.add(cell.key); cell = cells[cell.parent]; } return null; }; // NEW
     for (const garden of gardens) { // NEW
         const name = garden.attributes.garden_name || garden.attributes.label || garden.id, stored = parse(garden.attributes.trellis_references_json, null), refs = stored?.version === 2 ? R.resolveReference(stored) : stored; // CHANGE
@@ -50,57 +50,18 @@ export function purchasingFacts(xml, workspace, year) { // NEW
             if (Number(needDate.slice(0, 4)) === Number(year)) requirements.push(req); // CHANGE
             else if (type && Number(needDate.slice(0, 4)) > 0 && Number(needDate.slice(0, 4)) < Number(year)) earlierStock[P.resource(req)] = (earlierStock[P.resource(req)] || 0) + quantity; // NEW: pending earlier plantings retain first claim on the same physical stock pool.
         } // NEW
-        const catalog = refs ? R.mergeOperational(refs, 'irrigation_catalog_json', parse(garden.attributes.irrigation_catalog_json, { items: [] })) : { items: [] }; // NEW
-        const rows = new Map(), linear = part => ['pipe_tubing', 'drip_tape', 'dripline'].includes(part.category), parts = new Map((catalog?.items || []).map(part => [part.id, part])); // NEW
-        for (const part of parts.values()) materials.set(irrigationReference(part), { ref: irrigationReference(part), varietyRef: '', name: part.name, section: 'irrigation' }); // CHANGE
-        const archivedStock = parse(garden.attributes.trellis_reference_operations_json, {}).irrigation_catalog_json || {}; // NEW
-        const add = (partId, quantity, unit, issue = '', consumer = null) => { // CHANGE
-            let part = parts.get(partId); // CHANGE
-            const pin = consumer?.attributes[R.PIN]; // NEW
-            if (pin) { try { part = R.catalog(refs, 'irrigation_catalog_json', pin)?.items.find(row => row.id === partId) || part; } catch (_) { issue ||= 'Review the pinned irrigation definition'; } } // NEW
-            if (!part) { warnings.push(name + ': irrigation part ' + partId + ' needs an accepted catalogue definition.'); return; } // NEW
-            const ref = irrigationReference(part), current = parts.get(partId); materials.set(ref, { ref, varietyRef: '', name: part.name, section: 'irrigation' }); // NEW
-            const metres = linear(part), amount = metres && unit === 'ft' ? quantity * 0.3048 : quantity; // NEW
-            const rowKey = JSON.stringify([partId, ref]), row = rows.get(rowKey) || { id: JSON.stringify([garden.key, 'irrigation', partId, ref]), gardenKey: garden.key, garden: name, section: 'irrigation', ref, varietyRef: '', name: part.name, quantity: 0, unit: metres ? 'm' : 'each', stockKey: JSON.stringify([garden.key, 'irrigation', partId, ref]), issue: '' }; // CHANGE
-            row.quantity += P.number(amount, 'irrigation quantity'); row.issue ||= issue; rows.set(rowKey, row); // CHANGE
-            const balance = current && irrigationReference(current) === ref ? current : !current ? archivedStock[partId] : null; // NEW
-            if (balance && balance.stockState !== 'unknown' && Object.hasOwn(balance, 'stockQuantity')) stock[row.stockKey] = Math.max(0, Number(balance.stockQuantity) || 0) * (metres ? 0.3048 : 1); // CHANGE
-        }; // NEW
-        const addRecipe = (recipe, consumer) => { // NEW
-            if (recipe.resolvedBomParts?.length) for (const row of recipe.resolvedBomParts) add(row.partId, Number(row.quantity), row.unit === 'm' ? 'm' : 'each', '', consumer); // NEW
-            else { for (const row of recipe.requiredParts || []) add(row.partId, Number(row.quantityMeters), 'm', '', consumer); for (const partId of recipe.partIds || []) add(partId, 1, 'each', '', consumer); } // NEW
-        }; // NEW
-        const planned = value => value !== 'completed', assemblies = children.filter(cell => cell.attributes.irrigation_assembly === '1' && cell.attributes.irrigation_assembly_type === 'bed'); // NEW
-        for (const cell of children) if ((cell.attributes.irrigation_endpoint === '1' || cell.attributes.irrigation_component === '1') && planned(cell.attributes.irrigation_part_state) && cell.attributes.irrigation_catalog_part_id) add(cell.attributes.irrigation_catalog_part_id, 1, 'each', '', cell); // CHANGE
-        for (const assembly of assemblies) { // NEW
-            const stored = assembly.attributes.irrigation_bed_template_json || children.find(cell => cell.parent === assembly.key && cell.attributes.irrigation_bed_layout === '1')?.attributes.irrigation_bed_template_json, recipe = parse(stored, null); // NEW
-            if (!recipe || !planned(recipe.partState || assembly.attributes.irrigation_part_state)) continue; // NEW
-            addRecipe(recipe, assembly); // CHANGE
-        } // NEW
-        const paths = parse(garden.attributes.irrigation_paths_json, { paths: [] }), segments = (Array.isArray(paths) ? paths : paths.paths || []).flatMap(row => row.pipeSegments || []); // NEW
-        if (!assemblies.length && !children.some(cell => cell.attributes.irrigation_component === '1' || cell.attributes.irrigation_endpoint === '1' || cell.attributes.irrigation_pipe_edge === '1')) { // NEW: match the existing irrigation BOM's legacy-path fallback without counting modern components twice.
-            for (const path of Array.isArray(paths) ? paths : paths.paths || []) { // NEW
-                (path.partIds || []).forEach((id, index) => { if (planned(path.partStates?.[index])) add(id, 1, 'each'); }); // NEW
-                if (path.pipeSegments?.length) path.pipeSegments.forEach((segment, index) => { if (planned(segment.partState || path.pipePartStates?.[index])) add(segment.pipePartId, Number(segment.lengthFt) || 0, 'ft', Number.isFinite(segment.lengthFt) ? '' : 'Open irrigation BOM to review the saved route length'); }); // NEW
-                else (path.pipePartIds || (path.pipePartId ? [path.pipePartId] : [])).forEach((id, index) => { if (planned(path.pipePartStates?.[index])) add(id, 0, 'm', 'Open irrigation BOM to review the saved route length'); }); // NEW
-                if (path.bedTemplate && planned(path.bedTemplate.partState)) addRecipe(path.bedTemplate, null); // NEW
-            } // NEW
-        } // NEW
-        for (const cell of children.filter(cell => cell.attributes.irrigation_pipe_edge === '1' && planned(cell.attributes.irrigation_part_state))) { // NEW
-            const segment = segments.find(row => row.edgeId === cell.id), points = cell.geometry?.children?.filter(node => node.name === 'mxPoint') || []; // NEW
-            let metres = Number.isFinite(segment?.lengthFt) ? segment.lengthFt * 0.3048 : null; // NEW
-            if (metres === null) { // NEW
-                const source = points.find(node => node.attributes.as === 'sourcePoint'), target = points.find(node => node.attributes.as === 'targetPoint'), bends = cell.geometry?.children?.find(node => node.name === 'Array' && node.attributes.as === 'points')?.children || []; // NEW
-                if (source && target) { // NEW
-                    const route = [source, ...bends, target].map(node => node.attributes); // NEW
-                    metres = route.slice(1).reduce((sum, point, index) => sum + Math.hypot(Number(point.x) - Number(route[index].x), Number(point.y) - Number(route[index].y)), 0) * globalThis.TrellisSpatial.metresPerUnit; // CHANGE
-                } // NEW
-            } // NEW
-            add(cell.attributes.irrigation_pipe_part_id, metres || 0, 'm', metres === null ? 'Open irrigation BOM to review the saved route length' : '', cell); // CHANGE
-        } // NEW
-        requirements.push(...rows.values()); // NEW
-    } // NEW
+        const irrigation = P.irrigationFacts({ ...garden, name }, children, refs);
+        for (const item of irrigation.materials) materials.set(item.ref, item);
+        requirements.push(...irrigation.requirements);
+        installations.push(...irrigation.installations);
+        warnings.push(...irrigation.warnings);
+    }
     const procurement = P.normalize(workspace.procurement), seedStock = S.normalize(workspace.seeds); // NEW
+    for (const item of procurement.irrigation.items) {
+        const key = P.resource({ section: 'irrigation', ref: item.ref });
+        stock[key] = Math.max(0, item.quantity);
+        if (item.quantity < 0) warnings.push(item.name + ' · Installed quantity exceeds stock by ' + -item.quantity + ' ' + item.unit + '. Review the remaining stock.');
+    }
     for (const row of requirements) if (row.section !== 'irrigation') { // NEW
         const ledger = row.section === 'seeds' ? seedStock.items.find(item => S.key(item) === P.stockKey(row)) : procurement.starters.items.find(item => item.id === P.stockKey(row)); // NEW
         if (ledger && ledger.stockEntered !== false) { // CHANGE
@@ -108,7 +69,7 @@ export function purchasingFacts(xml, workspace, year) { // NEW
             stock[P.resource(row)] = Math.max(0, (row.section === 'seeds' ? ledger.seeds : ledger.plants) - held - (earlierStock[P.resource(row)] || 0)); // CHANGE
         } // NEW
     } // NEW
-    return { earlierSeeds, futureSeeds, requirements, stock, starterTasks, warnings, materials: [...materials.values()], gardens: gardens.map(row => ({ key: row.key, pageId: row.pageId, gardenId: row.id, name: row.attributes.garden_name || row.attributes.label || row.id })) }; // CHANGE
+    return { earlierSeeds, futureSeeds, requirements, stock, onHand: P.balances({ seeds: seedStock, procurement }), starterTasks, installations, warnings, materials: [...materials.values()], gardens: gardens.map(row => ({ key: row.key, pageId: row.pageId, gardenId: row.id, name: row.attributes.garden_name || row.attributes.label || row.id })) }; // CHANGE
 } // NEW
 /** Household shortfalls remain private read-only projections; commercial targets are never rewritten. */ // NEW
 export function householdNeeds(xml, workspace, garden, year) {

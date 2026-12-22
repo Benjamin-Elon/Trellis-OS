@@ -58,6 +58,72 @@ test('Exchange settings use one project, private preferences and a reviewed orde
     assert.equal(h.fixture.commands.length,0);
 });
 
+test('Browse filters by price and reviews partial free seeds with whole paid lots and one shipping fee',async t=>{
+    const h=await harness(t,(window,fixture)=>{
+        const F=window.TrellisFulfillmentCore, api=window.trellisExchange, list=api.list;
+        const farm={...F.empty(),revision:1,ship:true,groups:[{codes:['US'],rate:'flat',fee:3.5,over:25}]};
+        const location={country:'US',name:'Buffalo',latitude:42.9,longitude:-78.9};
+        api.setup=async()=>({projects:[fixture.garden],cities:[location],currency:'USD',identityId:'alice',generation:1,preferences:{...F.receiving(),location}});
+        api.list=async input=>{
+            const page=await list(input);
+            if(page.discovery){
+                const free=page.discovery.offers[0];
+                free.fulfillment=farm;
+                page.discovery.offers.push({...free,id:'basil',cropRef:'basil',name:'Basil',seeds:50,terms:{kind:'sale',price:{amount:4,currency:'USD'}}});
+            }
+            return page;
+        };
+    });
+    h.tab('Seeds').click();await h.change('Community','community-a');
+    const tags=()=>[...h.document.querySelectorAll('[aria-label="Browse"] .exchange-tag')].map(n=>n.textContent);
+    await h.change('Filter terms','sale');
+    assert.deepEqual(tags(),['4 USD · listed quantity']);
+    await h.change('Filter terms','barter');
+    assert.deepEqual(tags(),['Swap']);
+    await h.change('Filter terms','free');
+    assert.deepEqual(tags(),['Free']);
+    h.document.querySelector('[aria-label="Browse"] .exchange-row').click();await h.settle();
+    assert.equal(h.button('Show display-currency estimate'),undefined);
+    h.button('Request seeds').click();await h.settle();
+    const form=h.document.querySelector('input[name=tf-request]').closest('form');
+    const [free,paid]=form.querySelectorAll('input[type=number]');
+    assert.equal(free.readOnly,false);assert.equal(paid.readOnly,true);
+    free.value='20';free.dispatchEvent(new h.window.Event('input',{bubbles:true}));
+    assert.match(form.textContent,/Order total.*3.50/);
+    form.querySelectorAll('input[type=checkbox]')[1].click();
+    assert.match(form.textContent,/Order total.*7.50/);
+    await h.change('Receiving garden','0');
+    h.button('Send request').click();await h.settle();
+    const {offers,fulfillment}=h.fixture.commands.at(-1).data;
+    assert.deepEqual(offers.map(o=>o.seeds),[20,50]);
+    assert.equal(fulfillment.subtotal,4);
+    assert.equal(fulfillment.total,7.5);
+});
+
+test('an agreement shows free seeds separately from shipping and offers no seed payment action',async t=>{
+    const h=await harness(t,window=>{
+        const api=window.trellisExchange, list=api.list;
+        api.list=async input=>{
+            const result=await list(input);
+            if(!input?.agreementId)return result;
+            const trade=result.trades[0];
+            trade.status='completed';
+            trade.lines=trade.lines.slice(0,1);
+            trade.handovers=trade.receipts=[0];
+            trade.price={amount:0};
+            trade.listingQuotes=[{name:'Blue Lake beans',advertisedSeeds:100,terms:{kind:'sale',price:trade.price}}];
+            trade.fulfillment={method:'ship',subtotal:0,fee:3.5,total:3.5,currency:'USD',country:'US'};
+            return {trades:[trade]};
+        };
+    });
+    h.button('Seed agreement · Maple Plot').click();await h.settle();
+    const summary=h.document.querySelector('[aria-label="Private seed agreements"]').textContent;
+    assert.match(summary,/100 seeds · Free/);
+    assert.match(summary,/Agreed seed price · Free/);
+    assert.match(summary,/3.50/);
+    assert.doesNotMatch(summary,/undefined|Confirm payment received/);
+});
+
 test('seed and farm share forms follow currency changes until a draft is in progress', async t => {
     const h = await harness(t);
     const update = currency => h.window.dispatchEvent(new h.window.CustomEvent('trellisCurrencyChanged',
@@ -99,6 +165,53 @@ test('workspace navigation preserves drafts, retains a singleton, and clears pri
     for (const lock of h.fixture.lockListeners) lock(); assert.equal(h.document.querySelector('[role=dialog]'), null); // NEW
     await h.window.TrellisInventories.openExchange(); assert.equal(h.field('Number of seeds').value, ''); assert.equal(h.document.querySelector('#editor').value, 'Unsaved garden plan'); // NEW
 }); // NEW
+test('Find seeds and My listings search all pages including empty pages and overlapping results', async t => {
+    const h = await harness(t, window => {
+        const api = window.trellisExchange, list = api.list;
+        api.list = async input => {
+            const page = await list(input);
+            if (input?.communityId !== 'community-a') return page;
+            const [offer, own] = page.discovery.offers;
+            if (!input.cursor) return { discovery: { offers: Array.from({ length: 30 }, (_, i) => ({ ...offer, id: String(i) })) }, next: 'a' };
+            if (input.cursor === 'a') return { discovery: { offers: [] }, next: 'b' };
+            return { discovery: { offers: [{ ...offer, id: '29' }, { ...own, sourceName: 'Late bloom' }] } };
+        };
+    });
+    h.tab('Seeds').click();
+    await h.change('Community', 'community-a');
+    assert.equal(h.document.querySelectorAll('.exchange-offer').length, 31);
+    const search = h.document.querySelector('[aria-label="Search public listings"]');
+    search.value = 'late bloom';
+    search.dispatchEvent(new h.window.Event('input'));
+    assert.equal(h.document.querySelectorAll('.exchange-offer').length, 1);
+    assert.match(h.document.querySelector('.exchange-offer').textContent, /Blue Lake/);
+    h.tab('My listings').click();
+    await h.settle();
+    const own = h.document.querySelector('[aria-label="My listings"]');
+    assert.match(own.textContent, /Blue Lake/);
+    assert.match(own.textContent, /Calendula/);
+});
+
+test('a late directory page cannot replace a newer community', async t => {
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const h = await harness(t, window => {
+        const api = window.trellisExchange, list = api.list;
+        api.list = async input => {
+            const page = await list(input);
+            if (input?.communityId !== 'community-a') return page;
+            if (input.cursor) await pending;
+            return { ...page, next: input.cursor ? null : 'later' };
+        };
+    });
+    h.tab('Seeds').click();
+    await h.change('Community', 'community-a');
+    await h.change('Community', 'community-b');
+    finish();
+    await h.settle();
+    assert.match(h.document.querySelector('.exchange-offer').textContent, /Calendula/);
+});
+
 test('seed views separate offers and wants and personal listing actions retain their own community', async t => { // NEW
     const h = await harness(t); await h.change('Community', 'community-a'); // NEW
     const browse = h.document.querySelector('[aria-label="Browse"]'); assert.match(browse.textContent, /Offer: Black Krim/); assert.doesNotMatch(browse.textContent, /Request: Wanted lettuce/); // NEW

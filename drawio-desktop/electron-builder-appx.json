@@ -54,6 +54,7 @@
     "publisher": "CN=9E628CCB-BE04-4557-A5A8-81EC34B09733"
   },
   "afterPack": "build/fuses.cjs",
+  "afterSign": "build/sign-windows-sync.cjs",
   "fileAssociations": [
     {
       "ext": "trellis-invite",

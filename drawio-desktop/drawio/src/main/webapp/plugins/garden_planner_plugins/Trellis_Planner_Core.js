@@ -196,6 +196,11 @@
                 for (let i = wr.a; i <= wr.b; i++) series[i] += kgPerWeek;
             }
 
+            // The first and last buckets can include days owned by an adjacent plan.
+            function demandYear(weekStarts) {
+                return new Date(weekStarts[Math.floor(weekStarts.length / 2)]?.ms).getUTCFullYear();
+            }
+
             function addDailyDemandAcrossWeeks(series, weekStarts, fromYmd, toYmd, kgPerOccurrence, everyN) {
                 if (!Array.isArray(series) || !Array.isArray(weekStarts)) return false;
                 if (!hasYmd(fromYmd) || !hasYmd(toYmd) || fromYmd > toYmd) return false;
@@ -208,7 +213,11 @@
                 const endMatch = String(toYmd).match(/^(\d{4})-(\d{2})-(\d{2})$/);
                 const end = Date.UTC(Number(endMatch[1]), Number(endMatch[2]) - 1, Number(endMatch[3]));
                 let added = false;
-                for (let day = anchor; day <= end; day += interval * DAY_MS) {
+                const year = demandYear(weekStarts);
+                const step = interval * DAY_MS;
+                const first = anchor + Math.max(0, Math.ceil((Date.UTC(year, 0, 1) - anchor) / step)) * step;
+                const last = Math.min(end, Date.UTC(year + 1, 0, 1) - DAY_MS);
+                for (let day = first; day <= last; day += step) {
                     const date = new Date(day);
                     const ymd = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`; // CHANGE: calendar dates use UTC fields.
                     const index = weekIndexForDate(weekStarts, ymd);
@@ -225,7 +234,10 @@
                 const interval = Math.max(1, Math.trunc(Number(everyN) || 1));
                 if (!wr || !Number.isFinite(kg) || kg <= 0) return false;
                 let added = false;
+                const year = demandYear(weekStarts), start = parseYmdLocalToMs(fromYmd);
                 for (let i = wr.a; i <= wr.b; i++) {
+                    // A partial week belongs to the year of its first active day.
+                    if (new Date(Math.max(start, weekStarts[i].ms)).getUTCFullYear() !== year) continue;
                     const offset = weekOffsetFromWindowStart(weekStarts, i, fromYmd, weekStartDow);
                     if (offset % interval !== 0) continue;
                     series[i] += kg;
@@ -245,7 +257,9 @@
                 const anchorMonth = fromParts[0] * 12 + fromParts[1] - 1;
                 const lastMonth = toParts[0] * 12 + toParts[1] - 1;
                 let added = false;
-                for (let monthKey = anchorMonth; monthKey <= lastMonth; monthKey += interval) {
+                const january = demandYear(weekStarts) * 12;
+                const firstMonth = anchorMonth + Math.max(0, Math.ceil((january - anchorMonth) / interval)) * interval;
+                for (let monthKey = firstMonth; monthKey <= Math.min(january + 11, lastMonth); monthKey += interval) {
                     const year = Math.floor(monthKey / 12);
                     const monthIndex = monthKey % 12;
                     const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate(); // CHANGE: calendar dates use UTC fields.
@@ -484,7 +498,7 @@
                 const selfWeekly = { target: Array(n).fill(0), usableSupply: Array(n).fill(0), short: Array(n).fill(0), groceryValue: Array(n).fill(0), fulfilledGroceryValue: Array(n).fill(0), groceryValueByCropId: new Map(), fulfilledGroceryValueByCropId: new Map() }; // NEW
                 const salesWeekly = { target: Array(n).fill(0), usableSupply: Array(n).fill(0), short: Array(n).fill(0), potentialRevenue: Array(n).fill(0), fulfilledRevenue: Array(n).fill(0) }; // NEW
                 const csaWeekly = { target: Array(n).fill(0), usableSupply: Array(n).fill(0), short: Array(n).fill(0), potentialRevenue: Array(n).fill(0), fulfilledRevenue: Array(n).fill(0), boxFillRatio: Array(n).fill(0), potentialRevenueByCropId: new Map(), fulfilledRevenueByCropId: new Map(), componentValuePerBox: 0, salePricePerBox: 0 };
-                const csaComponentRequests = [];
+                const csaComponentRequests = [], recipeValues = Array(n).fill(0);
                 const channelLevels = allocation.priorities(plan); // CHANGE: one priority system for every channel.
 
                 function ensureSelfValueArrays(cropId) {
@@ -599,8 +613,6 @@
                         pushWarn(warns, "CSA enabled but boxes/week is not set.");
                     } else {
                         const comps = csa.components || [];
-                        let componentValuePerBox = 0;
-                        let salePricePerBox = 0;
                         let hasValidComponent = false;
                         for (const [componentIndex, comp] of comps.entries()) { // CHANGE
                             const crop = findCrop(plan, comp.cropId);
@@ -620,8 +632,7 @@
                             hasValidComponent = true;
                             const unitPrice = resolvePackagePriceForUnit(crop, comp.unit);
                             const componentValue = Number.isFinite(unitPrice) ? qty * unitPrice : 0;
-                            if (Number.isFinite(unitPrice)) componentValuePerBox += componentValue;
-                            else warnForCrop(crop, "package.missing_price", `CSA component value for ${crop.plant || crop.id} ${comp.unit || "unit"} counted as $0 because no matching package price is set.`, { area: "csa", componentIndex, field: "unit" }, comp.unit); // CHANGE
+                            if (!Number.isFinite(unitPrice)) warnForCrop(crop, "package.missing_price", `CSA component value for ${crop.plant || crop.id} ${comp.unit || "unit"} counted as $0 because no matching package price is set.`, { area: "csa", componentIndex, field: "unit" }, comp.unit); // CHANGE
 
                             const everyN = Math.max(1, Number(comp.everyNWeeks) || 1);
                             const from = comp.start || csa.start;
@@ -656,23 +667,29 @@
                                 arr.target[i] += targetKg;
                                 csaWeekly.target[i] += targetKg;
                                 componentRequest.target[i] += targetKg;
+                                recipeValues[i] += componentRequest.componentValuePerBox;
                                 if (!arr.csaTarget) arr.csaTarget = Array(n).fill(0);
                                 arr.csaTarget[i] += targetKg;
                             }
                         }
-                        csaWeekly.componentValuePerBox = componentValuePerBox;
-                        salePricePerBox = csa.salePriceMode === "manual" && Number.isFinite(Number(csa.salePricePerBox)) && Number(csa.salePricePerBox) >= 0
-                            ? Number(csa.salePricePerBox)
-                            : componentValuePerBox;
-                        csaWeekly.salePricePerBox = salePricePerBox;
-                        const activeRange = PlanMath.hasYmd(csa.start) && PlanMath.hasYmd(csa.end) && csa.start <= csa.end
-                            ? PlanMath.weekRangeForWindowClamped(weeks, csa.start, csa.end)
-                            : null;
-                        if (hasValidComponent && pickups) { // CHANGE
-                            for (const { week } of pickups) if (week >= 0) csaWeekly.potentialRevenue[week] += boxes * salePricePerBox; // CHANGE
-                        } else if (activeRange && hasValidComponent) { // CHANGE
-                            for (let i = activeRange.a; i <= activeRange.b; i++) csaWeekly.potentialRevenue[i] = boxes * salePricePerBox;
+                        const manual = csa.salePriceMode === "manual";
+                        const price = Math.max(0, Number(csa.salePricePerBox) || 0);
+                        let totalValue = 0, pickupCount = 0;
+                        function addPickup(week) {
+                            if (week < 0) return;
+                            totalValue += recipeValues[week];
+                            pickupCount++;
+                            csaWeekly.potentialRevenue[week] += boxes * (manual ? price : recipeValues[week]);
                         }
+                        if (hasValidComponent && pickups) {
+                            for (const pickup of pickups) addPickup(pickup.week);
+                        } else if (hasValidComponent && csa.start <= csa.end) {
+                            const range = PlanMath.weekRangeForWindowClamped(weeks, csa.start, csa.end);
+                            if (range) for (let i = range.a; i <= range.b; i++) addPickup(i);
+                        }
+                        // The editor displays a per-box average. Revenue uses the recipe at each pickup.
+                        csaWeekly.componentValuePerBox = pickupCount ? totalValue / pickupCount : 0;
+                        csaWeekly.salePricePerBox = manual ? price : csaWeekly.componentValuePerBox;
                     }
                 }
 
@@ -858,11 +875,7 @@
                     }
                     csaWeekly.boxFillRatio[weekIndex] = activeComponent ? fillRatio : 0;
                     csaWeekly.fulfilledRevenue[weekIndex] = Math.max(0, Number(csaWeekly.potentialRevenue[weekIndex]) || 0) * csaWeekly.boxFillRatio[weekIndex];
-                    const activeComponentValue = csaComponentRequests.reduce((sum, request) => {
-                        return Math.max(0, Number(request.target[weekIndex]) || 0) > 0
-                            ? sum + Math.max(0, Number(request.componentValuePerBox) || 0)
-                            : sum;
-                    }, 0);
+                    const activeComponentValue = recipeValues[weekIndex];
                     if (activeComponentValue > EPS) {
                         for (const request of csaComponentRequests) {
                             if (Math.max(0, Number(request.target[weekIndex]) || 0) <= 0) continue;
@@ -953,10 +966,10 @@
                     const targetKg = v ? v.target.reduce((a, b) => a + b, 0) : 0;
                     const supplyKg = v ? v.supply.reduce((a, b) => a + b, 0) : 0;
                     const kgPerPlant = Number(crop.kgPerPlant);
-                    const plantsReq = (Number.isFinite(kgPerPlant) && kgPerPlant > 0) ? (targetKg / kgPerPlant) : NaN;
+                    const plantsReq = (Number.isFinite(kgPerPlant) && kgPerPlant > 0) ? wholePlants(targetKg, kgPerPlant) : NaN;
                     const germRate = Number(crop.germRate);
                     const seedsReq = (Number.isFinite(plantsReq) && plantsReq > 0 && Number.isFinite(germRate) && germRate > 0 && germRate <= 1)
-                        ? (plantsReq / germRate)
+                        ? Math.ceil(plantsReq / germRate)
                         : NaN;
 
                     out.push({ crop, targetKg, supplyKg, plantsReq, seedsReq });
@@ -965,7 +978,14 @@
             }
 
 
+            function wholePlants(kg, yieldKg) {
+                const count = kg / yieldKg;
+                // Summing fractional daily quantities can leave an integer a few ULPs high.
+                return count > 0 ? Math.max(1, Math.ceil(count - 1e-12 * count)) : 0;
+            }
+
             return {
+                wholePlants,
                 pushWarn,
                 hasYmd,
                 toIsoDateLocal,
@@ -1062,7 +1082,7 @@
                     crop.baseKgPerPlant = null;
                 }
 
-                if (!isPositiveFiniteNumber(crop.kgPerPlant)) {
+                if (!isPositiveFiniteNumber(crop.kgPerPlant) && crop.kgPerPlantMode !== "manual") {
                     crop.kgPerPlant = isPositiveFiniteNumber(crop.baseKgPerPlant) ? Number(crop.baseKgPerPlant) : null;
                 }
 
@@ -1121,10 +1141,9 @@
                 normalized.crops = Array.isArray(normalized.crops) ? normalized.crops : [];
                 if (!normalized.selfSufficiency || typeof normalized.selfSufficiency !== "object") normalized.selfSufficiency = {}; // NEW
                 normalized.selfSufficiency.enabled = normalized.selfSufficiency.enabled === false ? false : true; // CHANGE
-                normalized.selfSufficiency.adults = Math.max(0, Math.trunc(Number(normalized.selfSufficiency.adults) || 0)); // NEW
-                normalized.selfSufficiency.children = Math.max(0, Math.trunc(Number(normalized.selfSufficiency.children) || 0)); // NEW
-                const nutritionMultiplier = Number(normalized.selfSufficiency.nutritionMultiplier); // NEW
-                normalized.selfSufficiency.nutritionMultiplier = Number.isFinite(nutritionMultiplier) && nutritionMultiplier > 0 ? nutritionMultiplier : 1; // NEW
+                normalized.selfSufficiency.adults ??= 0;
+                normalized.selfSufficiency.children ??= 0;
+                normalized.selfSufficiency.nutritionMultiplier ??= 1;
                 normalized.selfSufficiency.lines = Array.isArray(normalized.selfSufficiency.lines) ? normalized.selfSufficiency.lines : []; // NEW
                 if (!Array.isArray(normalized.demandChannels)) normalized.demandChannels = clonePlain(DEFAULT_DEMAND_CHANNELS);
                 for (const channel of normalized.demandChannels) channel.enabled = channel && channel.enabled === false ? false : true; // CHANGE
@@ -1135,8 +1154,7 @@
                     normalized.csa = { enabled: false, boxesPerWeek: 0, start: "", end: "", salePricePerBox: null, salePriceMode: "auto", components: [] };
                 }
                 normalized.csa.salePriceMode = normalized.csa.salePriceMode === "manual" ? "manual" : "auto";
-                const csaSalePrice = normalized.csa.salePricePerBox === "" || normalized.csa.salePricePerBox === null || normalized.csa.salePricePerBox === undefined ? NaN : Number(normalized.csa.salePricePerBox);
-                normalized.csa.salePricePerBox = Number.isFinite(csaSalePrice) && csaSalePrice >= 0 ? csaSalePrice : null;
+                normalized.csa.salePricePerBox ??= null;
                 normalized.csa.components = Array.isArray(normalized.csa.components) ? normalized.csa.components : [];
 
                 for (const crop of normalized.crops) {
@@ -1147,10 +1165,8 @@
                     normalizeYieldFieldsForRuntime(crop);
                     normalizeHarvestWindowSourceForRuntime(crop);
                     crop.packages = Array.isArray(crop.packages) ? crop.packages : [];
-                    if (!Number.isFinite(Number(crop.shelfLifeDays))) crop.shelfLifeDays = 0;
-                    if (!Number.isFinite(Number(crop.germRate)) || Number(crop.germRate) <= 0 || Number(crop.germRate) > 1) {
-                        crop.germRate = 1.0;
-                    }
+                    crop.shelfLifeDays ??= 0;
+                    crop.germRate ??= 1;
                 }
                 clearUnavailableQuantityUnits(normalized); // CHANGE
 
@@ -1313,6 +1329,9 @@
                     if (!unit) errors.push(makeValidation("crop", "crop.package_blank_unit", `Enter a unit for ${cropName} package ${packageIndex + 1}.`, { cropId, packageIndex, field: "unit", target: cropTarget(crop, "packages", "unit", { packageIndex }) }));
                     else if (packageUnitKeys.has(unitKey)) errors.push(makeValidation("crop", "crop.package_duplicate_unit", `Use a unique package unit for ${cropName}: ${unit}.`, { cropId, packageIndex, field: "unit", target: cropTarget(crop, "packages", "unit", { packageIndex }) }));
                     else packageUnitKeys.add(unitKey);
+                    if (pkg.price !== "" && pkg.price != null && !Number.isNaN(pkg.price) && (!Number.isFinite(Number(pkg.price)) || Number(pkg.price) < 0)) {
+                        errors.push(makeValidation("crop", "crop.package_invalid_price", `Enter a nonnegative price for ${cropName} ${packageLabel} or leave it blank.`, { cropId, packageIndex, field: "price", target: cropTarget(crop, "packages", "price", { packageIndex }) }));
+                    }
                     if (!Number.isFinite(baseQty) || baseQty <= 0) errors.push(makeValidation("crop", "crop.package_invalid_base_qty", `Enter package quantity greater than 0 for ${cropName} ${packageLabel}.`, { cropId, packageIndex, field: "baseQty", target: cropTarget(crop, "packages", "baseQty", { packageIndex }) }));
                     if (!PACKAGE_BASE_OPTIONS.some(option => option.value === baseType) && baseType !== "plants") errors.push(makeValidation("crop", "crop.package_invalid_base_type", `Choose g, kg, ounce, pound, or plant for ${cropName} ${packageLabel} package base.`, { cropId, packageIndex, field: "baseType", target: cropTarget(crop, "packages", "baseType", { packageIndex }) }));
                     if ((baseType === "plant" || baseType === "plants") && !(Number(crop.kgPerPlant) > 0)) {
@@ -1321,7 +1340,10 @@
                 }
 
                 const germinationRate = Number(crop.germRate);
-                if (!Number.isFinite(germinationRate) || germinationRate <= 0 || germinationRate > 1) {
+                if (crop.shelfLifeDays === "" || !Number.isSafeInteger(Number(crop.shelfLifeDays ?? 0)) || Number(crop.shelfLifeDays) < 0) {
+                    errors.push(makeValidation("crop", "crop.invalid_shelf_life", `Enter whole shelf life days of 0 or more for ${cropName}.`, { cropId, field: "shelfLifeDays", target: cropTarget(crop, "basics", "shelfLifeDays") }));
+                }
+                if (!Number.isFinite(germinationRate) || germinationRate < 0.01 || germinationRate > 1) {
                     errors.push(makeValidation("crop", "crop.invalid_germination_rate", `Enter germination rate from 0.01 through 1 for ${cropName}.`, { cropId, field: "germRate", target: cropTarget(crop, "basics", "germRate") }));
                 }
                 return errors;
@@ -1331,8 +1353,13 @@
                 const errors = [];
                 if (!commercialEnabled(Number(plan?.year))) return errors; // NEW: retained inactive CSA rows cannot block household planning.
                 if (plan && plan.csa && plan.csa.enabled) {
-                    if (!Number.isFinite(Number(plan.csa.boxesPerWeek)) || Number(plan.csa.boxesPerWeek) <= 0) {
-                        errors.push(makeValidation("csa", "csa.invalid_boxes_per_week", "Enter CSA boxes/week greater than 0.", { field: "boxesPerWeek", target: csaTarget("boxesPerWeek") }));
+                    if (!plan.csa.components?.length) errors.push(makeValidation("csa", "csa.missing_components", "Add at least one crop package to the CSA basket.", { field: "components", target: csaTarget("components") }));
+                    const price = plan.csa.salePricePerBox;
+                    if (plan.csa.salePriceMode === "manual" && (price == null || price === "" || !Number.isFinite(Number(price)) || Number(price) < 0)) {
+                        errors.push(makeValidation("csa", "csa.invalid_price", "Enter a nonnegative price per box or reset to automatic pricing.", { field: "salePricePerBox", target: csaTarget("salePricePerBox") }));
+                    }
+                    if (!Number.isSafeInteger(Number(plan.csa.boxesPerWeek)) || Number(plan.csa.boxesPerWeek) <= 0) {
+                        errors.push(makeValidation("csa", "csa.invalid_boxes_per_week", "Enter a positive whole number of boxes per pickup.", { field: "boxesPerWeek", target: csaTarget("boxesPerWeek") }));
                     }
                     if (PlanMath.hasYmd(plan.csa.start) && PlanMath.hasYmd(plan.csa.end) && plan.csa.start > plan.csa.end) {
                         errors.push(makeValidation("csa", "csa.reversed_date_range", "Set CSA start on or before CSA end.", { field: "start", relatedFields: ["start", "end"], target: csaTarget("start", { relatedFields: ["start", "end"] }) })); // CHANGE
@@ -1348,6 +1375,12 @@
                             continue;
                         }
                         const cropName = String(crop.plant || crop.id);
+                        if (!Number.isFinite(Number(component.qty)) || Number(component.qty) <= 0) {
+                            errors.push(makeValidation("csa", "csa.component_invalid_quantity", `Enter a CSA quantity greater than 0 for ${cropName}.`, { cropId: String(crop.id), componentIndex, field: "qty", target: csaTarget("qty", { componentIndex }) }));
+                        }
+                        if (!Number.isSafeInteger(Number(component.everyNWeeks ?? 1)) || Number(component.everyNWeeks ?? 1) < 1) {
+                            errors.push(makeValidation("csa", "csa.component_invalid_interval", `Choose a whole number of weeks for ${cropName}.`, { cropId: String(crop.id), componentIndex, field: "everyNWeeks", target: csaTarget("everyNWeeks", { componentIndex }) }));
+                        }
                         const from = component.start || plan.csa.start;
                         const to = component.end || plan.csa.end;
                         if (!PlanMath.hasYmd(from) || !PlanMath.hasYmd(to)) {
@@ -1409,8 +1442,12 @@
                 if (self.enabled === false) return errors; // CHANGE
                 const lines = Array.isArray(self.lines) ? self.lines : [];
                 const lineIds = new Set();
-                if ((Number(self.adults) || 0) < 0) errors.push(makeValidation("self-sufficiency", "self.invalid_adults", "Enter adults as 0 or greater.", { field: "adults", target: selfSufficiencyTarget("adults") })); // NEW
-                if ((Number(self.children) || 0) < 0) errors.push(makeValidation("self-sufficiency", "self.invalid_children", "Enter children as 0 or greater.", { field: "children", target: selfSufficiencyTarget("children") })); // NEW
+                for (const field of ["adults", "children"]) {
+                    const count = Number(self[field] ?? 0);
+                    if (self[field] === "" || !Number.isSafeInteger(count) || count < 0) {
+                        errors.push(makeValidation("self-sufficiency", "self.invalid_" + field, `Enter a whole number of ${field} of 0 or more.`, { field, target: selfSufficiencyTarget(field) }));
+                    }
+                }
                 if (!Number.isFinite(Number(self.nutritionMultiplier)) || Number(self.nutritionMultiplier) <= 0) errors.push(makeValidation("self-sufficiency", "self.invalid_multiplier", "Enter nutrition multiplier greater than 0.", { field: "nutritionMultiplier", target: selfSufficiencyTarget("nutritionMultiplier") })); // NEW
                 for (const [lineIndex, line] of lines.entries()) {
                     const id = String(line && line.id || "").trim();

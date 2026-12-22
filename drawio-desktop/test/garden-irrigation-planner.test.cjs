@@ -534,7 +534,8 @@ function assemblyCells(moduleCell, api) {
 }
 
 function setMeasuredEdgeLength(edge, lengthUnits) {
-    edge.geometry.points = [{ x: 0, y: 0 }, { x: lengthUnits, y: 0 }];
+    edge.geometry.sourcePoint = { x: 0, y: 0 };
+    edge.geometry.targetPoint = { x: lengthUnits, y: 0 };
     return edge;
 }
 
@@ -971,6 +972,85 @@ test("assembly fold controls exclude bed module generic and pipe-only selections
     assert.equal(graph.container.querySelector(".trellis-irrigation-mode-hud"), null);
 });
 
+test("packaged irrigation illustrations are unique transparent 128 px WebPs", () => {
+    const directory = path.join(PROJECT_ROOT, "drawio", "src", "main", "webapp", "img", "irrigation");
+    const files = fs.readdirSync(directory).filter(file => file.endsWith(".webp"));
+    const subjects = require("../docs/irrigation-art-prompts.json").subjects;
+    assert.deepEqual(files.sort(), Object.keys(subjects).map(key => key + ".webp").sort());
+    const distinct = new Set();
+    for (const file of files) {
+        const raw = fs.readFileSync(path.join(directory, file));
+        assert.equal(raw.toString("ascii", 8, 16), "WEBPVP8X", file);
+        assert.ok(raw[20] & 16, "Missing alpha channel on " + file);
+        assert.equal(raw.readUIntLE(24, 3) + 1, 128, file);
+        assert.equal(raw.readUIntLE(27, 3) + 1, 128, file);
+        distinct.add(raw.toString("base64"));
+    }
+    assert.equal(distinct.size, files.length);
+});
+
+test("starter irrigation artwork covers every part without changing garden references", () => {
+    const { api, moduleCell, ui } = loadPlugin();
+    const starter = api.starterCatalog();
+    api.writeCatalog(moduleCell, starter);
+    const before = JSON.stringify(api.readCatalog(moduleCell));
+    api.openCatalogManager(moduleCell);
+    const dialog = ui.lastDialog;
+    const rows = Array.from(dialog.querySelectorAll("tr[data-part-id]"));
+    const images = new Map();
+    for (const row of rows) {
+        const image = row.cells[0].querySelector(".trellis-irrigation-part-art img");
+        assert.ok(image, row.dataset.partId);
+        assert.equal(image.alt, "");
+        assert.equal(image.parentElement.getAttribute("aria-hidden"), "true");
+        assert.deepEqual([image.width, image.height], [28, 28]);
+        assert.match(image.getAttribute("src"), /^img\/irrigation\/[a-z0-9_]+\.webp$/);
+        images.set(row.dataset.partId, image.getAttribute("src"));
+    }
+    assert.equal(images.size, 96);
+    assert.deepEqual([...images.keys()].sort(), Array.from(starter.items, item => item.id).sort());
+    const artKeys = Object.keys(require("../docs/irrigation-art-prompts.json").subjects);
+    assert.equal(artKeys.length, 53);
+    assert.deepEqual(new Set(images.values()), new Set(artKeys.map(key => "img/irrigation/" + key + ".webp")));
+    assert.equal(images.get("barb_tee_1"), images.get("barb_tee_3_4"));
+    assert.equal(images.get("micro_emitter_0_5_gph"), images.get("micro_emitter_2_0_gph"));
+    const distinct = ["barb_tee_3_4", "barb_tee_3_4_to_1_2", "barb_takeoff_1_4_on_3_4",
+        "twist_lock_tee_3_4", "push_connect_tee_3_4", "push_connect_reducing_tee_3_4_to_1_2",
+        "mpt_to_3_4_barb_adapter", "fpt_to_3_4_barb_adapter"];
+    assert.equal(new Set(distinct.map(id => images.get(id))).size, distinct.length);
+    for (const id of ["hose_timer_single_zone", "barb_elbow_1"]) {
+        dialog.querySelector('tr[data-part-id="' + id + '"]').click();
+        assert.equal(dialog.querySelector('tr[aria-selected="true"]').dataset.partId, id);
+        const preview = dialog.querySelector(".trellis-irrigation-catalog-preview img");
+        assert.equal(preview.getAttribute("src"), images.get(id));
+        assert.deepEqual([preview.width, preview.height], [80, 80]);
+    }
+    const compact = dialog.querySelector(".trellis-irrigation-catalog-compact-view");
+    compact.checked = true;
+    compact.dispatchEvent(new dialog.ownerDocument.defaultView.Event("change"));
+    assert.equal(dialog.querySelector("tr[data-part-id] img").width, 20);
+    assert.equal(dialog.querySelector(".trellis-irrigation-catalog-preview img").width, 80);
+    assert.equal(JSON.stringify(api.readCatalog(moduleCell)), before);
+    assert.equal(JSON.stringify(api.starterCatalog()), JSON.stringify(starter));
+});
+
+test("irrigation artwork uses a local fallback for custom IDs and failed images", () => {
+    const { api, moduleCell, ui, document } = loadPlugin();
+    const timer = api.starterCatalog().items.find(item => item.id === "hose_timer_single_zone");
+    api.writeCatalog(moduleCell, { items: [timer, { ...timer, id: "../custom", name: "My tap timer" }] });
+    api.openCatalogManager(moduleCell);
+    const custom = ui.lastDialog.querySelector('tr[data-part-id="../custom"]');
+    assert.equal(custom.querySelector("img"), null);
+    assert.equal(custom.cells[0].textContent, "My tap timer");
+    custom.click();
+    assert.equal(ui.lastDialog.querySelector(".trellis-irrigation-catalog-preview img"), null);
+    const row = ui.lastDialog.querySelector('tr[data-part-id="hose_timer_single_zone"]');
+    const art = row.querySelector(".trellis-irrigation-part-art");
+    art.querySelector("img").dispatchEvent(new document.defaultView.Event("error"));
+    assert.equal(art.innerHTML, custom.querySelector(".trellis-irrigation-part-art").innerHTML);
+    assert.equal(row.cells[0].textContent, timer.name);
+});
+
 test("catalog manager renders category/size group headers, catalog filters, and connector dropdowns", () => {
     const { api, moduleCell, ui } = loadPlugin();
     api.writeCatalog(moduleCell, sampleCatalog());
@@ -1167,6 +1247,39 @@ test("catalog manager compact view hides detail columns and persists per module 
     assert.equal(ui.lastDialog.querySelector(".trellis-irrigation-catalog-compact-view").checked, true); // NEW
     assert.deepEqual(catalogHeaderLabels(ui.lastDialog), ["Name", "Stock", "Price"]); // CHANGE
 }); // NEW
+
+test("project stock in the irrigation catalogue edits the private account and hides counts after a user change", async () => {
+    const { api, moduleCell, ui, context } = loadPlugin();
+    api.writeCatalog(moduleCell, sampleCatalog());
+    const saved = moduleCell.getAttribute("irrigation_catalog_json");
+    const calls = [];
+    let quantity = 7, signedIn = true;
+    context.window.TrellisProcurementCore = { irrigationMaterial: part => ({ ref: part.id, unit: part.category === "pipe_tubing" ? "m" : "each" }) };
+    context.window.TrellisOwnerWorkspace = {
+        open: async () => ({
+            assertCurrent() { if (!signedIn) throw new Error("Locked"); },
+            async save(command) { calls.push(command); quantity = command.data.quantity; }
+        }),
+        irrigationView: () => ({ canEdit: true, allocations: new Map(), items: new Map([["filter", { quantity, unit: "each" }]]) })
+    };
+    api.openCatalogManager(moduleCell);
+    await new Promise(resolve => setImmediate(resolve));
+    const input = () => ui.lastDialog.querySelector("[data-part-id='filter'] .trellis-irrigation-catalog-on-hand-input");
+    assert.equal(input().value, "7");
+    input().value = "3";
+    input().dispatchEvent(new context.window.Event("blur"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].action, "stock.set");
+    assert.equal(calls[0].data.ref, "filter");
+    assert.equal(input().value, "3");
+    assert.equal(moduleCell.getAttribute("irrigation_catalog_json"), saved);
+    signedIn = false;
+    context.window.dispatchEvent(new context.window.Event("trellisUsersSessionChanged"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(input().value, "");
+    assert.equal(input().disabled, true);
+});
 
 test("catalog manager inline on hand edits stock without selecting the row", () => { // NEW
     const { api, moduleCell, ui } = loadPlugin(); // NEW
@@ -1879,6 +1992,20 @@ test("hydraulics use minimum operating psi and warn over maximum operating psi",
     assert.match(result.warnings.join("\n"), /maximum operating pressure/);
 });
 
+test("legacy hydraulic previews share regulator, missing input and flow checks", () => {
+    const { api } = loadPlugin();
+    const catalog = sampleCatalog();
+    const regulator = catalog.items.find(p => p.id === 'regulator');
+    regulator.specs = { minOperatingPressurePsi:25, pressureLossPsi:5 };
+    const estimate = sourceProfile => api.__test.estimatePathHydraulics({ catalog, sourceProfile,
+        bedDemand:{flowGpm:1,operatingPressurePsi:30}, partIds:[regulator.id] });
+    const result = estimate({staticPressurePsi:55,usableFlowGpm:1});
+    assert.equal(result.marginPsi,-5);
+    assert.equal(result.ok,false);
+    assert.equal(estimate({usableFlowGpm:1}).marginPsi,null);
+    assert.equal(estimate({staticPressurePsi:55,usableFlowGpm:0.9}).warnings.length,2);
+});
+
 test("unit-cost line categories use route length when available", () => {
     const { api, moduleCell, bed, bed2 } = loadPlugin();
     const catalog = { items: [part("dripline_costed", "Costed dripline", "dripline", "in_stock", 50, 1, 1, "barb", "1/2", "barb", "1/2", { flowGpm: 1, minOperatingPressurePsi: 10 }, 2, true)] };
@@ -2316,6 +2443,28 @@ test("irrigation mode HUD renders only for active-module irrigation selections",
     assert.equal(graph.container.querySelector(".trellis-irrigation-mode-hud"), null);
     graph.setSelectionCell(otherModule);
     assert.equal(graph.container.querySelector(".trellis-irrigation-mode-hud"), null);
+});
+
+test("Add Part shows the same illustration in search results and the selected value", () => {
+    const { api, graph, moduleCell, document } = loadPlugin();
+    api.writeCatalog(moduleCell, api.starterCatalog());
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    clickButton(graph.container, "Add Part");
+    const picker = graph.container.querySelector(".trellis-irrigation-add-part-combobox");
+    const trigger = picker.querySelector(".trellis-irrigation-part-picker-trigger");
+    trigger.click();
+    const panel = document.querySelector(".trellis-irrigation-part-picker-panel");
+    const search = panel.querySelector("input");
+    search.value = "tee";
+    search.dispatchEvent(new document.defaultView.Event("input", { bubbles: true }));
+    const option = panel.querySelector('[data-part-id="twist_lock_tee_3_4"]');
+    const image = option.querySelector("img");
+    assert.equal(image.width, 28);
+    assert.equal(image.getAttribute("src"), "img/irrigation/twist_lock_tee.webp");
+    assert.ok(option.querySelector(".trellis-irrigation-part-stock-badge"));
+    option.click();
+    assert.equal(trigger.querySelector("img").width, 20);
+    assert.equal(trigger.querySelector("img").src, image.src);
 });
 
 test("Add Part groups global options and creates one undoable unconnected assembly without context", () => {
@@ -2799,7 +2948,7 @@ test("connection combobox shows reversed names for flipped-compatible parts", ()
     const catalog = { items: [ // NEW
         part("push_source", "Push Source", "fitting", "in_stock", 4, 1, 1, "push_connect", "1/2", "push_connect", "1/2", { pressureLossPsi: 0.1 }, undefined, true), // NEW
         part("pipe_half_push", "1/2 push pipe", "pipe_tubing", "in_stock", 0, 1, 1, "push_connect", "1/2", "push_connect", "1/2", { innerDiameterIn: 0.6 }, 0.32, true), // NEW
-        { id: "mpt_to_push_adapter", name: "MPT to push adapter", category: "fitting", stockState: "in_stock", cost: 4, connectors: { inputs: 1, outputs: 1, input: { type: "mpt", nominalSize: "1/2" }, output: { type: "push_connect", nominalSize: "1/2", pipeConnection: true } }, specs: { pressureLossPsi: 0.2 } } // NEW
+        api.starterCatalog().items.find(item => item.id === "mpt_to_1_2_push_connect_adapter")
     ] }; // NEW
     api.writeCatalog(moduleCell, catalog); // NEW
     const assembly = api.__test.createPartAssembly(moduleCell, catalog.items[0], { x: 30, y: 40 }).assembly; // NEW
@@ -2809,8 +2958,10 @@ test("connection combobox shows reversed names for flipped-compatible parts", ()
     const search = connectionComboboxPanel(combobox).querySelector(".trellis-irrigation-connection-combobox-search"); // NEW
     search.value = "push-to-connect: MPT"; // CHANGE
     search.dispatchEvent(new graph.container.ownerDocument.defaultView.Event("input", { bubbles: true })); // NEW
-    const option = connectionComboboxPanel(combobox).querySelector(".trellis-irrigation-connection-combobox-option[data-part-id='mpt_to_push_adapter']"); // NEW
+    const option = connectionComboboxPanel(combobox).querySelector(".trellis-irrigation-connection-combobox-option[data-part-id='mpt_to_1_2_push_connect_adapter']");
     assert.ok(option, "expected reversed-name combobox search to find canonical adapter"); // NEW
+    assert.equal(option.querySelector("img").getAttribute("src"), "img/irrigation/mpt_to_push_connect.webp");
+    assert.equal(option.querySelector("img").width, 28);
     assert.match(option.textContent, /1\/2" push-to-connect: MPT adapter/); // CHANGE
 }); // NEW
 
@@ -3229,6 +3380,34 @@ test("selected 3/4 pipe edge can add a free 1/4 barb takeoff branch", () => { //
     assert.equal(api.__test.portConnectorForCell(moduleCell, takeoffPart, "output", 1).takeoffBranch, true); // NEW
     assert.equal(api.__test.collectAssemblyEdges(moduleCell).some(edge => edge.source === takeoffPart && edge.getAttribute(api.attrs.EDGE_SOURCE_PORT) === "1"), false); // NEW
 }); // NEW
+
+test("installation splits a completed pipe across takeoff segments without charging twice", () => {
+    const { api, graph, moduleCell, pipeEdges } = createLifecycleBomFixture();
+    const edge = pipeEdges[0], id = edge.getAttribute(api.attrs.PIPE_PART_ID);
+    const stock = () => api.readCatalog(moduleCell).items.find(item => item.id === id).stockQuantity;
+    const catalog = api.readCatalog(moduleCell);
+    catalog.items.find(item => item.id === id).stockQuantity = 50;
+    if (!catalog.items.some(item => item.id === "barb_takeoff_1_4_on_1_2")) {
+        catalog.items.push(api.starterCatalog().items.find(item => item.id === "barb_takeoff_1_4_on_1_2"));
+    }
+    api.writeCatalog(moduleCell, catalog);
+    setMeasuredEdgeLength(edge, 609.6);
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    graph.setSelectionCell(edge);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.ok(Math.abs(stock() - 30) < 1e-8);
+    setMeasuredEdgeLength(edge, 914.4);
+    clickExactButton(graph.container, "Add 1/4 barb takeoff");
+    const segments = api.__test.collectAssemblyEdges(moduleCell).filter(segment => !pipeEdges.includes(segment));
+    assert.equal(segments.length, 2);
+    assert.ok(Math.abs(stock() - 30) < 1e-8);
+    for (const segment of segments) {
+        assert.equal(segment.getAttribute(api.attrs.PART_STATE), "completed");
+        graph.setSelectionCell(segment);
+        clickButton(lifecycleToggle(graph.container), "Disassemble");
+    }
+    assert.ok(Math.abs(stock() - 50) < 1e-8);
+});
 
 test("selected 1/2 pipe edge can add a free 1/4 barb takeoff branch", () => { // NEW
     const { api, graph, moduleCell } = loadPlugin(); // NEW
@@ -4252,7 +4431,7 @@ test("Suggest Connection applies all-pipe barb bridge chains as separate assembl
     assert.equal(JSON.stringify(edges.map(edge => edge.getAttribute(api.attrs.PART_STATE))), JSON.stringify([api.__test.partStates.planned, api.__test.partStates.planned, api.__test.partStates.planned]));
 });
 
-test("BOM counts generated pipe edges by size and lifecycle without explicit waypoints", t => { // NEW
+test("BOM retains unmeasured pipe rows by size and lifecycle without guessing terminal distances", t => { // NEW
     const profile = fixtureProfile(t, "irrigation"); if (process.env.TRELLIS_TEST_PROFILE === "1") fixtureProfiles.set(t.name, profile); // NEW
     const { api, moduleCell } = loadPlugin(); // NEW
     api.writeCatalog(moduleCell, api.starterCatalog()); // NEW
@@ -4275,7 +4454,8 @@ test("BOM counts generated pipe edges by size and lifecycle without explicit way
     ["poly_mainline_3_4", "poly_distribution_1_2", "micro_tubing_1_4"].forEach(function (partId) { // NEW
         const row = bom.rows.find(entry => entry.partId === partId); // NEW
         assert.ok(row, "missing planned pipe row " + partId); // NEW
-        assert.ok(row.requiredQuantity > 0, "expected measured fallback quantity for " + partId); // NEW
+        assert.equal(row.requiredQuantity, 0);
+        assert.match(row.issue,/route length/); // NEW
     }); // NEW
     api.__test.setPipeEdgeState(edges[0], api.__test.partStates.completed); // NEW
     api.__test.setPipeEdgeState(edges[2], api.__test.partStates.completed); // NEW
@@ -4416,13 +4596,12 @@ test("bed assemblies sync to linked beds, apply templates, and assembly reports 
     assert.equal(dangerButton(graph.container).textContent.trim(), "Delete Assembly");
     assert.equal(buttonTexts(graph.container).includes("New Zone"), false);
     assert.equal(buttonTexts(graph.container).includes("Edit Zones"), true);
-    assert.equal(buttonTexts(graph.container).includes("Reset Zone"), true);
+    assert.equal(buttonTexts(graph.container).includes("Reset Zone"), false);
     const zoneSection = Array.from(graph.container.querySelectorAll(".trellis-irrigation-hud-section")).find(section => (section.querySelector(".trellis-irrigation-hud-section-title") || {}).textContent === "Zone");
     assert.ok(zoneSection, "Missing Zone section");
-    assert.deepEqual(buttonTexts(zoneSection), ["Edit Zones", "Reset Zone"]);
+    assert.deepEqual(buttonTexts(zoneSection), ["Edit Zones"]);
+    assert.equal(zoneSection.querySelector(".trellis-irrigation-zone-picker"), null);
     assert.match(Array.from(zoneSection.querySelectorAll("button")).find(button => button.textContent === "Edit Zones").getAttribute("style") || "", /border:\s*1px solid (?:var\(--trellis-(?:button-border|blue-border),#2563eb\)|#2563eb|rgb\(37,\s*99,\s*235\))/); // CHANGE: accept theme tokens while retaining semantic color checks.
-    assert.match(buttonByText(zoneSection, "Reset Zone").getAttribute("style") || "", /border:\s*1px solid (?:var\(--trellis-(?:button-border|button-background|red-border),#b91c1c\)|#b91c1c|rgb\(185,\s*28,\s*28\))/); // CHANGE: accept theme tokens while retaining semantic color checks.
-    assert.match(buttonByText(zoneSection, "Reset Zone").getAttribute("style") || "", /background:\s*(?:var\(--trellis-(?:button-border|button-background|red-border),#b91c1c\)|#b91c1c|rgb\(185,\s*28,\s*28\))/); // NEW
     assert.equal(Array.from(zoneSection.querySelectorAll(".trellis-irrigation-hud-section-title")).some(node => node.textContent === "Manage"), false);
     assert.equal(graph.container.querySelectorAll(".trellis-irrigation-connection-row").length, 0);
     const bedLabels = Array.from(graph.container.querySelectorAll("label")).map(label => label.textContent);
@@ -4923,6 +5102,9 @@ test("bed assembly part picker exposes Choose part option to clear selections", 
     assert.equal(rowEndCap.value, "end_cap_1_2_barb"); // NEW
     const picker = rowEndCap.__trellisPartPicker && rowEndCap.__trellisPartPicker.root; // NEW
     assert.ok(picker, "Missing visible part picker"); // NEW
+    const selectedArt = picker.querySelector(".trellis-irrigation-part-picker-trigger img");
+    assert.equal(selectedArt.width, 20);
+    assert.equal(selectedArt.getAttribute("src"), "img/irrigation/barb_end_cap.webp");
     picker.querySelector(".trellis-irrigation-part-picker-trigger").click(); // NEW
     const panels = Array.from(graph.container.ownerDocument.querySelectorAll(".trellis-irrigation-part-picker-panel")); // NEW
     const panel = panels[panels.length - 1]; // NEW
@@ -4932,6 +5114,7 @@ test("bed assembly part picker exposes Choose part option to clear selections", 
     assert.equal(clearOption.textContent.trim(), "Choose part"); // NEW
     clearOption.click(); // NEW
     assert.equal(rowEndCap.value, ""); // NEW
+    assert.equal(picker.querySelector(".trellis-irrigation-part-picker-trigger img"), null);
     assert.match(picker.querySelector(".trellis-irrigation-part-picker-trigger").textContent, /Choose part/); // NEW
 }); // NEW
 
@@ -5279,6 +5462,35 @@ test("bed recipe numeric edits keep incomplete draft fields instead of restoring
     assert.equal(template.spacing.rows, 2); // NEW
     assert.equal(template.headerEndCapPartId, "end_cap_1_2_barb"); // NEW
 }); // NEW
+
+test("signed bed elevation preserves measurements and prices in metric and imperial BOM exports", () => {
+    const designs = [];
+    for (const [units, suffix, input] of [['metric','m','-3.048'],['imperial','ft','-10']]) {
+        const { api, context, graph, moduleCell, ui, bedAssembly, pipeEdges } = createLifecycleBomFixture();
+        context.window.TrellisPreferences.install(ui).bucket('display',[],{global:true}).patch({units});
+        pipeEdges.forEach(edge => setMeasuredEdgeLength(edge,609.6));
+        const baseline = api.buildBomRows(moduleCell);
+        api.openIrrigationMode(moduleCell,{preserveViewport:true});
+        graph.setSelectionCell(bedAssembly);
+        const field = inputByLabel(graph.container,'Elevation relative to water source');
+        assert.equal(labelCaption(field.parentNode),'Elevation relative to water source (' + suffix + ')');
+        assert.equal(field.value,'0');
+        inputTextByLabel(graph.container,'Elevation relative to water source',input);
+        blurInput(field);
+        const saved = api.__test.readBedAssemblyTemplateRecord(moduleCell,bedAssembly);
+        assert.equal(saved.elevationFromSourceM,-3.048);
+        const rows = api.buildBomRows(moduleCell).rows;
+        const row = rows.find(item => item.allowanceFt > 0);
+        const original = baseline.rows.find(item => item.partId === row.partId);
+        assert.ok(Math.abs(row.requiredQuantity-original.requiredQuantity-10)<1e-8);
+        assert.ok(Math.abs(row.allowanceFt-(50-Math.sqrt(1700)))<1e-8);
+        const csv = api.__test.buildBomCsv(moduleCell,[row]);
+        assert.match(csv,/Estimated run,Elevation allowance/);
+        assert.ok(csv.includes(suffix === 'm' ? '2.673 m' : '8.769 ft'),csv);
+        designs.push([row.requiredQuantity,row.totalCost,api.readDashboardSummary(moduleCell).worstZoneMarginPsi]);
+    }
+    assert.deepEqual(designs[0],designs[1]);
+});
 
 test("bed recipe emitter spacing follows garden module units", () => { // NEW
     const { api, graph, moduleCell, bed } = loadPlugin(); // NEW
@@ -5696,9 +5908,9 @@ test("ZoneModel preserves inferred zones, ignores manual records, ambiguous beds
     const summary = api.__test.ZoneModel.summary(moduleCell, zones, []);
     assert.equal(summary.emptyZoneCount, 1);
     assert.equal(JSON.stringify(summary.unzonedBedIds), JSON.stringify([bedTwo.assembly.getId()]));
-    api.__test.ZoneModel.assignBeds(moduleCell, zones[0].id, [bedTwo.assembly.getId()]); // CHANGE
-    assert.equal(api.__test.ZoneModel.resolveMembership(moduleCell, api.__test.ZoneModel.read(moduleCell)).assignment.get(bedTwo.assembly.getId()).zoneId, zones[0].id); // CHANGE
-    api.__test.ZoneModel.resetBedOverrides(moduleCell, [bedTwo.assembly.getId()]);
+    assert.equal(api.assignBedsToZone, undefined);
+    assert.equal(api.resetBedZoneOverrides, undefined);
+    moduleCell.value.setAttribute(api.attrs.ZONES_JSON, JSON.stringify({ zones: [{ ...zones[0], pinnedBedIds: [bedTwo.assembly.getId()] }] }));
     assert.equal(api.__test.ZoneModel.resolveMembership(moduleCell, api.__test.ZoneModel.read(moduleCell)).assignment.has(bedTwo.assembly.getId()), false);
     moduleCell.value.setAttribute(api.attrs.ZONES_JSON, JSON.stringify({ version: 1, zones: [{ id: "legacy_manual", originType: "manual", alias: "Legacy", pinnedBedIds: [bedTwo.assembly.getId()] }] })); // NEW
     assert.equal(api.__test.ZoneModel.read(moduleCell).some(zone => zone.id === "legacy_manual"), false); // NEW
@@ -5781,10 +5993,128 @@ test("HUD lifecycle actions mark selected assemblies completed and planned", () 
     assert.equal(styleToken(partCell.style, "fillColor"), "#e8f5e9");
     assert.equal(styleToken(assembly.style, "fillColor"), "#e8f5e9");
     assert.equal(lifecycleToggle(graph.container).querySelector('[aria-pressed="true"]').textContent, "Completed");
-    clickButton(lifecycleToggle(graph.container), "Planned");
+    assert.deepEqual(buttonTexts(lifecycleToggle(graph.container)), ["Disassemble", "Completed"]);
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    assert.match(graph.container.textContent, /Parts returned to stock/);
     assert.equal(partCell.getAttribute(api.attrs.PART_STATE), api.__test.partStates.planned);
     assert.equal(styleToken(partCell.style, "fillColor"), "#ffffff");
     assert.equal(styleToken(assembly.style, "fillColor"), "#ffffff");
+});
+
+test("installation uses only new quantities, scopes shortages and accepts remaining stock", () => {
+    const { api, graph, moduleCell, ui, model } = loadPlugin();
+    const catalog = sampleCatalog();
+    const filter = catalog.items.find(item => item.id === "filter");
+    const valve = catalog.items.find(item => item.id === "valve");
+    filter.stockQuantity = 2;
+    valve.stockQuantity = 4;
+    api.writeCatalog(moduleCell, catalog);
+    const stock = id => api.readCatalog(moduleCell).items.find(item => item.id === id).stockQuantity;
+    const assemblies = [filter, filter, filter, filter, filter, valve].map((part, index) =>
+        api.__test.createPartAssembly(moduleCell, part, { x: 30 + 100 * index, y: 40 }).assembly);
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    graph.setSelectionCells([...assemblies, api.__test.firstAssemblyPart(assemblies[0])]);
+    model.completedEdits = [];
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.equal(model.completedEdits.length, 1);
+    assert.equal(stock("filter"), 0);
+    assert.equal(stock("valve"), 3);
+    assert.match(graph.container.textContent, /short by 3 × Filter/);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.equal(model.completedEdits.length, 1);
+    clickButton(graph.container, "Update stock");
+    assert.match(ui.lastDialog.textContent, /remaining after installation/);
+    assert.equal(ui.lastDialog.querySelector("[data-part-id='valve']"), null);
+    const input = ui.lastDialog.querySelector("[data-part-id='filter'] .trellis-irrigation-catalog-on-hand-input");
+    input.value = "2";
+    input.dispatchEvent(new ui.lastDialog.ownerDocument.defaultView.Event("blur"));
+    assert.equal(stock("filter"), 2);
+    clickButton(ui.lastDialog, "Show All");
+    assert.ok(ui.lastDialog.querySelector("[data-part-id='valve']"));
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    assert.equal(stock("filter"), 7);
+    assert.equal(stock("valve"), 4);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.equal(stock("filter"), 2);
+    assert.doesNotMatch(graph.container.textContent, /short by/);
+    assert.match(graph.container.textContent, /Parts installed/);
+});
+
+test("installation handles mixed pipes and overlapping parent selections exactly once", () => {
+    const { api, graph, moduleCell, filter, pipeEdges } = createLifecycleBomFixture({ tinyCatalog: true });
+    const catalog = api.readCatalog(moduleCell);
+    catalog.items.forEach(part => { part.stockQuantity = 100; });
+    api.writeCatalog(moduleCell, catalog);
+    const stock = id => api.readCatalog(moduleCell).items.find(item => item.id === id).stockQuantity;
+    const id = pipeEdges[0].getAttribute(api.attrs.PIPE_PART_ID);
+    pipeEdges.forEach(edge => setMeasuredEdgeLength(edge, 304.8));
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    graph.setSelectionCell(pipeEdges[0]);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    graph.setSelectionCells([filter.assembly, pipeEdges[1]]);
+    assert.deepEqual(buttonTexts(lifecycleToggle(graph.container)), ["Disassemble", "Completed"]);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.ok(Math.abs(stock(id) - 80) < 1e-8);
+    assert.equal(stock("filter_half_lifecycle"), 99);
+    graph.setSelectionCells(pipeEdges);
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    assert.ok(Math.abs(stock(id) - 100) < 1e-8);
+    assert.equal(stock("filter_half_lifecycle"), 99);
+    graph.setSelectionCell(filter.assembly);
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    assert.ok(Math.abs(stock(id) - 100) < 1e-8);
+    assert.equal(stock("filter_half_lifecycle"), 100);
+});
+
+test("installation returns original fractional pipe length after rerouting and reopening", () => {
+    const { api, graph, moduleCell, pipeEdges } = createLifecycleBomFixture({ tinyCatalog: true });
+    const edge = pipeEdges[0], id = edge.getAttribute(api.attrs.PIPE_PART_ID);
+    const stock = () => api.readCatalog(moduleCell).items.find(item => item.id === id).stockQuantity;
+    setMeasuredEdgeLength(edge, 125);
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    graph.setSelectionCell(edge);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.match(graph.container.textContent, /1\.25 m/);
+    clickButton(graph.container, "Dismiss");
+    assert.doesNotMatch(graph.container.textContent, /Update stock/);
+    api.closeIrrigationMode();
+    setMeasuredEdgeLength(edge, 250);
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    graph.setSelectionCell(edge);
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    assert.ok(Math.abs(stock() - 1.25 / 0.3048) < 1e-8);
+    assert.equal(edge.getAttribute(api.attrs.INSTALLED_PARTS_JSON), null);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.equal(stock(), 0);
+    assert.match(dangerButton(graph.container).title, /discard this pipe/);
+    clickButton(graph.container, "Disconnect");
+    assert.equal(stock(), 0);
+    assert.match(graph.container.textContent, /Parts discarded/);
+});
+
+test("installation deletes completed parts without credit and removes planned parts without waste", () => {
+    const { api, graph, moduleCell } = loadPlugin();
+    const catalog = sampleCatalog();
+    const filter = catalog.items.find(item => item.id === "filter");
+    filter.stockQuantity = 3;
+    api.writeCatalog(moduleCell, catalog);
+    const stock = () => api.readCatalog(moduleCell).items.find(item => item.id === "filter").stockQuantity;
+    const [installed, planned, reusable] = [30, 230, 430].map(x => api.__test.createPartAssembly(moduleCell, filter, { x, y: 40 }).assembly);
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    graph.setSelectionCells([installed, reusable]);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    assert.equal(stock(), 1);
+    graph.setSelectionCells([installed, planned]);
+    assert.match(dangerButton(graph.container).title, /discarded without returning/);
+    clickButton(graph.container, "Delete Selection");
+    assert.match(graph.container.textContent, /Completed parts discarded. Planned parts removed/);
+    assert.equal(stock(), 1);
+    graph.setSelectionCell(reusable);
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    clickButton(graph.container, "Delete Assembly");
+    assert.match(graph.container.textContent, /Planned parts removed/);
+    assert.doesNotMatch(graph.container.textContent, /discarded/);
+    assert.equal(stock(), 2);
 });
 
 test("HUD lifecycle actions mark standalone branchpoint catalog endpoints completed", () => {
@@ -5807,8 +6137,15 @@ test("HUD lifecycle actions show both directions for mixed selections", () => {
     api.__test.setPartCellState(api.__test.firstAssemblyPart(completed), api.__test.partStates.completed);
     api.openIrrigationMode(moduleCell, { preserveViewport: true });
     graph.setSelectionCells([planned, completed]);
-    assert.deepEqual(buttonTexts(lifecycleToggle(graph.container)), ["Planned", "Completed"]);
+    assert.deepEqual(buttonTexts(lifecycleToggle(graph.container)), ["Disassemble", "Completed"]);
     assert.equal(lifecycleToggle(graph.container).querySelectorAll('[aria-pressed="true"]').length, 0);
+    const stock = id => api.readCatalog(moduleCell).items.find(item => item.id === id).stockQuantity;
+    const before = [stock("filter"), stock("regulator")];
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    assert.equal(stock("filter"), before[0]);
+    assert.equal(stock("regulator"), before[1] + 1, "legacy installation uses current quantities once");
+    clickButton(lifecycleToggle(graph.container), "Planned");
+    assert.equal(stock("regulator"), before[1] + 1);
 });
 
 test("HUD lifecycle actions mark selected pipe edges completed", () => {
@@ -5841,6 +6178,29 @@ test("HUD lifecycle actions mark selected bed assemblies completed and refresh r
     assert.equal(rows.completedRows.some(row => row.partId === "drip_tape_8mil_12in"), true);
     const summary = api.readDashboardSummary(moduleCell);
     assert.equal(summary.completedParts.some(row => row.partId === "drip_tape_8mil_12in"), true);
+});
+
+test("installation restores original bed materials after the row count changes", () => {
+    const { api, graph, moduleCell, bedAssembly } = createLifecycleBomFixture({ tinyCatalog: true });
+    const catalog = api.readCatalog(moduleCell);
+    catalog.items.forEach(part => { part.stockQuantity = 100; });
+    api.writeCatalog(moduleCell, catalog);
+    api.openIrrigationMode(moduleCell, { preserveViewport: true });
+    graph.setSelectionCell(bedAssembly);
+    clickButton(lifecycleToggle(graph.container), "Completed");
+    const installed = api.__test.buildBomRows(moduleCell).completedRows;
+    assert.ok(installed.length >= 4);
+    for (const row of installed) assert.ok(Math.abs(row.onHandQuantity + row.requiredQuantity - 100) < 1e-8, row.partId);
+    const original = bedAssembly.getAttribute(api.attrs.INSTALLED_PARTS_JSON);
+    commitRecipeBedAssembly(api, moduleCell, bedAssembly, "bed_lifecycle", "drip_tape_bed", 3, "width", {
+        inletPartId: "half_barb_coupler", rowPartId: "drip_tape_8mil_12in", rowTakeoffPartId: "barb_tee_1_2",
+        rowEndCapPartId: "end_cap_1_2_barb", headerEndCapPartId: "end_cap_1_2_barb", emitterSpacingIn: 12
+    });
+    assert.equal(bedLayoutRows(bedAssembly, api).length, 3);
+    assert.equal(bedAssembly.getAttribute(api.attrs.INSTALLED_PARTS_JSON), original);
+    clickButton(lifecycleToggle(graph.container), "Disassemble");
+    for (const item of api.readCatalog(moduleCell).items) assert.ok(Math.abs(item.stockQuantity - 100) < 1e-8, item.id);
+    assert.equal(api.__test.buildBomRows(moduleCell).completedRows.length, 0);
 });
 
 test("multi-pipe assembly hydraulics sum per-segment pipe losses", () => {
@@ -5957,3 +6317,105 @@ test("synthetic fixture timers preserve uncanceled callback order", () => { // N
     context.setTimeout(() => calls.push(1), 0); const canceled = context.setTimeout(() => calls.push(2), 0); context.setTimeout(() => calls.push(3), 0); // NEW
     context.clearTimeout(canceled); runTrackedTimers(); assert.deepEqual(calls, [1, 3]); // NEW
 }); // NEW
+
+test("source forms reject malformed or negative readings and preserve unknown, zero and decimal comma", () => {
+    const { api, graph, moduleCell, actions } = loadPlugin();
+    api.writeCatalog(moduleCell,sampleCatalog());
+    actions.get("trellisIrrigationPlanner").funct();
+    clickButton(graph.container,"Create Source");
+    const input = name => graph.container.querySelector('[data-trellis-quickstart="source-' + name + '"]');
+    for (const [flow,pressure] of [['junk','20'],['4','20 psi'],['-1','40'],['2','Infinity']]) {
+        input('flow').value = flow;
+        input('pressure').value = pressure;
+        clickButton(graph.container,'Commit Source');
+        assert.ok(graph.container.querySelector('.trellis-irrigation-source-form'));
+    }
+    input('flow').value = '';
+    input('pressure').value = '';
+    clickButton(graph.container,'Commit Source');
+    const source = api.__test.firstAssemblyPart(graph.getSelectionCell());
+    const profile = () => JSON.parse(source.getAttribute(api.attrs.ENDPOINT_PROFILE_JSON));
+    assert.equal(profile().usableFlowGpm,null);
+    assert.equal(profile().staticPressurePsi,null);
+    input('flow').value = '0';
+    input('pressure').value = '20 psi';
+    clickButton(graph.container,'Save Source');
+    assert.equal(profile().usableFlowGpm,null);
+    input('flow').value = '2,5';
+    input('pressure').value = '0';
+    clickButton(graph.container,'Save Source');
+    assert.equal(profile().usableFlowGpm,2.5);
+    assert.equal(profile().staticPressurePsi,0);
+    api.closeIrrigationMode();
+});
+
+test("bed device counts stay stable on both sides of a spacing boundary and on rotation", () => {
+    const { api } = loadPlugin();
+    const catalog = addDripTapeBomParts(sampleCatalog());
+    catalog.items.push(part("test_head","Spray","sprinkler","in_stock",1,1,0,"barb","1/2","","",
+        { flowGpm:0.1, minOperatingPressurePsi:15, maxOperatingPressurePsi:30 },undefined,true));
+    const recipe = { inletPartId:"half_barb_coupler",rowPartId:"poly_distribution_1_2",emitterPartId:"test_head",
+        rowTakeoffPartId:"barb_tee_1_2",rowEndCapPartId:"end_cap_1_2_barb",headerEndCapPartId:"end_cap_1_2_barb",emitterSpacingIn:18 };
+    for (const orientation of ["width","height"]) for (const [width,count] of [[1325.87,87],[1325.88,87],[1325.89,90]]) {
+        const geometry = orientation === "width" ? { width,height:150 } : { height:width,width:150 };
+        const bom = api.__test.computeBedTemplateBom(catalog,geometry,"overhead_sprinkler_block",3,orientation,recipe);
+        const qty = role => bom.recipe.resolvedBomParts.find(r => r.role === role).quantity;
+        assert.equal(qty('emitter_device'),count);
+        assert.equal(qty('supply_pipe'),1.5);
+        assert.equal(qty('row_takeoff'),3);
+        assert.equal(qty('row_end_cap'),3);
+        assert.equal(qty('header_end_cap'),1);
+        assert.ok(Math.abs(qty('row_line') - width * .03)<1e-8);
+        assert.ok(Math.abs(bom.demand.flowGpm - count / 10)<1e-8);
+    }
+});
+
+test("legacy paths preserve completed cost and deduplicate shared edges only until modern components exist", () => {
+    const { api, moduleCell } = loadPlugin();
+    const catalog = sampleCatalog();
+    const pipe = catalog.items.find(p=>p.id==='pipe_half');
+    pipe.unitCost = 2;
+    api.writeCatalog(moduleCell,catalog);
+    const generated = api.__test.createSourceAssembly(moduleCell,'Old source',{connectorType:'barb',nominalSize:'1/2'});
+    generated.source.value.setAttribute(api.attrs.GENERATED,'1');
+    const shared = {edgeId:'old',pipePartId:pipe.id,lengthFt:10};
+    moduleCell.value.setAttribute(api.attrs.PATHS_JSON,JSON.stringify({paths:[
+        {pipeSegments:[shared,{pipePartId:pipe.id,lengthFt:30,partState:'completed'}]}, {pipeSegments:[shared]}
+    ]}));
+    const before = api.buildBomRows(moduleCell);
+    assert.equal(before.rows[0].requiredQuantity,10);
+    assert.equal(before.completedRows[0].requiredQuantity,30);
+    const summary = api.readDashboardSummary(moduleCell);
+    assert.equal(summary.totalDesignValue,80);
+    assert.equal(summary.plannedDesignValue,20);
+    api.__test.createSourceAssembly(moduleCell,'Well',{connectorType:'barb',nominalSize:'1/2'});
+    assert.equal(api.buildBomRows(moduleCell).rows.length,0);
+});
+
+test("price-only revisions keep independent costs and use a single compatible balance", () => {
+    const { api, graph, moduleCell } = loadPlugin();
+    const catalog = sampleCatalog();
+    const filter = catalog.items.find(p=>p.id==='filter');
+    filter.cost = 10;
+    filter.stockQuantity = 1;
+    api.writeCatalog(moduleCell,catalog);
+    const older = api.__test.createPartAssembly(moduleCell,filter).partCell;
+    const saved = { getAttribute:key => key === 'trellis_reference_pin' ? 'old' :
+        key === api.attrs.CATALOG_JSON ? JSON.stringify(catalog) : null };
+    graph.__trellisReferences.scopeForConsumer = (garden,cell) => cell === older ? saved : garden;
+    const revised = JSON.parse(JSON.stringify(catalog));
+    const current = revised.items.find(p=>p.id==='filter');
+    current.cost = 20;
+    api.writeCatalog(moduleCell,revised);
+    api.__test.createPartAssembly(moduleCell,current);
+    const rows = api.buildBomRows(moduleCell).rows;
+    assert.equal(rows.length,2);
+    assert.equal(rows.reduce((sum,r)=>sum+r.shortageQuantity,0),1);
+    assert.equal(rows.reduce((sum,r)=>sum+r.totalCost,0),30);
+    filter.specs.pressureLossPsi = 8;
+    const old = api.buildBomRows(moduleCell).rows.find(r=>r.historical);
+    assert.equal(old.onHandQuantity,0);
+    assert.equal(old.shortageQuantity,1);
+    catalog.items = [];
+    assert.match(api.buildBomRows(moduleCell).issues.join(' '),/pinned/);
+});

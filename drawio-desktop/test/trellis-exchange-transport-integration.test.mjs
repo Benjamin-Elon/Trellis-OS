@@ -15,7 +15,7 @@ import { writeAtomic, writeImmutable } from "../src/main/trellis-syncthing-servi
 import { E, fixture, correctStock, channelFixture, sourcePortFixture, withSourcePolling, runtimeFixture } from './helpers/exchange-integration.mjs'; // CHANGE
 
 test('origin heads drain encrypted messages and activity into bounded pages and synchronize monotonic identity read progress', async t => { // NEW
-    const f = await fixture(t, { gift: true }); // NEW
+    const f = await fixture(t, { free: true }); // NEW
     const message = (index, actor = 'alice') => f.origin.commit('trade', 'private-message-' + index, digest('private-message-' + index), current => { const state = E.apply(current.state, { id: 'private-message-' + index, kind: 'message', target: 'trade', at: index + 10, data: { text: 'PRIVATE COORDINATION ' + index } }, { identityId: actor, can: garden => E.sameGarden(garden, f.gardens[actor].garden) }); return { ...current, state }; }); // NEW
     for (let index = 1; index <= 65; index++) await message(index); // NEW
     const current = await f.origin.read(); assert.equal(current.history.thread.count, 65); assert.equal(current.history.activity.count, 67); assert.deepEqual(current.state.threads.trade, []); assert.deepEqual(current.state.events, []); assert.deepEqual(current.state.operations, {}); // NEW
@@ -35,7 +35,7 @@ test('origin heads drain encrypted messages and activity into bounded pages and 
 }); // NEW
 
 test('terminal origin heads leave current checkpoints while permitted messages and read progress continue through the accepted archive root', async t => { // NEW
-    const f = await fixture(t, { gift: true }); // NEW
+    const f = await fixture(t, { free: true }); // NEW
     await assert.rejects(f.origin.commit('trade', 'archive-active', digest('archive-active'), current => ({ ...current, archived: true })), /Only terminal/); // NEW
     await f.origin.commit('trade', 'cancel-and-archive', digest('cancel-and-archive'), current => { const state = E.apply(current.state, { id: 'cancel-and-archive', kind: 'trade.cancel', target: 'trade', at: 10, data: {} }, { identityId: 'alice', can: garden => E.sameGarden(garden, f.alice.garden), releaseVerified: () => true }); return { ...current, state, archived: true }; }); // NEW
     await f.alice.store.checkpoint(); f.alice.restart(); const state = await f.alice.store.snapshot(); assert.equal(state.exchangeRecords.trade, undefined); assert.match(state.exchangeArchiveRoot, /^[a-f0-9]{64}$/); // NEW
@@ -49,7 +49,7 @@ test('terminal origin heads leave current checkpoints while permitted messages a
 }); // NEW
 
 test('accepted private delivery binds exact outcomes and device cursors in the existing encrypted owner through restart and retransmission', async t => { // NEW
-    const f = await fixture(t, { gift: true }), request = { id: 'member-message', identityId: 'bob', requestHash: digest('immutable signed member message') }, stream = { authorDeviceId: f.bob.deviceId, sequence: 1, previous: null, hash: digest('signed stream slot one') }; // NEW
+    const f = await fixture(t, { free: true }), request = { id: 'member-message', identityId: 'bob', requestHash: digest('immutable signed member message') }, stream = { authorDeviceId: f.bob.deviceId, sequence: 1, previous: null, hash: digest('signed stream slot one') }; // NEW
     let applied = 0; const change = async current => { // NEW
         applied++; const state = E.apply(current.state, { id: request.id, kind: 'message', target: 'trade', at: 30, data: { text: 'PRIVATE CHANNEL MESSAGE' } }, { identityId: 'bob', can: garden => E.sameGarden(garden, f.bob.garden) }); // NEW
         return { next: { ...current, state }, response: await f.alice.transport.seal({ operationId: request.id, state: 'accepted', text: 'PRIVATE CHANNEL RESULT' }, [await f.bob.transport.endpoint()], 'exchange-channel-trade') }; // NEW
@@ -70,7 +70,7 @@ test('accepted private delivery binds exact outcomes and device cursors in the e
 }); // NEW
 
 test('private delivery rechecks member access before acceptance, after encryption and before exact retry delivery', async t => { // NEW
-    const f = await fixture(t, { gift: true }), request = { id: 'private-access-change', identityId: 'bob', requestHash: digest('access-bound message') }, stream = { authorDeviceId: f.bob.deviceId, sequence: 1, previous: null, hash: digest('access-bound stream') }; // NEW
+    const f = await fixture(t, { free: true }), request = { id: 'private-access-change', identityId: 'bob', requestHash: digest('access-bound message') }, stream = { authorDeviceId: f.bob.deviceId, sequence: 1, previous: null, hash: digest('access-bound stream') }; // NEW
     const before = (await f.alice.store.snapshot()).sequence; let prepared = 0; // NEW
     const change = async current => { prepared++; const response = await f.alice.transport.seal({ accepted: true }, [await f.bob.transport.endpoint()], 'exchange-channel-trade'); return { next: current, response }; }; // NEW
     f.permittedHistory.delete('bob'); await assert.rejects(f.origin.acceptChannel(request, stream, change), /Current private/); assert.equal(prepared, 0); // NEW
@@ -83,7 +83,7 @@ test('private delivery rechecks member access before acceptance, after encryptio
 }); // NEW
 
 test('a lost accepted private reply recovers its exact ciphertext and cursor without repeating domain work', async t => { // NEW
-    const f = await fixture(t, { gift: true }), request = { id: 'lost-private-reply', identityId: 'bob', requestHash: digest('lost private reply') }, stream = { authorDeviceId: f.bob.deviceId, sequence: 1, previous: null, hash: digest('lost reply stream') }; // NEW
+    const f = await fixture(t, { free: true }), request = { id: 'lost-private-reply', identityId: 'bob', requestHash: digest('lost private reply') }, stream = { authorDeviceId: f.bob.deviceId, sequence: 1, previous: null, hash: digest('lost reply stream') }; // NEW
     const original = f.alice.store.commitExchange; let lost = true, response; // NEW
     f.alice.store.commitExchange = async (...args) => { const accepted = await original(...args); if (lost) { lost = false; throw Error('Connection lost after private acceptance.'); } return accepted; }; // NEW
     await assert.rejects(f.origin.acceptChannel(request, stream, async current => { response = await f.alice.transport.seal({ private: 'Exact accepted response' }, [await f.bob.transport.endpoint()], 'exchange-channel-trade'); return { next: current, response }; }), /Connection lost/); // NEW

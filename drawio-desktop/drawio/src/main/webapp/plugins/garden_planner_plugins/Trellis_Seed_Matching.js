@@ -98,7 +98,7 @@
     function mount({ panel, home, view, button, thumbnail, projects, communities, options, identityId, open, request, respond, shop }) {
         styles(); panel.classList.add('seed-scope');
         const summary = el('section',null,'seed-scope exchange-section'); home.before(summary);
-        const preferred = options.matchProjectId || options.garden?.diagramId || options.ui?.editor?.graph?.__trellisSharing?.context?.().diagramId;
+        const preferred = options.matchProjectId || options.garden?.diagramId || options.ui?.getCurrentFile?.()?.__trellisLibraryProject?.diagramId || options.ui?.editor?.graph?.__trellisSharing?.context?.().diagramId;
         let projectId = projects.find(g => g.diagramId === preferred)?.diagramId || projects[0]?.diagramId || '';
         let year = Number(options.year) || new Date().getFullYear(), communityId = options.communityId || '', generation = 0;
         let methodFilter='', result, filter = 0, selected, focused = false, disposed = false, timer, requested = options.seedKey;
@@ -145,10 +145,10 @@
             let pending=false;
             for (const o of suggestions.slice().sort((a,b)=>Number(a.uncertain)-Number(b.uncertain)||Number(!a.suggested)-Number(!b.suggested))) {
                 if (o.uncertain && !pending) { host.append(el('h4','Needs confirmation'));pending=true; }
-                const offer=o.offer, terms=offer.terms, price=terms.price;
+                const offer=o.offer, paid=o.category==='sale';
                 const hint=[offer.sourceName,offer.communityName,offer.area].filter(Boolean).join(' · ');
-                const action = actions(o.swap?'Review swap':o.alternative?'Review alternative':price?'Review purchase':'Review gift',()=>request(m,o,projectId),o===suggestions[0]);
-                const block=box('seed-stack seed-divider',row(line(o.seeds+' × '+(offer.name || r.name),hint),chip(price?price.amount+' '+price.currency:o.swap?'Reciprocal swap':'Gift','seed-good')));
+                const action = actions(o.swap?'Review swap':o.alternative?'Review alternative':paid?'Review purchase':'Review free seeds',()=>request(m,o,projectId),o===suggestions[0]);
+                const block=box('seed-stack seed-divider',row(line(o.seeds+' × '+(offer.name || r.name),hint),chip(o.swap?'Reciprocal swap':root.TrellisExchangeCore.seedTermsLabel(offer.terms),'seed-good')));
                 if (o.method) block.append(el('small',root.TrellisFulfillmentCore.describe(o.method)));
                 if (o.back) block.append(el('small','Return swap · '+root.TrellisFulfillmentCore.describe(o.back)));
                 if (o.alternative) block.append(el('small','Alternative for '+r.name+'. Review the allocation in Year Plan once agreed.'));
@@ -157,7 +157,7 @@
                     block.append(box('seed-pair',side('You receive',{name:offer.name || r.name},o.seeds),el('strong','⇄'),side('You offer',o.swap.stock,o.swap.seeds)),
                         el('small','This grower requested '+o.swap.want.seeds+'. You would have '+(o.swap.stock.spare-o.swap.seeds)+' spare seeds left.'));
                 }
-                if (price) block.append(el('small','Whole lot · '+(o.seeds-(o.suggested||o.useful))+' extra seeds'+(o.estimate?' · Estimated '+o.cost.toFixed(2)+' '+result.currency:o.cost==null?' · Conversion unavailable':'')));
+                if (paid) block.append(el('small','Whole lot · '+(o.seeds-(o.suggested||o.useful))+' extra seeds'+(o.estimate?' · Estimated '+o.cost.toFixed(2)+' '+result.currency:o.cost==null?' · Conversion unavailable':'')));
                 block.append(row(el('small',o.suggested?'Covers '+o.suggested+' seeds':o.uncertain?'Needs confirmation':'Another option'),action)); host.append(block);
             }
             if (m.kind==='shortage') {
@@ -317,7 +317,7 @@
                 if (source.unassignedIncoming || r.assignedIncoming) differences.append(el('small','Only received seeds can be sown. Cancelled agreements reopen the shortage.'));
                 count.max=r.usedAlternative+Math.min(r.required,current+source.spare+source.unassignedIncoming);
                 const n=count.valueAsNumber;
-                preview.textContent=count.checkValidity() ? Math.round(n*1000/Math.max(1,r.planned))/10+'% of '+r.planned+' planned seeds · '+Math.max(0,r.required-n+r.usedAlternative-r.free-r.incomingUsed-r.orders-r.manual)+' still needed' :
+                preview.textContent=count.checkValidity() ? Math.round(n*1000/Math.max(1,r.planned))/10+'% of '+r.planned+' planned seeds · '+Math.max(0,r.required-n+r.usedAlternative-r.free-r.incomingUsed-r.orders)+' still needed' :
                     'Assign between '+count.min+' and '+count.max+' uncommitted seeds.';
             }
             count.addEventListener('input',update);update();
@@ -384,7 +384,7 @@
             const schedule=tasks.filter(t=>core.key(t)===r.id);
             const sowingCount=Math.max(schedule.length,r.sowings.length+r.history.length);
             host.append(row(art(r,r.planned+' seeds planned · '+(sowingCount?sowingCount+' sowing'+(sowingCount===1?'':'s')+' · ':'')+year,thumbnail),chip(r.shortage?r.shortage+' short':r.spare?r.spare+' spare':'Covered')),
-                bar([['In stock',r.available+r.manual,'#49855b'],['Incoming',r.incomingUsed+r.orders,'#4a82c5'],['Substitute',r.assigned+r.assignedIncoming,'#d89530'],['Still needed',r.shortage,'#b0a597']]));
+                bar([['In stock',r.available,'#49855b'],['Incoming',r.incomingUsed+r.orders,'#4a82c5'],['Substitute',r.assigned+r.assignedIncoming,'#d89530'],['Still needed',r.shortage,'#b0a597']]));
             const choices=rows.filter(c=>c.cropRef===r.cropRef && c.id!==r.id && (c.spare || c.unassignedIncoming || r.assignment && core.key(r.assignment.source)===c.id));
             if(r.assignment || choices.length && snapshot.plans[year] && r.planned) {
                 const info=box('seed-note',row(line('Annual substitution',r.assignment?r.assignment.seeds+' '+name(r.assignment.source)+' · '+percent(r)+' of '+r.planned+' planned seeds':'Choose a variety in stock or agreed for delivery.'),

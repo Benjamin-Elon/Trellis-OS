@@ -2,6 +2,7 @@
 const { guardConsole, recordFailure, save } = require('./electron-fixture-log.cjs');
 guardConsole();
 const { app } = require('electron');
+app.trellisDisposableFixture = true; // The shared test process must never wait for interactive onboarding.
 const { GRACEFUL_SHUTDOWN_MS } = require('./electron-shutdown.cjs');
 const { channel } = require('node:diagnostics_channel');
 const directory = process.env.TRELLIS_FIXTURE_LOG_DIR;

@@ -39,7 +39,7 @@
             if (!rows.has(id)) {
                 const [cropRef, varietyRef] = JSON.parse(id);
                 rows.set(id, { id, cropRef, varietyRef, name: names[id] || item.name || varietyRef || cropRef, planned: 0, sowings: [], history: [],
-                    stock: 0, reserved: 0, entered: false, deliveries: [], assigned: 0, assignedIncoming: 0, usedAlternative: 0, incoming: 0, pending: 0, orders: 0, manual: 0, packs: [] });
+                    stock: 0, reserved: 0, entered: false, deliveries: [], assigned: 0, assignedIncoming: 0, usedAlternative: 0, incoming: 0, pending: 0, orders: 0, packs: [] });
             }
             return rows.get(id);
         };
@@ -120,18 +120,17 @@
         for (const r of bom.rows) if (r.section === 'seeds') {
             const row = index.get(key(r)); if (!row) continue;
             row.orders += r.onOrder;
-            if (r.manual) row.manual += r.available;
-            row.shortage = Math.max(0, row.shortage - r.onOrder - (r.manual ? r.available : 0));
+            row.shortage = Math.max(0, row.shortage - r.onOrder);
         }
         for (const p of bom.purchases) if (p.section === 'seeds') {
             index.get(key(p.product))?.packs.push({ supplier: p.supplier, product: p.product.name, packs: p.packs, size: p.product.packQuantity, estimate: p.estimate, currency: p.currency });
         }
         return rows;
     }
-    const priority = { gift: 0, barter: 1, sale: 2 };
+    const priority = { free: 0, barter: 1, sale: 2 };
     function rank(a,b) {
         return b.useful - a.useful || a.extra - b.extra ||
-            Number(a.cost == null) - Number(b.cost == null) || (a.cost ?? 0) - (b.cost ?? 0) || priority[a.offer.terms.kind] - priority[b.offer.terms.kind] ||
+            Number(a.cost == null) - Number(b.cost == null) || (a.cost ?? 0) - (b.cost ?? 0) || priority[a.category] - priority[b.category] ||
             compare(a.offer.sourceName || a.offer.owner,b.offer.sourceName || b.offer.owner) || compare(a.offer.id,b.offer.id);
     }
     function match({ preferences, receiveBy, farm, rows, offers, wants, identityId, projectId, deliveries = [], currency, rates = {} }) {
@@ -155,8 +154,8 @@
                 const linked = offer.wantId && posted.find(w=>w.communityId===offer.communityId && w.id===offer.wantId);
                 if (want && (offer.communityId!==want.communityId || offer.wantId && linked!==want)) continue;
                 if (offer.wantId && (!linked || !unfilled(linked) || !want && key(linked)!==row.id)) continue;
-                const terms = offer.terms;
-                if (!terms || !Object.hasOwn(priority, terms.kind)) continue;
+                const terms = offer.terms, category = root.TrellisExchangeCore.seedTermsKind(terms);
+                if (!category) continue;
                 const swap = terms.kind === 'barter' && responses.find(r => r.want.owner === offer.owner && r.want.communityId === offer.communityId && r.want.garden.diagramId === offer.garden.diagramId);
                 if (terms.kind === 'barter' && !swap) continue;
                 const F = globalThis.TrellisFulfillmentCore, price = terms.price, code = price?.currency || offer.fulfillment?.currency || currency;
@@ -175,8 +174,8 @@
                 const cost = amount === 0 ? 0 : rate && Number.isFinite(amount) ? amount * rate : null;
                 const alternative = !!row.varietyRef && row.varietyRef !== (offer.varietyRef || '');
                 if (want && alternative && !linked) continue;
-                if ((want || linked) && terms.kind === 'sale' && offer.seeds > unfilled(want || linked)) continue;
-                candidates.push({ offer, want:linked || null, swap: swap || null, alternative, method, back, uncertain, cost, estimate: cost != null && code !== currency });
+                if ((want || linked) && category === 'sale' && offer.seeds > unfilled(want || linked)) continue;
+                candidates.push({ offer, category, want:linked || null, swap: swap || null, alternative, method, back, uncertain, cost, estimate: cost != null && code !== currency });
             }
             let left = shortage;
             const options = [], used = new Set();
@@ -185,7 +184,7 @@
                 if (!left) break;
                 const score = c => {
                     const useful = Math.min(left, c.offer.seeds, c.want ? unfilled(c.want) : Infinity);
-                    return { ...c, useful, extra: c.offer.seeds - useful };
+                    return { ...c, useful, extra: c.category === 'sale' ? c.offer.seeds - useful : 0 };
                 };
                 let sorted = candidates.filter(c => !c.uncertain && c.alternative === alternative).map(score).sort(rank);
                 for (let i = 0; i < sorted.length; i++) {
@@ -197,14 +196,14 @@
                     const c = sorted[i];
                     const pool = JSON.stringify([c.offer.owner,c.offer.garden.diagramId,key(c.offer)]);
                     const useful = used.has(pool) ? 0 : Math.min(left,c.useful);
-                    const seeds = c.offer.terms.kind === 'sale' ? c.offer.seeds : useful || c.useful;
+                    const seeds = c.category === 'sale' ? c.offer.seeds : useful || c.useful;
                     options.push({ ...c, seeds, suggested: useful });
                     used.add(pool); left -= useful;
                 }
             }
             for (const c of candidates.filter(c => c.uncertain)) {
                 const useful = Math.min(shortage,c.offer.seeds,c.want ? unfilled(c.want) : Infinity);
-                options.push({ ...c, seeds:c.offer.terms.kind === 'sale' ? c.offer.seeds : useful, useful, suggested:0 });
+                options.push({ ...c, seeds:c.category === 'sale' ? c.offer.seeds : useful, useful, suggested:0 });
             }
             if (options.length || !want && row.packs?.length) result.push({ kind: want ? 'personal' : 'shortage', row, want, shortage, options, remaining: left });
         }

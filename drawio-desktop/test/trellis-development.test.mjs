@@ -22,6 +22,20 @@ test('only an interactive development launch can request a restart of this check
     assert.equal(handleDevelopmentRestart({ ...request, id: '../bad' }, {}), true);
 });
 
+test('development Exchange flags reach only the development process and leave document arguments intact', async () => {
+    for (const mode of ['populate', 'reset', undefined]) {
+        const args = mode ? ['--' + mode + '-exchange', 'garden.drawio'] : ['garden.drawio'];
+        const status = await runDevelopmentSession(args, (files, env) => {
+            assert.deepEqual(files, ['garden.drawio']);
+            assert.equal(env.TRELLIS_DEVELOPMENT_MARKET, mode);
+            const child = new EventEmitter();
+            setImmediate(() => { child.emit('message', 'trellis:owned'); child.emit('close', 0); });
+            return child;
+        }, new EventEmitter());
+        assert.equal(status, 0);
+    }
+});
+
 test('Windows console Ctrl+C shares pending quit, allows retry after cancel and restores input', async () => {
     const terminal = Object.assign(new EventEmitter(), { platform: 'win32' });
     const input = terminal.stdin = Object.assign(new EventEmitter(), {

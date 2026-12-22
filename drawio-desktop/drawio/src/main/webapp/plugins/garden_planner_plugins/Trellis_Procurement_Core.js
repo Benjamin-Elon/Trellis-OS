@@ -1,4 +1,4 @@
-/** Supplier catalogues, purchasing projections and starter stock. Pure, shared by native acceptance and UI. */ // NEW
+/** Supplier catalogues, purchasing projections and owner stock. Pure, shared by native acceptance and UI. */ // NEW
 (function (root) { // NEW
     'use strict'; // NEW
     const SECTIONS = ['irrigation', 'seeds', 'starters'], clone = value => JSON.parse(JSON.stringify(value)); // NEW
@@ -46,21 +46,272 @@
         for (const log of [usage, reservations]) { assert(log && typeof log === 'object' && !Array.isArray(log) && Object.keys(log).length <= 10000, 'Invalid starter accounting log.'); for (const key of Object.keys(log)) id(key); } // NEW
         return { version: 1, items, usage: clone(usage), reservations: clone(reservations), initialized: value.initialized === true }; // NEW
     } // NEW
-    function empty() { return { version: 1, catalogues: [], adopted: [], history: [], defaults: selections(), overrides: {}, mappings: {}, manual: {}, orders: [], starters: starterStock() }; } // NEW
+    // Quantities on order and in the owner account use material units. Round only
+    // the floating point residue that accumulates when measuring lengths in feet.
+    const units = n => Number(n.toFixed(9));
+    function ordered(line) {
+        return number(units(line.quantity * line.product.packQuantity), 'ordered quantity', line.product.unit !== 'm');
+    }
+    function receiptChange(order, line, received, correcting) {
+        assert(order.status === 'ordered' || correcting && order.status === 'received', 'Choose a placed order for this delivery.');
+        const total = ordered(line);
+        number(received, 'cumulative received quantity', line.product.unit !== 'm');
+        assert(received <= total && units(received) === received, 'Receipt exceeds the order or supported precision.');
+        const delta = units(received - line.received);
+        assert(correcting ? delta < 0 : delta >= 0, correcting ? 'Enter a smaller corrected total.' : 'Use Correct receipt to reduce a delivery.');
+        return { total, delta, remaining: units(total - received) };
+    }
+    const materialIds = new Map();
+    function irrigationMaterial(part) {
+        const R = root.TrellisReferenceCore;
+        const key = R.canonical({ category: part.category || '', connectors: part.connectors || {}, specs: part.specs || {} });
+        if (materialIds.size > 4096) materialIds.clear();
+        if (!materialIds.has(key)) materialIds.set(key, 'irrigation:' + R.snapshotDigest(key));
+        const ref = materialIds.get(key);
+        const unit = ['pipe_tubing', 'drip_tape', 'dripline'].includes(part.category) ? 'm' : 'each';
+        return { section: 'irrigation', ref, varietyRef: '', unit, name: part.name || part.id };
+    }
+    function irrigationStock(value = {}) {
+        const items = unique(list(value.items || [], 10000).map(row => {
+            const ref = id(row.ref), unit = row.unit;
+            assert(/^irrigation:[a-f0-9]{64}$/.test(ref) && ['each', 'm'].includes(unit), 'Invalid irrigation material.');
+            number(Math.abs(row.quantity), 'irrigation balance', unit === 'each');
+            assert(Number.isFinite(row.quantity), 'Invalid irrigation balance.');
+            return { id: ref, ref, unit, name: text(row.name, 'part name'), quantity: row.quantity, initialized: row.initialized === true };
+        }));
+        const usage = value.usage || {};
+        assert(typeof usage === 'object' && !Array.isArray(usage), 'Invalid irrigation usage.');
+        for (const [key, entries] of Object.entries(usage)) {
+            id(key);
+            for (const entry of list(entries)) { id(entry.ref); number(entry.quantity, 'installation usage'); }
+        }
+        return { items, usage: clone(usage) };
+    }
+    /** On hand is the physical balance, before allocating any of it to plans. */
+    function balances(workspace) {
+        const result = {};
+        for (const row of workspace.seeds.items) if (row.stockEntered !== false || row.seeds)
+            result[resource({ section: 'seeds', ref: row.cropRef, varietyRef: row.varietyRef })] = row.seeds;
+        for (const row of workspace.procurement.starters.items)
+            result[resource({ section: 'starters', ref: row.cropRef, varietyRef: row.varietyRef })] = row.plants;
+        for (const row of workspace.procurement.irrigation.items)
+            result[resource({ section: 'irrigation', ref: row.ref })] = row.quantity;
+        return result;
+    }
+
+    /** Runs only on the private copy made by the owner workspace reducer. */
+    function applyStock(workspace, command, references) {
+        const state = workspace.procurement, data = command.data || {}, set = command.action === 'stock.set';
+        let target, change, selected, line;
+        if (set) {
+            target = { section: section(data.section), ref: id(data.ref), varietyRef: data.varietyRef || '', unit: data.unit };
+        } else {
+            const correcting = command.action === 'order.correctReceipt';
+            assert(correcting || command.action === 'order.receive', 'Unsupported receipt.');
+            selected = state.orders.find(row => row.id === data.id);
+            line = selected?.lines.find(row => row.id === data.lineId);
+            assert(line, 'Order line is unavailable.');
+            change = receiptChange(selected, line, data.received, correcting);
+            if (!change.delta) return;
+            target = { section: line.section, ...line.product };
+        }
+        const { ref, varietyRef, unit } = target, S = root.TrellisSeedsCore;
+        const quantity = (old, committed = 0) => {
+            if (set) return number(data.quantity, 'on-hand quantity', unit !== 'm');
+            const next = units(old + change.delta);
+            assert(change.delta > 0 || next >= committed, 'This correction would remove stock already used or reserved. Review inventory and commitments first.');
+            return next;
+        };
+        if (target.section === 'irrigation') {
+            const R = root.TrellisReferenceCore, stock = state.irrigation;
+            let row = stock.items.find(item => item.ref === ref);
+            if (!row) {
+                let material;
+                for (const store of references || []) {
+                    material = R.catalog(store.version === 2 ? R.resolveReference(store) : store, 'irrigation_catalog_json')?.items?.map(irrigationMaterial).find(item => item.ref === ref);
+                    if (material) break;
+                }
+                assert(material, 'Choose an accepted irrigation part before updating stock.');
+                row = { ...material, id: ref, quantity: 0, initialized: false };
+                stock.items.push(row);
+            }
+            assert(!varietyRef && unit === row.unit, 'Review the irrigation material and unit.');
+            row.quantity = quantity(row.quantity);
+        } else {
+            const item = { cropRef: ref, varietyRef }, key = stockKey(item);
+            S.validateDefinitions([item], references);
+            if (target.section === 'seeds') {
+                assert(unit === 'seed', 'Enter the number of seeds.');
+                let row = workspace.seeds.items.find(r => stockKey(r) === key);
+                if (!row) { row = { ...item, seeds: 0, unit: 'seed', seedsPerUnit: 1 }; workspace.seeds.items.push(row); }
+                let protectedSeeds = 0;
+                if (change?.delta < 0) {
+                    const status = S.planningStatus(workspace.seeds, workspace.plans, references);
+                    assert(status.protectionKnown, 'Review published seed requirements before correcting this receipt.');
+                    const balance = status.availability.find(r => stockKey(r) === key);
+                    protectedSeeds = balance.reserved + balance.planned;
+                }
+                row.seeds = quantity(row.seeds, protectedSeeds);
+                row.stockEntered = true;
+                workspace.seeds = S.normalize(workspace.seeds);
+            } else {
+                assert(unit === 'plant', 'Enter the number of starter plants.');
+                const stock = state.starters;
+                let row = stock.items.find(r => r.id === key);
+                if (!row) { row = { ...item, id: key, name: target.name || data.name || ref, plants: 0, initialized: false }; stock.items.push(row); }
+                const held = Object.values(stock.reservations).filter(r => r.key === key).reduce((sum, r) => sum + r.quantity, 0);
+                row.plants = quantity(row.plants, held);
+            }
+        }
+        if (line) {
+            line.received = data.received;
+            if (selected.status === 'received') selected.status = 'ordered';
+        }
+        workspace.procurement = normalize(state);
+    }
+    /** A single interpretation of the design feeds purchases and installation usage.
+     * Part IDs belong to the garden. A material's specification identifies its stock. */
+    function irrigationFacts(garden, children, refs) {
+        const R = root.TrellisReferenceCore, rows = new Map(), materials = new Map(), definitions = new Map();
+        const warnings = [], jobs = new Map(), unresolvedJobs = new Set();
+        const parse = raw => raw ? JSON.parse(raw) : null;
+        function parts(pin) {
+            if (!definitions.has(pin)) {
+                const catalog = refs && R.catalog(refs, 'irrigation_catalog_json', pin || refs.current);
+                const parts = new Map();
+                for (const part of catalog?.items || []) {
+                    const item = irrigationMaterial(part);
+                    parts.set(part.id, item);
+                    materials.set(item.ref, item);
+                }
+                definitions.set(pin, parts);
+            }
+            return definitions.get(pin);
+        }
+        parts(null);
+        const byKey = new Map(children.map(cell => [cell.key, cell]));
+        function pin(cell) {
+            const seen = new Set();
+            while (cell && cell.key !== garden.key && !seen.has(cell.key)) {
+                const value = cell.attributes?.[R.PIN];
+                if (value) return value;
+                seen.add(cell.key);
+                cell = byKey.get(cell.parent);
+            }
+            return null;
+        }
+        function visit(cell, status, entries) {
+            const completed = status === 'completed', used = new Map();
+            // A takeoff divides one installed run into several edges. Keep the
+            // original usage key through the split and its inverse (graph undo).
+            const origin = cell.attributes?.irrigation_pipe_edge === '1' && cell.attributes.irrigation_installation_origin;
+            const key = JSON.stringify([garden.key, origin ? JSON.stringify([garden.pageId, origin]) : cell.key]);
+            let unresolved = false;
+            for (const entry of entries) {
+                let item;
+                try { item = parts(pin(cell)).get(entry.partId); }
+                catch (_) { /* A broken pin must never charge the current replacement. */ }
+                if (!item) {
+                    warnings.push(garden.name + ' · Review the accepted irrigation definition for ' + entry.partId);
+                    unresolved = true;
+                    continue;
+                }
+                const missing = !!entry.issue || !Number.isFinite(entry.quantity) || entry.quantity < 0 ||
+                    (item.unit === 'each' ? entry.unit !== 'each' || !Number.isSafeInteger(entry.quantity) : !['m','ft'].includes(entry.unit));
+                const amount = missing ? 0 : units(entry.quantity * (entry.unit === 'ft' ? 0.3048 : 1));
+                const issue = missing ? 'Open irrigation BOM to review the saved route length or part quantity' : '';
+                if (missing) { warnings.push(garden.name + ' · ' + item.name + ' · ' + issue); unresolved = true; }
+                if (completed) {
+                    used.set(item.ref, units((used.get(item.ref) || 0) + amount));
+                } else {
+                    const rowId = JSON.stringify([garden.key, 'irrigation', entry.partId, item.ref]);
+                    const row = rows.get(rowId) || { ...item, id: rowId, partId: entry.partId, gardenKey: garden.key, garden: garden.name, quantity: 0, issue: '' };
+                    row.quantity = units(row.quantity + amount);
+                    if (entry.allowanceM) row.allowanceM = units((row.allowanceM || 0) + entry.allowanceM);
+                    row.issue ||= issue;
+                    rows.set(rowId, row);
+                }
+            }
+            // A failed measurement cannot undo a previous debit.
+            if (unresolved && completed) unresolvedJobs.add(key);
+            if (!jobs.has(key)) jobs.set(key, new Map());
+            const combined = jobs.get(key);
+            for (const [ref, quantity] of used) combined.set(ref, units((combined.get(ref) || 0) + quantity));
+        }
+        const each = partId => ({ partId, quantity: 1, unit: 'each' });
+        if (!garden.attributes.irrigation_paths_json && !children.some(c => c.attributes.irrigation_assembly || c.attributes.irrigation_component || c.attributes.irrigation_endpoint || c.attributes.irrigation_pipe_edge)) {
+            return { materials: [...materials.values()], requirements: [], installations: [], warnings };
+        }
+        const irrigation = root.TrellisIrrigationCore;
+        const net = irrigation.savedNetwork(garden, children, root.TrellisSpatial.metresPerUnit);
+        let modern = false;
+        for (const cell of children) {
+            const a = cell.attributes;
+            if (a.irrigation_generated === '1') continue;
+            if (a.irrigation_assembly === '1' && a.irrigation_assembly_type === 'bed') {
+                modern = true;
+                const recipe = net.beds.get(cell.key);
+                if (recipe) visit(cell, recipe.partState || a.irrigation_part_state, irrigation.recipeMaterials(recipe));
+                else warnings.push(garden.name + ' · Review the bed irrigation layout.');
+            } else if (a.irrigation_pipe_edge === '1') {
+                modern = true;
+                const edge = net.byEdge.get(cell.id);
+                visit(cell, a.irrigation_part_state, [{ partId: a.irrigation_pipe_part_id, quantity: edge?.purchaseM, unit: 'm', allowanceM: edge?.allowanceM }]);
+            } else if (a.irrigation_endpoint === '1' || a.irrigation_component === '1') {
+                modern = true;
+                if (a.irrigation_catalog_part_id) visit(cell, a.irrigation_part_state, [each(a.irrigation_catalog_part_id)]);
+            }
+        }
+        if (!modern) {
+            const stored = parse(garden.attributes.irrigation_paths_json);
+            const paths = Array.isArray(stored) ? stored : stored?.paths || [];
+            irrigation.legacyMaterials(paths).forEach((entry, index) => {
+                visit({ key: JSON.stringify(['legacy', index]) }, entry.state, [entry]);
+            });
+        }
+        const installations = [];
+        for (const [id, parts] of jobs) if (!unresolvedJobs.has(id))
+            installations.push({ id, parts: [...parts].map(([ref, quantity]) => ({ ref, quantity })) });
+        return { materials: [...materials.values()], requirements: [...rows.values()], installations, warnings };
+    }
+    function reconcileIrrigation(input, installations) {
+        const state = irrigationStock(input);
+        if (!state.items.length) return state;
+        const byRef = new Map(state.items.map(row => [row.ref, row]));
+        for (const job of installations) {
+            const before = state.usage[job.id] || [], after = job.parts.filter(part => byRef.has(part.ref));
+            // Reopening returns the original material. Replacing it or changing a
+            // measured route charges only the difference. Deletion means discard.
+            for (const part of before) {
+                const item = byRef.get(part.ref);
+                if (item) item.quantity = units(item.quantity + part.quantity);
+            }
+            for (const part of after) {
+                const item = byRef.get(part.ref);
+                if (item.initialized) item.quantity = units(item.quantity - part.quantity);
+            }
+            if (after.length) state.usage[job.id] = clone(after);
+            else delete state.usage[job.id];
+        }
+        for (const item of state.items) item.initialized = true;
+        return state;
+    }
+    function empty() { return { version: 2, catalogues: [], adopted: [], history: [], defaults: selections(), overrides: {}, mappings: {}, orders: [], starters: starterStock(), irrigation: irrigationStock() }; } // NEW
     function normalize(value) { // NEW
         if (!value) return empty(); // NEW
-        assert(value.version === 1 && Object.keys(value).every(key => ['version', 'catalogues', 'adopted', 'history', 'defaults', 'overrides', 'mappings', 'manual', 'orders', 'starters'].includes(key)), 'Unsupported purchasing data.'); // NEW
-        const result = { ...empty(), ...clone(value), catalogues: unique(list(value.catalogues || [], 100).map(catalogue)), adopted: unique(list(value.adopted || [], 100).map(catalogue)), history: list(value.history || [], 1000).map(catalogue), defaults: selections(value.defaults), starters: starterStock(value.starters) }; // NEW
-        for (const map of [result.overrides, result.mappings, result.manual]) assert(map && typeof map === 'object' && !Array.isArray(map) && Object.keys(map).length <= 10000, 'Invalid purchasing settings.'); // NEW
+        assert(value.version === 2 && Object.keys(value).every(key => ['version', 'catalogues', 'adopted', 'history', 'defaults', 'overrides', 'mappings', 'orders', 'starters', 'irrigation'].includes(key)), 'Unsupported purchasing data.'); // NEW
+        const result = { ...empty(), ...clone(value), catalogues: unique(list(value.catalogues || [], 100).map(catalogue)), adopted: unique(list(value.adopted || [], 100).map(catalogue)), history: list(value.history || [], 1000).map(catalogue), defaults: selections(value.defaults), starters: starterStock(value.starters), irrigation: irrigationStock(value.irrigation) }; // NEW
+        for (const map of [result.overrides, result.mappings]) assert(map && typeof map === 'object' && !Array.isArray(map) && Object.keys(map).length <= 10000, 'Invalid purchasing settings.'); // NEW
         for (const [key, selected] of Object.entries(result.overrides)) { id(key); result.overrides[key] = selections(selected); } // NEW
-        for (const [key, qty] of Object.entries(result.manual)) { id(key); number(qty, 'available quantity'); } // NEW
         result.orders = unique(list(value.orders || [], 1000).map(order)); // NEW
         return result; // NEW
     } // NEW
     function order(value) { // NEW
         const result = { id: id(value.id), supplier: text(value.supplier, 'supplier'), currency: text(value.currency, 'currency', 3), status: value.status || 'draft', reference: String(value.reference || '').slice(0, 500), baseRevision: value.baseRevision == null ? null : id(value.baseRevision), lines: unique(list(value.lines).map(line => { // CHANGE: order identity retains the exact reviewed owner revision for lost-reply recovery.
-            const row = { id: id(line.id), catalogueId: id(line.catalogueId), product: product(line.product), section: section(line.section), quantity: number(line.quantity, 'ordered pack quantity', true), received: number(line.received || 0, 'received material quantity'), reconciled: number(line.reconciled || 0, 'reconciled material quantity'), allocations: list(line.allocations).map(allocation => ({ key: id(allocation.key), gardenKey: id(allocation.gardenKey), quantity: number(allocation.quantity, 'garden allocation') })) }; // NEW
-            assert(row.product.packQuantity !== null && row.quantity > 0 && row.received <= row.quantity * row.product.packQuantity && row.reconciled <= row.received, 'Receipt exceeds the ordered material quantity.'); // NEW
+            const row = { id: id(line.id), catalogueId: id(line.catalogueId), product: product(line.product), section: section(line.section), quantity: number(line.quantity, 'ordered pack quantity', true), received: number(line.received ?? 0, 'received material quantity', line.product.unit !== 'm'), allocations: list(line.allocations).map(allocation => ({ key: id(allocation.key), gardenKey: id(allocation.gardenKey), quantity: number(allocation.quantity, 'garden allocation') })) }; // NEW
+            assert(row.product.packQuantity !== null && row.quantity > 0 && row.received <= ordered(row), 'Receipt exceeds the ordered material quantity.'); // NEW
+            assert(row.section === 'seeds' ? row.product.unit === 'seed' : row.section === 'starters' ? row.product.unit === 'plant' : ['m', 'each'].includes(row.product.unit), 'The order unit does not match its material.');
+            assert(value.status !== 'draft' || row.received === 0, 'Drafts cannot include deliveries.');
             assert(row.allocations.reduce((n, item) => n + item.quantity, 0) <= row.quantity * row.product.packQuantity + 1e-8, 'Garden allocations exceed the order.'); // NEW
             return row; // NEW
         })) }; // NEW
@@ -110,46 +361,58 @@
         } else if (command.action === 'mapping.set') { // NEW
             const key = id(data.key); // NEW
             if (!data.mapping) delete state.mappings[key]; else state.mappings[key] = { catalogueId: id(data.mapping.catalogueId), productId: id(data.mapping.productId), revision: number(data.mapping.revision, 'selected catalogue revision', true) }; // NEW
-        } else if (command.action === 'manual.set') state.manual[id(data.key)] = number(data.quantity, 'available quantity'); // NEW
-        else if (command.action === 'starters.save') { // NEW
+        } else if (command.action === 'starters.save') { // NEW
             const priorItems = state.starters.items; // NEW
             assert(priorItems.every(old => old.plants === 0 || data.items.some(item => stockKey(item) === old.id)), 'Reduce a starter balance to zero before removing its stock record.'); // NEW
             state.starters = starterStock({ ...state.starters, items: data.items.map(item => ({ ...item, initialized: priorItems.find(old => old.id === stockKey(item))?.initialized || false })) }); // CHANGE
-            if (Object.values(state.manual).some(quantity => quantity > 0) && data.confirmManual !== true && state.starters.items.some(item => !input?.starters?.items?.some(old => stockKey(old) === stockKey(item)))) assert(false, 'Review manual availability before adding a stock record; confirm the inventory includes those starters.'); // CHANGE
         } else if (command.action === 'starter.adjust') { // NEW
             const row = state.starters.items.find(item => item.id === data.id); assert(row, 'Choose a starter stock record.'); // NEW
             row.plants = number(row.plants + data.delta, 'starter balance', true); // NEW
+        } else if (command.action === 'orders.match') {
+            // One workspace edit commits reviewed revisions and every private draft.
+            for (const source of list(data.adoptions, 100)) {
+                const next = catalogue(source);
+                assert(!next.withdrawn && ![...state.catalogues, ...state.adopted].some(row => row.id === next.id), 'Review the selected catalogue again.');
+                state.adopted.push(next);
+            }
+            assert(list(data.orders, 1000).length, 'Choose a supplier basket.');
+            for (const draft of data.orders) {
+                const next = order({ ...draft, status: 'draft' });
+                assert(next.lines.length && !state.orders.some(row => row.id === next.id), 'Review the supplier draft identities.');
+                state.orders.push(next);
+            }
         } else if (command.action === 'order.create') { // NEW
             const next = order({ ...data, status: 'draft' }); assert(!state.orders.some(row => row.id === next.id), 'Order identity already exists.'); state.orders.push(next); // NEW
         } else if (command.action === 'order.update') { // NEW
             const row = state.orders.find(item => item.id === data.id); assert(row, 'Order is unavailable.'); // NEW
+            assert(!['received', 'reconcile', 'stockReviewed'].some(key => own(data, key)), 'Use Record receipt or Correct receipt to update inventory.');
             if (data.reference !== undefined) row.reference = text(data.reference || '—', 'order reference', 500); // NEW
             if (data.status) { // NEW
-                assert(row.status !== 'cancelled' && ['ordered', 'cancelled', 'received'].includes(data.status), 'Cannot reopen a cancelled order.'); // NEW
-                assert(data.status !== 'received' || row.lines.every(line => line.received === line.quantity * line.product.packQuantity), 'Record all deliveries before completing the order.'); // NEW
+                assert(row.status === 'draft' && ['ordered', 'cancelled'].includes(data.status) || row.status === 'ordered' && ['cancelled', 'received'].includes(data.status), 'This order cannot change to the selected status.'); // NEW
+                assert(data.status !== 'received' || row.lines.every(line => line.received === ordered(line)), 'Record all deliveries before completing the order.'); // NEW
                 row.status = data.status; // NEW
             } // NEW
             if (data.lineId) { // NEW
                 const line = row.lines.find(item => item.id === data.lineId); assert(line, 'Order line is unavailable.'); // NEW
-                if (data.quantity !== undefined) { assert(row.status === 'draft', 'Only a draft order may change its pack quantity.'); line.quantity = number(data.quantity, 'ordered pack quantity', true); } // NEW
-                if (data.received !== undefined || data.reconcile === true) assert(row.status !== 'draft', 'Place the order before recording a receipt.'); // CHANGE
-                if (data.received !== undefined) { const qty = number(data.received, 'cumulative received quantity'); assert(qty >= line.received, 'Use an inventory correction for a recorded delivery.'); line.received = qty; } // NEW
-                if (data.reconcile === true) { assert(data.stockReviewed === true, 'Confirm the inventory has been updated before reconciling.'); line.reconciled = line.received; } // NEW
+                if (data.quantity !== undefined) {
+                    assert(row.status === 'draft', 'Only a draft order may change its pack quantity.');
+                    line.quantity = number(data.quantity, 'ordered pack quantity', true);
+                    if (row.fulfillment && data.fulfillment) row.fulfillment = data.fulfillment;
+                }
             } // NEW
         } else assert(false, 'Unsupported purchasing action.'); // NEW
         return normalize(state); // NEW
     } // NEW
     /** Cumulative receipt counters make retries safe; accepted workspace revisions fence conflicting edits. */ // NEW
     function orderCoverage(pools, requirement, shortage) { // CHANGE: coverage is allocated after physical stock, once per outstanding order line.
-        let outstanding = 0, reconciliation = false; // NEW
+        let outstanding = 0; // NEW
         for (const pool of pools) { // NEW
             const line = pool.line; // NEW
-            if (line.section !== requirement.section || line.product.ref !== requirement.ref || line.product.varietyRef !== String(requirement.varietyRef || '') || line.product.unit !== requirement.unit || !line.allocations.some(row => row.gardenKey === requirement.gardenKey)) continue; // NEW
-            reconciliation ||= line.received > line.reconciled; // NEW
+            if (line.section !== requirement.section || line.product.ref !== requirement.ref || line.product.varietyRef !== String(requirement.varietyRef || '') || line.product.unit !== requirement.unit) continue; // NEW
             const assigned = Math.min(pool.remaining, Math.max(0, shortage - outstanding)); // NEW
-            outstanding += assigned; pool.remaining -= assigned; // NEW
+            outstanding = units(outstanding + assigned); pool.remaining = units(pool.remaining - assigned); // NEW
         } // NEW
-        return { outstanding, reconciliation }; // NEW
+        return { outstanding }; // NEW
     } // NEW
     function availableCatalogues(state, shared = []) { // NEW
         const all = new Map(shared.map(row => [row.id, catalogue(row)])); // NEW
@@ -161,16 +424,16 @@
     function purchaseId(supplier, currency, product, project='') { return JSON.stringify([...(project?[project]:[]),supplier, currency, product.sku, product.ref, product.varietyRef, product.unit, product.packQuantity, product.price]); } // NEW
     function bom(input, requirements, shared = [], stock = {}, projectDefaults, delivery) { // NEW
         const state = normalize(input), catalogues = availableCatalogues(state, shared), remainingStock = new Map(), rows = [], groups = new Map(); // NEW
-        const pools = state.orders.filter(order => order.status !== 'draft').flatMap(order => order.lines.map(line => ({ line, remaining: order.status === 'cancelled' ? 0 : Math.max(0, line.quantity * line.product.packQuantity - line.received) }))); // NEW
+        const pools = state.orders.filter(order => order.status === 'ordered').flatMap(order => order.lines.map(line => ({ line, remaining: units(ordered(line) - line.received) }))); // NEW
         const sorted = [...requirements].sort((a, b) => String(a.needDate || '9999').localeCompare(String(b.needDate || '9999')) || a.id.localeCompare(b.id)); // NEW
         for (const requirement of sorted) { // NEW
             const required = number(requirement.quantity, 'requirement'), known = own(stock, requirement.stockKey || resource(requirement)); // NEW
             const pool = requirement.stockKey || resource(requirement); // NEW
             if (known && !remainingStock.has(pool)) remainingStock.set(pool, Math.max(0, number(stock[pool], 'stock balance'))); // NEW
             const assigned = requirement.section === 'seeds' ? (requirement.substitute || 0) + (requirement.incoming || 0) : 0;
-            const available = Math.min(Math.max(0, required - assigned), known ? remainingStock.get(pool) : number(state.manual[requirement.id] || 0, 'manual availability'));
-            if (known) remainingStock.set(pool, remainingStock.get(pool) - available); // NEW
-            const coverage = orderCoverage(pools, requirement, Math.max(0, required - assigned - available)), needed = Math.max(0, required - assigned - available - coverage.outstanding); // CHANGE
+            const available = Math.min(Math.max(0, required - assigned), known ? remainingStock.get(pool) : 0);
+            if (known) remainingStock.set(pool, units(remainingStock.get(pool) - available)); // NEW
+            const coverage = orderCoverage(pools, requirement, Math.max(0, required - assigned - available)), needed = Math.max(0, units(required - assigned - available - coverage.outstanding)); // CHANGE
             const selected = state.overrides[requirement.gardenKey] || projectDefaults || state.defaults; // NEW
             const eligible = catalogues.filter(cat => cat.section === requirement.section && (selected[cat.section] || []).includes(cat.id)).flatMap(cat => cat.items.filter(item => item.ref === requirement.ref && item.varietyRef === String(requirement.varietyRef || '') && item.unit === requirement.unit && (!item.availableFrom || !requirement.needDate || item.availableFrom <= requirement.needDate) && (!item.availableTo || !requirement.needDate || item.availableTo >= requirement.needDate)).map(item => ({ catalogue: cat, product: item }))); // NEW
             if (delivery) {
@@ -186,8 +449,9 @@
             }
             const mapping = state.mappings[requirement.id] || state.mappings[JSON.stringify([requirement.gardenKey, resource(requirement)])] || state.mappings[resource(requirement)]; // CHANGE: planning selections apply to new plantings while garden overrides remain independent.
             let chosen = mapping && eligible.find(row => row.catalogue.id === mapping.catalogueId && row.product.id === mapping.productId && row.catalogue.revision === mapping.revision); // NEW
-            const issue = requirement.issue || (coverage.reconciliation ? 'Inventory reconciliation needed' : known && state.manual[requirement.id] > 0 ? 'Review manual availability against recorded stock' : needed > 0 && !chosen ? 'Choose a supplier product' : chosen && !chosen.product.packQuantity ? 'Pack conversion needed' : ''); // CHANGE
-            const row = { ...clone(requirement), required, available, manual: !known, onOrder: coverage.outstanding, needed, issue, eligible, chosen: chosen || null }; // NEW
+            const blocker = requirement.issue || '';
+            const issue = blocker || (needed > 0 && !chosen ? 'Choose a supplier product' : chosen && !chosen.product.packQuantity ? 'Pack conversion needed' : '');
+            const row = { ...clone(requirement), required, available, onOrder: coverage.outstanding, needed, blocker, mapping: mapping || null, issue, eligible, chosen: chosen || null };
             rows.push(row); // NEW
             if (!chosen || issue || needed <= 1e-8) continue; // NEW
             const project = delivery?.farms.has(chosen.catalogue.id) ? chosen.catalogue.projectId : '';
@@ -276,6 +540,6 @@
         }); // NEW
         return availability([...rows.values()].map(({ previous, ...row }) => row)); // NEW
     } // NEW
-    root.TrellisProcurementCore = Object.freeze({ SECTIONS, id, number, date, resource, stockKey, material, product, catalogue, selections, starterStock, empty, normalize, publication, validatePublication, projectView, edit, purchaseId, bom, availableCatalogues, reconcileStarters, parseCsv, csv, availability, availabilityFromPickups, matchSeason }); // CHANGE
+    root.TrellisProcurementCore = Object.freeze({ SECTIONS, id, number, date, resource, stockKey, material, ordered, receiptChange, balances, applyStock, irrigationMaterial, irrigationFacts, reconcileIrrigation, product, catalogue, selections, starterStock, empty, normalize, publication, validatePublication, projectView, edit, purchaseId, bom, availableCatalogues, reconcileStarters, parseCsv, csv, availability, availabilityFromPickups, matchSeason }); // CHANGE
 })(typeof globalThis !== 'undefined' ? globalThis : window); // NEW
 

@@ -45,9 +45,9 @@ test('accepted planting projection separates owner gardens and infers seeds or s
     assert.equal(starters.starterTasks.length, 2); // NEW
     assert.equal(purchasingFacts(xml('transplant.purchased', true), value, 2027).requirements.filter(row => row.section === 'starters').length, 0); // NEW
 }); // NEW
-test('missing starter stock permits manual fallback and explicit zero becomes known stock', () => { // NEW
+test('missing starter stock and explicit zero both leave demand uncovered', () => { // NEW
     const value = workspace(), snapshot = purchasingFacts(xml('transplant.purchased'), value, 2027), first = snapshot.requirements.find(row => row.section === 'starters'); // NEW
-    value.procurement.manual[first.id] = 5; assert.equal(P.bom(value.procurement, snapshot.requirements, [], snapshot.stock).rows.find(row => row.id === first.id).available, 5); // NEW
+    assert.equal(P.bom(value.procurement, snapshot.requirements, [], snapshot.stock).rows.find(row => row.id === first.id).available, 0); // NEW
     value.procurement.starters.items = [{ cropRef, name: 'Tomato', plants: 0 }]; // NEW
     const known = purchasingFacts(xml('transplant.purchased'), value, 2027); // NEW
     assert.equal(P.bom(value.procurement, known.requirements, [], known.stock).rows.find(row => row.id === first.id).available, 0); // NEW
@@ -58,7 +58,7 @@ test('unknown propagation methods remain unresolved and household projection lea
     householdNeeds(xml(), value, { pageId: 'page', gardenId: 'north' }, 2027); // NEW
     assert.deepEqual(value.plans, before); // NEW
 }); // NEW
-test('automatic seed placeholders permit manual availability until an explicit stock count is saved', () => { // NEW
+test('seed placeholders remain unknown until an explicit stock count is saved', () => { // NEW
     let value = workspace(); value.seeds.items = [{ cropRef, seeds: 0, unit: 'seed', seedsPerUnit: 1, stockEntered: false }]; // NEW
     const before = purchasingFacts(xml(), value, 2027), key = P.resource(before.requirements.find(row => row.section === 'seeds')); // NEW
     assert.equal(Object.hasOwn(before.stock, key), false); // NEW
@@ -70,6 +70,103 @@ test('pending earlier-year plantings keep first claim on shared seed stock', () 
     const source = xml().replace('sow_date="2027-06-01"', 'sow_date="2026-06-01"'), snapshot = purchasingFacts(source, value, 2027), req = snapshot.requirements.find(row => row.section === 'seeds'); // NEW
     assert.equal(snapshot.stock[P.resource(req)], 7); // NEW
 }); // NEW
+
+test('project pipe stock is allocated once across gardens and installation uses the same measured amount', () => {
+    const design = (state, length = 10) => xml().replace('</root>', cell('south-bed', 'south', {
+        irrigation_assembly: '1', irrigation_assembly_type: 'bed',
+        irrigation_bed_template_json: { partState: state, resolvedBomParts: [{ partId: 'pipe', quantity: length, unit: 'm' }] }
+    }) + '</root>');
+    const value = workspace(), facts = (state, length) => purchasingFacts(design(state, length), value, 2027);
+    const material = facts('planned').materials.find(row => row.section === 'irrigation');
+    P.applyStock(value, { action: 'stock.set', data: { ...material, quantity: 15 } }, [references]);
+    const apply = (state, length) => {
+        const result = facts(state, length);
+        value.procurement.irrigation = P.reconcileIrrigation(value.procurement.irrigation, result.installations);
+        return value.procurement.irrigation.items[0].quantity;
+    };
+    assert.equal(apply('planned'), 15);
+    const projection = facts('planned');
+    const rows = P.bom(value.procurement, projection.requirements, [], projection.stock).rows.filter(r => r.section === 'irrigation');
+    assert.deepEqual(rows.map(row => [row.garden, row.available, row.needed]), [['north', 12, 0], ['south', 3, 7]]);
+    assert.equal(apply('completed'), 5);
+    assert.equal(apply('completed'), 5);
+    assert.equal(apply('completed', 10.25), 4.75);
+    assert.equal(apply('completed', 16), -1);
+    assert.equal(facts('completed', 16).stock[P.resource(material)], 0);
+    assert.equal(apply('planned'), 15);
+    assert.equal(apply('planned'), 15);
+    assert.deepEqual(workspace().procurement.irrigation.items, []);
+});
+
+test('the live irrigation planner allocates stock across owner pages without exposing it to another owner', async () => {
+    await import('../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Owner_Workspace.js');
+    const owner = globalThis.TrellisOwnerWorkspace, project = workspace();
+    const material = P.irrigationMaterial({ id: 'pipe', category: 'pipe_tubing' });
+    P.applyStock(project, { action: 'stock.set', data: { ...material, quantity: 15 } }, [references]);
+    function element(id, attrs, parent) {
+        const cell = { id, parent, children: [], getAttribute: key => attrs[key],
+            value: { attributes: Object.entries(attrs).map(([name, value]) => ({ name, value })) } };
+        parent?.children.push(cell);
+        return cell;
+    }
+    function page(id, user) {
+        const root = element('0', {});
+        const garden = element('garden', { garden_module: '1', trellis_owner_user_id: user, trellis_references_json: JSON.stringify(references) }, root);
+        element('bed', { irrigation_assembly: '1', irrigation_assembly_type: 'bed',
+            irrigation_bed_template_json: JSON.stringify({ partState: 'planned', resolvedBomParts: [{ partId: 'pipe', quantity: 10, unit: 'm' }] }) }, garden);
+        return { root, garden, getId: () => id };
+    }
+    const pages = [page('a', 'bob'), page('b', 'alice'), page('c', 'alice')];
+    const ui = { pages, currentPage: pages[2], editor: { graph: {
+        getModel: () => ({ getRoot: () => pages[2].root }),
+        __trellisUsers: { getCurrentUser: () => ({ id: 'alice' }) }
+    } } };
+    const adapter = { managed: true, snapshot: { ...project, canEdit: true }, assertCurrent() {}, cellKey: () => '["c","garden"]' };
+    const view = owner.irrigationView(ui, adapter, pages[2].garden);
+    assert.equal(view.items.get(material.ref).quantity, 15);
+    assert.equal(view.allocations.get(JSON.stringify(['pipe', material.ref])), 5);
+    assert.throws(() => owner.irrigationView(ui, adapter, pages[0].garden), /owner/);
+});
+
+test('a split installed route keeps the original usage, and missing measurements cannot credit stock', () => {
+    const value = workspace(), part = P.irrigationMaterial({ id: 'pipe', category: 'pipe_tubing' });
+    P.applyStock(value, { action: 'stock.set', data: { ...part, quantity: 20 } }, [references]);
+    const garden = { key: '["page","north"]', pageId: 'page', id: 'north', name: 'North', attributes: {} };
+    const pipe = (id, length, state = 'completed') => ({
+        key: JSON.stringify(['page', id]), id, attributes: { irrigation_pipe_edge: '1', irrigation_part_state: state,
+            irrigation_pipe_part_id: 'pipe', ...(id === 'main' ? {} : { irrigation_installation_origin:'main' }) },
+        geometry: { sourcePoint: { x: 0, y: 0 }, targetPoint: { x: length * 100, y: 0 } }
+    });
+    let stock = P.reconcileIrrigation(value.procurement.irrigation, []);
+    const apply = cells => {
+        stock = P.reconcileIrrigation(stock, P.irrigationFacts(garden, [garden, ...cells], references).installations);
+        return stock.items[0].quantity;
+    };
+    assert.equal(apply([pipe('main', 10)]), 10);
+    assert.equal(apply([pipe('first', 6), pipe('second', 4)]), 10);
+    assert.equal(apply([pipe('first', 6), pipe('second', 0)]), 10);
+    assert.equal(apply([pipe('first', 6), pipe('second', 4, 'planned')]), 14);
+    assert.equal(apply([pipe('main', 10)]), 10);
+    assert.equal(apply([pipe('main', 10, 'planned')]), 20);
+});
+
+test('a delivered starter pack increases the counted stock and cancellation keeps the plants already received', () => {
+    const value = workspace();
+    const material = { ref: cropRef, unit: 'plant', name: 'Tomato' };
+    P.applyStock(value, { action: 'stock.set', data: { ...material, section: 'starters', quantity: 2 } }, [references]);
+    value.procurement.orders.push({ id: 'plants', status: 'ordered', supplier: 'Farm', currency: 'USD',
+        lines: [{ id: 'line', catalogueId: 'plugs', section: 'starters', product: { ...material, id: 'tray', sku: '12', packQuantity: 12 },
+            received: 0, quantity: 2, allocations: [{ key: 'first', gardenKey: 'north', quantity: 12 }] }] });
+    const input = { kind: 'procurement', action: 'order.receive', data: { id: 'plants', lineId: 'line', received: 12 } };
+    const received = W.edit(value, input, [references]);
+    assert.equal(received.procurement.starters.items[0].plants, 14);
+    assert.deepEqual(W.edit(received, input, [references]), received);
+    received.procurement.starters.reservations.first = { key: P.stockKey(material), quantity: 10 };
+    assert.throws(() => W.edit(received, { ...input, action: 'order.correctReceipt', data: { ...input.data, received: 5 } }, [references]), /reserved/);
+    const cancelled = W.edit(received, { kind: 'procurement', action: 'order.update', data: { id: 'plants', status: 'cancelled' } }, [references]);
+    assert.equal(cancelled.procurement.starters.items[0].plants, 14);
+    assert.throws(() => W.edit(cancelled, input, [references]), /placed order/);
+});
 
 test('legacy irrigation paths retain measured demand and require review for unmeasured routes', () => { // NEW
     const parsed = inspectDiagram(xml()), garden = parsed.cells.find(cell => cell.id === 'south'); // NEW
@@ -86,4 +183,27 @@ test('a planned 900-unit bent pipe adds nine metres to the existing twelve', () 
     const pipe='<object id="demoedge" irrigation_pipe_edge="1" irrigation_pipe_part_id="pipe" irrigation_part_state="planned"><mxCell edge="1" parent="north"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="0" as="sourcePoint"/><Array as="points"><mxPoint x="300" y="0"/></Array><mxPoint x="300" y="600" as="targetPoint"/></mxGeometry></mxCell></object>';
     const facts=purchasingFacts(xml().replace('</root>',pipe+'</root>'),workspace(),2027);
     assert.equal(facts.requirements.find(r=>r.section==='irrigation').quantity,21);
+});
+
+test('modern pipes ignore stale paths, round supplier packs after measurement, and block unresolved routes', () => {
+    const make = points => {
+        const parsed = inspectDiagram(xml()), garden = parsed.cells.find(row => row.id === 'south');
+        garden.node.setAttribute('irrigation_paths_json',JSON.stringify({paths:[{pipeSegments:[{edgeId:'saved-edge',pipePartId:'pipe',lengthFt:3.954 / 0.3048}]}]}));
+        const edge = '<object id="saved-edge" irrigation_pipe_edge="1" irrigation_pipe_part_id="pipe"><mxCell edge="1" parent="south"><mxGeometry relative="1" as="geometry">' + points + '</mxGeometry></mxCell></object>';
+        const saved = parsed.document.serialize().replace('</root>',edge + '</root>');
+        return purchasingFacts(saved,workspace(),2027).requirements.find(row => row.garden === 'south' && row.section === 'irrigation');
+    };
+    const measured = units => make('<mxPoint as="sourcePoint"/><mxPoint as="targetPoint" x="' + units + '"/>');
+    const original = measured(395.4), moved = measured(1005);
+    const state = P.empty();
+    state.catalogues = [P.catalogue({ id:'pipe-list',name:'Supply',section:'irrigation',supplier:'Supplier',currency:'USD',
+        owner:'alice', projectId:'diagram',revision:1,items:[{ id:'roll', name:'Pipe',sku:'1M',ref:moved.ref,unit:'m',packQuantity:1,price:2 }] })];
+    state.defaults.irrigation = ['pipe-list'];
+    state.mappings[P.resource(moved)] = {catalogueId:'pipe-list',productId:'roll',revision:1};
+    assert.equal(P.bom(state,[original]).purchases[0].packs,4);
+    assert.equal(P.bom(state,[moved]).purchases[0].packs,11);
+    assert.equal(P.bom(state,[moved, {...moved,id:'second',quantity:0.9}]).purchases[0].packs,11);
+    const unresolved = make('<Array as="points"><mxPoint x="10"/><mxPoint x="300"/></Array>');
+    assert.match(unresolved.issue,/route length/);
+    assert.equal(P.bom(state,[{...unresolved,quantity:3}]).purchases.length,0);
 });

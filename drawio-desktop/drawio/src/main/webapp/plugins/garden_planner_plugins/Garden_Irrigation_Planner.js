@@ -16,6 +16,7 @@ Draw.loadPlugin(function (ui) {
     const model = graph.getModel && graph.getModel();
     if (!model) return;
 
+    const Irrigation = window.TrellisIrrigationCore;
     const PLUGIN_VERSION = 5;
     const ACTION_ID = "trellisIrrigationPlanner";
     const CREATE_SOURCE_ACTION_ID = "trellisIrrigationCreateSourceEndpoint";
@@ -43,8 +44,11 @@ Draw.loadPlugin(function (ui) {
         CATALOG_PART_ID: "irrigation_catalog_part_id",
         PART_FLIPPED: "irrigation_part_flipped",
         PART_STATE: "irrigation_part_state",
+        INSTALLED_PARTS_JSON: "irrigation_installed_parts_json",
+        INSTALLATION_ORIGIN: "irrigation_installation_origin",
         PATH_ID: "irrigation_path_id",
         GENERATED: "irrigation_generated",
+        ROUTE_JSON: "irrigation_route_json",
         PIPE_EDGE: "irrigation_pipe_edge",
         DIRECT_LINK_EDGE: "irrigation_direct_link_edge",
         PIPE_PART_ID: "irrigation_pipe_part_id",
@@ -226,7 +230,6 @@ Draw.loadPlugin(function (ui) {
     const ANALYSIS_MODE_ANALYSIS = "analysis"; // NEW
     const ANALYSIS_DEMAND_CATEGORIES = new Set(["emitter", "sprinkler", "microspray", "bubbler", "standpipe"]); // NEW
     const ANALYSIS_LOW_MARGIN_PSI = 5; // NEW
-    const ANALYSIS_DEFAULT_HW_C = 150; // NEW
     const ANALYSIS_FLOW_DELTA_EPSILON_GPM = 0.05; // NEW
     const ANALYSIS_PRESSURE_DELTA_EPSILON_PSI = 0.25; // NEW
     const BED_SUPPLY_PIPE_BY_SIZE = { "1/4": "micro_tubing_1_4", "1/2": "poly_distribution_1_2", "3/4": "poly_mainline_3_4", "1": "poly_mainline_1" }; // CHANGE
@@ -305,6 +308,64 @@ Draw.loadPlugin(function (ui) {
         starterPart("micro_bubbler_adjustable_1_4", "1/4\" adjustable micro-bubbler, 6 gph", "bubbler", 4.5, 1, 0, input("barb", "1/4", "bubbler"), output("", ""), { flowGpm: 0.1, minOperatingPressurePsi: 15, maxOperatingPressurePsi: 30, coveragePattern: "circle", throwRadiusFt: 1.5 }), // NEW
         starterPart("hose_standpipe_1_2", "Manual hose standpipe", "standpipe", 22, 1, 1, input("barb", "1/2", "standpipe"), output("barb", "1/2", "standpipe"), { flowGpm: 2.0, operatingPressurePsi: 20 }) // CHANGE
     ].concat(GENERATED_THREAD_CONNECTOR_CATALOG_ITEMS, GENERATED_CONNECTOR_CATALOG_ITEMS);
+
+    // Only packaged illustrations can supply an image URL. Size and flow variants share artwork.
+    // Keep this lookup separate from the parts saved in garden reference data.
+    const STARTER_PART_ART = new Map(Object.entries({
+        hose_vacuum_breaker: ["hose_vacuum_breaker"],
+        hose_timer: ["hose_timer_single_zone"],
+        hose_splitter_2way: ["hose_splitter_2way_3_4_fght_mght"],
+        hose_splitter_4way: ["hose_splitter_4way_3_4_fght_mght"],
+        filter: ["filter_150_mesh_3_4_fpt"],
+        pressure_regulator: ["drip_regulator_25psi_3_4_fpt", "spray_regulator_30psi_3_4_fpt"],
+        barb_valve: ["valve_3_4_barb"],
+        barb_manifold: ["manifold_4out_3_4_barb"],
+        fght_to_mpt: ["fght_to_3_4_mpt_adapter"],
+        mght_to_fpt: ["mght_to_3_4_fpt_adapter"],
+        fght_to_barb: ["fght_to_3_4_barb_adapter"],
+        mght_to_barb: ["mght_to_3_4_barb_adapter"],
+        mpt_nipple: ["mpt_nipple_3_4", "mpt_nipple_1_4", "mpt_nipple_1_2", "mpt_nipple_1"],
+        fpt_coupler: ["fpt_coupler_3_4", "fpt_coupler_1_4", "fpt_coupler_1_2", "fpt_coupler_1"],
+        mpt_to_barb: ["mpt_to_3_4_barb_adapter", "mpt_to_1_4_barb_adapter", "mpt_to_1_2_barb_adapter", "mpt_to_1_barb_adapter"],
+        fpt_to_barb: ["fpt_to_3_4_barb_adapter", "fpt_to_1_4_barb_adapter", "fpt_to_1_2_barb_adapter", "fpt_to_1_barb_adapter"],
+        barb_coupler: ["barb_coupler_3_4", "barb_coupler_1_2", "barb_coupler_1"],
+        barb_elbow: ["barb_elbow_3_4", "barb_elbow_1"],
+        barb_tee: ["barb_tee_3_4", "barb_tee_1_2", "barb_tee_1"],
+        barb_reducing_tee: ["barb_tee_3_4_to_1_2"],
+        barb_reducer: ["reducer_3_4_to_1_2_barb", "reducer_1_to_3_4_barb", "adapter_3_4_to_1_barb"],
+        barb_end_cap: ["end_cap_1_2_barb", "end_cap_1_barb"],
+        micro_coupler: ["micro_coupler_1_4"],
+        micro_elbow: ["micro_elbow_1_4"],
+        micro_tee: ["micro_tee_1_4"],
+        micro_plug: ["micro_goof_plug_1_4"],
+        micro_transfer: ["transfer_barb_1_2_to_1_4", "adapter_1_4_to_1_2_barb"],
+        barb_takeoff: ["barb_takeoff_1_4_on_1_2", "barb_takeoff_1_4_on_3_4"],
+        poly_tubing: ["poly_mainline_3_4", "poly_mainline_1", "poly_distribution_1_2"],
+        micro_tubing: ["micro_tubing_1_4"],
+        drip_tape: ["drip_tape_8mil_12in"],
+        pc_dripline: ["pc_dripline_1_2"],
+        micro_dripline: ["micro_dripline_1_4_non_pc"],
+        soaker_line: ["soaker_row_line_1_2"],
+        micro_emitter: ["micro_emitter_0_5_gph", "micro_emitter_1_0_gph", "micro_emitter_2_0_gph"],
+        sprinkler_head: ["overhead_sprinkler_head_30psi"],
+        microspray_stake: ["microspray_stake_20psi"],
+        micro_spray_stake: ["micro_spray_stake_1_4"],
+        bubbler: ["bubbler_emitter_1_2"],
+        micro_bubbler: ["micro_bubbler_adjustable_1_4"],
+        standpipe: ["hose_standpipe_1_2"],
+        twist_lock_coupler: ["twist_lock_coupler_1_2", "twist_lock_coupler_3_4", "twist_lock_coupler_1"],
+        twist_lock_elbow: ["twist_lock_elbow_1_2", "twist_lock_elbow_3_4", "twist_lock_elbow_1"],
+        twist_lock_tee: ["twist_lock_tee_1_2", "twist_lock_tee_3_4", "twist_lock_tee_1"],
+        twist_lock_reducing_tee: ["twist_lock_reducing_tee_1_to_3_4", "twist_lock_reducing_tee_1_to_1_2"],
+        twist_lock_end_cap: ["twist_lock_end_cap_1_2", "twist_lock_end_cap_3_4", "twist_lock_end_cap_1"],
+        mpt_to_twist_lock: ["mpt_to_1_2_twist_lock_adapter", "mpt_to_3_4_twist_lock_adapter", "mpt_to_1_twist_lock_adapter"],
+        push_connect_coupler: ["push_connect_coupler_1_2", "push_connect_coupler_3_4"],
+        push_connect_elbow: ["push_connect_elbow_1_2", "push_connect_elbow_3_4"],
+        push_connect_tee: ["push_connect_tee_1_2", "push_connect_tee_3_4"],
+        push_connect_reducing_tee: ["push_connect_reducing_tee_3_4_to_1_2"],
+        push_connect_end_cap: ["push_connect_end_cap_1_2", "push_connect_end_cap_3_4"],
+        mpt_to_push_connect: ["mpt_to_1_2_push_connect_adapter", "mpt_to_3_4_push_connect_adapter"]
+    }).flatMap(([key, ids]) => ids.map(id => [id, key])));
 
     let irrigationDisposed = false; // CHANGE
     let activeIrrigationMode = null;
@@ -706,15 +767,112 @@ Draw.loadPlugin(function (ui) {
         return Math.max(0, wM * hM);
     }
 
+    // Owner balances never become catalogue fields in the shared document.
+    const projectParts = new WeakMap();
+    let stockSession = null;
+    function projectStock(moduleCell) {
+        const session = stockSession;
+        if (!session?.adapter || session.garden !== moduleCell) return null;
+        try {
+            session.adapter.assertCurrent();
+            if (session.adapter.managed && getCellAttr(moduleCell, "trellis_owner_user_id", "") !== graph.__trellisUsers?.getCurrentUser?.()?.id) return null;
+            return session.view ||= window.TrellisOwnerWorkspace.irrigationView(ui, session.adapter, moduleCell);
+        } catch (error) {
+            stockSession = null;
+            ui.setStatus?.(error.message);
+            return null;
+        }
+    }
+
+    async function loadProjectStock(garden, refresh) {
+        const owner = window.TrellisOwnerWorkspace;
+        if (!owner) return;
+        const session = stockSession = { garden, refresh };
+        try {
+            session.adapter = await owner.open(ui, garden, { detached: true });
+            session.adapter.assertCurrent();
+        } catch (error) {
+            // Designers without inventory access can still edit the irrigation system.
+            if (stockSession === session) ui.setStatus?.(error.message);
+        }
+        if (stockSession === session) refresh();
+    }
+
+    function refreshStockSession() {
+        if (!stockSession) return;
+        const { garden, refresh } = stockSession;
+        stockSession = null;
+        refresh();
+        loadProjectStock(garden, refresh);
+    }
+    window.addEventListener?.("trellisOwnerPlanningChanged", refreshStockSession);
+    window.addEventListener?.("trellisUsersSessionChanged", refreshStockSession);
+    function invalidateProjectStock() {
+        if (stockSession) stockSession.view = null;
+    }
+    if (model.addListener && typeof mxEvent !== "undefined") model.addListener(mxEvent.CHANGE, invalidateProjectStock);
+
+    function stockInput(input, part, moduleCell) {
+        if (!window.TrellisOwnerWorkspace) return;
+        const material = projectParts.get(part), view = projectStock(moduleCell);
+        input.disabled = input.disabled || !view?.canEdit || !material?.accepted;
+        input.title = !view ? "Only the owner can view project stock." : !material?.accepted ?
+            "Accept this part before counting stock." : "Total on hand across all gardens in this project";
+        if (!view || !material?.accepted) input.value = "";
+        else if (!view.items.has(material.ref) || view.items.get(material.ref).quantity < 0) {
+            input.placeholder = view.items.has(material.ref) ? "Review" : "Uncounted";
+            if (input.value === "0") input.value = "";
+        }
+    }
+
+    async function setProjectStock(moduleCell, part, value, done) {
+        const material = projectParts.get(part), view = projectStock(moduleCell), session = stockSession;
+        if (!view?.canEdit || !material?.accepted) return;
+        const displayed = bomDisplayQuantityValue(part.stockQuantity, part, moduleCell);
+        if ((value === displayed && view.items.get(material.ref)?.quantity >= 0) || !String(value).trim()) return done();
+        try {
+            const amount = Number(value);
+            if (!Number.isFinite(amount) || amount < 0 || material.unit === "each" && !Number.isSafeInteger(amount))
+                throw new Error("Enter a nonnegative stock count. Count individual parts in whole units.");
+            const quantity = material.unit === "m" && bomDisplayLengthUnit(moduleCell) !== "m" ? Math.round(amount * METERS_PER_FOOT * 1e9) / 1e9 : amount;
+            await session.adapter.save({ kind: "procurement", action: "stock.set",
+                data: { section: "irrigation", ref: material.ref, unit: material.unit, quantity } });
+            if (stockSession !== session) return;
+            session.view = null;
+            done();
+            if (activeIrrigationMode?.moduleCell === moduleCell) renderIrrigationMode(activeIrrigationMode);
+        } catch (error) {
+            if (stockSession === session) loadProjectStock(moduleCell, session.refresh);
+            alertUser(error.message);
+        }
+    }
+
     function readCatalog(moduleCell, consumer = null, options = {}) { // CHANGE
         if (!graph.__trellisReferences) throw new Error('Reference data is still loading. Reopen this garden catalog.'); window.TrellisReferenceCore.requireGarden(moduleCell); // NEW
         const scope = consumer && graph.__trellisReferences ? graph.__trellisReferences.scopeForConsumer(moduleCell, consumer) : moduleCell; // NEW
-        const parsed = graph.__trellisReferences.catalog(scope, ATTRS.CATALOG_JSON, options); // CHANGE
+        let parsed;
+        try { parsed = graph.__trellisReferences.catalog(scope, ATTRS.CATALOG_JSON, options); }
+        catch (error) {
+            if (consumer && getCellAttr(scope, "trellis_reference_pin", "")) return { version:0, items:[], unresolved:true };
+            throw error;
+        } // CHANGE
         const items = parsed && Array.isArray(parsed.items) ? parsed.items : [];
+        const acceptedParts = options.draft && window.TrellisOwnerWorkspace ?
+            new Map(graph.__trellisReferences.catalog(moduleCell, ATTRS.CATALOG_JSON).items.map(raw =>
+                [raw.id, window.TrellisProcurementCore.irrigationMaterial(raw).ref])) : null;
         const version = parsed && Number.isFinite(Number(parsed.version)) ? Number(parsed.version) : (items.length ? 1 : 0);
         return {
             version,
-            items: items.map(normalizeCatalogPart).filter(Boolean)
+            items: items.map(raw => {
+                if (!window.TrellisOwnerWorkspace) return normalizeCatalogPart(raw);
+                const material = window.TrellisProcurementCore.irrigationMaterial(raw), view = projectStock(moduleCell);
+                const item = view?.items.get(material.ref);
+                const stockQuantity = item ? Math.max(0, item.quantity) / (item.unit === "m" ? METERS_PER_FOOT : 1) : 0;
+                const part = normalizeCatalogPart({ ...raw, stockQuantity, stockState: item ? stockStateForQuantity(stockQuantity) : "unknown" });
+                const accepted = !options.draft || acceptedParts.get(raw.id) === material.ref;
+                projectParts.set(part, { ...material, accepted });
+                return part;
+            }).filter(Boolean)
         };
     }
 
@@ -1006,7 +1164,9 @@ Draw.loadPlugin(function (ui) {
             },
             specs: normalizeCatalogSpecs(part.specs || {})
         };
-        return normalizeLinearPipeStylePart(part, normalized); // CHANGE
+        const result = normalizeLinearPipeStylePart(part, normalized);
+        if (projectParts.has(part)) projectParts.set(result, projectParts.get(part));
+        return result; // CHANGE
     }
 
     function validateCatalogPart(part) {
@@ -1045,6 +1205,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function finiteNumber(value, fallback) {
+        if (value == null || (typeof value === "string" && !value.trim())) return fallback;
         const n = Number(value);
         return Number.isFinite(n) ? n : fallback;
     }
@@ -1083,7 +1244,7 @@ Draw.loadPlugin(function (ui) {
 
     function partById(catalog, id) {
         const items = catalog && Array.isArray(catalog.items) ? catalog.items : catalog || [];
-        return items.map(normalizeCatalogPart).find(function (part) { return part && part.id === id; }) || null;
+        return normalizeCatalogPart(items.find(part => part && String(part.id || "").trim() === id));
     }
 
     function connectorTypesMate(sourceType, targetType) {
@@ -1302,8 +1463,8 @@ Draw.loadPlugin(function (ui) {
             nominalSize: String(p.nominalSize || p.size || "").trim(),
             pipeType: String(p.pipeType || "").trim(),
             pipeConnection: p.pipeConnection === true || p.pipeConnection === "true" || p.pipeConnection === "1",
-            usableFlowGpm: finiteNumber(p.usableFlowGpm, null),
-            staticPressurePsi: finiteNumber(p.staticPressurePsi, null)
+            usableFlowGpm: finiteNumber(Irrigation.parseMeasurement(p.usableFlowGpm), null),
+            staticPressurePsi: finiteNumber(Irrigation.parseMeasurement(p.staticPressurePsi), null)
         };
     }
 
@@ -2296,7 +2457,8 @@ Draw.loadPlugin(function (ui) {
 
     function rowDeviceCount(rowLengthMeters, spacingIn) {
         const spacingMeters = Math.max(0, finiteNumber(spacingIn, 0) * CM_PER_INCH / 100);
-        return spacingMeters > 0 ? Math.ceil(Math.max(0, finiteNumber(rowLengthMeters, 0)) / spacingMeters) : 0;
+        const count = spacingMeters > 0 ? Math.max(0, finiteNumber(rowLengthMeters, 0)) / spacingMeters : 0;
+        return Math.ceil(count - 8 * Number.EPSILON * count);
     }
 
     function addResolvedBedBomPart(out, role, partId, quantity, unit) {
@@ -2365,7 +2527,7 @@ Draw.loadPlugin(function (ui) {
         if (rowCount > 0 && !(demand.flowGpm > 0)) demand.flowGpm = finiteNumber(templateDef.flowGpm, 0);
         if (rowCount > 0 && !(demand.operatingPressurePsi > 0)) demand.operatingPressurePsi = finiteNumber(templateDef.pressurePsi, 0);
         const recipeBom = recipe ? resolveBedTemplateRecipeBom(catalog, bedGeo, templateDef, rowCount, rowOrientation, recipe) : null;
-        const resolvedDemand = recipeBom && recipeBom.demand && recipeBom.demand.flowGpm > 0 ? recipeBom.demand : demand;
+        const resolvedDemand = recipeBom ? recipeBom.demand : demand;
         return { templateDef, rowCount, rowOrientation, rowLengthMeters, rowSpacingCm, totalRowMeters, requiredParts, missingPartIds: uniqueStrings(missingPartIds.concat(recipeBom ? recipeBom.missingPartIds : [])), anchorPartId: recipeBom && recipeBom.rowPartId || (anchorPart ? anchorPart.id : ""), demand: resolvedDemand, recipe: recipeBom };
     }
 
@@ -2421,8 +2583,7 @@ Draw.loadPlugin(function (ui) {
         return null;
     }
 
-    function bedRolePartOptions(moduleCell, role, selectedPartId, templateId, anchorPartId, preserveSelected) {
-        const catalog = readCatalog(moduleCell);
+    function bedRolePartOptions(moduleCell, role, selectedPartId, templateId, anchorPartId, preserveSelected, catalog = readCatalog(moduleCell)) {
         const templateDef = bedTemplateById(templateId);
         const anchorPart = partById(catalog, anchorPartId);
         const selected = selectedPartId ? partById(catalog, selectedPartId) : null;
@@ -2444,14 +2605,12 @@ Draw.loadPlugin(function (ui) {
         return items;
     }
 
-    function bedRowPartOptions(moduleCell, selectedPartId, preserveSelected, supplyConnector) {
-        const catalog = readCatalog(moduleCell);
+    function bedRowPartOptions(moduleCell, selectedPartId, preserveSelected, supplyConnector, catalog = readCatalog(moduleCell)) {
         const items = sortCatalogParts(catalog.items).map(normalizeCatalogPart).filter(function (part) { return part && validateCatalogPart(part).ok && BED_TEMPLATE_ANCHOR_CATEGORIES.has(part.category) && rowPartFitsSupply(part, supplyConnector); }); // CHANGE
         return preserveSelectedPartOption(items, catalog, selectedPartId, preserveSelected);
     }
 
-    function bedEmitterPartOptions(moduleCell, rowPartId, selectedPartId, preserveSelected) {
-        const catalog = readCatalog(moduleCell);
+    function bedEmitterPartOptions(moduleCell, rowPartId, selectedPartId, preserveSelected, catalog = readCatalog(moduleCell)) {
         const rowPart = partById(catalog, rowPartId);
         const rowOutput = rowPart && rowPart.connectors && rowPart.connectors.output;
         const items = sortCatalogParts(catalog.items).map(normalizeCatalogPart).filter(function (part) {
@@ -2470,8 +2629,7 @@ Draw.loadPlugin(function (ui) {
         return !!(p && p.connectors.outputs > 0 && connectorRecordsMatch(p.connectors.output, connector, null).ok);
     }
 
-    function bedFittingPartOptions(moduleCell, role, headerPartId, rowPartId, selectedPartId, preserveSelected) {
-        const catalog = readCatalog(moduleCell);
+    function bedFittingPartOptions(moduleCell, role, headerPartId, rowPartId, selectedPartId, preserveSelected, catalog = readCatalog(moduleCell)) {
         const headerPart = partById(catalog, headerPartId);
         const rowPart = partById(catalog, rowPartId);
         const headerConnector = headerPart && headerPart.connectors && headerPart.connectors.output;
@@ -2487,8 +2645,7 @@ Draw.loadPlugin(function (ui) {
         return preserveSelectedPartOption(items, catalog, selectedPartId, preserveSelected);
     }
 
-    function bedOutletPartOptions(moduleCell, headerPartId, selectedPartId, preserveSelected) {
-        const catalog = readCatalog(moduleCell);
+    function bedOutletPartOptions(moduleCell, headerPartId, selectedPartId, preserveSelected, catalog = readCatalog(moduleCell)) {
         const headerPart = partById(catalog, headerPartId);
         const headerConnector = headerPart && headerPart.connectors && headerPart.connectors.output; // NEW
         if (!headerConnector) return preserveSelectedPartOption([], catalog, selectedPartId, preserveSelected); // NEW
@@ -2587,9 +2744,7 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function collectAssemblyEdges(moduleCell) {
-        return collectDescendants(moduleCell, function (cell) {
-            return !!cell && !isLegacyGenerated(cell) && (getCellAttr(cell, ATTRS.PIPE_EDGE, "") === "1" || getCellAttr(cell, ATTRS.DIRECT_LINK_EDGE, "") === "1") && getCellAttr(cell, ATTRS.EDGE_SOURCE_PORT, "") !== "";
-        });
+        return collectDescendants(moduleCell, managedConnectionEdge);
     }
 
     function portEdgeMatches(edge, cell, role, index) {
@@ -3363,6 +3518,11 @@ Draw.loadPlugin(function (ui) {
             const selected = selectedPart(); // NEW
             const hasParts = currentParts.length > 0; // NEW
             label.textContent = selected ? (selected.name || selected.id) : (hasParts ? (config.placeholder || "Choose part") : (config.emptyText || "No compatible parts")); // NEW
+            if (selected) {
+                const art = irrigationPartArt(selected, 20);
+                art.style.marginRight = "6px";
+                label.prepend(art);
+            }
             trigger.disabled = !!select.disabled || !hasParts; // NEW
             trigger.title = !hasParts ? "No compatible parts are available for this choice." : select.disabled ? (select.title || "This part choice is currently unavailable.") : "Choose a compatible irrigation part."; // CHANGE
             root.classList.toggle("trellis-irrigation-part-picker-disabled", trigger.disabled); // NEW
@@ -3465,7 +3625,7 @@ Draw.loadPlugin(function (ui) {
         function renderFittingSubgroup(groupNode, groupId, subgroup, subgroupIndex, query) { // NEW
             const subgroupKey = connectionComboboxCategoryKey(groupId, "fitting:" + subgroup.id); // NEW
             const collapsed = query ? false : connectionComboboxCategoryCollapsed(subgroupKey, subgroupIndex !== 0); // NEW
-            const buttonNode = partPickerGroupButton("trellis-irrigation-connection-combobox-fitting-subgroup", subgroupKey, collapsed, subgroup.label, subgroup.parts.length, "18px", "#fff", "#4b5563"); // NEW
+            const buttonNode = partPickerGroupButton("trellis-irrigation-connection-combobox-fitting-subgroup", subgroupKey, collapsed, subgroup.label, subgroup.parts.length, "18px", "var(--trellis-surface-base,#fff)", "var(--trellis-surface-muted,#4b5563)"); // NEW
             buttonNode.addEventListener("click", function () { clearFocusLossClose(); connectionComboboxSetCategoryCollapsed(subgroupKey, !collapsed); renderList(subgroupKey); }); // NEW
             buttonNode.addEventListener("keydown", function (ev) { if (ev.key === "ArrowDown") { ev.preventDefault(); focusOption(0); } else if (ev.key === "Escape") { ev.preventDefault(); closeMenu(true); } }); // NEW
             groupNode.appendChild(buttonNode); // NEW
@@ -3478,7 +3638,7 @@ Draw.loadPlugin(function (ui) {
         function renderFittingSizePairGroup(groupNode, groupId, subgroup, childGroup, childIndex, query) { // NEW
             const childKey = connectionComboboxCategoryKey(groupId, "fitting:" + subgroup.id + ":" + childGroup.id); // NEW
             const collapsed = query ? false : connectionComboboxCategoryCollapsed(childKey, childIndex !== 0); // NEW
-            const buttonNode = partPickerGroupButton("trellis-irrigation-connection-combobox-fitting-size-pair", childKey, collapsed, childGroup.label, childGroup.parts.length, "30px", "#fff", "#6b7280"); // NEW
+            const buttonNode = partPickerGroupButton("trellis-irrigation-connection-combobox-fitting-size-pair", childKey, collapsed, childGroup.label, childGroup.parts.length, "30px", "var(--trellis-surface-base,#fff)", "var(--trellis-surface-muted,#6b7280)"); // NEW
             buttonNode.addEventListener("click", function () { clearFocusLossClose(); connectionComboboxSetCategoryCollapsed(childKey, !collapsed); renderList(childKey); }); // NEW
             buttonNode.addEventListener("keydown", function (ev) { if (ev.key === "ArrowDown") { ev.preventDefault(); focusOption(0); } else if (ev.key === "Escape") { ev.preventDefault(); closeMenu(true); } }); // NEW
             groupNode.appendChild(buttonNode); // NEW
@@ -3496,7 +3656,7 @@ Draw.loadPlugin(function (ui) {
                 const collapsed = query ? false : connectionComboboxCategoryCollapsed(categoryKey, categoryIndex !== 0); // NEW
                 const groupNode = document.createElement("div"); // NEW
                 groupNode.className = "trellis-irrigation-part-picker-category-group"; // NEW
-                const categoryButton = partPickerGroupButton("trellis-irrigation-connection-combobox-category", categoryKey, collapsed, catalogCategoryLabel(category.category), category.parts.length, "7px", "#f9fafb", "#374151"); // NEW
+                const categoryButton = partPickerGroupButton("trellis-irrigation-connection-combobox-category", categoryKey, collapsed, catalogCategoryLabel(category.category), category.parts.length, "7px", "var(--trellis-surface-inset,#f9fafb)", "var(--trellis-surface-ink,#374151)"); // NEW
                 categoryButton.addEventListener("click", function () { clearFocusLossClose(); connectionComboboxSetCategoryCollapsed(categoryKey, !collapsed); renderList(categoryKey); }); // NEW
                 categoryButton.addEventListener("keydown", function (ev) { if (ev.key === "ArrowDown") { ev.preventDefault(); focusOption(0); } else if (ev.key === "Escape") { ev.preventDefault(); closeMenu(true); } }); // NEW
                 groupNode.appendChild(categoryButton); // NEW
@@ -3523,9 +3683,8 @@ Draw.loadPlugin(function (ui) {
             activeConnectionComboboxClose = closeMenu; // NEW
             trigger.setAttribute("aria-expanded", "true"); // NEW
             root.classList.add("trellis-irrigation-connection-combobox-open"); // NEW
-            const panel = document.createElement("div"); // NEW
-            panel.className = "trellis-irrigation-part-picker-panel trellis-irrigation-connection-combobox-panel"; // NEW
-            panel.style.cssText = "position:fixed;z-index:2000;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:4px;background:var(--trellis-surface-base,#fff);box-shadow:0 6px 18px rgba(0,0,0,.25);overflow:auto;box-sizing:border-box;"; // NEW
+            const panel = createPartPickerPanel();
+            panel.classList.add("trellis-irrigation-part-picker-panel");
             const search = document.createElement("input"); // NEW
             search.className = "trellis-irrigation-part-picker-search trellis-irrigation-connection-combobox-search"; // NEW
             search.type = "search"; // NEW
@@ -3582,7 +3741,36 @@ Draw.loadPlugin(function (ui) {
         return "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:5px 8px 5px " + Math.max(18, indentPx || 18) + "px;border:0;border-top:1px solid var(--trellis-surface-border,#f3f4f6);background:var(--trellis-surface-base,#fff);color:var(--trellis-surface-ink,#111827);text-align:left;box-sizing:border-box;cursor:pointer;"; // NEW
     } // NEW
 
+    function irrigationPartArt(part, size) {
+        const holder = document.createElement("span");
+        holder.className = "trellis-irrigation-part-art";
+        holder.setAttribute("aria-hidden", "true");
+        holder.style.cssText = "display:inline-grid;place-items:center;flex:none;vertical-align:middle;pointer-events:none;width:" + size + "px;height:" + size + "px;";
+        const fallback = () => {
+            const drop = document.createElement("span");
+            drop.style.cssText = "width:50%;height:50%;max-width:24px;max-height:24px;border-radius:0 50% 50%;transform:rotate(45deg);background:var(--trellis-blue,#3786a4);";
+            holder.replaceChildren(drop);
+        };
+        const key = STARTER_PART_ART.get(part.id);
+        if (!key) {
+            fallback();
+            return holder;
+        }
+        const img = document.createElement("img");
+        img.alt = "";
+        img.width = img.height = size;
+        img.draggable = false;
+        img.decoding = "async";
+        // Keep the edges of dark tubing and fittings visible on Midnight surfaces.
+        img.style.filter = "drop-shadow(0 0 .65px var(--trellis-surface-ink,transparent))";
+        img.onerror = fallback;
+        img.src = "img/irrigation/" + key + ".webp";
+        holder.appendChild(img);
+        return holder;
+    }
+
     function appendPartComboboxOptionContent(option, part) { // NEW
+        option.appendChild(irrigationPartArt(part, 28));
         const text = document.createElement("span"); // NEW
         text.style.cssText = "display:flex;flex-direction:column;gap:1px;min-width:0;flex:1;"; // NEW
         const name = document.createElement("span"); // NEW
@@ -3608,7 +3796,7 @@ Draw.loadPlugin(function (ui) {
 
     function partStockBadgeStyle(part) { // NEW
         const available = STOCK_AVAILABLE.has(normalizeCatalogPart(part).stockState); // NEW
-        return "flex:0 0 auto;font-size:10px;font-weight:700;border-radius:999px;padding:2px 6px;color:" + (available ? "#14532d" : "#7f1d1d") + ";background:" + (available ? "#dcfce7" : "#fee2e2") + ";"; // NEW
+        return "flex:0 0 auto;font-size:10px;font-weight:700;border-radius:999px;padding:2px 6px;color:" + (available ? "var(--trellis-green,#14532d)" : "var(--trellis-red,#7f1d1d)") + ";background:" + (available ? "var(--trellis-green-soft,#dcfce7)" : "var(--trellis-red-soft,#fee2e2)") + ";"; // NEW
     } // NEW
 
     function dispatchNativeChange(select) { // NEW
@@ -3755,7 +3943,7 @@ Draw.loadPlugin(function (ui) {
 
     function readPaths(moduleCell) {
         const parsed = GraphStore.readJsonAttr(moduleCell, ATTRS.PATHS_JSON, null);
-        return parsed && Array.isArray(parsed.paths) ? parsed.paths : [];
+        return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.paths) ? parsed.paths : []);
     }
 
     function writePaths(moduleCell, paths) {
@@ -3845,31 +4033,55 @@ Draw.loadPlugin(function (ui) {
         return { flowGpm: 0, operatingPressurePsi: 0 };
     }
 
-    function demandFromBedAssembly(moduleCell, bedAssembly) {
-        const template = readBedAssemblyTemplateRecord(moduleCell, bedAssembly) || {};
-        const demand = template.demand || {};
-        return { flowGpm: finiteNumber(demand.flowGpm, 0), operatingPressurePsi: finiteNumber(demand.operatingPressurePsi, 0) };
+    function demandFromBedAssembly(moduleCell, bedAssembly, catalog = readCatalog(moduleCell, bedAssembly)) {
+        const record = readBedAssemblyTemplateRecord(moduleCell, bedAssembly) || {};
+        const demand = record.demand || {};
+        const emitter = record.emitterPartId || record.rowPartId || record.anchorPartId;
+        const ids = uniqueStrings([emitter, ...(record.resolvedBomParts || []).map(row => row.partId)]);
+        const parts = ids.map(id => partById(catalog,id));
+        const limits = [demand.maxOperatingPressurePsi, ...parts.map(part => part?.specs?.maxOperatingPressurePsi)].filter(Number.isFinite);
+        const specs = emitter && partById(catalog,emitter)?.specs;
+        const missing = parts.some(p => !p) || (record.recipeVersion > 0 && (!specs ||
+            specs.minOperatingPressurePsi == null || !(record.emitterPartId ? specs.flowGpm > 0 : specs.flowGpmPerMeter > 0)));
+        return { flowGpm: finiteNumber(demand.flowGpm,null), operatingPressurePsi: finiteNumber(demand.operatingPressurePsi,null),
+            maxOperatingPressurePsi: limits.length ? Math.min(...limits) : null, missing: !!missing };
     }
 
     function cumulativeBedDemand(moduleCell, bedAssembly) {
-        const seen = new Set();
-        function visit(assembly) {
-            const id = getCellId(assembly);
-            if (!id || seen.has(id)) return { flowGpm: 0, operatingPressurePsi: 0 };
-            seen.add(id);
-            const own = demandFromBedAssembly(moduleCell, assembly);
-            return outgoingAssemblyEdges(moduleCell, assembly).reduce(function (total, edge) {
-                if (!edge || !edge.target || !isAssembly(edge.target) || assemblyType(edge.target) !== "bed") return total;
-                const downstream = visit(edge.target);
-                total.flowGpm += downstream.flowGpm;
-                total.operatingPressurePsi = Math.max(total.operatingPressurePsi, downstream.operatingPressurePsi);
-                return total;
-            }, own);
+        const net = irrigationSnapshot(moduleCell);
+        const id = getCellId(bedAssembly);
+        const result = resultForEndpoint(net, deriveZones(moduleCell,net), id);
+        const local = net.byId.get(id)?.demand;
+        return { flowGpm:result ? result.nodeDemand.get(id)?.flowGpm : local?.flowGpm,
+            operatingPressurePsi:local?.operatingPressurePsi ?? null };
+    }
+
+    function resultForEndpoint(net,zones,id) {
+        for (const zone of zones) {
+            const result = zoneResult(net,zone);
+            if (result.endpoints.has(id)) return result;
         }
-        return visit(bedAssembly);
+        return null;
+    }
+
+    function endpointHydraulics(result, id, demand) {
+        const endpoint = result?.endpoints.get(id);
+        const available = result?.source?.profile?.staticPressurePsi ?? null;
+        const delivered = endpoint?.deliveredPressurePsi ?? null;
+        const warnings = result ? analysisIssueMessages(Irrigation.endpointIssues(result,id).filter(issue => issue.severity !== "warning")) : [DISCONNECTED_SOURCE_WARNING];
+        const loss = available == null || delivered == null ? null : available - delivered;
+        const operating = endpoint?.requiredPressurePsi ?? demand?.operatingPressurePsi ?? null;
+        return { flowGpm:result?.nodeDemand.get(id)?.flowGpm ?? demand?.flowGpm ?? null,
+            availablePressurePsi:available, operatingPressurePsi:operating, maxOperatingPressurePsi:endpoint?.maxOperatingPressurePsi ?? null,
+            deliveredPressurePsi:delivered, pressureLossPsi:loss, requiredPressurePsi:operating == null || loss == null ? null : operating + loss,
+            marginPsi:endpoint?.marginPsi ?? null, ok:!warnings.length && endpoint?.marginPsi != null, warnings };
     }
 
     function calculatePathHydraulics(moduleCell, path) {
+        if (isBedAssembly(findCellById(moduleCell,path.targetEndpointId))) {
+            const net = irrigationSnapshot(moduleCell);
+            return endpointHydraulics(resultForEndpoint(net,deriveZones(moduleCell,net),path.targetEndpointId),path.targetEndpointId,path.bedDemand);
+        }
         const catalog = catalogForPathPart(moduleCell, IrrigationCatalog.read(moduleCell), path, ''); // CHANGE: bed demand uses the assembly's saved reference version.
         const source = findCellById(moduleCell, path.sourceEndpointId);
         if (!source) {
@@ -3913,28 +4125,9 @@ Draw.loadPlugin(function (ui) {
     }
 
     function validateSharedCapacity(moduleCell, path) {
-        const errors = [];
-        const catalog = IrrigationCatalog.read(moduleCell);
-        const existing = ReportModel.deriveAssemblyPaths(moduleCell).filter(function (other) { return other.id !== path.id; });
-        (path.branchpointIds || []).forEach(function (branchId) {
-            const branch = findCellById(moduleCell, branchId);
-            const part = partById(catalogForConsumer(moduleCell, catalog, branch), getCellAttr(branch, ATTRS.CATALOG_PART_ID, "")); // CHANGE
-            if (!part) return;
-            const used = existing.filter(function (other) { return (other.branchpointIds || []).indexOf(branchId) >= 0; }).length + 1;
-            if (part.connectors.outputs > 0 && used > part.connectors.outputs) {
-                errors.push("Branchpoint " + endpointLabel(branch) + " has no free outputs.");
-            }
-            const maxFlow = finiteNumber(part.connectors.output && part.connectors.output.maxFlowGpm, finiteNumber(part.specs && part.specs.maxFlowGpm, null));
-            if (maxFlow != null) {
-                const existingFlow = existing.reduce(function (sum, other) {
-                    if ((other.branchpointIds || []).indexOf(branchId) < 0) return sum;
-                    return sum + finiteNumber(other.hydraulic && other.hydraulic.flowGpm, 0);
-                }, 0);
-                const nextFlow = finiteNumber(path.hydraulic && path.hydraulic.flowGpm, 0);
-                if (existingFlow + nextFlow > maxFlow) errors.push("Branchpoint " + endpointLabel(branch) + " exceeds max flow.");
-            }
-        });
-        return errors;
+        const net = irrigationSnapshot(moduleCell);
+        const result = resultForEndpoint(net, deriveZones(moduleCell,net), path.targetEndpointId);
+        return analysisIssueMessages(result?.issues.filter(issue => issue.code.endsWith("_capacity")));
     }
 
     function validatePathCompatibility(moduleCell, path) {
@@ -4025,7 +4218,9 @@ Draw.loadPlugin(function (ui) {
         const bedAssembly = isAssembly(bedCell) && assemblyType(bedCell) === "bed" ? bedCell : resolveBedTemplateAssembly(moduleCell, bedCell);
         const previousRecord = bedAssembly ? readBedAssemblyTemplateRecord(moduleCell, bedAssembly) : null;
         const bedGeo = getGeometry(bedAssembly) || getGeometry(linkedBedCell) || { width: 160, height: 80 };
-        const catalog = readCatalog(moduleCell); // NEW
+        const catalog = readCatalog(moduleCell, bedAssembly);
+        const elevationFromSourceM = template?.elevationFromSourceM ?? previousRecord?.elevationFromSourceM ?? 0;
+        if (!Number.isFinite(elevationFromSourceM)) throw new Error("Enter a valid elevation relative to the water source."); // NEW
         const templateDef = BED_TEMPLATES.find(function (entry) { return entry.id === (template && template.templateId); }) || BED_TEMPLATES[0];
         const roleParts = bedTemplateRolePartIds(template);
         const templateModel = template && template.templateModel === BED_TEMPLATE_MODEL_BOM ? BED_TEMPLATE_MODEL_BOM : "";
@@ -4038,11 +4233,13 @@ Draw.loadPlugin(function (ui) {
         spacing.rowSpacingCm = rowSpacingCmForRows(bedGeo, rowCount, rowOrientation);
         const demand = {
             flowGpm: rowCount > 0 ? finiteNumber(template && template.demand && template.demand.flowGpm, templateDef.flowGpm) : 0,
+            ...(template?.demand?.maxOperatingPressurePsi != null ? { maxOperatingPressurePsi: template.demand.maxOperatingPressurePsi } : {}),
             operatingPressurePsi: rowCount > 0 ? finiteNumber(template && template.demand && template.demand.operatingPressurePsi, templateDef.pressurePsi) : 0
         };
         const record = {
             version: PLUGIN_VERSION,
             pathId,
+            elevationFromSourceM,
             templateId: templateDef.id,
             irrigationType: "", // CHANGE
             inletPartId: roleParts.inletPartId,
@@ -4157,9 +4354,9 @@ Draw.loadPlugin(function (ui) {
         return refreshBedAssemblyRowsFromTemplate(moduleCell, bedAssembly, bedCell, record);
     }
 
-    function rowMetricRecordForGeometry(moduleCell, record, bedGeo) {
+    function rowMetricRecordForGeometry(moduleCell, record, bedGeo, catalog) {
         if (!record || record.templateModel !== BED_TEMPLATE_MODEL_BOM) return { record, recomputed: false };
-        const catalog = readCatalog(moduleCell);
+        if (catalog.unresolved) return { record, recomputed:false };
         const bom = computeBedTemplateBom(catalog, bedGeo || {}, record.templateId, record.spacing && record.spacing.rows, record.rowOrientation, record.recipeVersion > 0 ? record : null);
         if (bom.rowCount > 0 && (bom.missingPartIds.length || !bom.anchorPartId)) return { record, recomputed: false, missingPartIds: bom.missingPartIds };
         const nextRecord = Object.assign({}, record, { // NEW
@@ -4171,7 +4368,7 @@ Draw.loadPlugin(function (ui) {
             resolvedBomParts: bom.recipe ? bom.recipe.resolvedBomParts : record.resolvedBomParts, // NEW
             supplyPipePartId: bom.recipe ? bom.recipe.supplyPipePartId : record.supplyPipePartId, // NEW
             anchorPartId: bom.anchorPartId, // NEW
-            demand: bom.demand, // NEW
+            demand: record.demand?.maxOperatingPressurePsi == null ? bom.demand : { ...bom.demand, maxOperatingPressurePsi: record.demand.maxOperatingPressurePsi }, // NEW
             spacing: Object.assign({}, record.spacing || {}, { rows: bom.rowCount, rowSpacingCm: bom.rowSpacingCm }) // NEW
         }); // NEW
         const effective = bedEffectiveEmitterInfo(catalog, nextRecord, { ignoreStoredCategory: true, moduleCell }); // CHANGE
@@ -4185,9 +4382,9 @@ Draw.loadPlugin(function (ui) {
     function refreshBedAssemblyRowsFromTemplate(moduleCell, bedAssembly, bedCell, record) {
         if (!bedAssembly || !record) return false;
         const geometry = getGeometry(bedAssembly) || getGeometry(bedCell) || { width: 160, height: 80 };
-        const refreshed = rowMetricRecordForGeometry(moduleCell, record, geometry);
+        const catalog = readCatalog(moduleCell, bedAssembly);
+        const refreshed = rowMetricRecordForGeometry(moduleCell, record, geometry, catalog);
         const nextRecord = refreshed.record || record;
-        const catalog = readCatalog(moduleCell); // NEW
         let changed = false;
         if (refreshed.recomputed && JSON.stringify(nextRecord) !== JSON.stringify(record)) {
             changed = setCellAttrs(bedAssembly, { [ATTRS.BED_TEMPLATE_JSON]: JSON.stringify(nextRecord) }) || changed;
@@ -4261,12 +4458,12 @@ Draw.loadPlugin(function (ui) {
 
     function getBedIrrigationMethods(moduleCell, bedCell) {
         const root = moduleCell || findGardenModuleAncestor(bedCell);
-        const catalog = readCatalog(root); // NEW
+ // NEW
         const seen = new Set();
         const methods = [];
         linkedBedAssembliesForBed(root, bedCell).forEach(function (assembly) {
             const record = readBedAssemblyTemplateRecord(root, assembly);
-            const effective = bedEffectiveEmitterInfo(catalog, record, { moduleCell: root }); // NEW
+            const effective = bedEffectiveEmitterInfo(readCatalog(root,assembly), record, { moduleCell: root }); // NEW
             const id = effective.category || normalizeBedIrrigationMethodId(record); // CHANGE
             const label = String(effective.methodLabel || effective.label || bedIrrigationMethodLabel(id) || "").trim(); // CHANGE
             const key = id + "\n" + label; // NEW
@@ -4418,87 +4615,39 @@ Draw.loadPlugin(function (ui) {
     }
 
     function hazenWilliamsPsiLoss(input) {
-        const lengthFt = finiteNumber(input && input.lengthFt, 0);
-        const flowGpm = finiteNumber(input && input.flowGpm, 0);
-        const diameterIn = finiteNumber(input && input.diameterIn, 0);
-        const c = finiteNumber(input && input.c, 150);
-        if (!(lengthFt > 0) || !(flowGpm > 0) || !(diameterIn > 0) || !(c > 0)) return 0;
-        return 4.52 * lengthFt * Math.pow(flowGpm, 1.852) / (Math.pow(c, 1.852) * Math.pow(diameterIn, 4.871)); // CHANGE
+        return Irrigation.frictionPsi(input || {});
     }
 
-    function maxOperatingPressureForDemand(catalog, partIds, bedDemand, resolvePart) { // CHANGE
-        const explicit = finiteNumber(bedDemand && bedDemand.maxOperatingPressurePsi, null);
-        if (explicit != null) return explicit;
-        return (partIds || []).reduce(function (current, partId) {
-            const part = resolvePart ? resolvePart(partId) : partById(catalog, partId); // CHANGE
-            const maxPsi = finiteNumber(part && part.specs && part.specs.maxOperatingPressurePsi, null);
-            if (maxPsi == null) return current;
-            return current == null ? maxPsi : Math.min(current, maxPsi);
-        }, null);
-    }
+    // Old paths have an ordered parts list and a separate pipe list. Represent
+    // both as one run, keeping component limits and regulators in parts order.
+    function estimatePathHydraulics(args = {}) {
+        const { moduleCell, path, catalog = { items: [] }, partIds = [], bedDemand = {} } = args;
+        const resolve = id => partById(catalogForPathPart(moduleCell, catalog, path, id), id);
+        const segments = normalizeHydraulicPipeSegments(args.pipeSegments, catalog, moduleCell);
+        if (!segments.length && (args.pipePartId || args.lengthFt > 0))
+            segments.push({ part:resolve(args.pipePartId), lengthFt:args.lengthFt });
 
-    function estimatePathHydraulics(args) {
-        const catalog = args && args.catalog ? args.catalog : { items: [] };
-        const source = normalizeEndpointProfile(args && args.sourceProfile);
-        const bedDemand = args && args.bedDemand || {};
-        const partIds = args && args.partIds || [];
-        const pipePart = partById(catalogForPathPart(args?.moduleCell, catalog, args?.path, args?.pipePartId), args && args.pipePartId); // CHANGE
-        const pipeSegments = normalizeHydraulicPipeSegments(args && args.pipeSegments, catalog, args?.moduleCell); // CHANGE
-        const flowGpm = finiteNumber(bedDemand.flowGpm, source.usableFlowGpm || 0);
-        const operatingPressurePsi = finiteNumber(bedDemand.operatingPressurePsi, 0);
-        const lengthFt = finiteNumber(args && args.lengthFt, 0);
-        let pressureLossPsi = 0;
-        const warnings = [];
-
-        if (pipeSegments.length) {
-            pipeSegments.forEach(function (segment) {
-                const pressureLengthFt = segment.hydraulicLengthFt == null ? segment.lengthFt : segment.hydraulicLengthFt; // CHANGE
-                if (!segment.part || segment.part.category !== "pipe_tubing") { warnings.push("Pipe part specs missing; pipe pressure loss was not estimated."); return; }
-                if (!(pressureLengthFt > 0)) { warnings.push("Pipe edge length is missing; pressure loss was not estimated."); return; } // CHANGE
-                pressureLossPsi += Hydraulics.hazenWilliamsPsiLoss({
-                    lengthFt: pressureLengthFt, // CHANGE
-                    flowGpm,
-                    diameterIn: segment.part.specs.innerDiameterIn,
-                    c: finiteNumber(segment.part.specs.hazenWilliamsC, 150)
-                });
-            });
-        } else if (pipePart && pipePart.category === "pipe_tubing") {
-            pressureLossPsi += Hydraulics.hazenWilliamsPsiLoss({
-                lengthFt,
-                flowGpm,
-                diameterIn: pipePart.specs.innerDiameterIn,
-                c: finiteNumber(pipePart.specs.hazenWilliamsC, 150)
-            });
-        } else if (lengthFt > 0) {
-            warnings.push("Pipe part specs missing; pipe pressure loss was not estimated.");
+        const nodes = [{ id:"source", type:"source", profile:normalizeEndpointProfile(args.sourceProfile) }];
+        const links = [];
+        function append(node, segment) {
+            const part = segment?.part;
+            links.push({ id:"link" + links.length, source:nodes[nodes.length-1].id, target:node.id,
+                pipe:!!segment, specs:part?.category === "pipe_tubing" ? part.specs : null,
+                horizontalM:segment ? (segment.hydraulicLengthFt ?? segment.lengthFt) * METERS_PER_FOOT : 0 });
+            nodes.push(node);
         }
-
-        partIds.forEach(function (partId) {
-            const part = partById(catalogForPathPart(args?.moduleCell, catalog, args?.path, partId), partId); // CHANGE
-            pressureLossPsi += finiteNumber(part && part.specs && part.specs.pressureLossPsi, 0);
-        });
-
-        const availablePressurePsi = finiteNumber(source.staticPressurePsi, 0);
-        const requiredPressurePsi = operatingPressurePsi + pressureLossPsi;
-        const marginPsi = availablePressurePsi - requiredPressurePsi;
-        const maxOperatingPressurePsi = maxOperatingPressureForDemand(catalog, partIds, bedDemand, partId => partById(catalogForPathPart(args?.moduleCell, catalog, args?.path, partId), partId)); // CHANGE
-        const deliveredPressurePsi = availablePressurePsi - pressureLossPsi;
-        if (source.usableFlowGpm != null && flowGpm > source.usableFlowGpm) warnings.push("Flow demand exceeds source usable flow.");
-        if (marginPsi < 0) warnings.push("Required pressure exceeds available source pressure.");
-        if (maxOperatingPressurePsi != null && deliveredPressurePsi > maxOperatingPressurePsi) warnings.push("Estimated delivered pressure exceeds maximum operating pressure.");
-
-        return {
-            flowGpm,
-            availablePressurePsi,
-            operatingPressurePsi,
-            maxOperatingPressurePsi,
-            deliveredPressurePsi,
-            pressureLossPsi,
-            requiredPressurePsi,
-            marginPsi,
-            ok: warnings.length === 0,
-            warnings
-        };
+        for (const segment of segments) append({ id:"pipe" + links.length, type:"join" }, segment);
+        const demand = { ...bedDemand };
+        for (const id of partIds) {
+            const part = resolve(id);
+            if (ANALYSIS_DEMAND_CATEGORIES.has(part?.category) && demand.maxOperatingPressurePsi == null)
+                demand.maxOperatingPressurePsi = part.specs.maxOperatingPressurePsi;
+            append({ id:"part" + links.length, type:part?.category, specs:part?.specs,
+                maxFlowGpm:part?.specs.maxFlowGpm, outputPorts:part?.connectors.outputPorts, missing:!part });
+        }
+        append({ id:"endpoint", type:"bed", demand });
+        const origin = nodes.findLast(n => n.type === "controller_timer") || nodes[0];
+        return endpointHydraulics(Irrigation.evaluate(Irrigation.network(nodes,links),origin.id),"endpoint",demand);
     }
 
     function normalizeHydraulicPipeSegments(segments, catalog, moduleCell) { // CHANGE
@@ -4514,26 +4663,157 @@ Draw.loadPlugin(function (ui) {
         }).filter(function (segment) { return !!segment.pipePartId; });
     }
 
+    function expandedGeometry(cell) {
+        const g = getGeometry(cell);
+        if (!g?.alternateBounds || !model.isCollapsed?.(cell)) return g;
+        return Object.assign(g.clone(), g.alternateBounds);
+    }
+
+    // Use mxGraph's own router at scale 1, without touching the live view,
+    // selection or renderer. The live states can still predate this edit.
+    function measurementView() {
+        if (typeof mxGraphView === "undefined" || !graph.view) return null;
+        const copy = Object.create(graph);
+        const view = copy.view = new mxGraphView(copy);
+        copy.cellRenderer = { redraw() {}, destroy() {} };
+        copy.isCellCollapsed = () => false;
+        copy.isCellVisible = () => true;
+        copy.getCellGeometry = expandedGeometry;
+        view.setRendering(false);
+        return view;
+    }
+
+    function routeInputs(moduleCell, edge, byId) {
+        function remember(cell) {
+            if (!cell || byId.has(getCellId(cell))) return;
+            const id = getCellId(cell);
+            const parent = cell === moduleCell ? null : (model.getParent ? model.getParent(cell) : cell.parent);
+            const g = expandedGeometry(cell) || {};
+            const xy = p => p && ({ x: p.x, y: p.y });
+            byId.set(id, { id, parent: getCellId(parent) || "", style: cell.style,
+                source: getCellId(cell.source), target: getCellId(cell.target),
+                geometry: { x: g.x, y: g.y, width: g.width, height: g.height, relative: g.relative,
+                    offset: xy(g.offset), points: (g.points || []).map(xy) } });
+            remember(parent);
+        }
+        remember(edge);
+        remember(edge.source);
+        remember(edge.target);
+        return byId.get(getCellId(edge));
+    }
+
+    function measurePipe(moduleCell, edge, routes) {
+        const data = routeInputs(moduleCell, edge, routes.inputs);
+        const key = Irrigation.routeKey(data, routes.inputs);
+        const g = getGeometry(edge) || {};
+        const scale = window.TrellisSpatial.metresPerUnit;
+        const saved = safeJsonParse(getCellAttr(edge, ATTRS.ROUTE_JSON, ""), null);
+        if (saved && !routes.force) {
+            const horizontalM = Irrigation.readRoute({ ...data, route: saved }, routes.inputs, scale);
+            if (horizontalM != null) return { horizontalM, route: saved };
+        }
+        let points = [];
+        if (key && routes.view) {
+            const view = routes.view;
+            for (const start of [edge.source, edge.target, edge]) {
+                for (let c = start; c && !view.getState(c); c = model.getParent(c)) view.getState(c, true);
+            }
+            const state = view.validateCellState(edge, false);
+            points = (state?.absolutePoints || []).map(p => p && ({ x: p.x, y: p.y }));
+        } else if (g.sourcePoint && g.targetPoint && (!edge.source && !edge.target || !routes.view)) {
+            points = [g.sourcePoint, ...(g.points || []), g.targetPoint];
+        } else if (!routes.view) {
+            points = edgeModelPoints(edge);
+        }
+        const horizontalM = Irrigation.routeLength(points, scale);
+        return { horizontalM, route: key && horizontalM ? { version: 1, key, points, horizontalM } : null };
+    }
+
+    function pipeSegment(edge) {
+        return { edgeId: edge.id, pipePartId: edge.partId, partState: partStateForCell(edge.cell),
+            lengthFt: edge.purchaseM == null ? null : edge.purchaseM / METERS_PER_FOOT,
+            hydraulicLengthFt: edge.installedM == null ? null : edge.installedM / METERS_PER_FOOT,
+            allowanceFt: edge.allowanceM / METERS_PER_FOOT };
+    }
+
+    function irrigationSnapshot(moduleCell, force = false) {
+        const catalog = readCatalog(moduleCell);
+        const byPin = new Map();
+        function forCell(cell) {
+            const scope = graph.__trellisReferences.scopeForConsumer(moduleCell, cell);
+            const pin = getCellAttr(scope, "trellis_reference_pin", "");
+            if (!pin) return catalog;
+            if (!byPin.has(pin)) byPin.set(pin, readCatalog(moduleCell, cell));
+            return byPin.get(pin);
+        }
+        const nodes = collectDescendants(moduleCell, isBomComponentNode).map(cell => {
+            const partId = getCellAttr(cell, ATTRS.CATALOG_PART_ID, "");
+            const pinned = forCell(cell);
+            const part = partById(pinned,partId);
+            const type = isBedAssembly(cell) ? "bed" : endpointType(cell) === "source" ? "source" :
+                (part?.category || getCellAttr(cell, ATTRS.COMPONENT_TYPE, ""));
+            const record = type === "bed" ? readBedAssemblyTemplateRecord(moduleCell,cell) : null;
+            const parent = cell.parent;
+            const specs = part?.specs;
+            const demand = type === "bed" ? demandFromBedAssembly(moduleCell, cell, pinned) :
+                ANALYSIS_DEMAND_CATEGORIES.has(type) ? { flowGpm: finiteNumber(specs?.flowGpm,null),
+                    operatingPressurePsi: specs?.minOperatingPressurePsi, maxOperatingPressurePsi: specs?.maxOperatingPressurePsi } : null;
+            return { id:getCellId(cell), cell, type, part, specs, demand, record, catalog:pinned,
+                assembly: isAssemblyPartCell(cell) && isAssembly(parent) ? getCellId(parent) : null, y:getGeometry(cell)?.y || 0,
+                profile:type === "source" ? endpointProfile(cell) : null,
+                outputs:part?.connectors?.outputs, outputPorts:part?.connectors?.outputPorts,
+                maxFlowGpm:finiteNumber(specs?.maxFlowGpm,null),
+                missing: !!((partId && !part) || pinned.unresolved || demand?.missing),
+                elevationFromSourceM: record?.elevationFromSourceM ?? 0 };
+        });
+        const routes = { inputs:new Map(), force, view:measurementView() };
+        const edges = collectAssemblyEdges(moduleCell).map(cell => {
+            const pipe = getCellAttr(cell, ATTRS.PIPE_EDGE, "") === "1";
+            const partId = getCellAttr(cell, ATTRS.PIPE_PART_ID, "");
+            const pinned = forCell(cell);
+            const part = partById(pinned,partId);
+            return { id:getCellId(cell), cell, partId, catalog:pinned, pipe,
+                source:getCellId(cell.source), target:getCellId(cell.target),
+                port: Number(getCellAttr(cell, ATTRS.EDGE_SOURCE_PORT, "0")),
+                specs:part?.category === "pipe_tubing" ? part.specs : null,
+                ...(pipe ? measurePipe(moduleCell,cell,routes) : {}) };
+        });
+        const net = Irrigation.network(nodes, Irrigation.assemblyLinks(nodes,edges));
+        net.catalog = catalog;
+        net.results = new Map();
+        return net;
+    }
+
+    function zoneResult(net, zone) {
+        if (!net.results.has(zone.id)) net.results.set(zone.id, Irrigation.evaluate(net,zone.originCellId,zone.outletIndex));
+        return net.results.get(zone.id);
+    }
+
+    function savePipeMeasurements(net) {
+        for (const edge of net.edges) if (edge.pipe) {
+            setCellAttrs(edge.cell, { [ATTRS.ROUTE_JSON]: edge.route ? JSON.stringify(edge.route) : null });
+        }
+    }
+
+    function refreshPipeMeasurements(moduleCell) {
+        return runIrrigationEdit("refreshPipeMeasurements", function () {
+            const net = irrigationSnapshot(moduleCell,true);
+            savePipeMeasurements(net);
+            return persistReportSummary(moduleCell, buildReportSummary(moduleCell,{ net }));
+        });
+    }
+
     function edgeLengthFeet(edge) {
         const measured = measuredEdgeLengthFeet(edge);
         return measured == null ? 0 : measured;
     }
 
     function measuredEdgeLengthFeet(edge) {
-        const absolutePoints = edgeModelPoints(edge); // CHANGE
-        if (absolutePoints.length > 1) return pointPathLengthFeet(absolutePoints); // CHANGE
-        const geo = getGeometry(edge);
-        if (geo && Array.isArray(geo.points) && geo.points.length > 1) return pointPathLengthFeet(geo.points); // CHANGE
-        return edgeEndpointDistanceFeet(edge); // CHANGE
+        if (!edge) return null;
+        const moduleCell = findGardenModuleAncestor(edge);
+        const m = measurePipe(moduleCell, edge, { inputs:new Map(), view:measurementView() }).horizontalM;
+        return m == null ? null : m / METERS_PER_FOOT;
     }
-
-    function measuredPipeRouteLengthFeet(edge) { // CHANGE
-        const absolutePoints = edgeModelPoints(edge); // CHANGE
-        if (absolutePoints.length > 1) return pointPathLengthFeet(absolutePoints); // CHANGE
-        const geo = getGeometry(edge); // CHANGE
-        if (geo && Array.isArray(geo.points) && geo.points.length > 1) return pointPathLengthFeet(geo.points); // CHANGE
-        return null; // CHANGE
-    } // CHANGE
 
     function edgeModelPoints(edge) { // CHANGE
         const state = graph.view && graph.view.getState ? graph.view.getState(edge) : null; // CHANGE
@@ -4546,28 +4826,6 @@ Draw.loadPlugin(function (ui) {
             return { x: finiteNumber(point.x, 0) / scale - finiteNumber(translate.x, 0), y: finiteNumber(point.y, 0) / scale - finiteNumber(translate.y, 0) }; // CHANGE
         }).filter(Boolean); // CHANGE
     } // CHANGE
-
-    function pointPathLengthFeet(points) { // CHANGE
-        let total = 0; // CHANGE
-        for (let i = 1; i < points.length; i++) { // CHANGE
-            const a = points[i - 1], b = points[i]; // CHANGE
-            total += Math.sqrt(Math.pow(Number(b.x) - Number(a.x), 2) + Math.pow(Number(b.y) - Number(a.y), 2)); // CHANGE
-        } // CHANGE
-        return unitsToCm(total) / CM_PER_FOOT; // CHANGE
-    } // CHANGE
-
-    function edgeEndpointDistanceFeet(edge) { // CHANGE
-        const source = edge && edge.source; // CHANGE
-        const target = edge && edge.target; // CHANGE
-        const a = source ? cellBoundsInModel(source) : null; // CHANGE
-        const b = target ? cellBoundsInModel(target) : null; // CHANGE
-        if (!a || !b) return null; // CHANGE
-        const ax = finiteNumber(a.x, 0) + finiteNumber(a.width, 0) / 2; // CHANGE
-        const ay = finiteNumber(a.y, 0) + finiteNumber(a.height, 0) / 2; // CHANGE
-        const bx = finiteNumber(b.x, 0) + finiteNumber(b.width, 0) / 2; // CHANGE
-        const by = finiteNumber(b.y, 0) + finiteNumber(b.height, 0) / 2; // CHANGE
-        return unitsToCm(Math.sqrt(Math.pow(bx - ax, 2) + Math.pow(by - ay, 2))) / CM_PER_FOOT; // CHANGE
-    }
 
     function pipeSegmentsForPath(moduleCell, path) {
         if (path && Array.isArray(path.pipeSegments) && path.pipeSegments.length) return path.pipeSegments.slice();
@@ -4667,7 +4925,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function bomDisplayQuantityValue(quantity, part, moduleCell) {
-        return formatBomNumber(bomCanonicalQuantityToDisplay(quantity, part, moduleCell));
+        return formatBomNumber(bomCanonicalQuantityToDisplay(quantity, part, moduleCell), isLinearCatalogPart(part) ? 3 : undefined);
     }
 
     function formatBomCanonicalQuantity(quantity, part, moduleCell) {
@@ -4681,77 +4939,54 @@ Draw.loadPlugin(function (ui) {
     }
 
     function createBomAccumulator(catalog) {
-        return { catalog, rowsByPartId: new Map() };
+        return { catalog, rowsByPartId:new Map(), issues:new Set() };
     }
 
-    function addBomRequirement(acc, partId, quantity) {
-        const part = partById(acc.catalog, partId);
-        if (!part) return;
-        const id = part.id;
-        const row = acc.rowsByPartId.get(id) || { part, partId: id, requiredQuantity: 0, useCount: 0 };
-        row.requiredQuantity += Math.max(0, finiteNumber(quantity, 0));
-        row.useCount += 1;
-        acc.rowsByPartId.set(id, row);
+    function materialKey(part) {
+        if (!part) return "";
+        const value = { category:part.category, connectors:part.connectors, specs:part.specs };
+        return window.TrellisReferenceCore.canonical?.(value) || JSON.stringify(value);
     }
 
-    function addBomPartEach(acc, partId) {
-        addBomRequirement(acc, partId, 1);
-    }
-
-    function addBomLinearFeet(acc, partId, lengthFt) {
-        addBomRequirement(acc, partId, Math.max(0, finiteNumber(lengthFt, 0)));
-    }
-
-    function addBomTemplateRequirement(acc, partId, quantityMeters) {
-        const part = partById(acc.catalog, partId);
-        if (!part) return;
-        const qty = isLinearCatalogPart(part) ? finiteNumber(quantityMeters, 0) / METERS_PER_FOOT : finiteNumber(quantityMeters, 0);
-        addBomRequirement(acc, partId, qty);
-    }
-
-    function addBomResolvedRequirement(acc, entry) {
-        const part = partById(acc.catalog, entry && entry.partId);
-        if (!part) return;
-        const unit = String(entry && entry.unit || "each");
-        const quantity = finiteNumber(entry && entry.quantity, 0);
-        const canonical = isLinearCatalogPart(part) && unit === "m" ? quantity / METERS_PER_FOOT : quantity;
-        addBomRequirement(acc, entry.partId, canonical);
-    }
-
-    function pathPartStateAt(path, index) {
-        return normalizePartState(path && path.partStates && path.partStates[index]);
-    }
-
-    function pathPipeStateAt(path, index) {
-        return normalizePartState(path && path.pipePartStates && path.pipePartStates[index]);
-    }
-
-    function pathBedTemplateState(path) {
-        return partStateForRecord(path && path.bedTemplate);
-    }
-
-    function collectPathBomUsage(moduleCell, catalog, path, acc, stateFilter) {
-        const targetState = normalizePartState(stateFilter);
-        (path.partIds || []).forEach(function (partId, index) { if (pathPartStateAt(path, index) === targetState) addBomPartEach(acc, partId); });
-        if (path.pipeSegments && path.pipeSegments.length) {
-            (path.pipeSegments || []).forEach(function (segment, index) { if (normalizePartState(segment.partState || pathPipeStateAt(path, index)) === targetState) addBomLinearFeet(acc, segment.pipePartId, segment.lengthFt); });
-        } else if (path.pipePartIds && path.pipePartIds.length) {
-            (path.pipePartIds || []).forEach(function (pipePartId, index) { if (pathPipeStateAt(path, index) === targetState) addBomLinearFeet(acc, pipePartId, Hydraulics.pipeSegmentLengthForPart(moduleCell, path, pipePartId)); });
-        } else if (path.pipePartId) {
-            if (pathPipeStateAt(path, 0) === targetState) addBomLinearFeet(acc, path.pipePartId, Hydraulics.pipeSegmentLengthForPart(moduleCell, path, path.pipePartId));
+    function addBomRequirement(acc, catalog, entry) {
+        const { partId, unit, quantity, allowanceFt = 0 } = entry;
+        const part = partById(catalog,partId);
+        if (!part) {
+            acc.issues.add("Review the pinned irrigation definition for " + (partId || "a missing pipe part") + ".");
+            return;
         }
-        if (path.bedTemplate && Array.isArray(path.bedTemplate.resolvedBomParts) && path.bedTemplate.resolvedBomParts.length) {
-            if (pathBedTemplateState(path) === targetState) path.bedTemplate.resolvedBomParts.forEach(function (entry) { addBomResolvedRequirement(acc, entry); });
-        } else if (path.bedTemplate && path.bedTemplate.templateModel === BED_TEMPLATE_MODEL_BOM && Array.isArray(path.bedTemplate.requiredParts)) {
-            if (pathBedTemplateState(path) === targetState) path.bedTemplate.requiredParts.forEach(function (entry) { addBomTemplateRequirement(acc, entry.partId, entry.quantityMeters); });
+        const current = partById(acc.catalog,partId);
+        const material = materialKey(part);
+        const compatible = material === materialKey(current);
+        const historical = !compatible || current.unitCost !== part.unitCost || current.cost !== part.cost;
+        const key = JSON.stringify([partId,material,part.cost,part.unitCost]);
+        const row = acc.rowsByPartId.get(key) || { part, partId, compatible, historical,
+            requiredQuantity:0, allowanceFt:0, useCount:0, issue:"" };
+        if (entry.issue || quantity == null || !Number.isFinite(quantity) || quantity < 0) {
+            row.issue = entry.issue || Irrigation.reviewLength;
+            acc.issues.add(part.name + " — " + row.issue);
+        } else {
+            row.requiredQuantity += isLinearCatalogPart(part) && unit === "m" ? quantity / METERS_PER_FOOT : quantity;
+            row.allowanceFt += allowanceFt;
         }
-        if (path.bedTemplate && !(Array.isArray(path.bedTemplate.resolvedBomParts) && path.bedTemplate.resolvedBomParts.length) && Array.isArray(path.bedTemplate.partIds)) {
-            if (pathBedTemplateState(path) === targetState) path.bedTemplate.partIds.forEach(function (partId) { addBomPartEach(acc, partId); });
-        }
+        row.useCount++;
+        acc.rowsByPartId.set(key,row);
+    }
+
+    function addCellRequirements(moduleCell, cell, acc, catalog) {
+        const partId = getCellAttr(cell,ATTRS.CATALOG_PART_ID,"");
+        if (partId) addBomRequirement(acc,catalog,{ partId,quantity:1,unit:"each" });
+        if (!isBedAssembly(cell)) return;
+        const record = readBedAssemblyTemplateRecord(moduleCell,cell);
+        if (record) for (const item of Irrigation.recipeMaterials(record)) addBomRequirement(acc,catalog,item);
+    }
+
+    function addSegmentRequirement(acc, catalog, segment) {
+        addBomRequirement(acc,catalog,{ partId:segment.pipePartId, quantity:segment.lengthFt, unit:"ft", allowanceFt:segment.allowanceFt });
     }
 
     function isBomComponentNode(cell) {
-        return isAssemblyPartCell(cell) || isBedAssembly(cell);
+        return !isLegacyGenerated(cell) && (isAssemblyPartCell(cell) || isBedAssembly(cell));
     }
 
     function uniqueCellList(cells) {
@@ -4801,7 +5036,7 @@ Draw.loadPlugin(function (ui) {
         return "bom_component_" + sanitizeId(ids[0] || "empty") + "_" + ids.length;
     }
 
-    function deriveBomComponents(moduleCell) {
+    function deriveBomComponents(moduleCell, net = irrigationSnapshot(moduleCell)) {
         const nodes = collectDescendants(moduleCell, isBomComponentNode);
         const seen = new Set();
         const components = [];
@@ -4836,7 +5071,7 @@ Draw.loadPlugin(function (ui) {
                 edgeIds: edges.map(getCellId).filter(Boolean),
                 pipeEdgeIds: pipeEdges.map(getCellId).filter(Boolean),
                 directEdgeIds: directEdges.map(getCellId).filter(Boolean),
-                pipeSegments: pipeEdges.map(function (edge) { return { edgeId: getCellId(edge) || "", pipePartId: getCellAttr(edge, ATTRS.PIPE_PART_ID, ""), partState: partStateForCell(edge), lengthFt: measuredEdgeLengthFeet(edge) }; }).filter(function (segment) { return !!segment.pipePartId; }),
+                pipeSegments: pipeEdges.map(edge => pipeSegment(net.byEdge.get(getCellId(edge)))),
                 disconnectedFromSource,
                 warnings: disconnectedFromSource ? [DISCONNECTED_SOURCE_WARNING] : []
             });
@@ -4844,33 +5079,41 @@ Draw.loadPlugin(function (ui) {
         return components;
     }
 
-    function collectComponentBomUsage(moduleCell, catalog, component, acc, stateFilter) {
-        const targetState = normalizePartState(stateFilter);
-        (component && component.cells || []).forEach(function (cell) {
-            const partId = getCellAttr(cell, ATTRS.CATALOG_PART_ID, "");
-            if (partId && partStateForCell(cell) === targetState) addBomPartEach(acc, partId);
-            if (!isBedAssembly(cell)) return;
-            const template = readBedAssemblyTemplateRecord(moduleCell, cell);
-            if (!template || pathBedTemplateState({ bedTemplate: template }) !== targetState) return;
-            if (Array.isArray(template.resolvedBomParts) && template.resolvedBomParts.length) template.resolvedBomParts.forEach(function (entry) { addBomResolvedRequirement(acc, entry); });
-            else { if (template.templateModel === BED_TEMPLATE_MODEL_BOM && Array.isArray(template.requiredParts)) template.requiredParts.forEach(function (entry) { addBomTemplateRequirement(acc, entry.partId, entry.quantityMeters); }); if (Array.isArray(template.partIds)) template.partIds.forEach(function (templatePartId) { addBomPartEach(acc, templatePartId); }); }
-        });
-        (component && component.pipeSegments || []).forEach(function (segment) {
-            if (normalizePartState(segment.partState) === targetState) addBomLinearFeet(acc, segment.pipePartId, segment.lengthFt);
-        });
+    function collectComponentBomUsage(moduleCell, component, net, planned, completed) {
+        const target = state => isCompletedPartState(state) ? completed : planned;
+        for (const cell of component.cells || []) {
+            const node = net.byId.get(getCellId(cell));
+            const state = node?.record?.partState || partStateForCell(cell);
+            addCellRequirements(moduleCell,cell,target(state),node?.catalog || planned.catalog);
+        }
+        for (const segment of component.pipeSegments || []) {
+            const edge = net.byEdge.get(segment.edgeId);
+            addSegmentRequirement(target(segment.partState),edge?.catalog || planned.catalog,segment);
+        }
     }
 
     function finalizeBomRows(moduleCell, catalog, rows) {
+        const remaining = new Map();
         return rows.map(function (row) {
             const part = normalizeCatalogPart(row.part);
             const unitCost = isLinearCatalogPart(part) ? finiteNumber(part.unitCost, part.cost || 0) : finiteNumber(part.cost || part.unitCost, 0);
             const requiredQuantity = Math.max(0, finiteNumber(row.requiredQuantity, 0));
-            const onHandQuantity = Math.max(0, finiteNumber(part.stockQuantity, 0));
-            const shortageQuantity = Math.max(0, requiredQuantity - onHandQuantity);
+            const current = partById(catalog,row.partId);
+            const material = projectParts.get(part);
+            const key = material ? JSON.stringify([row.partId, material.ref]) : row.partId;
+            const stock = material ? part.stockQuantity : row.compatible ? current.stockQuantity : (!current ? part.stockQuantity : 0);
+            const total = Math.max(0, finiteNumber(stock, 0));
+            const assigned = material && projectStock(moduleCell)?.allocations.get(key);
+            const allocated = assigned == null ? total : assigned / (material.unit === "m" ? METERS_PER_FOOT : 1);
+            const available = remaining.has(key) ? remaining.get(key) : allocated;
+            const onHandQuantity = material ? total : available;
+            remaining.set(key, Math.max(0, available - requiredQuantity));
+            const shortageQuantity = requiredQuantity - available > 1e-8 ? requiredQuantity - available : 0;
             return Object.assign({}, row, {
                 part,
                 requiredQuantity,
                 onHandQuantity,
+                allocatedQuantity: Math.min(requiredQuantity, available),
                 shortageQuantity,
                 unitCost,
                 totalCost: requiredQuantity * unitCost,
@@ -4878,7 +5121,7 @@ Draw.loadPlugin(function (ui) {
                 stockState: stockStateForQuantity(onHandQuantity),
                 displayUnit: bomCanonicalUnitLabel(part, moduleCell)
             });
-        }).filter(function (row) { return row.requiredQuantity > 0; }).sort(compareBomRows);
+        }).filter(row => row.requiredQuantity > 0 || row.issue).sort(compareBomRows);
     }
 
     function compareBomRows(a, b) {
@@ -4888,13 +5131,24 @@ Draw.loadPlugin(function (ui) {
     }
 
     function buildBomRows(moduleCell, options) {
-        const catalog = options && options.catalog ? options.catalog : IrrigationCatalog.read(moduleCell);
-        const components = options && options.components ? options.components : (options && options.paths ? [] : deriveBomComponents(moduleCell));
-        const paths = components.length ? [] : (options && options.paths ? options.paths : ReportModel.deriveAssemblyPaths(moduleCell));
+        const net = options?.net || irrigationSnapshot(moduleCell);
+        const catalog = options?.catalog || net.catalog;
+        const components = options?.components || (options?.paths ? [] : deriveBomComponents(moduleCell, net));
+        const explicitPaths = options?.paths?.length && !components.length;
+        const modern = components.length || (!explicitPaths && net.edges.some(e => e.pipe));
+        const paths = modern ? [] : (explicitPaths ? options.paths : readPaths(moduleCell));
         const acc = createBomAccumulator(catalog);
         const completedAcc = createBomAccumulator(catalog);
-        if (components.length) components.forEach(function (component) { collectComponentBomUsage(moduleCell, catalog, component, acc, PART_STATE_PLANNED); collectComponentBomUsage(moduleCell, catalog, component, completedAcc, PART_STATE_COMPLETED); });
-        else paths.forEach(function (path) { collectPathBomUsage(moduleCell, catalog, path, acc, PART_STATE_PLANNED); collectPathBomUsage(moduleCell, catalog, path, completedAcc, PART_STATE_COMPLETED); });
+        if (modern) {
+            for (const component of components) collectComponentBomUsage(moduleCell, component, net, acc, completedAcc);
+            const included = new Set(components.flatMap(component => component.pipeEdgeIds || []));
+            for (const edge of net.edges) if (edge.pipe && !included.has(edge.id)) {
+                addSegmentRequirement(isCompletedPartState(partStateForCell(edge.cell)) ? completedAcc : acc, edge.catalog, pipeSegment(edge));
+            }
+        } else {
+            for (const entry of Irrigation.legacyMaterials(paths)) addBomRequirement(isCompletedPartState(entry.state) ? completedAcc : acc,catalog,entry);
+        }
+        const issues = uniqueStrings([...acc.issues, ...completedAcc.issues]);
         let rows = finalizeBomRows(moduleCell, catalog, Array.from(acc.rowsByPartId.values()));
         let completedRows = finalizeBomRows(moduleCell, catalog, Array.from(completedAcc.rowsByPartId.values()));
         const selectedPartIds = uniqueStrings(options && options.selectedPartIds || []);
@@ -4904,7 +5158,7 @@ Draw.loadPlugin(function (ui) {
             completedRows = completedRows.filter(function (row) { return selected.has(row.partId); });
         }
         const disconnectedComponents = components.filter(function (component) { return component.disconnectedFromSource; });
-        return { version: PLUGIN_VERSION, rows, completedRows, catalog, paths, components, selectedPartIds, disconnectedTreeCount: disconnectedComponents.length, disconnectedTreeWarnings: disconnectedComponents.map(function (component) { return { componentId: component.id, warning: DISCONNECTED_SOURCE_WARNING }; }) };
+        return { version: PLUGIN_VERSION, rows, completedRows, catalog, paths, components, selectedPartIds, issues, disconnectedTreeCount: disconnectedComponents.length, disconnectedTreeWarnings: disconnectedComponents.map(function (component) { return { componentId: component.id, warning: DISCONNECTED_SOURCE_WARNING }; }) };
     }
 
     function collectGardenBeds(moduleCell) {
@@ -4917,115 +5171,48 @@ Draw.loadPlugin(function (ui) {
         return unitsToAreaM2(Number(geo.width) || 0, Number(geo.height) || 0);
     }
 
-    function createReportUsage() {
-        return { partIds: [], partCosts: [], controlledZones: new Set() };
-    }
-
-    function addReportPartUsage(usage, partId, cost, quantityMeters) {
-        if (!partId) return;
-        usage.partIds.push(partId);
-        const entry = { partId, cost: finiteNumber(cost, 0) };
-        if (quantityMeters != null) entry.quantityMeters = finiteNumber(quantityMeters, 0);
-        usage.partCosts.push(entry);
-    }
-
-    function resolvedBomPartCost(catalog, entry) {
-        const part = partById(catalog, entry && entry.partId);
-        if (!part) return 0;
-        const quantity = finiteNumber(entry && entry.quantity, 0);
-        if (isLinearCatalogPart(part) && String(entry && entry.unit || "") === "m") return finiteNumber(part.unitCost, part.cost || 0) * (quantity / METERS_PER_FOOT);
-        return finiteNumber(part.cost || part.unitCost, 0) * quantity;
-    }
-
-    function collectPathReportUsage(moduleCell, catalog, path, usage) {
-        (path.partIds || []).forEach(function (partId, index) {
-            addReportPartUsage(usage, partId, Hydraulics.partCostForReport(moduleCell, catalog, path, partId));
-            const part = partById(catalogForPathPart(moduleCell, catalog, path, partId), partId); // CHANGE
-            if (part && BRANCH_CATEGORIES.has(part.category)) usage.controlledZones.add((path.componentCellIds && path.componentCellIds[index]) || part.id);
-        });
-        (path.branchpointIds || []).forEach(function (branchId) {
-            const branch = GraphStore.findById(moduleCell, branchId);
-            const part = partById(catalogForConsumer(moduleCell, catalog, branch), GraphStore.getAttr(branch, ATTRS.CATALOG_PART_ID, "")); // CHANGE
-            if (part && BRANCH_CATEGORIES.has(part.category)) usage.controlledZones.add(branchId);
-        });
-        if (path.pipeSegments && path.pipeSegments.length) {
-            (path.pipeSegments || []).forEach(function (segment) {
-                const pipePart = partById(catalogForConsumer(moduleCell, catalog, findCellById(moduleCell, segment.edgeId)), segment.pipePartId); // CHANGE
-                addReportPartUsage(usage, segment.pipePartId, finiteNumber(pipePart && pipePart.unitCost, pipePart && pipePart.cost || 0) * finiteNumber(segment.lengthFt, 0));
-            });
-        } else if (path.pipePartIds && path.pipePartIds.length) {
-            (path.pipePartIds || []).forEach(function (pipePartId) { addReportPartUsage(usage, pipePartId, Hydraulics.partCostForReport(moduleCell, catalog, path, pipePartId)); });
-        } else if (path.pipePartId) {
-            addReportPartUsage(usage, path.pipePartId, Hydraulics.partCostForReport(moduleCell, catalog, path, path.pipePartId));
-        }
-        if (path.bedTemplate && Array.isArray(path.bedTemplate.resolvedBomParts) && path.bedTemplate.resolvedBomParts.length) {
-            path.bedTemplate.resolvedBomParts.forEach(function (entry) { addReportPartUsage(usage, entry.partId, resolvedBomPartCost(catalogForPathPart(moduleCell, catalog, path, entry.partId), entry), entry.unit === "m" ? entry.quantity : null); }); // CHANGE
-        } else if (path.bedTemplate && path.bedTemplate.templateModel === BED_TEMPLATE_MODEL_BOM && Array.isArray(path.bedTemplate.requiredParts)) {
-            path.bedTemplate.requiredParts.forEach(function (entry) { addReportPartUsage(usage, entry.partId, partCostForRequiredMeters(catalogForPathPart(moduleCell, catalog, path, entry.partId), entry.partId, entry.quantityMeters), entry.quantityMeters); }); // CHANGE
-        }
-        if (path.bedTemplate && !(Array.isArray(path.bedTemplate.resolvedBomParts) && path.bedTemplate.resolvedBomParts.length) && Array.isArray(path.bedTemplate.partIds)) {
-            path.bedTemplate.partIds.forEach(function (partId) { addReportPartUsage(usage, partId, Hydraulics.partCostForReport(moduleCell, catalog, path, partId)); });
-        }
-    }
-
-    function collectComponentReportUsage(moduleCell, argumentsCatalog, component, usage) { // CHANGE
-        (component && component.cells || []).forEach(function (cell) {
-            const catalog = catalogForConsumer(moduleCell, argumentsCatalog, cell); // NEW
-            const partId = getCellAttr(cell, ATTRS.CATALOG_PART_ID, "");
-            const part = partById(catalog, partId);
-            if (partId) addReportPartUsage(usage, partId, finiteNumber(part && part.cost || part && part.unitCost, 0));
-            if (part && BRANCH_CATEGORIES.has(part.category)) usage.controlledZones.add(getCellId(cell) || part.id);
-            if (!isBedAssembly(cell)) return;
-            const template = readBedAssemblyTemplateRecord(moduleCell, cell);
-            if (template && Array.isArray(template.resolvedBomParts) && template.resolvedBomParts.length) template.resolvedBomParts.forEach(function (entry) { addReportPartUsage(usage, entry.partId, resolvedBomPartCost(catalog, entry), entry.unit === "m" ? entry.quantity : null); });
-            else { if (template && template.templateModel === BED_TEMPLATE_MODEL_BOM && Array.isArray(template.requiredParts)) template.requiredParts.forEach(function (entry) { addReportPartUsage(usage, entry.partId, partCostForRequiredMeters(catalog, entry.partId, entry.quantityMeters), entry.quantityMeters); }); if (template && Array.isArray(template.partIds)) template.partIds.forEach(function (templatePartId) { addReportPartUsage(usage, templatePartId, Hydraulics.partCostForReport(moduleCell, catalog, { pipePartId: templatePartId }, templatePartId)); }); }
-        });
-        (component && component.pipeSegments || []).forEach(function (segment) {
-            const catalog = catalogForConsumer(moduleCell, argumentsCatalog, findCellById(moduleCell, segment.edgeId)); // NEW
-            const pipePart = partById(catalog, segment.pipePartId);
-            addReportPartUsage(usage, segment.pipePartId, finiteNumber(pipePart && pipePart.unitCost, pipePart && pipePart.cost || 0) * finiteNumber(segment.lengthFt, 0));
-        });
-    }
-
     function generateReport(moduleCell) {
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit("generateReport", function () { return generateReport(moduleCell); });
-        return persistReportSummary(moduleCell, buildReportSummary(moduleCell));
+        return refreshPipeMeasurements(moduleCell);
     }
 
     function buildReportSummary(moduleCell, options) {
-        const catalog = options && options.catalog ? options.catalog : IrrigationCatalog.read(moduleCell);
-        const paths = options && options.paths ? options.paths : ReportModel.deriveAssemblyPaths(moduleCell);
-        const components = options && options.components ? options.components : deriveBomComponents(moduleCell);
-        const beds = options && options.beds ? options.beds : collectGardenBeds(moduleCell);
-        const totalBedAreaM2 = beds.reduce(function (sum, bed) { return sum + bedAreaM2(bed); }, 0);
-        const irrigatedBedIds = new Set();
-        const completeBedIds = new Set();
-        const usage = createReportUsage();
-        const criticalWarnings = [];
-        let worstHydraulicMarginPsi = null;
-
-        if (components.length) components.forEach(function (component) {
-            collectComponentReportUsage(moduleCell, catalog, component, usage);
-            if (component.disconnectedFromSource) criticalWarnings.push(DISCONNECTED_SOURCE_WARNING);
-        });
-        paths.forEach(function (path) {
-            if (!components.length) collectPathReportUsage(moduleCell, catalog, path, usage);
-            if (path.bedTemplateCommitted && path.targetBedId) {
-                irrigatedBedIds.add(path.targetBedId);
-                const blockers = pathBlockingErrors(path, catalog).concat(Hydraulics.validateSharedCapacity(moduleCell, path));
-                if (!blockers.length) completeBedIds.add(path.targetBedId);
-                blockers.forEach(function (warning) { if (!(components.length && path.disconnectedFromSource && warning === DISCONNECTED_SOURCE_WARNING)) criticalWarnings.push(warning); });
+        const net = options?.net || irrigationSnapshot(moduleCell);
+        const catalog = options?.catalog || net.catalog;
+        const components = options?.components || deriveBomComponents(moduleCell,net);
+        const beds = options?.beds || collectGardenBeds(moduleCell);
+        const totalBedAreaM2 = beds.reduce((sum,bed) => sum + bedAreaM2(bed),0);
+        const zones = deriveZones(moduleCell,net);
+        const zoneReport = zoneSummary(moduleCell,zones,null,net);
+        const configured = new Set(), installed = new Set(), irrigatedBedIds = new Set(), completeBedIds = new Set();
+        const warnings = new Set();
+        for (const zone of zones) {
+            const result = zoneResult(net,zone);
+            for (const issue of result.issues) {
+                if (issue.severity === "error" || (issue.severity === "unknown" && result.endpoints.size)) warnings.add(issue.message);
             }
-            if (path.hydraulic && Number.isFinite(Number(path.hydraulic.marginPsi))) {
-                const margin = Number(path.hydraulic.marginPsi);
-                worstHydraulicMarginPsi = worstHydraulicMarginPsi == null ? margin : Math.min(worstHydraulicMarginPsi, margin);
-            }
-        });
-
+        }
+        for (const node of net.byId.values()) {
+            if (!node.demand) continue;
+            const result = resultForEndpoint(net,zones,node.id);
+            if (!result?.source) warnings.add(DISCONNECTED_SOURCE_WARNING);
+            if (node.type !== "bed" || !node.record) continue;
+            const id = getCellId(bedCellForAssembly(moduleCell,node.cell)) || getCellAttr(node.cell,ATTRS.LINKED_BED_ID,"");
+            if (!id) continue;
+            configured.add(id);
+            if (isCompletedPartState(partStateForRecord(node.record))) installed.add(id);
+            if (!result?.source || result.issues.some(i => ["loop","multiple_upstream","disconnected"].includes(i.code))) continue;
+            irrigatedBedIds.add(id);
+            if (endpointHydraulics(result,node.id,node.demand).ok) completeBedIds.add(id);
+        }
+        if (components.some(component => component.disconnectedFromSource)) warnings.add(DISCONNECTED_SOURCE_WARNING);
+        const worstHydraulicMarginPsi = zoneReport.worstZoneMarginPsi;
         const irrigatedAreaM2 = beds
             .filter(function (bed) { return irrigatedBedIds.has(getCellId(bed)); })
             .reduce(function (sum, bed) { return sum + bedAreaM2(bed); }, 0);
-        const bom = buildBomRows(moduleCell, components.length ? { catalog, components } : { catalog, paths });
+        const bom = buildBomRows(moduleCell,{ catalog, components, net, paths: options?.paths });
+        for (const issue of bom.issues || []) warnings.add(issue);
+        const criticalWarnings = Array.from(warnings);
         const bomRows = bom.rows;
         const completedBomRows = bom.completedRows || [];
         const purchaseRows = bomRows.filter(function (row) { return row.shortageQuantity > 0; });
@@ -5033,8 +5220,6 @@ Draw.loadPlugin(function (ui) {
         const plannedDesignValue = bomRows.reduce(function (sum, row) { return sum + finiteNumber(row.totalCost, 0); }, 0);
         const completedDesignValue = completedBomRows.reduce(function (sum, row) { return sum + finiteNumber(row.totalCost, 0); }, 0);
         const totalDesignValue = plannedDesignValue + completedDesignValue;
-        const zones = ZoneModel.read(moduleCell);
-        const zoneReport = ZoneModel.summary(moduleCell, zones, paths);
         const zoneWarningCount = zoneReport.zones.reduce(function (sum, zone) { return sum + (zone.warnings || []).length; }, 0) + zoneReport.unzonedBedCount + zoneReport.ambiguousBedIds.length;
         const disconnectedComponents = components.filter(function (component) { return component.disconnectedFromSource; });
         const summary = {
@@ -5046,7 +5231,11 @@ Draw.loadPlugin(function (ui) {
             completedDesignValue,
             completedPartCount: completedBomRows.length,
             completedParts: completedBomRows.map(function (row) { return { partId: row.partId, requiredQuantity: row.requiredQuantity, totalCost: row.totalCost, displayUnit: row.displayUnit }; }),
-            zoneCount: zoneReport.zoneCount || usage.controlledZones.size,
+            configuredBedCount: configured.size,
+            connectedBedCount: irrigatedBedIds.size,
+            satisfactoryBedCount: completeBedIds.size,
+            installedBedCount: installed.size,
+            zoneCount: zoneReport.zoneCount,
             emptyZoneCount: zoneReport.emptyZoneCount,
             unzonedBedCount: zoneReport.unzonedBedCount,
             overCapacityZoneCount: zoneReport.overCapacityZoneCount,
@@ -5078,8 +5267,13 @@ Draw.loadPlugin(function (ui) {
             if (current) return persistReportSummary(current, buildReportSummary(current)); // NEW
           } // NEW
         }, () => persistReportSummary(moduleCell, summary)); // NEW
-        GraphStore.writeJsonAttr(moduleCell, ATTRS.REPORT_JSON, { version: PLUGIN_VERSION, summary });
-        GraphStore.writeJsonAttr(moduleCell, ATTRS.DASHBOARD_JSON, summary);
+        const shared = { ...summary };
+        if (window.TrellisOwnerWorkspace) {
+            delete shared.purchaseNeededCost;
+            delete shared.purchaseNeededCount;
+        }
+        GraphStore.writeJsonAttr(moduleCell, ATTRS.REPORT_JSON, { version: PLUGIN_VERSION, summary: shared });
+        GraphStore.writeJsonAttr(moduleCell, ATTRS.DASHBOARD_JSON, shared);
         return summary;
     }
 
@@ -5100,7 +5294,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function readDashboardSummary(moduleCell) {
-        return GraphStore.readJsonAttr(moduleCell, ATTRS.DASHBOARD_JSON, null);
+        return buildReportSummary(moduleCell);
     }
 
     function normalizeZone(zone) {
@@ -5108,16 +5302,15 @@ Draw.loadPlugin(function (ui) {
         const originType = z.originType === ZONE_ORIGIN_TIMER_OUTLET ? ZONE_ORIGIN_TIMER_OUTLET : (z.originType === ZONE_ORIGIN_SOURCE ? ZONE_ORIGIN_SOURCE : ZONE_ORIGIN_MANUAL); // CHANGE
         const originCellId = String(z.originCellId || "").trim();
         const outletIndex = Math.max(0, Math.floor(finiteNumber(z.outletIndex, 0)));
-        const id = String(z.id || (originType === ZONE_ORIGIN_TIMER_OUTLET ? timerZoneId(originCellId, outletIndex) : (originType === ZONE_ORIGIN_SOURCE ? sourceZoneId(originCellId, outletIndex) : ""))).trim(); // CHANGE
+        const id = originType === ZONE_ORIGIN_TIMER_OUTLET ? timerZoneId(originCellId,outletIndex) :
+            originType === ZONE_ORIGIN_SOURCE ? sourceZoneId(originCellId,outletIndex) : String(z.id || ""); // CHANGE
         return {
             id: id || ("zone_legacy_manual_" + Date.now()), // CHANGE
             originType,
             originCellId: originType === ZONE_ORIGIN_TIMER_OUTLET || originType === ZONE_ORIGIN_SOURCE ? originCellId : "", // CHANGE
             outletIndex: originType === ZONE_ORIGIN_TIMER_OUTLET || originType === ZONE_ORIGIN_SOURCE ? outletIndex : null, // CHANGE
             alias: String(z.alias || "").trim(),
-            inferredBedIds: uniqueStrings(z.inferredBedIds || []),
-            pinnedBedIds: uniqueStrings(z.pinnedBedIds || []),
-            excludedBedIds: uniqueStrings(z.excludedBedIds || [])
+            inferredBedIds: uniqueStrings(z.inferredBedIds || [])
         };
     }
 
@@ -5137,7 +5330,8 @@ Draw.loadPlugin(function (ui) {
 
     function writeZoneOverrides(moduleCell, zones) {
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit("writeZoneOverrides", function () { return writeZoneOverrides(moduleCell, zones); });
-        const normalized = (zones || []).map(persistedZoneOverrideRecord).filter(function (zone) { return zoneHasPersistedZoneIntent(zone); });
+        const aliases = (zones || []).map(persistedZoneOverrideRecord).filter(zoneHasPersistedZoneIntent);
+        const normalized = Array.from(new Map(aliases.map(zone => [zone.id, zone])).values());
         GraphStore.writeJsonAttr(moduleCell, ATTRS.ZONES_JSON, { version: PLUGIN_VERSION, zones: normalized });
         return deriveZones(moduleCell);
     }
@@ -5151,17 +5345,17 @@ Draw.loadPlugin(function (ui) {
     function zoneHasPersistedZoneIntent(zone) {
         const z = normalizeZone(zone);
         if (z.originType === ZONE_ORIGIN_MANUAL) return false; // CHANGE: manual zones are obsolete and are never re-persisted.
-        return !!(z.alias || z.pinnedBedIds.length || z.excludedBedIds.length);
+        return !!z.alias;
     }
 
     function timerZoneId(timerCellOrId, outletIndex) {
         const id = typeof timerCellOrId === "string" ? timerCellOrId : getCellId(timerCellOrId);
-        return "zone_timer_" + sanitizeId(id || "timer") + "_out_" + (Math.max(0, Math.floor(finiteNumber(outletIndex, 0))) + 1);
+        return "zone_timer_" + encodeURIComponent(id || "timer") + "_out_" + (Math.max(0, Math.floor(finiteNumber(outletIndex, 0))) + 1);
     }
 
     function sourceZoneId(sourceCellOrId, outletIndex) { // NEW
         const id = typeof sourceCellOrId === "string" ? sourceCellOrId : getCellId(sourceCellOrId); // NEW
-        return "zone_source_" + sanitizeId(id || "source") + "_out_" + (Math.max(0, Math.floor(finiteNumber(outletIndex, 0))) + 1); // NEW
+        return "zone_source_" + encodeURIComponent(id || "source") + "_out_" + (Math.max(0, Math.floor(finiteNumber(outletIndex, 0))) + 1); // NEW
     }
 
     function uniqueStrings(values) {
@@ -5176,116 +5370,36 @@ Draw.loadPlugin(function (ui) {
         return out;
     }
 
-    function collectTimerZoneParts(moduleCell) {
-        return collectDescendants(moduleCell, function (cell) {
-            if (!cell || getCellAttr(cell, ATTRS.COMPONENT, "") !== "1") return false;
-            const part = partForCell(moduleCell, cell);
-            return !!part && part.category === "controller_timer";
-        });
-    }
-
-    function deriveInferredTimerZones(moduleCell) {
+    function inferredZones(net, timers) {
         const zones = [];
-        collectTimerZoneParts(moduleCell).forEach(function (timerCell) {
-            const count = Math.max(0, portCapacityForCell(moduleCell, timerCell, "output"));
-            for (let index = 0; index < count; index++) {
-                zones.push(normalizeZone({
-                    id: timerZoneId(timerCell, index),
-                    originType: ZONE_ORIGIN_TIMER_OUTLET,
-                    originCellId: getCellId(timerCell) || "",
-                    outletIndex: index,
-                    inferredBedIds: downstreamBedAssemblyIdsFromTimerOutlet(moduleCell, timerCell, index)
-                }));
+        for (const origin of net.byId.values()) {
+            if (origin.type !== (timers ? "controller_timer" : "source")) continue;
+            const count = timers ? origin.outputs || 0 : 1;
+            for (let outletIndex = 0; outletIndex < count; outletIndex++) {
+                const id = timers ? timerZoneId(origin.id, outletIndex) : sourceZoneId(origin.id, outletIndex);
+                const zone = { id, originType: timers ? ZONE_ORIGIN_TIMER_OUTLET : ZONE_ORIGIN_SOURCE, originCellId: origin.id, outletIndex };
+                const result = zoneResult(net, zone);
+                if (!timers && !result.endpoints.size && !result.issues.some(i => ["loop","multiple_upstream","missing_component","disconnected"].includes(i.code))) continue;
+                zone.inferredBedIds = Array.from(result.endpoints.values()).filter(e => e.kind === "bed").map(e => e.cellId);
+                zones.push(normalizeZone(zone));
             }
-        });
+        }
         return zones;
     }
 
-    function isControllerTimerCell(moduleCell, cell) { // NEW
-        const part = partForCell(moduleCell, cell); // NEW
-        return !!part && part.category === "controller_timer"; // NEW
-    } // NEW
-
-    function sourceFedDemandFromSource(moduleCell, sourceCell, outletIndex) { // NEW
-        const seedEdges = outgoingAssemblyEdges(moduleCell, sourceCell).filter(function (edge) { // NEW
-            return String(getCellAttr(edge, ATTRS.EDGE_SOURCE_PORT, "0")) === String(outletIndex || 0); // NEW
-        }); // NEW
-        const stack = seedEdges.map(function (edge) { return edge.target; }).filter(Boolean); // NEW
-        const seen = new Set(); // NEW
-        const beds = []; // NEW
-        let hasDemand = false; // NEW
-        while (stack.length) { // NEW
-            const cell = stack.pop(); // NEW
-            const id = getCellId(cell); // NEW
-            if (!id || seen.has(id)) continue; // NEW
-            seen.add(id); // NEW
-            if (isControllerTimerCell(moduleCell, cell)) continue; // NEW: timer outputs own their downstream zones.
-            if (isAssembly(cell) && assemblyType(cell) === "bed") { beds.push(id); hasDemand = true; } // NEW
-            else { const part = partForCell(moduleCell, cell); if (part && ANALYSIS_DEMAND_CATEGORIES.has(part.category)) hasDemand = true; } // NEW
-            outgoingAssemblyEdges(moduleCell, cell).forEach(function (edge) { if (edge && edge.target) stack.push(edge.target); }); // NEW
-            const internal = internalNeighborForPort(cell, "output"); // NEW
-            if (internal) stack.push(internal); // NEW
-        } // NEW
-        return { bedIds: uniqueStrings(beds), hasDemand }; // NEW
-    } // NEW
-
-    function deriveInferredSourceZones(moduleCell) { // NEW
-        const zones = []; // NEW
-        collectEndpoints(moduleCell, "source").forEach(function (sourceCell) { // NEW
-            const demand = sourceFedDemandFromSource(moduleCell, sourceCell, 0); // NEW
-            if (!demand.hasDemand) return; // NEW
-            zones.push(normalizeZone({ // NEW
-                id: sourceZoneId(sourceCell, 0), // NEW
-                originType: ZONE_ORIGIN_SOURCE, // NEW
-                originCellId: getCellId(sourceCell) || "", // NEW
-                outletIndex: 0, // NEW
-                inferredBedIds: demand.bedIds // NEW
-            })); // NEW
-        }); // NEW
-        return zones; // NEW
-    } // NEW
-
-    function downstreamBedAssemblyIdsFromTimerOutlet(moduleCell, timerCell, outletIndex) {
-        const seedEdges = outgoingAssemblyEdges(moduleCell, timerCell).filter(function (edge) {
-            return String(getCellAttr(edge, ATTRS.EDGE_SOURCE_PORT, "0")) === String(outletIndex || 0);
-        });
-        const stack = seedEdges.map(function (edge) { return edge.target; }).filter(Boolean);
-        const seen = new Set();
-        const beds = [];
-        while (stack.length) {
-            const cell = stack.pop();
-            const id = getCellId(cell);
-            if (!id || seen.has(id)) continue;
-            seen.add(id);
-            if (isAssembly(cell) && assemblyType(cell) === "bed") beds.push(id);
-            outgoingAssemblyEdges(moduleCell, cell).forEach(function (edge) { if (edge && edge.target) stack.push(edge.target); });
-            const internal = internalNeighborForPort(cell, "output");
-            if (internal) stack.push(internal);
-        }
-        return uniqueStrings(beds);
+    function deriveInferredTimerZones(moduleCell) {
+        return inferredZones(irrigationSnapshot(moduleCell), true);
     }
 
     function syncZones(moduleCell) {
         return deriveZones(moduleCell);
     }
 
-    function deriveZones(moduleCell) {
-        const saved = readZoneOverrides(moduleCell);
-        const savedById = new Map(saved.map(function (zone) { return [zone.id, zone]; }));
-        const inferred = deriveInferredTimerZones(moduleCell).concat(deriveInferredSourceZones(moduleCell)); // CHANGE
-        const inferredIds = new Set(inferred.map(function (zone) { return zone.id; }));
-        const zones = inferred.map(function (zone) {
-            const existing = savedById.get(zone.id);
-            return normalizeZone(Object.assign({}, zone, {
-                alias: existing ? existing.alias : zone.alias,
-                pinnedBedIds: existing ? existing.pinnedBedIds : [],
-                excludedBedIds: existing ? existing.excludedBedIds : []
-            }));
-        });
-        saved.forEach(function (zone) {
-            if (zone.originType === ZONE_ORIGIN_TIMER_OUTLET && inferredIds.has(zone.id)) return;
-            zones.push(zone);
-        });
+    function deriveZones(moduleCell, net = irrigationSnapshot(moduleCell)) {
+        const identity = z => JSON.stringify([z.originType,z.originCellId,z.outletIndex]);
+        const aliases = new Map(readZoneOverrides(moduleCell).map(z => [identity(z),z.alias]));
+        const zones = inferredZones(net, true).concat(inferredZones(net, false));
+        for (const zone of zones) zone.alias = aliases.get(identity(zone)) || "";
         return zones;
     }
 
@@ -5304,7 +5418,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function allBedAssemblyIds(moduleCell) {
-        return collectDescendants(moduleCell, function (cell) { return isAssembly(cell) && assemblyType(cell) === "bed"; }).map(getCellId).filter(Boolean);
+        return collectDescendants(moduleCell, cell => isBedAssembly(cell) && !isLegacyGenerated(cell)).map(getCellId).filter(Boolean);
     }
 
     function resolveEffectiveZoneMembership(moduleCell, zonesInput) {
@@ -5313,15 +5427,11 @@ Draw.loadPlugin(function (ui) {
         const ambiguousBedIds = new Set();
         zones.forEach(function (zone) {
             zone.inferredBedIds.forEach(function (bedId) {
-                if (zone.excludedBedIds.indexOf(bedId) >= 0) return;
                 if (!assignment.has(bedId)) assignment.set(bedId, { zoneId: zone.id, source: "inferred" });
                 else if (assignment.get(bedId).source === "inferred" && assignment.get(bedId).zoneId !== zone.id) ambiguousBedIds.add(bedId);
             });
         });
         ambiguousBedIds.forEach(function (bedId) { assignment.delete(bedId); });
-        zones.forEach(function (zone) {
-            zone.pinnedBedIds.forEach(function (bedId) { assignment.set(bedId, { zoneId: zone.id, source: "pinned" }); });
-        });
         const byZoneId = new Map(zones.map(function (zone) { return [zone.id, []]; }));
         assignment.forEach(function (entry, bedId) { if (byZoneId.has(entry.zoneId)) byZoneId.get(entry.zoneId).push(bedId); });
         return { assignment, byZoneId, ambiguousBedIds: Array.from(ambiguousBedIds).sort() };
@@ -5341,34 +5451,6 @@ Draw.loadPlugin(function (ui) {
         return out;
     }
 
-    function assignBedsToZone(moduleCell, zoneId, bedAssemblyIds) {
-        if (activeIrrigationEditDepth === 0) return runIrrigationEdit("assignBedsToZone", function () { return assignBedsToZone(moduleCell, zoneId, bedAssemblyIds); });
-        const ids = uniqueStrings(bedAssemblyIds);
-        const zones = deriveZones(moduleCell).map(function (zone) {
-            const next = normalizeZone(zone);
-            next.pinnedBedIds = next.pinnedBedIds.filter(function (id) { return ids.indexOf(id) < 0; });
-            next.excludedBedIds = uniqueStrings(next.excludedBedIds.concat(next.inferredBedIds.filter(function (id) { return ids.indexOf(id) >= 0 && next.id !== zoneId; })));
-            if (next.id === zoneId) {
-                next.pinnedBedIds = uniqueStrings(next.pinnedBedIds.concat(ids));
-                next.excludedBedIds = next.excludedBedIds.filter(function (id) { return ids.indexOf(id) < 0; });
-            }
-            return next;
-        });
-        return writeZoneOverrides(moduleCell, zones);
-    }
-
-    function resetBedZoneOverrides(moduleCell, bedAssemblyIds) {
-        if (activeIrrigationEditDepth === 0) return runIrrigationEdit("resetBedZoneOverrides", function () { return resetBedZoneOverrides(moduleCell, bedAssemblyIds); });
-        const ids = uniqueStrings(bedAssemblyIds);
-        const zones = deriveZones(moduleCell).map(function (zone) {
-            const next = normalizeZone(zone);
-            next.pinnedBedIds = next.pinnedBedIds.filter(function (id) { return ids.indexOf(id) < 0; });
-            next.excludedBedIds = next.excludedBedIds.filter(function (id) { return ids.indexOf(id) < 0; });
-            return next;
-        });
-        return writeZoneOverrides(moduleCell, zones);
-    }
-
     function updateZoneAlias(moduleCell, zoneId, alias) {
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit("updateZoneAlias", function () { return updateZoneAlias(moduleCell, zoneId, alias); });
         const zones = deriveZones(moduleCell).map(function (zone) {
@@ -5379,72 +5461,30 @@ Draw.loadPlugin(function (ui) {
         return writeZoneOverrides(moduleCell, zones);
     }
 
-    function resetZoneOverrides(moduleCell, zoneId) {
-        if (activeIrrigationEditDepth === 0) return runIrrigationEdit("resetZoneOverrides", function () { return resetZoneOverrides(moduleCell, zoneId); });
-        const zones = deriveZones(moduleCell).map(function (zone) {
-            const next = normalizeZone(zone);
-            if (next.id === zoneId) { next.pinnedBedIds = []; next.excludedBedIds = []; }
-            return next;
-        });
-        return writeZoneOverrides(moduleCell, zones);
-    }
-
-    function zoneSummary(moduleCell, zonesInput, pathsInput) {
-        const zones = zonesInput || deriveZones(moduleCell);
-        const paths = pathsInput || deriveAssemblyPaths(moduleCell);
-        const membership = resolveEffectiveZoneMembership(moduleCell, zones);
-        const pathByTarget = new Map((paths || []).map(function (path) { return [path.targetEndpointId, path]; }));
-        const allBeds = allBedAssemblyIds(moduleCell);
-        const assignedBeds = new Set();
+    function zoneSummary(moduleCell, zonesInput, pathsInput, net = irrigationSnapshot(moduleCell)) {
+        const zones = zonesInput || deriveZones(moduleCell,net);
+        const membership = resolveEffectiveZoneMembership(moduleCell,zones);
+        const unzonedBedIds = allBedAssemblyIds(moduleCell).filter(id => !membership.assignment.has(id)).sort();
         let worstZoneMarginPsi = null;
-        const details = zones.map(function (zone) {
-            const memberIds = (membership.byZoneId.get(zone.id) || []).sort();
-            memberIds.forEach(function (id) { assignedBeds.add(id); });
-            let demandGpm = 0;
-            let worstMarginPsi = null;
-            memberIds.forEach(function (bedAssemblyId) {
-                const path = pathByTarget.get(bedAssemblyId);
-                demandGpm += finiteNumber(path && path.bedDemand && path.bedDemand.flowGpm, 0);
-                if (path && path.hydraulic && Number.isFinite(Number(path.hydraulic.marginPsi))) {
-                    const margin = Number(path.hydraulic.marginPsi);
-                    worstMarginPsi = worstMarginPsi == null ? margin : Math.min(worstMarginPsi, margin);
-                }
-            });
-            const origin = zone.originType === ZONE_ORIGIN_TIMER_OUTLET || zone.originType === ZONE_ORIGIN_SOURCE ? findCellById(moduleCell, zone.originCellId) : null; // CHANGE
-            const sourceRoute = zone.originType === ZONE_ORIGIN_SOURCE && origin ? { source: origin } : (origin ? routeAssemblyToSource(moduleCell, origin) : null); // CHANGE
-            const sourceProfile = sourceRoute && sourceRoute.source ? endpointProfile(sourceRoute.source) : null;
-            const originPart = zone.originType === ZONE_ORIGIN_TIMER_OUTLET && origin ? partForCell(moduleCell, origin) : null; // CHANGE
-            const outletMax = originPart ? finiteNumber(originPart.connectors && originPart.connectors.output && originPart.connectors.output.maxFlowGpm, finiteNumber(originPart.specs && originPart.specs.maxFlowGpm, null)) : null;
-            const sourceMax = sourceProfile ? finiteNumber(sourceProfile.usableFlowGpm, null) : null;
-            const warnings = [];
-            if (sourceMax != null && demandGpm > sourceMax) warnings.push("Zone demand exceeds source usable flow.");
-            if (outletMax != null && demandGpm > outletMax) warnings.push("Zone demand exceeds timer outlet max flow.");
-            if (worstMarginPsi != null && worstMarginPsi < 0) warnings.push("One or more zone paths have negative pressure margin.");
-            if (worstMarginPsi != null) worstZoneMarginPsi = worstZoneMarginPsi == null ? worstMarginPsi : Math.min(worstZoneMarginPsi, worstMarginPsi);
-            return {
-                id: zone.id,
-                name: zoneDisplayName(moduleCell, zone),
-                originType: zone.originType,
-                originCellId: zone.originCellId,
-                outletIndex: zone.outletIndex,
-                memberBedIds: memberIds,
-                demandGpm,
-                worstMarginPsi,
-                status: !warnings.length ? "ok" : "warning", // CHANGE
-                warnings
-            };
+        const details = zones.map(zone => {
+            const result = zoneResult(net,zone);
+            const endpoints = Array.from(result.endpoints.values());
+            const margins = endpoints.map(e => e.marginPsi).filter(Number.isFinite);
+            const worstMarginPsi = margins.length ? Math.min(...margins) : null;
+            if (worstMarginPsi != null) worstZoneMarginPsi = Math.min(worstZoneMarginPsi ?? Infinity,worstMarginPsi);
+            const warnings = analysisIssueMessages(result.issues);
+            const empty = endpoints.length === 0;
+            const status = analysisBadgeStatusFromIssues(result.issues, empty ? "empty" : "ok");
+            return { id:zone.id, name:zoneDisplayName(moduleCell,zone), originType:zone.originType,
+                originCellId:zone.originCellId, outletIndex:zone.outletIndex,
+                memberBedIds:(membership.byZoneId.get(zone.id) || []).sort(),
+                emitterIds:endpoints.filter(e => e.kind !== "bed").map(e => e.cellId),
+                demandGpm:result.demandGpm, worstMarginPsi, status, warnings, empty,
+                overCapacity:result.issues.some(i => i.code.endsWith("_capacity")) };
         });
-        const unzonedBedIds = allBeds.filter(function (bedId) { return !assignedBeds.has(bedId); }).sort();
-        return {
-            zones: details,
-            zoneCount: details.length,
-            emptyZoneCount: details.filter(function (zone) { return zone.memberBedIds.length === 0; }).length,
-            unzonedBedCount: unzonedBedIds.length,
-            unzonedBedIds,
-            ambiguousBedIds: membership.ambiguousBedIds,
-            overCapacityZoneCount: details.filter(function (zone) { return zone.status === "warning"; }).length,
-            worstZoneMarginPsi
-        };
+        return { zones:details, zoneCount:details.length, emptyZoneCount:details.filter(z => z.empty).length,
+            unzonedBedCount:unzonedBedIds.length, unzonedBedIds, ambiguousBedIds:membership.ambiguousBedIds,
+            overCapacityZoneCount:details.filter(z => z.overCapacity).length, worstZoneMarginPsi };
     }
 
     function formatMoney(value) {
@@ -5474,6 +5514,7 @@ Draw.loadPlugin(function (ui) {
         const size = bomDialogSize(state); // NEW
         showDialog(div, size.dialogWidth, size.dialogHeight); // CHANGE
         installBomDialogCloseGuard(state);
+        loadProjectStock(moduleCell, () => renderBomDialog(div, moduleCell, state));
         renderBomDialog(div, moduleCell, state);
     }
 
@@ -5526,6 +5567,10 @@ Draw.loadPlugin(function (ui) {
         totalText.style.cssText = "font-weight:700;color:var(--trellis-surface-ink,#1f2937);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         updateBomTotalsNode(totalText, view); // CHANGE
         titleRow.appendChild(title);
+        titleRow.appendChild(button("Refresh pipe measurements", function () {
+            refreshPipeMeasurements(moduleCell);
+            renderBomDialog(container,moduleCell,state);
+        }, null, "Measure and save current pipe routes for Purchasing."));
         titleRow.appendChild(totalText);
         container.appendChild(titleRow);
 
@@ -5646,6 +5691,12 @@ Draw.loadPlugin(function (ui) {
     function renderBomResults(container, moduleCell, state, view) { // CHANGE
         const results = document.createElement("div"); // CHANGE
         results.className = "trellis-irrigation-bom-results"; // CHANGE
+        for (const issue of view.bom.issues) results.appendChild(hudWarning(issue + ". Totals include measured quantities only."));
+        for (const row of view.visibleRows.concat(view.visibleCompletedRows)) if (row.allowanceFt > 0) {
+            const format = feet => formatBomCanonicalQuantity(feet,row.part,moduleCell);
+            results.appendChild(hudText(row.part.name + " · Estimated run " + format(row.requiredQuantity-row.allowanceFt) +
+                " + elevation allowance " + format(row.allowanceFt) + " = " + format(row.requiredQuantity)));
+        }
         results.appendChild(renderPlannedBomTable(container, moduleCell, state, view.visibleRows)); // CHANGE
         const completed = renderCompletedBomSection(moduleCell, view.visibleCompletedRows); // CHANGE
         if (completed) results.appendChild(completed); // CHANGE
@@ -5702,7 +5753,9 @@ Draw.loadPlugin(function (ui) {
         const tr = document.createElement("tr");
         tr.className = "trellis-irrigation-bom-row";
         const onHand = bomCellInput(draft.stockQuantity);
+        stockInput(onHand, row.part, moduleCell);
         const unitCost = bomCellInput(draft.unitCost);
+        if (row.historical) { onHand.disabled = true; unitCost.disabled = true; }
         const save = button("Save", function () { saveBomRowDraft(container, moduleCell, state, row, onHand.value, unitCost.value); }, "add", "Save this part's stock quantity and unit cost."); // CHANGE: explicit action tooltip.
         const undo = button("Undo", function () { delete state.rowDrafts[row.partId]; renderBomDialog(container, moduleCell, state); }, null, "Discard unsaved stock and unit-cost edits for this part."); // CHANGE: explicit action tooltip.
         const dirty = !!state.rowDrafts[row.partId];
@@ -5715,11 +5768,11 @@ Draw.loadPlugin(function (ui) {
         }
         onHand.addEventListener("input", markDirty);
         unitCost.addEventListener("input", markDirty);
-        appendBomCell(tr, row.part.name || row.partId);
+        appendBomCell(tr, (row.part.name || row.partId) + (row.historical ? " (saved revision)" : "") + (row.issue ? " (review)" : ""));
         appendBomCell(tr, partDisplayCategory(row.part).logicalLabel); // CHANGE
         appendBomCell(tr, catalogPartSizeLabel(row.part));
         appendBomCell(tr, formatBomCanonicalQuantity(row.requiredQuantity, row.part, moduleCell));
-        appendBomInputCell(tr, onHand);
+        appendStockAllocation(appendBomInputCell(tr, onHand), moduleCell, row);
         const unitCostUnit = bomDisplayUnitLabel(row.part, moduleCell); // CHANGE
         appendBomInputCell(tr, unitCost, unitCostUnit ? "/" + unitCostUnit : ""); // CHANGE
         appendBomCell(tr, formatBomCanonicalQuantity(row.shortageQuantity, row.part, moduleCell)); // CHANGE
@@ -5737,7 +5790,7 @@ Draw.loadPlugin(function (ui) {
         const tr = document.createElement("tr"); // NEW
         tr.className = "trellis-irrigation-bom-row"; // NEW
         tr.dataset.partId = row.partId; // NEW
-        appendBomCell(tr, row.part.name || row.partId); // NEW
+        appendBomCell(tr, (row.part.name || row.partId) + (row.historical ? " (saved revision)" : "") + (row.issue ? " (review)" : "")); // NEW
         appendBomCell(tr, formatBomCanonicalQuantity(row.requiredQuantity, row.part, moduleCell)); // NEW
         appendBomOnHandCell(tr, container, moduleCell, state, row); // NEW
         appendBomPriceCell(tr, container, moduleCell, state, row); // NEW
@@ -5761,7 +5814,7 @@ Draw.loadPlugin(function (ui) {
         (rows || []).forEach(function (row) {
             appendBomGroupRowsForPart(tbody, row.part, groupState, groupCounts, 6); // NEW
             const tr = document.createElement("tr");
-            appendBomCell(tr, row.part.name || row.partId);
+            appendBomCell(tr, (row.part.name || row.partId) + (row.historical ? " (saved revision)" : "") + (row.issue ? " (review)" : ""));
             appendBomCell(tr, partDisplayCategory(row.part).logicalLabel); // CHANGE
             appendBomCell(tr, catalogPartSizeLabel(row.part));
             appendBomCell(tr, formatBomCanonicalQuantity(row.requiredQuantity, row.part, moduleCell));
@@ -5850,8 +5903,18 @@ Draw.loadPlugin(function (ui) {
         return td; // NEW
     } // NEW
 
+    function appendStockAllocation(td, moduleCell, row) {
+        if (!projectStock(moduleCell)) return;
+        const note = document.createElement("small");
+        note.style.display = "block";
+        note.textContent = formatBomCanonicalQuantity(row.allocatedQuantity, row.part, moduleCell) + " allocated here";
+        td.appendChild(note);
+    }
+
     function appendBomOnHandCell(row, container, moduleCell, state, bomRow) { // NEW
         const input = bomCellInput(bomDisplayQuantityValue(bomRow.onHandQuantity, bomRow.part, moduleCell)); // NEW
+        stockInput(input, bomRow.part, moduleCell);
+        if (bomRow.historical) input.disabled = true;
         input.className = "trellis-irrigation-bom-on-hand-input"; // NEW
         let committed = false; // NEW
         input.addEventListener("click", stopCatalogInputEvent); // NEW
@@ -5862,12 +5925,14 @@ Draw.loadPlugin(function (ui) {
             if (evt.key === "Enter") { committed = true; commitBomOnHandInput(container, moduleCell, state, bomRow, input.value); input.blur(); stopCatalogInputEvent(evt); } // NEW
         }); // NEW
         input.addEventListener("blur", function () { if (!committed) commitBomOnHandInput(container, moduleCell, state, bomRow, input.value); }); // NEW
-        const td = appendBomInputCell(row, input, bomDisplayUnitLabel(bomRow.part, moduleCell)); // NEW
+        const td = appendBomInputCell(row, input, bomDisplayUnitLabel(bomRow.part, moduleCell));
+        appendStockAllocation(td, moduleCell, bomRow); // NEW
         return td; // NEW
     } // NEW
 
     function appendBomPriceCell(row, container, moduleCell, state, bomRow) { // NEW
         const input = bomCellInput(formatBomNumber(bomDisplayUnitCost(bomRow.part, moduleCell))); // NEW
+        if (bomRow.historical) input.disabled = true;
         input.className = "trellis-irrigation-bom-price-input"; // NEW
         let committed = false; // NEW
         input.addEventListener("click", stopCatalogInputEvent); // NEW
@@ -5891,6 +5956,16 @@ Draw.loadPlugin(function (ui) {
     }
 
     function saveBomRowDraft(container, moduleCell, state, row, stockQuantityValue, unitCostValue) {
+        if (window.TrellisOwnerWorkspace) {
+            const savePrice = () => {
+                delete state.rowDrafts[row.partId];
+                if (Number(unitCostValue) !== Number(bomDisplayUnitCost(row.part, moduleCell)))
+                    commitBomPriceInput(container, moduleCell, state, row, unitCostValue);
+                else renderBomDialog(container, moduleCell, state);
+            };
+            if (!projectStock(moduleCell)?.canEdit) return savePrice();
+            return setProjectStock(moduleCell, row.part, stockQuantityValue, savePrice);
+        }
         const quantity = bomInputQuantityToCanonical(stockQuantityValue, row.part, moduleCell);
         const next = Object.assign({}, row.part, {
             stockQuantity: quantity,
@@ -5907,7 +5982,8 @@ Draw.loadPlugin(function (ui) {
         if (activeIrrigationMode && activeIrrigationMode.moduleCell === moduleCell) renderIrrigationMode(activeIrrigationMode);
     }
 
-    function commitBomOnHandInput(container, moduleCell, state, row, value) { // NEW
+    function commitBomOnHandInput(container, moduleCell, state, row, value) {
+        if (window.TrellisOwnerWorkspace) return setProjectStock(moduleCell, row.part, value, () => renderBomDialog(container, moduleCell, state)); // NEW
         const quantity = bomInputQuantityToCanonical(value, row.part, moduleCell); // NEW
         if (Math.abs(quantity - finiteNumber(row.part.stockQuantity, 0)) < 0.000001) return; // NEW
         const next = Object.assign({}, row.part, { stockQuantity: quantity, stockState: stockStateForQuantity(quantity) }); // NEW
@@ -5941,7 +6017,7 @@ Draw.loadPlugin(function (ui) {
         const display = partDisplayCategory(part); // NEW
         const search = String(state.search || "").trim().toLowerCase();
         if (search && (String(part.name || "").toLowerCase().indexOf(search) < 0 && String(part.id || "").toLowerCase().indexOf(search) < 0 && String(part.category || "").toLowerCase().indexOf(search) < 0 && display.logicalLabel.toLowerCase().indexOf(search) < 0 && display.broadLabel.toLowerCase().indexOf(search) < 0)) return false; // CHANGE
-        if (state.statusFilter === "in_stock" && row.onHandQuantity <= 0) return false;
+        if (state.statusFilter === "in_stock" && row.allocatedQuantity <= 0) return false;
         if (state.statusFilter === "shortage" && row.shortageQuantity <= 0) return false;
         if (state.categoryFilter && display.logicalId !== state.categoryFilter) return false; // CHANGE
         if (state.broadCategoryFilter && display.broadId !== state.broadCategoryFilter) return false; // CHANGE
@@ -5988,7 +6064,8 @@ Draw.loadPlugin(function (ui) {
     function buildBomCsv(moduleCell, rows) {
         const csvRows = [];
         function push(values) { csvRows.push(values.map(csvEscape).join(",")); }
-        push(["Part", "Broad category", "Category", "Size", "Required", "Stock", "Price", "Shortage", "Total required", "Purchase"]); // CHANGE
+        const details = rows?.some(row => row.allowanceFt > 0 || row.issue || row.historical);
+        push(["Part", "Broad category", "Category", "Size", "Required", "Stock", "Price", "Shortage", "Total required", "Purchase", ...(details ? ["Estimated run","Elevation allowance","Review","Revision"] : [])]); // CHANGE
         (rows || []).forEach(function (row) {
             const display = partDisplayCategory(row.part); // NEW
             push([
@@ -6001,7 +6078,9 @@ Draw.loadPlugin(function (ui) {
                 bomLineUnitCost(row.part, moduleCell),
                 formatBomCanonicalQuantity(row.shortageQuantity, row.part, moduleCell), // CHANGE
                 formatMoney(row.totalCost),
-                formatMoney(row.purchaseCost)
+                formatMoney(row.purchaseCost),
+                ...(details ? [row.allowanceFt ? formatBomCanonicalQuantity(row.requiredQuantity-row.allowanceFt,row.part,moduleCell) : "",
+                    row.allowanceFt ? formatBomCanonicalQuantity(row.allowanceFt,row.part,moduleCell) : "",row.issue || "",row.historical ? "Saved revision" : ""] : [])
             ]);
         });
         return csvRows.join("\n");
@@ -6026,19 +6105,22 @@ Draw.loadPlugin(function (ui) {
         URL.revokeObjectURL(url);
     }
 
-    function openCatalogManager(moduleCell) {
+    function openCatalogManager(moduleCell, options = {}) {
         const references = graph.__trellisReferences; // NEW
-        if (getCellAttr(moduleCell, 'trellis_references_json', '') && references && !references.isDraftReady(moduleCell)) { references.restoreDraft(moduleCell).then(() => openCatalogManager(moduleCell)).catch(error => ui.handleError ? ui.handleError(error) : alert(error.message)); return; } // NEW
+        if (getCellAttr(moduleCell, 'trellis_references_json', '') && references && !references.isDraftReady(moduleCell)) { references.restoreDraft(moduleCell).then(() => openCatalogManager(moduleCell, options)).catch(error => ui.handleError ? ui.handleError(error) : alert(error.message)); return; }
         readCatalog(moduleCell);
         const catalog = readCatalog(moduleCell, null, { draft: true }); // CHANGE
-        const selectedPartIds = selectedCatalogPartIdsFromGraphSelection(moduleCell, catalog);
-        const state = { selectedId: selectedPartIds[0] || "", selectedScopeActive: selectedPartIds.length > 0, selectedPartIds, compactView: catalogManagerCompactView(moduleCell) }; // CHANGE
+        const selectedPartIds = options.shortagePartIds
+            ? uniqueStrings(options.shortagePartIds).filter(id => partById(catalog, id))
+            : selectedCatalogPartIdsFromGraphSelection(moduleCell, catalog);
+        const state = { selectedId: selectedPartIds[0] || "", selectedScopeActive: selectedPartIds.length > 0, selectedPartIds, shortageScope: !!options.shortagePartIds, compactView: catalogManagerCompactView(moduleCell) };
         ensureCatalogManagerResponsiveStyles(); // NEW
         const div = document.createElement("div");
         div.className = "trellis-irrigation-catalog-manager";
         applyCatalogManagerDialogSize(div, state); // CHANGE
         const size = catalogManagerDialogSize(state); // NEW
         showDialog(div, size.dialogWidth, size.dialogHeight); // CHANGE
+        loadProjectStock(moduleCell, () => renderCatalogManager(div, moduleCell, state));
         renderCatalogManager(div, moduleCell, state);
     }
 
@@ -6048,12 +6130,14 @@ Draw.loadPlugin(function (ui) {
         style.id = "trellis-irrigation-catalog-responsive-styles"; // NEW
         style.textContent = [ // NEW
             ".trellis-irrigation-catalog-layout{display:grid;grid-template-columns:minmax(620px,1.08fr) minmax(560px,0.92fr);gap:18px;align-items:start;min-width:0;}", // NEW
-            ".trellis-irrigation-catalog-table-wrap{min-width:0;overflow:auto;}", // NEW
-            ".trellis-irrigation-catalog-table{width:100%;min-width:620px;border-collapse:collapse;}", // NEW
+            ".trellis-irrigation-catalog-table-wrap{min-width:0;max-height:min(630px,70vh);overflow:auto;}",
+            ".trellis-irrigation-catalog-table{width:100%;min-width:620px;border-collapse:collapse;background:var(--trellis-surface-base,#fff);}",
+            ".trellis-irrigation-catalog-table thead{position:sticky;top:0;z-index:1;background:var(--trellis-surface-base,#fff);box-shadow:0 1px var(--trellis-surface-border,#ccc);}",
+            ".trellis-irrigation-catalog-table tr[aria-selected=true] td:first-child{color:var(--trellis-blue,#1d4ed8);box-shadow:inset 3px 0 var(--trellis-blue-border,#2563eb);font-weight:700;}",
             ".trellis-irrigation-catalog-manager.compact .trellis-irrigation-catalog-layout{grid-template-columns:1fr;}", // CHANGE
             ".trellis-irrigation-catalog-manager.compact .trellis-irrigation-catalog-table-wrap{max-height:var(--trellis-irrigation-catalog-list-max-height,240px);overflow:auto;}", // NEW
             ".trellis-irrigation-catalog-manager.compact .trellis-irrigation-catalog-table{min-width:360px;}", // NEW
-            ".trellis-irrigation-catalog-form{min-width:0;}", // NEW
+            ".trellis-irrigation-catalog-form{min-width:0;padding:12px;}",
             "@media (max-width:1180px){.trellis-irrigation-catalog-layout{grid-template-columns:1fr;}.trellis-irrigation-catalog-manager.compact .trellis-irrigation-catalog-layout{grid-template-columns:1fr;}.trellis-irrigation-catalog-table-wrap{width:100%;}}" // CHANGE
         ].join("\n"); // CHANGE
         if (!style.parentNode) document.head.appendChild(style); // CHANGE
@@ -6140,7 +6224,7 @@ Draw.loadPlugin(function (ui) {
         if (container) { // NEW
             container.className = "trellis-irrigation-catalog-manager" + (state && state.compactView ? " compact" : ""); // NEW
             container.classList.add('trellis-surfaces'); container.dataset.trellisSurface = 'canvas'; // NEW: shared surface hierarchy.
-            container.style.cssText = "width:" + size.contentWidth + "px;max-width:96vw;max-height:88vh;overflow:auto;font:12px Arial,sans-serif;padding:12px;box-sizing:border-box;"; // CHANGE
+            container.style.cssText = "width:" + size.contentWidth + "px;max-width:96vw;max-height:min(88vh," + size.dialogHeight + "px);overflow:auto;font:12px Arial,sans-serif;padding:12px;box-sizing:border-box;";
             if (state && state.compactView) container.style.setProperty("--trellis-irrigation-catalog-list-max-height", CATALOG_MANAGER_COMPACT_LIST_MAX_HEIGHT + "px"); // NEW
         } // NEW
         const dialog = ui && ui.dialog && ui.dialog.container; // NEW
@@ -6205,6 +6289,7 @@ Draw.loadPlugin(function (ui) {
             selectedScopeNotice.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;padding:7px 8px;border:1px solid #b6c7e6;background:var(--trellis-surface-inset,#eef5ff);color:#1f3b64;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             const label = document.createElement("span");
             label.textContent = "Showing " + selectedScopePartIds.length + " selected catalogue part" + (selectedScopePartIds.length === 1 ? "" : "s") + ".";
+            if (state.shortageScope) label.textContent = "These parts had insufficient stock. Enter the quantities remaining after installation.";
             selectedScopeNotice.appendChild(label);
             const showAllBtn = button("Show All", function () { state.selectedScopeActive = false; state.selectedPartIds = []; renderCatalogManager(container, moduleCell, state); }, null, "Show the whole irrigation catalog instead of only selected parts."); // CHANGE: explicit action tooltip.
             showAllBtn.classList.add("trellis-irrigation-catalog-show-all"); // CHANGE: retain shared semantic classes.
@@ -6287,8 +6372,12 @@ Draw.loadPlugin(function (ui) {
             const tr = document.createElement("tr");
             tr.style.cursor = "pointer";
             tr.dataset.partId = part.id;
-            if (part.id === state.selectedId) tr.style.background = "var(--trellis-surface-inset,#e8f1ff)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-            appendCatalogCell(tr, part.name || part.id); // CHANGE
+            setCatalogRowSelected(tr, part.id === state.selectedId);
+            const nameCell = appendCatalogCell(tr, "");
+            const name = document.createElement("span");
+            name.style.cssText = "display:flex;gap:6px;align-items:center;overflow-wrap:anywhere;";
+            name.append(irrigationPartArt(part, state.compactView ? 20 : 28), part.name || part.id);
+            nameCell.appendChild(name);
             if (!state.compactView) { // NEW
                 appendCatalogCell(tr, catalogBroadCategoryLabel(part)); // NEW
                 appendCatalogCell(tr, catalogCategoryLabel(part.category)); // CHANGE
@@ -6321,6 +6410,7 @@ Draw.loadPlugin(function (ui) {
             renderCatalogManager(container, moduleCell, state);
         }, "add", "Create a new part in this garden's irrigation catalog."); // CHANGE: explicit action tooltip.
         addBtn.classList.add("trellis-irrigation-add-part"); // CHANGE: retain shared semantic classes.
+        addBtn.style.marginTop = "8px";
         tableWrap.appendChild(addBtn);
         layout.appendChild(tableWrap);
 
@@ -6335,13 +6425,37 @@ Draw.loadPlugin(function (ui) {
         return normalizeCatalogPart(state.partDrafts[catalogSelected.id] || catalogSelected); // NEW
     } // NEW
 
+    function catalogPartPreview(part, fields) {
+        const header = document.createElement("div");
+        header.className = "trellis-irrigation-catalog-preview";
+        header.style.cssText = "grid-column:1/-1;display:flex;gap:14px;align-items:center;min-width:0;padding-bottom:8px;border-bottom:1px solid var(--trellis-surface-border,#ccc);";
+        const art = irrigationPartArt(part, 80);
+        art.style.background = "var(--trellis-surface-inset,#f4f6ef)";
+        art.style.border = "1px solid var(--trellis-surface-border,#ccc)";
+        art.style.borderRadius = "8px";
+        const caption = document.createElement("div");
+        caption.style.cssText = "min-width:0;overflow-wrap:anywhere;line-height:1.4;";
+        const category = document.createElement("div");
+        category.style.cssText = "font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--trellis-green,#166534);";
+        category.textContent = catalogCategoryLabel(part.category);
+        const title = document.createElement("strong");
+        title.style.fontSize = "16px";
+        const updateTitle = () => { title.textContent = fields.name.value.trim() || part.id; };
+        updateTitle();
+        fields.name.addEventListener("input", updateTitle);
+        caption.append(category, title);
+        header.append(art, caption);
+        return header;
+    }
+
     function renderCatalogEditorPanel(container, moduleCell, state, selected) { // NEW
         if (!state.partDrafts) state.partDrafts = {}; // NEW
         const form = buildCatalogPartForm(selected, moduleCell, function (draft) { state.partDrafts[draft.id] = draft; state.selectedId = draft.id; renderCatalogManager(container, moduleCell, state); }); // NEW
+        form.node.prepend(catalogPartPreview(selected, form.fields));
         const validation = validateCatalogPart(selected);
         const status = document.createElement("div");
         status.className = "trellis-irrigation-catalog-status";
-        status.style.cssText = "margin-top:8px;color:" + (validation.ok ? "#116611" : "var(--trellis-red,#b91c1c)") + ";"; // CHANGE
+        status.style.cssText = "margin-top:8px;color:" + (validation.ok ? "var(--trellis-green,#116611)" : "var(--trellis-red,#b91c1c)") + ";";
         status.textContent = validation.ok ? "Ready for HUD use." : validation.errors.join(" ");
         form.node.appendChild(status);
 
@@ -6366,10 +6480,15 @@ Draw.loadPlugin(function (ui) {
         return form.node; // NEW
     } // NEW
 
+    function setCatalogRowSelected(row, selected) {
+        row.setAttribute("aria-selected", String(selected));
+        row.style.background = selected ? "var(--trellis-blue-soft,#e8f1ff)" : "";
+    }
+
     function updateCatalogSelectedRowStyles(tableWrap, selectedId) { // NEW
         if (!tableWrap || !tableWrap.querySelectorAll) return; // NEW
         Array.from(tableWrap.querySelectorAll("tr[data-part-id]")).forEach(function (row) { // NEW
-            row.style.background = row.dataset.partId === selectedId ? "var(--trellis-surface-inset,#e8f1ff)" : ""; // NEW
+            setCatalogRowSelected(row, row.dataset.partId === selectedId);
         }); // NEW
     } // NEW
 
@@ -6391,7 +6510,7 @@ Draw.loadPlugin(function (ui) {
     function appendCatalogCell(row, text) { // NEW
         const td = document.createElement("td"); // NEW
         td.textContent = text == null ? "" : String(text); // NEW
-        td.style.cssText = "border:1px solid var(--trellis-surface-border,#ccc);padding:4px;vertical-align:top;"; // NEW
+        td.style.cssText = "border:1px solid var(--trellis-surface-border,#ccc);padding:4px;vertical-align:middle;";
         row.appendChild(td); // NEW
         return td; // NEW
     } // NEW
@@ -6403,7 +6522,8 @@ Draw.loadPlugin(function (ui) {
         input.min = "0"; // NEW
         input.step = "0.01"; // NEW
         input.className = "trellis-irrigation-catalog-on-hand-input"; // NEW
-        input.value = bomDisplayQuantityValue(part.stockQuantity, part, moduleCell); // NEW
+        input.value = bomDisplayQuantityValue(part.stockQuantity, part, moduleCell);
+        stockInput(input, part, moduleCell); // NEW
         input.style.cssText = "width:76px;box-sizing:border-box;padding:3px;border:1px solid var(--trellis-control-border,#aaa);border-radius:4px;"; // NEW
         let committed = false; // NEW
         input.addEventListener("click", stopCatalogInputEvent); // NEW
@@ -6447,12 +6567,21 @@ Draw.loadPlugin(function (ui) {
         if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation(); // NEW
     } // NEW
 
-    function commitCatalogOnHandInput(container, moduleCell, state, part, value) { // NEW
+    function commitCatalogOnHandInput(container, moduleCell, state, part, value) {
+        if (window.TrellisOwnerWorkspace) return setProjectStock(moduleCell, part, value, () => renderCatalogManager(container, moduleCell, state)); // NEW
         const quantity = bomInputQuantityToCanonical(value, part, moduleCell); // NEW
         if (Math.abs(quantity - finiteNumber(part.stockQuantity, 0)) < 0.000001) return; // NEW
-        const next = Object.assign({}, part, { stockQuantity: quantity, stockState: stockStateForQuantity(quantity) }); // NEW
         runIrrigationEdit("catalogStockQuantity", function () { // NEW
-            upsertCatalogPart(moduleCell, next); // NEW
+            const catalog = readCatalog(moduleCell);
+            const accepted = catalog.items.find(item => item.id === part.id);
+            const stock = { stockQuantity: quantity, stockState: stockStateForQuantity(quantity) };
+            if (accepted) {
+                Object.assign(accepted, stock);
+                saveIrrigationStock(moduleCell, catalog);
+            } else {
+                // A newly drafted part has no accepted inventory record yet.
+                upsertCatalogPart(moduleCell, Object.assign({}, part, stock));
+            }
             ReportModel.syncDashboardState(moduleCell); // NEW
         }); // NEW
         if (state && state.partDrafts) delete state.partDrafts[part.id]; // NEW
@@ -6710,7 +6839,12 @@ Draw.loadPlugin(function (ui) {
         fields.category.addEventListener("change", function () { if (onCategoryChange) onCategoryChange(readCatalogPartForm({ fields })); });
         fields.stockState = addSelectField(node, "Status", VALID_STOCK_STATES, stockStateForQuantity(part.stockQuantity)); // CHANGE
         fields.stockState.disabled = true;
-        fields.stockQuantity = addTextField(node, "Stock", bomDisplayQuantityValue(part.stockQuantity, part, moduleCell)); // CHANGE
+        fields.stockQuantity = addTextField(node, "Stock", bomDisplayQuantityValue(part.stockQuantity, part, moduleCell));
+        if (window.TrellisOwnerWorkspace) {
+            stockInput(fields.stockQuantity, part, moduleCell);
+            fields.stockQuantity.disabled = true;
+            fields.stockQuantity.title = "Edit project stock in the catalogue table or Supplies.";
+        } // CHANGE
         fields.cost = addTextField(node, "Cost", part.cost);
         const emitterSpacingUnit = emitterSpacingDisplayUnit(moduleCell); // NEW
         if (unitCostAppliesToCategory(part.category)) fields.unitCost = addTextField(node, "Unit cost per ft", part.unitCost);
@@ -6721,8 +6855,8 @@ Draw.loadPlugin(function (ui) {
                 fields.emitterFlowGph = addTextField(node, "Emitter flow gph", part.specs.emitterFlowGph || ""); // NEW
                 fields.emitterSpacingIn = addTextField(node, "Emitter spacing " + emitterSpacingUnit, formatEmitterSpacingDisplayValue(part.specs.emitterSpacingIn, moduleCell)); // CHANGE
                 fields.wettedWidthIn = addTextField(node, "Wetted width in", part.specs.wettedWidthIn || ""); // NEW
-                fields.minOperatingPressurePsi = addTextField(node, "Min operating psi", part.specs.minOperatingPressurePsi || ""); // NEW
-                fields.maxOperatingPressurePsi = addTextField(node, "Max operating psi", part.specs.maxOperatingPressurePsi || ""); // NEW
+                fields.minOperatingPressurePsi = addTextField(node, "Min operating psi", part.specs.minOperatingPressurePsi ?? ""); // NEW
+                fields.maxOperatingPressurePsi = addTextField(node, "Max operating psi", part.specs.maxOperatingPressurePsi ?? ""); // NEW
             } // NEW
         } else {
             fields.inputs = addTextField(node, "Inputs", part.connectors.inputs);
@@ -6735,8 +6869,8 @@ Draw.loadPlugin(function (ui) {
             fields.pressureLossPsi = addTextField(node, "Pressure loss psi", part.specs.pressureLossPsi || "");
             fields.flowGpm = addTextField(node, "Part flow gpm", part.specs.flowGpm || "");
             if (BED_SELF_EMITTING_ROW_CATEGORIES.has(part.category)) fields.emitterSpacingIn = addTextField(node, "Emitter spacing " + emitterSpacingUnit, formatEmitterSpacingDisplayValue(part.specs.emitterSpacingIn, moduleCell)); // CHANGE
-            fields.minOperatingPressurePsi = addTextField(node, "Min operating psi", part.specs.minOperatingPressurePsi || "");
-            fields.maxOperatingPressurePsi = addTextField(node, "Max operating psi", part.specs.maxOperatingPressurePsi || "");
+            fields.minOperatingPressurePsi = addTextField(node, "Min operating psi", part.specs.minOperatingPressurePsi ?? "");
+            fields.maxOperatingPressurePsi = addTextField(node, "Max operating psi", part.specs.maxOperatingPressurePsi ?? "");
             if (ANALYSIS_DEMAND_CATEGORIES.has(part.category)) appendCoverageCatalogFields(node, fields, part.specs); // NEW
         }
         return { node, fields };
@@ -7385,6 +7519,9 @@ Draw.loadPlugin(function (ui) {
                 return openIrrigationMode(targetModule, options); // CHANGE
             }); // CHANGE
         } // CHANGE
+        loadProjectStock(targetModule, () => {
+            if (activeIrrigationMode?.moduleCell === targetModule) renderIrrigationMode(activeIrrigationMode);
+        });
         readCatalog(targetModule);
         closeWizardSessionForModeSwitch();
         if (activeIrrigationMode && sameCell(activeIrrigationMode.moduleCell, targetModule)) { // NEW
@@ -7639,7 +7776,12 @@ Draw.loadPlugin(function (ui) {
         const selectionModel = graph.getSelectionModel && graph.getSelectionModel();
         if (selectionModel && selectionModel.addListener && typeof mxEvent !== "undefined") {
             installBedSetupSelectionGuard(session, selectionModel); // CHANGE
-            const listener = function () { syncSelectedBedAssemblyLayering(session); clearPortSelectionForGraphSelection(session); renderIrrigationMode(session); };
+            const listener = function () {
+                if (session.message?.text) session.message = "";
+                syncSelectedBedAssemblyLayering(session);
+                clearPortSelectionForGraphSelection(session);
+                renderIrrigationMode(session);
+            };
             selectionModel.addListener(mxEvent.CHANGE, listener);
             session.listeners.push({ target: selectionModel, event: mxEvent.CHANGE, listener });
         }
@@ -7672,6 +7814,7 @@ Draw.loadPlugin(function (ui) {
                 session.listeners.push({ target: model, event: eventName, listener: replayRefreshListener });
             });
             const checkBedSetup = function () { // CHANGE
+                if (session.message?.text && (isIrrigationUndoRedoReplay() || isTrellisHistoryRestoring())) session.message = "";
                 if (liveBedSetup(session) && (isIrrigationUndoRedoReplay() || isTrellisHistoryRestoring())) session.bedSetupDecision?.(false); // CHANGE
             }; // CHANGE
             model.addListener(mxEvent.CHANGE, checkBedSetup); // CHANGE
@@ -7935,7 +8078,7 @@ Draw.loadPlugin(function (ui) {
         const seen = new Set();
         const out = [];
         cells.forEach(function (cell) { // CHANGE
-            if (!isAssemblyModeObject(cell) && !isLifecyclePartTargetCell(cell)) return;
+            if (!isAssemblyModeObject(cell) && !isLifecyclePartTargetCell(cell) && getCellAttr(cell, ATTRS.PIPE_EDGE, "") !== "1") return;
             const id = getCellId(cell);
             if (!id || seen.has(id)) return;
             seen.add(id);
@@ -8005,7 +8148,8 @@ Draw.loadPlugin(function (ui) {
         const inlineAction = resolveInlineConnectionAction(session);
         const hudEligible = currentSelectionIsIrrigationHudEligible(session);
         if (!hudEligible && !inlineAction) { clearCreationMode(session); return; } // CHANGE
-        const connectionContext = inlineAction ? null : resolveSelectedConnectionContext(session);
+        const multipleWithPipe = assemblySelection.length > 1 && assemblySelection.some(isHudPipeEdge);
+        const connectionContext = inlineAction || multipleWithPipe ? null : resolveSelectedConnectionContext(session);
         const bridgeSuggestionPorts = !connectionContext && !inlineAction ? selectedBridgeSuggestionPorts(session) : null; // CHANGE
         const portOnlyContext = !connectionContext && !inlineAction && !bridgeSuggestionPorts ? resolveSelectedFreePortOnlyContext(session) : null; // CHANGE
         const analysisView = session.analysisMode === ANALYSIS_MODE_ANALYSIS ? buildAnalysisView(session.moduleCell, { selectedCells: currentSelectionCells(), zoneId: session.analysisZoneId }) : null; // NEW
@@ -8153,6 +8297,8 @@ Draw.loadPlugin(function (ui) {
         const source = analysis.source; // NEW
         const profile = source ? endpointProfile(source) : null; // NEW
         const section = hudSection("Supply / Demand"); // NEW
+        const margins = analysis.endpointLabels.map(e => e.marginPsi).filter(Number.isFinite);
+        section.appendChild(hudText("One active zone. Worst margin " + formatPsi(margins.length ? Math.min(...margins) : null) + "."));
         section.appendChild(hudText("Demand " + formatGpm(analysis.demandGpm) + ", required " + formatPsi(analysis.requiredPressurePsi) + ".")); // NEW
         section.appendChild(hudText(source ? ("Source " + endpointLabel(source) + ": " + formatGpm(profile && profile.usableFlowGpm) + ", " + formatPsi(profile && profile.staticPressurePsi) + ".") : "Source unknown.")); // NEW
         hud.appendChild(section); // NEW
@@ -8294,7 +8440,10 @@ Draw.loadPlugin(function (ui) {
         connectionActions.appendChild(button("Select Upstream", function () { selectConnectionEndpoint(session, context.sourceCell); }, null, "Select the part supplying this connection.")); // CHANGE: explicit action tooltip. // CHANGE: plain-language UI.
         connectionActions.appendChild(button("Select Downstream", function () { selectConnectionEndpoint(session, context.targetCell); }, null, "Select the part receiving water from this connection.")); // CHANGE: explicit action tooltip. // CHANGE: plain-language UI.
         appendHudActionSection(hud, "Connections", connectionActions);
-        appendHudDangerAction(hud, "Disconnect", function () { disconnectSelectedConnections(session, [context.boundary]); }, "Disconnect the selected irrigation connection."); // CHANGE
+        appendHudDangerAction(hud, "Disconnect", function () { disconnectSelectedConnections(session, [context.boundary]); },
+            lifecycleSelection.length && isCompletedPartState(partStateForCell(context.edge))
+                ? "Disconnect and discard this pipe without returning it to stock."
+                : "Disconnect the selected irrigation connection.");
     }
 
     function resolveSelectedFreePortOnlyContext(session) {
@@ -8378,8 +8527,8 @@ Draw.loadPlugin(function (ui) {
         form.className = "trellis-irrigation-port-only-bed-form";
         form.style.cssText = "display:grid;gap:6px;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;";
         const select = role === "input"
-            ? addPartSelectField(form, "Inlet part", bedRolePartOptions(session.moduleCell, "input", draft.recipe.inletPartId, draft.templateId, draft.recipe.rowPartId, true), draft.recipe.inletPartId)
-            : addPartSelectField(form, "Outlet part", bedOutletPartOptions(session.moduleCell, draft.bom.recipe && draft.bom.recipe.supplyPipePartId, draft.recipe.outletPartId, true), draft.recipe.outletPartId);
+            ? addPartSelectField(form, "Inlet part", bedRolePartOptions(session.moduleCell, "input", draft.recipe.inletPartId, draft.templateId, draft.recipe.rowPartId, true, draft.catalog), draft.recipe.inletPartId)
+            : addPartSelectField(form, "Outlet part", bedOutletPartOptions(session.moduleCell, draft.bom.recipe && draft.bom.recipe.supplyPipePartId, draft.recipe.outletPartId, true, draft.catalog), draft.recipe.outletPartId);
         select.addEventListener("change", function () {
             applyBedPortOnlyPartSelection(session, bedAssembly, bedCell, role, select.value);
         });
@@ -8388,7 +8537,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function bedTemplateDraftFromSaved(moduleCell, bedAssembly, bedCell, saved) {
-        const catalog = readCatalog(moduleCell);
+        const catalog = readCatalog(moduleCell,bedAssembly);
         const templateId = saved.templateId || BED_TEMPLATES[0].id;
         const templateDef = bedTemplateById(templateId);
         const rowOrientation = normalizeBedRowOrientation(saved.rowOrientation, templateDef);
@@ -8508,6 +8657,23 @@ Draw.loadPlugin(function (ui) {
             createdEdges.push(createPlannedConnectionEdge(moduleCell, upstreamDecision.sourceCell, upstreamDecision.targetCell, upstreamDecision, upstreamDecision.source.index, upstreamDecision.target.index)); // NEW
             createdEdges.push(createPlannedConnectionEdge(moduleCell, downstreamDecision.sourceCell, downstreamDecision.targetCell, downstreamDecision, downstreamDecision.source.index, downstreamDecision.target.index)); // NEW
             if (!createdEdges[0] || !createdEdges[1]) throw new Error("Takeoff pipe edges could not be created."); // NEW
+            if (isCompletedPartState(partStateForCell(edge))) {
+                const parts = installationParts(moduleCell, readCatalog(moduleCell), edge, PART_STATE_COMPLETED);
+                const lengths = createdEdges.map(measuredEdgeLengthFeet);
+                const total = lengths[0] + lengths[1];
+                const firstShare = total > 0 ? lengths[0] / total : 0.5;
+                createdEdges.forEach((segment, index) => {
+                    const share = parts.map(({ partId, quantity, ...metadata }) => {
+                        const first = quantity * firstShare;
+                        return { ...metadata, partId, quantity: index === 0 ? first : quantity - first };
+                    });
+                    setCellAttrs(segment, {
+                        [ATTRS.INSTALLED_PARTS_JSON]: JSON.stringify(share),
+                        [ATTRS.INSTALLATION_ORIGIN]: getCellAttr(edge, ATTRS.INSTALLATION_ORIGIN, "") || getCellId(edge)
+                    });
+                    setPipeEdgeState(segment, PART_STATE_COMPLETED);
+                });
+            }
             removeCellFromParent(edge); // CHANGE
             return { cell: created.assembly, message: "1/4 barb takeoff added." }; // NEW
         } catch (err) { // NEW
@@ -8577,7 +8743,7 @@ Draw.loadPlugin(function (ui) {
         const headerTitle = primarySource ? createSourceTitleInput(session, primarySource, primaryAssembly) : (selected.length > 1 ? selected.length + " irrigation selections" : irrigationCellLabel(primary));
         appendIrrigationHudHeader(hud, session, headerTitle, { selected, bomPartIds: selectedCatalogPartIdsFromGraphSelection(session.moduleCell, readCatalog(session.moduleCell)) });
         appendHudStatus(hud, session);
-        const warning = primary && !isAssembly(primary) ? cellWarning(session.moduleCell, primary) : "";
+        const warning = primary && !isAssembly(primary) && !isHudPipeEdge(primary) ? cellWarning(session.moduleCell, primary) : "";
         if (warning) hud.appendChild(hudWarning(warning));
         session.bridgePorts = null;
         if (primarySource) renderSourceEditFields(session, hud, primarySource);
@@ -8589,6 +8755,21 @@ Draw.loadPlugin(function (ui) {
         const selectedParts = selectedAssemblyPartCells(selected);
         const selectedAssemblies = selected.filter(isAssembly);
         if (!appendLocalDeleteAction(session, hud, selected, selectedParts, selectedAssemblies) && connectionDanger) appendHudDangerAction(hud, connectionDanger.label, connectionDanger.fn, "Disconnect the selected irrigation connections."); // CHANGE
+    }
+
+    function sourceMeasurements(flow, pressure) {
+        const usableFlowGpm = Irrigation.parseMeasurement(flow.value);
+        const staticPressurePsi = Irrigation.parseMeasurement(pressure.value);
+        for (const [input, value] of [[flow, usableFlowGpm], [pressure, staticPressurePsi]]) {
+            const error = Number.isNaN(value) ? "Enter a non-negative number without units, or leave blank if unknown." : "";
+            input.setCustomValidity?.(error);
+            if (error) {
+                input.reportValidity?.();
+                input.focus?.();
+                return null;
+            }
+        }
+        return { usableFlowGpm, staticPressurePsi };
     }
 
     function renderSourceForm(session, hud) {
@@ -8604,19 +8785,21 @@ Draw.loadPlugin(function (ui) {
         const size = addSelectField(form, "Size", ensureOptionValue(connectorOptions.sizes, draft.nominalSize || "3/4"), draft.nominalSize || "3/4"); // CHANGE
         const flow = addTextField(form, "Flow gpm", draft.usableFlowGpm); // CHANGE
         const pressure = addTextField(form, "Static psi", draft.staticPressurePsi); // CHANGE
+        for (const input of [flow, pressure]) { input.placeholder = "Unknown"; input.inputMode = "decimal"; input.addEventListener("input", () => input.setCustomValidity?.("")); }
         bindSourceDraftField(session, label, "label"); // NEW
         bindSourceDraftField(session, type, "connectorType"); // NEW
         bindSourceDraftField(session, size, "nominalSize"); // NEW
         bindSourceDraftField(session, flow, "usableFlowGpm"); // NEW
         bindSourceDraftField(session, pressure, "staticPressurePsi"); // NEW
         const commit = button("Commit Source", function () {
+            const measurements = sourceMeasurements(flow, pressure);
+            if (!measurements) return;
             const learning = graph.__trellisQuickstart?.captureTask?.('source-saved'); // NEW
             syncSourceDraft(session, label, type, size, flow, pressure); // NEW
             const created = runIrrigationEdit("commitSource", function () { const result = createSourceAssembly(session.moduleCell, label.value.trim() || "Water Source", {
                 connectorType: type.value.trim(),
                 nominalSize: size.value.trim(),
-                usableFlowGpm: finiteNumber(flow.value, 5),
-                staticPressurePsi: finiteNumber(pressure.value, 45)
+                ...measurements
             }, creationAnchorOrDefault(session)); scheduleHudGraphStateSync(session.moduleCell); return result; }); // CHANGE
             if (created?.assembly) graph.__trellisQuickstart?.completeTask?.(learning); // NEW
             clearCreationMode(session); // CHANGE
@@ -8658,7 +8841,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function ensureSourceDraft(session) { // NEW
-        if (!session.sourceDraft) session.sourceDraft = { label: "Water Source " + (collectHudEndpoints(session.moduleCell, "source").length + 1), connectorType: "barb", nominalSize: "3/4", usableFlowGpm: "5", staticPressurePsi: "45" }; // NEW
+        if (!session.sourceDraft) session.sourceDraft = { label: "Water Source " + (collectHudEndpoints(session.moduleCell, "source").length + 1), connectorType: "barb", nominalSize: "3/4", usableFlowGpm: "", staticPressurePsi: "" }; // NEW
         return session.sourceDraft; // NEW
     } // NEW
 
@@ -8923,7 +9106,7 @@ Draw.loadPlugin(function (ui) {
                 groupNode.className = "trellis-irrigation-connection-combobox-safety-group trellis-irrigation-connection-combobox-safety-" + group.id;
                 const groupLabel = document.createElement("div");
                 groupLabel.className = "trellis-irrigation-connection-combobox-safety-label";
-                groupLabel.style.cssText = "padding:5px 7px;font-weight:700;color:" + (group.id === "disconnect" ? "#7f1d1d" : "#14532d") + ";background:" + (group.id === "disconnect" ? "var(--trellis-red-soft,#fee2e2)" : "var(--trellis-green-soft,#dcfce7)") + ";border-top:1px solid var(--trellis-surface-border,#e5e7eb);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+                groupLabel.style.cssText = "padding:5px 7px;font-weight:700;color:" + (group.id === "disconnect" ? "var(--trellis-red,#7f1d1d)" : "var(--trellis-green,#14532d)") + ";background:" + (group.id === "disconnect" ? "var(--trellis-red-soft,#fee2e2)" : "var(--trellis-green-soft,#dcfce7)") + ";border-top:1px solid var(--trellis-surface-border,#e5e7eb);"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
                 groupLabel.textContent = group.label;
                 groupNode.appendChild(groupLabel);
                 categories.forEach(function (category, categoryIndex) {
@@ -8972,9 +9155,7 @@ Draw.loadPlugin(function (ui) {
             activeConnectionComboboxClose = closeMenu;
             trigger.setAttribute("aria-expanded", "true");
             root.classList.add("trellis-irrigation-connection-combobox-open");
-            const panel = document.createElement("div");
-            panel.className = "trellis-irrigation-connection-combobox-panel";
-            panel.style.cssText = "position:fixed;z-index:2000;border:1px solid var(--trellis-control-border,#9ca3af);border-radius:4px;background:var(--trellis-surface-base,#fff);box-shadow:0 6px 18px rgba(0,0,0,.25);overflow:auto;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            const panel = createPartPickerPanel();
             const search = document.createElement("input");
             search.className = "trellis-irrigation-connection-combobox-search";
             search.type = "search";
@@ -9045,6 +9226,14 @@ Draw.loadPlugin(function (ui) {
             { id: "keep", label: "Keeps connection", parts: sortConnectionComboboxParts(groups.keep || []) },
             { id: "disconnect", label: "Disconnects existing connection", parts: sortConnectionComboboxParts(groups.disconnect || []) }
         ];
+    }
+
+    // Menus mount on the document body, outside the themed HUD and its stacking context.
+    function createPartPickerPanel() {
+        const panel = document.createElement("div");
+        panel.className = "trellis-irrigation-connection-combobox-panel trellis-surfaces";
+        panel.style.cssText = "position:fixed;z-index:" + GRAPH_OVERLAY_Z.CONTROL_TOP + ";border:1px solid var(--trellis-control-border,#9ca3af);border-radius:4px;background:var(--trellis-surface-base,#fff);box-shadow:0 6px 18px rgba(0,0,0,.25);overflow:auto;box-sizing:border-box;";
+        return panel;
     }
 
     function connectionComboboxPanelHost() {
@@ -9408,6 +9597,7 @@ Draw.loadPlugin(function (ui) {
     function handleRemovedIrrigationCells(session, cells) {
         if (!session || !Array.isArray(cells) || !cells.length) return;
         if (isIrrigationUndoRedoReplay()) { renderIrrigationMode(session); return; }
+        const feedback = irrigationRemovalFeedback(session.moduleCell, cells);
         const changed = runIrrigationEdit("handleRemovedIrrigationCells", function () {
             let didChange = false;
             model.beginUpdate && model.beginUpdate();
@@ -9424,6 +9614,15 @@ Draw.loadPlugin(function (ui) {
         if (!changed) return;
         session.selectedPorts = [];
         session.selectedBoundaries = [];
+        if (feedback) {
+            // Native Delete clears its selection when the graph transaction ends.
+            // Keep the status visible on the garden just as the panel's Delete does.
+            const selected = currentSelectionCells();
+            if (!cells.includes(session.moduleCell) && (!selected.length || selected.some(cell => cells.includes(cell)))) {
+                selectCell(session.moduleCell, false);
+            }
+            session.message = feedback;
+        }
         renderIrrigationMode(session);
     }
 
@@ -9709,11 +9908,19 @@ Draw.loadPlugin(function (ui) {
 
     function disconnectSelectedConnections(session, boundaries) {
         const selected = uniqueBoundaries(boundaries && boundaries.length ? boundaries : selectedOccupiedBoundaries(session));
+        const edges = selected.filter(b => b.type === "edge").map(b => findCellById(session.moduleCell, b.edgeId)).filter(Boolean);
+        const feedback = irrigationRemovalFeedback(session.moduleCell, edges);
         const disconnected = runIrrigationEdit("disconnectSelectedConnections", function () { let count = 0; model.beginUpdate && model.beginUpdate(); try { count = disconnectBoundaries(session.moduleCell, selected); } finally { model.endUpdate && model.endUpdate(); } scheduleHudGraphStateSync(session.moduleCell); return count; });
         session.selectedPorts = [];
         session.selectedBoundaries = [];
         session.focusedConnectionBoundary = null;
-        session.message = disconnected ? "Disconnected " + disconnected + (disconnected === 1 ? " connection." : " connections.") : "No selected connections were occupied.";
+        if (disconnected && feedback?.discarded) {
+            const selection = currentSelectionCells();
+            if (!selection.length || selection.some(cell => edges.includes(cell))) selectCell(session.moduleCell, false);
+            session.message = feedback;
+        } else {
+            session.message = disconnected ? "Disconnected " + disconnected + (disconnected === 1 ? " connection." : " connections.") : "No selected connections were occupied.";
+        }
         renderIrrigationMode(session);
     }
 
@@ -10357,13 +10564,15 @@ Draw.loadPlugin(function (ui) {
         size.disabled = lockedConnectorFields;
         const flow = addTextField(form, "Flow gpm", profile.usableFlowGpm == null ? "" : profile.usableFlowGpm);
         const pressure = addTextField(form, "Static psi", profile.staticPressurePsi == null ? "" : profile.staticPressurePsi);
+        for (const input of [flow, pressure]) { input.placeholder = "Unknown"; input.inputMode = "decimal"; input.addEventListener("input", () => input.setCustomValidity?.("")); }
         const save = button("Save Source", function () {
+            const measurements = sourceMeasurements(flow, pressure);
+            if (!measurements) return;
             const learning = graph.__trellisQuickstart?.captureTask?.('source-saved'); // NEW
             runIrrigationEdit("saveSourceProfile", function () { const next = normalizeEndpointProfile(Object.assign({}, profile, {
                 connectorType: connector.value.trim(),
                 nominalSize: size.value.trim(),
-                usableFlowGpm: finiteNumber(flow.value, null),
-                staticPressurePsi: finiteNumber(pressure.value, null)
+                ...measurements
             }));
             setCellAttrs(cell, { [ATTRS.ENDPOINT_PROFILE_JSON]: JSON.stringify(next) });
             scheduleHudGraphStateSync(session.moduleCell);
@@ -10433,7 +10642,7 @@ Draw.loadPlugin(function (ui) {
         const savedTemplateDef = bedTemplateById(savedTemplateId);
         const initialRowOrientation = normalizeBedRowOrientation(saved.rowOrientation, savedTemplateDef);
         const initialRows = saved.spacing && saved.spacing.rows != null ? saved.spacing.rows : (savedTemplateDef.defaultRows || 2);
-        const initialCatalog = readCatalog(session.moduleCell);
+        const initialCatalog = readCatalog(session.moduleCell,bedAssembly);
         const initialRecipe = normalizeBedRecipeInput(initialCatalog, savedTemplateDef, saved, { suppressTemplateDefaults: true }); // CHANGE
         const initialBom = computeBedTemplateBom(initialCatalog, getGeometry(bedAssembly) || getGeometry(bedCell) || {}, savedTemplateId, initialRows, initialRowOrientation, initialRecipe);
         const initialSupplyPart = partById(initialCatalog, initialBom.recipe && initialBom.recipe.supplyPipePartId); // NEW
@@ -10480,18 +10689,26 @@ Draw.loadPlugin(function (ui) {
         const rows = addNumericField(layoutGroup, "Rows", initialRows, { min: 1, step: 1, inputMode: "numeric" }); // CHANGE
         const rowSpacing = addNumericField(layoutGroup, "Row spacing " + rowSpacingUnit, formatRowSpacingDisplayValue(initialRowSpacingCm, session.moduleCell), { min: 0, step: 1, inputMode: "numeric" }); // CHANGE
         const spacing = addNumericField(layoutGroup, "Emitter spacing " + emitterSpacingUnit, formatEmitterSpacingDisplayValue(initialRecipe.emitterSpacingIn || 12, session.moduleCell), { min: 1, step: 1, inputMode: "decimal" }); // CHANGE
-        const inletPart = addPartSelectField(supplyGroup, "Inlet part", preservePartSelectOption(session.moduleCell, bedRolePartOptions(session.moduleCell, "input", roleParts.inletPartId, savedTemplateId, initialRecipe.rowPartId), inletLocked ? roleParts.inletPartId : ""), roleParts.inletPartId); // CHANGE
-        const rowPart = addPartSelectField(rowGroup, "Row part", bedRowPartOptions(session.moduleCell, initialRecipe.rowPartId, true, initialSupplyConnector), initialRecipe.rowPartId); // CHANGE
-        const rowTakeoffPart = addPartSelectField(rowGroup, "Row takeoff part", bedFittingPartOptions(session.moduleCell, "row_takeoff", initialBom.recipe && initialBom.recipe.supplyPipePartId, initialRecipe.rowPartId, initialRecipe.rowTakeoffPartId), initialRecipe.rowTakeoffPartId); // CHANGE
-        const emitterPart = addPartSelectField(rowGroup, "Emitter/device part", bedEmitterPartOptions(session.moduleCell, initialRecipe.rowPartId, initialRecipe.emitterPartId), initialRecipe.emitterPartId); // CHANGE
-        const rowEndCapPart = addPartSelectField(rowGroup, "Row end cap", bedFittingPartOptions(session.moduleCell, "row_end_cap", initialBom.recipe && initialBom.recipe.supplyPipePartId, initialRecipe.rowPartId, initialRecipe.rowEndCapPartId), initialRecipe.rowEndCapPartId); // CHANGE
-        const headerEndCapPart = addPartSelectField(terminalGroup, "Header end cap", bedFittingPartOptions(session.moduleCell, "header_end_cap", initialBom.recipe && initialBom.recipe.supplyPipePartId, initialRecipe.rowPartId, initialRecipe.headerEndCapPartId), initialRecipe.headerEndCapPartId); // CHANGE
-        const outletPart = addPartSelectField(terminalGroup, "Outlet part", preservePartSelectOption(session.moduleCell, bedOutletPartOptions(session.moduleCell, initialBom.recipe && initialBom.recipe.supplyPipePartId, roleParts.outletPartId), outletLocked ? roleParts.outletPartId : ""), roleParts.outletPartId); // CHANGE
+        const elevationUnit = bomDisplayLengthUnit(session.moduleCell);
+        const metresPerElevationUnit = elevationUnit === "ft" ? METERS_PER_FOOT : 1;
+        const originalElevation = finiteNumber(saved.elevationFromSourceM,0);
+        const initialElevation = String(Number((originalElevation / metresPerElevationUnit).toFixed(6)));
+        const elevation = addTextField(layoutGroup, "Elevation relative to water source (" + elevationUnit + ")", initialElevation);
+        elevation.title = "Positive uphill, negative downhill. Enter 0 for level ground.";
+        elevation.inputMode = "decimal";
+        layoutGroup.appendChild(hudText("Use + uphill or − downhill. Pipe allowance covers one climb or descent."));
+        const inletPart = addPartSelectField(supplyGroup, "Inlet part", preservePartSelectOption(session.moduleCell, bedRolePartOptions(session.moduleCell, "input", roleParts.inletPartId, savedTemplateId, initialRecipe.rowPartId, true, initialCatalog), inletLocked ? roleParts.inletPartId : ""), roleParts.inletPartId); // CHANGE
+        const rowPart = addPartSelectField(rowGroup, "Row part", bedRowPartOptions(session.moduleCell, initialRecipe.rowPartId, true, initialSupplyConnector, initialCatalog), initialRecipe.rowPartId); // CHANGE
+        const rowTakeoffPart = addPartSelectField(rowGroup, "Row takeoff part", bedFittingPartOptions(session.moduleCell, "row_takeoff", initialBom.recipe && initialBom.recipe.supplyPipePartId, initialRecipe.rowPartId, initialRecipe.rowTakeoffPartId, true, initialCatalog), initialRecipe.rowTakeoffPartId); // CHANGE
+        const emitterPart = addPartSelectField(rowGroup, "Emitter/device part", bedEmitterPartOptions(session.moduleCell, initialRecipe.rowPartId, initialRecipe.emitterPartId, true, initialCatalog), initialRecipe.emitterPartId); // CHANGE
+        const rowEndCapPart = addPartSelectField(rowGroup, "Row end cap", bedFittingPartOptions(session.moduleCell, "row_end_cap", initialBom.recipe && initialBom.recipe.supplyPipePartId, initialRecipe.rowPartId, initialRecipe.rowEndCapPartId, true, initialCatalog), initialRecipe.rowEndCapPartId); // CHANGE
+        const headerEndCapPart = addPartSelectField(terminalGroup, "Header end cap", bedFittingPartOptions(session.moduleCell, "header_end_cap", initialBom.recipe && initialBom.recipe.supplyPipePartId, initialRecipe.rowPartId, initialRecipe.headerEndCapPartId, true, initialCatalog), initialRecipe.headerEndCapPartId); // CHANGE
+        const outletPart = addPartSelectField(terminalGroup, "Outlet part", preservePartSelectOption(session.moduleCell, bedOutletPartOptions(session.moduleCell, initialBom.recipe && initialBom.recipe.supplyPipePartId, roleParts.outletPartId, true, initialCatalog), outletLocked ? roleParts.outletPartId : ""), roleParts.outletPartId); // CHANGE
         setPartSelectDisabled(inletPart, inletLocked); // CHANGE
         setPartSelectDisabled(outletPart, outletLocked); // CHANGE
         const summary = hudText("");
         summary.className = "trellis-irrigation-bed-template-summary";
-        const recipeControls = { orientation, rows, rowSpacing, spacing, inletPart, rowPart, emitterPart, rowTakeoffPart, rowEndCapPart, headerEndCapPart, outletPart }; // CHANGE
+        const recipeControls = { orientation, rows, rowSpacing, spacing, elevation, inletPart, rowPart, emitterPart, rowTakeoffPart, rowEndCapPart, headerEndCapPart, outletPart }; // CHANGE
         const recipeEntries = Object.entries(recipeControls); // CHANGE
         for (const [key, control] of recipeEntries) { // NEW
             const visibleControl = control.__trellisPartPicker?.root.querySelector('button[aria-haspopup]') || control; // CHANGE
@@ -10503,7 +10720,7 @@ Draw.loadPlugin(function (ui) {
             validateGroup(group) {
                 const validation = validateBedTemplateDraft(currentDraft());
                 if (validation.ok) return true;
-                const layout = ['orientation', 'rows', 'rowSpacing', 'spacing'].includes(validation.field);
+                const layout = ['orientation', 'rows', 'rowSpacing', 'spacing', 'elevation'].includes(validation.field);
                 return group !== 'bed-repairs' && group !== (layout ? 'bed-layout' : 'bed-supply');
             },
             getRequiredFields() { // NEW
@@ -10549,7 +10766,7 @@ Draw.loadPlugin(function (ui) {
         function currentDraft() {
             const templateDef = savedTemplateDef; // CHANGE
             const rowCount = Math.max(0, Math.floor(finiteNumber(rows.value, templateDef.defaultRows)));
-            const catalog = readCatalog(session.moduleCell);
+            const catalog = readCatalog(session.moduleCell,bedAssembly);
             const terminalParts = currentTerminalPartIds();
             const emitterSpacingIn = emitterSpacingDisplayValueToIn(spacing.value, session.moduleCell); // NEW
             const recipeInput = { inletPartId: inletPart.value, outletPartId: terminalParts.outletPartId, rowPartId: rowPart.value, emitterPartId: emitterPart.value, rowTakeoffPartId: rowTakeoffPart.value, rowEndCapPartId: rowEndCapPart.value, headerEndCapPartId: terminalParts.headerEndCapPartId, emitterSpacingIn }; // CHANGE
@@ -10558,7 +10775,9 @@ Draw.loadPlugin(function (ui) {
             return {
                 catalog,
                 bom,
-                templateId: savedTemplateId, // CHANGE
+                templateId: savedTemplateId,
+                elevationFromSourceM: elevation.value === initialElevation ? originalElevation :
+                    (Irrigation.parseMeasurement(elevation.value,true) ?? 0) * metresPerElevationUnit, // CHANGE
                 inletPartId: String(inletPart.value || "").trim(),
                 outletPartId: terminalParts.outletPartId,
                 rowPartId: String(rowPart.value || "").trim(),
@@ -10580,7 +10799,7 @@ Draw.loadPlugin(function (ui) {
             if (control && control.parentNode) control.parentNode.style.display = visible ? "flex" : "none";
         }
         function currentRowPartRecord(catalog) { // NEW
-            return partById(catalog || readCatalog(session.moduleCell), rowPart.value); // NEW
+            return partById(catalog || readCatalog(session.moduleCell,bedAssembly), rowPart.value); // NEW
         } // NEW
         function currentRowPartIsPipe(catalog) { // NEW
             const selectedRowPart = currentRowPartRecord(catalog); // NEW
@@ -10619,15 +10838,15 @@ Draw.loadPlugin(function (ui) {
             const bom = draft.bom;
             const supplyPart = partById(draft.catalog, bom.recipe && bom.recipe.supplyPipePartId); // NEW
             const supplyConnector = supplyPart && supplyPart.connectors && supplyPart.connectors.output; // NEW
-            const rowPartOptions = bedRowPartOptions(session.moduleCell, rowPart.value, !clearInvalidSelections, supplyConnector); // CHANGE
-            const emitterOptions = bedEmitterPartOptions(session.moduleCell, rowPart.value, emitterPart.value, !clearInvalidSelections);
+            const rowPartOptions = bedRowPartOptions(session.moduleCell, rowPart.value, !clearInvalidSelections, supplyConnector, draft.catalog); // CHANGE
+            const emitterOptions = bedEmitterPartOptions(session.moduleCell, rowPart.value, emitterPart.value, !clearInvalidSelections, draft.catalog);
             const inletValue = inletPart.value;
             const outletValue = outletPart.value;
-            const inletOptions = bedRolePartOptions(session.moduleCell, "input", inletValue, savedTemplateId, rowPart.value, !clearInvalidSelections); // CHANGE
-            const rowTakeoffOptions = bedFittingPartOptions(session.moduleCell, "row_takeoff", bom.recipe && bom.recipe.supplyPipePartId, rowPart.value, rowTakeoffPart.value, !clearInvalidSelections);
-            const rowEndCapOptions = bedFittingPartOptions(session.moduleCell, "row_end_cap", bom.recipe && bom.recipe.supplyPipePartId, rowPart.value, rowEndCapPart.value, !clearInvalidSelections);
-            const headerEndCapOptions = bedFittingPartOptions(session.moduleCell, "header_end_cap", bom.recipe && bom.recipe.supplyPipePartId, rowPart.value, headerEndCapPart.value, !clearInvalidSelections);
-            const outletOptions = bedOutletPartOptions(session.moduleCell, bom.recipe && bom.recipe.supplyPipePartId, outletValue, !clearInvalidSelections);
+            const inletOptions = bedRolePartOptions(session.moduleCell, "input", inletValue, savedTemplateId, rowPart.value, !clearInvalidSelections, draft.catalog); // CHANGE
+            const rowTakeoffOptions = bedFittingPartOptions(session.moduleCell, "row_takeoff", bom.recipe && bom.recipe.supplyPipePartId, rowPart.value, rowTakeoffPart.value, !clearInvalidSelections, draft.catalog);
+            const rowEndCapOptions = bedFittingPartOptions(session.moduleCell, "row_end_cap", bom.recipe && bom.recipe.supplyPipePartId, rowPart.value, rowEndCapPart.value, !clearInvalidSelections, draft.catalog);
+            const headerEndCapOptions = bedFittingPartOptions(session.moduleCell, "header_end_cap", bom.recipe && bom.recipe.supplyPipePartId, rowPart.value, headerEndCapPart.value, !clearInvalidSelections, draft.catalog);
+            const outletOptions = bedOutletPartOptions(session.moduleCell, bom.recipe && bom.recipe.supplyPipePartId, outletValue, !clearInvalidSelections, draft.catalog);
             setPartSelectOptions(rowPart, rowPartOptions, rowPartOptions.some(function (part) { return part.id === rowPart.value; }) ? rowPart.value : ""); // CHANGE
             setPartSelectOptions(emitterPart, emitterOptions, emitterOptions.some(function (part) { return part.id === emitterPart.value; }) ? emitterPart.value : ""); // CHANGE
             setPartSelectOptions(inletPart, inletLocked ? preservePartSelectOption(session.moduleCell, inletOptions, inletValue) : inletOptions, inletLocked ? inletValue : (inletOptions.some(function (part) { return part.id === inletValue; }) ? inletValue : ""));
@@ -10652,6 +10871,7 @@ Draw.loadPlugin(function (ui) {
         function validateBedTemplateDraft(draft) {
             const catalog = draft.catalog;
             const bom = draft.bom;
+            if (!Number.isFinite(draft.elevationFromSourceM)) return { ok:false, field:"elevation", message:"Enter a signed elevation without units." };
             const anchorPart = partById(catalog, bom.anchorPartId);
             if (bom.rowCount === 0) return setup.isNew ? { ok: false, field: "rows", message: "Set at least one row to complete the bed assembly." /* CHANGE */ } : { ok: true, message: "" }; // CHANGE
             if (!draft.inletPartId) return { ok: false, field: "inletPart", message: "Select an inlet part before applying the bed layout." }; // CHANGE
@@ -10681,6 +10901,7 @@ Draw.loadPlugin(function (ui) {
             const path = firstAssemblyPathForBedAssembly(session.moduleCell, bedAssembly) || { id: "assembly_bed_" + sanitizeId(getCellId(bedCell)) }; // CHANGE
             const template = { // CHANGE
                     templateId: draft.templateId,
+                elevationFromSourceM: draft.elevationFromSourceM,
                     templateModel: BED_TEMPLATE_MODEL_BOM,
                     recipeVersion: BED_RECIPE_VERSION,
                     irrigationType: bom.templateDef.lineKind,
@@ -10763,6 +10984,9 @@ Draw.loadPlugin(function (ui) {
         rowEndCapPart.addEventListener("change", function () { commitChangedSelect(false); });
         headerEndCapPart.addEventListener("change", function () { if (headerEndCapPart.value) { outletPart.value = ""; commitChangedSelect(false); } else markDraftAndRefresh(false); });
         outletPart.addEventListener("change", function () { if (outletPart.value) { headerEndCapPart.value = ""; commitChangedSelect(false); } else markDraftAndRefresh(false); });
+        elevation.addEventListener("input", () => markDraftAndRefresh(false));
+        elevation.addEventListener("blur", () => commitBedTemplateDraft({ preserveHud: true }));
+        elevation.addEventListener("keydown", commitTextFieldOnEnter);
         rows.addEventListener("input", function () { syncRowSpacingFromRows(); markDraftAndRefresh(false); });
         rowSpacing.addEventListener("input", function () { syncRowsFromRowSpacing(); markDraftAndRefresh(false); });
         spacing.addEventListener("input", function () { markDraftAndRefresh(false); });
@@ -11201,21 +11425,89 @@ Draw.loadPlugin(function (ui) {
         return { partCells, pipeEdges, bedAssemblies, count: partCells.length + pipeEdges.length + bedAssemblies.length };
     }
 
+    // Keep the installed quantities on the owning cell, independent of its layout
+    // and of regenerated bed rows. Older installations use their current BOM once.
+    function installationParts(moduleCell, catalog, cell, state) {
+        if (isCompletedPartState(state)) {
+            const saved = safeJsonParse(getCellAttr(cell, ATTRS.INSTALLED_PARTS_JSON, ""), null);
+            if (Array.isArray(saved)) return saved.filter(row => row && row.partId && Number.isFinite(row.quantity) && row.quantity > 0);
+        }
+        const acc = createBomAccumulator(catalog);
+        const pinned = catalogForConsumer(moduleCell,catalog,cell);
+        if (getCellAttr(cell, ATTRS.PIPE_EDGE, "") === "1") {
+            const edge = irrigationSnapshot(moduleCell).byEdge.get(getCellId(cell));
+            if (edge) addSegmentRequirement(acc,pinned,pipeSegment(edge));
+        } else {
+            addCellRequirements(moduleCell,cell,acc,pinned);
+        }
+        return Array.from(acc.rowsByPartId.values(), row => ({ partId:row.partId, quantity:row.requiredQuantity,
+            ...(!row.compatible ? { incompatible:true } : {}) })).filter(row => row.quantity > 0);
+    }
+
+    function saveIrrigationStock(moduleCell, catalog) {
+        graph.__trellisReferences.saveCatalog(moduleCell, ATTRS.CATALOG_JSON, catalog, { operationalOnly: true });
+    }
+
+    function adjustInstallationStock(moduleCell, catalog, changes, installing) {
+        const quantities = new Map();
+        for (const change of changes) {
+            for (const { partId, quantity, incompatible } of change.parts) {
+                if (incompatible) continue;
+                quantities.set(partId, (quantities.get(partId) || 0) + quantity);
+            }
+        }
+        const shortages = [];
+        let dirty = false;
+        for (const part of catalog.items) {
+            const quantity = quantities.get(part.id);
+            if (!quantity) continue;
+            quantities.delete(part.id);
+            const balance = part.stockQuantity + (installing ? -quantity : quantity);
+            // Ignore floating-point residue from linear quantities in feet.
+            if (balance < -1e-8) shortages.push({ partId: part.id, label: formatBomCanonicalQuantity(-balance, part, moduleCell) + " × " + part.name });
+            const remaining = balance > 1e-8 ? balance : 0;
+            const stockState = stockStateForQuantity(remaining);
+            if (remaining === part.stockQuantity && stockState === part.stockState) continue;
+            part.stockQuantity = remaining;
+            part.stockState = stockState;
+            dirty = true;
+        }
+        if (dirty && !window.TrellisOwnerWorkspace) saveIrrigationStock(moduleCell, catalog);
+        return { shortages, missing: Array.from(quantities.keys()) };
+    }
+
     function markIrrigationSelectionState(session, selected, state) {
-        const normalized = normalizePartState(state);
-        const changed = runIrrigationEdit("markIrrigationPartState", function () {
-            const targets = lifecycleTargetsForSelection(session.moduleCell, selected);
-            let didChange = false;
-            model.beginUpdate && model.beginUpdate();
-            try {
-                targets.partCells.forEach(function (cell) { didChange = setPartCellState(cell, normalized) || didChange; });
-                targets.pipeEdges.forEach(function (edge) { didChange = setPipeEdgeState(edge, normalized) || didChange; });
-                targets.bedAssemblies.forEach(function (assembly) { didChange = setBedTemplatePartState(session.moduleCell, assembly, normalized) || didChange; });
-            } finally { model.endUpdate && model.endUpdate(); }
-            if (didChange) scheduleHudGraphStateSync(session.moduleCell);
-            return didChange;
+        const moduleCell = session.moduleCell;
+        const next = normalizePartState(state);
+        const installing = isCompletedPartState(next);
+        const targets = lifecycleTargetsForSelection(moduleCell, selected);
+        const catalog = readCatalog(moduleCell);
+        const changes = [];
+        function include(cell, current, apply) {
+            if (current !== next) changes.push({ cell, apply, parts: installationParts(moduleCell, catalog, cell, current) });
+        }
+        targets.partCells.forEach(cell => include(cell, partStateForCell(cell), setPartCellState));
+        targets.pipeEdges.forEach(edge => include(edge, partStateForCell(edge), setPipeEdgeState));
+        targets.bedAssemblies.forEach(assembly => {
+            const template = readBedAssemblyTemplateRecord(moduleCell, assembly);
+            if (template) include(assembly, partStateForRecord(template), (cell, value) => setBedTemplatePartState(moduleCell, cell, value));
         });
-        session.message = changed ? "Marked irrigation parts " + normalized + "." : "No irrigation parts changed.";
+        if (!changes.length) return;
+        runIrrigationEdit("markIrrigationPartState", function () {
+            const { shortages, missing } = window.TrellisOwnerWorkspace && !projectStock(moduleCell)
+                ? { shortages: [], missing: [] }
+                : adjustInstallationStock(moduleCell, catalog, changes, installing);
+            for (const { cell, parts, apply } of changes) {
+                setCellAttrs(cell, { [ATTRS.INSTALLED_PARTS_JSON]: installing ? JSON.stringify(parts) : null });
+                apply(cell, next);
+            }
+            scheduleHudGraphStateSync(moduleCell);
+            let text = installing ? "Parts installed." : "Parts returned to stock.";
+            if (!changes.some(change => change.parts.length)) text = installing ? "Marked completed." : "Marked planned.";
+            if (shortages.length) text = "Installation completed. Recorded stock was short by " + shortages.map(row => row.label).join(", ") + ".";
+            if (missing.length) text = "Disassembled. Could not return missing catalog parts to stock (" + missing.join(", ") + ").";
+            session.message = { text, shortages, warning: !!(shortages.length || missing.length) };
+        });
         renderIrrigationMode(session);
     }
 
@@ -11229,13 +11521,32 @@ Draw.loadPlugin(function (ui) {
         return changed;
     }
 
+    function irrigationRemovalFeedback(moduleCell, cells) {
+        const removed = cells.slice();
+        for (const cell of cells) {
+            if (isBedAssembly(cell) || isLifecyclePartTargetCell(cell)) removed.push(...externalEdgesForCell(moduleCell, cell));
+        }
+        const targets = lifecycleTargetsForSelection(moduleCell, removed);
+        targets.partCells = targets.partCells.filter(cell => getCellAttr(cell, ATTRS.CATALOG_PART_ID, ""));
+        const states = lifecycleTargetStates(moduleCell, targets);
+        if (!states.size) return null;
+        const discarded = states.has(PART_STATE_COMPLETED);
+        const text = discarded
+            ? (states.has(PART_STATE_PLANNED) ? "Completed parts discarded. Planned parts removed." : "Parts discarded.")
+            : "Planned parts removed.";
+        return { text, discarded };
+    }
+
     function deleteAssemblySelection(session, selected) {
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit("deleteAssemblySelection", function () { return deleteAssemblySelection(session, selected); });
+        const feedback = irrigationRemovalFeedback(session.moduleCell, selected);
         const assemblies = [];
         const parts = [];
+        const pipes = new Set();
         const seen = new Set();
         const seenParts = new Set();
         (selected || []).forEach(function (cell) {
+            if (getCellAttr(cell, ATTRS.PIPE_EDGE, "") === "1") { pipes.add(cell); return; }
             if (isAssemblyPartCell(cell)) {
                 const partId = getCellId(cell);
                 if (partId && !seenParts.has(partId)) { seenParts.add(partId); parts.push(cell); }
@@ -11249,18 +11560,26 @@ Draw.loadPlugin(function (ui) {
         });
         model.beginUpdate && model.beginUpdate();
         try {
-            parts.sort(function (a, b) {
+            pipes.forEach(removeCellFromParent);
+            parts.filter(part => !assemblies.includes(findAssemblyAncestor(part))).sort(function (a, b) {
                 const assemblyA = findAssemblyAncestor(a);
                 const assemblyB = findAssemblyAncestor(b);
                 if (assemblyA !== assemblyB) return String(getCellId(assemblyA) || "").localeCompare(String(getCellId(assemblyB) || ""));
                 return assemblyPartCells(assemblyA).indexOf(b) - assemblyPartCells(assemblyA).indexOf(a);
-            }).forEach(function (part) { deleteAssemblyPartCell(session.moduleCell, part); });
+            }).forEach(function (part) {
+                if (findAssemblyAncestor(part)) deleteAssemblyPartCell(session.moduleCell, part);
+                else {
+                    externalEdgesForCell(session.moduleCell, part).forEach(removeCellFromParent);
+                    removeCellFromParent(part);
+                }
+            });
             assemblies.forEach(function (assembly) {
                 externalEdgesForCell(session.moduleCell, assembly).forEach(removeCellFromParent);
                 assemblyPartCells(assembly).forEach(function (part) { externalEdgesForCell(session.moduleCell, part).forEach(removeCellFromParent); });
                 removeCellFromParent(assembly);
             });
             selectCell(session.moduleCell, false);
+            session.message = feedback || "";
         } finally { model.endUpdate && model.endUpdate(); }
         session.selectedPorts = [];
         session.selectedBoundaries = [];
@@ -11279,27 +11598,10 @@ Draw.loadPlugin(function (ui) {
         const wrap = hudSection("Zone");
         wrap.className += " trellis-irrigation-zone-controls";
         wrap.appendChild(hudText("Zone: " + (zoneIds.length === 0 ? "Unzoned" : (zoneIds.length > 1 ? "Mixed" : ZoneModel.displayName(session.moduleCell, current)))));
-        const select = document.createElement("select");
-        select.className = "trellis-irrigation-zone-picker";
-        appendSelectOption(select, "", "Assign to zone...");
-        zones.forEach(function (zone) { appendSelectOption(select, zone.id, ZoneModel.displayName(session.moduleCell, zone)); });
-        select.addEventListener("change", function () {
-            if (!select.value) return;
-            runIrrigationEdit("assignZone", function () { ZoneModel.assignBeds(session.moduleCell, select.value, bedIds); HudController.syncGraphState(session.moduleCell); });
-            session.message = "Zone assignment updated.";
-            renderIrrigationMode(session);
-        });
-        wrap.appendChild(select);
         const actions = hudActions();
-        const editZones = button("Edit Zones", function () { openZoneManager(session.moduleCell, session); }, null, "Edit zone names and overrides for this garden's irrigation system."); // CHANGE: explicit action tooltip.
+        const editZones = button("Edit Zones", function () { openZoneManager(session.moduleCell, session); }, null, "Edit zone names for this garden's irrigation system."); // CHANGE: explicit action tooltip.
         editZones.style.border = "1px solid var(--trellis-blue-border,#2563eb)"; editZones.style.background = "var(--trellis-blue-soft,#eff6ff)"; editZones.style.color = "var(--trellis-blue,#1e3a8a)"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         actions.appendChild(editZones);
-        const resetZone = button("Reset Zone", function () {
-            runIrrigationEdit("resetZone", function () { ZoneModel.resetBedOverrides(session.moduleCell, bedIds); HudController.syncGraphState(session.moduleCell); });
-            session.message = "Zone overrides reset.";
-            renderIrrigationMode(session);
-        }, null, "Clear zone overrides from the selected bed assemblies."); // CHANGE: explicit action tooltip.
-        actions.appendChild(styleHudOutlineButton(resetZone, HUD_OUTLINE_RED));
         wrap.appendChild(actions);
         hud.appendChild(wrap);
     }
@@ -11314,17 +11616,19 @@ Draw.loadPlugin(function (ui) {
     }
 
     function renderZoneManager(container, moduleCell, state, session) {
-        const zones = ZoneModel.sync(moduleCell);
-        const report = ZoneModel.summary(moduleCell, zones, ReportModel.deriveAssemblyPaths(moduleCell));
+        const net = irrigationSnapshot(moduleCell);
+        const zones = deriveZones(moduleCell,net);
+        const report = ZoneModel.summary(moduleCell,zones,null,net);
         container.innerHTML = "";
         const title = document.createElement("h2");
         title.textContent = "Irrigation Zones";
         title.style.cssText = "font-size:16px;margin:0 0 8px;";
         container.appendChild(title);
+        container.appendChild(hudText("Connections determine membership. Calculations assume one zone runs at a time."));
         container.appendChild(hudText(report.zoneCount + " zones, " + report.unzonedBedCount + " unzoned beds, " + report.overCapacityZoneCount + " capacity warnings."));
         const table = document.createElement("table");
         table.style.cssText = "width:100%;border-collapse:collapse;margin-top:8px;";
-        table.innerHTML = "<thead><tr><th>Zone</th><th>Origin</th><th>Beds</th><th>Demand</th><th>Status</th><th>Actions</th></tr></thead>";
+        table.innerHTML = "<thead><tr><th>Zone</th><th>Origin</th><th>Beds and emitters</th><th>Demand</th><th>Worst margin</th><th>Status</th><th>Actions</th></tr></thead>";
         const tbody = document.createElement("tbody");
         report.zones.forEach(function (detail) {
             const zone = zones.find(function (item) { return item.id === detail.id; }) || ZoneModel.normalize({ id: detail.id });
@@ -11338,20 +11642,24 @@ Draw.loadPlugin(function (ui) {
             const originTd = document.createElement("td");
             originTd.textContent = zone.originType === ZONE_ORIGIN_TIMER_OUTLET ? "Timer outlet " + (finiteNumber(zone.outletIndex, 0) + 1) : (zone.originType === ZONE_ORIGIN_SOURCE ? "Source" : "Legacy manual"); // CHANGE
             const bedsTd = document.createElement("td");
-            bedsTd.textContent = detail.memberBedIds.map(function (id) { return bedAssemblyLabel(moduleCell, findCellById(moduleCell, id)); }).join(", ") || "Empty";
+            bedsTd.textContent = detail.memberBedIds.map(id => bedAssemblyLabel(moduleCell,findCellById(moduleCell,id)))
+                .concat(detail.emitterIds.map(id => irrigationCellLabel(findCellById(moduleCell,id)))).join(", ") || "Empty";
             const demandTd = document.createElement("td");
-            demandTd.textContent = finiteNumber(detail.demandGpm, 0).toFixed(2) + " gpm";
+            demandTd.textContent = formatGpm(detail.demandGpm);
+            const marginTd = document.createElement("td");
+            marginTd.textContent = formatPsi(detail.worstMarginPsi);
             const statusTd = document.createElement("td");
             statusTd.textContent = detail.warnings.length ? detail.warnings.join(" ") : detail.status;
             statusTd.style.color = detail.warnings.length ? "#8a4b00" : "#116611";
             const actionsTd = document.createElement("td");
             actionsTd.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
             actionsTd.appendChild(button("Save", function () { runIrrigationEdit("saveZoneAlias", function () { ZoneModel.updateAlias(moduleCell, zone.id, alias.value); HudController.syncGraphState(moduleCell); }); renderZoneManager(container, moduleCell, state, session); if (session) renderIrrigationMode(session); }, "add", "Save this irrigation zone's name.")); // CHANGE: explicit action tooltip.
-            actionsTd.appendChild(button("Reset", function () { runIrrigationEdit("resetZoneOverrides", function () { ZoneModel.resetZoneOverrides(moduleCell, zone.id); HudController.syncGraphState(moduleCell); }); renderZoneManager(container, moduleCell, state, session); if (session) renderIrrigationMode(session); }, "danger", "Clear this zone's overrides and return to default settings.")); // CHANGE: explicit action tooltip.
-            detail.memberBedIds.forEach(function (bedId) {
-                actionsTd.appendChild(button("Reset " + bedAssemblyLabel(moduleCell, findCellById(moduleCell, bedId)), function () { runIrrigationEdit("resetBedZoneOverride", function () { ZoneModel.resetBedOverrides(moduleCell, [bedId]); HudController.syncGraphState(moduleCell); }); renderZoneManager(container, moduleCell, state, session); if (session) renderIrrigationMode(session); }, "danger", "Clear zone overrides for this bed assembly.")); // CHANGE: explicit action tooltip.
-            });
-            [nameTd, originTd, bedsTd, demandTd, statusTd, actionsTd].forEach(function (td) { td.style.border = "1px solid var(--trellis-surface-border,#ccc)"; td.style.padding = "4px"; td.style.verticalAlign = "top"; tr.appendChild(td); }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            actionsTd.appendChild(button("Reset name", function () {
+                runIrrigationEdit("resetZoneName", function () { ZoneModel.updateAlias(moduleCell, zone.id, ""); HudController.syncGraphState(moduleCell); });
+                renderZoneManager(container, moduleCell, state, session);
+                if (session) renderIrrigationMode(session);
+            }, "danger", "Restore the default zone name."));
+            [nameTd, originTd, bedsTd, demandTd, marginTd, statusTd, actionsTd].forEach(function (td) { td.style.border = "1px solid var(--trellis-surface-border,#ccc)"; td.style.padding = "4px"; td.style.verticalAlign = "top"; tr.appendChild(td); }); // CHANGE: shared dialog colors retain original fallbacks outside panels.
             tbody.appendChild(tr);
         });
         table.appendChild(tbody);
@@ -11374,13 +11682,40 @@ Draw.loadPlugin(function (ui) {
 
     function appendModuleSummary(session, hud) {
         const summary = readDashboardSummary(session.moduleCell);
-        const text = summary ? "Irrigated " + Math.round(summary.percentIrrigated || 0) + "%, zones " + (summary.zoneCount || 0) + ", zone warnings " + (summary.zoneWarningCount || 0) + "." : "Select a source, part, or bed inlet to work in the diagram.";
+        const text = Math.round(summary.percentIrrigated) + "% of bed area connected. Beds configured " + summary.configuredBedCount +
+            ", connected " + summary.connectedBedCount + ", meeting hydraulic requirements " + summary.satisfactoryBedCount +
+            ", installed " + summary.installedBedCount + ". Zones " + summary.zoneCount + ", warnings " + summary.zoneWarningCount + ".";
         hud.appendChild(hudText(text));
     }
 
     function appendHudStatus(hud, session) {
         if (!session.message) return;
-        hud.appendChild(hudWarning(session.message));
+        if (typeof session.message === "string") {
+            hud.appendChild(hudWarning(session.message));
+            return;
+        }
+        const { text, shortages, warning } = session.message;
+        const status = warning ? hudWarning(text) : hudText(text);
+        status.setAttribute("role", "status");
+        status.style.maxHeight = "100px";
+        status.style.overflowY = "auto";
+        hud.appendChild(status);
+        if (!shortages?.length) return;
+        const actions = hudActions();
+        function dismiss() {
+            session.message = "";
+            renderIrrigationMode(session);
+        }
+        const update = compactHudButton("Update stock", function () {
+            dismiss();
+            openCatalogManager(session.moduleCell, { shortagePartIds: shortages.map(row => row.partId) });
+        }, "open");
+        update.title = "Enter remaining stock for the parts that were short.";
+        const close = compactHudButton("Dismiss", dismiss);
+        close.title = "Dismiss the shortage notice without changing stock.";
+        actions.appendChild(update);
+        actions.appendChild(close);
+        hud.appendChild(actions);
     }
 
     function hudTitle(text) {
@@ -11506,10 +11841,14 @@ Draw.loadPlugin(function (ui) {
         const group = document.createElement("div");
         group.className = "trellis-irrigation-lifecycle-toggle";
         group.style.cssText = "display:inline-flex;align-items:center;gap:0;border:1px solid var(--trellis-surface-border,#c7c7cc);border-radius:4px;overflow:hidden;box-sizing:border-box;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        const planned = compactHudButton("Planned", function () { markIrrigationSelectionState(session, selected, PART_STATE_PLANNED); });
-        planned.title = "Mark the selected irrigation items as planned."; // CHANGE: explicit action tooltip.
-        const completed = compactHudButton("Completed", function () { markIrrigationSelectionState(session, selected, PART_STATE_COMPLETED); });
-        completed.title = "Mark the selected irrigation items as completed."; // CHANGE: explicit action tooltip.
+        const planned = compactHudButton(plannedOnly ? "Planned" : "Disassemble", function () {
+            if (!plannedOnly) markIrrigationSelectionState(session, selected, PART_STATE_PLANNED);
+        });
+        planned.title = plannedOnly ? "These items are planned." : "Return installed parts to stock and keep them in your plan.";
+        const completed = compactHudButton("Completed", function () {
+            if (!completedOnly) markIrrigationSelectionState(session, selected, PART_STATE_COMPLETED);
+        });
+        completed.title = completedOnly ? "These items are installed." : "Mark planned items as completed and deduct them from stock.";
         styleLifecycleSegment(planned, plannedOnly);
         styleLifecycleSegment(completed, completedOnly);
         planned.setAttribute("aria-pressed", plannedOnly ? "true" : "false");
@@ -11594,11 +11933,14 @@ Draw.loadPlugin(function (ui) {
     function appendLocalDeleteAction(session, hud, selected, selectedParts, selectedAssemblies) {
         const parts = selectedParts || [];
         const assemblies = selectedAssemblies || [];
-        if (!parts.length && !assemblies.length) return false;
-        const mixed = parts.length > 0 && assemblies.length > 0;
-        const label = mixed || parts.length + assemblies.length > 1 ? "Delete Selection" : (parts.length ? "Delete Part" : "Delete Assembly");
-        const targets = mixed ? selected : (parts.length ? parts : assemblies);
-        appendHudDangerAction(hud, label, function () { deleteAssemblySelection(session, targets); }, "Delete the selected irrigation parts or assemblies and their connections."); // CHANGE
+        const pipes = selected.filter(cell => getCellAttr(cell, ATTRS.PIPE_EDGE, "") === "1");
+        const targets = parts.concat(assemblies, pipes);
+        if (!targets.length) return false;
+        const label = targets.length > 1 ? "Delete Selection" : (parts.length ? "Delete Part" : pipes.length ? "Delete Pipe" : "Delete Assembly");
+        const discarded = irrigationRemovalFeedback(session.moduleCell, targets)?.discarded;
+        appendHudDangerAction(hud, label, function () { deleteAssemblySelection(session, targets); }, discarded
+            ? "Delete the selection and its connections. Completed parts will be discarded without returning them to stock."
+            : "Delete the selected irrigation parts or assemblies and their connections.");
         return true;
     }
 
@@ -11821,7 +12163,7 @@ Draw.loadPlugin(function (ui) {
         const source = analysis.source; // NEW
         const profile = endpointProfile(source); // NEW
         const over = profile.usableFlowGpm != null && analysis.demandGpm > profile.usableFlowGpm; // NEW
-        const label = analysisOverlayLabel("trellis-irrigation-analysis-source-label", "Source\n" + formatGpm(analysis.demandGpm) + " / " + formatGpm(profile.usableFlowGpm), analysisLabelColor(over ? "error" : "ok")); // NEW
+        const label = analysisOverlayLabel("trellis-irrigation-analysis-source-label", "Source\n" + formatGpm(analysis.demandGpm) + " / " + formatGpm(profile.usableFlowGpm), analysisLabelColor(over ? "error" : profile.usableFlowGpm == null || profile.staticPressurePsi == null || analysis.demandGpm == null ? "unknown" : "ok")); // NEW
         positionOverlayBox(label, source, -22); // NEW
         label.style.width = ""; // NEW
         label.style.height = ""; // NEW
@@ -12140,9 +12482,9 @@ Draw.loadPlugin(function (ui) {
         });
     }
 
-    function deriveAssemblyPaths(moduleCell) {
+    function deriveAssemblyPaths(moduleCell, net = irrigationSnapshot(moduleCell), zones = deriveZones(moduleCell,net)) {
         const paths = [];
-        collectDescendants(moduleCell, function (cell) { return isAssembly(cell) && assemblyType(cell) === "bed"; }).forEach(function (bedEndpoint) {
+        collectDescendants(moduleCell, cell => isBedAssembly(cell) && !isLegacyGenerated(cell)).forEach(function (bedEndpoint) {
             const route = routeAssemblyToSource(moduleCell, bedEndpoint);
             if (!route) return;
             const bedAssembly = bedEndpoint;
@@ -12155,7 +12497,7 @@ Draw.loadPlugin(function (ui) {
             const pipeIds = pipeEdges.map(getCellId).filter(Boolean);
             const pipePartIds = pipeEdges.map(function (edge) { return getCellAttr(edge, ATTRS.PIPE_PART_ID, ""); }).filter(Boolean);
             const pipePartStates = pipeEdges.map(partStateForCell);
-            const pipeSegments = pipeEdges.map(function (edge) { return { edgeId: getCellId(edge) || "", pipePartId: getCellAttr(edge, ATTRS.PIPE_PART_ID, ""), partState: partStateForCell(edge), lengthFt: measuredEdgeLengthFeet(edge), hydraulicLengthFt: measuredPipeRouteLengthFeet(edge) }; }).filter(function (segment) { return !!segment.pipePartId; }); // CHANGE
+            const pipeSegments = pipeEdges.map(edge => pipeSegment(net.byEdge.get(getCellId(edge))));
             const path = makeDerivedAssemblyPath({
                 id: "assembly_" + sanitizeId((getCellId(route.source) || "disconnected") + "_" + getCellId(bedEndpoint)),
                 sourceEndpoint: route.source,
@@ -12177,9 +12519,9 @@ Draw.loadPlugin(function (ui) {
             if (template) {
                 path.bedTemplateCommitted = true;
                 path.bedTemplate = template;
-                path.bedDemand = Hydraulics.cumulativeBedDemand(moduleCell, bedAssembly);
+                path.bedDemand = net.byId.get(getCellId(bedAssembly)).demand;
             }
-            path.hydraulic = Hydraulics.calculatePath(moduleCell, path);
+            path.hydraulic = endpointHydraulics(resultForEndpoint(net,zones,path.targetEndpointId),path.targetEndpointId,path.bedDemand);
             paths.push(path);
         });
         return paths;
@@ -12235,81 +12577,6 @@ Draw.loadPlugin(function (ui) {
         return issue && issue.severity === "error" ? 0 : (issue && issue.severity === "warning" ? 1 : 2); // NEW
     } // NEW
 
-    function analysisDemandForCell(moduleCell, catalog, cell) { // NEW
-        if (!cell) return null; // NEW
-        if (isBedAssembly(cell)) { // NEW
-            const demand = demandFromBedAssembly(moduleCell, cell); // NEW
-            if (!(demand.flowGpm > 0) && !(demand.operatingPressurePsi > 0)) return null; // NEW
-            return { cell, kind: "bed", flowGpm: finiteNumber(demand.flowGpm, 0), operatingPressurePsi: finiteNumber(demand.operatingPressurePsi, 0) }; // NEW
-        } // NEW
-        const part = partForCell(moduleCell, cell); // NEW
-        if (!part || !ANALYSIS_DEMAND_CATEGORIES.has(part.category)) return null; // NEW
-        const flowGpm = finiteNumber(part.specs && part.specs.flowGpm, 0); // NEW
-        const pressurePsi = finiteNumber(part.specs && part.specs.minOperatingPressurePsi, 0); // NEW
-        if (!(flowGpm > 0) && !(pressurePsi > 0)) return null; // NEW
-        return { cell, kind: part.category, flowGpm, operatingPressurePsi: pressurePsi, partId: part.id }; // NEW
-    } // NEW
-
-    function analysisPipeEdgeRecord(moduleCell, catalog, edge, demandFlowGpm) { // NEW
-        if (getCellAttr(moduleCell, 'trellis_references_json', '')) catalog = readCatalog(moduleCell, edge); // NEW
-        const pipePartId = getCellAttr(edge, ATTRS.PIPE_PART_ID, ""); // NEW
-        const part = partById(catalog, pipePartId); // NEW
-        const lengthFt = measuredEdgeLengthFeet(edge); // NEW
-        const hydraulicLengthFt = measuredPipeRouteLengthFeet(edge); // NEW
-        const lossLengthFt = hydraulicLengthFt == null ? lengthFt : hydraulicLengthFt; // NEW
-        const issues = []; // NEW
-        let pressureLossPsi = null; // NEW
-        if (!pipePartId) issues.push(analysisIssue("warning", "Pipe part is missing; pressure loss is unknown.", edge, "missing_pipe_part")); // NEW
-        else if (!part || part.category !== "pipe_tubing") issues.push(analysisIssue("warning", "Pipe part specs missing; pressure loss is unknown.", edge, "missing_pipe_specs")); // NEW
-        else if (!(finiteNumber(part.specs && part.specs.innerDiameterIn, 0) > 0)) issues.push(analysisIssue("warning", "Pipe inner diameter is missing; pressure loss is unknown.", edge, "missing_pipe_diameter")); // NEW
-        else if (!(lossLengthFt > 0)) issues.push(analysisIssue("warning", "Pipe length is missing; pressure loss is unknown.", edge, "missing_pipe_length")); // NEW
-        else pressureLossPsi = Hydraulics.hazenWilliamsPsiLoss({ lengthFt: lossLengthFt, flowGpm: demandFlowGpm, diameterIn: part.specs.innerDiameterIn, c: finiteNumber(part.specs.hazenWilliamsC, ANALYSIS_DEFAULT_HW_C) }); // NEW
-        return { // NEW
-            edge, // NEW
-            edgeId: getCellId(edge) || "", // NEW
-            sourceId: getCellId(edge && edge.source) || "", // NEW
-            targetId: getCellId(edge && edge.target) || "", // NEW
-            pipePartId, // NEW
-            lengthFt: finiteNumber(lengthFt, null), // NEW
-            hydraulicLengthFt: finiteNumber(hydraulicLengthFt, null), // NEW
-            flowGpm: finiteNumber(demandFlowGpm, 0), // NEW
-            pressureLossPsi, // NEW
-            issues // NEW
-        }; // NEW
-    } // NEW
-
-    function analysisCellPressureEffect(moduleCell, cell, pressurePsi) { // NEW
-        const part = partForCell(moduleCell, cell); // NEW
-        if (!part) return { pressurePsi, lossPsi: 0, regulated: false }; // NEW
-        const lossPsi = finiteNumber(part.specs && part.specs.pressureLossPsi, 0); // NEW
-        let nextPressure = finiteNumber(pressurePsi, null); // NEW
-        if (nextPressure != null) nextPressure -= lossPsi; // NEW
-        const regulatorPsi = part.category === "regulator" ? finiteNumber(part.specs && part.specs.minOperatingPressurePsi, null) : null; // NEW
-        if (nextPressure != null && regulatorPsi != null && nextPressure >= regulatorPsi) nextPressure = Math.min(nextPressure, regulatorPsi); // NEW
-        return { pressurePsi: nextPressure, lossPsi, regulated: regulatorPsi != null }; // NEW
-    } // NEW
-
-    function analysisPressureStateForCell(moduleCell, cell, sourceProfile, pipeById) { // NEW
-        const staticPressure = sourceProfile && sourceProfile.staticPressurePsi != null ? finiteNumber(sourceProfile.staticPressurePsi, null) : null; // NEW
-        if (!cell) return { inletPressurePsi: null, outletPressurePsi: null, routeIssue: null }; // NEW
-        if (endpointType(cell) === "source") return { inletPressurePsi: null, outletPressurePsi: staticPressure, routeIssue: null }; // NEW
-        const route = analysisRouteToSource(moduleCell, cell); // NEW
-        let pressure = staticPressure; // NEW
-        let inlet = null; // NEW
-        let outlet = null; // NEW
-        (route.cells || []).forEach(function (routeCell, index) { // NEW
-            const edge = (route.edges || [])[index]; // NEW
-            const record = pipeById.get(getCellId(edge) || ""); // NEW
-            if (pressure != null && record && record.pressureLossPsi != null) pressure -= record.pressureLossPsi; // NEW
-            else if (pressure != null && record) pressure = null; // NEW
-            if (routeCell === cell) inlet = pressure; // NEW
-            const effect = analysisCellPressureEffect(moduleCell, routeCell, pressure); // NEW
-            pressure = effect.pressurePsi; // NEW
-            if (routeCell === cell) outlet = pressure; // NEW
-        }); // NEW
-        return { inletPressurePsi: inlet, outletPressurePsi: outlet, routeIssue: route.issue || null }; // NEW
-    } // NEW
-
     function analysisOpenPortIssues(moduleCell, cell) { // NEW
         const issues = []; // NEW
         if (!cell) return issues; // NEW
@@ -12347,14 +12614,14 @@ Draw.loadPlugin(function (ui) {
         return "ok"; // NEW
     } // NEW
 
-    function analysisBuildBranchBadges(moduleCell, pipeLabels, nodeDemand, edgeDemand, sourceProfile, pipeById, issues) { // NEW
+    function analysisBuildBranchBadges(moduleCell, pipeLabels, nodeDemand, states, issues) { // NEW
         const edgeIds = new Set((pipeLabels || []).map(function (record) { return record.edgeId; })); // NEW
         return (pipeLabels || []).map(function (record) { // NEW
             const source = record.edge && record.edge.source; // NEW
             const sourceId = getCellId(source) || ""; // NEW
-            const state = analysisPressureStateForCell(moduleCell, source, sourceProfile, pipeById); // NEW
+            const state = states.get(getCellId(source)) || { inletPressurePsi:null, outletPressurePsi:null }; // NEW
             const inletFlow = finiteNumber(nodeDemand.get(sourceId) && nodeDemand.get(sourceId).flowGpm, null); // NEW
-            const branchFlow = finiteNumber(record.flowGpm, 0); // NEW
+            const branchFlow = record.flowGpm; // NEW
             const activeOutCount = outgoingAssemblyEdges(moduleCell, source).filter(function (edge) { return edgeIds.has(getCellId(edge) || ""); }).length; // NEW
             const flowDelta = inletFlow == null ? null : branchFlow - inletFlow; // NEW
             const pressureDelta = state.inletPressurePsi == null || state.outletPressurePsi == null ? null : state.outletPressurePsi - state.inletPressurePsi; // NEW
@@ -12389,13 +12656,14 @@ Draw.loadPlugin(function (ui) {
         }); // NEW
     } // NEW
 
-    function analysisBuildBedBadges(moduleCell, endpointLabels, edgeDemand, edgeIds, issues) { // NEW
+    function analysisBuildBedBadges(moduleCell, endpointLabels, edgeDemand, edgeIds, issues, result) { // NEW
         const catalog = IrrigationCatalog.read(moduleCell); // NEW
         return (endpointLabels || []).map(function (endpoint) { // NEW
             const passThrough = outgoingAssemblyEdges(moduleCell, endpoint.cell).filter(function (edge) { return edgeIds.has(getCellId(edge) || ""); }).reduce(function (sum, edge) { const demand = edgeDemand.get(getCellId(edge) || ""); return sum + finiteNumber(demand && demand.flowGpm, 0); }, 0); // NEW
-            const cellIssues = analysisIssuesForCell(issues, endpoint.cell); // NEW
+            const cellIssues = uniqueAnalysisIssues(analysisIssuesForCell(issues, endpoint.cell)
+                .concat(Irrigation.endpointIssues(result, endpoint.cellId)));
             const status = analysisBadgeStatusFromIssues(cellIssues, analysisMarginStatus(endpoint.marginPsi)); // NEW
-            const emitterDetail = analysisBedEmitterDetail(moduleCell, catalog, endpoint); // NEW
+            const emitterDetail = analysisBedEmitterDetail(moduleCell, catalogForConsumer(moduleCell,catalog,endpoint.cell), endpoint); // NEW
             return { // NEW
                 kind: "bed", // NEW
                 cell: endpoint.cell, // NEW
@@ -12469,7 +12737,7 @@ Draw.loadPlugin(function (ui) {
         return entry && entry.partId || ""; // NEW
     } // NEW
 
-    function analysisBuildAssemblyBadges(moduleCell, nodeIds, pipeLabels, sourceProfile, pipeById, issues) { // NEW
+    function analysisBuildAssemblyBadges(moduleCell, nodeIds, pipeLabels, states, issues) { // NEW
         const activeNodeIds = new Set(nodeIds || []); // NEW
         const assemblies = collectDescendants(moduleCell, function (cell) { // NEW
             return isCenterStableFoldAssembly(cell) && collectDescendants(cell, function (child) { return activeNodeIds.has(getCellId(child) || ""); }).length > 0; // NEW
@@ -12483,8 +12751,8 @@ Draw.loadPlugin(function (ui) {
             const outletFlow = leaving.reduce(function (sum, record) { return sum + finiteNumber(record.flowGpm, 0); }, 0); // NEW
             const inletCell = entering[0] && entering[0].edge && entering[0].edge.target; // NEW
             const outletCell = leaving[0] && leaving[0].edge && leaving[0].edge.source; // NEW
-            const inletState = analysisPressureStateForCell(moduleCell, inletCell, sourceProfile, pipeById); // NEW
-            const outletState = analysisPressureStateForCell(moduleCell, outletCell, sourceProfile, pipeById); // NEW
+            const inletState = states.get(getCellId(inletCell)) || { inletPressurePsi:null, outletPressurePsi:null }; // NEW
+            const outletState = states.get(getCellId(outletCell)) || { inletPressurePsi:null, outletPressurePsi:null }; // NEW
             const internalLossUnknown = internal.some(function (record) { return record.pressureLossPsi == null; }); // NEW
             const internalLoss = internalLossUnknown ? null : internal.reduce(function (sum, record) { return sum + finiteNumber(record.pressureLossPsi, 0); }, 0); // NEW
             const hiddenIssues = [].concat.apply([], internal.map(function (record) { return record.issues || []; })).concat(collectDescendants(assembly, function (child) { return activeNodeIds.has(getCellId(child) || ""); }).reduce(function (list, child) { return list.concat(analysisOpenPortIssues(moduleCell, child), analysisIssuesForCell(issues, child)); }, [])); // NEW
@@ -12513,154 +12781,30 @@ Draw.loadPlugin(function (ui) {
         }); // NEW
     } // NEW
 
-    function analysisRouteToSource(moduleCell, targetCell) { // NEW
-        const cells = []; // NEW
-        const edges = []; // NEW
-        const seen = new Set(); // NEW
-        let cur = targetCell; // NEW
-        while (cur) { // NEW
-            const id = getCellId(cur); // NEW
-            if (!id || seen.has(id)) return { source: null, cells: cells.reverse(), edges: edges.reverse(), issue: analysisIssue("error", "Irrigation graph contains a loop; Analysis supports directed trees only.", cur, "loop") }; // NEW
-            seen.add(id); // NEW
-            if (endpointType(cur) === "source") return { source: cur, cells: cells.reverse(), edges: edges.reverse(), issue: null }; // NEW
-            cells.push(cur); // NEW
-            const incoming = incomingAssemblyEdges(moduleCell, cur); // NEW
-            if (incoming.length > 1) return { source: null, cells: cells.reverse(), edges: edges.reverse(), issue: analysisIssue("error", "Multiple upstream feeds are unsupported in Analysis mode.", cur, "multiple_upstream") }; // NEW
-            if (incoming.length === 1) { edges.push(incoming[0]); cur = incoming[0].source; continue; } // NEW
-            const internal = internalNeighborForPort(cur, "input"); // NEW
-            if (internal) { cur = internal; continue; } // NEW
-            return { source: null, cells: cells.reverse(), edges: edges.reverse(), issue: analysisIssue("error", DISCONNECTED_SOURCE_WARNING, cur, "disconnected") }; // NEW
-        } // NEW
-        return { source: null, cells: cells.reverse(), edges: edges.reverse(), issue: analysisIssue("error", DISCONNECTED_SOURCE_WARNING, targetCell, "disconnected") }; // NEW
-    } // NEW
-
-    function analysisZoneSourceRoute(moduleCell, zone) { // NEW
-        const z = ZoneModel.normalize(zone); // NEW
-        if (z.originType === ZONE_ORIGIN_SOURCE) { // NEW
-            const source = findCellById(moduleCell, z.originCellId); // NEW
-            if (!source) return { source: null, origin: null, route: null, issue: analysisIssue("error", "Source zone origin is missing.", null, "missing_source_origin") }; // NEW
-            return { source, origin: source, route: { source, cells: [], edges: [], issue: null }, issue: null }; // NEW
-        } // NEW
-        if (z.originType !== ZONE_ORIGIN_TIMER_OUTLET) return { source: null, origin: null, route: null, issue: analysisIssue("unknown", "Zone origin is obsolete or unsupported for hydraulic analysis.", null, "unsupported_zone_origin") }; // CHANGE
-        const origin = findCellById(moduleCell, z.originCellId); // NEW
-        if (!origin) return { source: null, origin: null, route: null, issue: analysisIssue("error", "Zone timer outlet source part is missing.", null, "missing_zone_origin") }; // NEW
-        const route = analysisRouteToSource(moduleCell, origin); // NEW
-        return { source: route.source, origin, route, issue: route.issue }; // NEW
-    } // NEW
-
-    function analysisBuildActiveZone(moduleCell, zone) { // NEW
-        const catalog = IrrigationCatalog.read(moduleCell); // NEW
-        const z = ZoneModel.normalize(zone); // NEW
-        const sourceRoute = analysisZoneSourceRoute(moduleCell, z); // NEW
-        const issues = []; // NEW
-        const edgeDemand = new Map(); // NEW
-        const nodeDemand = new Map(); // NEW
-        const nodeIds = new Set(); // NEW
-        const edgeIds = new Set(); // NEW
-        const demands = []; // NEW
-        const demandByCellId = new Map(); // NEW
-        if (sourceRoute.issue) issues.push(sourceRoute.issue); // NEW
-        const origin = sourceRoute.origin; // NEW
-        const outletIndex = finiteNumber(z.outletIndex, 0); // NEW
-
-        function addDemand(demand) { // NEW
-            if (!demand || !demand.cell) return; // NEW
-            const id = getCellId(demand.cell); // NEW
-            if (!id || demandByCellId.has(id)) return; // NEW
-            demandByCellId.set(id, demand); // NEW
-            demands.push(demand); // NEW
-        } // NEW
-
-        function visit(cell, stack, constrainedOutletIndex) { // NEW
-            const id = getCellId(cell); // NEW
-            if (!id) return { flowGpm: 0, operatingPressurePsi: 0 }; // NEW
-            if (stack.has(id)) { issues.push(analysisIssue("error", "Irrigation graph contains a loop; Analysis supports directed trees only.", cell, "loop")); return { flowGpm: 0, operatingPressurePsi: 0 }; } // NEW
-            nodeIds.add(id); // NEW
-            if (cell !== origin && isControllerTimerCell(moduleCell, cell)) return { flowGpm: 0, operatingPressurePsi: 0 }; // NEW: source-fed zones exclude timer-controlled subtrees.
-            const incoming = incomingAssemblyEdges(moduleCell, cell); // NEW
-            if (cell !== origin && incoming.length > 1) issues.push(analysisIssue("error", "Multiple upstream feeds are unsupported in Analysis mode.", cell, "multiple_upstream")); // NEW
-            stack.add(id); // NEW
-            const own = analysisDemandForCell(moduleCell, catalog, cell); // NEW
-            let total = own ? { flowGpm: own.flowGpm, operatingPressurePsi: own.operatingPressurePsi } : { flowGpm: 0, operatingPressurePsi: 0 }; // NEW
-            if (own) addDemand(own); // NEW
-            const internal = internalNeighborForPort(cell, "output"); // NEW
-            if (internal) { // NEW
-                const downstream = visit(internal, stack, null); // NEW
-                total.flowGpm += downstream.flowGpm; // NEW
-                total.operatingPressurePsi = Math.max(total.operatingPressurePsi, downstream.operatingPressurePsi); // NEW
-            } // NEW
-            let edges = outgoingAssemblyEdges(moduleCell, cell); // NEW
-            if (constrainedOutletIndex != null) edges = edges.filter(function (edge) { return String(getCellAttr(edge, ATTRS.EDGE_SOURCE_PORT, "0")) === String(constrainedOutletIndex); }); // NEW
-            edges.forEach(function (edge) { // NEW
-                if (isControllerTimerCell(moduleCell, edge && edge.target)) return; // NEW: source-fed analysis omits timer-controlled branches.
-                edgeIds.add(getCellId(edge) || ""); // NEW
-                const downstream = visit(edge.target, stack, null); // NEW
-                edgeDemand.set(getCellId(edge) || "", downstream); // NEW
-                total.flowGpm += downstream.flowGpm; // NEW
-                total.operatingPressurePsi = Math.max(total.operatingPressurePsi, downstream.operatingPressurePsi); // NEW
-            }); // NEW
-            stack.delete(id); // NEW
-            nodeDemand.set(id, { flowGpm: total.flowGpm, operatingPressurePsi: total.operatingPressurePsi }); // NEW
-            return total; // NEW
-        } // NEW
-
-        const zoneDemand = origin ? visit(origin, new Set(), outletIndex) : { flowGpm: 0, operatingPressurePsi: 0 }; // NEW
-        const upstreamEdges = sourceRoute.route && sourceRoute.route.edges || []; // NEW
-        upstreamEdges.forEach(function (edge) { // NEW
-            edgeIds.add(getCellId(edge) || ""); // NEW
-            edgeDemand.set(getCellId(edge) || "", zoneDemand); // NEW
-            if (edge.source) nodeIds.add(getCellId(edge.source) || ""); // NEW
-            if (edge.target) nodeIds.add(getCellId(edge.target) || ""); // NEW
-            if (edge.source) nodeDemand.set(getCellId(edge.source) || "", zoneDemand); // NEW
-            if (edge.target && !nodeDemand.has(getCellId(edge.target) || "")) nodeDemand.set(getCellId(edge.target) || "", zoneDemand); // NEW
-        }); // NEW
-        const pipeEdges = Array.from(edgeIds).map(function (edgeId) { return findCellById(moduleCell, edgeId); }).filter(Boolean); // NEW
-        const pipeLabels = pipeEdges.map(function (edge) { // NEW
-            const demand = edgeDemand.get(getCellId(edge) || "") || { flowGpm: 0 }; // NEW
-            return analysisPipeEdgeRecord(moduleCell, catalog, edge, finiteNumber(demand.flowGpm, 0)); // NEW
-        }); // NEW
-        pipeLabels.forEach(function (record) { issues.push.apply(issues, record.issues); }); // NEW
-        const pipeById = new Map(pipeLabels.map(function (record) { return [record.edgeId, record]; })); // NEW
-        Array.from(nodeIds).forEach(function (nodeId) { issues.push.apply(issues, analysisOpenPortIssues(moduleCell, findCellById(moduleCell, nodeId))); }); // NEW
-        const sourceProfile = sourceRoute.source ? endpointProfile(sourceRoute.source) : null; // NEW
-        if (sourceRoute.source && (!sourceProfile || sourceProfile.usableFlowGpm == null)) issues.push(analysisIssue("warning", "Source usable flow is missing; flow capacity is unknown.", sourceRoute.source, "missing_source_flow")); // NEW
-        if (sourceRoute.source && (!sourceProfile || sourceProfile.staticPressurePsi == null)) issues.push(analysisIssue("warning", "Source static PSI is missing; pressure margin is unknown.", sourceRoute.source, "missing_source_pressure")); // NEW
-        if (sourceProfile && sourceProfile.usableFlowGpm != null && zoneDemand.flowGpm > sourceProfile.usableFlowGpm) issues.push(analysisIssue("error", "Active zone demand exceeds source usable flow.", sourceRoute.source, "source_over_capacity")); // NEW
-        const originPart = origin ? partForCell(moduleCell, origin) : null; // NEW
-        const outletMaxFlow = originPart ? finiteNumber(originPart.connectors && originPart.connectors.output && originPart.connectors.output.maxFlowGpm, finiteNumber(originPart.specs && originPart.specs.maxFlowGpm, null)) : null; // NEW
-        if (outletMaxFlow != null && zoneDemand.flowGpm > outletMaxFlow) issues.push(analysisIssue("error", "Active zone demand exceeds timer outlet max flow.", origin, "outlet_over_capacity")); // NEW
-
-        const endpointLabels = demands.map(function (demand) { // NEW
-            const route = analysisRouteToSource(moduleCell, demand.cell); // NEW
-            if (route.issue) issues.push(route.issue); // NEW
-            let delivered = sourceProfile && sourceProfile.staticPressurePsi != null ? finiteNumber(sourceProfile.staticPressurePsi, null) : null; // NEW
-            (route.cells || []).forEach(function (cell, index) { // NEW
-                const edge = (route.edges || [])[index]; // NEW
-                const record = pipeById.get(getCellId(edge) || ""); // NEW
-                if (delivered != null && record && record.pressureLossPsi != null) delivered -= record.pressureLossPsi; // NEW
-                else if (delivered != null && record) delivered = null; // NEW
-                const effect = analysisCellPressureEffect(moduleCell, cell, delivered); // NEW
-                delivered = effect.pressurePsi; // NEW
-            }); // NEW
-            const required = finiteNumber(demand.operatingPressurePsi, 0); // NEW
-            const margin = delivered == null ? null : delivered - required; // NEW
-            if (margin != null && margin < 0) issues.push(analysisIssue("error", "Estimated delivered pressure is below endpoint requirement.", demand.cell, "negative_margin")); // NEW
-            else if (margin != null && margin < ANALYSIS_LOW_MARGIN_PSI) issues.push(analysisIssue("warning", "Estimated pressure margin is low.", demand.cell, "low_margin")); // NEW
-            if (!(required > 0)) issues.push(analysisIssue("unknown", "Endpoint operating pressure requirement is missing.", demand.cell, "missing_endpoint_pressure")); // NEW
-            return { cell: demand.cell, cellId: getCellId(demand.cell) || "", kind: demand.kind, flowGpm: demand.flowGpm, requiredPressurePsi: required, deliveredPressurePsi: delivered, marginPsi: margin }; // NEW
-        }); // NEW
-
-        const coverageOverlays = endpointLabels.map(function (endpoint) { return analysisCoverageForEndpoint(moduleCell, catalog, endpoint.cell); }).filter(Boolean); // NEW
-        coverageOverlays.forEach(function (coverage) { if (coverage.issue) issues.push(coverage.issue); }); // NEW
-        const sortedIssues = uniqueAnalysisIssues(issues).sort(function (a, b) { return analysisIssueRank(a) - analysisIssueRank(b) || String(a.message).localeCompare(String(b.message)); }); // NEW
-        const activeNodeIds = Array.from(nodeIds).filter(Boolean); // NEW
-        const activeEdgeIds = Array.from(edgeIds).filter(Boolean); // NEW
-        const activeEdgeIdSet = new Set(activeEdgeIds); // NEW
-        const branchBadges = analysisBuildBranchBadges(moduleCell, pipeLabels, nodeDemand, edgeDemand, sourceProfile, pipeById, sortedIssues); // NEW
-        const bedBadges = analysisBuildBedBadges(moduleCell, endpointLabels, edgeDemand, activeEdgeIdSet, sortedIssues); // NEW
-        const assemblyBadges = analysisBuildAssemblyBadges(moduleCell, activeNodeIds, pipeLabels, sourceProfile, pipeById, sortedIssues); // NEW
-        return { zone: z, source: sourceRoute.source, origin, nodeIds: activeNodeIds, edgeIds: activeEdgeIds, demandGpm: zoneDemand.flowGpm, requiredPressurePsi: zoneDemand.operatingPressurePsi, pipeLabels, endpointLabels, branchBadges, bedBadges, assemblyBadges, coverageOverlays, issues: sortedIssues }; // CHANGE
-    } // NEW
+    function analysisBuildActiveZone(moduleCell, zone, net = irrigationSnapshot(moduleCell)) {
+        const z = normalizeZone(zone);
+        const result = zoneResult(net,z);
+        const issues = result.issues.slice();
+        const nodeIds = Array.from(result.states.keys());
+        const edgeIds = Array.from(result.parent.values()).map(edge => edge.id).filter(Boolean);
+        const edgeDemand = new Map(edgeIds.map(id => [id, result.nodeDemand.get(net.byEdge.get(id).target)]));
+        const pipeLabels = Array.from(result.pipes, ([edgeId, measurement]) => {
+            const edge = net.byEdge.get(edgeId);
+            return { edge:edge.cell, edgeId, sourceId:edge.source, targetId:edge.target, pipePartId:edge.partId,
+                ...measurement, issues:analysisIssuesForCell(issues,edgeId) };
+        });
+        for (const id of nodeIds) issues.push(...analysisOpenPortIssues(moduleCell, net.byId.get(id).cell));
+        const endpointLabels = Array.from(result.endpoints.values(), e => ({ ...e,cell:net.byId.get(e.cellId).cell }));
+        const coverageOverlays = endpointLabels.map(e => analysisCoverageForEndpoint(moduleCell,net.byId.get(e.cellId).catalog,e.cell)).filter(Boolean);
+        for (const overlay of coverageOverlays) if (overlay.issue) issues.push(overlay.issue);
+        const sorted = uniqueAnalysisIssues(issues).sort((a,b) => analysisIssueRank(a) - analysisIssueRank(b) || a.message.localeCompare(b.message));
+        const branchBadges = analysisBuildBranchBadges(moduleCell,pipeLabels,result.nodeDemand,result.states,sorted);
+        const bedBadges = analysisBuildBedBadges(moduleCell,endpointLabels,edgeDemand,new Set(edgeIds),sorted,result);
+        const assemblyBadges = analysisBuildAssemblyBadges(moduleCell,nodeIds,pipeLabels,result.states,sorted);
+        return { zone:z, source:result.source?.cell, origin:net.byId.get(z.originCellId)?.cell, nodeIds, edgeIds,
+            demandGpm:result.demandGpm, requiredPressurePsi:result.requiredPressurePsi, pipeLabels, endpointLabels,
+            branchBadges, bedBadges, assemblyBadges, coverageOverlays, issues:sorted };
+    }
 
     function uniqueAnalysisIssues(issues) { // NEW
         const seen = new Set(); // NEW
@@ -12709,12 +12853,11 @@ Draw.loadPlugin(function (ui) {
         return bands; // NEW
     } // NEW
 
-    function analysisZoneOptions(moduleCell) { // NEW
-        return ZoneModel.sync(moduleCell).map(function (zone) { return { id: zone.id, name: ZoneModel.displayName(moduleCell, zone), zone }; }); // NEW
+    function analysisZoneOptions(moduleCell, net) { // NEW
+        return deriveZones(moduleCell,net).map(function (zone) { return { id: zone.id, name: ZoneModel.displayName(moduleCell, zone), zone }; }); // NEW
     } // NEW
 
-    function inferAnalysisZoneId(moduleCell, selectedCells, preferredZoneId) { // NEW
-        const options = analysisZoneOptions(moduleCell); // NEW
+    function inferAnalysisZoneId(moduleCell, selectedCells, preferredZoneId, net = irrigationSnapshot(moduleCell), options = analysisZoneOptions(moduleCell,net)) { // NEW
         if (preferredZoneId && options.some(function (option) { return option.id === preferredZoneId; })) return preferredZoneId; // NEW
         const selected = selectedCells && selectedCells.length ? selectedCells : []; // NEW
         const selectedIds = new Set(selected.map(getCellId).filter(Boolean)); // NEW
@@ -12730,26 +12873,93 @@ Draw.loadPlugin(function (ui) {
             if (z.originCellId && selectedIds.has(z.originCellId)) return z.id; // NEW
         } // NEW
         for (const option of options) { // NEW
-            const analysis = analysisBuildActiveZone(moduleCell, option.zone); // NEW
-            if (analysis.nodeIds.some(function (id) { return selectedIds.has(id); }) || analysis.edgeIds.some(function (id) { return selectedIds.has(id); })) return option.id; // NEW
-        } // NEW
+            const result = zoneResult(net,option.zone);
+            for (const id of selectedIds) if (result.states.has(id) || result.pipes.has(id)) return option.id;
+        }
         return options.length ? options[0].id : ""; // NEW
     } // NEW
 
     function buildAnalysisView(moduleCell, options) { // NEW
-        const zoneOptions = analysisZoneOptions(moduleCell); // NEW
+        const net = irrigationSnapshot(moduleCell);
+        const zoneOptions = analysisZoneOptions(moduleCell,net); // NEW
         const selectedCells = options && options.selectedCells || []; // NEW
-        const activeZoneId = inferAnalysisZoneId(moduleCell, selectedCells, options && options.zoneId); // NEW
+        const activeZoneId = inferAnalysisZoneId(moduleCell, selectedCells, options && options.zoneId,net,zoneOptions); // NEW
         const activeOption = zoneOptions.find(function (option) { return option.id === activeZoneId; }) || zoneOptions[0] || null; // NEW
-        const analysis = activeOption ? analysisBuildActiveZone(moduleCell, activeOption.zone) : null; // NEW
-        return { mode: ANALYSIS_MODE_ANALYSIS, zoneOptions, activeZoneId: activeOption && activeOption.id || "", activeZoneName: activeOption && activeOption.name || "No zone", analysis: analysis || { demandGpm: 0, requiredPressurePsi: 0, pipeLabels: [], endpointLabels: [], branchBadges: [], bedBadges: [], assemblyBadges: [], coverageOverlays: [], issues: [analysisIssue("unknown", "No timer outlet zones found.", moduleCell, "no_zones")], nodeIds: [], edgeIds: [] } }; // CHANGE
+        const analysis = activeOption ? analysisBuildActiveZone(moduleCell, activeOption.zone,net) : null; // NEW
+        return { mode: ANALYSIS_MODE_ANALYSIS, zoneOptions, activeZoneId: activeOption && activeOption.id || "", activeZoneName: activeOption && activeOption.name || "No zone", analysis: analysis || { demandGpm: null, requiredPressurePsi: null, pipeLabels: [], endpointLabels: [], branchBadges: [], bedBadges: [], assemblyBadges: [], coverageOverlays: [], issues: [analysisIssue("unknown", "No source-connected demand or timer outlets found. Check for disconnected lines or loops.", moduleCell, "no_zones")], nodeIds: [], edgeIds: [] } }; // CHANGE
     } // NEW
+
+    function refreshEditedBedGeometry(garden, changes) {
+        // Native property editors may set mxGeometry without sending the
+        // interactive move/resize events. Join the same edit in either case.
+        const beds = new Set(), resized = new Set(), refreshed = new Set();
+        for (const change of changes) {
+            const cell = change.cell;
+            if (!cell || (!isGardenBed(cell) && !isBedAssembly(cell)) ||
+                findGardenModuleAncestor(cell) !== garden) continue;
+            if (change instanceof mxGeometryChange) {
+                if (isGardenBed(cell)) beds.add(cell);
+                else if (cell.geometry?.width !== change.previous?.width || cell.geometry?.height !== change.previous?.height)
+                    resized.add(cell);
+            } else if (isBedAssembly(cell) && change.previous?.getAttribute &&
+                change.previous.getAttribute(ATTRS.BED_TEMPLATE_JSON) !== getCellAttr(cell,ATTRS.BED_TEMPLATE_JSON,"")) {
+                refreshed.add(cell);
+            }
+        }
+        for (const bed of beds) {
+            const target = bedSyncedAssemblyGeometry(bed);
+            for (const assembly of linkedBedAssembliesForBed(garden,bed)) {
+                const axes = bedAssemblyFitAxes(assembly), g = getGeometry(assembly);
+                if ((axes.fitWidth && (g.x !== target.x || g.width !== target.width)) ||
+                    (axes.fitHeight && (g.y !== target.y || g.height !== target.height))) {
+                    syncLinkedBedAssemblyToBed(garden, assembly, bed, { ...axes, inTransaction:true });
+                    refreshed.add(assembly);
+                }
+            }
+        }
+        for (const assembly of resized) if (!refreshed.has(assembly)) reflowBedTemplateLayout(garden,assembly);
+    }
+
+    // Join the native edit before mxGraph publishes it. Reopening a page,
+    // remote updates and undo/redo must replay the saved values verbatim.
+    function syncIrrigationChanges(sender, event) {
+        if (graph.__trellisSharingApplying || isTrellisHistoryRestoring() || isIrrigationUndoRedoReplay() || !graph.__trellisReferences) return;
+        const changes = event.getProperty("edit")?.changes || [];
+        if (changes.some(change => typeof mxRootChange !== "undefined" && change instanceof mxRootChange)) return;
+        const gardens = new Set();
+        for (const change of changes) {
+            const cell = change.cell || change.child;
+            if (!cell) continue;
+            if (isGardenModule(cell)) {
+                if (!change.previous?.getAttribute || ![ATTRS.CATALOG_JSON, ATTRS.ZONES_JSON, ATTRS.PATHS_JSON, "trellis_references_json"]
+                    .some(key => (change.previous.getAttribute(key) || "") !== getCellAttr(cell,key,""))) continue;
+            } else if (!isGardenBed(cell) && !isAssemblyModeObject(cell) && !isAssemblyPartCell(cell) &&
+                getCellAttr(cell,ATTRS.PIPE_EDGE,"") !== "1" && getCellAttr(cell,ATTRS.DIRECT_LINK_EDGE,"") !== "1") continue;
+            const garden = isGardenModule(cell) ? cell : findGardenModuleAncestor(cell) ||
+                (change.child && (isGardenModule(change.previous) ? change.previous : findGardenModuleAncestor(change.previous)));
+            if (garden && model.contains(garden) && getCellAttr(garden,"trellis_references_json","")) gardens.add(garden);
+        }
+        for (const garden of gardens) {
+            if (!getCellAttr(garden,ATTRS.REPORT_JSON,"") && !collectDescendants(garden, isBomComponentNode).length) continue;
+            if (typeof mxGeometryChange !== "undefined") refreshEditedBedGeometry(garden,changes);
+            if (stockSession?.garden === garden) stockSession.view = null;
+            const net = irrigationSnapshot(garden);
+            savePipeMeasurements(net);
+            persistReportSummary(garden,buildReportSummary(garden,{net}));
+        }
+    }
+
+    if (typeof mxEvent !== "undefined" && mxEvent.BEFORE_UNDO && model.addListener) {
+        model.addListener(mxEvent.BEFORE_UNDO, syncIrrigationChanges);
+    }
 
     function syncHudGraphState(moduleCell) {
         if (isTrellisHistoryRestoring()) return [];
         if (activeIrrigationEditDepth === 0) return runIrrigationEdit("syncHudGraphState", function () { return syncHudGraphState(moduleCell); });
-        const paths = ReportModel.deriveAssemblyPaths(moduleCell);
-        ReportModel.syncDashboardState(moduleCell, paths);
+        const net = irrigationSnapshot(moduleCell);
+        savePipeMeasurements(net);
+        const paths = deriveAssemblyPaths(moduleCell,net);
+        persistReportSummary(moduleCell,buildReportSummary(moduleCell,{net,paths}));
         return paths;
     }
 
@@ -13514,10 +13724,10 @@ Draw.loadPlugin(function (ui) {
         deriveInferredTimerZones,
         resolveMembership: resolveEffectiveZoneMembership,
         summary: zoneSummary,
-        assignBeds: assignBedsToZone,
-        resetBedOverrides: resetBedZoneOverrides,
+
+
         updateAlias: updateZoneAlias,
-        resetZoneOverrides,
+
         displayName: zoneDisplayName
     };
 
@@ -13595,6 +13805,7 @@ Draw.loadPlugin(function (ui) {
         healEndpoint: ConnectorRules.healEndpoint,
         generateReport: ReportModel.generate,
         readDashboardSummary: ReportModel.readDashboardSummary,
+        refreshPipeMeasurements,
         readZones: ZoneModel.read,
         writeZones: ZoneModel.write,
         syncZones: ZoneModel.sync,
@@ -13605,8 +13816,8 @@ Draw.loadPlugin(function (ui) {
         /** Check committed connectivity without changing graph or report state. */ // NEW
         hasConnectedBed, // CHANGE: check committed connectivity without evaluating hydraulics.
         buildBomRows: ReportModel.buildBomRows,
-        assignBedsToZone: ZoneModel.assignBeds,
-        resetBedZoneOverrides: ZoneModel.resetBedOverrides,
+
+
         openIrrigationMode: HudController.open,
         closeIrrigationMode: HudController.close,
         beginHudDragSuppression, // CHANGE
@@ -13710,12 +13921,12 @@ Draw.loadPlugin(function (ui) {
             inferAnalysisZoneId: AnalysisModel.inferZoneId, // NEW
             analysisCoverageForEndpoint: AnalysisModel.coverageForEndpoint, // NEW
             deriveInferredTimerZones: ZoneModel.deriveInferredTimerZones,
-            downstreamBedAssemblyIdsFromTimerOutlet,
+            downstreamBedAssemblyIdsFromTimerOutlet: (moduleCell,cell,index) => deriveInferredTimerZones(moduleCell).find(z => z.originCellId === getCellId(cell) && z.outletIndex === index)?.inferredBedIds || [],
             resolveEffectiveZoneMembership: ZoneModel.resolveMembership,
             zoneSummary: ZoneModel.summary,
             deriveBomComponents: ReportModel.deriveBomComponents,
-            assignBedsToZone: ZoneModel.assignBeds,
-            resetBedZoneOverrides: ZoneModel.resetBedOverrides,
+
+
             createSourceAssembly,
             createPartAssembly,
             createBedAssembly,
@@ -13803,6 +14014,11 @@ Draw.loadPlugin(function (ui) {
         window.addEventListener('trellisHistoryBeforeRestore', beforeIrrigationHistoryRestore); window.addEventListener('trellisHistoryAfterRestore', afterIrrigationHistoryRestore); // CHANGE
         const destroyIrrigationGraph = graph.destroy; // CHANGE
         graph.destroy = function () { // CHANGE
+            stockSession = null;
+            model.removeListener?.(invalidateProjectStock);
+            window.removeEventListener?.("trellisOwnerPlanningChanged", refreshStockSession);
+            window.removeEventListener?.("trellisUsersSessionChanged", refreshStockSession);
+            model.removeListener?.(syncIrrigationChanges);
             ui.editor?.removeListener?.(finishClosingIrrigationMode); // NEW
             graph.container?.removeEventListener?.("scroll", scheduleHudPosition);
             irrigationDisposed = true; finishClosingIrrigationMode(); cancelPendingHudGraphStateSync(); clearTimeout(inactiveEntryRefreshTimer); removeHudNode(inactiveEntryOverlay); inactiveEntryOverlay = null; // CHANGE

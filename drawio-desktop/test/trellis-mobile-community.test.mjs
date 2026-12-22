@@ -38,6 +38,12 @@ test('one navigation keeps work local and hides Work for identities without pack
     assert.deepEqual(navigationState('work', 'garden', false), { destination: 'communities', workTab: 'garden', destinations: ['communities', 'messages', 'exchange'] });
     assert.deepEqual(navigationState('messages', 'invalid', true), { destination: 'messages', workTab: 'work', destinations: ['communities', 'messages', 'exchange', 'work'] });
 });
+test('mobile offers label free seeds, paid lots and swaps distinctly',()=>{
+    const terms=[{kind:'sale',price:{amount:0}},{kind:'sale',price:{amount:4,currency:'USD'}},{kind:'barter'}];
+    const exchangeListings=terms.map((terms,i)=>({type:'offer',id:'offer'+i,terms}));
+    const rows=mobileOffers({community:{id:'home'},exchangeListings});
+    assert.deepEqual(rows.map(row=>row.terms),['Free','4 USD','Swap']);
+});
 test('mobile offers omit hidden CSA programs and private pickup details', () => { // NEW
     const program = { type: 'program', name: 'Autumn', operator: 'publisher', pickupDates: [{ address: 'restricted' }] };
     const offers = mobileOffers({ community: { id: 'home' }, exchangeListings: {

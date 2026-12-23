@@ -1,3 +1,4 @@
+import { projectVersion } from './trellis-project-ownership.js';
 import { verifiedCommunityView } from './trellis-community-proof-reader.js'; // NEW
 import { prepareProofInput, proofInputReferences } from './trellis-proof-input.js'; // NEW
 /** Protocol 6 current-state persistence. Ordinary operations never enumerate an archive. */ // CHANGE
@@ -77,7 +78,7 @@ export function expireCurrentState(state, time) { return expireState(state, time
 /** Validate a single transaction against accepted content, retaining every domain check. */ // NEW
 export function validateCurrentEdit(state, proposal, context = { at: proposal.at }) { // NEW
     const proposed = applyChanges(state.xml, proposal.changes); // NEW
-    if (state.ownerWorkspaceProtocol === 2 && /(?:trellis_seeds_json|equipment_inventory_json|plan_year_json|plan_year_drafts_json|trellis_owner_workspaces_json)=/.test(proposed)) throw new Error('Owner inventory and plans must use private accepted workspace records.'); // CHANGE: a graph save cannot republish decrypted owner data.
+    if (state.ownerWorkspaceProtocol >= 2 && /(?:trellis_seeds_json|equipment_inventory_json|plan_year_json|plan_year_drafts_json|trellis_owner_workspaces_json)=/.test(proposed)) throw new Error('Owner inventory and plans must use private accepted workspace records.'); // CHANGE: a graph save cannot republish decrypted owner data.
     const bootstrap = state.holds.some(hold => proposal.claimIds?.includes(hold.claimId) && hold.usersPolicyAction) && invitationPolicyAction(state.xml, proposed, proposal.userId, proposal.at, proposal.targets); // NEW
     if (!Array.isArray(proposal.targets) || !proposal.targets.length || proposal.targets.some(key => !state.holds.some(hold => hold.key === key && sameActor(hold, proposal) && proposal.claimIds?.includes(hold.claimId)) || !bootstrap && authorityFor(state.xml, key, proposal.userId, context) < 1)) throw new Error('The editing hold expired or another editor has priority.'); // NEW
     if (diffObjects(state.xml, proposed).targets.some(key => !proposal.targets.includes(key))) throw new Error('The group edit did not acquire every dependent object.'); // NEW
@@ -99,7 +100,7 @@ function applyEvent(previous, proposal, context) { // CHANGE
         const next = prepared.changes?.length ? applyEvent(state, { ...proposal, kind: 'save', changes: prepared.changes, targets: prepared.targets }, { ...context, reviewReversal: true }) : state; // NEW
         return finishReviewDecision(state, next, proposal, prepared); // NEW
     } // NEW
-    if (previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'inventory-command') throw new Error('Use the private owner-workspace stock command.'); // CHANGE: the former public garden path cannot publish private seed terms or balances.
+    if (previous.ownerWorkspaceProtocol >= 2 && proposal.kind === 'inventory-command') throw new Error('Use the private owner-workspace stock command.'); // CHANGE: the former public garden path cannot publish private seed terms or balances.
     if (proposal.kind === 'workspace-maintenance') { // CHANGE
         const maintenance = proposal.maintenance; // CHANGE
         if (proposal.deviceId !== context.canvas.coordinatorDeviceId || proposal.userId !== 'coordination' || !maintenance) throw new Error('Only the current coordinator may maintain private owner accounts.'); // CHANGE
@@ -111,7 +112,7 @@ function applyEvent(previous, proposal, context) { // CHANGE
         if (proposal.workspace.withdrawal) return withdrawExchangeSubmission(previous, proposal, principal); // CHANGE
         if (proposal.submission && proposal.id !== seedRequestApprovalId(proposal.submission.agreementId)) throw new Error('Private intake changed its owner approval identity.'); // CHANGE
         const accepted = proposal.submission ? applyExchangeSubmission(previous, { ...proposal, id: seedRequestDeliveryId(proposal.submission.agreementId) }, context.canvas) : previous; // CHANGE
-        return { ...accepted, ownerWorkspaceProtocol: 2, ...(proposal.submission ? { seedRequestProtocol: 1 } : {}) }; // CHANGE
+        return { ...accepted, ownerWorkspaceProtocol: previous.ownerWorkspaceProtocol || 2, ...(proposal.submission ? { seedRequestProtocol: 1 } : {}) }; // CHANGE
     } // CHANGE
     if (proposal.kind === 'inventory-command') return applyInventoryCommand(previous, proposal, context.canvas, context.legacyInventoryAuthority); // CHANGE
     if (proposal.kind === 'exchange-submission-complete') return completeExchangeSubmission(previous, proposal, context.canvas); // CHANGE
@@ -194,7 +195,9 @@ export function validateCurrentCheckpoint(saved, incoming, genesisHash, canvas) 
     const value = saved.state, hash = candidate => typeof candidate === 'string' && /^[a-f0-9]{64}$/.test(candidate); // NEW
     if (saved.kind !== 'checkpoint' || saved.deviceId !== canvas.coordinatorDeviceId || value?.sequence !== incoming.checkpointSequence || value.epoch !== incoming.epoch || value.snapshotHash !== genesisHash || !hash(value.headHash) || !Number.isSafeInteger(saved.membershipVersion) || saved.membershipVersion < 0 || !Array.isArray(saved.members) || new Set(saved.members.map(member => member?.deviceId)).size !== saved.members.length) throw new Error('Invalid checkpoint position or membership.'); // NEW
     if (value.sequence === incoming.sequence && value.headHash !== incoming.hash) throw new Error('Invalid checkpoint head hash.'); // NEW
-    if (['personalProfileProtocol', 'ownerInventoryProtocol', 'inventoryProtocol', 'exchangeProtocol', 'exchangeSubmissionProtocol', 'seedRequestProtocol', 'seedRequestWithdrawalProtocol', 'csaCalendarProtocol', 'csaSeasonProtocol'].some(name => value[name] !== undefined && value[name] !== 1) || value.ownerWorkspaceProtocol !== undefined && value.ownerWorkspaceProtocol !== 2) throw new Error('Unsupported checkpoint coordinator extension.'); // CHANGE
+    if (['personalProfileProtocol', 'ownerInventoryProtocol', 'inventoryProtocol', 'exchangeProtocol', 'exchangeSubmissionProtocol', 'seedRequestProtocol', 'seedRequestWithdrawalProtocol', 'csaCalendarProtocol', 'csaSeasonProtocol'].some(name => value[name] !== undefined && value[name] !== 1) || value.ownerWorkspaceProtocol !== undefined && ![2, 3].includes(value.ownerWorkspaceProtocol)) throw new Error('Unsupported checkpoint coordinator extension.'); // CHANGE
+    if (projectVersion(inspectDiagram(value.xml).store) !== (value.ownerWorkspaceProtocol === 3 ? 3 : undefined))
+        throw new Error('Project ownership does not match its checkpoint.');
     validateCoordinationState(value, canvas); // NEW
     validateJournalState(value); validateEventsState(value); // CHANGE
     validateMemberMessageState(value); validateDirectoryMemberships(value); // CHANGE
@@ -273,6 +276,8 @@ async function verifyEvidence(input, loadReference, onProgress, references) { //
         const envelope = decode(input.checkpoint); // NEW
         if (digest(canonical(envelope)) !== incoming.checkpointId) throw new Error('The checkpoint failed verification.'); // NEW
         const saved = verify(envelope, canvas.coordinatorPublicKey); await hydrate(saved.state.xml); // NEW
+        if (projectVersion(inspectDiagram(genesis.payload.xml).store) !== (saved.state.ownerWorkspaceProtocol === 3 ? 3 : undefined))
+            throw new Error('A checkpoint cannot change project ownership.');
         next = validateCurrentCheckpoint(saved, incoming, genesis.payload.hash, canvas); completed++; report(); // CHANGE
     } // NEW
     const apply = async (raw, sequence) => { // NEW
@@ -446,7 +451,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         if (!Number.isFinite(acceptedAt)) throw new Error('Invalid coordinator acceptance time.'); // NEW
         if (proposal.kind === 'journal-record') return proposal.journalRecord.intent?.payload?.scope?.domain === 'events' ? applyEventsRecord(previous, proposal.journalRecord, canvas) : applyJournalRecord(previous, proposal.journalRecord, projectJournalScope(canvas), projectJournalManagers(previous, canvas)); // CHANGE
         if (proposal.kind === 'member-message-record') return applyMemberMessageRecord(previous, proposal.memberMessage, memberProjectGroup(canvas), memberPrincipals(previous, canvas, 'project'), acceptedAt); // NEW
-        if (previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'inventory-maintenance') throw new Error('Use private owner-workspace maintenance.'); // CHANGE
+        if (previous.ownerWorkspaceProtocol >= 2 && proposal.kind === 'inventory-maintenance') throw new Error('Use private owner-workspace maintenance.'); // CHANGE
         if (proposal.kind === 'inventory-maintenance') return applyInventoryMaintenance(previous, { ...proposal, at: acceptedAt }, canvas); // NEW
         if (proposal.kind === 'exchange-record') return applyExchangeRecord(previous, proposal, canvas); // NEW
         if (proposal.kind === 'project-departure') return applyProjectDeparture(previous, { ...proposal, at: acceptedAt }, canvas); // CHANGE
@@ -455,7 +460,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         if (proposal.kind === 'coordination-command') return applyCoordinationCommand(previous, { ...proposal, at: acceptedAt }, canvas); // NEW // CHANGE
         const effective = proposal.kind === 'reconciliation' ? reconciliationProposal(proposal, canvas) : proposal; // CHANGE
         const changed = applyCurrentEvent(previous, { ...effective, at: acceptedAt, authoredAt: effective.authoredAt ?? effective.at }, canvas); // CHANGE
-        if (previous.ownerWorkspaceProtocol === 2 && changed.xml !== previous.xml) validateOwnerBindings(previous, changed); // CHANGE: current edits and reconciliations preserve owner identities without changing historical replay.
+        if (previous.ownerWorkspaceProtocol >= 2 && changed.xml !== previous.xml) validateOwnerBindings(previous, changed); // CHANGE: current edits and reconciliations preserve owner identities without changing historical replay.
         return changed; // CHANGE
     } // NEW
     /** A synchronous definitive rejection keeps an immutable outcome outside the active proposal queue. */ // CHANGE
@@ -501,7 +506,8 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
             return read(); // NEW: repeated setup must never reset an accepted position.
         } // NEW
         await immutable(path.join(directory, 'genesis.json'), genesis); // NEW
-        state = { xml, sequence: 0, epoch: 'initial-' + safeId(deviceId), headHash: digest(canonical(genesis)), snapshotHash: digest(xml), attribution: {}, objectVersions: Object.fromEntries([...index].map(([key, object]) => [key, { version: 0, hash: object.hash }])), holds: [], presence: [], reservations: [] }; // CHANGE
+        const version = projectVersion(inspectDiagram(xml).store);
+        state = { xml, ...(version ? { ownerWorkspaceProtocol: version } : {}), sequence: 0, epoch: 'initial-' + safeId(deviceId), headHash: digest(canonical(genesis)), snapshotHash: digest(xml), attribution: {}, objectVersions: Object.fromEntries([...index].map(([key, object]) => [key, { version: 0, hash: object.hash }])), holds: [], presence: [], reservations: [] }; // CHANGE
         head = { deviceId, epoch: state.epoch, sequence: 0, hash: state.headHash }; // NEW
         await checkpoint(false); // CHANGE: initialization has not published its first head yet.
         await rememberPosition(state); // NEW
@@ -589,7 +595,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     async function append(actor, kind, fields = {}) { // NEW
         if (!state || needsRecovery) await read(); // CHANGE
         if (canvas.coordinatorDeviceId !== deviceId && !capabilities.peerProposals) throw Object.assign(new Error('Waiting for the coordinator to accept this proposal.'), { code: 'COORDINATOR_REQUIRED' }); // CHANGE
-        const request = { ...fields, schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: fields.id || makeId(), deviceId, userId: actor.userId, sessionId: actor.sessionId, kind, at: now(), ...(['save', 'edit', 'inventory-command', 'inventory-maintenance'].includes(kind) ? { ownerInventoryProtocol: 1 } : {}), ...(['save', 'edit'].includes(kind) ? { changeReviewProtocol: 1 } : {}) }; // CHANGE: authenticated new edits opt into evidence capture; historical edits remain unchanged.
+        const request = { ...fields, ...(state.ownerWorkspaceProtocol === 3 ? { projectOwnership: 1 } : {}), schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: fields.id || makeId(), deviceId, userId: actor.userId, sessionId: actor.sessionId, kind, at: now(), ...(['save', 'edit', 'inventory-command', 'inventory-maintenance'].includes(kind) ? { ownerInventoryProtocol: 1 } : {}), ...(['save', 'edit'].includes(kind) ? { changeReviewProtocol: 1 } : {}) }; // CHANGE: authenticated new edits opt into evidence capture; historical edits remain unchanged.
         const accepted = await receipt(request.id); // CHANGE
         if (accepted) { // CHANGE
             if (accepted.requestHash !== requestHash(request)) throw new Error('Proposal ID was reused with different contents (' + request.kind + ': ' + request.id + ').'); // CHANGE
@@ -605,6 +611,8 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         if (canvas.coordinatorDeviceId !== deviceId) throw new Error('Only the coordinator may accept a proposal.'); // NEW
         const accepted = await receipt(proposal.payload.id); // NEW
         if (accepted) { if (canonical(accepted.proposal) !== canonical(proposal)) throw new Error('Proposal ID was reused with different contents (' + proposal.payload.kind + ': ' + proposal.payload.id + ').'); return accepted.proposal.payload; } // CHANGE: exact replay is already accepted; peer delivery timing is recorded by the submitter.
+        if (state.ownerWorkspaceProtocol === 3 && proposal.payload.projectOwnership !== 1)
+            throw new Error('Update Trellis before modifying a project with shared ownership.');
         await assertAccepting(proposal.payload); // CHANGE: a planned handoff fences both local and remote acceptance.
         if (['save', 'edit'].includes(proposal.payload.kind) && proposal.payload.changeReviewProtocol !== 1) throw new Error('Update Trellis before submitting changes without review evidence.'); // NEW: peer authors cannot silently bypass new capture by omitting the extension.
         if (checkpointDue) await checkpoint(); // NEW
@@ -649,7 +657,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
     async function submitMembership(actor, fields) { // NEW
         if (!capabilities.peerProposals) throw Object.assign(new Error('Peer membership delivery awaits qualification.'), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); // NEW
         await read(); const member = canvas.members.find(member => member.deviceId === deviceId); if (!member) throw new Error('This device is not an approved project member.'); // NEW
-        const request = { ...fields, schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: fields.id || makeId(), kind: 'membership', deviceId, userId: member.userId, actorUserId: actor.userId, sessionId: actor.sessionId, at: now() }; // NEW
+        const request = { ...fields, ...(state.ownerWorkspaceProtocol === 3 ? { projectOwnership: 1 } : {}), schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: fields.id || makeId(), kind: 'membership', deviceId, userId: member.userId, actorUserId: actor.userId, sessionId: actor.sessionId, at: now() }; // NEW
         const proposal = await prepareProposal(request); actor.assertActive?.(); const submission = await peers.enqueue(proposal); // NEW
         if (canvas.coordinatorDeviceId === deviceId) await processPeers(); // NEW
         return { requestId: request.id, status: (await peers.outcome(submission))?.status || 'pending' }; // NEW
@@ -659,7 +667,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
         if (!capabilities.communities || !capabilities.peerProposals) throw Object.assign(new Error('Community delivery awaits collaboration qualification.'), { code: 'SYNC_CAPABILITY_UNAVAILABLE' }); // CHANGE
         await read(); const member = canvas.members.find(member => member.deviceId === deviceId); // CHANGE
         if (!member || member.userId !== actor.userId || command?.payload?.authorDeviceId !== deviceId || !verifyRecord(command, keys.publicKey)) throw new Error('Garden command author does not match this approved device.'); // CHANGE
-        const proposal = await prepareProposal({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: command.payload.id, deviceId, userId: actor.userId, sessionId: actor.sessionId, at: now(), kind: 'community-command', command }); // CHANGE
+        const proposal = await prepareProposal({ ...(state.ownerWorkspaceProtocol === 3 ? { projectOwnership: 1 } : {}), schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id: command.payload.id, deviceId, userId: actor.userId, sessionId: actor.sessionId, at: now(), kind: 'community-command', command }); // CHANGE
         const submission = await peers.enqueue(proposal); if (canvas.coordinatorDeviceId === deviceId) await processPeers(); // CHANGE
         return { requestId: proposal.payload.id, status: (await peers.outcome(submission))?.status || 'pending' }; // CHANGE
     } // CHANGE
@@ -672,6 +680,8 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
             const member = canvas.members.find(member => member.deviceId === proposal.payload.deviceId); // NEW
             if (!member || member.userId !== proposal.payload.userId || !verifyRecord(proposal, member.publicKey)) throw new Error('The peer is no longer an approved author.'); // NEW
             if (proposal.payload.kind === 'membership') { // NEW
+                if (state.ownerWorkspaceProtocol === 3 && proposal.payload.projectOwnership !== 1)
+                    throw new Error('Update Trellis before modifying a project with shared ownership.');
                 await assertAccepting(proposal.payload); if (!acceptMembership) return { status: 'rejected', code: 'UNSUPPORTED_MEMBERSHIP', reason: 'Membership requests are unavailable.' }; // NEW
                 await checkpoint(false); return acceptMembership(proposal, currentSnapshot(state, now())); // NEW: current permissions, accepted position and cursor publication share the serialized state owner.
             } // NEW
@@ -957,7 +967,7 @@ export function createCurrentStateStore({ canvas, deviceId, keys, profile, write
                 const reviewFile = path.join(profile, 'reconciliation-reviews', safeId(canvas.shareId), id + '.json'), review = await readJson(reviewFile, LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE
                 if (review) { if (!verifyRecord(review, keys.publicKey) || canonical(review.payload.source?.decision?.payload?.proposal) !== canonical(original)) throw new Error('Invalid retained reconciliation review.'); conflicts.push({ sourceId: p.id, id, code: 'CONFLICT', reason: review.payload.reason }); continue; } // CHANGE: an overlap stays in human review even if later edits happen to restore its old base.
                 const pending = await readJson(pendingFile(id), LIMITS.record).catch(error => { if (error.code === 'ENOENT') return null; throw error; }); // CHANGE
-                const wrapper = pending || await prepareProposal({ schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id, deviceId, userId: 'coordination', sessionId: 'reconciliation', kind: 'reconciliation', at: now(), source }); // CHANGE
+                const wrapper = pending || await prepareProposal({ ...(state.ownerWorkspaceProtocol === 3 ? { projectOwnership: 1 } : {}), schema: CURRENT_PROTOCOL, shareId: canvas.shareId, diagramId: canvas.diagramId, id, deviceId, userId: 'coordination', sessionId: 'reconciliation', kind: 'reconciliation', at: now(), source }); // CHANGE
                 if (pending && (!verifyRecord(pending, keys.publicKey) || canonical(pending.payload.source?.decision?.payload?.proposal) !== canonical(original))) throw new Error('Invalid preserved reconciliation intent.'); // CHANGE
                 const effective = reconciliationProposal(wrapper.payload, canvas); // CHANGE
                 if (references) { const proposed = applyChanges(state.xml, effective.changes), hydrated = await references.hydrate(proposed); if (Object.keys(hydrated.unavailable).length) throw Object.assign(new Error('Reconciliation awaits complete reference definitions.'), { code: 'PEER_DEPENDENCY_PENDING' }); } // CHANGE

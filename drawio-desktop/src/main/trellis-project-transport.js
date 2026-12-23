@@ -44,7 +44,7 @@ export function createProjectTransport(context) { // NEW
         const snapshot = await collaborationStore(canvas).snapshot(), state = inspectDiagram(snapshot.xml); // CHANGE: membership queries need verified state, not projection writes or presentation metadata.
         const user = linked(state, input.userId, input.identityId), users = activeUsers(state); // CHANGE: current authorization is still checked on every query.
         if (users.length === 1) return { available: true, canDelete: !!user.admin, canLeave: false, successors: [], pendingInvitationCount: (state.store.invites || []).filter(i => i.status === 'pending').length }; // NEW
-        if (state.cells.some(cell => (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1') && cell.node.getAttribute('trellis_owner_user_id') === user.id)) return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Remove your owned gardens before leaving this project. Community departure remains available.' }; // CHANGE
+        if (state.store.projectOwnership !== 1 && state.cells.some(cell => (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1') && cell.node.getAttribute('trellis_owner_user_id') === user.id)) return { available: true, canDelete: false, canLeave: false, successors: [], reason: 'Remove your owned gardens before leaving this project. Community departure remains available.' }; // CHANGE
         if (snapshot.ownerWorkspaceProtocol === 2 && user.portableIdentityId) { // CHANGE
             try { // CHANGE
                 const workspace = await collaborationStore(canvas).workspaceRead('project-departure', user.id); // CHANGE

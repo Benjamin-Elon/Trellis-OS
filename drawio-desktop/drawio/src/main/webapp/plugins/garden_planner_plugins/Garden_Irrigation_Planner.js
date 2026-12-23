@@ -775,7 +775,7 @@ Draw.loadPlugin(function (ui) {
         if (!session?.adapter || session.garden !== moduleCell) return null;
         try {
             session.adapter.assertCurrent();
-            if (session.adapter.managed && getCellAttr(moduleCell, "trellis_owner_user_id", "") !== graph.__trellisUsers?.getCurrentUser?.()?.id) return null;
+            if (session.adapter.managed && !graph.__trellisUsers?.isProjectOwner?.() && getCellAttr(moduleCell, "trellis_owner_user_id", "") !== graph.__trellisUsers?.getCurrentUser?.()?.id) return null;
             return session.view ||= window.TrellisOwnerWorkspace.irrigationView(ui, session.adapter, moduleCell);
         } catch (error) {
             stockSession = null;

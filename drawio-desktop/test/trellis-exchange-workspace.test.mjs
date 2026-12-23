@@ -8,6 +8,7 @@ const plugins = new URL('../drawio/src/main/webapp/plugins/garden_planner_plugin
 async function harness(t, setup) { // NEW
     const dom = new JSDOM('<!doctype html><body><button id="entry">Exchange</button><textarea id="editor">Unsaved garden plan</textarea>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // NEW
     const { window } = dom, { document } = window, fixture = fixtureModule.installExchangeWorkspaceFixture(window); // NEW
+    window.eval(await fs.readFile(new URL('../../js/trellis-garden-picker.js', plugins), 'utf8'));
     for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) window.eval(await fs.readFile(new URL(name, plugins), 'utf8')); // NEW
     if (setup) {
         window.structuredClone=structuredClone;
@@ -237,7 +238,130 @@ test('producer date list confirms one enrolled subscriber and Activity shortcuts
     const groups = [...h.document.querySelectorAll('.exchange-activity-list')]; assert.equal(groups.length, 3); assert.equal(groups.reduce((sum, node) => sum + node.children.length, 0), 3); // NEW
     h.button('Seed agreement · Maple Plot').click(); await h.settle(); assert.equal(h.tab('My exchanges').getAttribute('aria-selected'), 'true'); assert.equal(h.document.activeElement.dataset.exchangeAction, 'trade.receive'); // NEW
     assert.equal(h.document.querySelector('[aria-label="Private seed agreements"] table').rows.length, 3); // NEW
+    const detail = h.document.querySelector('.exchange-activity-detail');
+    assert.equal(activityTab.getAttribute('aria-selected'), 'true');
+    assert.ok(detail.contains(h.document.activeElement));
+    const message = detail.querySelector('textarea');
+    message.value = 'Unsent swap question';
+    message.dispatchEvent(new h.window.Event('input', {bubbles:true}));
+    const enrollment = [...h.document.querySelectorAll('.exchange-activity-list button')].find(b => b.textContent.startsWith('CSA enrollment'));
+    enrollment.click(); await h.settle();
+    assert.equal(activityTab.getAttribute('aria-selected'), 'true');
+    assert.ok(detail.querySelector('[data-csa-season]'));
+    assert.ok(!detail.contains(message));
+    h.button('Seed agreement · Maple Plot').click(); await h.settle();
+    assert.equal(detail.querySelector('textarea').value, 'Unsent swap question');
+    h.tab('Seeds').click();
+    assert.ok(!detail.contains(message));
+    assert.ok(h.document.querySelector('[aria-label="Seed Library"]').contains(message));
 }); // NEW
+
+async function gardenWorkspace(t, count = 6) {
+    const reads = [], gardens = ['Orchard', 'Orchard', 'Green / House', 'Yard', 'Mint', 'Basil'].slice(0, count).map((gardenName, i) => ({
+        diagramId: i === 0 ? 'willow' : i === 1 ? 'cedar' : 'home', gardenId: 'garden-' + i, pageId: 'page',
+        gardenName, projectName: i === 0 ? 'Willow' : i === 1 ? 'Cedar / Farm' : 'Home', name: gardenName, canTrade: true
+    }));
+    let directoryReads = 0;
+    const h = await harness(t, window => {
+        const api = window.trellisExchange, list = api.list;
+        api.list = async input => {
+            const page = await list(input);
+            if (page.communities) {
+                directoryReads++;
+                page.communities[0].gardens = [{diagramId: 'willow'}, {diagramId: 'cedar'}, {diagramId: 'private'}];
+            }
+            if (page.discovery) page.discovery.offers[0].terms = { kind: 'barter' };
+            return page;
+        };
+        window.trellisInventories.list = async () => ({ gardens: [...gardens, { diagramId: 'private', gardenName: 'Restricted', canTrade: false }] });
+        window.trellisInventories.read = async ({garden}) => {
+            reads.push(garden);
+            return { garden, canTrade: true, references: {}, seeds: {items: []}, plans: {} };
+        };
+        window.TrellisReferenceCore = { project: () => ({ entities: [{ table:'Plants', entityId:'pea', key:{ plant_id:1 } }], tables:{ Plants:[{ plant_id:1, plant_name:'Pea' }] } }) };
+    });
+    const trigger = label => h.field(label).parentElement.querySelector('.trellis-garden-source');
+    const search = () => h.document.querySelector('.trellis-garden-sources input');
+    function filter(query) {
+        search().value = query;
+        search().dispatchEvent(new h.window.Event('input', { bubbles:true }));
+        return [...h.document.querySelectorAll('.trellis-garden-sources [role=listbox] > div')].map(row => row.textContent);
+    }
+    const key = key => h.document.activeElement.dispatchEvent(new h.window.KeyboardEvent('keydown', { key, bubbles:true, cancelable:true }));
+    return { ...h, reads, gardens, directoryReads: () => directoryReads, trigger, search, filter, key };
+}
+
+test('Seed Library groups only eligible choices and loads crops only on commit', async t => {
+    const h = await gardenWorkspace(t);
+    h.button('Offer seeds').click();
+    const before = h.directoryReads();
+    h.trigger('Garden').click();
+    assert.deepEqual(h.filter(''), ['Oakwood', 'Cedar / Farm', 'Orchard', 'Willow', 'Orchard', 'Independent gardens', 'Home', 'Basil', 'Green / House', 'Mint', 'Yard']);
+    assert.deepEqual(h.filter('Oakwood'), ['Oakwood', 'Cedar / Farm', 'Orchard', 'Willow', 'Orchard']);
+    assert.deepEqual(h.filter('restricted'), []);
+    h.key('Enter'); h.key('ArrowDown'); h.key('Escape');
+    assert.equal(h.reads.length, 0);
+    assert.equal(h.field('Garden').value, '');
+    h.trigger('Garden').click();
+    h.filter('cedar / farm'); h.key('Enter'); await h.settle();
+    assert.equal(h.directoryReads(), before);
+    assert.deepEqual(h.reads.map(row => row.diagramId), ['cedar']);
+    assert.equal(h.trigger('Garden').textContent, 'Cedar / Farm / Orchard');
+    h.trigger('Garden').click(); h.filter('willow'); h.key('Escape');
+    assert.equal(h.field('Garden').value, '1');
+    assert.equal(h.reads.length, 1);
+});
+
+test('five eligible gardens and a prompt do not enable search', async t => {
+    const h = await gardenWorkspace(t, 5);
+    h.button('Offer seeds').click(); h.trigger('Garden').click();
+    assert.equal(h.search(), null);
+    assert.equal(h.document.querySelectorAll('.trellis-garden-sources [role=option]').length, 5);
+    h.key('Escape');
+});
+
+test('receiving garden search preserves an outgoing barter line across cancellation and reopening', async t => {
+    const h = await gardenWorkspace(t);
+    h.tab('Seeds').click(); await h.change('Community', 'community-a');
+    h.document.querySelector('[aria-label="Browse"] .exchange-row').click(); await h.settle();
+    h.button('Request seeds').click(); await h.settle();
+    h.trigger('Receiving garden').click(); h.filter('willow'); h.key('Enter'); await h.settle();
+    h.button('Add outgoing seed line').click(); await h.change('Your outgoing seed count', '17');
+    const swap = h.document.querySelector('.exchange-swap');
+    assert.deepEqual([...swap.querySelectorAll('h4')].map(title => title.textContent), ['You receive','You offer']);
+    assert.match(swap.children[0].textContent, /40 seeds/);
+    assert.match(swap.children[1].textContent, /17 seeds/);
+    await h.change('Number of seeds', '8');
+    assert.equal(swap.children[0].querySelector('strong').textContent, '8 seeds');
+    h.trigger('Receiving garden').click(); h.filter('cedar'); h.key('Escape');
+    assert.equal(h.field('Your outgoing seed count').value, '17');
+    assert.equal(h.reads.length, 1);
+    h.button('Close request form').click(); h.button('Request seeds').click(); await h.settle();
+    assert.equal(h.trigger('Receiving garden').textContent, 'Willow / Orchard');
+    assert.equal(h.field('Your outgoing seed count').value, '17');
+    assert.equal(h.fixture.commands.length, 0);
+});
+
+test('CSA producer search stays outside the draft and restores the same garden after a list reorder', async t => {
+    const h = await gardenWorkspace(t);
+    const open = () => { h.tab('Farm shares').click(); h.tab('Manage farm shares').click(); h.button('New season').click(); };
+    open();
+    await h.change('Publish season in', 'community-b');
+    h.trigger('Producer garden').click();
+    assert.deepEqual(h.filter('willow'), ['Oakwood', 'Willow', 'Orchard']);
+    h.key('Enter'); await h.change('Season name', 'Summer draft');
+    h.trigger('Producer garden').click(); h.filter('Basil');
+    assert.equal(h.search().closest('form'), null);
+    h.key('Escape');
+    assert.equal(h.field('Publish season in').value, 'community-b');
+    h.button('Back to garden').click();
+    h.gardens.reverse();
+    await h.window.TrellisInventories.openExchange(); await h.settle(); open();
+    assert.equal(h.trigger('Producer garden').textContent, 'Willow / Orchard');
+    assert.equal(h.field('Season name').value, 'Summer draft');
+    assert.equal(h.field('Publish season in').value, 'community-b');
+    assert.equal(h.fixture.commands.length, 0);
+});
 
 test('browse changes invalidate seed details and never retarget the open listing draft', async t => {
     const h = await harness(t);
@@ -270,6 +394,28 @@ test('a new season keeps its publication community when discovery changes', asyn
     assert.equal(h.field('Publish season in').closest('section').hidden, true);
 });
 
+test('a replacement farm-share publisher can decline or explicitly accept public responsibility', async t => {
+    const h = await harness(t, (window, fixture) => {
+        const record = fixture.records.find(row => row.owner);
+        record.projectOwned = true;
+        record.needsPublisher = true;
+        record.season.owner = 'bob';
+    });
+    const scope = h.document.querySelector('[data-csa-season="owner-season"]');
+    assert.match(scope.textContent, /former publisher/);
+    const publish = [...scope.querySelectorAll('button')].find(button => button.textContent === 'Republish season');
+    let prompt;
+    h.window.confirm = message => { prompt = message; return false; };
+    publish.click();
+    await h.settle();
+    assert.match(prompt, /under your name/);
+    assert.equal(h.fixture.commands.some(command => command.kind === 'csa.republish'), false);
+    h.window.confirm = () => true;
+    publish.click();
+    await h.settle();
+    assert.equal(h.fixture.commands.filter(command => command.kind === 'csa.republish').length, 1);
+});
+
 test('CSA drafts and thread pages follow the addressed enrollment only', async t => {
     const h = await harness(t);
     const scope = h.document.querySelector('[data-csa-season="owner-season"]');
@@ -299,4 +445,41 @@ test('pickup share size and count reflect changes effective at the original pick
     assert.match(h.document.querySelector('.exchange-calendar-layout .exchange-detail').textContent, /2 × Family/);
     [...h.document.querySelectorAll('.exchange-pickup-list button')].find(b=>b.dataset.pickupDate === '2028-02-29').click();
     assert.match(h.document.querySelector('.exchange-pickup-layout table').textContent, /2 × Family/);
+});
+
+test('Activity keeps the filter and acknowledges only an agreement that finishes opening', async t => {
+    const acknowledgments = [];
+    const h = await harness(t, window => {
+        const api = window.trellisExchange, list = api.list;
+        api.list = async input => {
+            const page = await list(input);
+            if (page.activity) Object.assign(page.activity, {unread:1, through:7});
+            return page;
+        };
+        api.ackActivity = async input => {
+            acknowledgments.push([input.agreementId, input.through]);
+            return {state:'accepted'};
+        };
+    });
+    h.document.querySelector('#exchange-main-Activity').click();
+    const filter = h.document.querySelector('[aria-label="Find an agreement"]');
+    filter.value = 'maple plot';
+    filter.dispatchEvent(new h.window.Event('input'));
+    const open = () => h.document.querySelector('.exchange-activity-list button').click();
+    assert.equal(h.document.querySelectorAll('.exchange-activity-list li').length, 1);
+    assert.deepEqual(acknowledgments, []);
+    let release;
+    const api = h.window.trellisExchange, thread = api.thread;
+    api.thread = () => new Promise(resolve => { release = () => resolve({entries:[], next:null}); });
+    open(); await h.settle();
+    h.tab('Seeds').click();
+    release(); await h.settle();
+    assert.deepEqual(acknowledgments, []);
+    api.thread = thread;
+    h.document.querySelector('#exchange-main-Activity').click();
+    open(); await h.settle();
+    assert.deepEqual(acknowledgments, [['trade', 7]]);
+    h.button('Back to Activity').click();
+    assert.equal(filter.value, 'maple plot');
+    assert.equal(h.document.activeElement, h.document.querySelector('.exchange-activity-list button'));
 });

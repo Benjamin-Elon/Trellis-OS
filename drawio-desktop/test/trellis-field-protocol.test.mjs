@@ -15,6 +15,26 @@ test('whole-garden packages retain typed planting groups and validate rotations'
     assert.throws(() => p.validateWork({ ...value, gardens: [{ ...value.gardens[0], regions: [{ ...region, rotation: '0) scale(0' }] }] }), /rotation/); // NEW
     assert.throws(() => p.validateWork({ ...value, gardens: [{ ...value.gardens[0], regions: [{ ...region, kind: 'task-board' }] }] }), /object kind/); // NEW
 }); // NEW
+test('Android carries actual quantities with progress, supersedes stale work and rejects changed units', () => {
+    const initial = work();
+    initial.tasks[0].materials = [{id:'mulch',name:'Mulch',unit:'L',amount:1000},{id:'posts',name:'Posts',unit:'each',amount:6}];
+    const usage = [{id:'mulch',unit:'L',amount:850},{id:'posts',unit:'each',amount:6}];
+    const done = { state:'DONE',completedDay:'2026-09-30',usage };
+    const pending = p.validateUpdates(update('progress',done));
+    const merged = p.mergeUpdates(initial,pending);
+    assert.equal(merged.outcomes[0].status,'applied');
+    assert.deepEqual(merged.work.tasks[0].progress.usage,usage);
+    assert.equal(p.mergeUpdates(merged.work,pending).work.acknowledgments.length,1);
+    const reopen = update('progress',{ state:'DOING' },stamp(11,'phone',2));
+    const reopened = p.mergeUpdates(merged.work,reopen).work;
+    assert.equal(reopened.tasks[0].progress.usage,undefined);
+    assert.equal(p.mergeUpdates(reopened,update('progress',done,stamp(9,'tablet'))).outcomes[0].status,'superseded');
+    const incompatible = structuredClone(initial); incompatible.tasks[0].materials[0].unit = 'kg';
+    assert.equal(p.mergeUpdates(incompatible,pending).outcomes[0].status,'permission-rejected');
+    assert.throws(()=>p.validateUpdates(update('progress',{...done,usage:[usage[0],usage[0]]})),/materials/);
+    assert.throws(()=>p.validateUpdates(update('progress',{...done,usage:[{...usage[1],amount:1.5}]})),/material/);
+});
+
 test('different fields survive both import orders and replay is idempotent', () => {
     const a = update('progress', { state: 'DONE', completedDay: '2026-09-30' });
     const b = update('annotation', 'Watered', stamp(11, 'desktop'));

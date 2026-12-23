@@ -297,9 +297,12 @@ Community backup follows the trusted community coordinator role. Editing permiss
 remain tied to the person's project account. Automatic takeover permits exceptional
 divergent branches during partitions. <!-- CHANGE -->
 
-Unavailable scopes become read-only while retaining existing work. Graceful Quit
-must attempt handoff first, then offer **Quit anyway** or **Keep running in the
-background** when handoff cannot complete. Closing editor windows alone retains
-existing tray coordination.
+Unavailable scopes become read-only while retaining existing work. On Quit,
+Trellis skips handoff for a garden when it verifies that this computer is its
+only device and no transfer is pending. Offline devices, including another
+computer owned by the same person, and remote backup or hosting replicas still
+count. Trellis checks each garden separately. If any required handoff cannot
+complete, it offers **Quit anyway** or **Keep running in the background**.
+Closing editor windows alone retains existing tray coordination.
 
 See [Coordination status and backup succession](coordination-status.md) for the shared status dialog, project-admin backup requests, reported uptime, participation, and policy-aware handoff contract. <!-- NEW -->

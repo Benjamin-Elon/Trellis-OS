@@ -104,7 +104,17 @@
         return [...rows.values()].sort((a,b) => compare(a.name,b.name) || compare(a.id,b.id));
     }
     // Feed physical substitutions and agreed deliveries into the existing order/pack calculation.
-    function purchasing(rows, requirements) {
+    function purchasing(rows, requirements, includePublished = false) {
+        // The annual projection already removes completed work. Add only the
+        // part that is not represented by an unfinished scheduled sowing.
+        if (includePublished) for (const row of rows) {
+            const quantity = row.required - sum(row.sowings, sowing => sowing.seeds);
+            const id = 'annual-seeds-' + row.id;
+            if (quantity > 0 && !requirements.some(r => r.id === id)) requirements.push({
+                id, section:'seeds', ref:row.cropRef, varietyRef:row.varietyRef, name:row.name, quantity, unit:'seed',
+                gardenKey:'project', garden:'Published Year Plan', needDate:''
+            });
+        }
         const pools = new Map(rows.map(row => [row.id, { substitute: row.assigned, incoming: row.incomingUsed + row.assignedIncoming }]));
         for (const r of [...requirements].sort((a,b) => compare(a.needDate,b.needDate) || compare(a.id,b.id))) {
             if (r.section !== 'seeds') continue;

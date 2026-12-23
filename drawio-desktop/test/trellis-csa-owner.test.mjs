@@ -1,10 +1,107 @@
 /** Production accepted-store CSA regressions with independent owner/member identities. */ // NEW
 import test from 'node:test';
+import { generateKeyPairSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-service.js';
 import { requiredCoordinatorExtensions } from '../src/main/trellis-coordinator-policy.js';
 
 import { setup } from './helpers/csa-integration.mjs'; // NEW
+
+function projectTeam(t) {
+    const pair = generateKeyPairSync('ed25519');
+    return setup(t, {
+        alice: { projectOwnership: 1, projectOwners: ['bob'] },
+        bob: { deviceId: 'bob-device', keys: { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey } }
+    });
+}
+
+test('a second Project Owner manages the same season and cannot duplicate its capacity', async t => {
+    const f = await projectTeam(t);
+    await f.command('publish', 'csa.publish', f.data);
+    const view = await f.read('bob');
+    assert.equal(view.owner, true);
+    assert.equal(view.season.owner, 'alice');
+    await assert.rejects(f.command('publish-again', 'csa.publish', f.data, 'bob', 'second-season'), /active season/);
+    await f.command('withdraw', 'csa.withdraw', {}, 'bob');
+    assert.equal((await f.read()).season.visible, false);
+});
+
+async function farmShareTeam(t) {
+    const { createCsaRuntime } = await import('../src/main/trellis-csa-runtime.js');
+    const { createCsaService } = await import('../src/main/trellis-csa-service.js');
+    const { inspectDiagram } = await import('../src/main/trellis-share-protocol.js');
+    const path = await import('node:path');
+    const f = await projectTeam(t), { canvas, store, transport, userId } = f.alice;
+    const endpoint = await transport.endpoint(), identity = { identityId: 'alice', generation: 1 };
+    const runtime = createCsaRuntime({ profile: path.join(f.root, 'producer'), canvases: () => [canvas], storeFor: () => store,
+        transport: { ...transport, ...f.communityTransport }, configureChannel: async () => {}, writeAtomic, writeImmutable,
+        isOnline: () => true, now: () => Date.parse('2026-05-01T12:00:00Z') });
+    f.cleanups.push(async () => { runtime.cancel(); await runtime.drain(); });
+    const fresh = profile => createCsaService({ identities: {
+        session: () => identity, requireSession: async () => {}, metadataRoot: () => path.join(f.root, profile),
+        transport: async () => ({ csa: runtime, backgroundStatus: () => ({ state: 'syncing' }) }),
+        communityArchive: (method, value, channel) => method === 'seal' ? transport.seal(value, [endpoint], channel) : transport.open(value, channel)
+    }, communities: { exchangeDirectory: f.discovery } });
+    async function directoryListing() {
+        await runtime.tick();
+        assert.deepEqual(runtime.status(), []);
+        return (await f.directory.read()).state.exchangeListings?.season;
+    }
+    async function removePublisher() {
+        const { xml } = await store.snapshot(), parsed = inspectDiagram(xml);
+        parsed.store.users.find(row => row.portableIdentityId === 'bob').admin = false;
+        parsed.cells.find(row => row.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(parsed.store));
+        const reply = await store.action('editor', userId, { kind: 'save', proposalId: 'demote-bob', baseXml: xml,
+            xml: parsed.document.serialize(), usersPolicyAction: true });
+        assert.equal(reply.ok, true, reply.reason);
+    }
+    await f.command('publish-by-bob', 'csa.publish', f.data, 'bob');
+    return { f, runtime, fresh, directoryListing, removePublisher };
+}
+
+test('fresh Project Owners find an unpublished farm share without browsing it or creating duplicate contacts', async t => {
+    const { f, fresh, runtime } = await farmShareTeam(t);
+    await f.command('unpublish-by-bob', 'csa.withdraw', {}, 'bob');
+    const service = fresh('new-profile');
+    for (let visit = 0; visit < 2; visit++) {
+        const result = await service.list({ communityId: f.entry.id });
+        assert.deepEqual(result.errors, []);
+        assert.equal(result.offers.length, 0);
+        assert.deepEqual(result.enrollments.map(row => [row.seasonId, row.owner, row.season.visible]), [['season', true, false]]);
+    }
+    assert.deepEqual((await runtime.projectSeasons('bob')).seasons, [], 'Alice’s device cannot claim Bob’s role');
+    assert.equal((await fresh('direct-read').read({ seasonId: 'season' })).owner, true);
+    await service.command({ kind: 'csa.end', target: 'season', operationId: 'alice-close',
+        data: { reason: 'Closed', announcement: 'Remaining pickups are cancelled.' } });
+    assert.equal((await fresh('after-closure').list()).enrollments.length, 0);
+    await f.command('replacement', 'csa.publish', f.data, 'alice', 'replacement');
+});
+
+test('after publisher demotion the current owner can withdraw, republish and close the directory offer without changing the seller', async t => {
+    const { f, fresh, directoryListing, removePublisher } = await farmShareTeam(t);
+    const service = fresh('alice'), first = await directoryListing();
+    assert.equal(first.operator, 'bob');
+    assert.equal((await service.list({ communityId: f.entry.id })).enrollments.length, 1);
+    await removePublisher();
+    assert.equal((await service.read({ seasonId: 'season' })).needsPublisher, true);
+    const act = (kind, data = {}) => service.command({ kind, target: 'season', operationId: kind.replace('.', '-'), data });
+    await act('csa.withdraw');
+    assert.equal((await service.read({ seasonId: 'season' })).publicationPending, true);
+    const hidden = await directoryListing();
+    assert.equal(hidden.visible, false);
+    assert.equal(hidden.offerRevision, first.offerRevision + 1);
+    await assert.rejects(f.read('bob'), /Current CSA access/);
+    await act('csa.republish');
+    const visible = await directoryListing();
+    assert.equal(visible.visible, true);
+    assert.equal(visible.operator, 'alice');
+    const current = await service.read({ seasonId: 'season' });
+    assert.equal(current.season.owner, 'bob');
+    assert.equal(current.publicationPending, false);
+    await act('csa.end', { reason: 'Farm closed', announcement: 'No more pickups this season.' });
+    assert.equal((await directoryListing()).visible, false);
+    assert.equal((await f.read()).season.owner, 'bob');
+});
 
 test('accepted CSA publication locks saved recipes and exact retry cannot duplicate a season', async t => {
     const f = await setup(t), first = await f.command('publish', 'csa.publish', f.data);
@@ -300,8 +397,11 @@ test('prospective increases exclude an already frozen pickup moved earlier by an
     assert.equal(season.allocations['pickup-2026-06-15'][0].rows[0].allocated, 2);
 });
 
-test('an active CSA preserves its source location and closed settlement keeps the verified project owner after location removal', async t => { // NEW
-    const { inspectDiagram } = await import('../src/main/trellis-share-protocol.js'), f = await setup(t);
+for (const shared of [false, true]) test(shared
+    ? 'current Project Owners can settle a closed farm share after removing its garden'
+    : 'an active CSA preserves its source location and closed settlement keeps the verified project owner after location removal', async t => {
+    const { inspectDiagram } = await import('../src/main/trellis-share-protocol.js');
+    const f = shared ? await projectTeam(t) : await setup(t);
     await f.command('publish', 'csa.publish', f.data);
     await f.command('request', 'csa.request', { id: 'enrollment', sizeId: 'base', count: 1, pickupId: 'pickup-2026-06-01', offerRevision: 1 }, 'bob');
     await f.command('accept', 'csa.decide', { enrollmentId: 'enrollment', accept: true });
@@ -315,7 +415,8 @@ test('an active CSA preserves its source location and closed settlement keeps th
     await f.command('close', 'csa.end', { reason: 'Source garden closes', announcement: 'Remaining pickups are cancelled.' }); await f.owner.archiveClosed('season');
     const removed = await remove('remove-closed-csa'); assert.equal(removed.ok, true, removed.reason);
     assert.equal((await f.read()).owner, true);
-    await f.command('owner-settlement', 'csa.message', { enrollmentId: 'enrollment', text: 'Your settlement thread remains available.' });
+    assert.equal((await f.read('bob')).owner, shared);
+    await f.command('owner-settlement', 'csa.message', { enrollmentId: 'enrollment', text: 'Your settlement thread remains available.' }, shared ? 'bob' : 'alice');
     assert.ok((await f.read('bob', 'thread')).page.entries.some(row => row.text === 'Your settlement thread remains available.'));
 });
 

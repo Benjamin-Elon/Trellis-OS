@@ -69,9 +69,9 @@ export function validateReferenceChanges(beforeXml, afterXml, actor, at = Date.n
         const user = before.store.users?.find(user => user.id === actor && !user.disabled); // CHANGE
         const currentAccount = authority?.store.users?.find(account => account.id === actor && !account.disabled); // CHANGE
         const currentCell = authority && (authority.cells[key] || authority.cells[JSON.stringify(['', cell.id])]); // CHANGE
-        const defaults = authority && previous ? C.defaultAccess(!authority.store.usersEnabled || !!currentAccount && currentCell?.attributes.trellis_owner_user_id === actor,
+        const defaults = authority && previous ? C.defaultAccess(!authority.store.usersEnabled || !!currentAccount && (authority.store.projectOwnership === 1 ? currentAccount.admin : currentCell?.attributes.trellis_owner_user_id === actor),
             currentAccount && currentCell ? globalThis.TrellisPermissionCore.directCapabilities(authority, actor, currentCell.key) : []) :
-            C.defaultAccess(!before.store.usersEnabled || !!user && owner === actor, user && previous ? referenceGrants(before, previous, actor) : []); // CHANGE: shared preflight must respect revocation in the current policy.
+            C.defaultAccess(!before.store.usersEnabled || !!user && (before.store.projectOwnership === 1 ? user.admin : owner === actor), user && previous ? referenceGrants(before, previous, actor) : []); // CHANGE: shared preflight must respect revocation in the current policy.
         for (const name of C.GARDEN_DEFAULT_ATTRIBUTES.filter(name => !next.references || !C.CATALOGS.includes(name))) { // CHANGE
             const prior = previous?.node.getAttribute(name), value = cell.node.getAttribute(name);
             if ((prior || '') !== (value || '')) {
@@ -81,7 +81,7 @@ export function validateReferenceChanges(beforeXml, afterXml, actor, at = Date.n
         } // CHANGE
         if (original.references === next.references && original.proposals === next.proposals && C.CATALOGS.every(name => original.catalogs[name] === next.catalogs[name])) continue; // CHANGE: ordinary edits do not canonicalize large unchanged snapshots.
         if (!original.references && !next.references && !original.proposals && !next.proposals) continue;
-        C.validateTransition(original, next, { actor, owner: !!user && owner === actor, editor: referenceEditor(before, previous || cell, actor), defaults, initializing: !previous || previous.node.getAttribute('trellis_reference_pending') === '1', gardenId: cell.id }); // CHANGE
+        C.validateTransition(original, next, { actor, owner: !!user && (before.store.projectOwnership === 1 ? user.admin : owner === actor), editor: referenceEditor(before, previous || cell, actor), defaults, initializing: !previous || previous.node.getAttribute('trellis_reference_pending') === '1', gardenId: cell.id }); // CHANGE
         if (previous && original.references && next.references) { const a = JSON.parse(original.proposals || '{"decisions":[]}'), b = JSON.parse(next.proposals || '{"decisions":[]}'); validateConsumers(before, after, previous, cell, b.decisions.filter(item => !a.decisions.some(old => old.id === item.id)), at); } // NEW
     }
 }

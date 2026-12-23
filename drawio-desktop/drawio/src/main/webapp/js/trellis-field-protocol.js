@@ -46,9 +46,27 @@
         const left = version(a), right = version(b);
         return Math.sign(left.time - right.time) || (left.deviceId < right.deviceId ? -1 : left.deviceId > right.deviceId ? 1 : 0) || Math.sign(left.counter - right.counter);
     }
+    function materialLines(lines, planned = false) {
+        if (!Array.isArray(lines) || lines.length > 50 || new Set(lines.map(row => row?.id)).size !== lines.length) fail('Invalid task materials.');
+        return lines.map(row => {
+            const id = identifier(row.id, 'material requirement');
+            const { unit, amount } = row;
+            if (typeof unit !== 'string' || !unit || unit.length > 10 || !Number.isFinite(amount) ||
+                amount < 0 || amount > 1e12 || Number(amount.toFixed(9)) !== amount || unit === 'each' && !Number.isInteger(amount))
+                fail('Invalid material usage.');
+            if (planned && (typeof row.name !== 'string' || !row.name || row.name.length > 140)) fail('Invalid material name.');
+            return { id, unit, amount, ...(planned ? { name:row.name } : {}) };
+        });
+    }
+    function matchesMaterials(task, value) {
+        if (value.state !== 'DONE') return true;
+        const plan = task.materials || [], used = value.usage || [];
+        return plan.length === used.length && plan.every(line => used.some(item => item.id === line.id && item.unit === line.unit));
+    }
     function progress(value) {
         if (!value || !STATES.includes(value.state)) fail('Invalid task progress.');
-        return { state: value.state, completedDay: value.state === 'DONE' ? calendarDay(value.completedDay) : null };
+        return { state: value.state, completedDay: value.state === 'DONE' ? calendarDay(value.completedDay) : null,
+            ...(value.state === 'DONE' && value.usage !== undefined ? { usage:materialLines(value.usage) } : {}) };
     }
     function parse(input, expectedKind) {
         if (typeof input === 'string' && exceedsTransferLimit(input)) fail('Field package is too large.');
@@ -123,7 +141,7 @@
                 if (schedule && !task.assignedDay) fail('A scheduled time requires an assigned workday.'); // NEW
                 task = { ...task, schedule }; // NEW
             } // NEW
-            return { ...task, progress: progress(task.progress), annotation: normalizeAnnotation(task.annotation), versions: { progress: versions.progress ? version(versions.progress) : null, annotation: versions.annotation ? version(versions.annotation) : null }, locations: Array.isArray(task.locations) ? task.locations.map(id => identifier(id, 'location identity')) : [] };
+            return { ...task, ...(task.materials ? {materials:materialLines(task.materials,true)} : {}), progress: progress(task.progress), annotation: normalizeAnnotation(task.annotation), versions: { progress: versions.progress ? version(versions.progress) : null, annotation: versions.annotation ? version(versions.annotation) : null }, locations: Array.isArray(task.locations) ? task.locations.map(id => identifier(id, 'location identity')) : [] };
         });
         const gardens = (value.gardens || []).map(garden => {
             identifier(garden.id, 'garden identity');
@@ -164,6 +182,7 @@
             const task = byId.get(op.taskId);
             let status;
             if (!task) status = options.hasObject?.(op.taskId) ? 'permission-rejected' : 'missing-object'; // CHANGE: omitted unauthorized tasks remain distinguishable from deleted objects.
+            else if (op.field === 'progress' && !matchesMaterials(task, op.value)) status = 'permission-rejected';
             else if (options.canApply && !options.canApply(task, op, work.workerId)) status = 'permission-rejected';
             else if (compareVersions(op.version, task.versions[op.field]) <= 0) status = 'superseded';
             else { task[op.field] = op.value; task.versions[op.field] = op.version; status = 'applied'; }
@@ -182,5 +201,5 @@
         const remaining = { ...updates, operations: updates.operations.filter(op => !acknowledged.has(op.id)) };
         return { work: mergeUpdates(work, remaining).work, pending: remaining };
     }
-    root.TrellisFieldProtocol = Object.freeze({ SCHEMA, MAX_BYTES, CHUNK_BYTES, MAX_CHUNKS, MAX_CHUNK_BASE64, exceedsTransferLimit, identifier, alertCommand, normalizeAnnotation, calendarDay, version, compareVersions, progress, validateWork, validateUpdates, mergeUpdates, refreshWork });
+    root.TrellisFieldProtocol = Object.freeze({ SCHEMA, MAX_BYTES, CHUNK_BYTES, MAX_CHUNKS, MAX_CHUNK_BASE64, exceedsTransferLimit, identifier, alertCommand, normalizeAnnotation, calendarDay, version, compareVersions, progress, materialLines, matchesMaterials, validateWork, validateUpdates, mergeUpdates, refreshWork });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

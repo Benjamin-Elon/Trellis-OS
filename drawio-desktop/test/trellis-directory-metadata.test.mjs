@@ -34,3 +34,46 @@ test('metadata indexing resumes after restart and a changed root invalidates par
         await restarted.advance(changed, pages(changed, rows), { maximumPages: 3 }); assert.equal(restarted.query([changed], { search: 'missing' }).total, 0); // NEW
     } finally { restarted.close(); } // NEW
 }); // NEW
+
+test('role, global sort and additional matches use the complete distinct directory before pagination', () => {
+    const index = createDirectoryMetadataIndex({ Database: DatabaseSync, filename: ':memory:' });
+    try {
+        const saved = ['owner','coordinator','gardener','visitor'].map((accessRole,i) => ({
+            ...row(['Zucchini','Mission','Delta','Coastside'][i], 75-i),
+            projectOwnership: 1, accessRole, shareId: 's'+i, joined: true
+        }));
+        const pending = { ...row('Pending', 4), projectOwnership: 1, shareId: 'waiting', joined: true };
+        const library = index.replaceLibrary([...saved,pending]);
+        const publicRows = Array.from({length:34}, (_,i) => ({ ...row('Redbud '+i,i+1),
+            projectOwnership: 1, members: [], shareId: 'other'+i, communityId: 'c' }));
+        const source = index.replaceLibrary([...publicRows, { ...row('Mission',74), projectOwnership: 1,
+            shareId: 's1', communityId: 'c' }], {id:'c',name:'Market Garden'});
+        const search = input => index.query([library, source], {viewerIdentityId:'member', referenceCity:city(0), ...input});
+        const first = search({});
+        assert.equal(first.total, 39);
+        assert.deepEqual(first.gardens.slice(0,4).map(g=>g.accessRole), ['owner','coordinator','gardener','visitor']);
+        const second = search({cursor:first.next});
+        assert.equal(new Set([...first.gardens,...second.gardens].map(g=>g.diagramId)).size,39);
+        assert.equal(search({accessFilter:'none'}).total,34);
+        const revoked = search({ removedIds:['Mission'], accessFilter:'none', search:'mission' });
+        assert.equal(revoked.total,1);
+        assert.equal(revoked.gardens[0].joined,false);
+        assert.equal(revoked.gardens[0].accessRole,'none');
+        assert.equal(search({accessFilter:'accessible'}).total,4);
+        assert.equal(search({accessibleOnly:true}).total,5);
+        assert.equal(search({sort:'nearest'}).gardens[0].diagramId,'Redbud 0');
+        assert.equal(search({sort:'name'}).gardens[0].diagramId,'Coastside');
+        const filtered = {search:'MARKET',accessFilter:'coordinator'};
+        assert.equal(search(filtered).total,1);
+        assert.equal(search(filtered).otherMatches,34);
+        assert.equal(search({...filtered,reveal:true}).total,35);
+        assert.equal(search({...filtered,search:'redbud'}).total,0);
+        assert.equal(search({...filtered,search:'redbud'}).otherMatches,34);
+        assert.equal(search({...filtered,search:'redbud',reveal:true}).gardens[0].accessRole,'none');
+        assert.equal(search({accessFilter:'owner',search:'city 75'}).total,1);
+        for(const change of [{sort:'name'}, {accessFilter:'none'}, {search:'redbud'}])
+            assert.throws(()=>search({...change,cursor:first.next}),{code:'PROOF_ROOT_CHANGED'});
+        index.replaceLibrary(saved.map(g=>({...g,accessRole:'visitor'})));
+        assert.equal(search({cursor:first.next}).status,'indexing');
+    } finally { index.close(); }
+});

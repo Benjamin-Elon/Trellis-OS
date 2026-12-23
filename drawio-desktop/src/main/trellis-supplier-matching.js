@@ -85,7 +85,7 @@ export function createSupplierMatching({ session, assertSession, read, page, com
         const rows = bom.rows.filter(row => row.needed > 1e-8 || row.blocker).map(row => {
             const { id, garden, gardenKey, name, section, ref, varietyRef, unit, needDate, needed, mapping, blocker } = row;
             const enabled = (state.overrides[gardenKey] || shared.defaults)[section];
-            return { id, garden, gardenKey, name, section, ref, varietyRef, unit, needDate, needed, mapping, enabled,
+            return { id, garden, gardenKey, name, section, ref, varietyRef, ...(row.variant ? {variant:row.variant} : {}), unit, needDate, needed, mapping, enabled,
                 blocker: blocker || (section === 'seeds' && delivery.seedIssue) || '' };
         });
         const selected = new Set(rows.flatMap(r => r.enabled));

@@ -8421,6 +8421,104 @@ window.TrellisNarrationRecordings = {
         "dtype": "fp32",
         "speed": 1
       }
+    },
+    {
+      "text": "Choose Visitor, Gardener or Coordinator and review the areas you want to share. Invitations leave ownership unchanged.",
+      "file": "clip-0608.mp3",
+      "duration": 9.24,
+      "bytes": 111213,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Choose Create Garden Project and enter a name.",
+      "file": "clip-0609.mp3",
+      "duration": 4.008,
+      "bytes": 48429,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Project Owners manage every garden and the shared inventory. Use Make Project Owner to give a member the same authority. Older projects keep their separate administrator and garden owner roles.",
+      "file": "clip-0610.mp3",
+      "duration": 14.064,
+      "bytes": 169101,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "New projects share one inventory across all gardens and Project Owners. Earlier projects keep each garden owner's stock separate.",
+      "file": "clip-0611.mp3",
+      "duration": 9.504,
+      "bytes": 114381,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Project Owners manage trades for all gardens in a new project. In earlier projects, the garden owner manages trades. Each approval records who made it.",
+      "file": "clip-0612.mp3",
+      "duration": 11.424,
+      "bytes": 137421,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Publishing uses the saved year plan. Check the pickup dates and available quantities before offering a season.",
+      "file": "clip-0613.mp3",
+      "duration": 8.232,
+      "bytes": 99117,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
+    },
+    {
+      "text": "Under Start from, choose Trellis defaults or a garden template. When search is available, enter a garden, project or community name.",
+      "file": "clip-0614.mp3",
+      "duration": 10.104,
+      "bytes": 121581,
+      "provenance": {
+        "repository": "onnx-community/Kokoro-82M-v1.0-ONNX",
+        "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+        "generator": "kokoro-js@1.2.1",
+        "voice": "am_michael",
+        "dtype": "fp32",
+        "speed": 1
+      }
     }
   ]
 }; // NEW

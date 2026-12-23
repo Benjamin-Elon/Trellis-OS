@@ -2,7 +2,7 @@ import { gardenDraftsDisabled } from './trellis-draft-policy.js'; // CHANGE
 import './trellis-asset-scheme.cjs'; // NEW
 import { prepareExportAssets } from './trellis-export-assets.js'; // NEW
 import { createAssetBroker, saveReceivedAsset } from './trellis-asset-policy.js'; // NEW
-import { readBounded, LIMITS, diagnostic, parseJson, textLimit, validateJson } from './trellis-input-policy.js'; // NEW
+import { readBounded, readPhoto, LIMITS, diagnostic, parseJson, textLimit, validateJson } from './trellis-input-policy.js'; // NEW
 // Trellis changes: file-system/database bridges, file-watch lifecycle management, forked support/update URLs, updater guards, app-info/release metadata.
 /*
  * Trellis update progress change (2026-06-24):
@@ -3037,6 +3037,7 @@ async function getIdentityService() { // NEW
 			if (!lifecycle.acceptsWork || identityRefreshTask || backgroundInitializing) return; // NEW
             void contributionService.poll().catch(() => log.warn('Unable to process a linked contribution request.'));
 			identityRefreshTask = refreshIdentityBackground().then(() => profileSyncService.refresh()).then(() => memberHubService.poll()).then(() => pollExchangeActivity()).then(() => fieldService.refresh())
+                .then(() => inventoryService?.resumeTransfers().catch(() => log.warn('Supply transfers will be checked on the next refresh.')))
                 .then(async () => {
                     if (!identityService.session() || !connectionBrokerUrl()) return;
                     try { await (await getInvitationExchanges()).pollAll(); }
@@ -3263,6 +3264,9 @@ ipcMain.on("rendererReq", async (event, args) => {
 			case 'readFile':
 				ret = await readFile(args.filename, args.encoding);
 				break;
+			case 'readPhoto':
+				ret = await readPhoto(args.filename, appBaseDir);
+				break;
 			case 'clipboardAction':
 				ret = await clipboardAction(args.method, args.data);
 				break;
@@ -3433,7 +3437,10 @@ ipcMain.on("rendererReq", async (event, args) => {
 			case 'trellisGardenCommunities': { // NEW
 				await getIdentityService(); // NEW
 				if (!['membership', 'coordination', 'list', 'create', 'update', 'addGarden', 'decideAdmission', 'detachGarden', 'describeGarden', 'setAdministrators', 'requestAccess', 'decideAccess', 'listRequests', 'requestBackup', 'decideBackup', 'listBackups', 'listDirectoryReviews', 'resolveDirectoryReview', 'image', 'browse'].includes(args.method)) throw new Error('Unsupported garden community operation.'); // NEW
-				ret = await marketplaceRequest(args, () => gardenCommunityService[args.method](args.payload || {})); if (args.method !== 'list' && !(args.method === 'membership' && (!args.payload?.operation || args.payload.operation === 'status'))) memberHubService?.invalidate(identityService.session()?.identityId); break; // CHANGE // NEW
+				ret = await marketplaceRequest(args, () => gardenCommunityService[args.method](args.payload || {}));
+				const prefetch = args.method === 'browse' && args.payload?.prefetch === true;
+				if (!prefetch && args.method !== 'list' && !(args.method === 'membership' && (!args.payload?.operation || args.payload.operation === 'status'))) memberHubService?.invalidate(identityService.session()?.identityId);
+				break;
 			} // NEW
 			case 'trellisGardenLibrary': { // NEW
 				await getIdentityService();
@@ -3594,6 +3601,11 @@ ipcMain.on("rendererReq", async (event, args) => {
 	}
 	catch (e) {
 		// Electron drops custom Error properties during structured cloning.
+		if (args.action === 'readPhoto') {
+			const details = diagnostic(e);
+			replyToLiveFrame(event, 'mainResp', { error: true, msg: details.reason, e: details, reqId: args.reqId });
+			return;
+		}
 		const changedPage = args.action === 'trellisGardenCommunities' && args.method === 'browse' && e.code === 'PROOF_ROOT_CHANGED';
 		replyToLiveFrame(event, 'mainResp', { error: true, msg: e.message, e: changedPage ? { code: e.code } : ['trellisExchange', 'trellisMemberHub', 'trellisJournal', 'trellisEvents'].includes(args.action) ? { code: /^[A-Z][A-Z0-9_]{0,80}$/.test(e.code || '') ? e.code : args.action === 'trellisMemberHub' ? 'MEMBER_OUTCOME_UNCERTAIN' : args.action === 'trellisJournal' ? 'JOURNAL_OUTCOME_UNCERTAIN' : args.action === 'trellisEvents' ? 'EVENTS_OUTCOME_UNCERTAIN' : 'EXCHANGE_OUTCOME_UNCERTAIN' } : e, reqId: args.reqId });
 	} finally { // CHANGE

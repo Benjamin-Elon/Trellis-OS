@@ -38,8 +38,18 @@ async function main() { // NEW
     await service.saveDraft({ owner: community, entryId: 'cover', expectedRevision: 0, publishCover: true, content: { title: 'Community images', body: '', photos: [{ asset: coverMedia.asset, thumbnail: coverMedia.thumbnail, caption: '', alt: 'Community cover', shape: 'square', editing: { source: coverMedia.source, centerX:.5, centerY:.5, zoom:1 } }] } }); // NEW
     ipcMain.on('trellisPreferenceSession', event => { event.returnValue = null; }); // NEW
     identityId = 'reader'; await service.read({ owner: project }); identityId = 'alice'; // NEW: establish history before subsequent new posts.
+    const { readPhoto } = await import('../../src/main/trellis-input-policy.js');
+    const picked = path.join(root, 'Community.JPG');
+    await fs.writeFile(picked, require('./project-images.cjs').noMetadata);
     ipcMain.on('rendererReq', async (event, args) => { // NEW
-        try { if (args.action !== 'trellisJournal' || !['summary','markRead','markAllRead','read','list','entry','upload','media','saveDraft','publish','unpublish','remove','operationStatus','recovery'].includes(args.method)) throw Error('Unexpected test IPC'); const data = await service[args.method](args.payload); event.reply('mainResp', { reqId: args.reqId, data }); } // CHANGE
+        try {
+            const reply = data => event.reply('mainResp', { reqId: args.reqId, data });
+            if (args.action === 'getPicturesFolder') return reply(root);
+            if (args.action === 'showOpenDialog') return reply([picked]);
+            if (args.action === 'readPhoto' && args.filename === picked) return reply(await readPhoto(picked, native));
+            if (args.action !== 'trellisJournal' || !['summary','markRead','markAllRead','read','list','entry','upload','media','saveDraft','publish','unpublish','remove','operationStatus','recovery'].includes(args.method)) throw Error('Unexpected test IPC');
+            reply(await service[args.method](args.payload));
+        }
         catch (error) { event.reply('mainResp', { reqId: args.reqId, error: true, msg: error.message, e: { code: error.code } }); } // NEW
     }); // NEW
     const url = relative => pathToFileURL(path.join(web, relative)).href; // NEW
@@ -88,7 +98,16 @@ async function main() { // NEW
     await run('TrellisJournal.show({owner:{kind:"community",id:"neighborhood"},name:"Neighborhood gardens",identityId:"alice"});void 0'); // NEW
     await wait('document.querySelector(".trellis-journal-feed")?.textContent.includes("Putting the beds")', 'community journal'); await capture('community-journal.png'); // NEW
     await click('Manage images'); await wait('document.querySelectorAll(".trellis-journal-image-manager .trellis-avatar-control").length===2', 'community image controls'); await capture('community-image-manager.png'); // NEW
-    await run('document.querySelector(".trellis-project-image-thumbnail .trellis-avatar-edit").click();void 0'); // NEW
+    for (const target of ['full', 'thumbnail']) {
+        const selector = '.trellis-project-image-' + target + ' .trellis-avatar-control';
+        await run(`document.querySelector('${selector}').click()`);
+        await wait(`document.querySelector('${selector}').trellisAvatarEdit?.image?.naturalWidth === 1`, target + ' JPEG import');
+        await run('document.querySelector("[data-avatar-action=save]").click()');
+        await wait('!document.querySelector(".trellis-avatar-editor")', target + ' JPEG saved');
+        await run(`document.querySelector('.trellis-project-image-${target} .trellis-avatar-edit').click()`);
+        await wait(`document.querySelector('${selector}').trellisAvatarEdit?.image?.naturalWidth === 1`, target + ' JPEG reopened');
+        if (target === 'full') await run('document.querySelector("[data-avatar-action=cancel]").click()');
+    }
     await wait('!!document.querySelector(".trellis-project-image-thumbnail .trellis-avatar-control").trellisAvatarEdit?.image', 'community thumbnail source'); // NEW
     await run('document.querySelector("[data-avatar-shape=hexagon]").click();document.querySelector("[data-avatar-action=save]").click();void 0'); // NEW
     await wait('!document.querySelector(".trellis-avatar-editor")', 'community thumbnail accepted'); // NEW

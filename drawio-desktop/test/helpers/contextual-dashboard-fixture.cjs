@@ -4,7 +4,7 @@ const { exchangeDashboardSource } = require('./exchange-dashboard-harness.cjs');
 function contextualDashboardSource() { // CHANGE
     const text = fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Garden_Dashboard.js'), 'utf8'); // CHANGE
     const declarations = parse(text).program.body[0].expression.arguments[0].body.body; // CHANGE
-    const names = ['refreshToolbarHelp', 'setToolbarControlVisible', 'setGardenActionControlsDisabled', 'setYearActionControlsDisabled', 'renderToolbarAvailability', 'renderBlankViewportToolbar', 'renderViewportToolbar', 'setButtonDisabled']; // CHANGE
+    const names = ['trellisUsersApi', 'invitationGarden', 'refreshToolbarHelp', 'setToolbarControlVisible', 'setGardenActionControlsDisabled', 'setYearActionControlsDisabled', 'renderToolbarAvailability', 'renderBlankViewportToolbar', 'renderViewportToolbar', 'setButtonDisabled']; // CHANGE
     const functions = names.map(name => { const node = declarations.find(node => node.type === 'FunctionDeclaration' && node.id.name === name); if (!node) throw new Error('Missing dashboard renderer: ' + name); return text.slice(node.start, node.end); }); // CHANGE
     const allocationTitle = declarations.find(node => node.type === 'VariableDeclaration' && node.declarations.some(declaration => declaration.id.name === 'ALLOCATE_NO_PLAN_TITLE')); // CHANGE: include the production renderer's tooltip constant.
     functions.unshift(text.slice(allocationTitle.start, allocationTitle.end)); // CHANGE
@@ -12,6 +12,7 @@ function contextualDashboardSource() { // CHANGE
     const original = exchangeDashboardSource(); if (!original.includes(placeholder)) throw new Error('Toolbar fixture boundary changed.'); // CHANGE
     return original.replace(placeholder, functions.join('\n') + ` // CHANGE
         let workspace = 'garden'; const WORKSPACE_DISABLED_TITLE = 'Return to Garden workspace before using garden tools.'; // CHANGE: shared toolbar fixture owns the pending flash map.
+        function collectGardenModules() { return window.testGardens || []; }
         function gardenLabel(cell) { return cell.name || 'Fixture garden'; } function getToolbarYear() { return 2026; } function getModuleCurrentYear() { return 2026; } function getActiveWorkspaceForSelection() { return workspace; } // CHANGE
         function taskManagerApi() { return { setActiveDashboardContext() {}, listBoardsForGarden: () => window.contextualBoards || [], unseenCreatedSummaryForGarden: () => ({ hidden: true, total: 0, boards: [] }) }; } // CHANGE
         function selectedTaskBoardIdForGarden(_garden, boards) { return boards[0]?.id || ''; } function selectedTaskBoardIdForSelection() { return ''; } // CHANGE

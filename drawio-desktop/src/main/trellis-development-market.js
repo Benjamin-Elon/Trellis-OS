@@ -1,9 +1,10 @@
 /** UI-facing local records only. Native replication, notifications and authority lookups keep their original services. */
 import { existsSync, mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { digest, inspectDiagram } from './trellis-share-protocol.js';
 import { projectPreviewModel } from './trellis-project-preview.js';
-import { createGardens, metadata, projectXml, saveProject, projectsOf, requireThat } from './trellis-development-gardens.js';
+import { createGardens, addPublicGardens, metadata, projectXml, saveProject, projectsOf, directoryProjects, requireThat } from './trellis-development-gardens.js';
 import { seedTrades, linkInventory, trades, activity, deliveries, listings, readAgreement, tradeCommand } from './trellis-development-trades.js';
 import { inventoryList, stock, procurement, cataloguePage, supplyAction, linkedProcurement, linkedSupplyAction, withCommitments } from './trellis-development-supplies.js';
 import { seedShares, shareAdapter, shareActivity, shareAction, preview } from './trellis-development-shares.js';
@@ -24,9 +25,31 @@ export function populate(identityId, now = Date.now()) {
     return state;
 }
 
-function libraryCommunities(state) {
-    return state.communities.map(c => ({ ...c, gardens: projectsOf(state, c.id).map(p => ({ ...metadata(state, p), communityName: c.name })) }));
+function libraryCommunities(state, scope) {
+    const gardens = scope === 'accessible' ? projectsOf : directoryProjects;
+    return state.communities.map(c => {
+        // The directory keeps coordinates on homeCity, separate from the community label.
+        const { name, region, country } = c.homeLocation;
+        const homeLocation = { kind: 'city', cityId: c.id + '-city', name, region, country };
+        return { ...c, homeLocation, homeCity: { ...c.homeLocation, cityId: homeLocation.cityId },
+            gardens: gardens(state, c.id).map(p => ({ ...metadata(state, p), communityName: c.name })) };
+    });
 }
+
+function requestAccess(state, { communityId, diagramId, preset = 'gardener', note = '' }) {
+    const garden = state.publicGardens?.find(p => p.diagramId === diagramId && p.communityId === communityId);
+    requireThat(garden, 'Choose an unjoined garden in this community.');
+    requireThat(['visitor', 'gardener', 'coordinator'].includes(preset) && typeof note === 'string' && note.length <= 4000,
+        'Choose a role and enter a note of up to 4,000 characters.');
+    let request = state.accessRequests.find(row => row.diagramId === diagramId);
+    if (!request) {
+        request = { id: 'dev-access-' + randomUUID(), communityId, diagramId, gardenName: garden.name,
+            requesterIdentityId: state.identityId, requesterName: 'You', preset, note, status: 'pending', canDecide: false, scopes: [] };
+        state.accessRequests.push(request);
+    }
+    return { ok: true, id: request.id, status: request.status };
+}
+
 function merge(base, extra, keys) {
     const result = { ...base };
     for (const key of keys) result[key] = [...(base[key] || []), ...extra[key]];
@@ -126,15 +149,25 @@ async function dispatch(ctx, action, method, input, live, onDirectory) {
     const { state } = ctx;
     const p = ctx.project(input.diagramId || input.garden?.diagramId || input.projectId);
     const local = ctx.hasCommunity(input.communityId);
+    if (action === 'trellisGardenCommunities' && method === 'requestAccess' && (local || localId(input.diagramId))) {
+        return requestAccess(state, input);
+    }
+    // A directory entry is never an editor, stock, matching or publishing source.
+    for (const id of [input.diagramId, input.projectId, input.garden?.diagramId, input.data?.garden?.diagramId]) {
+        if (typeof id === 'string' && id.startsWith('dev-plot-')) requireThat(ctx.hasProject(id), 'This garden is not joined.');
+    }
     switch (action) {
     case 'trellisGardenCommunities':
         if (method === 'browse') return ctx.communitiesService.browse(input, libraryCommunities(state));
-        if (method === 'list' && !input.collection) return merge(await live(), { communities: libraryCommunities(state) }, ['communities']);
+        if (method === 'list' && !input.collection) return merge(await live(), { communities: libraryCommunities(state, input.scope) }, ['communities']);
+        if (method === 'listRequests' && state.accessRequests?.length) return merge(await live(), { requests: state.accessRequests }, ['requests']);
+        if (method === 'decideAccess') requireThat(!String(input.requestId).startsWith('dev-access-'), 'Only the grower can decide this request.');
         break;
     case 'trellisGardenLibrary':
         if (method === 'list') {
             const extra = state.projects.filter(p => (!input.diagramId || input.diagramId === p.diagramId) && (!input.diagramIds || input.diagramIds.includes(p.diagramId)));
-            const base = p ? {} : await live();
+            const generatedOnly = input.diagramIds?.length && input.diagramIds.every(localId);
+            const base = p || generatedOnly ? {} : await live();
             return merge(base, { gardens: extra.map(p => metadata(state, p)) }, ['gardens']);
         }
         if (p && method === 'prepareOpen') {
@@ -182,6 +215,7 @@ async function dispatch(ctx, action, method, input, live, onDirectory) {
 }
 
 function mutates(action, method, input) {
+    if (action === 'trellisGardenCommunities') return method === 'requestAccess';
     if (action === 'trellisMemberHub') return ['send', 'markRead', 'setMuted', 'renameConversation'].includes(method) || !!input.change;
     return ['command', 'saveLocalProject', 'saveSeeds', 'savePlan', 'saveEquipment', 'procurementCommand', 'procurementPublish',
         'ackActivity', 'markRead', 'contact', 'announce'].includes(method) || method === 'settings' && (input.preferences || input.farm) ||
@@ -224,9 +258,10 @@ export function createDevelopmentMarket({ Database, root, mode, identities, inve
             }
             const fresh = !current || setup === 'reset';
             if (fresh) current = populate(identityId);
+            const upgraded = !fresh && setup === 'populate' && addPublicGardens(current);
             const linked = await linkInventory(current, inventory, check);
             check();
-            if (fresh || linked) save();
+            if (fresh || upgraded || linked) save();
             active = session;
             setup = null;
         }
@@ -237,11 +272,13 @@ export function createDevelopmentMarket({ Database, root, mode, identities, inve
             communities: state.communities, preferences: state.preferences, deliveries: id => deliveries(state, id),
             async readStock(garden) {
                 const p = project(garden.diagramId);
+                requireThat(p || !localId(garden.diagramId), 'This garden is not joined.');
                 return p ? stock(state, p, garden) : withCommitments(state, garden.diagramId, await inventory.read({ garden }));
             },
             link: id => state.linked.find(row => row.garden.diagramId === id),
             procurement(input, activity) {
                 const p = project(input.garden.diagramId);
+                requireThat(p || !localId(input.garden.diagramId), 'This garden is not joined.');
                 return p ? procurement(state, p, input) : linkedProcurement(ctx, ctx.link(input.garden.diagramId), input, activity);
             },
             directory(id) { if (!cache.has(id)) cache.set(id, listings(state, id)); return cache.get(id); } };

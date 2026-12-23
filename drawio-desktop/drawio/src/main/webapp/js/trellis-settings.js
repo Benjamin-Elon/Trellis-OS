@@ -111,6 +111,25 @@
         refresh(); // NEW
         return { refresh, dispose() { close(); disposed = true; for (const [target, name, handler, capture] of events) target.removeEventListener(name, handler, capture); picker?.removeListener(onPickerChange); root.mxEvent?.release?.(popover); popover.remove(); } }; // NEW
     } // NEW
+    /** Shared by Add Garden and first settings. Only authorized templates can be copied. */
+    function gardenSourcePicker() {
+        const picker = root.TrellisGardenPicker.single('Start from'), choices = new Map();
+        const { control } = picker;
+        const options = { defaults: 'Trellis defaults', grouped: true };
+        picker.setOptions([], options);
+        picker.setValue('');
+        control.disabled = true;
+        async function populate(sources) {
+            for (const template of sources) choices.set(JSON.stringify(template.source), template);
+            const communities = choices.size ? await root.TrellisGardenPicker.directory() : [];
+            picker.setOptions(Array.from(choices, ([key, template]) => ({
+                key, diagramId: template.source.diagramId, projectName: template.projectName || 'Current project',
+                name: template.gardenName || template.name
+            })), { ...options, communities });
+            control.disabled = false;
+        }
+        return { control, populate, close: picker.close, get selected() { return choices.get(control.value); } };
+    }
     /** Layout only: action colors remain owned by the shared semantic button contract. */ // NEW
     function installStyles() { // NEW
         if (document.getElementById('trellis-settings-style')) return; // NEW
@@ -474,5 +493,5 @@
         const shell = create(ui, { project: false }); shell.footer.append(button('Cancel', () => ui.hideDialog(), 'close'), button('OK', () => ui.hideDialog(), 'add')); // NEW
         ui.showDialog(shell.div, 700, Math.min(730, root.innerHeight - 120), true, true, () => shell.dispose()); shell.activate('preferences'); // NEW
     } // NEW
-    root.TrellisSettings = Object.freeze({ create, open }); // NEW
+    root.TrellisSettings = Object.freeze({ create, open, gardenSourcePicker });
 })(window); // NEW

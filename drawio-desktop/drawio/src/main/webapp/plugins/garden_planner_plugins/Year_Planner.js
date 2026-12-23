@@ -2363,7 +2363,7 @@ Draw.loadPlugin(function (ui) {
                  // NEW
                 kind: 'year-planner', title: 'Year plan', isDirty: () => !!state.baselineSnapshot && (YearPlanDashboard.isDirty(state, plan) || plannerRawInput), targets: [JSON.stringify([plannerPage, cellStableId(moduleCell)])], // CHANGE
                 recovery: { // CHANGE
-                    key: descriptor => JSON.stringify(['year-planner', descriptor.pageId, descriptor.targetId, descriptor.year]), descriptor: () => ({ kind: 'year-planner', pageId: plannerPage, targetId: cellStableId(moduleCell), year: currentYear, ownerWorkspace: !!plannerWorkspace, ownerUserId: plannerActor }), // CHANGE
+                    key: descriptor => JSON.stringify(['year-planner', descriptor.pageId, descriptor.targetId, descriptor.year]), descriptor: () => ({ kind: 'year-planner', pageId: plannerPage, targetId: cellStableId(moduleCell), year: currentYear, ownerWorkspace: !!plannerWorkspace, ownerUserId: graph.__trellisUsers?.usesProjectOwnership?.() ? '' : plannerActor }), // CHANGE
                     label: descriptor => 'Year plan · ' + (model.getCell(descriptor.targetId)?.getAttribute('label') || descriptor.targetId) + ' · ' + descriptor.year, source: yearPlanRecoverySource, fingerprint: yearPlanRecoveryFingerprint, open: openYearPlanRecovery, checkpoint() { plannerRawInput = false; }, // CHANGE
                     capture: () => ({ plan: PlanSchema.clonePlain(plan), fields: capturePlannerFields(), selectedCropId: state.selectedCropId, activeTab: state.activeTab, activeSectionTab: state.activeSectionTab }), // CHANGE
                     async restore(draft) { // CHANGE
@@ -6197,7 +6197,7 @@ Draw.loadPlugin(function (ui) {
                 if (!commercialToggle) return; // NEW
                 const policy = window.TrellisProjectLicense, year = policy.currentYear(), historical = currentYear < year, editable = plannerCanEdit() && !!window.TrellisProjectLocation?.canEdit(ui); // NEW
                 commercialToggle.update(policy.commercialEnabled(ui, currentYear), changingCommercialMode || historical || !editable); // NEW
-                const note = historical ? 'Commercial mode for ' + currentYear + ' is preserved. Past-year mode cannot be changed.' : 'Applies to every garden from ' + year + ' onward.' + (!editable ? ' Only a project administrator in an editable project may change this mode.' : ''); // NEW
+                const note = historical ? 'Commercial mode for ' + currentYear + ' is preserved. Past-year mode cannot be changed.' : 'Applies to every garden from ' + year + ' onward.' + (!editable ? (graph.__trellisUsers?.usesProjectOwnership?.() ? ' Only Project Owners can change this mode in an editable project.' : ' Only a project administrator in an editable project may change this mode.') : ''); // NEW
                 if (commercialNote.textContent !== note) commercialNote.textContent = note; // NEW
             } // NEW
             /** Hide retained commercial sections while preserving the calculation and mutation guards. */ // CHANGE
@@ -6476,6 +6476,23 @@ Draw.loadPlugin(function (ui) {
                 methodDiagnostic.style.cssText = `color:var(--trellis-red,${YP_COLORS.danger});font-size:11px;margin-top:4px;`;
                 const methodHost = document.createElement("div");
                 methodHost.appendChild(method); methodHost.appendChild(methodDiagnostic);
+                if (graph.__trellisUsers?.usesProjectOwnership?.()) {
+                    const variant = mkInput("text", crop.variant || "");
+                    variant.setAttribute("aria-label", "Starter stock variant");
+                    variant.placeholder = "Stock variant (optional)";
+                    variant.maxLength = 100;
+                    variant.style.width = "100%";
+                    const showVariant = () => variant.hidden = window.TrellisProcurementCore?.material(crop.method) !== "starters";
+                    variant.addEventListener("input", () => {
+                        const name = variant.value.trim();
+                        if (name) crop.variant = name;
+                        else delete crop.variant;
+                        debounceRefresh();
+                    });
+                    method.addEventListener("change", () => queueMicrotask(showVariant));
+                    showVariant();
+                    methodHost.appendChild(variant);
+                }
                 const harvestSource = mkSelect(harvestWindowSourceOptions(), crop.harvestWindowSource || "manual");
                 harvestSource.style.width = "100%";
                 harvestSource.title = "Choose harvest dates estimated from the feasible sowing season, read from existing garden plantings, or entered manually.";

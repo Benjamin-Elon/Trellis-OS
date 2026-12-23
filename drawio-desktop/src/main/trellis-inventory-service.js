@@ -1,4 +1,7 @@
 /** Authenticated garden inventory access through the existing collaboration facade. */ // NEW
+import { availableSupplies, transferNeeds, selectSupplies, settleTransfer, transferBill } from './trellis-supply-transfers.js';
+import { materialNeeds, orderSuggestion, supplyBook } from './trellis-supplies.js';
+import { managesGarden } from './trellis-project-ownership.js';
 import { F, farmFor, place, receivingFor } from './trellis-fulfillment-service.js';
 import { createSupplierMatching } from './trellis-supplier-matching.js';
 import { canonical } from './trellis-share-protocol.js';
@@ -22,7 +25,7 @@ export function createInventoryService({ identities, library, communities, readS
     function assertSession(login) { const current = identities.session(); if (current?.identityId !== login.identityId || current.generation !== login.generation) throw new Error('Your identity changed. Reopen Inventories.'); } // NEW
     async function access(ref, operation, farmSettings = false) { // NEW
         const login = await session(); // NEW
-        if (!ref || typeof ref.diagramId !== 'string' || typeof ref.gardenId !== 'string' && ref.ownerIdentityId !== login.identityId || ref.ownerIdentityId !== undefined && ref.ownerIdentityId !== login.identityId || typeof (ref.pageId || '') !== 'string') throw new Error('Choose your project-owner inventory or an owned garden.'); // CHANGE // NEW
+        if (!ref || typeof ref.diagramId !== 'string' || typeof ref.gardenId !== 'string' && ref.ownerIdentityId !== login.identityId || ref.ownerIdentityId !== undefined && ref.ownerIdentityId !== login.identityId || typeof (ref.pageId || '') !== 'string') throw new Error('Choose an inventory or a garden you manage.'); // CHANGE // NEW
         const located = await library.communitySource(login.identityId, ref.diagramId); // NEW
         if (!located) throw new Error('The garden project is not in your library.'); // NEW
         const canvases = await located.daemon.listCanvases(), canvas = canvases.find(row => row.shareId === located.entry.shareId && row.available); // NEW
@@ -35,28 +38,29 @@ export function createInventoryService({ identities, library, communities, readS
             if (typeof accepted.xml !== 'string') throw new Error('The accepted garden state is unavailable.'); // NEW
             const state = inspectDiagram(accepted.xml), page = state.document.pages.find(page => (page.container?.getAttribute('id') || '') === (ref.pageId || '')); // NEW
             const workspaceTarget = !ref.gardenId && ref.ownerIdentityId === login.identityId; // CHANGE
-            const matches = state.cells.filter(cell => (workspaceTarget ? cell.node.getAttribute('trellis_owner_user_id') === located.entry.workerId : cell.node.ownerDocument === page?.doc && cell.id === ref.gardenId) && (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')); // CHANGE // NEW
+            const matches = state.cells.filter(cell => (workspaceTarget ? state.store.projectOwnership === 1 || cell.node.getAttribute('trellis_owner_user_id') === located.entry.workerId : cell.node.ownerDocument === page?.doc && cell.id === ref.gardenId) && (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')); // CHANGE // NEW
             if (!workspaceTarget && matches.length !== 1) throw new Error('The garden is missing or ambiguous.'); // CHANGE: accounts remain manageable after their last physical garden is removed. // NEW
             const user = state.store.users?.find(row => row.id === located.entry.workerId && row.portableIdentityId === login.identityId && !row.disabled); // NEW
             if (!user) throw new Error('Active garden membership is required.'); // NEW
             const snapshot = permissionSnapshot(state), key = JSON.stringify([ref.pageId || '', ref.gardenId]); // NEW
-            const can = action => workspaceTarget ? action === 'manage_inventory' : permissions.authorize(snapshot, user.id, action, key, Date.now()).allowed; // CHANGE // NEW
+            const can = action => workspaceTarget ? action === 'manage_inventory' && (state.store.projectOwnership !== 1 || !!user.admin) : permissions.authorize(snapshot, user.id, action, key, Date.now()).allowed; // CHANGE // NEW
             if (!hasCanvasAccess(state, user.id)) throw new Error('Garden access denied.'); // NEW
             const context = { login, user, state, cell: matches[0], can, ref, accepted, canvas, daemon: located.daemon, caller }; // NEW
             const referenceRaw = matches[0]?.node.getAttribute(referenceCore.ATTR), folder = path.dirname(canvas.path); // CHANGE
             context.references = referenceRaw ? await projectReference(referenceRaw, folder) : null; // CHANGE
             if (can('manage_inventory')) { // CHANGE
-                const references = new Set(state.cells.filter(cell => cell.node.getAttribute('trellis_owner_user_id') === user.id && (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')).map(cell => cell.node.getAttribute(referenceCore.ATTR)).filter(Boolean)); // CHANGE
+                const references = new Set(state.cells.filter(cell => managesGarden(state.store, user, cell.node) && (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')).map(cell => cell.node.getAttribute(referenceCore.ATTR)).filter(Boolean)); // CHANGE
                 context.workspaceReferences = await Promise.all([...references].map(raw => raw === referenceRaw ? context.references : projectReference(raw, folder))); // CHANGE
             } // CHANGE // CHANGE: read-only inventory consumers receive the same verified definitions as the editor.
             assertSession(login); // NEW
-            if (can('manage_inventory')) context.workspace = ownerWorkspace; // CHANGE: only the selected garden's owner can open its private account.
+            if (can('manage_inventory')) context.workspace = ownerWorkspace;
+            else if (farmSettings) context.workspace = { farm: ownerWorkspace.farm }; // CHANGE: only the selected garden's owner can open its private account.
             const result = await operation(context); // NEW
             assertSession(login); // NEW // NEW
             return result; // NEW
         } finally { located.daemon.forgetContext(caller); } // NEW
     } // NEW
-    function seedState(context) { if (!context.workspace) throw new Error('Only the owner may read the shared inventory.'); return seeds.normalize(context.workspace.value.seeds); } // NEW
+    function seedState(context) { if (!context.workspace) throw new Error(context.state.store.projectOwnership === 1 ? 'Only Project Owners can read the project inventory.' : 'Only the owner may read the shared inventory.'); return seeds.normalize(context.workspace.value.seeds); } // NEW
     async function list() { // NEW
         const login = await session(), projects = await library.list(), gardens = [], inventories = [], errors = [...(projects.errors || [])], authorityProjects = [], catalogComplete = errors.length === 0; // CHANGE
         for (const entry of projects.gardens) { // CHANGE: distinguish unknown authority from a confirmed absence of rights.
@@ -67,13 +71,14 @@ export function createInventoryService({ identities, library, communities, readS
                 authority.complete = true; // NEW
                 if (!user || !hasCanvasAccess(state, user.id)) continue; // NEW
                 const location=place(entry.summary?.moduleCities?.[0]);
-                inventories.push({ diagramId: entry.diagramId, ...(location?{location}:{}), ownerIdentityId: login.identityId, name: entry.name + ' / My inventory' }); // CHANGE: inventory ownership is independent of whether a garden still exists.
+                if (state.store.projectOwnership !== 1 || user.admin) inventories.push({ diagramId: entry.diagramId, ...(state.store.projectOwnership === 1 ? { unified: true, projectName: entry.name } : {}), ...(location?{location}:{}), ownerIdentityId: login.identityId, name: entry.name + (state.store.projectOwnership === 1 ? ' / Project inventory' : ' / My inventory') }); // CHANGE: inventory ownership is independent of whether a garden still exists.
                 const policy = permissionSnapshot(state); // NEW
                 for (const cell of state.cells.filter(cell => cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')) { // NEW
                     const pageId = state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW
                     const key = JSON.stringify([pageId, cell.id]); // CHANGE
                     const can = action => permissions.authorize(policy, user.id, action, key, Date.now()).allowed; // NEW: each business guide consumes its own native permission decision.
-                    gardens.push({ diagramId: entry.diagramId, pageId, gardenId: cell.id, name: entry.name + ' / ' + (cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id), selfCreated: cell.node.getAttribute('createdByUserId') === user.id && cell.node.getAttribute('trellis_owner_user_id') === user.id, canTrade: can('manage_seed_exchange'), canManageCsa: can('manage_csa'), canPublishCsa: can('publish_csa') }); // CHANGE: no private inventory content enters the summary.
+                    const gardenName = cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id;
+                    gardens.push({ diagramId: entry.diagramId, pageId, gardenId: cell.id, projectName: entry.projectName || entry.name, gardenName, name: entry.name + ' / ' + gardenName, selfCreated: cell.node.getAttribute('createdByUserId') === user.id && managesGarden(state.store, user, cell.node), canTrade: can('manage_seed_exchange'), canManageCsa: can('manage_csa'), canPublishCsa: can('publish_csa') }); // CHANGE: no private inventory content enters the summary.
                 } // NEW
             } catch (error) { authority.complete = false; errors.push({ diagramId: entry.diagramId, message: error.message }); } // CHANGE
         } // NEW
@@ -85,7 +90,7 @@ export function createInventoryService({ identities, library, communities, readS
             const protection = seeds.planningStatus(inventory, plans, context.workspaceReferences); // CHANGE
             const equipment = globalThis.TrellisOwnerWorkspaceCore.equipmentView(context.workspace.value, context.workspaceReferences); // CHANGE
             const equipmentGardens = context.state.cells.filter(cell =>
-                cell.node.getAttribute('trellis_owner_user_id') === context.user.id && cell.node.hasAttribute(referenceCore.ATTR) &&
+                managesGarden(context.state.store, context.user, cell.node) && cell.node.hasAttribute(referenceCore.ATTR) &&
                 (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1')
             ).map(cell => ({
                 diagramId: input.garden.diagramId, gardenId: cell.id,
@@ -106,7 +111,7 @@ export function createInventoryService({ identities, library, communities, readS
         return access(input.garden, async context => { // CHANGE
             if (expectedSession) assertSession(expectedSession);
             if (input.transfer === true && expectedSession && !context.can('manage_seed_exchange')) throw Error('Reopen this garden to check trading permissions.');
-            if (!context.can('manage_inventory')) throw new Error('Only the owner may manage the shared workspace.'); // CHANGE
+            if (!context.can('manage_inventory')) throw new Error(context.state.store.projectOwnership === 1 ? 'Only Project Owners can manage the project inventory.' : 'Only the owner may manage the shared workspace.'); // CHANGE
             const operationId = input.operationId || 'workspace-edit-' + crypto.createHash('sha256').update(referenceCore.canonical({ owner: context.workspace.owner, baseRevision: input.baseRevision, command })).digest('hex'); // CHANGE
             return context.daemon.workspaceAction(context.caller, { shareId: context.canvas.shareId, command, baseRevision: input.baseRevision, operationId }, () => assertSession(context.login)); // CHANGE
         }); // CHANGE
@@ -123,8 +128,8 @@ export function createInventoryService({ identities, library, communities, readS
     async function approveEquipment(input) {
         return access(input.garden, async context => {
             const { user, cell, workspace, references: base, workspaceReferences, canvas, state } = context;
-            if (!input.garden.gardenId || !workspace || !base || cell.node.getAttribute('trellis_owner_user_id') !== user.id)
-                throw Error('Only the selected garden owner may approve equipment definitions.');
+            if (!input.garden.gardenId || !workspace || !base || !managesGarden(state.store, user, cell.node))
+                throw Error(state.store.projectOwnership === 1 ? 'Only Project Owners can approve equipment definitions.' : 'Only the selected garden owner may approve equipment definitions.');
             if (workspace.revision !== input.baseRevision || base.current !== input.manifest)
                 throw Error('The inventory or garden changed. Refresh the review before approving.');
             const C = referenceCore;
@@ -229,9 +234,108 @@ export function createInventoryService({ identities, library, communities, readS
         }); // NEW
     } // NEW
     /** Read a single accepted owner snapshot; public catalogues are separate from private stock and orders. */ // NEW
+    function transferTransport(login) {
+        const ref = diagramId => ({ diagramId, ownerIdentityId: login.identityId });
+        return {
+            read: project => access(ref(project), async ctx => {
+                assertSession(login);
+                if (!ctx.workspace || !ctx.user.admin || ctx.state.store.projectOwnership !== 1)
+                    throw Error('Choose two unified projects you currently own.');
+                return { revision: ctx.workspace.revision, transfers: ctx.workspace.value.supplies?.transfers || [] };
+            }),
+            write: (project, action, ticket, baseRevision) => writeWorkspace({
+                garden:ref(project), baseRevision,
+                operationId:ticket.id + '-' + action + '-' + crypto.createHash('sha256').update(String(baseRevision)).digest('hex').slice(0,16)
+            }, { kind:'supply-transfer', action, ticket }, login)
+        };
+    }
+
+    const checking = new Map();
+    async function recover(ticket, login) {
+        const key = JSON.stringify([login.identityId, login.generation, ticket.id]);
+        if (!checking.has(key)) checking.set(key, settleTransfer(ticket, transferTransport(login), true).finally(() => checking.delete(key)));
+        return checking.get(key);
+    }
+    // Other approved devices can finish an accepted transfer without the
+    // original window. Background sync is serialized by the application.
+    let nextTransferCheck = 0;
+    async function resumeTransfers() {
+        if (!identities.session() || Date.now() < nextTransferCheck) return;
+        nextTransferCheck = Date.now() + 120000;
+        const login = await session(), io = transferTransport(login);
+        const projects = (await list()).inventories.filter(item => item.unified);
+        if (projects.length < 2) return;
+        for (const project of projects) {
+            assertSession(login);
+            const state = await io.read(project.diagramId).catch(() => null);
+            for (const row of state?.transfers || []) {
+                if (row.state !== 'pending' || !projects.some(p => p.diagramId === row.ticket.from)) continue;
+                // Transient failures remain discoverable in Supplies on both restart and reconnect.
+                await recover(row.ticket,login).catch(() => {});
+            }
+        }
+    }
+
+    async function transfer(input) {
+        const login = await session(), to = input.garden.diagramId, data = input.data, from = data.from, year = input.year;
+        if (!from || to === from) throw Error('Choose a different project you own.');
+        const io = transferTransport(login), target = await io.read(to);
+        const id = 'transfer-' + crypto.createHash('sha256').update(canonical([login.identityId,to,data.requestId || ''])).digest('hex');
+        let declined = false;
+        if (input.action === 'transfer.confirm') {
+            if (typeof data.requestId !== 'string' || !data.requestId || data.requestId.length > 128) throw Error('Missing transfer identity.');
+            const prior = target.transfers.find(t => t.id === id);
+            if (prior) {
+                const original = prior.ticket;
+                if (original.from !== from || original.year !== year || canonical(data.lines) !== canonical(original.lines.map(({ id, quantity }) => ({ id, quantity }))))
+                    throw Error('This transfer ID has different contents. Review the original transfer.');
+                if (prior.state === 'received') return prior;
+                if (prior.state !== 'cancelled') return recover(original,login);
+                declined = true;
+            }
+        }
+        const details = await procurementRead(input);
+        const needs = transferNeeds(details.bom, details.landscape);
+        const source = await access({ diagramId: from, ownerIdentityId:login.identityId }, async ctx => {
+            if (!ctx.workspace || !ctx.user.admin || ctx.state.store.projectOwnership !== 1) throw Error('Choose a project you own.');
+            const xml = await portableProjectXml(ctx.accepted.xml, path.dirname(ctx.canvas.path));
+            return { revision:ctx.workspace.revision, offers:availableSupplies(ctx.workspace.value,xml,year,ctx.workspaceReferences) };
+        });
+        assertSession(login);
+        // Design edits can change protected quantities without changing a stock entry.
+        const reviewRevision = crypto.createHash('sha256').update(canonical([source.offers,needs])).digest('hex');
+        const preview = { needs, ...source, targetRevision:details.revision, reviewRevision };
+        if (input.action === 'transfer.preview') return preview;
+        if (declined || details.revision !== input.baseRevision || data.sourceRevision !== source.revision ||
+            data.reviewRevision !== reviewRevision)
+            return { state:'review', ...preview };
+        const lines = selectSupplies(source.offers, data.lines);
+        const ticket = { id, from, to, year, actor:login.identityId, lines, sourceRevision:source.revision,
+            targetRevision:details.revision, bill:transferBill(needs,lines) };
+        const request = JSON.stringify([login.identityId,login.generation,ticket.id]);
+        if (checking.has(request)) throw Error('This transfer is already being checked.');
+        const result = settleTransfer(ticket,io).finally(() => checking.delete(request));
+        checking.set(request,result);
+        return result;
+    }
+
     async function procurementRead(input, activity, matchingContext, supplement) {
+        const result = await procurementSnapshot(input, activity, matchingContext, supplement);
+        const pending = result.transfers?.filter(row => row.state === 'pending');
+        if (!pending?.length) return result;
+        const login = await session();
+        let refreshed = false;
+        for (const row of pending) {
+            try { await recover(row.ticket, login); refreshed = true; }
+            catch (error) { result.warnings.push('Checking transfer · ' + error.message); }
+            assertSession(login);
+        }
+        return refreshed ? procurementSnapshot(input, activity, matchingContext, supplement) : result;
+    }
+
+    async function procurementSnapshot(input, activity, matchingContext, supplement) {
         return access(input.garden, async context => { // NEW
-            if (!context.workspace) throw new Error('Only the owner may open Purchasing.'); // NEW
+            if (!context.workspace) throw new Error(context.state.store.projectOwnership === 1 ? 'Only Project Owners can open Purchasing.' : 'Only the owner may open Purchasing.'); // NEW
             const year = Number(input.year); if (!Number.isInteger(year) || year < 1900 || year > 9999) throw new Error('Choose a planning year.'); // NEW
             const xml = await portableProjectXml(context.accepted.xml, path.dirname(context.canvas.path)), state = procurement.normalize(context.workspace.value.procurement); // NEW
             const facts = purchasingFacts(xml, context.workspace.value, year), shared = structuredClone(context.workspace.publicProcurement || { catalogues: [], defaults: procurement.selections() }); // CHANGE
@@ -272,7 +376,7 @@ export function createInventoryService({ identities, library, communities, readS
                     const parent = facts.materials.find(m => m.ref === entry.ref && !m.varietyRef);
                     names[core.key(entry)] = [parent?.name, entry.varietyRef ? entry.name : ''].filter(Boolean).join(' · ') || entry.name;
                 }
-                const privateState = activity || (readSeedTrades && (Object.keys(workspace.seeds?.receipts || {}).length || facts.requirements.some(r => r.section === 'seeds')) ? await readSeedTrades(context.login, input.garden.diagramId) : {});
+                const privateState = activity || (readSeedTrades && (Object.keys(workspace.seeds?.receipts || {}).length || facts.requirements.some(r => r.section === 'seeds') || workspace.plans?.[year]?.crops?.length) ? await readSeedTrades(context.login, input.garden.diagramId) : {});
                 assertSession(context.login);
                 if (privateState.incomplete) {
                     if (matchingContext) matchingContext.seedIssue = 'Check incoming seed agreements before buying.';
@@ -280,7 +384,7 @@ export function createInventoryService({ identities, library, communities, readS
                 }
                 seedRows = core.annual({ workspace, year, references: context.workspaceReferences, names, requirements: facts.requirements,
                     earlier: facts.earlierSeeds, future: facts.futureSeeds, deliveries: privateState.deliveries, incomplete: facts.warnings.length > 0 });
-                core.purchasing(seedRows, facts.requirements);
+                core.purchasing(seedRows, facts.requirements, context.state.store.projectOwnership === 1);
                 for (const r of seedRows) if (r.entered) facts.stock[JSON.stringify(['seeds', r.cropRef, r.varietyRef])] = r.free;
             } catch (error) {
                 assertSession(context.login);
@@ -291,7 +395,14 @@ export function createInventoryService({ identities, library, communities, readS
             if (matchingContext) Object.assign(matchingContext, delivery);
             const bom = procurement.bom(state, facts.requirements, [...shared.catalogues, ...(shared.defaultsCatalogues || [])], facts.stock, shared.defaults, delivery);
             core.applyOrders(seedRows, bom);
-            return { owner: context.workspace.owner, revision: context.workspace.revision, state, ...facts, shared, farm:context.workspace.farm, bom, seedRows, needs: input.garden.gardenId ? householdNeeds(xml, context.workspace.value, input.garden, year) : [] };
+            if (context.state.store.projectOwnership === 1) {
+                const book = supplyBook(context.workspace.value);
+                facts.landscape = materialNeeds(book,facts.features,year);
+                facts.materialOrders = book.orders;
+                facts.stockHistory = book.history.slice(-50);
+                facts.transfers = book.transfers;
+            }
+            return { owner: context.workspace.owner, ...(context.state.store.projectOwnership === 1 ? { projectOwnership: 1 } : {}), revision: context.workspace.revision, state, ...facts, shared, farm:context.workspace.farm, bom, seedRows, needs: input.garden.gardenId ? householdNeeds(xml, context.workspace.value, input.garden, year) : [] };
         }); // NEW
     } // NEW
     async function procurementCatalogues(input) { // NEW
@@ -301,6 +412,15 @@ export function createInventoryService({ identities, library, communities, readS
     } // NEW
     /** Resolve adopted publications and order drafts in main rather than trusting renderer-supplied product snapshots. */ // NEW
     async function procurementCommand(input) { // NEW
+        if (['transfer.preview','transfer.confirm'].includes(input.action)) return transfer(input);
+        if (input.action === 'material.quote') {
+            const snapshot = await procurementRead(input);
+            const row = snapshot.landscape?.find(m => m.ref === input.data.ref);
+            if (!row || row.issue) throw Error('Review the selected material.');
+            return orderSuggestion(row.needed,row.unit,input.data.product);
+        }
+        if (input.action?.startsWith('material.')) return writeWorkspace(input,
+            { kind:'materials', action:input.action, data: { ...input.data, year:input.year } });
         if (input.action === 'orders.match') return matching.createDrafts(input);
         let data = structuredClone(input.data || {}); // NEW
         if (input.action === 'order.update') {
@@ -371,5 +491,5 @@ export function createInventoryService({ identities, library, communities, readS
             return householdProfile(await portableProjectXml(context.accepted.xml, path.dirname(context.canvas.path)), context.workspace.value, garden, year);
         });
     }
-    return { list, read, transferSeeds, saveSeeds, approveEquipment, saveEquipment, savePlan, procurementRead, procurementMatches: matching.procurementMatches, procurementCommand, procurementCatalogues, procurementPublish, access, exchangeCommand, privateRoutes, privateRequest, activityRow, submitAgreement, agreementSubmission, withdrawAgreementSubmission, projectCsa, csaPreview, matchingProfile };
+    return { list, read, resumeTransfers, transferSeeds, saveSeeds, approveEquipment, saveEquipment, savePlan, procurementRead, procurementMatches: matching.procurementMatches, procurementCommand, procurementCatalogues, procurementPublish, access, exchangeCommand, privateRoutes, privateRequest, activityRow, submitAgreement, agreementSubmission, withdrawAgreementSubmission, projectCsa, csaPreview, matchingProfile };
 } // NEW

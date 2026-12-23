@@ -26,12 +26,16 @@
             const failed=s.directoryFailed=c.status==='rejected';
             if (!failed) s.communities=c.value?.communities||[];
             else if (/invalid.proof|authentication|identity changed/i.test(c.reason?.message||'')) s.communities=[];
-            s.projects=p.status==='fulfilled' ? (p.value?.gardens||[]).filter(p=>!s.blocked?.has(p.diagramId)) : [];
+            s.accessRemoved=new Set(p.value?.accessRemovedDiagramIds || []);
+            s.projects=p.status==='fulfilled' ? (p.value?.gardens||[])
+                .filter(row=>!s.revoked?.has(row.diagramId) && !s.accessRemoved.has(row.diagramId))
+                .map(row=>s.blocked?.has(row.diagramId)?{...row,available:false,mapGardens:undefined,path:null}:row) : [];
             s.hierarchy=null;
             const states=c.value?.states||[];
             const status=root.navigator?.onLine===false || states.includes('offline') ? 'offline' :
                 failed || p.status==='rejected' || states.includes('failed') ? 'failed' :
                 states.includes('revoked') ? 'revoked' : 'current';
+            s.mapOffline=status==='offline'||status==='failed';
             const dates=s.communities.map(row=>row.lastSync).filter(Boolean);
             return {status,time:dates.length?Math.min(...dates):null};
         }
@@ -55,7 +59,10 @@
         }
         function block(s,rows) {
             const next=new Set(rows.filter(p=>p.pending || p.revoked || p.retired || p.fenced || p.localRemoved).map(p=>p.diagramId));
-            if (next.size===(s.blocked?.size||0) && [...next].every(id=>s.blocked.has(id))) return false;
+            const revoked=new Set(rows.filter(p=>p.revoked || p.retired || p.fenced).map(p=>p.diagramId));
+            if (next.size===(s.blocked?.size||0) && [...next].every(id=>s.blocked.has(id)) &&
+                revoked.size===(s.revoked?.size||0) && [...revoked].every(id=>s.revoked.has(id))) return false;
+            s.revoked=revoked;
             s.blocked=next;
             // A status change supersedes any directory read still in flight.
             s.epoch=(s.epoch||0)+1;

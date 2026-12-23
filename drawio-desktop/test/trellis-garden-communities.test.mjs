@@ -279,7 +279,7 @@ async function fixture(t, username = 'Alice', cities = [], options = { capabilit
     profile.mark('identity-and-transport'); // CHANGE
     async function garden(name = 'First garden', initializeModule, image = fullImage) { // CHANGE: scenarios can explicitly omit the optional cover.
         const created = await library.create({ fullImage: image, name }); const xml = await fs.readFile(created.path, 'utf8'), state = inspectDiagram(xml), document = state.cells[0].node.ownerDocument; // CHANGE
-        const module = document.createElement('object'), model = document.createElement('mxCell'); module.setAttribute('id', 'scope'); module.setAttribute('garden_module', '1'); module.setAttribute('trellis_owner_user_id', created.entry.workerId); module.setAttribute('label', name); model.setAttribute('parent', '1'); model.setAttribute('vertex', '1'); module.appendChild(model); state.cells[0].node.parentNode.appendChild(module); // NEW: exercise a real garden scope; a layer cannot hold access grants.
+        const module = document.createElement('object'), model = document.createElement('mxCell'); module.setAttribute('id', 'scope'); module.setAttribute('garden_module', '1'); module.setAttribute('label', name); model.setAttribute('parent', '1'); model.setAttribute('vertex', '1'); module.appendChild(model); state.cells[0].node.parentNode.appendChild(module); // NEW: exercise a real garden scope; a layer cannot hold access grants.
         const reference = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(referenceCore.newStore({})); module.setAttribute(referenceCore.ATTR, JSON.stringify(reference)); // CHANGE: new scopes use content-addressed native reference definitions.
         await initializeModule?.(module, created); // NEW: reference snapshots are accepted only as part of legitimate module creation.
         daemon.setContext('fixture', { diagramPath: created.path, diagramId: created.entry.diagramId, userId: created.entry.workerId }); // NEW
@@ -416,6 +416,38 @@ test('discovery reads current verified state on every explicit call without reta
     assert.equal((await f.communities.list({ scope: 'discovery' })).communities[0].gardens[0].description, 'Changed after opening'); await assert.rejects(f.communities.list({ scope: 'invalid' }), /scope/); // NEW
 }); // NEW
 
+test('directory prefetch yields to user actions and reads downloaded details only for the requested page', async t => {
+    const f = await fixture(t);
+    const project = await f.garden('Zucchini plot');
+    const community = { id: 'display', name: 'Local examples', gardens: Array.from({ length: 30 }, (_, i) => ({
+        diagramId: 'example-' + i, name: 'Example ' + i, communityId: 'display',
+        members: [{ identityId: f.identityId }], available: true, joined: true
+    })) };
+    const list = t.mock.method(f.library, 'list');
+    const started = performance.now();
+    const first = await f.communities.browse({ view: 'all', sort: 'name' }, [community]);
+    const initial = performance.now() - started;
+    assert.equal(first.gardens.length, 30);
+    assert.equal(first.total, 31);
+    assert.equal(list.mock.callCount(), 0);
+    const input = { view: 'all', sort: 'name', prefetch: true, cursor: first.next };
+    const pending = f.communities.browse(input, [community]);
+    const userRequest = f.communities.browse({ view: 'all', search: 'Example' }, [community]);
+    assert.equal((await pending).status, 'deferred');
+    assert.equal((await userRequest).total, 30);
+    assert.equal(list.mock.callCount(), 0);
+    const before = performance.now();
+    const prepared = await f.communities.browse(input, [community]);
+    t.diagnostic('Directory service with 30 display rows and one downloaded garden. First page ' +
+        initial.toFixed(1) + ' ms, next page ' + (performance.now() - before).toFixed(1) + ' ms.');
+    assert.equal(prepared.status, 'ready');
+    assert.equal(prepared.next, null);
+    assert.equal(prepared.gardens[0].diagramId, project.entry.diagramId);
+    assert.ok(prepared.gardens[0].available);
+    assert.equal(list.mock.callCount(), 1);
+    assert.deepEqual(list.mock.calls[0].arguments[0].diagramIds, [project.entry.diagramId]);
+});
+
 test('a failed first discovery read is retryable and browsing does not wait for background maintenance', async t => { // NEW
     const f = await fixture(t), garden = await f.garden(); await f.communities.create({ homeLocation: { kind: 'city', cityId: 'test-home', name: 'Test home', region: 'Test region', country: 'Test country' }, diagramId: garden.entry.diagramId, name: 'Read while syncing' }); // NEW
     const verify = f.library.verifiedRecords; let fail = true; t.mock.method(f.library, 'verifiedRecords', (...args) => { if (fail && String(args[1]).endsWith('community-registrations')) { fail = false; throw new Error('Discovery unavailable'); } return verify(...args); }); // NEW
@@ -537,16 +569,54 @@ test('a member discovers another garden and receives approved scoped access with
     await bob.communities.refresh(bob.identityId); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     const listing = await bob.communities.list(); assert.deepEqual(listing.errors, []); assert.equal(listing.communities.length, 1); // NEW
     const discovered = listing.communities[0].gardens.find(g => g.diagramId === second.entry.diagramId); assert.equal(discovered.joined, false); assert.equal(discovered.description, 'Discover me'); assert.equal('members' in discovered, false); assert.equal((await bob.daemon.listCanvases()).length, 1); // NEW
+    const restricted = await bob.communities.browse({ view: 'all', accessFilter: 'none' });
+    assert.equal(restricted.gardens.find(row => row.diagramId === second.entry.diagramId)?.accessRole, 'none');
+    assert.ok(!restricted.gardens.some(row => row.members || row.viewerRole));
     const sent = await bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, preset: 'gardener', note: 'I would like to help' }); assert.equal(sent.status, 'queued'); // NEW
     await deliverChannel(bob, alice, 'community', created.communityId); await alice.communities.refresh(alice.identityId); await deliverChannel(bob, alice, 'request', sent.id); // NEW
     const incoming = await alice.communities.listRequests(); assert.equal(incoming.requests.length, 1); assert.equal(incoming.requests[0].canDecide, true); // NEW
     await alice.communities.decideAccess({ requestId: sent.id, approved: true, preset: 'gardener', scopes: incoming.requests[0].scopes, note: 'Welcome' }); // NEW
     await deliverChannel(alice, bob, 'request', sent.id); await bob.communities.refresh(bob.identityId); // NEW
-    const available = (await bob.library.list()).gardens.find(g => g.diagramId === second.entry.diagramId); assert.ok(available); assert.equal(available.available, false); // NEW
+    const available = (await bob.library.list()).gardens.find(g => g.diagramId === second.entry.diagramId); assert.ok(available); assert.equal(available.available, false);
+    assert.equal(available.accessRole, 'gardener');
+    assert.ok(available.roleVerifiedAt);
+    assert.equal(available.viewerRole, undefined);
+    const granted = await bob.communities.browse({ view: 'all', accessFilter: 'gardener' });
+    assert.equal(granted.gardens.find(row => row.diagramId === second.entry.diagramId)?.accessRole, 'gardener'); // NEW
     assert.equal((await bob.daemon.listCanvases()).length, 1); assert.equal((await bob.communities.listRequests()).requests[0].status, 'approved'); // NEW
     const policy = inspectDiagram(await fs.readFile(second.path, 'utf8')), linked = policy.store.users.find(u => u.portableIdentityId === bob.identityId); assert.ok(linked && !linked.admin); // NEW
     const grant = JSON.parse(policy.cells.find(c => c.id === 'scope').node.getAttribute('trellis_access_grants_json')).find(g => g.userId === linked.id); assert.equal(grant.preset, 'gardener'); assert.equal(grant.capabilities.includes('manage_access'), false); // CHANGE
-    await bob.library.download({ diagramId: second.entry.diagramId }); await deliver(alice, bob, second); const downloaded = (await bob.daemon.listCanvases()).find(g => g.shareId === second.entry.shareId); assert.equal(downloaded.pending, false); assert.equal(downloaded.available, true); // NEW
+    // No project folder is shared to read a role change. Simulate delayed delivery
+    // of the one-way role channel, then replay the old signed observation.
+    const channel = peer => path.join(peer.identities.identityRoot(peer.identityId), 'transport', 'project-roles');
+    await alice.daemon.poll();
+    await bob.library.processDownloads(bob.identityId);
+    const snapshot = path.join(bob.identities.identityRoot(bob.identityId), 'old-roles');
+    await fs.cp(channel(alice), snapshot, { recursive: true });
+    const updateRole = async (preset, capabilities) => {
+        await alice.edit(second, state => {
+            const scope = state.cells.find(cell => cell.id === 'scope').node;
+            scope.setAttribute('trellis_access_grants_json', JSON.stringify([{ ...grant, preset, capabilities }]));
+        });
+        await alice.daemon.poll();
+    };
+    const receive = async source => {
+        await fs.cp(source, channel(bob), { recursive: true, force: true });
+        await bob.library.processDownloads(bob.identityId);
+        const project = (await bob.library.list({ scope: 'map' })).gardens.find(g => g.diagramId === second.entry.diagramId);
+        assert.equal(project.available, false);
+        assert.equal(project.mapGardens, undefined);
+        return project.accessRole;
+    };
+    await updateRole('visitor', []);
+    assert.equal((await bob.library.list()).gardens.find(g => g.diagramId === second.entry.diagramId).accessRole, 'gardener');
+    assert.equal(await receive(channel(alice)), 'visitor');
+    assert.equal(await receive(snapshot), 'visitor');
+    await updateRole('gardener', grant.capabilities);
+    assert.equal(await receive(channel(alice)), 'gardener');
+    assert.equal((await bob.daemon.listCanvases()).length, 1);
+    await bob.library.download({ diagramId: second.entry.diagramId }); await deliver(alice, bob, second); const downloaded = (await bob.daemon.listCanvases()).find(g => g.shareId === second.entry.shareId); assert.equal(downloaded.pending, false); assert.equal(downloaded.available, true);
+    assert.equal((await bob.library.list()).gardens.find(g => g.diagramId === second.entry.diagramId)?.accessRole, 'gardener'); // NEW
     await alice.edit(second, state => { const scope = state.cells.find(cell => cell.id === 'scope').node; scope.setAttribute('trellis_access_user_ids_json', '[]'); scope.setAttribute('trellis_access_grants_json', '[]'); }); await alice.communities.refresh(alice.identityId); await deliver(alice, bob, second); await deliverChannel(alice, bob, 'community', created.communityId); // NEW
     const loss = (await bob.communities.list()).accessNotices.find(n => n.entityId === second.entry.diagramId && !n.restored); assert.ok(loss); assert.equal(loss.canRequest, true); // NEW
     await assert.rejects(bob.communities.requestAccess({ communityId: created.communityId, diagramId: second.entry.diagramId, lossId: 'obsolete-cycle' }), /status changed/); // NEW
@@ -906,6 +976,21 @@ test('transport configuration failure after membership publication remains pendi
     offline = false; await owner.daemon.poll(); const complete = await owner.daemon.listRequests('fixture', { shareId: garden.entry.shareId, requestId: approved.requestId }); // NEW
     assert.equal(complete.requests[0].status, 'applied'); assert.equal((await owner.daemon.libraryDescriptor(garden.entry.shareId)).membershipVersion, 2); // NEW
 }); // NEW
+test('Quit skips a single-computer garden but still reports an offline shared garden in the same library', async t => {
+    const options = { capabilities: { handoff: true, backup: true } };
+    const owner = await fixture(t, 'Alice', [], options);
+    const local = await owner.garden('Only on this computer');
+    assert.deepEqual(await owner.daemon.handoffCoordinators(), { complete: true });
+
+    const visitor = await fixture(t, 'Bob', [], options);
+    const shared = await owner.garden('Shared garden');
+    await shareWith(owner, visitor, shared);
+    const result = await owner.daemon.handoffCoordinators();
+    assert.equal(result.complete, false);
+    assert.deepEqual(result.projects.map(project => project.shareId), [shared.entry.shareId]);
+    assert.equal((await owner.daemon.libraryDescriptor(local.entry.shareId)).members.length, 1);
+});
+
 test('an offline follower verifies the handoff before applying a successor-signed membership update', async t => { // NEW
     const capabilities = { peerProposals: true, handoff: true, takeover: true }, connections = {}, options = { capabilities, connections: () => connections }; // NEW
     const owner = await fixture(t, 'Alice', [], options), successor = await fixture(t, 'Bob', [], options), follower = await fixture(t, 'Carol', [], options), garden = await owner.garden(); // NEW

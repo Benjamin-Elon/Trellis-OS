@@ -6,6 +6,7 @@ const vm = require("node:vm");
 const { runElectronFixture } = require('./helpers/electron-shutdown.cjs'); // NEW
 const { pathToFileURL } = require('node:url'); // NEW
 const { JSDOM } = require("jsdom");
+const { messageJpeg } = require('./helpers/message-photo.mjs');
 
 const projectRoot = path.resolve(__dirname, "..");
 const dialogsPath = path.join(projectRoot, "drawio/src/main/webapp/js/diagramly/Dialogs.js");
@@ -164,7 +165,7 @@ function loadSplashDialog(options = {}) {
         vm.runInNewContext(fs.readFileSync(shared, 'utf8'), { ...context, Draw: { loadPlugin() {} } }); // NEW
     } // NEW
 
-    for (const name of ['trellis-personal-license.js', 'trellis-terms.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) { // NEW
+    for (const name of ['trellis-content-policy.js', 'trellis-personal-license.js', 'trellis-terms.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) { // NEW
         if (name === 'trellis-narration.js') options.narrationSetup?.(dom.window); // NEW
         vm.runInNewContext(fs.readFileSync(path.join(projectRoot, 'drawio/src/main/webapp/js', name), 'utf8'), context); // NEW
     } // NEW
@@ -773,7 +774,7 @@ test("Trellis splash avatar click opens an image file picker", () => {
 
     assert.equal(pickerClicks, 1);
     assert.equal(avatarControl.trellisAvatarInput.type, "file");
-    assert.equal(avatarControl.trellisAvatarInput.accept, "image/png,image/jpeg,image/webp");
+    assert.equal(avatarControl.trellisAvatarInput.accept, "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.jfif,.jpe,.webp");
 });
 
 test("Trellis splash avatar upload previews without saving, then saves the compact crop", () => { // CHANGE
@@ -786,12 +787,12 @@ test("Trellis splash avatar upload previews without saving, then saves the compa
     dom.window.FileReader = class {
         readAsDataURL(file) {
             assert.equal(file.name, "photo.jpg");
-            this.onload({ target: { result: "data:image/jpeg;base64,source" } });
+            this.onload({ target: { result: messageJpeg } });
         }
     };
     dom.window.Image = class {
         set src(value) {
-            assert.equal(value, "data:image/jpeg;base64,source");
+            assert.equal(value, messageJpeg);
             this.naturalWidth = 400;
             this.naturalHeight = 200;
             this.onload();
@@ -900,7 +901,7 @@ for (const bundled of [false, true]) test('photo editors retain composition cont
                 f.context.electron = { request(payload, done) { // CHANGE
                     if (payload.action === 'getPicturesFolder') done('Pictures'); // CHANGE
                     if (payload.action === 'showOpenDialog') done(['Pictures/photo.png']); // CHANGE
-                    if (payload.action === 'readFile') done('source'); // CHANGE
+                    if (payload.action === 'readPhoto') done('data:image/png;base64,source');
                 } }; // CHANGE
                 wrap.querySelector('.trellis-avatar-control').click(); // CHANGE
             } else wrap.querySelector('.trellis-avatar-edit').click(); // CHANGE
@@ -982,7 +983,7 @@ test('avatar overflow follows every crop and source replacement without entering
         f.context.electron = { request(payload, done) { // NEW
             if (payload.action === 'getPicturesFolder') done('C:\\Pictures'); // NEW
             if (payload.action === 'showOpenDialog') done(['C:\\Pictures\\replacement.png']); // NEW
-            if (payload.action === 'readFile') done('replacement'); // NEW
+            if (payload.action === 'readPhoto') done('data:image/png;base64,replacement');
         } }; // NEW
         f.click('[data-avatar-action=cancel]'); // CHANGE: replacement starts after leaving the existing draft.
         assert.equal(guide.isConnected, false); // CHANGE
@@ -1125,13 +1126,13 @@ test('avatar native picker starts in Pictures, filters formats, and creates a bo
             calls.push(payload); // NEW
             if (payload.action === 'getPicturesFolder') done('C:\\Pictures'); // NEW
             else if (payload.action === 'showOpenDialog') done(['C:\\Pictures\\photo.webp']); // NEW
-            else if (payload.action === 'readFile') done('original'); // NEW
+            else if (payload.action === 'readPhoto') done('data:image/webp;base64,original');
         } }; // NEW
         f.control.click(); // NEW
-        assert.deepEqual(calls.map(call => call.action), ['getPicturesFolder', 'showOpenDialog', 'readFile']); // NEW
+        assert.deepEqual(calls.map(call => call.action), ['getPicturesFolder', 'showOpenDialog', 'readPhoto']);
         assert.equal(calls[1].defaultPath, 'C:\\Pictures'); // NEW
-        assert.deepEqual(Array.from(calls[1].filters[0].extensions), ['png', 'jpg', 'jpeg', 'webp']); // NEW
-        assert.equal(calls[2].encoding, 'base64'); // NEW
+        assert.deepEqual(Array.from(calls[1].filters[0].extensions), ['png', 'jpg', 'jpeg', 'jfif', 'jpe', 'webp']);
+        assert.equal(calls[2].filename, 'C:\\Pictures\\photo.webp');
         assert.equal(f.w.localStorage.getItem(avatarStorageKey), before); // NEW
         assert.equal(f.control.trellisAvatarEdit.width, 1024); // NEW
         assert.equal(f.control.trellisAvatarEdit.height, 512); // NEW
@@ -1146,7 +1147,7 @@ test('avatar native picker starts in Pictures, filters formats, and creates a bo
 }); // NEW
 
 test('avatar picker cancellation, failures and stale file reads preserve the saved image', () => { // NEW
-    for (const extension of ['png', 'jpg', 'jpeg', 'webp']) { // NEW
+    for (const extension of ['png', 'jpg', 'jpeg', 'JfIf', 'JPE', 'webp']) {
         const f = avatarEditorHarness(); // NEW
         try { // NEW
             const before = f.w.localStorage.getItem(avatarStorageKey); // NEW
@@ -1154,14 +1155,18 @@ test('avatar picker cancellation, failures and stale file reads preserve the sav
             f.context.electron = { request(payload, done, error) { // NEW
                 if (payload.action === 'getPicturesFolder') done('C:\\Pictures'); // NEW
                 if (payload.action === 'showOpenDialog') done(selected); // NEW
-                if (payload.action === 'readFile') { readDone = done; failed = error; } // NEW
+                if (payload.action === 'readPhoto') { readDone = done; failed = error; }
             } }; // NEW
             f.control.click(); // NEW
             assert.equal(f.control.trellisAvatarEdit, undefined); // NEW
             selected = ['C:\\Pictures\\photo.' + extension]; // NEW
             f.control.click(); // NEW
-            failed(); // NEW
-            assert.match(f.document.querySelector('.trellis-avatar-error').textContent, /Could not open/); // NEW
+            for (const [code, expected] of [['ENOENT', /Could not open/], ['INVALID_IMAGE', /valid PNG/], ['IMAGE_LIMIT', /32 megapixels/], ['INPUT_LIMIT', /32 MiB/]]) {
+                failed('private path', { code });
+                assert.match(f.control.trellisAvatarError.textContent, expected);
+                assert.doesNotMatch(f.control.trellisAvatarError.textContent, /private path/);
+                assert.equal(f.w.localStorage.getItem(avatarStorageKey), before);
+            }
             f.control.click(); // NEW
             f.click('.trellis-avatar-remove'); // NEW
             readDone('late'); // NEW
@@ -1171,6 +1176,44 @@ test('avatar picker cancellation, failures and stale file reads preserve the sav
         } finally { f.w.close(); } // NEW
     } // NEW
 }); // NEW
+
+test('browser photo selection rejects oversized and disguised files without replacing the saved photo', () => {
+    const f = avatarEditorHarness();
+    try {
+        const before = f.w.localStorage.getItem(avatarStorageKey);
+        const pending = [];
+        f.w.FileReader = class { readAsDataURL() { pending.push(this); } };
+        function choose(size) {
+            f.control.click();
+            const input = f.control.trellisAvatarInput;
+            Object.defineProperty(input, 'files', { configurable: true, value: [{ name: 'photo.jpg', size }] });
+            input.dispatchEvent(new f.w.Event('change'));
+        }
+        choose(f.w.TrellisContentPolicy.LIMITS.raster + 1);
+        assert.equal(pending.length, 0);
+        assert.match(f.control.trellisAvatarError.textContent, /32 MiB/);
+        choose(123);
+        choose(4);
+        pending[1].onload({ target: { result: 'data:image/jpeg;base64,dGV4dA==' } });
+        pending[0].onload({ target: { result: messageJpeg } });
+        assert.match(f.control.trellisAvatarError.textContent, /valid PNG/);
+        assert.equal(f.images.length, 0);
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before);
+    } finally { f.w.close(); }
+});
+
+test('a blocked photo cannot save the document viewer placeholder as a crop', () => {
+    const f = avatarEditorHarness({ delayed: true });
+    try {
+        const before = f.w.localStorage.getItem(avatarStorageKey);
+        f.click('.trellis-avatar-edit');
+        Object.defineProperty(f.images[0], 'src', { value: f.w.TrellisContentPolicy.placeholder });
+        f.images[0].onload();
+        assert.equal(f.document.querySelector('[data-avatar-action=save]').disabled, true);
+        assert.match(f.control.trellisAvatarError.textContent, /Could not read/);
+        assert.equal(f.w.localStorage.getItem(avatarStorageKey), before);
+    } finally { f.w.close(); }
+});
 
 test('avatar decode and storage errors leave a recoverable draft and the previous record', () => { // NEW
     const f = avatarEditorHarness({ delayed: true }); // NEW
@@ -1187,7 +1230,7 @@ test('avatar decode and storage errors leave a recoverable draft and the previou
         f.context.electron = { request(payload, done) { // CHANGE
             if (payload.action === 'getPicturesFolder') done('Pictures'); // CHANGE
             if (payload.action === 'showOpenDialog') done(['Pictures/retry.png']); // CHANGE
-            if (payload.action === 'readFile') done('retry'); // CHANGE
+            if (payload.action === 'readPhoto') done('data:image/png;base64,retry');
         } }; // CHANGE
         f.control.click(); // CHANGE
         f.images[0].onload(); // CHANGE: the retired decode must not populate the replacement draft.

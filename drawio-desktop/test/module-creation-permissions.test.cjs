@@ -239,7 +239,7 @@ test('rejected creation rolls back complete starter content and leaves valid nat
 test('a non-admin creates a configured garden in a shared project without changing the project city', async t => {
     const h = await fixture(t), {w, graph, ui, users} = h;
     for (const script of ['js/trellis-spatial.js', 'js/trellis-project-location.js', 'js/trellis-location-editor.js',
-        'js/trellis-settings.js', 'plugins/garden_planner_plugins/Garden_References.js',
+        'js/trellis-garden-picker.js', 'js/trellis-settings.js', 'plugins/garden_planner_plugins/Garden_References.js',
         'plugins/garden_planner_plugins/Planting_Group.js'])
         w.eval(fs.readFileSync(path.join(webapp,script),'utf8'));
     const L = w.TrellisProjectLocation, C = w.TrellisReferenceCore;

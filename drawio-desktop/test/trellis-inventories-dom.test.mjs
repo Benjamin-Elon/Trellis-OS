@@ -21,6 +21,20 @@ function deferred() { // CHANGE
     let resolve, reject; const promise = new Promise((accept, fail) => { resolve = accept; reject = fail; }); return { promise, resolve, reject }; // CHANGE
 } // CHANGE
 
+test('the inventory chooser supports both project and personal inventory names', async t => {
+    const h = await harness(t);
+    h.window.trellisInventories.list = async () => ({ inventories: [
+        { diagramId: 'team', name: 'Farm / Project inventory' }, { diagramId: 'old', name: 'Home / My inventory' }
+    ] });
+    const opening = h.window.TrellisInventories.openSeeds();
+    await h.settle();
+    const dialog = h.document.querySelector('[role=dialog]');
+    assert.match(dialog.textContent, /Choose an inventory/);
+    assert.deepEqual([...dialog.querySelectorAll('option')].map(row => row.textContent), ['Farm / Project inventory', 'Home / My inventory']);
+    h.button('Close').click();
+    await opening;
+});
+
 test('seed actions lock before loading activation and cannot be duplicated or closed mid-activation', async t => { // NEW
     const h = await harness(t); await h.window.TrellisInventories.openSeeds(); const gate = deferred(); // NEW
     h.window.TrellisLoading = { begin: () => ({ ready: gate.promise, finish: async () => {} }), clearInput() {} }; // NEW
@@ -65,6 +79,7 @@ async function harness(t, options = {}) { // NEW
     if (options.styles) { window.Draw = { loadPlugin() {} }; window.eval(await fs.readFile(new URL('Trellis_UI_Cleanup.js', directory), 'utf8')); } // NEW
     let seeds = window.TrellisSeedsCore.normalize({ version: 1, initialized: true, items: [{ cropRef, seeds: 100 }] }); // NEW
     window.trellisInventories = { async list() { return { gardens: options.gardens || [garden] }; }, async read() { return { garden, seeds, plans: options.plans || { 2026: { year: 2026, crops: [{ cropRef, seedsReq: 40 }] } }, references, canEdit: options.canEdit !== false, inventoryPending: options.inventoryPending === true }; }, async saveSeeds(input) { saves.push(input); if (fail) throw new Error('The seed inventory changed. Reconcile the latest stock.'); seeds = window.TrellisSeedsCore.normalize({ ...seeds, items: input.items }); } }; // CHANGE
+    window.eval(await fs.readFile(new URL('../../js/trellis-garden-picker.js', directory), 'utf8'));
     await window.eval(await fs.readFile(new URL('Trellis_Inventories.js', directory), 'utf8')); // NEW
     const button = text => [...document.querySelectorAll('button')].find(node => node.textContent === text); // NEW
     const settle = () => new Promise(resolve => setTimeout(resolve, 0)); // NEW
@@ -293,12 +308,24 @@ test('project inventory binds equipment to the sole or selected owner garden', a
     assert.deepEqual(opened,['one']);
     destinations.push({...destinations[0],gardenId:'two',name:'Two'});
     await open();
-    const select = h.document.querySelector('select');
-    select.value = '1';
-    select.dispatchEvent(new h.window.Event('change'));
+    const options = () => [...h.document.querySelectorAll('.trellis-garden-sources [role=option]')];
+    h.document.querySelector('.trellis-garden-source').click();
+    assert.deepEqual(options().map(row => row.textContent), ['One', 'Two']);
+    options()[1].click();
     h.button('Open equipment').click();
     await h.settle();
     assert.deepEqual(opened,['one','two']);
+    for (const name of ['Yard', 'East', 'West', 'Acre']) destinations.push({...destinations[0], gardenId:name, name});
+    await open();
+    h.document.querySelector('.trellis-garden-source').click();
+    assert.deepEqual(options().map(row => row.textContent), ['Acre', 'East', 'One', 'Two', 'West', 'Yard']);
+    const search = h.document.querySelector('.trellis-garden-sources input');
+    search.value = 'acr';
+    search.dispatchEvent(new h.window.Event('input', { bubbles:true }));
+    search.dispatchEvent(new h.window.KeyboardEvent('keydown', { key:'Enter', bubbles:true }));
+    h.button('Open equipment').click();
+    await h.settle();
+    assert.deepEqual(opened,['one','two','Acre']);
 });
 
 test('Home Equipment keeps its comparison base immutable and refreshes it after each save', async t => { // NEW

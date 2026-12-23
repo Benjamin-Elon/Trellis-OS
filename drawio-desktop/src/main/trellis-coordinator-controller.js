@@ -67,7 +67,8 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
             if (!scope(p) || p.kind !== 'coordination-probe-response' || p.nonce !== pending.nonce || p.epoch !== state.epoch || p.deviceId !== candidate.deviceId || monotonic() - pending.started > 10000 || !verifyRecord(response, candidate.publicKey)) continue; // NEW
             const proof = p.readiness?.payload, required = state.coordinationRequiredExtensions || requiredCoordinatorExtensions(state, canvas); // NEW
             pending.confirmed = true; pending.ready = p.ready === true && proof?.kind === 'coordinator-ready' && proof.deviceId === candidate.deviceId && proof.parent?.epoch === state.epoch && verifyRecord(p.readiness, candidate.publicKey) && Object.entries(required).every(([key, version]) => proof.extensions?.[key] === version); // NEW
-            pending.lastReadyAt = pending.ready ? monotonic() : null; // NEW
+            pending.lastReadyAt = pending.ready ? monotonic() : null;
+            pending.position = pending.ready ? proof.parent : null; // NEW
         } // NEW
         if (canvas.coordinatorDeviceId === deviceId && now() - availabilityPublishedAt >= 5000) { await publish(path.join(root, 'availability.json'), { kind: 'coordination-availability', deviceId, epoch: state.epoch, at: now(), readyDevices: readyDevices() }); availabilityPublishedAt = now(); } // NEW
         health.select(canvas.coordinatorDeviceId); // CHANGE
@@ -204,8 +205,11 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
         }
         if (!capabilities.handoff) throw new Error('Coordinator handoff is not available.'); // NEW
         if (canvas.coordinatorDeviceId !== deviceId) return { complete: true }; // NEW
-        const state = await store.snapshot(), candidates = candidatesFor(state).filter(candidate => candidate.deviceId !== deviceId && available.has(candidate.deviceId)); // CHANGE
-        const candidate = target ? candidates.find(candidate => candidate.deviceId === target) : candidates[0]; // NEW
+        const state = await store.snapshot();
+        const successors = candidatesFor(state).filter(candidate => candidate.deviceId !== deviceId);
+        // Only the shutdown caller can waive a handoff. Check all successors before filtering for connectivity.
+        if (!pendingOffer && !successors.length && options.skipIfLocal?.(state)) return { complete: true };
+        const candidate = successors.find(peer => available.has(peer.deviceId) && (!target || peer.deviceId === target));
         if (!candidate) return { complete: false, reason: 'No eligible successor is available.' }; // NEW
         const parent = { epoch: state.epoch, sequence: state.sequence, hash: state.headHash }; // CHANGE
         if (pendingOffer?.successorDeviceId === candidate.deviceId && canonical(pendingOffer.parent) === canonical(parent)) return { complete: false, pending: true, successorDeviceId: candidate.deviceId }; // CHANGE: repeated departure polls must preserve the offer the successor is acknowledging.
@@ -225,7 +229,10 @@ export function createCoordinatorController({ canvas, deviceId, keys, store, wri
             await publish(path.join(root, 'availability-challenges', safeId(deviceId), safeId(candidate.deviceId) + '.json'), { kind: 'coordination-probe', deviceId, targetDeviceId: candidate.deviceId, epoch: state.epoch, nonce }); // NEW
         } // NEW
     } // NEW
-    function readyDevices() { return [...probes].filter(([, item]) => item.ready && monotonic() - item.started < 10000).map(([id]) => id); } // NEW
+    function readyDevices(position) {
+        return [...probes].filter(([, item]) => item.ready && monotonic() - item.started < 10000 &&
+            (!position || canonical(item.position) === canonical(position))).map(([id]) => id);
+    } // NEW
 
     /** Extend the existing signed challenge slot; timeout preserves the caller's original action and source references. */ // NEW
     async function requestProofSummary(request, intent, { signal } = {}) { // NEW

@@ -55,6 +55,29 @@ app.whenReady().then(async () => { // NEW
         assert.ok(Math.abs(layout.sideBottom-layout.rootBottom)<1); assert.ok(Math.abs(layout.footBottom-layout.rootBottom)<1); assert.ok(Math.abs(layout.footLeft-layout.sideRight)<1); assert.equal(layout.folder,scope==='local'); assert.equal(layout.inside,true); assert.equal(layout.close,true); // NEW
     } // NEW
     await assertFooter('all'); await assertFooter('private'); // NEW
+    // A project status has a single visible explanation for both pointer and keyboard users.
+    const inspector = window.webContents.debugger;
+    inspector.attach();
+    try {
+        await inspector.sendCommand('DOM.enable');
+        await inspector.sendCommand('CSS.enable');
+        const { root } = await inspector.sendCommand('DOM.getDocument');
+        await run(`window.tooltipRow = testUi.__trellisGardenHome.privateRows.querySelector('.trellis-library-project');
+            tooltipRow.dataset.tooltipTest = 'true'; void 0;`);
+        for (const [selector, pseudo] of [['[data-project-refresh]', 'hover'], ['.trellis-library-open', 'focus-visible']]) {
+            const { nodeId } = await inspector.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-tooltip-test] ' + selector });
+            await inspector.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [pseudo] });
+            assert.equal(await run(`(() => {
+                const indicator = tooltipRow.querySelector('[data-project-refresh]');
+                const description = indicator.getAttribute('aria-description');
+                const tip = getComputedStyle(indicator, '::after');
+                return !indicator.hasAttribute('title') && !!description && tip.display === 'block' &&
+                    tip.content.includes(description) && tooltipRow.querySelector('.trellis-library-open').getAttribute('aria-description') === description;
+            })()`), true, pseudo);
+            await inspector.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+        }
+        await run('delete tooltipRow.dataset.tooltipTest; delete window.tooltipRow;');
+    } finally { inspector.detach(); }
     const pinned=await run(`(()=>{const state=testUi.__trellisGardenHome,tools=state.libraryToolbar,heading=state.projectSections.private.querySelector('h3'),before={toolbar:tools.getBoundingClientRect().top,heading:heading.getBoundingClientRect().top,footer:state.libraryFooter.getBoundingClientRect().top};state.projectsBody.scrollTop=350;return {before,after:{toolbar:tools.getBoundingClientRect().top,heading:heading.getBoundingClientRect().top,footer:state.libraryFooter.getBoundingClientRect().top},scroll:state.projectsBody.scrollTop};})()`); // NEW
     assert.ok(pinned.scroll>0); for(const key of ['toolbar','heading','footer']) assert.ok(Math.abs(pinned.before[key]-pinned.after[key])<1,key); await capture('private-list-scrolled.png'); // NEW
     await run(`testUi.__trellisGardenHome.layoutControls[0].click();void 0;`); await assertFooter('local'); await run(`testUi.__trellisGardenHome.projectTabs.local.focus({preventScroll:true});void 0;`); assert.equal(await run(`getComputedStyle(testUi.__trellisGardenHome.localRows.querySelector('.trellis-library-entries')).display`),'block'); assert.equal(await run(`(()=>{const state=testUi.__trellisGardenHome;return state.localRows.querySelectorAll('.trellis-standalone-diagram').length===2&&!state.allRows.textContent.includes('Irrigation sketch')&&!state.localRows.querySelector('.trellis-project-location,[data-project-refresh],.trellis-project-availability')&&state.layoutControls[0].parentElement.hidden&&state.folderLabel.lastElementChild.title===state.localFolder;})()`),true); await capture('standalone-diagrams.png'); // NEW

@@ -7,6 +7,7 @@ import path from 'node:path'; // NEW
 import os from 'node:os'; // NEW
 import crypto from 'node:crypto'; // NEW
 import { createRequire } from 'node:module'; // NEW
+import { createCommunityTransport } from '../src/main/trellis-community-transport.js';
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // NEW
 import { createFieldProcessing, fieldChannelId } from '../src/main/trellis-field-processing.js'; // NEW
 import { createFieldWorker } from '../src/main/trellis-field-worker.js'; // NEW
@@ -15,7 +16,9 @@ import { signRecord, canonical, digest, inspectDiagram, SYNC_PROTOCOL } from '..
 import { createFieldDelivery } from '../android-companion/www/field-delivery.js'; // NEW
 const I = globalThis.TrellisIdentityProtocol, F = globalThis.TrellisFieldDelivery, require = createRequire(import.meta.url); // NEW
 const escape = value => JSON.stringify(value).replaceAll('"', '&quot;'); // NEW
-test('an unopened project delivers work and durably commits a phone edit with every personal desktop signed out', { timeout: 900000 }, async t => { // NEW
+for (const withMaterials of [false, true]) test(withMaterials
+    ? 'a signed phone completion deducts 900 L once, keeps the shortfall and reconciles to 130 L after restart'
+    : 'an unopened project delivers work and durably commits a phone edit with every personal desktop signed out', { timeout: 900000 }, async t => { // NEW
     // Each cold renderer keeps its 180-second production deadline; this multi-job scenario needs a separate aggregate budget. // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-field-processing-')), worker = createFieldWorker({ spawnProcess: electronFixtures.fieldWorkerLauncher(t), executable: process.env.TRELLIS_PACKAGED_FIELD_EXE || require('electron'), packaged: !!process.env.TRELLIS_PACKAGED_FIELD_EXE }); // CHANGE: run the same complete command scenario against a packaged candidate when supplied.
     const render = worker.run; worker.run = async input => { try { return await render(input); } catch (error) { t.diagnostic(error.workerStack || error.stack); throw error; } }; // NEW: retain actionable fixture diagnostics without adding project contents to production logs.
@@ -26,14 +29,42 @@ test('an unopened project delivers work and durably commits a phone edit with ev
     const providerPair = crypto.generateKeyPairSync('ed25519'), providerPublicKey = providerPair.publicKey.export({ type: 'spki', format: 'pem' }), providerPersonal = await I.keyPair(), providerExchange = await I.keyPair('ECDH'); // NEW
     const providerAddition = await I.sign({ schema: 1, id: 'provider-added', identityId: 'identity', kind: 'add-device', author: 'desktop', parents: ['phone-added'], publicAuthority: 1, privateEventHash: 'c'.repeat(64), device: { id: 'provider-personal', publicKey: providerPersonal.publicKey, sharingPublicKey: providerPublicKey, syncthingId: 'personal-provider', kind: 'desktop', name: 'Alice second desktop' } }, desktop.privateKey); // NEW
     const identityProof = { version: 2, identityId: 'identity', genesisHash: await I.fingerprint(genesis.payload), records: [genesis, addition, providerAddition] }; // NEW
-    const storeValue = { schemaVersion: 1, usersEnabled: true, users: [{ id: 'worker', name: 'Alice', portableIdentityId: 'identity', admin: true, disabled: false }], invites: [] }; // NEW
+    const storeValue = { schemaVersion: 1, ...(withMaterials ? {projectOwnership:1} : {}), usersEnabled: true, users: [{ id: 'worker', name: 'Alice', portableIdentityId: 'identity', admin: true, disabled: false }], invites: [] }; // NEW
     const xml = '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="diagram" trellis_history_id="diagram" trellis_users_json="' + escape(storeValue) + '"><mxCell parent="0"/></object><object id="role" trellis_role_user_id="worker"><mxCell parent="1" vertex="1"><mxGeometry width="100" height="50" as="geometry"/></mxCell></object><object id="board" board_key="KANBAN_BOARD"><mxCell parent="1" vertex="1"><mxGeometry width="600" height="600" as="geometry"/></mxCell></object><object id="task" trellis_field_object_id="task" kanban_card="1" title="Water seedlings" workflow_state="TODO" task_assignee_role_ids_json="[&quot;role&quot;]"><mxCell parent="board" vertex="1"><mxGeometry width="150" height="80" as="geometry"/></mxCell></object></root></mxGraphModel>'; // NEW
     const canvas = { protocolVersion: 6, contractRevision: SYNC_PROTOCOL.contractRevision, shareId: 'project', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: path.join(root, 'garden'), diagramPath: path.join(root, 'garden/Garden.drawio'), coordinatorDeviceId: 'processor', coordinatorPublicKey: keys.publicKey, genesisCoordinatorPublicKey: keys.publicKey, members: [{ deviceId: 'processor', userId: 'worker', publicKey: keys.publicKey }, { deviceId: 'personal-provider', userId: 'worker', publicKey: providerPublicKey }] }; // NEW
-    const profile = path.join(root, 'private'), store = createCollaborationStore({ canvas, deviceId: 'processor', keys, profile, writeAtomic, writeImmutable }); await store.initialize(xml); t.diagnostic('Accepted fixture initialized.'); // NEW
+    const profile = path.join(root, 'private');
+    const workspaceTransport = withMaterials ? createCommunityTransport({
+        profile, userDataPath:root, initialize:async () => {}, deviceId:() => 'processor', keys:() => keys,
+        known:() => canvas, collaborationStore:() => store, online:() => true, writeAtomic, writeImmutable
+    }) : undefined;
+    const parameters = { canvas, deviceId:'processor', keys, profile, writeAtomic, writeImmutable, workspaceTransport };
+    const store = createCollaborationStore(parameters);
+    await store.initialize(xml); t.diagnostic('Accepted fixture initialized.'); // NEW
     const endpoint = signRecord({ schema: 3, kind: 'community-endpoint', deviceId: 'processor', publicKey: keys.publicKey, exchangeKey: processorExchange.publicKey }, keys.privateKey); // NEW
     const transport = { endpoint: async () => endpoint, sign: async value => signRecord({ ...value, contractRevision: SYNC_PROTOCOL.contractRevision, authorDeviceId: 'processor' }, keys.privateKey), openField: value => F.open(value, processorExchange.privateKey) }; // NEW
     let clock = Date.now(); const channels = [], engine = createFieldProcessing({ now: () => clock, profile, canvases: () => [canvas], storeFor: () => store, transport, configureChannel: async value => { channels.push(value); return { ok: true }; }, deviceId: () => 'processor', worker, online: () => true, session: () => null }); // NEW
     t.after(async () => { await worker.stop(); await engine.stop(); await store.flush(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }); // NEW
+    const inventory = async (host = store) => (await host.workspaceRead('inventory','worker')).value.supplies;
+    let ref;
+    async function material(action,data,id) {
+        const { revision } = await store.workspaceRead('inventory','worker');
+        const command = {kind:'materials',action:'material.' + action,data:{year:2026,...(ref ? { ref } : {}),...data}};
+        await store.workspaceCommand('inventory','worker',{command,baseRevision:revision},id,[await workspaceTransport.endpoint()]);
+    }
+    if (withMaterials) {
+        await material('add',{name:'Mulch',unit:'L',quantity:350},'starting-mulch');
+        ref = (await inventory()).materials[0].id;
+        await material('requirement',{id:'bed',method:'manual',rate:1000},'plan-mulch');
+        const product = {mode:'packaged',unit:'L',size:40,increment:1,minimum:0};
+        await material('order',{id:'bags',supplier:'Oak',product,total:680},'seventeen-bags');
+        await material('receipt',{id:'bags',received:320},'eight-bags');
+        const before = await store.snapshot(), doc = inspectDiagram(before.xml);
+        doc.cells.find(cell=>cell.id === 'task').node.setAttribute('trellis_material_plan_json',
+            JSON.stringify([{id:'bed',name:'Mulch',unit:'L',amount:1000}]));
+        const linked = await store.action('editor','worker',{kind:'save',proposalId:'link-use',baseXml:before.xml,xml:doc.document.serialize()});
+        assert.equal(linked.ok,true,linked.reason);
+        assert.equal((await inventory()).materials[0].quantity,670);
+    }
     const authorityPin = await engine.subscriptionAuthority(canvas.shareId); // NEW
     const subscription = await I.sign({ schema: 1, id: 'subscription', kind: 'field-subscription', shareId: canvas.shareId, diagramId: canvas.diagramId, identityId: 'identity', workerId: 'worker', author: 'desktop', coordinatorDeviceId: 'processor', genesisCoordinatorPublicKey: keys.publicKey, authorityPin, identityProof }, desktop.privateKey); // CHANGE
     subscription.transportProof = await transport.sign({ version: 1, kind: 'field-subscription-identity', shareId: canvas.shareId, identityId: 'identity', identityDeviceId: 'desktop', requestHash: digest(canonical(subscription)) }); // NEW
@@ -47,6 +78,10 @@ test('an unopened project delivers work and durably commits a phone edit with ev
     const installed = { identityId: 'identity', deviceId: 'phone' }, credentials = { fieldPrivateKey: phoneExchange.privateKey, privateKey: phone.privateKey }; // NEW
     const readChannel = async () => [{ relative: 'field-routes/project.json', value: subscription }, ...await Promise.all((await fs.readdir(path.join(channel, 'work'))).map(async name => ({ relative: 'channels/' + fieldChannelId('project', 'identity') + '/work/' + name, value: JSON.parse(await fs.readFile(path.join(channel, 'work', name), 'utf8')) })))]; // NEW
     const incoming = await readChannel(); await phoneDelivery.receive(installed, credentials, incoming, state, () => true); assert.equal(received.at(-1)?.tasks[0].title, 'Water seedlings'); assert.equal(native.some(call => call.method === 'configureFieldChannel'), true); // NEW
+    if (withMaterials) {
+        assert.equal(received.at(-1).tasks[0].materials[0].amount,1000);
+        assert.doesNotMatch(JSON.stringify(received.at(-1)), /seventeen-bags|Oak|onOrder|starting-mulch/);
+    }
     const beforeRejected = received.length, tampered = structuredClone(incoming); tampered.find(item => item.value.payload.kind === 'field-delivery').value.signature = 'tampered'; await phoneDelivery.receive(installed, credentials, tampered, state, () => true); assert.equal(received.length, beforeRejected, 'A tampered delivery cannot replace cached work.'); // NEW
     const updates = await I.sign({ schema: 1, id: 'phone-update', identityId: 'identity', author: 'phone', kind: 'task-updates', updates: { schema: 1, kind: 'task-updates', diagramId: 'diagram', workerId: 'worker', operations: [{ id: 'phone:1', taskId: 'task', field: 'annotation', value: 'Watered', version: { time: Date.now(), deviceId: 'phone', counter: 1 } }] } }, phone.privateKey); // NEW
     const value = { version: 1, kind: 'field-updates', id: 'incoming', shareId: 'project', identityId: 'identity', targetDeviceId: 'processor', author: 'phone' }; value.delivery = await F.seal({ ...value, body: { record: updates } }, processorExchange.publicKey); await writeImmutable(path.join(channel, 'updates/incoming.json'), await I.sign(value, phone.privateKey)); // NEW
@@ -74,15 +109,30 @@ test('an unopened project delivers work and durably commits a phone edit with ev
     const report = await sendActions('observation-actions', [action(3, 'alert', { type: 'post', alertId: 'leaf-damage', text: 'Leaf damage', observedAt: Date.now(), photos: [] }), action(4, 'alert', { type: 'createTask', alertId: 'leaf-damage', boardId, title: 'Inspect leaf damage', assigneeId: '' })]); // CHANGE: this fixture has no linked board member, so the production command creates unassigned follow-up work.
     const reportDiagram = inspectDiagram(report.xml), reportReceipts = reportDiagram.cells.flatMap(cell => JSON.parse(cell.node.getAttribute('trellis_field_acknowledgments_json') || '[]')), linkedTaskId = reportReceipts.find(receipt => receipt.id === 'phone:4')?.result?.linkedTaskId; assert.ok(linkedTaskId, JSON.stringify(reportReceipts)); // NEW
     const comment = globalThis.TrellisPermissionCore.parseComments(reportDiagram.cells.find(cell => cell.id === 'task').node.getAttribute('trellis_comments_json'))[0], baseline = JSON.stringify({ ...comment, photos: [] }); // NEW
-    const finished = await sendActions('completion-actions', [action(5, 'alert', { type: 'deleteTask', alertId: 'leaf-damage', linkedTaskId, baseline }), action(6, 'alert', { type: 'resolve', alertId: 'leaf-damage', baseline }), action(7, 'progress', { state: 'DONE', completedDay: '2026-12-06' })]); // NEW
+    const finished = await sendActions('completion-actions', [action(5, 'alert', { type: 'deleteTask', alertId: 'leaf-damage', linkedTaskId, baseline }), action(6, 'alert', { type: 'resolve', alertId: 'leaf-damage', baseline }), action(7, 'progress', { state: 'DONE', completedDay: '2026-12-06',
+        ...(withMaterials ? { usage:[{id:'bed',unit:'L',amount:900}] } : {}) })]); // NEW
     const finalDiagram = inspectDiagram(finished.xml), finalTask = finalDiagram.cells.find(cell => cell.id === 'task'); assert.equal(finalDiagram.cells.some(cell => cell.node.getAttribute('trellis_field_object_id') === linkedTaskId), false); assert.equal(finalTask.node.getAttribute('workflow_state'), 'DONE'); assert.equal(finalTask.node.getAttribute('completed'), '2026-12-06'); // NEW
     const finalReceipts = finalDiagram.cells.flatMap(cell => JSON.parse(cell.node.getAttribute('trellis_field_acknowledgments_json') || '[]')); for (const id of ['phone:3', 'phone:4', 'phone:5', 'phone:6', 'phone:7']) assert.equal(finalReceipts.find(receipt => receipt.id === id)?.status, 'applied', id); t.diagnostic('Observation, follow-up task creation/removal, resolution and completion committed through production commands.'); // NEW
+    if (withMaterials) {
+        await engine.tick();
+        const after = await inventory();
+        assert.equal(after.materials[0].quantity,-230);
+        assert.equal(after.history.filter(r=>r.action === 'usage').length,1);
+        await material('receipt',{id:'bags',received:680},'last-nine-bags');
+        assert.equal((await inventory()).materials[0].quantity,130);
+    }
     const revoked = await I.sign({ schema: 1, id: 'phone-removed', identityId: 'identity', kind: 'remove-device', author: 'desktop', parents: ['provider-added'], publicAuthority: 1, privateEventHash: 'd'.repeat(64), deviceId: 'phone' }, desktop.privateKey); // NEW
     const freshSubscription = await I.sign({ ...subscription.payload, id: 'subscription-revoked', identityProof: { ...identityProof, records: [...identityProof.records, revoked] } }, desktop.privateKey); freshSubscription.transportProof = await transport.sign({ version: 1, kind: 'field-subscription-identity', shareId: canvas.shareId, identityId: 'identity', identityDeviceId: 'desktop', requestHash: digest(canonical(freshSubscription)) }); // NEW
     await engine.subscribe(freshSubscription); await engine.tick(); assert.equal(engine.status()[0].state, 'ready', JSON.stringify(engine.status())); const fenced = await store.snapshot(); assert.equal(fenced.fieldIdentityAuthorities.identity.records.some(record => record.payload.id === 'phone-removed'), true); // NEW
     await writeAtomic(path.join(canvas.folderPath, '.trellis/field-subscriptions/identity.json'), JSON.stringify(subscription)); // NEW: replay the older valid subscription through transport rather than the local subscribe API.
     const afterReplay = await sendActions('removed-phone-update', [action(8, 'annotation', 'This revoked edit must never commit')]); assert.equal(afterReplay.sequence, fenced.sequence); assert.equal(inspectDiagram(afterReplay.xml).cells.find(cell => cell.id === 'task').node.getAttribute('card_note'), 'Prepared on my computer'); t.diagnostic('Accepted device revocation survives a replayed subscription and rejects later phone edits.'); // NEW
-    await store.checkpoint(); await store.flush(); const reopened = createCollaborationStore({ canvas, deviceId: 'processor', keys, profile, writeAtomic, writeImmutable }), restored = await reopened.snapshot(); assert.equal(restored.sequence, fenced.sequence); assert.deepEqual(restored.fieldIdentityAuthorities, fenced.fieldIdentityAuthorities); await reopened.flush(); t.diagnostic('Checkpoint reopening retained the accepted device authority.'); // NEW
+    await store.checkpoint(); await store.flush(); const reopened = createCollaborationStore(parameters), restored = await reopened.snapshot(); assert.equal(restored.sequence, fenced.sequence); assert.deepEqual(restored.fieldIdentityAuthorities, fenced.fieldIdentityAuthorities); await reopened.flush(); t.diagnostic('Checkpoint reopening retained the accepted device authority.');
+    if (withMaterials) {
+        const reloaded = await inventory(reopened);
+        assert.equal(reloaded.materials[0].quantity,130);
+        assert.equal(reloaded.orders[0].state,'received');
+        assert.equal(reloaded.history.filter(r=>r.action === 'usage').length,1);
+    } // NEW
 
 
 

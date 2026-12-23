@@ -2,6 +2,16 @@
 
 Users and collaboration replay share `js/trellis-permission-core.js`. The core accepts plain immutable snapshots, an actor ID and an explicit evaluation time. It performs no graph mutation, XML parsing, session lookup, storage access or clock reads. Browser and XML adapters own those responsibilities. <!-- NEW -->
 
+## Project ownership
+
+New garden projects have one or more **Project Owners**. Owners manage membership and all gardens, plans, purchases, inventories, Exchange and farm shares. In People & Access, promote an existing member with **Make Project Owner**. Removing ownership leaves any separately granted access intact. At least one active owner must remain. A suspended owner can have ownership removed before reactivation.
+
+If the device hosting synchronization belongs to the person stepping down, keep it connected while another eligible device finishes syncing. Trellis waits for that device to confirm it can open the current project before it accepts the role change. If the change is declined, connect the other device and retry after it catches up.
+
+A **Coordinator** manages content and access in assigned areas. A **Gardener** can cultivate permitted plots and work on eligible tasks. A **Visitor** can view the project. Planting ownership, authorship, the signer of each action and personal financial records stay individual. Community administration is separate.
+
+The accepted roster carries `projectOwnership: 1` and the signed project state uses `ownerWorkspaceProtocol: 3`. The existing `admin` bit identifies Project Owners for this model. The protocol is fixed at creation. New writers declare the ownership version in their signed proposals. Projects created under earlier protocols retain separate administrators, garden owners and private accounts. Opening or sharing one leaves its model intact.
+
 ## Interfaces and authority <!-- NEW -->
 
 - `snapshot({store, cells, memberships?, provisionalUsers?})` copies and freezes its inputs. Cells have page-qualified keys, parent keys, attributes and structural facts. Membership is calculated once from active role cards and active teams unless supplied by the trusted accepted-policy adapter. <!-- NEW -->

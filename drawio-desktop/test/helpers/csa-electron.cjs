@@ -40,6 +40,7 @@ app.whenReady().then(async () => {
                 }
             };void 0;
         `);
+        await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-garden-picker.js'), 'utf8'));
         for (const name of ['Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(plugins, name), 'utf8'));
         await run('TrellisInventories.openExchange({publishCsa:true});void 0;');
         await until("!!field('CSA community')"); await run("field('CSA community').value='community';field('CSA community').dispatchEvent(new Event('change'));void 0;");

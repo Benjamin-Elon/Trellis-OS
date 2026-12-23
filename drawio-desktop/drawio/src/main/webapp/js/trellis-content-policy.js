@@ -243,6 +243,13 @@
     assetContextResolved = true; // NEW
     assetBase = /^trellis-asset:\/\/[a-f0-9]+\/$/.test(value || '') ? value : null; if (!assetBase && missingManagedImage) blocked('ASSET_UNAVAILABLE'); if (assetBase) missingManagedImage = false; // NEW
   } // NEW
+  // Project, community and profile photos share the same picker and saved source formats.
+  const photoExtensions = Object.freeze(['png', 'jpg', 'jpeg', 'jfif', 'jpe', 'webp']);
+  function photoMime(data) {
+    const { mime } = rasterInfo(data);
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) fail('INVALID_IMAGE', 'Unsupported photo format.');
+    return mime;
+  }
   /** Inspect raster headers and frame rectangles before a browser/native decoder allocates pixels. */
   function rasterInfo(data) { // NEW
     if (!data || data.length > LIMITS.raster) fail('IMAGE_LIMIT', 'Image exceeds its encoded limit.'); // NEW
@@ -772,6 +779,8 @@
     validatePageIds, // NEW
     validateSvg, // NEW
     rasterInfo, // NEW
+    photoExtensions,
+    photoMime,
     plainText, // NEW
     richText, // NEW
     cleanExport, // NEW

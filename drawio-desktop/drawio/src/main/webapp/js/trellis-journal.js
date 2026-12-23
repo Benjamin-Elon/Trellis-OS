@@ -62,7 +62,9 @@
         function destroy() { // NEW
             if (!alive) return; alive = false; ticket++; clearTimeout(pollTimer); clearTimeout(recoveryTimer); clearInterval(identityTimer); clearInterval(statusTimer); imagesCleanup?.(); for (const control of dialog.querySelectorAll('.trellis-avatar-control')) root.TrellisSplashEnhancements?.finishAvatarEditing(control, false); // NEW
             for (const frame of auxiliary) frame.remove(); auxiliary.clear(); // NEW
-            if (dialog.open && dialog.close) dialog.close(); dialog.remove(); if (activeViewer === controller) activeViewer = null; if (origin?.isConnected) origin.focus(); // NEW
+            if (dialog.open && dialog.close) dialog.close(); dialog.remove(); if (activeViewer === controller) activeViewer = null;
+            if (origin?.isConnected) origin.focus();
+            else options.getReturnFocus?.()?.focus({ preventScroll: true });
         } // NEW
         dialog.addEventListener('cancel', event => { event.preventDefault(); navigate(destroy); }); // NEW
         dialog.addEventListener('keydown', event => { // NEW
@@ -274,7 +276,7 @@
             } finally { if (alive) setBusy(false); } // NEW
         } // NEW
         /** Pending operations retain their exact native intent and finish only after accepted receipts arrive. */ // NEW
-        async function finish(result, accepted) { // NEW
+        async function finish(result, accepted, rejected) {
             if (!result.ok || result.state === 'rejected') { const error = Error(result.reason || 'This change was rejected.'); error.code = result.code; throw error; } // NEW
             if (result.state === 'accepted') { await accepted(); return; } // NEW
             status.textContent = root.TrellisUIMessages?.errorMessage(result.reason) || result.reason || 'Saved on this device · confirmation pending.'; operation = { result, accepted }; const dismiss = button('Close · Keep trying', destroy); dismiss.dataset.allowPending = '1'; footer.replaceChildren(dismiss); setBusy(true); // CHANGE: one pending status covers both delivery and confirmation without claiming that transmission has not started.
@@ -285,7 +287,12 @@
                     if (!valid()) return; // NEW
                     if (value.state === 'pending' && value.reason) status.textContent = value.reason; // CHANGE
                     if (value.state === 'accepted') { const done = operation.accepted; operation = null; setBusy(false); await done(); return; } // NEW
-                    if (value.state === 'rejected') { operation = null; setBusy(false); if (editor) editor.footer(); else footer.replaceChildren(button('Back to journal', home)); const error = Error(value.reason || 'This change was rejected. Your work remains in the editor.'); error.code = value.code; report(error); return; } // NEW
+                    if (value.state === 'rejected') {
+                        operation = null; setBusy(false);
+                        if (editor) editor.footer(); else footer.replaceChildren(button('Back to journal', () => navigate(home)));
+                        const error = Error(value.reason || 'This change was rejected. Your work remains in the editor.');
+                        error.code = value.code; rejected?.(error); report(error); return;
+                    }
                 } catch (error) { report(error); } // NEW
                 pollTimer = root.setTimeout(check, 2500); // NEW
             }; // NEW
@@ -300,34 +307,16 @@
             if (options.manageImages) { const host = node('div', null, 'trellis-journal-image-manager'); body.append(host); options.manageImages(host); footer.append(button('Done', () => navigate(home))); return; } // NEW
             if (options.owner.kind === 'project') { report(Error('Download this project before managing its cover and thumbnail.')); footer.append(button('Back to journal', home)); return; } // NEW
             if (!root.TrellisSplashEnhancements) { report(Error('Image controls are still loading. Reopen this viewer.')); return; } // NEW
-            const panel = node('section', null, 'trellis-journal-image-manager'), records = {}, controls = []; let current, photos = [], revisions = {}; // NEW
-            body.append(node('p', 'The cover introduces your community. A custom thumbnail can use a different crop or photo.'), panel); // NEW
-            async function hydrate() {
-                const loadingScope = root.TrellisLoading?.begin('journal-view', { owner: dialog }); // NEW: explicit work owns temporary background scheduling.
-                try { // NEW
-                    if (loadingScope) await loadingScope.ready; // NEW
- // NEW
-                current = (await call('entry', { entryId: 'cover', draft: true })).entry; photos = current?.content.photos || []; // NEW
-                for (let index = 0; index < Math.min(2, photos.length); index++) { const photo = photos[index], image = await call('media', { entryId: 'cover', index, draft: true }), source = photo.editing ? await call('media', { entryId: 'cover', index, draft: true, source: true }) : image; records[index === 0 ? 'full' : 'thumbnail'] = { version: '1', dataUrl: image.dataUrl, shape: photo.shape || (index ? 'landscape' : 'square'), editing: { sourceDataUrl: source.dataUrl, centerX: photo.editing?.centerX ?? .5, centerY: photo.editing?.centerY ?? .5, zoom: photo.editing?.zoom || 1, shape: photo.shape || (index ? 'landscape' : 'square') } }; } // NEW
-                if (photos.length < 2) records.thumbnail = null; // NEW
-                } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
-            } // NEW
-            try { await hydrate(); if (!valid() || !panel.isConnected) return; } catch (error) { report(error); return; } // NEW
-            async function saveImage(target, image) { // NEW
-                const next = photos.map(photo => ({ ...photo })); // NEW
-                if (image) { // NEW
-                    const normalized = await normalizePhoto(dataFile(image.dataUrl)), source = await normalizePhoto(dataFile(image.editing.sourceDataUrl)), uploaded = await call('upload', { ...normalized, source: source.asset }); // NEW
-                    next[target === 'full' ? 0 : 1] = { asset: uploaded.asset, thumbnail: uploaded.thumbnail, caption: '', alt: (target === 'full' ? 'Cover' : 'Thumbnail') + ' for ' + options.name, shape: image.shape || image.editing.shape, editing: { source: uploaded.source, centerX: image.editing.centerX, centerY: image.editing.centerY, zoom: image.editing.zoom } }; // NEW
-                } else next.splice(1, 1); // NEW
-                const result = await call('saveDraft', { entryId: 'cover', expectedRevision: revisions[target], content: { title: 'Community images', body: '', photos: next }, publishCover: true, operationId: root.crypto.randomUUID() }); // NEW
-                return new Promise((resolve, reject) => { void finish(result, async () => { try { await hydrate(); for (const control of controls) root.TrellisSplashEnhancements.renderAvatarControl(control); resolve(true); } catch (error) { reject(error); } }).catch(reject); }); // NEW
-            } // NEW
-            for (const target of ['full', 'thumbnail']) { // NEW
-                const host = node('div', null, 'trellis-project-image-host trellis-project-image-' + target); host.append(node('h4', target === 'full' ? 'Cover image' : 'List thumbnail')); panel.append(host); // NEW
-                const read = () => records[target] || (target === 'thumbnail' && records.full ? { ...records.full, shape: 'landscape', editing: { ...records.full.editing, shape: 'landscape' } } : null); // NEW
-                const widget = root.TrellisSplashEnhancements.createAvatarControl(document, { read, write: image => saveImage(target, image), clear: () => saveImage(target, null) }, { editorHost: panel, placeholderIcon: 'image', label: target === 'full' ? 'community cover' : 'community thumbnail', aspectRatio: target === 'full' ? 16 / 9 : 1, exportWidth: target === 'full' ? 640 : 96, exportHeight: target === 'full' ? 360 : 96, shapes: target === 'full' ? [] : ['landscape', 'circle', 'rounded', 'square', 'hexagon'], defaultShape: target === 'full' ? 'square' : 'landscape', shapeFormats: target === 'thumbnail' ? { landscape: { aspectRatio: 16 / 9, exportWidth: 96, exportHeight: 54 } } : null, allowRemove: target === 'thumbnail', canRemove: () => !!records.thumbnail, removeLabel: 'Use full image instead', isActive: () => valid() && host.isConnected, beforeEdit: async () => { if (controls.some(control => control.trellisAvatarEdit)) { status.textContent = 'Finish the current crop before editing another image.'; return false; } await hydrate(); revisions[target] = current?.revision || 0; if (target === 'thumbnail' && !records.full) throw Error('Add a community cover before customizing its thumbnail.'); return true; } }); // NEW
-                host.append(widget); controls.push(widget.querySelector('.trellis-avatar-control')); // NEW
-            } // NEW
+            const panel = node('section', null, 'trellis-journal-image-manager');
+            body.append(node('p', 'The cover introduces your community. A custom thumbnail can use a different crop or photo.'), panel);
+            try {
+                // The viewer stays busy while its existing delivery monitor awaits a receipt.
+                const confirmSave = result => new Promise((resolve, reject) => {
+                    finish(result, () => resolve(true), reject).catch(reject);
+                });
+                await communityImageControls(panel, { call, valid, name: options.name, confirmSave, onChange: options.onImagesChanged });
+            } catch (error) { report(error); return; }
+            if (!valid() || !panel.isConnected) return;
             footer.append(button('Done', () => navigate(home))); // NEW
             } finally { if (loadingScope) await loadingScope.finish().catch(() => {}); } // NEW
         } // NEW
@@ -339,6 +328,98 @@
         }, 20000); // NEW
         return controller; // NEW
     } // NEW
+
+    // The library starts with just the published pixels. Only an explicit edit or
+    // opening Manage images needs the private source and current cover revision.
+    async function communityImageControls(panel, { call, valid, name, confirmSave, onChange, inline }) {
+        const controls = [], records = {}, active = () => valid() && panel.isConnected;
+        let photos, revision, saving = false;
+        async function hydrate(current = active) {
+            const entry = (await call('entry', { entryId: 'cover', draft: true })).entry;
+            if (!current()) return false;
+            const next = entry?.content.photos || [], images = {};
+            for (let index = 0; index < Math.min(2, next.length); index++) {
+                const photo = next[index], request = { entryId: 'cover', index, draft: true, photoAsset: photo.asset };
+                const image = await call('media', request);
+                if (!current()) return false;
+                const source = photo.editing ? await call('media', { ...request, source: true }) : image;
+                if (!current()) return false;
+                const shape = photo.shape || (index ? 'landscape' : 'square');
+                images[index ? 'thumbnail' : 'full'] = {
+                    version: '1', dataUrl: image.dataUrl, shape,
+                    editing: { sourceDataUrl: source.dataUrl, centerX: photo.editing?.centerX ?? .5,
+                        centerY: photo.editing?.centerY ?? .5, zoom: photo.editing?.zoom || 1, shape }
+                };
+            }
+            photos = next; revision = entry?.revision || 0;
+            records.full = images.full; records.thumbnail = images.thumbnail;
+            for (const control of controls) root.TrellisSplashEnhancements.renderAvatarControl(control);
+            return true;
+        }
+        if (inline) records[inline.slot] = inline.record;
+        else if (!await hydrate()) return;
+
+        async function saveImage(target, image) {
+            if (!active() || !photos || saving) return false;
+            saving = true;
+            try {
+                const next = photos.map(photo => ({ ...photo }));
+                if (image) {
+                    const normalized = await normalizePhoto(dataFile(image.dataUrl));
+                    const source = await normalizePhoto(dataFile(image.editing.sourceDataUrl));
+                    if (!active()) return false;
+                    const uploaded = await call('upload', { ...normalized, source: source.asset });
+                    next[target === 'full' ? 0 : 1] = {
+                        asset: uploaded.asset, thumbnail: uploaded.thumbnail, caption: '',
+                        alt: (target === 'full' ? 'Cover' : 'Thumbnail') + ' for ' + name,
+                        shape: image.shape || image.editing.shape,
+                        editing: { source: uploaded.source, centerX: image.editing.centerX, centerY: image.editing.centerY, zoom: image.editing.zoom }
+                    };
+                } else next.splice(1, 1);
+                if (!active()) return false;
+                const result = await call('saveDraft', {
+                    entryId: 'cover', expectedRevision: revision, publishCover: true,
+                    content: { title: 'Community images', body: '', photos: next }, operationId: root.crypto.randomUUID()
+                });
+                // A queued library save owns its own pending notice and later refresh.
+                const published = await confirmSave(result);
+                if (!published) return true;
+                onChange?.();
+                return await hydrate();
+            } finally { saving = false; }
+        }
+        let attempt = 0;
+        for (const target of inline ? [inline.target] : ['full', 'thumbnail']) {
+            const full = target === 'full';
+            const host = inline ? panel : node('div', null, 'trellis-project-image-host trellis-project-image-' + target);
+            if (!inline) { host.append(node('h4', full ? 'Cover image' : 'List thumbnail')); panel.append(host); }
+            const read = () => records[target] || (!full && records.full ? {
+                ...records.full, shape: 'landscape', editing: records.full.editing && { ...records.full.editing, shape: 'landscape' }
+            } : null);
+            let current = active;
+            const widget = root.TrellisSplashEnhancements.createAvatarControl(document,
+                { read, write: image => saveImage(target, image), clear: () => saveImage(target, null) }, {
+                    editorHost: panel, placeholderIcon: 'image', label: full ? 'community cover' : 'community thumbnail',
+                    aspectRatio: full ? 16 / 9 : 1, exportWidth: full ? 640 : 96, exportHeight: full ? 360 : 96,
+                    shapes: full ? [] : ['landscape', 'circle', 'rounded', 'square', 'hexagon'],
+                    defaultShape: full ? 'square' : 'landscape',
+                    shapeFormats: full ? null : { landscape: { aspectRatio: 16 / 9, exportWidth: 96, exportHeight: 54 } },
+                    allowRemove: !full, canRemove: () => !!records.thumbnail, removeLabel: 'Use full image instead',
+                    isActive: () => active() && current(),
+                    beforeEdit: async () => {
+                        if (saving || !active()) return false;
+                        if (controls.some(control => control.trellisAvatarEdit)) throw Error('Finish the current crop before editing another image.');
+                        const request = ++attempt;
+                        current = inline?.beginEdit() || active;
+                        if (!await hydrate(() => request === attempt && active() && current())) return false;
+                        if (!full && !records.full) throw Error('Add a community cover before customizing its thumbnail.');
+                        return true;
+                    }
+                });
+            if (inline) host.prepend(widget); else host.append(widget);
+            controls.push(widget.querySelector('.trellis-avatar-control'));
+        }
+    }
 
     /** Existing photo crop controls return embedded images; decoding stays local to this document. */ // NEW
     function dataFile(dataUrl) { const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(dataUrl); if (!match) throw Error('Invalid photo.'); const bytes = Uint8Array.from(root.atob(match[2]), character => character.charCodeAt(0)); return new root.File([bytes], 'journal-photo', { type: match[1] }); } // NEW
@@ -358,6 +439,6 @@
             return { asset: render(2048), thumbnail: render(480) }; // NEW
         } finally { bitmap.close(); } // NEW
     } // NEW
-    root.TrellisJournal = Object.freeze({ show, normalizePhoto, normalizeLink: normalizeJournalLink, close: () => activeViewer?.navigate(activeViewer.destroy) }); // CHANGE: course outlines reuse the established photo normalization and link handling.
+    root.TrellisJournal = Object.freeze({ show, communityImageControls, normalizePhoto, normalizeLink: normalizeJournalLink, close: () => activeViewer?.navigate(activeViewer.destroy) });
 })(typeof window !== 'undefined' ? window : globalThis); // NEW
 

@@ -289,12 +289,13 @@
 		}
 	}
 
-	function isSupportedAvatarFile(file) {
-		var type = file != null && file.type ? file.type.toLowerCase() : '';
-		var name = file != null && file.name ? file.name : '';
-
-		return file != null && file.size !== 0 &&
-			(/image\/(?:png|jpeg|webp)/.test(type) || /\.(png|jpe?g|webp)$/i.test(name));
+	function photoReadError(code) {
+		if (code === 'INPUT_LIMIT' || code === 'IMAGE_LIMIT') {
+			var limits = window.TrellisContentPolicy.LIMITS;
+			return 'Image too large. Choose a file up to ' + limits.raster / 1048576 + ' MiB and ' + limits.pixels / 1000000 + ' megapixels.';
+		}
+		if (code === 'INVALID_IMAGE') return 'Could not read that image. Choose a valid PNG, JPEG, or WebP file.';
+		return 'Could not open that image. Check that the file is available and you have permission to read it.';
 	}
 
 	/** Return one source-space crop for both CSS preview and PNG export; never expose an empty edge. */ // NEW
@@ -573,10 +574,12 @@
 			if (!current()) return; // NEW
 			draft.loading = false; // NEW
 			updateAvatarDraft(control); // NEW
-			avatarError(control, 'Could not read that avatar image. Choose a PNG, JPEG, or WebP image.'); // NEW
+			avatarError(control, photoReadError('INVALID_IMAGE'));
 		}; // NEW
 		image.onload = function() { // NEW
 			if (!current()) return; // NEW
+			// The document viewer substitutes an SVG for blocked images. Never crop that fallback.
+			if (image.src && image.src === window.TrellisContentPolicy?.placeholder) { failed(); return; }
 			try { // NEW
 				var width = image.naturalWidth || image.width; // NEW
 				var height = image.naturalHeight || image.height; // NEW
@@ -615,18 +618,16 @@
 		var documentRef = control.ownerDocument; // NEW
 		var request = control.trellisAvatarRequest = (control.trellisAvatarRequest || 0) + 1; // NEW
 		var current = function() { return control.isConnected && control.trellisAvatarRequest === request && control.trellisAvatarOptions.isActive?.() !== false; }; // CHANGE
-		var failed = function() { if (current()) avatarError(control, 'Could not open that image. Choose a PNG, JPEG, or WebP image.'); }; // NEW
+		var policy = window.TrellisContentPolicy;
+		var failed = function(message, details) { if (current()) avatarError(control, photoReadError(details?.code)); };
 		avatarError(control, ''); // NEW
 		if (typeof electron != 'undefined' && electron != null && typeof electron.request == 'function') { // NEW
 			electron.request({ action: 'getPicturesFolder' }, function(folder) { // NEW
 				if (!current()) return; // NEW
-				electron.request({ action: 'showOpenDialog', defaultPath: folder, filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile'] }, function(paths) { // NEW
+				electron.request({ action: 'showOpenDialog', defaultPath: folder, filters: [{ name: 'Images', extensions: policy.photoExtensions }], properties: ['openFile'] }, function(paths) {
 					if (!current() || paths == null || paths.length == 0) return; // NEW
-					var path = paths[0]; // NEW
-					if (!/\.(png|jpe?g|webp)$/i.test(path)) { failed(); return; } // NEW
-					var mime = /\.png$/i.test(path) ? 'png' : /\.webp$/i.test(path) ? 'webp' : 'jpeg'; // NEW
-					electron.request({ action: 'readFile', filename: path, encoding: 'base64' }, function(data) { // NEW
-						if (current()) loadAvatarSource(control, 'data:image/' + mime + ';base64,' + data); // NEW
+					electron.request({ action: 'readPhoto', filename: paths[0] }, function(dataUrl) {
+						if (current()) loadAvatarSource(control, dataUrl);
 					}, failed); // NEW
 				}, failed); // NEW
 			}, failed); // NEW
@@ -636,26 +637,34 @@
 		if (input == null) { // NEW
 			input = documentRef.createElement('input'); // NEW
 			input.type = 'file'; // NEW
-			input.accept = 'image/png,image/jpeg,image/webp'; // NEW
+			input.accept = 'image/png,image/jpeg,image/webp,.' + policy.photoExtensions.join(',.');
 			input.className = 'trellis-avatar-file-input'; // NEW
-			input.addEventListener('change', function() { // NEW
-				var file = input.files != null ? input.files[0] : null; // NEW
-				var selectedRequest = input.trellisAvatarRequest; // NEW
-				input.value = ''; // NEW
-				if (file == null || !control.isConnected || selectedRequest !== control.trellisAvatarRequest) return; // NEW
-				if (!isSupportedAvatarFile(file)) { avatarError(control, 'Choose a PNG, JPEG, or WebP image for your avatar.'); return; } // NEW
-				var reader = new documentRef.defaultView.FileReader(); // NEW
-				reader.onload = function(evt) { // NEW
-					if (control.isConnected && selectedRequest === control.trellisAvatarRequest) loadAvatarSource(control, evt.target.result); // NEW
-				}; // NEW
-				reader.onerror = function() { // NEW
-					if (control.isConnected && selectedRequest === control.trellisAvatarRequest) avatarError(control, 'Could not read that avatar image.'); // NEW
-				}; // NEW
-				try { reader.readAsDataURL(file); } catch (e) { reader.onerror(); } // NEW
-			}); // NEW
 			control.trellisAvatarInput = input; // NEW
 		} // NEW
-		input.trellisAvatarRequest = request; // NEW
+		input.onchange = function() {
+			var file = input.files?.[0];
+			input.value = '';
+			if (!file || !current()) return;
+			if (file.size > policy.LIMITS.raster) { avatarError(control, photoReadError('INPUT_LIMIT')); return; }
+			var reader = new documentRef.defaultView.FileReader();
+			reader.onload = function(evt) {
+				if (!current()) return;
+				// FileReader may label JPEGs as image/jpg or application/octet-stream.
+				var result = evt.target.result;
+				var encoded = result.slice(result.lastIndexOf(',') + 1);
+				try {
+					var bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded) :
+						Uint8Array.from(window.atob(encoded), function(c) { return c.charCodeAt(0); });
+					var mime = policy.photoMime(bytes);
+				} catch (e) {
+					avatarError(control, photoReadError(e.code === 'IMAGE_LIMIT' ? e.code : 'INVALID_IMAGE'));
+					return;
+				}
+				loadAvatarSource(control, 'data:' + mime + ';base64,' + encoded);
+			};
+			reader.onerror = failed;
+			try { reader.readAsDataURL(file); } catch (e) { failed(); }
+		};
 		input.click(); // NEW
 	} // NEW
 

@@ -276,13 +276,97 @@ async function gardenCreationFixture(t) {
         const panel = h.dialogs.at(-1).panel;
         const button = label => [...panel.querySelectorAll('button')].find(node => node.textContent === label);
         return {panel, button, next:panel.querySelector('[data-setup-next]'), back:panel.querySelector('[data-setup-back]'),
-            name:panel.querySelector('input[type=text]'), template:panel.querySelector('select'),
+            name:panel.querySelector('input[type=text]'), template:panel.querySelector('.trellis-garden-source'),
             units:panel.querySelector('[aria-label="Display units"]'), finish:button('Create Garden')};
     }
     // Compare the authored diagram after undo. The live graph also contains personal folds.
     const xml = () => w.mxUtils.getXml(ui.getXmlFileData());
     return {...h, source, L, open, xml};
 }
+
+test('Start from groups eligible gardens by community and project, and searches at six selectable items', async t => {
+    const h = await gardenCreationFixture(t), { w, source } = h;
+    h.attrs(source, { garden_name: 'Orchard' });
+    h.attrs(h.graph.getDefaultParent(), { trellis_project_name: 'Cedar / Farm' });
+    const entry = (diagramId, projectName, gardenName) => ({
+        source: { diagramId, pageId: 'page', gardenId: gardenName }, gardenName, projectName,
+        name: projectName + ' / ' + gardenName, settings: {}
+    });
+    const templates = [
+        entry('home', 'Home', 'Yard'), entry('willow', 'Willow', 'Orchard'),
+        entry('willow', 'Willow', 'Green / House')
+    ];
+    w.trellisGardenLibrary = { referenceTemplates: async () => ({ templates }) };
+    let reads = 0;
+    w.trellisGardenCommunities = { list: async () => {
+        reads++;
+        return { communities: [
+            { id: 'r', name: 'Riverside', gardens: [{ diagramId: 'willow' }, { diagramId: 'diagram' }] },
+            { id: 'a', name: 'Alpine', gardens: [{ diagramId: 'alp' }] }
+        ] };
+    } };
+    const open = async () => {
+        const form = h.open();
+        await until(() => !form.template.disabled);
+        form.template.click();
+        return form;
+    };
+    const labels = form => [...form.panel.querySelectorAll('.trellis-garden-sources [role=listbox] > div')].map(node => node.textContent);
+    const small = await open();
+    assert.deepEqual(labels(small), ['Trellis defaults', 'Riverside', 'Cedar / Farm', 'Orchard',
+        'Willow', 'Green / House', 'Orchard', 'Independent gardens', 'Home', 'Yard']);
+    assert.equal(small.panel.querySelector('.trellis-garden-sources input'), null);
+    small.button('Cancel').click();
+    templates.push(entry('alp', 'Meadow', 'Herbs'));
+    const form = await open(), trigger = form.template;
+    const all = labels(form);
+    assert.deepEqual(all.slice(0, 4), ['Trellis defaults', 'Alpine', 'Meadow', 'Herbs']);
+    const search = () => form.panel.querySelector('.trellis-garden-sources input');
+    const filter = query => {
+        search().value = query;
+        search().dispatchEvent(new w.Event('input', { bubbles: true }));
+        return labels(form);
+    };
+    const key = name => w.document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+    assert.equal(w.document.activeElement, search());
+    assert.deepEqual(filter('  RIVER '), ['Trellis defaults', 'Riverside', 'Cedar / Farm', 'Orchard', 'Willow', 'Green / House', 'Orchard']);
+    assert.deepEqual(filter('willow'), ['Trellis defaults', 'Riverside', 'Willow', 'Green / House', 'Orchard']);
+    assert.deepEqual(filter('yard'), ['Trellis defaults', 'Independent gardens', 'Home', 'Yard']);
+    assert.deepEqual(filter('orchard'), ['Trellis defaults', 'Riverside', 'Cedar / Farm', 'Orchard', 'Willow', 'Orchard']);
+    key('ArrowDown');
+    assert.equal(trigger.value, '');
+    key('Enter');
+    assert.equal(JSON.parse(trigger.value).diagramId, 'willow');
+    assert.equal(trigger.textContent, 'Willow / Orchard');
+    assert.equal(w.document.activeElement, trigger);
+    trigger.click();
+    assert.deepEqual(filter('none here'), ['Trellis defaults']);
+    assert.match(form.panel.textContent, /No matching gardens/);
+    assert.deepEqual(filter('independent'), ['Trellis defaults']);
+    assert.deepEqual(filter(''), all);
+    assert.equal(reads, 2);
+    key('ArrowUp');
+    key('Escape');
+    assert.equal(JSON.parse(trigger.value).diagramId, 'willow');
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    trigger.click();
+    form.panel.querySelector('.trellis-garden-sources [role=option]').click();
+    assert.equal(trigger.value, '');
+    form.button('Cancel').click();
+});
+
+test('Start from keeps eligible options when the community lookup fails', async t => {
+    const h = await gardenCreationFixture(t);
+    h.w.trellisGardenCommunities = { list: async () => { throw Error('Unavailable'); } };
+    const form = h.open();
+    await until(() => !form.template.disabled);
+    form.template.click();
+    const menu = form.panel.querySelector('.trellis-garden-sources');
+    assert.equal(menu.querySelector('.trellis-source-community').textContent, 'Community information unavailable');
+    assert.equal(menu.querySelector('.trellis-source-project').textContent, 'Current project');
+    assert.deepEqual([...menu.querySelectorAll('[role=option]')].map(node => node.textContent), ['Trellis defaults', 'original']);
+    form.button('Cancel').click();
+});
 
 test('additional garden drafts keep project location, selection and units untouched through Back, Cancel and late completion', async t => {
     const h = await gardenCreationFixture(t), {w, graph, source} = h;
@@ -501,9 +585,10 @@ test('additional garden preserves a placed pin and template across validation, d
     const before = h.xml(), form = h.open({location});
     await new Promise(resolve => setImmediate(resolve));
     form.name.value = 'Greenhouse';
-    assert.equal(form.template.options.length, 2);
-    form.template.selectedIndex = 1;
-    form.template.dispatchEvent(new w.Event('change'));
+    form.template.click();
+    const options = form.panel.querySelectorAll('.trellis-garden-sources [role=option]');
+    assert.equal(options.length, 2);
+    options[1].click();
     form.next.click();
     const margin = form.panel.querySelector('[data-setup-panel=layout] input[type=number]');
     margin.value = '-1';
@@ -1132,12 +1217,26 @@ test('owners review partial proposals, stale previews fail, and administrators w
 test('creation dropdown copies reviewed settings and an empty garden through the production settings dialog', async t => {
     const h = fixture(t), source = h.garden('source-settings', 'Settings source'); await h.initialize(source);
     const projectCity = seedProjectCity(h, source); // CHANGE
+    h.file.getTitle = () => 'South Farm.drawio';
+    h.w.trellisGardenLibrary = { referenceTemplates: async () => ({
+        templates: ['Herbs', 'Orchard', 'Yard', 'Beds'].map(name => ({
+            name, gardenName: name, projectName: 'Other project',
+            source: { diagramId: 'other', pageId: 'page', gardenId: name }
+        }))
+    }) };
     h.attrs(source, { default_path_wheelbarrow_width_cm: '123', default_path_wheelbarrow_enabled: '1', plant_circle_max_per_planting: '55', plant_circle_max_total: '250' });
     const target = h.garden('new-settings', 'New garden');
     h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target));
     await until(() => h.dialogs.some(dialog => dialog.panel.textContent.includes('Start from:')));
-    const panel = h.dialogs.at(-1).panel, select = [...panel.querySelectorAll('select')].find(select => [...select.options].some(option => option.textContent === 'Settings source'));
-    assert.ok(select); select.value = [...select.options].find(option => option.textContent === 'Settings source').value; select.dispatchEvent(new h.w.Event('change'));
+    const panel = h.dialogs.at(-1).panel, trigger = panel.querySelector('[data-trellis-quickstart="settings-source"]');
+    trigger.click();
+    const search = panel.querySelector('.trellis-garden-sources input');
+    search.value = 'south farm';
+    search.dispatchEvent(new h.w.Event('input'));
+    const matches = panel.querySelectorAll('.trellis-garden-sources [role=option]');
+    assert.deepEqual([...matches].map(row => row.textContent), ['Trellis defaults', 'Settings source']);
+    matches[1].click();
+    await until(() => trigger.getAttribute('aria-busy') === 'false');
     await tick(); assert.equal(panel.querySelector('[data-trellis-quickstart=settings-bed-width]').value,'1'); // CHANGE: wait for garden template defaults.
     [...panel.querySelectorAll('button')].find(button => button.textContent === 'OK').click(); await until(() => !panel.isConnected, () => panel.textContent); // CHANGE: observe completion of the current save-feedback lifecycle.
     assert.equal(target.getAttribute('trellis_reference_pending'), '0'); assert.equal(target.getAttribute('city_id') ?? null, null); assert.equal(target.getAttribute('city_name') ?? null, null); // CHANGE
@@ -1212,9 +1311,10 @@ test('template creation without source geometry uses the final selected unit pre
     const snapshot = h.api.snapshot(source); delete snapshot.settings.geometry; h.api.templates = async () => [snapshot]; // CHANGE
     const target = h.garden('template-size'); h.graph.fireEvent(new h.w.mxEventObject('usl:gardenModuleNeedsSettings', 'cell', target)); // CHANGE
     await until(() => h.dialogs.some(dialog => dialog.panel.dataset.quickstartSurface === 'settings')); // CHANGE
-    const panel = h.dialogs.at(-1).panel, select = panel.querySelector('[data-trellis-quickstart="settings-source"]'); // CHANGE
-    select.value = select.options[1].value; select.dispatchEvent(new h.w.Event('change')); // CHANGE
-    await until(() => select.getAttribute('aria-busy') === 'false'); assert.equal(panel.querySelector('[data-trellis-quickstart="settings-bed-width"]').value, '1'); // CHANGE: wait for the actual template preparation while preserving personal defaults. // CHANGE
+    const panel = h.dialogs.at(-1).panel, trigger = panel.querySelector('[data-trellis-quickstart="settings-source"]');
+    trigger.click();
+    panel.querySelectorAll('.trellis-garden-sources [role=option]')[1].click();
+    await until(() => trigger.getAttribute('aria-busy') === 'false'); assert.equal(panel.querySelector('[data-trellis-quickstart="settings-bed-width"]').value, '1'); // CHANGE: wait for the actual template preparation while preserving personal defaults.
     const units = displayUnits(h); units.value = 'imperial'; units.dispatchEvent(new h.w.Event('change')); // CHANGE
     panel.querySelector('[data-trellis-quickstart="settings-save"]').click(); await until(() => !panel.isConnected, () => panel.textContent); // CHANGE
     assert.ok(Math.abs(target.geometry.width - 12 * 30.48) < 1e-8); assert.ok(Math.abs(target.geometry.height - 24 * 30.48) < 1e-8);
@@ -1283,10 +1383,65 @@ test('editor-hosted local review keeps drafts after persistence failure and retr
     const editor = h.w.document.createElement('div'); h.w.document.body.append(editor); h.api.attachEditor(editor, garden); editor.querySelector('details').open = true; await until(() => editor.textContent.includes('Your unsent draft')); // NEW
     const discard = [...editor.querySelectorAll('button')].find(button => button.textContent === 'Discard draft'); discard.click(); await until(() => !!h.errors.length); assert.ok(h.api.getDraft(garden)); assert.match(h.errors[0].message, /Injected draft delete failure/); fail = false; discard.click(); await until(() => !h.api.getDraft(garden)); assert.equal(editor.isConnected, true); // NEW
 }); // NEW
+test('recipient search shares directory lookups and retains selected gardens through late results', async t => {
+    const h = fixture(t), a = h.garden('first', 'My orchard'), b = h.garden('second', 'Other');
+    for (const garden of [a,b]) {
+        await h.initialize(garden);
+        const base = h.api.read(garden);
+        await h.api.putDraft(garden, base, changed(h.C, base, { spacing_cm:125 }));
+    }
+    let resolveDirectory, resolveLibrary, directories = 0, libraries = 0;
+    h.w.trellisGardenCommunities = {list: () => new Promise(resolve => { directories++; resolveDirectory = resolve; })};
+    h.w.trellisGardenLibrary = {referenceTemplates: () => new Promise(resolve => { libraries++; resolveLibrary = resolve; })};
+    const host = h.w.document.createElement('div');
+    h.w.document.body.append(host);
+    await h.api.renderChanges(host);
+    const panels = host.querySelectorAll('.trellis-garden-recipients');
+    assert.equal(panels.length, 2);
+    const panel = panels[0], boxes = () => [...panel.querySelectorAll('input[type=checkbox]')];
+    const summary = () => panel.querySelector('.trellis-recipient-summary');
+    assert.equal(boxes().filter(b => b.checked).length, 1);
+    assert.match(summary().textContent, /My orchard/);
+    boxes().find(box => box.checked).click();
+    const remote = (diagramId, projectName, gardenName, canPropose = true) => ({
+        name: projectName + ' / ' + gardenName, projectName, gardenName, canPropose,
+        source: {diagramId, pageId:'page', gardenId:gardenName}
+    });
+    resolveLibrary({templates:[
+        remote('willow','Willow','Orchard'), remote('cedar','Cedar','Orchard'),
+        remote('home','Home','Herbs'), remote('home','Home','Greenhouse'), remote('home','Home','Private',false)
+    ]});
+    await until(() => boxes().length === 6);
+    const search = panel.querySelector('input[type=search]');
+    assert.equal(search.hidden, false);
+    assert.doesNotMatch(panel.textContent, /Private/);
+    const filter = value => { search.value = value; search.dispatchEvent(new h.w.Event('input', {bubbles:true})); };
+    filter('Orchard');
+    for (const box of boxes()) if (box.parentNode.textContent === 'Orchard') box.click();
+    filter('Greenhouse');
+    resolveDirectory({ communities:[{ id:'oak', name:'Oakwood', gardens:[{diagramId:'willow'}, {diagramId:'cedar'}] }] });
+    await until(() => panels[1].textContent.includes('Oakwood'));
+    assert.equal(search.value, 'Greenhouse');
+    assert.equal(boxes().length, 1);
+    assert.match(summary().textContent, /Receiving gardens \(2\)/);
+    assert.match(summary().textContent, /Willow \/ Orchard/);
+    summary().querySelector('[aria-label="Remove Cedar / Orchard"]').click();
+    filter('oakwood');
+    assert.deepEqual(boxes().map(box => box.checked), [false, true]);
+    filter('missing');
+    assert.match(panel.textContent, /No matching gardens/);
+    search.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+    assert.equal(boxes().length, 6);
+    assert.equal(boxes().filter(b => b.checked).length, 1);
+    assert.deepEqual([directories, libraries], [1,1]);
+});
 test('hosted draft delivery retries only unsuccessful recipients with the same proposal identity', async t => { // NEW
     const h = fixture(t, {read: async () => null, write: async () => {}, remove: async () => {}}), garden = h.garden('retry-draft'); await h.initialize(garden); const base = h.api.read(garden); await h.api.putDraft(garden, base, changed(h.C, base, {spacing_cm: 125})); let fail = true; const sent = []; // NEW
     h.w.trellisGardenLibrary = {referenceTemplates: async () => ({templates: ['A', 'B'].map(name => ({name, canPropose: true, source: {diagramId: 'remote-' + name, pageId: 'page', gardenId: name}}))}), sendReferenceProposal: async request => { sent.push({garden: request.gardenId, id: request.proposal.id}); return {ok: !(fail && request.gardenId === 'B'), reason: 'Injected offline recipient'}; }}; // NEW
-    const host = h.w.document.createElement('div'); h.w.document.body.append(host); await h.api.renderChanges(host, {scopeCell: garden}); await until(() => host.querySelector('select').options.length === 3); const select = host.querySelector('select'); for (const option of select.options) option.selected = ['A', 'B'].includes(option.textContent); // NEW
+    const host = h.w.document.createElement('div'); h.w.document.body.append(host); await h.api.renderChanges(host, {scopeCell: garden});
+    const boxes = () => host.querySelectorAll('[aria-label="Receiving gardens"] input[type=checkbox]');
+    await until(() => boxes().length === 3);
+    for (const box of boxes()) if (box.checked !== ['A', 'B'].includes(box.parentNode.textContent)) box.click();
     const send = [...host.querySelectorAll('button')].find(button => button.textContent === 'Send proposal to selected gardens'); send.click(); await until(() => h.errors.length === 1 && !send.disabled); assert.ok(h.api.getDraft(garden)); fail = false; send.click(); await until(() => !h.api.getDraft(garden)); assert.deepEqual(sent.map(item => item.garden), ['A', 'B', 'B']); assert.equal(sent[1].id, sent[2].id); assert.equal(h.dialogs.length, 0); // NEW
 }); // NEW
 test('identity and page changes invalidate hosted drafts and detached actions cannot submit them', async t => { // NEW
@@ -1389,8 +1544,10 @@ test('production equipment defaults capture their dependencies and existing irri
 test('the send dialog targets another cached page without selecting it and marks that page for serialization', async t => { // NEW
     const h = fixture(t), source = h.garden('page-source'); await h.initialize(source); const sourcePage = { id: 'source-page', root: h.model.getRoot() }, targetPage = { id: 'target-page', root: new h.w.mxGraphModel().getRoot(), getName: () => 'Other page' }; // NEW
     h.ui.currentPage = sourcePage; h.ui.pages = [sourcePage, targetPage]; const target = new h.w.mxCell(); target.id = 'page-target'; h.attrs(target, { garden_module: '1', label: 'Other garden', trellis_owner_user_id: 'owner', [h.C.ATTR]: source.getAttribute(h.C.ATTR) }); targetPage.root.children[0].insert(target); // NEW
-    const base = h.api.read(source); await h.api.putDraft(source, base, changed(h.C, base, { spacing_cm: 123 })); const panel = h.w.document.createElement('div'); h.w.document.body.appendChild(panel); await h.api.renderChanges(panel, {scopeCell: source}); const recipients = panel.querySelector('select[aria-label="Receiving gardens"]'); // CHANGE: submission is hosted by an editor or Messages, never the retired manager.
-    for (const option of recipients.options) option.selected = option.textContent.includes('Other garden'); [...panel.querySelectorAll('button')].find(button => button.textContent === 'Send proposal to selected gardens').click(); // NEW
+    const base = h.api.read(source); await h.api.putDraft(source, base, changed(h.C, base, { spacing_cm: 123 })); const panel = h.w.document.createElement('div'); h.w.document.body.appendChild(panel); await h.api.renderChanges(panel, {scopeCell: source});
+    const recipients = panel.querySelector('[aria-label="Receiving gardens"]');
+    for (const box of recipients.querySelectorAll('input')) if (box.checked !== box.parentNode.textContent.includes('Other garden')) box.click();
+    [...panel.querySelectorAll('button')].find(button => button.textContent === 'Send proposal to selected gardens').click();
     await until(() => !!target.getAttribute(h.C.PROPOSALS)); assert.equal(h.ui.currentPage, sourcePage); assert.equal(targetPage.needsUpdate, true); assert.equal(h.api.messages(target).requests[0].target.pageId, 'target-page'); assert.equal(h.api.messages(source).requests.length, 0); // NEW
 }); // NEW
 

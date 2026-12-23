@@ -33,14 +33,27 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
         const parsed = inspectDiagram(state.xml), user = parsed.store.users?.find(user => user.portableIdentityId === identityId && !user.disabled);
         return !!user && !!garden && canvas.members.some(member => member.userId === user.id && member.deviceId === endpoint?.deviceId && member.publicKey === endpoint?.publicKey) && permissions.authorize(permissionSnapshot(parsed), user.id, 'publish_csa', canonical([garden.pageId || '', garden.gardenId]), now()).allowed;
     }
+    function hasPublisher(state, season) {
+        if (state.ownerWorkspaceProtocol !== 3) return true;
+        const publisher = season.operator || season.owner;
+        const user = inspectDiagram(state.xml).store.users.find(row => row.portableIdentityId === publisher && row.admin && !row.disabled);
+        return !!user && canvas.members.some(device => device.userId === user.id);
+    }
     async function context(state, request, season) {
         const member = await authorize(request, season, state);
         assert(member?.identityId && member.deviceId, 'Current authenticated CSA device access is required.');
         let producer = owner(state, member.identityId, season?.garden || request.operation?.data?.garden || request.garden, request.endpoint?.payload); // NEW
-        if (!producer && season?.state === 'ended' && season.owner === member.identityId) { // NEW
-            const user = inspectDiagram(state.xml).store.users?.find(user => user.portableIdentityId === member.identityId); // NEW
-            if (canvas.members.some(device => device.userId === user?.id && device.deviceId === member.deviceId && device.publicKey === request.endpoint?.payload?.publicKey)) { workspacePrincipal(state, canvas, user.id, member.deviceId, member.identityId, now()); producer = true; } // CHANGE // NEW
-        } // NEW
+        // A closed season can outlive its source garden. Check today's roster and
+        // device binding before allowing the producer to finish settlement.
+        const shared = state.ownerWorkspaceProtocol === 3;
+        if (!producer && season?.state === 'ended' && (shared || season.owner === member.identityId)) {
+            const user = inspectDiagram(state.xml).store.users?.find(user => user.portableIdentityId === member.identityId);
+            if (user && (!shared || user.admin === true && !user.disabled) && canvas.members.some(device =>
+                device.userId === user.id && device.deviceId === member.deviceId && device.publicKey === request.endpoint?.payload?.publicKey)) {
+                workspacePrincipal(state, canvas, user.id, member.deviceId, member.identityId, now());
+                producer = true;
+            }
+        }
         return { ...member, owner: producer, enrolled: !!season && Object.values(season.enrollments || {}).some(row => row.member === member.identityId), garden: season?.garden || request.operation?.data?.garden || request.garden, communityId: season?.communityId || request.communityId };
     }
     async function source(state, season, replacementPlan) {
@@ -104,7 +117,7 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
     async function previewFor(state, season) {
         const { value, xml } = await source(state, season), at = now();
         const program = { ...season, start: season.pickups[0].plannedDate, end: season.pickups.at(-1).plannedDate, weekday: season.recurrence.weekday, components: season.pickups.flatMap(pickup => pickup.recipe), distributions: {}, completed: {} };
-        const budget = (await open(state, yearKey(canvas, season.owner, season.year)))?.value, heldSupply = []; // CHANGE
+        const budget = (await open(state, yearKey(canvas, state.ownerWorkspaceProtocol === 3 ? null : season.owner, season.year)))?.value, heldSupply = []; // CHANGE
         for (const [key, kg] of Object.entries(budget?.used || {})) { // NEW
             const [date, resource] = JSON.parse(key); // NEW
             for (const [cropKey, crop] of Object.entries(season.resources)) if (crop.key === resource) heldSupply.push({ date, cropKey, kg }); // NEW
@@ -142,6 +155,10 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
             return { basket: expectedBasket(season) };
         }
         const result = { season: csaMemberView(season, actor.identityId, actor.owner), position: pos(state), owner: actor.owner };
+        if (actor.owner && state.ownerWorkspaceProtocol === 3) {
+            result.projectOwned = true;
+            result.needsPublisher = season.visible && !hasPublisher(state, season);
+        }
         if (actor.owner && season.fulfillment && !inspectDiagram(state.xml).store.users.some(u=>u.portableIdentityId===actor.identityId && u.admin && !u.disabled))
             for (const pickup of result.season.pickups) delete pickup.location;
         if (request.method === 'read' && actor.member && accepted && season.basketLabels) result.basket = expectedBasket(season);
@@ -188,7 +205,7 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
                 assertCsaPublication(state.xml, operation.data.year); // NEW: enforce at accepted publication, independently of renderer controls and previews.
                 assert(!request.seasonId.startsWith('csa-contacts-') && !request.seasonId.startsWith('csa-budget-'), 'Choose a new season identity.'); // NEW
                 assert(!found && actor.owner && actor.member, 'Choose a new CSA season as its verified owner.');
-                assert(!Object.values(state.exchangeRecords || {}).some(head => head.csa?.owner === actor.identityId && head.csa.active), 'Close the owner’s active season before publishing a replacement.');
+                assert(!Object.values(state.exchangeRecords || {}).some(head => head.csa?.active && (state.ownerWorkspaceProtocol === 3 || head.csa.owner === actor.identityId)), 'Close the owner’s active season before publishing a replacement.');
                 const draft = { owner: actor.identityId, garden: operation.data.garden, year: operation.data.year };
                 const { saved } = await source(state, draft);
                 const head = state.exchangeRecords?.['farm-settings'], farm = head?.farm;
@@ -203,6 +220,7 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
                 season.entry = actor.entry; season.contacts = {}; output = { season, messages: [], evidence: [], result: { state: 'accepted', seasonId: season.id } };
             } else {
                 assert(found, 'The CSA season is unavailable.');
+                if (operation.kind === 'csa.request') assert(hasPublisher(state, season), 'A current Project Owner must republish this offer before accepting new requests.');
                 const trusted = operation.kind === 'csa.apply' ? await previewFor(state, season) : {};
                 if (operation.kind === 'csa.basket.share' && operation.data.enabled && actor.owner && actor.member) {
                     const plan = (await source(state, season)).value.plans[String(season.year)];
@@ -218,6 +236,14 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
                     corrected = null; // NEW
                 } // NEW
                 season = output.season;
+                if (state.ownerWorkspaceProtocol === 3 && output.result.state === 'accepted') {
+                    // The original seller retains sales and enrollment history. Only a signed
+                    // publication action can name a replacement operator for the directory.
+                    season.owner = found.value.owner;
+                    if (operation.kind === 'csa.republish' ||
+                        (['csa.withdraw', 'csa.end'].includes(operation.kind) && !hasPublisher(state, season)))
+                        season.operator = actor.identityId;
+                }
             }
             season.contacts ||= {};
             season.contacts[actor.identityId] = { endpoint: request.endpoint, deviceId: actor.deviceId, identityId: actor.identityId, ...(actor.anchor ? { anchor: actor.anchor } : {}) };
@@ -239,7 +265,7 @@ export function createCsaOwner({ canvas, store, transport, writeImmutable, autho
                 add({ ...prior, ...(archiveChange ? { archiveChange } : {}), procurement: prior.procurement || { ...globalThis.TrellisProcurementCore.publication(corrected.value.procurement), defaultsSequence: 0, selectedCatalogues: [] }, ownerEndpoints: endpoints, ownerView, revision: prior.revision + 1, previousDigest: digest(canonical(prior)), requestHash: hash, preparedPosition: pos(initial), ...await vault.sealHead(corrected.value, id, await vault.load(state)) }); // CHANGE
             }
             if (operation.kind === 'csa.end' && result.state === 'accepted') { // CHANGE
-                const id = yearKey(canvas, season.owner, season.year), budget = await open(state, id), value = { version: 1, used: forecastBudget(season, budget?.value, operation.at) };
+                const id = yearKey(canvas, state.ownerWorkspaceProtocol === 3 ? null : season.owner, season.year), budget = await open(state, id), value = { version: 1, used: forecastBudget(season, budget?.value, operation.at) };
                 const head = await prepareHead(state, budget?.head, id, budget?.head.garden || season.garden, value, hash, { version: 1, owner: season.owner, year: season.year, active: false, budget: true }, true); add(head);
             }
             const head = await prepareHead(state, found?.head, season.id, season.garden, season, hash, { version: 1, owner: season.owner, year: season.year, active: season.state === 'active', lock: season.lock, ...(season.cropAvailability !== undefined ? { availability: true } : {}) }, !!found && !state.exchangeRecords?.[season.id]); // CHANGE

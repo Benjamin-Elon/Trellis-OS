@@ -98,7 +98,7 @@
             const access = users();
             if (!item || !localAccess() || !graph.isEnabled() || ui.getCurrentFile?.()?.isEditable?.()===false || !readable(item.cell)) return false;
             if (!access.isEnabled()) return true;
-            if (item.cell.getAttribute('trellis_geographic_publication') && item.cell.getAttribute('trellis_owner_user_id')!==access.getCurrentUser()?.id) return false;
+            if (item.cell.getAttribute('trellis_geographic_publication') && !access.isProjectOwner?.() && item.cell.getAttribute('trellis_owner_user_id')!==access.getCurrentUser()?.id) return false;
             return access.canEditCell(item.cell);
         }
         function listen(target,event,fn) {
@@ -575,6 +575,24 @@
             const head = el(panel,'div','trellis-map-row');
             el(head,'strong','','Explore');
             button(head,'×',()=>{panel.hidden=true;closePlacement(s);}).setAttribute('aria-label','Hide Explore');
+            const access=root.TrellisProjectAccess;
+            if (access) {
+                const prefs=preferences.bucket('map-projects',[],{global:true});
+                const saved=prefs.read('accessFilter','all');
+                s.accessFilter=typeof saved==='string' && Object.hasOwn(access.filters,saved)?saved:'all';
+                const filter=access.select('Filter map by project access',access.filters);
+                filter.className='trellis-map-access';
+                filter.value=s.accessFilter;
+                filter.onchange=()=>{
+                    if (s!==session) return;
+                    s.accessFilter=filter.value;
+                    prefs.patch({accessFilter:s.accessFilter});
+                    s.hierarchy=null;s.hold=null;
+                    s.popover?.close();
+                    tree();draw();
+                };
+                panel.appendChild(filter);
+            }
             s.tree=el(panel,'div'); s.form=el(panel,'div','trellis-placement-form');
             s.locationStatus=el(panel,'small','trellis-location-status'); // NEW
             s.locationStatus.setAttribute('role','status');
@@ -1375,13 +1393,25 @@
             if (!s) return;
             const tree=s.tree, old=new Set(Array.from(tree.querySelectorAll('details[open]'),d=>d.dataset.key));
             tree.replaceChildren();
-            const id=projectId(), listed=new Set();
+            const id=projectId(), listed=new Set(), access=root.TrellisProjectAccess;
+            const view=access?.mapView(s,id) || s;
+            const caption=(p,title)=>{
+                const row=view.entries?.get(p?.diagramId || id) || p;
+                const label=access?.label(row);
+                return title+(label?' · '+label:'');
+            };
+            function lastVerified(parent,p) {
+                const row=view.entries?.get(p?.diagramId || id) || p;
+                const time=access?.verified(row);
+                if (time) el(parent,'small','',time);
+            }
             function branch(parent,key,title,open,joined) {
                 const d=el(parent,'details');d.dataset.key=key;d.open=open||old.has(key);
                 el(d,'summary',joined?'joined':'',title);return d;
             }
             function current(parent,p,c) {
-                const d=branch(parent,'current',p?.name || 'Current project',true,true);
+                const d=branch(parent,'current',caption(p,p?.name || 'Current project'),true,true);
+                lastVerified(d,p);
                 if (!s.items.length) el(d,'small','','No accessible gardens');
                 const unlocated=s.items.filter(i=>!i.a);
                 const located=s.items.filter(i=>i.a);
@@ -1399,9 +1429,10 @@
             function project(parent,p,c) {
                 listed.add(p.diagramId);
                 if (localAccess() && id && p.diagramId===id && (!c||p.joined)) {current(parent,p,c);return;}
-                const entry=s.projects.find(v=>v.diagramId===p.diagramId && !v.departing);
+                const entry=view.projects.find(v=>v.diagramId===p.diagramId && !v.departing);
                 const joined=!!entry && (!c || p.joined);
-                const d=branch(parent,p.diagramId,p.name+(joined?'':' · No access'),false,joined);
+                const d=branch(parent,p.diagramId,access?caption(p,p.name):p.name+(joined?'':' · No access'),false,joined);
+                lastVerified(d,p);
                 if (!joined) {
                     el(d,'small','',p.description || 'Membership required');
                     for (const [i,a] of (p.mapPreviews||[]).entries()) button(d,'View published location '+(i+1),()=>{
@@ -1422,7 +1453,7 @@
                     } catch(e) {ui.handleError(e);} finally {d.open=false;}
                 };
             }
-            for (const c of s.communities) {
+            for (const c of view.communities) {
                 const joined=c.joined!==false;
                 const group=branch(tree,c.id,c.name+(joined?'':' · Not joined'),c.gardens.some(p=>p.diagramId===id),joined);
                 const label=locationLabel(root.navigator?.onLine===false?'offline':s.directoryFailed?'failed':c.mapStatus,c.lastSync); // NEW
@@ -1430,18 +1461,20 @@
                 if (!joined) {el(group,'small','','Community membership required'); continue;}
                 for (const p of c.gardens) project(group,p,c);
             }
-            if (localAccess() && !tree.querySelector('[data-key="current"]')) current(tree,s.projects.find(p=>p.diagramId===id));
-            for (const p of s.projects) if (p.diagramId!==id && !listed.has(p.diagramId)) project(tree,p);
+            if (view.includeCurrent!==false && localAccess() && !tree.querySelector('[data-key="current"]')) current(tree,view.projects.find(p=>p.diagramId===id));
+            for (const p of view.projects) if (p.diagramId!==id && !listed.has(p.diagramId)) project(tree,p);
+            if (!tree.children.length && s.accessFilter && s.accessFilter!=='all') el(tree,'small','','No projects match this filter.');
         }
         // NEW: Consent is an undoable garden attribute. Only accepted project evidence supplies community pins.
         function publication(parent,project,community) {
             const s=session, item=s.target, cell=focused(), actor=users()?.getCurrentUser?.();
             if (!cell || !actor || !item.a || !users().isEnabled()) return;
-            const owner=cell.getAttribute('trellis_owner_user_id')===actor.id;
+            const owner=(users().managesGarden?.(cell) ?? cell.getAttribute('trellis_owner_user_id')===actor.id);
             const key='trellis_geographic_publication', raw=cell.getAttribute(key);
             let grant;
             try {grant=JSON.parse(raw||'null');} catch {grant=null;}
-            const live=grant && grant.communityId===community.id && grant.generation===project.bindingGeneration;
+            const live=grant && grant.communityId===community.id && grant.generation===project.bindingGeneration &&
+                (!users().usesProjectOwnership?.() || users().listUsers().some(user => user.id===grant.owner && user.admin && !user.disabled));
             if (!owner && !(raw && project.canAdminister)) return;
             const d=el(parent,'details');el(d,'summary','','Community location · '+item.name);
             el(d,'small','','Members of '+community.name+' will see the saved location and future moves. Offline devices keep the last verified point until they sync. Prior points may remain in history.');
@@ -1454,7 +1487,7 @@
                 readable(cell) && graph.isEnabled() && ui.getCurrentFile?.()?.isEditable?.()!==false &&
                 users().getCurrentUser()?.id===actor.id && s.communities.includes(community) &&
                 community.gardens.includes(project) && project.joined &&
-                (owner ? cell.getAttribute('trellis_owner_user_id')===actor.id : project.canAdminister);
+                (owner ? (users().managesGarden?.(cell) ?? cell.getAttribute('trellis_owner_user_id')===actor.id) : project.canAdminister);
             button(d,owner?'Update published pin':'Withdraw pin',()=>{
                 if (!authorized() || cell.getAttribute(key)!==raw) {
                     s.notice.textContent='Select the garden again to manage sharing.';return;

@@ -17,6 +17,7 @@ app.whenReady().then(async () => { // NEW
         await run(fs.readFileSync(path.join(plugins, '../../js/trellis-personal-preferences.js'), 'utf8')); // NEW
         await run("const base = document.createElement('base');base.href=" + JSON.stringify(require('node:url').pathToFileURL(path.join(plugins,'../../index.html')).href) + ";document.head.append(base);void 0;");
         for (const script of ['trellis-crop-catalog.js','trellis-crop-art.js']) await run(fs.readFileSync(path.join(plugins, '../../js', script),'utf8'));
+        await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-garden-picker.js'), 'utf8'));
         for (const name of ['Trellis_UI_Cleanup.js', 'Trellis_Procurement_Core.js', 'Trellis_Fulfillment_Core.js', 'Trellis_Supplier_Matching_Core.js', 'Trellis_Procurement.js', 'Trellis_Allocation_Core.js', 'Trellis_Events_Core.js', 'Trellis_Events.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(plugins, name), 'utf8'));
         await run('(' + installProcurementFixture.toString() + ')(window);void 0;'); // NEW
         await run("window.trellisEvents={status:async()=>({identityId:'alice',communities:[]})};void 0;");
@@ -134,7 +135,35 @@ app.whenReady().then(async () => { // NEW
         assert.equal(await run("seedExample.saved.total===100 && seedExample.saved.mix.seeds===40 && seedExample.saved.mix.varietyRef==='marzano'"),true);
         await run('exchangeFixture.lockListeners.forEach(callback=>callback());void 0');
         assert.equal(await run("document.querySelectorAll('.seed-scope').length"),0);
-        console.log('PROCUREMENT_UI_RESULT:' + JSON.stringify({ output, hidden: true, screenshots: 19, fixtureServices: true })); win.destroy(); app.exit(0);
+        // Use the production controls with isolated project data for the two-panel transfer.
+        await run(`(() => {
+            const api = trellisInventories, oldList = api.list, oldRead = api.procurementRead;
+            api.list = async () => {
+                const listed = await oldList();
+                return { ...listed, inventories:[
+                    {...listed.inventories[0],unified:true,name:'Rivera Garden / Project inventory',projectName:'Rivera Garden'},
+                    {diagramId:'nursery',unified:true,name:'Willow Nursery',projectName:'Willow Nursery',ownerIdentityId:'alice'}
+                ]};
+            };
+            api.procurementRead = async input => ({...await oldRead(input),projectOwnership:1,landscape:[],materialOrders:[],transfers:[]});
+            api.procurementCommand = async () => ({revision:'test',offers:[
+                {id:'blue',name:'Blueberry bushes',section:'starters',variant:'3 L pot',unit:'plant',available:12},
+                {id:'mulch',name:'Wood chip mulch',section:'materials',unit:'L',available:150},
+                {id:'tools',name:'Pruning shears',section:'equipment',unit:'each',available:3}
+            ],needs:[{id:'blue',needed:8},{id:'mulch',needed:800}]});
+        })()`);
+        win.setSize(1200,900);
+        await run("TrellisInventories.openExchange({purchasing:true,year:2027})"); await settle();
+        await run("button('Transfer supplies from another project').click();void 0"); await settle();
+        await run("button('Fill project needs').click();void 0"); await settle();
+        assert.equal(await run("document.querySelectorAll('.transfer-dialog input[type=number]').length"),2);
+        assert.equal(await run("document.querySelector('.transfer-dialog').textContent.includes('Available from Willow Nursery')"),true);
+        await capture('transfer-supplies');
+        win.setSize(480,900); await settle();
+        assert.ok(await run("(()=>{const d=document.querySelector('.transfer-dialog');return d.scrollWidth<=d.clientWidth+1})()"));
+        await capture('transfer-narrow');
+        await run("document.querySelector('.transfer-dialog').close();void 0");
+        console.log('PROCUREMENT_UI_RESULT:' + JSON.stringify({ output, hidden: true, screenshots: 21, fixtureServices: true })); win.destroy(); app.exit(0);
     } catch (error) { console.error(error.stack || error); console.error(await run('document.body.innerText').catch(() => '')); win.destroy(); app.exit(1); } // NEW
 }); // NEW
 

@@ -134,7 +134,7 @@
                         (openAction.hidden?enter:openAction).focus({preventScroll:true});
                     });
                     el(b,'span','',node.name+(node.approximate?' (approx.)':''));
-                    el(b,'small','',node.context);
+                    el(b,'small','',[node.accessLabel,node.context].filter(Boolean).join(' · '));
                 }
             }
             results.textContent=total ? total+' of '+choices.length+' locations' : 'No matching locations';
@@ -191,7 +191,7 @@
             }
             const info=details(current);
             name.textContent=current.name;
-            type.textContent=info.type;
+            type.textContent=[info.type,current.accessLabel,current.verified].filter(Boolean).join(' · ');
             description.textContent=info.description||'';
             city.textContent=info.city||'';
             count.textContent=info.count;
@@ -334,8 +334,9 @@
                 if (b.badge) b.badge.textContent=group?nodes.length:node.children.length;
                 const info=H.details(node);
                 b.label.textContent=group?nodes.length+' locations':node.name+(node.approximate?' (approx.)':'');
+                if (!group && node.accessLabel) el(b.label,'span','trellis-pin-role',node.accessLabel);
                 b.setAttribute('aria-label',group?nodes.length+' locations, choose from list':
-                    [node.name,info.type,info.count].filter(Boolean).join(', '));
+                    [node.name,node.accessLabel,info.type,info.count].filter(Boolean).join(', '));
             }
             if (b.inert!==inert) b.inert=inert;
             b.style.opacity=opacity;
@@ -496,7 +497,7 @@
             ctx.restore();
         }
         function render(s,map,w,h,z,blend) {
-            const items=s.located,longitude=map.getCenter().lng,projected=new Map();
+            const items=s.hierarchy[5].map(n=>n.item).filter(Boolean),longitude=map.getCenter().lng,projected=new Map();
             let previewCount=0;
             const visible = coord => z>=6 || !map.transform?.isLocationOccluded?.(root.maplibregl.LngLat.convert(coord)); // Suppress far-side pins during the transition.
             const projectPoint=coord=>map.project([longitude+S.wrap(coord[0]-longitude),coord[1]]);

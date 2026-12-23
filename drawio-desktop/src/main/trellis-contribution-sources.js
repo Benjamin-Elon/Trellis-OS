@@ -15,8 +15,8 @@ function seed(trade, identityId) {
     return source({ type: 'seeds', agreementId: trade.id }, trade.price.currency, trade.price.amount,
         trade.listingQuotes.map(q => q.name || q.id).join(', '));
 }
-function farmShares(result, seasonId) {
-    if (!result?.owner) return [];
+function farmShares(result, seasonId, identityId) {
+    if (!result?.owner || result.season?.owner && result.season.owner !== identityId) return [];
     const { season } = result;
     return Object.values(season.enrollments).filter(row => row.status === 'accepted').map(row => {
         // Later increases replace only their remaining pickups.
@@ -38,7 +38,7 @@ export function contributionSources(exchange) {
             result = seed(trades?.find(row => row.id === target.agreementId), identityId);
         } else if (target?.type === 'csa') {
             const season = await exchange.csaRead({ seasonId: target.seasonId });
-            result = farmShares(season, target.seasonId).find(s => s.target.enrollmentId === target.enrollmentId);
+            result = farmShares(season, target.seasonId, identityId).find(s => s.target.enrollmentId === target.enrollmentId);
         }
         check(result, 'Reconnect to a completed seed sale or accepted farm share that you manage.');
         return result;
@@ -60,7 +60,7 @@ export function contributionSources(exchange) {
         try {
             const result = await exchange.csaList();
             if (result.errors?.length) incomplete = true;
-            for (const record of result.enrollments) items.push(...farmShares(record, record.seasonId));
+            for (const record of result.enrollments) items.push(...farmShares(record, record.seasonId, identityId));
         } catch { incomplete = true; }
         return { items, incomplete };
     }

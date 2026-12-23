@@ -6,12 +6,18 @@ import exchange from './helpers/exchange-workspace-fixture.cjs'; // NEW
 import procurement from './helpers/procurement-fixture.cjs'; // NEW
 const plugins = new URL('../drawio/src/main/webapp/plugins/garden_planner_plugins/', import.meta.url); // NEW
 import matching from './helpers/csa-matching-fixture.cjs';
-async function harness(t, withMatches = false, extraRequirements = []) {
+async function harness(t, withMatches = false, extraRequirements = [], projectOwned = false) {
     const dom = new JSDOM('<!doctype html><body><button id="entry">Exchange</button><textarea id="underlying">Unsaved plan</textarea>', { runScripts: 'outside-only', url: 'https://trellis.test/' }); t.after(() => dom.window.close()); // NEW
     const { window } = dom; window.structuredClone = structuredClone; // NEW
     exchange.installExchangeWorkspaceFixture(window); // NEW
+    window.eval(await fs.readFile(new URL('../../js/trellis-garden-picker.js', plugins), 'utf8'));
     for (const name of ['Trellis_Procurement_Core.js', 'Trellis_Fulfillment_Core.js', 'Trellis_Supplier_Matching_Core.js', 'Trellis_Procurement.js', 'Trellis_Allocation_Core.js', 'Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) window.eval(await fs.readFile(new URL(name, plugins), 'utf8'));
     const fixture = procurement.installProcurementFixture(window);
+    if (typeof projectOwned === 'function') projectOwned(window);
+    else if (projectOwned) {
+        const read = window.trellisInventories.procurementRead;
+        window.trellisInventories.procurementRead = async input => ({ ...await read(input), projectOwnership: 1 });
+    }
     if (extraRequirements.length) fixture.snapshot().requirements.push(...extraRequirements);
     if (withMatches) {
         window.eval(await fs.readFile(new URL('../../js/trellis-spatial.js', plugins), 'utf8'));
@@ -27,6 +33,70 @@ async function harness(t, withMatches = false, extraRequirements = []) {
     await window.TrellisInventories.openExchange(withMatches ? {matchCsa:true,matchProjectId:'diagram',year:2027} : { purchasing: true, year: 2027 }); await settle();
     return { window, fixture, settle, button, tab, document: window.document }; // NEW
 } // NEW
+test('project owners select extras in named panels and receive one bill after confirmation', async t => {
+    const calls = [];
+    const h = await harness(t,false,[],window => {
+        window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+        window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
+        const api = window.trellisInventories, list = api.list, read = api.procurementRead;
+        api.list = async () => {
+            const result = await list();
+            Object.assign(result.inventories[0],{unified:true,projectName:'Rivera Garden'});
+            result.inventories.push({diagramId:'nursery',unified:true,projectName:'Willow Nursery',name:'Nursery',ownerIdentityId:'alice'});
+            return result;
+        };
+        api.procurementRead = async args => ({...await read(args),projectOwnership:1,landscape:[],transfers:[],materialOrders:[]});
+        api.procurementCommand = async input => {
+            calls.push(input);
+            if (input.action === 'transfer.preview') return {revision:'base',offers:[
+                {id:'blue',name:'Blueberries',section:'starters',unit:'plant',available:12},
+                {id:'tool',name:'Shears',section:'equipment',unit:'each',available:3}
+            ],needs:[{id:'blue',needed:8}]};
+            if (input.data.sourceRevision === 'base') return {
+                state:'review', revision:'updated', targetRevision:'new-target',
+                offers:[{id:'blue',name:'Blueberries',section:'starters',unit:'plant',available:9}], needs:[{id:'blue',needed:8}]
+            };
+            return {id:'transfer-1',at:1,ticket:{bill:[{name:'Blueberries',unit:'plant',supplied:9,needed:8,outstanding:0,extra:1}]}};
+        };
+    });
+    const open = async () => { h.button('Transfer supplies from another project').click(); await h.settle(); };
+    await open();
+    const dialog = () => h.document.querySelector('dialog.transfer-dialog');
+    assert.match(dialog().textContent,/Available from Willow Nursery/);
+    assert.match(dialog().textContent,/Selected for Rivera Garden/);
+    h.button('Fill project needs').click();
+    const quantity = () => dialog().querySelector('input[type=number]');
+    assert.equal(quantity().value,'8');
+    assert.equal(dialog().querySelectorAll('input[type=number]').length,1);
+    quantity().value = '9';
+    quantity().dispatchEvent(new h.window.Event('input'));
+    h.button('Fill project needs').click();
+    assert.equal(quantity().value,'9');
+    assert.match(dialog().textContent,/3 left after transfer/);
+    dialog().querySelector('.transfer-row .danger').click();
+    assert.equal(quantity(),null);
+    [...dialog().querySelectorAll('button')].find(b => b.textContent === 'Cancel').click();
+    assert.equal(calls.length,1);
+    await open();
+    h.button('Fill project needs').click();
+    quantity().value = '9';
+    quantity().dispatchEvent(new h.window.Event('input'));
+    h.button('Transfer').click();
+    await h.settle();
+    assert.equal(calls.at(-1).action,'transfer.confirm');
+    assert.equal(calls.at(-1).data.lines[0].quantity,9);
+    assert.match(dialog().textContent,/Nothing moved/);
+    assert.equal(quantity().value,'9');
+    assert.equal(quantity().disabled,false);
+    assert.match(dialog().textContent,/0 left after transfer/);
+    h.button('Transfer').click();
+    await h.settle();
+    assert.equal(calls.at(-1).baseRevision,'new-target');
+    assert.equal(calls.at(-1).data.sourceRevision,'updated');
+    assert.match(dialog().textContent,/Bill of materials/);
+    assert.match(dialog().textContent,/Outstanding/);
+});
+
 test('Year Planner opens household recommendations, comparison uses edited quantities, and request carries only the selected farm terms', async t => {
     const h=await harness(t,true), {window,document,button}=h;
     assert.equal(h.tab('Farm shares').getAttribute('aria-selected'),'true');
@@ -103,6 +173,16 @@ test('Home recommendation link, unavailable summary, owner approval and lock cle
     h.window.exchangeFixture.lockListeners.forEach(callback=>callback());
     assert.equal(h.document.querySelector('.csa-match-summary'),null);
 });
+for (const shared of [true, false]) test('Orders identifies who can see drafts and how to contact suppliers, shared=' + shared, async t => {
+    const h = await harness(t, false, [], shared);
+    h.button('Create supplier order draft').click();
+    await h.settle();
+    const text = h.document.body.textContent;
+    assert.match(text, shared ? /All Project Owners can see drafts and orders/ : /Drafts and orders are private to you/);
+    assert.match(text, /Nothing is sent to suppliers automatically/);
+    assert.doesNotMatch(text, shared ? /private to you/ : /All Project Owners/);
+});
+
 test('purchasing integrates with Exchange and consolidates garden purchases into a reviewable order draft', async t => { // NEW
     const h = await harness(t); // NEW
     assert.ok(h.tab('Catalogues')); assert.ok(h.tab('Supplies')); // NEW
@@ -161,6 +241,15 @@ test('supplier comparisons toggle saved choices, distinguish coverage, review ad
     assert.equal(cards().length, 1);
     assert.match(cards()[0].textContent, /3 of 4 needs covered/);
     assert.match(h.document.querySelector('.supplier-matches').textContent, /1 uncovered requirement/);
+    const needs = h.document.querySelector('.supplier-comparison .supplier-needs');
+    assert.equal(needs.querySelectorAll('.supplier-needs-list>div').length, 4);
+    assert.match(needs.textContent, /Kitchen Garden.*40 seeds/);
+    assert.match(needs.textContent, /North Garden.*60 seeds/);
+    const toggle = h.document.querySelector('.supplier-needs-toggle');
+    toggle.click();
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    h.button('Review stock and products').click();
+    assert.ok(h.document.activeElement.classList.contains('procurement-stock-table'));
     h.document.querySelector('.supplier-matches input[type=checkbox]').click(); await h.settle();
     assert.equal(h.fixture.calls.at(-1).input.unlock, true);
     h.button('Search more suppliers').click(); await h.settle();
@@ -183,6 +272,49 @@ test('supplier comparisons toggle saved choices, distinguish coverage, review ad
     const call = h.fixture.calls.find(c => c.action === 'orders.match');
     assert.deepEqual(Object.keys(call.data).sort(), ['basketId', 'reviewed', 'unlock', 'wider']);
     assert.ok(state.orders.every(o => o.status === 'draft'));
+});
+
+test('both procurement toolbars count project defaults and roll back a blocked garden change', async t => {
+    const h = await harness(t), api = h.window.trellisInventories, read = api.procurementRead;
+    let count = 4;
+    api.procurementRead = async input => {
+        const data = await read(input);
+        data.gardens = ['North', 'West', 'East', 'Acre', 'Herbs'].slice(0,count).map(name => ({key:name, name}));
+        return data;
+    };
+    const triggers = () => [...h.document.querySelectorAll('.procurement-toolbar .trellis-garden-source')];
+    const search = () => h.document.querySelector('.trellis-garden-sources input');
+    const key = key => h.document.activeElement.dispatchEvent(new h.window.KeyboardEvent('keydown', {key,bubbles:true}));
+    const refresh = async () => {
+        [...h.document.querySelectorAll('.procurement-toolbar button')].find(node => node.textContent === 'Refresh').click();
+        await h.settle();
+    };
+    h.tab('Catalogues').click();
+    await refresh();
+    triggers()[0].click();
+    assert.equal(search(), null);
+    key('Escape');
+    count = 5;
+    await refresh();
+    assert.equal(triggers().length, 2);
+    for (const trigger of triggers()) {
+        trigger.click();
+        assert.equal(search().placeholder, 'Search gardens');
+        assert.deepEqual([...h.document.querySelectorAll('.trellis-garden-sources [role=option]')].map(n => n.textContent),
+            ['Project defaults / all gardens', 'Acre', 'East', 'Herbs', 'North', 'West']);
+        key('Escape');
+    }
+    h.button('New catalogue').click();
+    const name = [...h.document.querySelectorAll('label')].find(node => node.firstChild.textContent === 'Catalogue name').querySelector('input');
+    name.value = 'Unsaved supplier';
+    name.dispatchEvent(new h.window.Event('input'));
+    const trigger = triggers().find(node => node.closest('[role=tabpanel]')?.hidden === false) || triggers()[0];
+    trigger.click();
+    search().value = 'herb'; search().dispatchEvent(new h.window.Event('input', {bubbles:true}));
+    key('Enter');
+    assert.match(h.document.body.textContent, /Save or discard catalogue/);
+    assert.equal(trigger.textContent, 'Project defaults / all gardens');
+    assert.equal(name.value, 'Unsaved supplier');
 });
 
 test('catalogue editor stages product changes until explicit save and guards project switching', async t => { // NEW

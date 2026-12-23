@@ -249,7 +249,8 @@ test('project details, keyboard dismissal, reversible fades and reduced motion',
     w.TrellisMap={create:async()=>({map,dispose(){},setMode(){}})};
     w.TrellisMapStorage={create:()=>({dispose(){},reconcile(){}})};
     w.TrellisProjectLocation={read:()=>({city:{city_name:'Ithaca',region_name:'NY'}})};
-    w.trellisGardenLibrary={list:async()=>({gardens:[{diagramId:'demo',name:'Hill Farm'}]})};
+    w.eval(read('js/trellis-project-access.js'));
+    w.trellisGardenLibrary={list:async()=>({gardens:[{diagramId:'demo',name:'Hill Farm',projectOwnership:1,accessRole:'gardener'}]})};
     w.trellisGardenCommunities={list:async()=>({communities:[{id:'one',name:'Area',gardens:[
         {diagramId:'demo',joined:true,description:'Apples <b>and</b> pears'}
     ]}]})};
@@ -310,6 +311,16 @@ test('project details, keyboard dismissal, reversible fades and reduced motion',
         assert.equal(driver.editing(),null);
         query('[data-kind=garden]').click();card.querySelector('.trellis-map-project-zoom').click();frame(680);
         assert.ok(driver.focused()===garden && !driver.editing());
+        map.jumpTo({zoom:16});frame(690);
+        const choices=query('.trellis-map-access');
+        assert.equal(choices.value,'all');
+        assert.match(pin().getAttribute('aria-label'),/Gardener/);
+        choices.value='owner'; choices.dispatchEvent(new w.Event('change')); frame(700);
+        assert.equal(pin(),null);
+        assert.equal(query('.trellis-map-explore [data-key=current]'),null);
+        choices.value='gardener'; choices.dispatchEvent(new w.Event('change')); frame(710);
+        assert.match(pin().textContent,/Gardener/);
+        assert.match(query('.trellis-map-explore [data-key=current] summary').textContent,/Gardener/);
     } finally {driver.dispose();}
 });
 

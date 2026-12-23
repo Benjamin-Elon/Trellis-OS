@@ -2360,19 +2360,12 @@ Draw.loadPlugin(function (ui) {
             const shell = window.TrellisSettings.create(ui, { setup:'garden' });
             const { div, footer, error } = shell;
             const details = shell.section('garden', 'Garden details');
-            const name = document.createElement('input'), template = document.createElement('select');
+            const name = document.createElement('input'), picker = window.TrellisSettings.gardenSourcePicker();
+            const template = picker.control;
             name.type = 'text';
             name.value = 'Garden';
             gardenRow(details, 'Garden name', name);
             gardenRow(details, 'Start from', template);
-            function addChoice(value, label) {
-                const option = document.createElement('option');
-                option.value = value;
-                option.textContent = label;
-                template.appendChild(option);
-            }
-            addChoice('', 'Local defaults');
-            const choices = new Map();
             let closed = false, busy = false, created = null;
             // A detached attribute reader lets the location editor use a placed pin without a diagram cell.
             const pin = window.TrellisLocationEditor.create(ui, shell.section('garden', 'Garden location'), {
@@ -2392,7 +2385,7 @@ Draw.loadPlugin(function (ui) {
                 layoutSection:shell.section('layout', 'Your layout defaults'), curUnits:window.TrellisPreferences.units(ui),
                 starter:true, staged:true, showError });
             template.addEventListener('change', () => {
-                const margin = choices.get(template.value)?.settings?.module_external_margin ?? layout.curModuleExternalMargin;
+                const margin = picker.selected?.settings?.module_external_margin ?? layout.curModuleExternalMargin;
                 layout.setModuleMarginInputFromUnits(layout.moduleExternalMarginInput, Number(margin), layout.unitsSel.value);
             });
             function showError(message, field) {
@@ -2404,7 +2397,7 @@ Draw.loadPlugin(function (ui) {
             }
             function validateDetails() {
                 if (!name.value.trim()) return showError('Enter a garden name.', name);
-                if (template.value && !choices.has(template.value)) return showError('Choose an available template.', template);
+                if (template.value && !picker.selected) return showError('Choose an available template.', template);
                 try {
                     checkAccess();
                     pin.validate();
@@ -2428,7 +2421,7 @@ Draw.loadPlugin(function (ui) {
                 try {
                     const units = layout.unitsSel.value, personal = layout.values(), margin = layout.margin();
                     const label = name.value.trim(), attributes = pin.attributes();
-                    const prepared = await references.prepareGarden(choices.get(template.value));
+                    const prepared = await references.prepareGarden(picker.selected);
                     if (closed) return;
                     checkAccess();
                     pin.validate();
@@ -2463,6 +2456,7 @@ Draw.loadPlugin(function (ui) {
                 if (closed) return;
                 closed = true;
                 gardenCreationOpen = false;
+                picker.close();
                 pin.dispose();
                 shell.dispose();
                 if (!current()) return;
@@ -2483,15 +2477,8 @@ Draw.loadPlugin(function (ui) {
             ui.showDialog(div, 700, Math.min(730, window.innerHeight - 120), true, true, close);
             elevateTrellisDialog();
             shell.start(finish, validateDetails);
-            template.disabled = true;
             references.templates(null).then(sources => {
-                if (closed) return;
-                for (const source of sources) {
-                    const key = JSON.stringify(source.source);
-                    choices.set(key, source);
-                    addChoice(key, source.name);
-                }
-                template.disabled = false;
+                if (!closed) return picker.populate(sources);
             }).catch(err => { if (!closed) showError('Templates unavailable. ' + err.message); });
             return true;
         }
@@ -2535,7 +2522,7 @@ Draw.loadPlugin(function (ui) {
         starter?.assertCurrent(); // NEW: a late defaults result cannot prepare a stale starter form.
         let settingsReferenceContext = moduleCell ? references.sqlContext(moduleCell, preparedReferences ? { store: preparedReferences.store } : {}) : null, templateLoading = false, templateVersion = 0, templateError = ''; // CHANGE
         starter?.registerPreparationCleanup?.(() => { settingsReferenceContext?.release().catch(() => {}); }); // NEW: release a captured context even if its pending query never returns.
-        let settingsHold = null, cityPickerCleanup = null, shell, projectPin, gardenPin; // CHANGE
+        let settingsHold = null, cityPickerCleanup = null, shell, projectPin, gardenPin, templatePicker;
         const L = window.TrellisProjectLocation, C = window.TrellisReferenceCore, openedRoot = model.getRoot(); // NEW
         let catalogBaseline, projectCatalog, cityReferenceContext, projectReviewed = false, gardenReviewed = false; // CHANGE: opening personal preferences cannot implicitly save unreviewed project or garden defaults.
         /** Rebuild an isolated project city view without touching any garden's accepted definitions. */ // NEW
@@ -2563,6 +2550,7 @@ Draw.loadPlugin(function (ui) {
             if (openingCurrent() && starter && !starterComplete && !discardingSettings && starter.isCurrent()) return false; // CHANGE: required live setup cannot be dismissed; obsolete openings must still release their resources.
             if (closeNotified) return;
             closeNotified = true; settingsHold?.dispose(true); cityPickerCleanup?.(); projectPin?.dispose(); gardenPin?.dispose(); // CHANGE
+            templatePicker?.close();
             settingsReferenceContext?.release().catch(() => {}); cityReferenceContext?.release().catch(() => {}); shell?.dispose(); // CHANGE
             if (typeof onClose === "function") onClose(openingCurrent() && starterComplete); // CHANGE: stale starters settle as cancelled; their wrapper only focuses on success.
         }
@@ -2612,8 +2600,9 @@ Draw.loadPlugin(function (ui) {
         gardenNameInput.style.flex = "1";
         row("Garden name:", gardenNameInput);
         const projectLicense = window.TrellisProjectLicense?.settings(ui, (label, control) => { const previous = rowParent; rowParent = generalSection; const result = row(label, control); rowParent = previous; return result; }, !!starter, starter ? generalSection : null);
-        const templateSelect = creating ? document.createElement('select') : null; // NEW
-        if (templateSelect) { const local = document.createElement('option'); local.value = ''; local.textContent = 'Local defaults'; templateSelect.appendChild(local); row('Start from:', templateSelect); } // NEW
+        if (creating) templatePicker = window.TrellisSettings.gardenSourcePicker();
+        const templateSelect = templatePicker?.control;
+        if (templateSelect) row('Start from:', templateSelect);
         rowParent = projectSection; // NEW
         // A generated weather snapshot is not a city selection for a different pin.
         const localProject = window.TrellisLocationEditor && L.address(ui) && L.weatherSource(projectLocation);
@@ -2687,7 +2676,7 @@ Draw.loadPlugin(function (ui) {
                 const canEditPin = () => !sharedReadOnly && graph.isEnabled() && openedFile?.isEditable?.() !== false &&
                     window.Trellis?.users?.canEditCell?.(moduleCell) !== false &&
                     (!moduleCell.getAttribute('trellis_geographic_publication') ||
-                        moduleCell.getAttribute('trellis_owner_user_id') === openingActor);
+                        window.Trellis?.users?.isProjectOwner?.() || moduleCell.getAttribute('trellis_owner_user_id') === openingActor);
                 gardenPin = editor.create(ui,location,{store,cell:moduleCell,project:projectPin,creating,editable:canEditPin(),
                     units:()=>layout.unitsSel.value,
                     explore: {
@@ -2709,12 +2698,10 @@ Draw.loadPlugin(function (ui) {
             curUnits, starter, sharedReadOnly, showError, locked: { get personalApplied() { return personalApplied; }, get sharedApplied() { return sharedApplied; } } });
         const { unitsSel, bedWidthInput, bedLengthInput, moduleExternalMarginInput, pathPresetRows, curModuleExternalMargin, setModuleMarginInputFromUnits } = layout;
         if (templateSelect) { // NEW
-            const choices = await references.templates(moduleCell); // NEW
-            const templateKey = source => JSON.stringify(source.source); // NEW: source identity remains stable when available templates reorder.
-            choices.forEach(source => { const option = document.createElement('option'); option.value = templateKey(source); option.textContent = source.name; templateSelect.appendChild(option); }); // CHANGE
+            await templatePicker.populate(await references.templates(moduleCell));
             templateSelect.addEventListener('change', async () => { // NEW
                 const version = ++templateVersion; templateLoading = true; templateSelect.setAttribute('aria-busy', 'true'); templateError = ''; try { // CHANGE: expose actual template readiness without relying on a field value changing.
-                    const source = templateSelect.value === '' ? null : choices.find(item => templateKey(item) === templateSelect.value); // CHANGE
+                    const source = templatePicker.selected || null;
                     if (templateSelect.value && !source) throw new Error('The selected template is no longer available. Choose a current template.'); // NEW
                     const prepared = await references.initialize(moduleCell, source); // NEW
                     const nextContext = references.sqlContext(moduleCell, { store: prepared.store }); // CHANGE

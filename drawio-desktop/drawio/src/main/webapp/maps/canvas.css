@@ -57,6 +57,9 @@
 .trellis-map-explore label{display:flex;justify-content:space-between;align-items:center;gap:4px}
 .trellis-map-explore input[type=number]{width:114px}
 .trellis-map-explore select{max-width:100%}
+.trellis-map-access{width:100%;margin:6px 0 9px;padding:6px;background:var(--trellis-surface-base,#fff);font:inherit;color:inherit;border:1px solid var(--trellis-control-border,#bac9c4);border-radius:5px}
+.trellis-map-access:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.trellis-pin-role{display:block;font-size:11px;line-height:1.3;font-weight:600}
 .trellis-map-row{display:flex;align-items:center;justify-content:space-between}
 .trellis-map-row button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .trellis-map-notice{right:12px;bottom:70px;max-width:60%;padding:5px 10px}

@@ -10,7 +10,7 @@ CSV columns are `id,name,sku,ref,varietyRef,unit,packQuantity,price,availableFro
 
 Select project defaults by section, or select a garden to save its overrides. **Use for planning** remembers a product choice for that material and enables its catalogue. The Year Planner, scheduler and irrigation BOM provide shortcuts to these screens. Changing a supplier product does not change planting quantities, saved plans or commercial targets. <!-- NEW -->
 
-Project members can use published project catalogue definitions. Community sharing requires saving community scope and explicitly publishing. Only the publisher edits a catalogue. Other owners adopt a reviewed revision; subsequent supplier changes require another explicit adoption. Withdrawing a publication marks retained snapshots as withdrawn and preserves existing orders. <!-- NEW -->
+Project members can use published project catalogue definitions. Community sharing requires saving community scope and explicitly publishing. Project Owners can edit their project's catalogues. The original publisher stays on the record. Other projects adopt a reviewed revision and review later supplier changes separately. Withdrawing a publication marks retained snapshots as withdrawn and preserves existing orders. <!-- NEW -->
 
 ## Check irrigation measurements
 
@@ -26,7 +26,7 @@ For an older diagram or a route flagged for review, open the irrigation parts li
 
 Purchasing derives demand from accepted planting inputs and saved irrigation components, bed assemblies and measurable pipe routes. Planting methods determine whether seeds or starters are needed. Unknown methods, missing pack conversions, ambiguous product choices and unmeasured routes require review. The projection does not guess those values. <!-- NEW -->
 
-Each project owner has one private stock count per material across all gardens and pages. The shopping list allocates each unit once, starting with the earliest need. Pending earlier-year plantings keep their claim. Filtering to one garden only changes which rows you see.
+New projects share one stock count per material across all gardens and pages. Earlier projects keep separate private counts per owner. The shopping list allocates each unit once, starting with the earliest need. Pending earlier-year plantings keep their claim. Filtering to one garden only changes which rows you see.
 
 Enter the total you already have under **Supplies → Shopping list → Project stock** and choose **Save count**. **Allocated here** shows the portion assigned to this garden's requirement. You can also use **Supplies → Stock** to count seeds, starter plants and irrigation materials without an open requirement. A blank field means uncounted. Enter zero to record an empty supply. A first delivery starts from zero if there is no count.
 

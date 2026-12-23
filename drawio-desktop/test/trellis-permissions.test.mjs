@@ -3,6 +3,7 @@ import test from 'node:test'; // NEW
 import assert from 'node:assert/strict'; // NEW
 import fs from 'node:fs'; // NEW
 import { JSDOM } from 'jsdom'; // NEW
+import { publishedGardenPoints } from '../src/main/trellis-map-publications.js';
 import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 import { permissions as C, permissionSnapshot, validatePermissionChanges } from '../src/main/trellis-permission-policy.js'; // NEW
 import { diffObjects } from '../src/main/trellis-collaboration-protocol.js'; // CHANGE
@@ -35,6 +36,46 @@ function transact(before, after, actor) { // NEW
     const edit = { ...base, ...delta, id: 'edit', kind: 'edit', at: 1001, clock: 2, parents: ['claim'], claimIds: ['claim'] }; // NEW
     return transactCurrent(before, [claim, edit], 2000); // NEW
 } // NEW
+
+test('ownership preview preserves separate grants and leaves the accepted owner roster intact',()=>{
+    const state=structuredClone(permissionSnapshot(inspectDiagram(fixture())));
+    state.store.projectOwnership=1;
+    state.store.users.find(u=>u.id==='coordinator').admin=true;
+    for(const cell of Object.values(state.cells)) if(cell.attributes.garden_module==='1') delete cell.attributes.trellis_owner_user_id;
+    const before=JSON.stringify(state.store.users);
+    const result=C.ownershipReview(state,'coordinator',1001);
+    assert.equal(result.role,'coordinator');
+    assert.ok(result.scopes.some(r=>r.role==='Coordinator'));
+    assert.deepEqual(result.remainingOwners,['Admin']);
+    assert.equal(C.projectRole(state,'coordinator',1001),'owner');
+    assert.equal(JSON.stringify(state.store.users),before);
+});
+
+test('co-owners can move published garden pins without assuming another publisher identity', () => {
+    const store = { usersEnabled: true, projectOwnership: 1, users: ['alice', 'bob', 'visitor'].map(id =>
+        ({ id, admin: id !== 'visitor', portableIdentityId: id })) };
+    const diagram = (lng, owner, visibility = 'approximate') => {
+        const grant = { v: 1, owner, communityId: 'community', generation: 'join-1', visibility };
+        const anchor = { v: 1, lat: 48.234, lng, bearing: 45 };
+        return inspectDiagram('<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_json="' +
+            escaped(JSON.stringify(store)) + '"><mxCell parent="0"/></object><object id="g" garden_module="1" trellis_geographic_anchor="' +
+            escaped(JSON.stringify(anchor)) + '" trellis_geographic_publication="' + escaped(JSON.stringify(grant)) +
+            '"><mxCell parent="1" vertex="1"/></object></root></mxGraphModel>');
+    };
+    const snapshot = (...args) => permissionSnapshot(diagram(...args));
+    for (const publisher of ['alice', 'bob']) {
+        const before = snapshot(11, publisher), after = snapshot(12, publisher);
+        for (const actor of ['alice', 'bob', 'visitor']) {
+            assert.equal(C.validateTransition(before, after, actor, 1000).allowed, actor !== 'visitor');
+            assert.equal(C.validateTransition(before, snapshot(12, publisher, 'exact'), actor, 1000).allowed, actor === publisher);
+        }
+    }
+    const points = () => publishedGardenPoints(diagram(12, 'bob'), { communityId: 'community', generation: 'join-1' }, [{ userId: 'bob' }]);
+    assert.equal(points().length, 1);
+    store.users[1].admin = false;
+    assert.equal(C.validateTransition(snapshot(11, 'bob'), snapshot(12, 'bob'), 'alice', 1000).allowed, true);
+    assert.equal(points().length, 0, 'moving a stale pin must not reactivate a former owner’s publication');
+});
 
 /** Only a validated new garden may supply planting creation authority before publication. */ // NEW
 test('pending garden creation authorizes its creator without trusting proposed authority', () => { // NEW
@@ -601,4 +642,26 @@ test('geographic publication is owner-controlled, tracks moves and expires on de
     assert.deepEqual(publishedGardenPoints(moved,{...binding,generation:'join-2'},members),[]);
     assert.deepEqual(publishedGardenPoints(moved,binding,[]),[]);
     assert.deepEqual(publishedGardenPoints(privateGarden,binding,members),[]);
+});
+
+test('project browse role follows the highest active area permission and ignores transport duties', () => {
+    const team = { subjectType: 'team', teamId: 'team-a', preset: 'coordinator' };
+    const policy = options => {
+        const current = permissionSnapshot(inspectDiagram(fixture({
+            grants: [grant('visitor', 'gardener'), team, grant('other', 'visitor')], ...options
+        })));
+        return C.snapshot({ store: { ...current.store, projectOwnership: 1 }, cells: Object.values(current.cells) });
+    };
+    const state = policy({});
+    assert.equal(C.projectRole(state, 'admin', 100), 'owner');
+    assert.equal(C.projectRole(state, 'visitor', 100), 'coordinator');
+    assert.equal(C.projectRole(state, 'other', 100), 'visitor');
+    assert.equal(C.projectRole(state, 'disabled', 100), null);
+    for (const option of [{ inactive: true }, { archived: true }]) {
+        assert.equal(C.projectRole(policy(option), 'visitor', 100), 'gardener');
+    }
+    const inherited = policy({ archived: true, grants: [grant('visitor', 'coordinator'), team] });
+    assert.equal(C.membershipAccess(inherited, 'visitor', key('board'), 100).label, 'Coordinator');
+    assert.equal(C.projectRole(inherited, 'visitor', 100), 'coordinator');
+    assert.equal(C.projectRole(permissionSnapshot(inspectDiagram(fixture())), 'admin', 100), null);
 });

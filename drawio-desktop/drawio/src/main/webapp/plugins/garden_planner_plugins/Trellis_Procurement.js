@@ -23,6 +23,12 @@
         if (document.getElementById('trellis-procurement-styles')) return; // NEW
         const style = el('style'); style.id = 'trellis-procurement-styles'; // NEW
         style.textContent = [ // NEW
+            'dialog.transfer-dialog{width:min(1020px,94vw);box-sizing:border-box;max-height:92vh;margin:auto;padding:20px;overflow:auto;font:14px/1.5 system-ui,sans-serif;color:var(--trellis-surface-ink,#3d352c);background:var(--trellis-surface-base,#fffdfa);box-shadow:0 15px 55px #141a1836}dialog.transfer-dialog::backdrop{background:#1018178a}',
+            '.transfer-dialog h3{font-size:18px;margin:0 0 14px}.transfer-dialog :is(input,select){font:inherit;border:1px solid var(--trellis-control-border,#bdb4a6);border-radius:6px;background:var(--trellis-surface-base,#fffdfa);color:inherit;box-sizing:border-box;padding:7px 10px}.transfer-dialog .procurement-toolbar{align-items:center}.transfer-dialog .procurement-toolbar>label{flex:1 1 180px}.transfer-dialog .procurement-toolbar>span{align-self:end;padding-bottom:8px}',
+            '.transfer-dialog .transfer-columns h4{font-size:15px;margin:0}.transfer-dialog .transfer-columns section{overflow-wrap:anywhere}.transfer-columns .procurement-actions{margin:0;min-height:35px}.transfer-columns small{color:var(--trellis-surface-muted,#665e53);font-size:13px}.transfer-dialog>footer{margin-bottom:0;justify-content:end}.transfer-dialog>footer>span{margin-right:auto;font-weight:600}.transfer-dialog>footer .confirm{background:var(--trellis-green,#23703b);color:var(--trellis-surface-base,#fffdfa)}',
+            '.transfer-columns{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:12px}.transfer-dialog .procurement-actions{justify-content:space-between;align-items:center}.transfer-dialog h4{margin:0 0 6px}',
+            '.transfer-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid var(--trellis-surface-border,#d7cbba);margin-top:8px}.transfer-row>div{flex:1 1 120px;overflow-wrap:anywhere}.transfer-row small{display:block;margin-top:4px}.transfer-row input{width:84px;min-width:0}',
+            '@media(max-width:680px){.transfer-columns{grid-template-columns:minmax(0,1fr)}.transfer-row>div{flex-basis:100%}}',
             '.trellis-procurement{color:var(--trellis-surface-ink,#3d352c)}', // NEW
             '.procurement-toolbar,.procurement-actions{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0}', // NEW
             '.trellis-procurement label{display:flex;flex-direction:column;gap:5px}.trellis-procurement input,.trellis-procurement select{max-width:100%}', // NEW
@@ -47,7 +53,21 @@
             @container products (max-width:460px){.trellis-procurement tbody tr{grid-template-columns:minmax(0,1fr)}}`,
             '.procurement-notice{padding:10px;border-left:3px solid var(--trellis-blue-border,#2563eb);background:var(--trellis-blue-soft,#eff6ff);margin:10px 0}.procurement-notice.warning{border-color:#b77918;background:var(--trellis-warning-soft,#fffbeb);color:var(--trellis-surface-ink,#3d352c)}', // NEW
             '.procurement-muted{font-size:12px;color:var(--trellis-surface-muted,#6b6054)}', // NEW
-            `.supplier-matches{overflow-wrap:anywhere}
+            `.supplier-matches{overflow-wrap:anywhere;container-type:inline-size}
+            .supplier-comparison{display:grid;grid-template-columns:minmax(210px,32%) minmax(0,1fr);gap:18px;align-items:start}
+            .supplier-needs{position:sticky;top:10px;max-height:60vh;display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:8px;background:var(--trellis-surface-inset,#f2ece2)}
+            .supplier-needs-list{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+            .supplier-needs-list>div{display:flex;gap:8px;justify-content:space-between;padding:10px 0;border-top:1px solid var(--trellis-surface-border,#d7cbba)}
+            .supplier-needs-list small{display:block;margin-top:3px;font-size:12px;color:var(--trellis-surface-muted,#6b6054)}
+            .supplier-needs-list>div>div{min-width:0}.supplier-needs-list strong{flex:0 0 32%;text-align:right}
+            .supplier-comparison .supplier-needs-toggle{display:none!important}
+            .supplier-comparison .supplier-match-grid{grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr))}
+            @container(max-width:740px){
+                .supplier-comparison{grid-template-columns:minmax(0,1fr);gap:10px}
+                .supplier-comparison .supplier-needs-toggle{display:block!important;justify-self:start}
+                .supplier-comparison .supplier-needs{position:static}
+                .supplier-comparison .supplier-needs-toggle[aria-expanded=false]+.supplier-needs{display:none}
+            }
             .supplier-matches h4,.supplier-matches h5,.supplier-matches p{margin:0 0 8px}
             .supplier-match-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
             .supplier-match-heading p{margin:0}
@@ -137,11 +157,11 @@
         const command = async (action, data) => { // CHANGE: acceptance acknowledges a snapshot, not later input in the mounted editor.
             if (!current) throw new Error('Load Purchasing first.'); // CHANGE
             if (action === 'catalogue.select') data = { ...data, revisions: Object.fromEntries(catalogueList().map(row => [row.id, row.revision])) }; // CHANGE
-            if (stockDirty && ['order.receive', 'order.correctReceipt', 'stock.set'].includes(action))
+            if (stockDirty && (action.startsWith('material.') || ['order.receive', 'order.correctReceipt', 'stock.set'].includes(action)))
                 throw new Error('Save or discard your starter stock changes before updating inventory.');
             const submitted = structuredClone(data); // NEW
             await api.procurementCommand({ garden: reference(), year, baseRevision: current.revision, action, data: submitted, ...(communityId ? { communityId } : {}) }); // CHANGE
-            if (['order.receive', 'order.correctReceipt', 'stock.set', 'starters.save', 'order.update'].includes(action)) {
+            if (action.startsWith('material.') || ['order.receive', 'order.correctReceipt', 'stock.set', 'starters.save', 'order.update'].includes(action)) {
                 root.dispatchEvent(new root.CustomEvent('trellisOwnerPlanningChanged', { detail: { diagramId: selectedProject } }));
             }
             if (action === 'orders.match') matches = matchOptions = null;
@@ -155,6 +175,7 @@
             const garden = select([{ id: '', name: 'Project defaults / all gardens' }, ...(current?.gardens || []).map(row => ({ id: row.key, name: row.name }))], selectedGarden, value => switchScope(() => garden.value = selectedGarden, () => selectedGarden = value)); // NEW
             const season = input(year, value => { const next = Number(value); if (next >= 1900 && next <= 9999) switchScope(() => season.value = year, () => year = next); }, 'number'); // NEW
             controls.append(field('Project', project), field('Garden', garden), field('Planning year', season), button('Refresh', () => run(load))); // NEW
+            root.TrellisGardenPicker?.enhance(garden, { label: 'Garden', defaults: true });
             host.append(controls); // NEW
         } // NEW
         async function load() { // CHANGE
@@ -162,7 +183,7 @@
             try { if (loadingScope) await loadingScope.ready; // NEW
  // NEW
             const token = ++generation; // NEW
-            if (!selectedProject) { for (const host of [cataloguesPanel, purchasingPanel]) host.replaceChildren(el('p', 'Download a garden project with an owner inventory to manage catalogues and purchasing.')); return; } // NEW
+            if (!selectedProject) { for (const host of [cataloguesPanel, purchasingPanel]) host.replaceChildren(el('p', 'Download a garden project with inventory access to manage catalogues and purchasing.')); return; } // NEW
             loading = true; let data; try { data = await api.procurementRead({ garden: reference(), year }); } finally { loading = false; } // CHANGE
             if (disposed || token !== generation) return; // NEW
             matches = null;
@@ -240,7 +261,11 @@
                 draft.items.forEach((item, index) => { // NEW
                     const tr = el('tr'); for (const key of ['name', 'sku']) { const control = input(item[key], change(value => item[key] = value)); control.disabled = !owned; td(tr, control); } // CHANGE
                     const known = (current.materials || []).filter(row => draft.section === 'irrigation' ? row.section === 'irrigation' : row.section === 'plants'), chosen = known.find(row => row.ref === item.ref && row.varietyRef === item.varietyRef); // NEW
-                    const mapping = select([{ id: '', name: 'Unmapped' }, ...known.map((row, index) => ({ id: String(index), name: row.name + (row.varietyRef ? ' · variety' : '') })), ...(!chosen && item.ref ? [{ id: 'retained', name: 'Retained reference · ' + item.ref }] : [])], chosen ? String(known.indexOf(chosen)) : item.ref ? 'retained' : '', change(value => { const target = known[Number(value)]; item.ref = value !== '' && target ? target.ref : ''; item.varietyRef = value !== '' && target ? target.varietyRef : ''; })); mapping.disabled = !owned; td(tr, mapping); td(tr, item.varietyRef ? 'Selected variety' : 'Any / unspecified'); // NEW
+                    const mapping = select([{ id: '', name: 'Unmapped' }, ...known.map((row, index) => ({ id: String(index), name: row.name + (row.varietyRef ? ' · variety' : '') })), ...(!chosen && item.ref ? [{ id: 'retained', name: 'Retained reference · ' + item.ref }] : [])], chosen ? String(known.indexOf(chosen)) : item.ref ? 'retained' : '', change(value => { const target = known[Number(value)]; item.ref = value !== '' && target ? target.ref : ''; item.varietyRef = value !== '' && target ? target.varietyRef : ''; })); mapping.disabled = !owned; td(tr, mapping); if (current.landscape && draft.section === 'starters') {
+                        const variant = input(item.variant,change(v => { if (v.trim()) item.variant = v.trim(); else delete item.variant; }));
+                        variant.placeholder = 'Stock variant (optional)'; variant.disabled = !owned;
+                        td(tr,variant);
+                    } else td(tr, item.varietyRef ? 'Selected variety' : 'Any / unspecified'); // NEW
                     const unit = select((draft.section === 'irrigation' ? ['m', 'each'] : [draft.section === 'seeds' ? 'seed' : 'plant']).map(id => ({ id, name: id })), item.unit, change(value => item.unit = value)); unit.disabled = !owned; td(tr, unit); // NEW
                     for (const key of ['packQuantity', 'price']) { const control = input(item[key], change(value => item[key] = value === '' ? null : Number(value)), 'number'); control.disabled = !owned; td(tr, control); } // NEW
                     const dates = el('div'); for (const key of ['availableFrom', 'availableTo']) { const control = input(item[key], change(value => { if (value) item[key] = value; else delete item[key]; }), 'date'); control.disabled = !owned; dates.append(control); } td(tr, dates); // NEW
@@ -250,7 +275,7 @@
                         if (!item.ref) throw new Error('Map this product to an accepted material first.'); // NEW
                         const selected = structuredClone(selectedGarden ? current.state.overrides[selectedGarden] || current.shared.defaults : current.shared.defaults); // NEW
                         if (!selected[draft.section].includes(draft.id)) { selected[draft.section].push(draft.id); await command('catalogue.select', { selections: selected, gardenKey: selectedGarden || null }); } // NEW
-                        const key = P().resource({ section: draft.section, ref: item.ref, varietyRef: item.varietyRef }); // NEW
+                        const key = P().resource({ section: draft.section, ref: item.ref, varietyRef: item.varietyRef, variant:item.variant }); // NEW
                         await command('mapping.set', { key: selectedGarden ? JSON.stringify([selectedGarden, key]) : key, mapping: { catalogueId: draft.id, productId: item.id, revision: draft.revision } }); // NEW
                         view.status.textContent = 'Preferred supplier product saved for future matching plantings.'; // NEW
                     }))); // NEW
@@ -271,6 +296,11 @@
             } else actions.append(button('Copy to project', () => { editorDraft = { ...structuredClone(draft), id: uid('catalogue'), name: draft.name + ' (project copy)', withdrawn: false, scope: 'project' }; selectedCatalogue = editorDraft.id; dirty = true; renderCatalogues(); })); // NEW
             host.append(actions, el('p', 'Material references use the accepted crop/variety identity or irrigation part ID. Product selection does not change technical definitions.', 'procurement-muted')); // NEW
         } // NEW
+        function orderPrivacy() {
+            return current.projectOwnership === 1
+                ? 'All Project Owners can see drafts and orders. Nothing is sent to suppliers automatically.'
+                : 'Drafts and orders are private to you. Nothing is sent to suppliers automatically.';
+        }
         function renderPurchasing() { // NEW
             purchasingPanel.replaceChildren(); toolbar(purchasingPanel);
             if (purchasingTab !== 'Shopping list') purchasingPanel.append(el('p', 'These records cover all gardens in this project.', 'procurement-muted'));
@@ -323,31 +353,64 @@
             if (result.limited) host.append(el('p', 'Estimated matches. The search checked a limited set of combinations, so a better option may exist.', 'procurement-notice warning'));
             if (!result.requirements) host.append(el('p', 'No outstanding requirements across your gardens.'));
             const qty = value => Number(value.toFixed(6));
+            function units(value, unit) {
+                const n = qty(value);
+                return n + ' ' + (unit === 'm' ? 'm' : unit === 'each' ? (n === 1 ? 'piece' : 'pieces') : unit + (n === 1 ? '' : 's'));
+            }
+            const comparison = el('div', undefined, 'supplier-comparison');
+            const needs = el('aside', undefined, 'supplier-needs'), rows = el('div', undefined, 'supplier-needs-list');
+            const offers = el('div');
+            const all = current.bom.rows.filter(row => row.needed > 0 || row.blocker);
+            const needsLabel = all.length + (all.length === 1 ? ' need' : ' needs') + ' · All gardens';
+            const toggle = button(needsLabel, () => {
+                const show = toggle.getAttribute('aria-expanded') !== 'true';
+                toggle.setAttribute('aria-expanded', String(show));
+                toggle.textContent = show ? 'Hide shopping needs' : needsLabel;
+            }, 'open');
+            toggle.classList.add('supplier-needs-toggle');
+            toggle.setAttribute('aria-expanded', 'false');
+            needs.append(el('h4', 'Still to buy'), el('p', needsLabel + ' · ' + year, 'procurement-muted'), rows);
+            for (const row of all) {
+                const line = el('div'), description = el('div');
+                const unknown = row.section === 'irrigation' && row.unit === 'm' && row.blocker;
+                description.append(el('b', row.name), el('small', row.garden));
+                if (!unknown) description.append(el('small', qty(row.required) + ' required · ' + qty(row.available) + ' in stock · ' + qty(row.onOrder) + ' on order'));
+                if (row.issue) description.append(el('small', row.issue));
+                line.append(description, el('strong', unknown ? 'Review route' : units(row.needed, row.unit)));
+                rows.append(line);
+            }
+            if (!all.length) rows.append(el('p', 'No outstanding needs.'));
+            if (selectedGarden) needs.append(el('small', 'The stock table below is filtered to the selected garden.'));
+            needs.append(button('Review stock and products', () => {
+                const target = purchasingPanel.querySelector('.procurement-stock-table');
+                if (!target) return;
+                target.tabIndex = -1;
+                target.scrollIntoView?.({block:'start'});
+                target.focus({preventScroll:true});
+            }, 'open'));
+            comparison.append(toggle, needs, offers);
+            host.append(comparison);
             function unresolved(rows) {
                 if (!rows.length) return;
                 const detail = el('details', undefined, 'procurement-notice warning');
                 detail.append(el('summary', rows.length + ' uncovered requirement' + (rows.length === 1 ? '' : 's')));
                 for (const row of rows) detail.append(el('p', row.name + ' · ' + row.garden + ' · ' + qty(row.needed) + ' ' + row.unit + ' — ' + row.reason));
-                host.append(detail);
+                offers.append(detail);
             }
             unresolved(result.unresolved);
             if (!result.groups.length) return;
             const drafts = current.state.orders.filter(order => order.status === 'draft');
-            if (drafts.length) host.append(el('p', 'Check your ' + drafts.length + ' existing draft' + (drafts.length === 1 ? '' : 's') + ' in Orders. Drafts still count as unpurchased.', 'procurement-notice warning'));
+            if (drafts.length) offers.append(el('p', 'Check your ' + drafts.length + ' existing draft' + (drafts.length === 1 ? '' : 's') + ' in Orders. Drafts still count as unpurchased.', 'procurement-notice warning'));
             for (const group of result.groups) {
                 const { currency, productsOnly, choices } = group;
                 const price = n => money(n, currency);
-                host.append(el('h4', (productsOnly ? 'Products only' : 'Including delivery or pickup') + ' · ' + currency));
-                if (productsOnly) host.append(el('p', 'Some fees or arrangements need confirmation. This comparison excludes all shipping and delivery fees.', 'procurement-muted'));
-                if (currency !== result.currency && result.currency) host.append(el('p', 'Conversion unavailable. Compare these prices separately.', 'procurement-muted'));
+                offers.append(el('h4', (productsOnly ? 'Products only' : 'Including delivery or pickup') + ' · ' + currency));
+                if (productsOnly) offers.append(el('p', 'Some fees or arrangements need confirmation. This comparison excludes all shipping and delivery fees.', 'procurement-muted'));
+                if (currency !== result.currency && result.currency) offers.append(el('p', 'Conversion unavailable. Compare these prices separately.', 'procurement-muted'));
                 if (choices.length > 1) {
                     const savings = choices[0].total - choices[1].total;
-                    host.append(el('p', 'Splitting between ' + choices[1].suppliers + ' suppliers saves ' +
+                    offers.append(el('p', 'Splitting between ' + choices[1].suppliers + ' suppliers saves ' +
                         price(savings) + (productsOnly ? ' before fees.' : ' including fees.'), 'supplier-match-savings'));
-                }
-                function units(value, unit) {
-                    const n = qty(value);
-                    return n + ' ' + (unit === 'm' ? 'm' : unit === 'each' ? (n === 1 ? 'piece' : 'pieces') : unit + (n === 1 ? '' : 's'));
                 }
                 const grid = el('div', undefined, 'supplier-match-grid');
                 for (const choice of choices) {
@@ -377,7 +440,7 @@
                         }
                         detail.append(section);
                     }
-                    detail.append(el('p', 'Drafts stay private in Orders. Place orders directly with each supplier.', 'procurement-muted'));
+                    detail.append(el('p', orderPrivacy() + ' Place orders directly with each supplier.', 'procurement-muted'));
                     const create = button('Create order drafts', () => run(async () => {
                         if (disposed || result !== matches || result.revision !== current.revision) throw Error('Refresh supplier matches before drafting.');
                         if (checks.some(box => !box.checked)) throw Error('Review the new catalogues first.');
@@ -398,11 +461,199 @@
                     card.append(detail);
                     grid.append(card);
                 }
-                host.append(grid);
+                offers.append(grid);
                 unresolved(group.unresolved);
             }
         }
-        function renderBom() { // NEW
+        const projectName = id => projects.find(p => p.diagramId === id)?.projectName ||
+            projects.find(p => p.diagramId === id)?.name || 'Project';
+        function transferReceipt(record) {
+            const details = el('details', undefined, 'procurement-panel'), bill = record.ticket.bill;
+            const columns = ['Item', 'Unit', 'Needed', 'Supplied', 'Outstanding', 'Extra'];
+            details.append(el('summary', 'Transfer receipt · ' + new Date(record.at).toLocaleString()));
+            const grid = table(columns), csv = [columns];
+            for (const item of bill) {
+                const values = [[item.name,item.variant].filter(Boolean).join(' · '), item.unit, item.needed, item.supplied, item.outstanding, item.extra];
+                const row = el('tr');
+                for (const value of values) td(row, value);
+                grid.append(row);
+                csv.push(values);
+            }
+            details.append(el('h4','Bill of materials'), grid.scroll,
+                button('Download CSV', () => download('transfer-' + record.id.slice(-10) + '.csv', P().csv(csv))));
+            return details;
+        }
+        function openTransfer() {
+            const sources = [...new Map(projects.filter(p => p.unified && p.diagramId !== selectedProject).map(p => [p.diagramId,p])).values()];
+            const context = { garden:reference(), year, baseRevision:current.revision }, receiver = selectedProject;
+            const dialog = el('dialog',undefined,'trellis-procurement procurement-panel transfer-dialog');
+            dialog.setAttribute('aria-label','Transfer supplies from another project');
+            const controls = el('div',undefined,'procurement-toolbar'), panels = el('div',undefined,'transfer-columns');
+            const notice = el('p',undefined,'procurement-notice'), footer = el('footer',undefined,'procurement-actions');
+            notice.setAttribute('role','status');
+            const selected = new Map();
+            let requestId = uid('supplies');
+            let preview, from = '', token = 0, busy = false, submitted;
+            const source = select([{ id:'',name:'Choose a project' }, ...sources.map(p => ({ id:p.diagramId, name:projectName(p.diagramId) }))],
+                '', id => { if (!busy) void review(id); });
+            const query = input('', () => show());
+            query.placeholder = 'Search supplies';
+            const fill = button('Fill project needs', () => {
+                if (!preview) return;
+                for (const offer of preview.offers) {
+                    const match = preview.needs.find(r => r.id === offer.id);
+                    if (offer.section !== 'equipment' && match && !match.review)
+                        selected.set(offer.id, Math.max(selected.get(offer.id) || 0, Math.min(offer.available,match.needed)));
+                }
+                show();
+            },'confirm');
+            const confirm = button('Transfer', () => void submit(),'confirm');
+            const cancel = button('Cancel', () => dialog.close(),'danger');
+            const summary = el('span');
+            const active = () => dialog.open && !disposed && selectedProject === receiver && context.year === year;
+            async function review(id) {
+                const turn = ++token;
+                from = id; preview = null; selected.clear(); query.value = '';
+                notice.textContent = id ? 'Checking available stock…' : 'Select a project you own.';
+                show();
+                if (!id) return;
+                try {
+                    const result = await api.procurementCommand({ ...context,action:'transfer.preview',data:{from:id} });
+                    if (turn !== token || !active()) return;
+                    preview = result;
+                    context.baseRevision = preview.targetRevision ?? context.baseRevision;
+                    notice.textContent = 'Only Transfer changes stock. The published Year Plan stays unchanged.';
+                    show();
+                } catch (error) { if (turn === token && active()) notice.textContent = error.message; }
+            }
+            function update() {
+                confirm.disabled = busy || !selected.size || [...selected].some(([id,n]) => {
+                    const item = preview.offers.find(o => o.id === id);
+                    return !item || !(n > 0) || n > item.available || (['each','plant','seed'].includes(item.unit) && !Number.isInteger(n));
+                });
+                fill.disabled = !preview || busy;
+                const short = preview?.needs.filter(row => row.needed > (selected.get(row.id) || 0)) || [];
+                summary.textContent = selected.size + ' selected · ' + short.length + (short.length === 1 ? ' need still outstanding' : ' needs still outstanding');
+            }
+            function show() {
+                panels.replaceChildren(); update();
+                if (!preview) return;
+                const left = el('section',undefined,'procurement-panel'), right = el('section',undefined,'procurement-panel');
+                const availableHeading = el('div',undefined,'procurement-actions');
+                availableHeading.append(el('h4','Available from ' + projectName(from)));
+                left.append(availableHeading, el('small','Add items to this transfer'));
+                const heading = el('div',undefined,'procurement-actions');
+                heading.append(el('h4','Selected for ' + projectName(receiver)),button('Remove all', () => { selected.clear(); show(); },'danger'));
+                right.append(heading,el('small','Set the quantities to send'));
+                let visible = 0;
+                for (const offer of preview.offers) {
+                    const included = selected.has(offer.id), need = preview.needs.find(n => n.id === offer.id);
+                    const title = [offer.name,offer.variant].filter(Boolean).join(' · ');
+                    if (!included && !title.toLowerCase().includes(query.value.trim().toLowerCase())) continue;
+                    const row = el('div',undefined,'transfer-row'), label = el('div'), info = el('small');
+                    label.append(el('strong',title),info); row.append(label);
+                    const describe = () => {
+                        const quantity = selected.get(offer.id) || 0, left = +(offer.available - quantity).toFixed(9);
+                        const unit = offer.unit === 'each' ? '' : ' ' + offer.unit +
+                            (['seed','plant'].includes(offer.unit) && offer.available !== 1 ? 's' : '');
+                        info.textContent = offer.available + unit + ' available' +
+                            (included ? ' · ' + left + ' left after transfer' : '') +
+                            (need ? ' · ' + need.needed + ' needed' : ' · ' + offer.section) +
+                            (need && quantity > need.needed ? ' · ' + +(quantity - need.needed).toFixed(9) + ' extra' : '');
+                    };
+                    describe();
+                    if (included) {
+                        const amount = input(selected.get(offer.id), value => { selected.set(offer.id,Number(value)); describe(); update(); },'number');
+                        amount.setAttribute('aria-label',title + ' to transfer'); amount.max = String(offer.available);
+                        if (['each','seed','plant'].includes(offer.unit)) amount.step = '1';
+                        row.append(amount,button('Remove',() => { selected.delete(offer.id); show(); },'danger'));
+                        right.append(row);
+                    } else {
+                        visible++;
+                        row.append(button('Add →',() => { selected.set(offer.id,Math.min(offer.available,need?.needed || 1)); show(); },'confirm'));
+                        left.append(row);
+                    }
+                }
+                if (!visible) left.append(el('p','No more matching supplies.'));
+                if (!selected.size) right.append(el('p','Add supplies or choose Fill project needs.'));
+                const unmatched = preview.needs.filter(n => n.review || !preview.offers.some(o => o.id === n.id));
+                if (unmatched.length) {
+                    const details = el('details');
+                    details.append(el('summary','Review unmatched needs (' + unmatched.length + ')'));
+                    for (const row of unmatched) details.append(el('p',[row.name,row.variant,row.needed + ' ' + row.unit].filter(Boolean).join(' · ')));
+                    right.append(details);
+                }
+                panels.append(left,right);
+            }
+            async function submit() {
+                if (busy || !active() || !preview || confirm.disabled) return;
+                busy = true;
+                submitted ||= { requestId, from, sourceRevision:preview.revision, reviewRevision:preview.reviewRevision, lines:[...selected].map(([id,quantity]) => ({ id,quantity })) };
+                for (const control of dialog.querySelectorAll('input,select,button')) control.disabled = true;
+                notice.textContent = 'Checking transfer…';
+                try {
+                    const record = await api.procurementCommand({ ...context, action:'transfer.confirm',data:submitted });
+                    if (!active()) return;
+                    if (record.state === 'review') {
+                        const changed = [];
+                        for (const [id, amount] of selected) {
+                            const spare = record.offers.find(offer => offer.id === id)?.available || 0;
+                            if (amount <= spare) continue;
+                            changed.push(preview.offers.find(offer => offer.id === id).name + ' (' + amount + ' → ' + spare + ')');
+                            if (spare) selected.set(id, spare);
+                            else selected.delete(id);
+                        }
+                        busy = false;
+                        submitted = null;
+                        requestId = uid('supplies');
+                        preview = record;
+                        context.baseRevision = record.targetRevision;
+                        source.disabled = query.disabled = cancel.disabled = false;
+                        cancel.textContent = 'Cancel';
+                        confirm.textContent = 'Transfer';
+                        notice.textContent = 'Stock changed. Nothing moved. Review the selection before transferring. ' + changed.join(', ');
+                        show();
+                        return;
+                    }
+                    const receipt = transferReceipt(record); receipt.open = true;
+                    dialog.replaceChildren(el('h3','Transfer complete'),receipt,button('Close',() => dialog.close(),'confirm'));
+                    busy = false;
+                    root.dispatchEvent(new root.CustomEvent('trellisOwnerPlanningChanged',{detail:{diagramId:receiver}}));
+                    await load();
+                } catch (error) {
+                    busy = false;
+                    if (!active()) return;
+                    notice.textContent = error.message;
+                    confirm.textContent = 'Check transfer'; cancel.textContent = 'Close';
+                    cancel.disabled = confirm.disabled = false;
+                }
+            }
+            controls.append(field('From project',source),field('Receiving project',el('strong',projectName(receiver))),el('span',year + ' Year Plan'),fill);
+            footer.append(summary,cancel,confirm);
+            dialog.append(el('h3','Transfer supplies from another project'),controls,field('Search supplies',query),notice,panels,footer);
+            dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+            dialog.addEventListener('close', () => { dialog.remove(); if (submitted && !disposed) void run(load); });
+            view.onClose(() => dialog.remove());
+            dialog.addEventListener('keydown',event => { if (event.key === 'Escape' || event.key === 'Tab') event.stopPropagation(); });
+            (view.dialog || document.body).append(dialog); dialog.showModal();
+            if (sources.length === 1) { source.value = sources[0].diagramId; void review(source.value); }
+            else { show(); notice.textContent = sources.length ? 'Select a project you own.' : 'Download another unified project you own to transfer supplies.'; }
+        }
+        function renderBom() {
+            if (current.projectOwnership === 1 && current.landscape) {
+                purchasingPanel.append(button('Transfer supplies from another project',openTransfer,'confirm'));
+                for (const transfer of [...current.transfers].reverse()) {
+                    if (transfer.state === 'received') purchasingPanel.append(transferReceipt(transfer));
+                    if (transfer.state === 'sent') {
+                        const sent = el('details',undefined,'procurement-panel');
+                        sent.append(el('summary','Transferred to ' + projectName(transfer.to) + ' · ' + new Date(transfer.at).toLocaleString()));
+                        for (const line of transfer.lines) sent.append(el('p',[line.name,line.variant,line.quantity + ' ' + line.unit].filter(Boolean).join(' · ')));
+                        purchasingPanel.append(sent);
+                    }
+                    if (transfer.state === 'pending') purchasingPanel.append(el('p','Checking transfer · reconnect both projects to finish.'));
+                }
+                renderMaterialShopping();
+            } // NEW
             const bom = current.bom, visibleRows = bom.rows.filter(row => !selectedGarden || row.gardenKey === selectedGarden); // NEW
             const summary = el('div', undefined, 'procurement-toolbar procurement-panel'); summary.append(el('span', 'Estimated purchase · all gardens: ' + (Object.entries(bom.totals).map(([currency, total]) => money(total, currency)).join(' · ') || 'No priced purchases')), el('span', bom.unresolved.length + ' to review across all gardens')); const unpriced = bom.purchases.filter(row => row.estimate === null).length; if (unpriced) summary.append(el('span', 'Excludes ' + unpriced + ' unpriced purchase line(s)')); // CHANGE
             const projected={...bom.totals};
@@ -416,9 +667,11 @@
             for (const row of visibleRows) { const supplier = row.chosen?.catalogue.supplier || 'Unresolved supplier'; if (!groups.has(supplier)) groups.set(supplier, []); groups.get(supplier).push(row); } // NEW
             for (const [supplier, rows] of groups) { // NEW
                 const panel = el('section', undefined, 'procurement-panel'), grid = table(['Product / garden', 'Required', 'Available', 'On order', 'Still to buy', 'Supplier product / review']); // NEW
+                panel.classList.add('procurement-stock-table');
+                panel.tabIndex = -1;
                 panel.append(el('h4', supplier)); // NEW
                 for (const row of rows) { // NEW
-                    const tr = el('tr'); td(tr, row.name + ' · ' + row.garden); if (row.section !== 'irrigation') root.TrellisCropArt?.thumbnail(tr.firstChild, row.name.split(/ · | \/ /)[0]);
+                    const tr = el('tr'); td(tr, [row.name,row.variant,row.garden].filter(Boolean).join(' · ')); if (row.section !== 'irrigation') root.TrellisCropArt?.thumbnail(tr.firstChild, row.name.split(/ · | \/ /)[0]);
                     const reviewRoute = row.section === 'irrigation' && row.unit === 'm' && row.blocker;
                     const required = td(tr, reviewRoute ? 'Review route' : row.required + ' ' + row.unit);
                     if (!reviewRoute && row.allowanceM > 0) {
@@ -438,7 +691,7 @@
                 } // NEW
                 panel.append(grid.scroll); purchasingPanel.append(panel); // NEW
             } // NEW
-            if (!visibleRows.length) purchasingPanel.append(el('p', 'No outstanding saved planting or irrigation requirements for this selection.')); // NEW
+            if (!visibleRows.length && !current.landscape?.some(m => m.required || m.issue)) purchasingPanel.append(el('p', 'No outstanding saved planting or irrigation requirements for this selection.', 'procurement-stock-table')); // NEW
             const purchases = el('section', undefined, 'procurement-panel'); purchases.append(el('h4', 'Combined supplier purchases · all gardens')); // NEW
             if (bom.purchases.length) purchases.append(el('p', 'A draft combines the quantities below across all gardens. It stays in Orders until you place the order directly with the supplier.'));
             const grouped = new Map(); // NEW
@@ -572,10 +825,11 @@
             preview();
         }
         function renderOrders() { // NEW
-            if (!current.state.orders.length) purchasingPanel.append(el('p', 'No supplier orders yet. Create a draft from your shopping list.')); // NEW
+            if (current.materialOrders) renderMaterialOrders();
+            if (!current.state.orders.length && !current.materialOrders?.length) purchasingPanel.append(el('p', 'No supplier orders yet. Create a draft from your shopping list.')); // NEW
             for (const order of current.state.orders) { // NEW
                 const panel = el('section', undefined, 'procurement-panel'); panel.append(el('h4', order.supplier + ' · ' + (order.reference || 'Order ' + (current.state.orders.indexOf(order) + 1))), el('p', order.status + ' · ' + order.currency)); // NEW
-                panel.append(el('p', 'Orders are private records. Place or cancel orders directly with your supplier.', 'procurement-muted'));
+                panel.append(el('p', orderPrivacy() + ' Place or cancel orders directly with your supplier.', 'procurement-muted'));
                 if (order.lines.every(line => Number.isFinite(line.product.price))) {
                     const total = order.lines.reduce((sum, line) => sum + line.quantity * line.product.price, 0);
                     if (order.fulfillment) panel.append(el('p','Products '+money(total,order.currency)+' · '+root.TrellisFulfillmentCore.describe(order.fulfillment)));
@@ -598,9 +852,140 @@
                 panel.append(grid.scroll, button('Export order CSV', () => download(order.id + '.csv', P().csv([['Supplier', 'SKU', 'Product', 'Packs', 'Quantity per pack', 'Unit', 'Pack price', 'Currency'], ...order.lines.map(line => [order.supplier, line.product.sku, line.product.name, line.quantity, line.product.packQuantity, line.product.unit, line.product.price, order.currency])])))); purchasingPanel.append(panel); // NEW
             } // NEW
         } // NEW
-        function renderInventory() { // NEW
+        const unitChoices = ['L','m³','yd³','m','cm','ft','m²','ft²','kg','g','t','lb','each'].map(id => ({id,name:id}));
+        const materialCommand = (action, data) => run(() => command('material.' + action, data));
+        function renderMaterialStock() {
+            const header = el('section',undefined,'procurement-panel'), entry = el('div',undefined,'procurement-toolbar');
+            header.append(el('h4','Landscaping materials'),el('p','Enter the physical total across all gardens. Save a requirement to include it in the Shopping list.'));
+            const draft = { name:'',unit:'L',quantity:0 };
+            entry.append(field('Material name',input('',v => draft.name = v)),
+                field('Stock unit',select(unitChoices,'L',v => draft.unit = v)),
+                field('On hand',input(0,v => draft.quantity = Number(v),'number')),
+                button('Add material',() => materialCommand('add',draft),'confirm'));
+            header.append(entry); purchasingPanel.append(header);
+            for (const item of current.landscape) {
+                const panel = el('section',undefined,'procurement-panel'), toolbar = el('div',undefined,'procurement-toolbar');
+                panel.append(el('h4',item.name),el('p',item.quantity + ' ' + item.unit + ' on hand · ' + item.available + ' available · ' +
+                    item.required + ' required · ' + item.onOrder + ' on order · ' + item.needed + ' still to buy'));
+                if (item.quantity < 0) panel.append(el('p','Stock discrepancy · record a missed delivery in Orders, correct usage on the task or enter the current count.','procurement-notice warning'));
+                const count = input(Math.max(0,item.quantity),() => {},'number'), reason = input('',() => {});
+                toolbar.append(field('On hand (' + item.unit + ')',count),field('Reason (optional)',reason),
+                    button('Save count',() => {
+                        if (count.value === '' || !count.checkValidity()) { count.reportValidity(); return; }
+                        return materialCommand('count',{ ref:item.ref,quantity:Number(count.value),reason:reason.value });
+                    },'confirm'));
+                panel.append(toolbar);
+                const delivery = el('details'), deliveryForm = el('div',undefined,'procurement-toolbar');
+                const balance = el('span'), received = input('',value => {
+                    balance.textContent = value && Number(value) > 0 ? +(item.quantity + Number(value)).toFixed(9) + ' ' + item.unit + ' after delivery' : '';
+                },'number');
+                const deliveryReason = input('',() => {});
+                deliveryForm.append(field('Amount received (' + item.unit + ')', received),field('Reason (optional)',deliveryReason),
+                    balance,button('Record delivery',() => {
+                        if (!received.value || !received.checkValidity()) { received.reportValidity(); return; }
+                        return materialCommand('delivery',{ref:item.ref,quantity:Number(received.value),reason:deliveryReason.value});
+                    },'confirm'));
+                delivery.append(el('summary','Record a missed delivery'),el('p','For a placed order, record the receipt in Orders to update the remaining quantity.'),deliveryForm);
+                panel.append(delivery);
+                const recent = current.stockHistory.filter(r => r.ref === item.ref || r.lines?.some(l => l.ref === item.ref)).slice(-3).reverse();
+                if (recent.length) {
+                    const history = el('details'); history.append(el('summary','Recent activity'));
+                    for (const r of recent) history.append(el('p',new Date(r.at).toLocaleString() + ' · ' + (r.reason || r.action) +
+                        (r.balance != null ? ' · ' + r.balance + ' ' + item.unit + ' on hand' : '') + ' · ' + r.actor));
+                    panel.append(history);
+                }
+                for (const req of [...item.requirements,null]) {
+                    const block = el('details'), form = el('div',undefined,'procurement-toolbar');
+                    block.append(el('summary',req ? (req.issue || req.amount + ' ' + item.unit + ' · ' +
+                        (current.features.find(f => f.key === req.feature)?.name || 'Manual total')) : 'Add requirement'));
+                    block.open = !req && !item.requirements.length;
+                    const row = req ? { ...req } : { id:uid('requirement'),ref:item.ref,method:'manual',feature:'',rate:0,endPost:true };
+                    const method = select([['manual','Manual total'],['depth','Area × depth'],['area','Amount per m²'],['length','Length'],['perimeter','Perimeter'],['count','Units per plant'],['posts','Fence posts']].map(([id,name]) => ({id,name})),
+                        row.method, v => { row.method = v; row.rate = ['length','perimeter','count'].includes(v) ? 1 : 0; refresh(); });
+                    const feature = select([{id:'',name:'Select a design feature'},...current.features.map(f => ({id:f.key,name:[f.name,f.area && f.area + ' m²',f.length && f.length + ' m',f.count && f.count + ' plants'].filter(Boolean).join(' · ')}))],
+                        row.feature,v => row.feature = v);
+                    const rate = input(row.rate,v => row.rate = Number(v),'number');
+                    const end = input('',() => {},'checkbox'); end.checked = row.endPost;
+                    end.onchange = () => row.endPost = end.checked;
+                    const refresh = () => {
+                        const label = {manual:'Total (' + item.unit + ')',depth:'Depth (cm)',area:item.unit + ' per m²',length:'Multiplier',perimeter:'Multiplier',count:'Per plant',posts:'Spacing (m)'};
+                        rate.value = row.rate;
+                        form.replaceChildren(field('Requirement',method));
+                        if (row.method !== 'manual') form.append(field('Linked feature',feature));
+                        if (row.method === 'posts') form.append(field('Include end post',end));
+                        form.append(field(label[row.method],rate),button('Save requirement',() => materialCommand('requirement',row),'confirm'));
+                        if (req) form.append(button('Remove',() => materialCommand('remove',row),'danger'));
+                    };
+                    refresh(); block.append(form); panel.append(block);
+                }
+                purchasingPanel.append(panel);
+            }
+        }
+        function renderMaterialShopping() {
+            for (const item of current.landscape.filter(m => m.required || m.issue || m.quantity < 0)) {
+                const panel = el('section',undefined,'procurement-panel');
+                purchasingPanel.append(panel);
+                panel.append(el('h4',item.name + ' · ' + item.needed + ' ' + item.unit + ' still to buy'),
+                    el('p',item.required + ' required · ' + item.quantity + ' on hand · ' + item.onOrder + ' on order'));
+                if (item.quantity < 0) panel.append(el('p','Review the discrepancy in Stock.','procurement-notice warning'));
+                if (item.issue) panel.append(el('p',item.issue,'procurement-notice warning'));
+                if (!item.needed || item.issue) continue;
+                const supplier = input('',() => {});
+                panel.append(field('Supplier',supplier));
+                for (const mode of ['packaged','bulk']) {
+                    const form = el('div',undefined,'procurement-toolbar'), result = el('strong');
+                    const volume = ['L','m³','yd³'].includes(item.unit), bulk = mode === 'bulk';
+                    const product = { mode, size:bulk ? 1 : (volume ? 40 : 1), unit:volume ? (bulk ? 'm³':'L') : item.unit,
+                        increment:bulk && volume ? 0.25 : 1, minimum:0 };
+                    let sequence = 0, total = 0;
+                    const place = button('Record placed order',() => materialCommand('order',{id:uid('materials'), ref:item.ref, product, total, supplier:supplier.value}),'confirm');
+                    const quote = async () => {
+                        const counter = ++sequence;
+                        place.disabled = true;
+                        try {
+                            const out = await api.procurementCommand({ garden:reference(),year,action:'material.quote',data:{ref:item.ref,product:{...product}} });
+                            if (counter !== sequence || disposed) return;
+                            total = out.total; result.textContent = out.count + (bulk ? ' ' + product.unit : ' packs') +
+                                ' · ' + total + ' ' + item.unit + ' · ' + out.surplus + ' surplus';
+                            place.disabled = false;
+                        } catch (error) { if (counter === sequence) result.textContent = error.message; }
+                    };
+                    let timer;
+                    const update = (key,value) => { product[key] = value; sequence++; place.disabled = true; clearTimeout(timer); timer = setTimeout(quote,250); };
+                    const number = (title,key) => field(title,input(product[key],value => update(key,Number(value)),'number'));
+                    form.append(el('strong',bulk ? 'Bulk' : 'Packaged'));
+                    if (!bulk) form.append(number('Per pack','size'));
+                    form.append(field('Unit',select(unitChoices,product.unit,v => update('unit',v))),
+                        number('Minimum','minimum'),number('Order increment','increment'));
+                    if (volume || ['kg','t','lb','g'].includes(item.unit)) form.append(number('kg/L if converting','kgPerLitre'));
+                    form.append(result,place); panel.append(form); void quote();
+                }
+            }
+        }
+        function renderMaterialOrders() {
+            for (const order of [...current.materialOrders].reverse()) {
+                const panel = el('section',undefined,'procurement-panel');
+                purchasingPanel.append(panel);
+                panel.append(el('h4',order.supplier + ' · ' + order.name),
+                    el('p',order.state + ' · ' + order.received + ' of ' + order.total + ' ' + order.unit + ' received · ' + order.product.mode));
+                if (!['ordered','received'].includes(order.state)) continue;
+                const form = el('div',undefined,'procurement-toolbar'), amount = input(order.received,() => {},'number');
+                const over = input('',() => {},'checkbox'), counted = input('',() => {},'checkbox');
+                const save = action => materialCommand(action,{id:order.id,ref:order.ref,received:Number(amount.value),overdelivery:over.checked,counted:counted.checked});
+                form.append(field('Total received (' + order.unit + ')',amount));
+                if (order.state === 'ordered') {
+                    if (order.product.mode === 'bulk') form.append(field('Confirm overdelivery',over));
+                    form.append(field('Already in physical count',counted),button('Record receipt',() => save('receipt'),'confirm'),
+                        button(order.received ? 'Close short delivery' : 'Cancel order',() => save(order.received ? 'close':'cancel'),'danger'));
+                }
+                if (order.received) form.append(button('Correct receipt',() => save('correct')));
+                panel.append(form);
+            }
+        }
+        function renderInventory() {
+            if (current.landscape) renderMaterialStock(); // NEW
             purchasingPanel.append(el('p', 'Your stock is shared across all your gardens in this project. Recording a delivery adds the amount received.'), el('h4', 'Starter plants')); // NEW
-            const rows = starterDraft || structuredClone(current.state.starters.items), crops = (current.materials || []).filter(row => row.section === 'plants'), grid = table(['Crop / variety', 'Name', 'Plants on hand', 'Reserved', 'Available', '']); // CHANGE
+            const rows = starterDraft || structuredClone(current.state.starters.items), crops = (current.materials || []).filter(row => row.section === 'plants'), grid = table(['Crop / variety', 'Name', ...(current.landscape ? ['Stock variant (optional)'] : []), 'Plants on hand', 'Reserved', 'Available', '']); // CHANGE
             function render() { // NEW
                 grid.body.replaceChildren(); // CHANGE
                 for (const [index, item] of rows.entries()) { // NEW
@@ -608,6 +993,7 @@
                     const choices = [{ id: '', name: 'Choose crop / variety' }, ...crops.map((crop, index) => ({ id: String(index), name: crop.name + (crop.varietyRef ? ' · variety' : '') }))]; if (chosen < 0 && item.cropRef) choices.push({ id: 'retained', name: item.name || 'Retained crop' }); // NEW
                     td(row, select(choices, chosen >= 0 ? String(chosen) : item.cropRef ? 'retained' : '', value => { const crop = value !== '' ? crops[Number(value)] : null; if (!crop) return; item.cropRef = crop.ref; item.varietyRef = crop.varietyRef; item.name = crop.name; changed(); render(); })); // NEW
                     td(row, input(item.name, value => { item.name = value; changed(); })); // NEW
+                    if (current.landscape) td(row,input(item.variant || '',value => { item.variant = value.trim(); changed(); }));
                     const reserved = item.cropRef ? Object.values(current.state.starters.reservations).filter(reservation => reservation.key === P().stockKey(item)).reduce((sum, reservation) => sum + reservation.quantity, 0) : 0, available = el('span', Math.max(0, item.plants - reserved)); // NEW
                     td(row, input(item.plants, value => { item.plants = Number(value); available.textContent = Math.max(0, item.plants - reserved); changed(); }, 'number')); td(row, reserved); td(row, available); // NEW
                     td(row, button('Remove', () => { rows.splice(index, 1); changed(); render(); }, 'danger', 'Remove this starter-stock entry from the inventory draft.')); grid.append(row); // NEW // CHANGE: P2 tooltip scope and prerequisites.

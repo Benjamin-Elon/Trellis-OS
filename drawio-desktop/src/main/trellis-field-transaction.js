@@ -60,7 +60,7 @@ function checkMetadata(previous, xml, work, packets) { // NEW
         if (unauthorized.has(receipt.id) && receipt.status === 'applied') throw Error('A removed device cannot receive an applied field receipt.'); // NEW
     } // NEW
     if (old.size) throw Error('Field processing removed durable receipts.'); // NEW
-    const protectedAttribute = name => /^(?:trellis_(?:owner_|access_|role_|team_|garden_|users_|references_|reference_|personal_|profile_)|equipment_inventory_json$|task_type_registry_json$|equipment_capability_registry_json$|workload_model_json$|irrigation_catalog_json$|task_recipe_|scheduler_climate_model_)/.test(name); // NEW
+    const protectedAttribute = name => /^(?:trellis_(?:owner_|access_|role_|team_|garden_|users_|references_|reference_|personal_|profile_|material_plan_)|equipment_inventory_json$|task_type_registry_json$|equipment_capability_registry_json$|workload_model_json$|irrigation_catalog_json$|task_recipe_|scheduler_climate_model_)/.test(name); // NEW
     const protectedValues = node => Object.fromEntries(Array.from(node?.attributes || []).filter(attribute => protectedAttribute(attribute.name)).map(attribute => [attribute.name, attribute.value])); // NEW
     for (const cell of after.cells) { // CHANGE
         const original = prior.get(canonical([afterPages.get(cell.node.ownerDocument), cell.id])), id = original?.getAttribute(metadata[0]); // CHANGE
@@ -77,6 +77,18 @@ function checkMetadata(previous, xml, work, packets) { // NEW
         const cell = saved.get(task.id); if (!cell) throw Error('A field task is absent from the proposed project.'); // NEW
         const versions = JSON.parse(cell.getAttribute(metadata[1]) || '{}'); if (['progress', 'annotation'].some(field => protocol.compareVersions(versions[field], task.versions[field]) !== 0)) throw Error('Field versions do not match the proposed result.'); // CHANGE: absent clocks and validated null clocks both mean an untouched field.
         if ((cell.getAttribute('card_note') || '') !== task.annotation) throw Error('Field annotation does not match the proposed result.'); // NEW
+        if (cell.getAttribute('trellis_material_plan_json') || task.materials?.length) {
+            const plan = protocol.materialLines(JSON.parse(cell.getAttribute('trellis_material_plan_json') || '[]'), true);
+            const actual = protocol.materialLines(JSON.parse(cell.getAttribute('trellis_material_usage_json') || 'null') || plan);
+            const applied = work.acknowledgments.find(ack => ack.taskId === task.id && ack.field === 'progress' &&
+                ack.status === 'applied' && protocol.compareVersions(ack.version,versions.progress) === 0);
+            const original = applied && expected.get(applied.id);
+            if (original && canonical(original.value) !== canonical(task.progress))
+                throw Error('The saved usage differs from the signed field update.');
+            if (canonical(plan) !== canonical(task.materials || []) || !protocol.matchesMaterials(task, task.progress) ||
+                task.progress.state === 'DONE' && canonical(actual) !== canonical(task.progress.usage))
+                throw Error('Field material usage does not match the saved task.');
+        }
         const state = cell.getAttribute('workflow_state') || (cell.getAttribute('completed') ? 'DONE' : 'TODO'); // NEW
         if ((state === 'STAGED' ? 'TODO' : state) !== task.progress.state || task.progress.state === 'DONE' && cell.getAttribute('completed') !== task.progress.completedDay) throw Error('Field progress does not match the proposed result.'); // NEW
     } // NEW

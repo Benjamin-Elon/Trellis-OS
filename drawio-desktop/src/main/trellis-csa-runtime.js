@@ -1,9 +1,9 @@
 /** CSA transport uses bounded per-device request/reply heads in the existing private metadata folders. */ // NEW
 import path from 'node:path';
-import { canonical, digest, makeId, safeId, verifyRecord } from './trellis-share-protocol.js';
+import { canonical, digest, inspectDiagram, makeId, safeId, verifyRecord } from './trellis-share-protocol.js';
 import { readJson } from './trellis-input-policy.js';
 import { createCsaOwner } from './trellis-csa-owner.js';
-import { requireExchangePositionProgress, verifyExchangeCoordinatorEndpoint } from './trellis-exchange-evidence.js';
+import { exchangeGardenPrincipals, requireExchangePositionProgress, verifyExchangeCoordinatorEndpoint } from './trellis-exchange-evidence.js';
 import { projectAuthorityRecord } from './trellis-coordinator-policy.js'; // CHANGE
 import { verifyGardenEvidence, prepareGardenEvidence } from './trellis-community-protocol.js'; // CHANGE
 import { createProofRepository } from './trellis-proof-repository.js'; // NEW
@@ -108,6 +108,32 @@ export function createCsaRuntime({ profile, canvases, storeFor, transport, confi
         const input = { kind: 'exchange', id: csaContactId(anchor), directory: directory(anchor), devices: [...new Set(devices)].sort(), mergeDevices }; // CHANGE
         await configureChannel(input);
     }
+    // Discover identifiers only. The ordinary signed read rechecks current producer
+    // authority before a private season (including an unpublished one) is returned.
+    async function projectSeasons(identityId) {
+        const endpoint = (await transport.endpoint()).payload, seasons = [], errors = [];
+        for (const canvas of canvases()) {
+            if (!usable(canvas) || canvas.backupOnly || !canvas.members?.some(member =>
+                member.deviceId === endpoint.deviceId && member.publicKey === endpoint.publicKey)) continue;
+            try {
+                const store = storeFor(canvas);
+                if (store.csaWorkAvailable?.() === false && store.heartbeatState?.()) continue;
+                const state = await store.snapshot();
+                if (!usable(canvas) || state.ownerWorkspaceProtocol !== 3 || !state.community?.binding) continue;
+                const heads = Object.values(state.exchangeRecords || {}).filter(head => head.csa?.active);
+                if (!heads.length) continue;
+                const { members, exchangeScopes } = exchangeGardenPrincipals(inspectDiagram(state.xml), canvas, now(), undefined, ['publish_csa']);
+                if (!members.some(member => member.identityId === identityId && member.devices.some(device =>
+                    device.deviceId === endpoint.deviceId && device.publicKey === endpoint.publicKey))) continue;
+                for (const head of heads) {
+                    if (exchangeScopes.some(scope => scope.identityId === identityId && scope.gardenId === head.garden.gardenId &&
+                        scope.pageId === (head.garden.pageId || '')))
+                        seasons.push({ seasonId: head.id, garden: head.garden, communityId: state.community.binding.communityId });
+                }
+            } catch (error) { errors.push({ reason: error.message }); }
+        }
+        return { seasons, errors };
+    }
     async function routeFor(canvas) {
         const proof = await storeFor(canvas).exchangeAuthority(undefined, ['publish_csa']), p = projectAuthorityRecord(proof.evidence.payload.coordination).payload; // CHANGE
         return { anchor: anchorFor(canvas), endpoint: await transport.endpoint(), position: { ...p.parent, deviceId: p.deviceId } };
@@ -201,15 +227,20 @@ export function createCsaRuntime({ profile, canvases, storeFor, transport, confi
         for (const head of seasons) { // CHANGE
             const season = await service.inspect(head.id); if (!season?.publication) continue;
             const directory = directories.get(season.communityId); if (!directory) continue; // NEW
-            const { entry } = directory, { facts } = await current(entry, { listingIds: [season.id], identityIds: [season.owner] }); // CHANGE
+            const operator = season.operator || season.owner;
+            const { entry } = directory, { facts } = await current(entry, { listingIds: [season.id], identityIds: [operator] }); // CHANGE
             if (project.community?.binding?.communityId !== season.communityId) { // NEW
                 if (season.state === 'ended' && !facts.listing(season.id)) await service.archiveClosed(season.id); // NEW
                 continue; // NEW
             } // NEW
-            const route = await routeFor(canvas), stamp = canonical([season.id, season.offerRevision, route.endpoint]);
+            const route = await routeFor(canvas), stamp = canonical([season.id, season.offerRevision, operator, route.endpoint]);
             const publicationKey = canvas.shareId + ':' + season.id; // NEW
-            if (published.get(publicationKey) === stamp || !facts.member(season.owner)) continue; // CHANGE
-            const listing = { ...(season.fulfillment ? {fulfillment:season.fulfillment}:{}), id: season.id, communityId: season.communityId, garden: season.garden, name: season.name, year: season.year, start: season.pickups[0].plannedDate, end: season.pickups.at(-1).plannedDate, weekday: season.recurrence.weekday, currency: season.currency, timeZone: season.timeZone, sizes: season.sizes, capacity: season.capacity, area: season.area, operator: season.owner, offerRevision: season.offerRevision, visible: season.visible, pickupDates: season.pickups.filter(row => !row.cancelled).map(row => ({ id: row.id, date: row.date, opensAt: row.window.opensAt, closesAt: row.window.closesAt })), recurrence: season.recurrence, csaRoute: route };
+            if (published.get(publicationKey) === stamp) continue;
+            if (!facts.member(operator)) {
+                diagnostics.set(publicationKey, { code: 'CSA_PENDING', message: 'A current community member must republish this farm share.' });
+                continue;
+            } // CHANGE
+            const listing = { ...(season.fulfillment ? {fulfillment:season.fulfillment}:{}), id: season.id, communityId: season.communityId, garden: season.garden, name: season.name, year: season.year, start: season.pickups[0].plannedDate, end: season.pickups.at(-1).plannedDate, weekday: season.recurrence.weekday, currency: season.currency, timeZone: season.timeZone, sizes: season.sizes, capacity: season.capacity, area: season.area, operator, offerRevision: season.offerRevision, visible: season.visible, pickupDates: season.pickups.filter(row => !row.cancelled).map(row => ({ id: row.id, date: row.date, opensAt: row.window.opensAt, closesAt: row.window.closesAt })), recurrence: season.recurrence, csaRoute: route };
             if (season.cropAvailability !== undefined) listing.cropAvailability = globalThis.TrellisProcurementCore.availability(season.cropAvailability); // NEW: serialize only producer-reviewed public crop/date summaries.
             if (!usable(canvas)) return; // NEW
             const result = await transport.publishCsa({ canvas, entry, advertisement: { id: season.id, type: 'program', garden: season.garden, listing } });
@@ -254,5 +285,5 @@ export function createCsaRuntime({ profile, canvases, storeFor, transport, confi
         })().catch(error => { if (generation === expected && !stopped) diagnostics.set('transport', { code: error.code || 'CSA_PENDING', message: error.message }); }).finally(() => { ticking = null; }); // CHANGE
         return ticking;
     }
-    return { status: () => [...diagnostics.values()], request, tick, routeFor, start() { stopped = false; if (!timer) { void tick(); timer = setInterval(() => { void tick(); }, 1000); timer.unref(); } }, cancel() { stopped = true; generation++; clearInterval(timer); timer = null; owners.clear(); handled.clear(); published.clear(); devicePages.clear(); }, drain: () => Promise.allSettled([ticking, ...tasks].filter(Boolean)) };
+    return { status: () => [...diagnostics.values()], request, tick, routeFor, projectSeasons, start() { stopped = false; if (!timer) { void tick(); timer = setInterval(() => { void tick(); }, 1000); timer.unref(); } }, cancel() { stopped = true; generation++; clearInterval(timer); timer = null; owners.clear(); handled.clear(); published.clear(); devicePages.clear(); }, drain: () => Promise.allSettled([ticking, ...tasks].filter(Boolean)) };
 }

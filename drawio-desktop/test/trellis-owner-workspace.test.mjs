@@ -6,12 +6,13 @@ import os from 'node:os'; // CHANGE
 import path from 'node:path'; // CHANGE
 import crypto from 'node:crypto'; // CHANGE
 import { canonical, digest, inspectDiagram, signRecord } from '../src/main/trellis-share-protocol.js'; // CHANGE
+import { permissions, permissionSnapshot } from '../src/main/trellis-permission-policy.js';
 import { createCollaborationStore } from '../src/main/trellis-collaboration-store.js'; // CHANGE
 import { requiredCoordinatorExtensions } from '../src/main/trellis-coordinator-policy.js'; // CHANGE
 import { createCommunityTransport } from '../src/main/trellis-community-transport.js'; // CHANGE
 import { writeAtomic, writeImmutable } from '../src/main/trellis-syncthing-service.js'; // CHANGE
 import { referenceCore as R } from '../src/main/trellis-reference-database.js'; // CHANGE
-import { createReferenceSnapshots } from '../src/main/trellis-reference-snapshots.js'; // CHANGE
+import { createReferenceSnapshots, portableProjectXml } from '../src/main/trellis-reference-snapshots.js'; // CHANGE
 import { workspaceId, workspacePrincipal, applyWorkspaceEffects, createOwnerWorkspaces } from '../src/main/trellis-owner-workspace.js'; // CHANGE
 import { createExchangeVault } from '../src/main/trellis-exchange-vault.js'; // CHANGE
 import { createOwnerAccountingHistory } from '../src/main/trellis-owner-accounting-history.js'; // CHANGE
@@ -20,6 +21,7 @@ import { createProjectTransport } from '../src/main/trellis-project-transport.js
 import { bindLocalOwner, markManagedProject } from '../src/main/trellis-owner-workspace-import.js'; // CHANGE
 import { initializeCopiedSeedInventories } from '../src/main/trellis-seed-effects.js'; // CHANGE
 import { createExchangeOrigin } from '../src/main/trellis-exchange-origin.js'; // CHANGE
+import { settleTransfer, availableSupplies, selectSupplies, transferBill } from '../src/main/trellis-supply-transfers.js';
 import { createInventoryService } from '../src/main/trellis-inventory-service.js'; // NEW
 import '../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchange_Core.js'; // CHANGE
 const W = globalThis.TrellisOwnerWorkspaceCore, S = globalThis.TrellisSeedsCore; // CHANGE
@@ -38,21 +40,342 @@ async function fixture(t, overrides = {}) { // CHANGE
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trellis-owner-workspace-')); // CHANGE
     t.after(async () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('trellis-owner-workspace-')); await fs.rm(root, { recursive: true, force: true }); }); // CHANGE
     const keys = Object.fromEntries(['A', 'B'].map(id => { const pair = crypto.generateKeyPairSync('ed25519'); return [id, { publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }), privateKey: pair.privateKey }]; })); // CHANGE
-    const canvas = { protocolVersion: 6, shareId: 'project', diagramId: 'diagram', filename: 'Garden.drawio', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project/Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.A.publicKey, members: ['A', 'B'].map(id => ({ deviceId: id, userId: id.toLowerCase(), publicKey: keys[id].publicKey })) }; // CHANGE
+    const canvas = { protocolVersion: 6, shareId: 'project', diagramId: overrides.diagramId || 'diagram', filename: 'Garden.drawio', folderPath: path.join(root, 'project'), diagramPath: path.join(root, 'project/Garden.drawio'), coordinatorDeviceId: 'A', coordinatorPublicKey: keys.A.publicKey, members: ['A', 'B'].map(id => ({ deviceId: id, userId: id.toLowerCase(), publicKey: keys[id].publicKey })) }; // CHANGE
     let store; const transport = id => createCommunityTransport({ profile: path.join(root, 'encryption-' + id), userDataPath: root, initialize: async () => {}, deviceId: () => id, keys: () => keys[id], known: () => canvas, collaborationStore: () => store, online: () => true, writeAtomic, writeImmutable }); // CHANGE
     const A = transport('A'), B = transport('B'), parameters = { canvas, deviceId: 'A', keys: keys.A, profile: path.join(root, 'private-A'), workspaceTransport: A, writeAtomic, writeImmutable, ...overrides }; // CHANGE
     const create = () => createCollaborationStore(parameters); store = create(); // CHANGE
     const refs = createReferenceSnapshots({ canvas, writeImmutable }), compact = await refs.publish(overrides.seedDefinitions || definitions); // CHANGE
-    let initial = diagram(compact); // CHANGE
+    let initial = diagram(compact);
+    if (overrides.shared) {
+        const parsed = inspectDiagram(initial);
+        parsed.store.projectOwnership = 1;
+        for (const { node } of parsed.cells) {
+            if (node.hasAttribute('trellis_users_json')) node.setAttribute('trellis_users_json', JSON.stringify(parsed.store));
+            if (node.hasAttribute('garden_module')) node.removeAttribute('trellis_owner_user_id');
+        }
+        parsed.cells.find(c => c.id === 'planting-bob').node.setAttribute('linkedTo', 'task-bob');
+        parsed.cells.find(c => c.id === 'task-bob').node.getElementsByTagName('mxCell')[0].setAttribute('parent', 'board-bob');
+        initial = parsed.document.serialize().replace('</root>', cell('board-bob', 'garden-bob', { board_key: 'MAIN_KANBAN_BOARD' }) + '</root>');
+    } // CHANGE
     if (overrides.seedDefinitions) initial = initial.replaceAll('plant_id="1"', 'plant_id="1" variety_id="1"');
     if (overrides.southDefinitions) { const parsed = inspectDiagram(initial); parsed.cells.find(cell => cell.id === 'garden-south').node.setAttribute('trellis_references_json', JSON.stringify(await refs.publish(overrides.southDefinitions))); initial = parsed.document.serialize(); } // CHANGE
     await store.initialize(initial); // CHANGE
     return { root, canvas, keys, store, create, A, B, reference: compact, parameters, use: value => { store = value; } }; // CHANGE
 } // CHANGE
+test('signed supply transfer between unified workspaces survives a lost debit reply and restart', async t => {
+    const nursery = await fixture(t, { shared:true, diagramId:'nursery' });
+    const garden = await fixture(t, { shared:true, diagramId:'client' });
+    const projects = { nursery, client:garden };
+    for (const f of [nursery,garden]) await command(f, { kind:'seeds.save', items:[{ cropRef, varietyRef:'', seeds:f === nursery ? 100 : 10, unit:'seed', seedsPerUnit:1 }] }, 'stock-start');
+    const read = async id => {
+        const current = await projects[id].store.workspaceRead('inventory','a');
+        return { ...current, transfers:current.value.supplies?.transfers || [] };
+    };
+    const source = await read('nursery'), target = await read('client');
+    const offers = availableSupplies(source.value,await portableProjectXml(source.sourceXml,nursery.canvas.folderPath),2026,[definitions]);
+    const lines = selectSupplies(offers,[{ id:offers[0].id, quantity:20 }]);
+    const ticket = { id:'transfer-' + digest('signed-transfer'), from:'nursery', to:'client', year:2026, actor:'alice',
+        lines, bill:transferBill([],lines), sourceRevision:source.revision, targetRevision:target.revision };
+    let lose = true;
+    const write = async (id,action,ticket,rev) => {
+        await command(projects[id],{kind:'supply-transfer',action,ticket},ticket.id+'-'+action,{ revision:rev });
+        if (action === 'send' && lose) { lose = false; throw Error('reply lost'); }
+    };
+    await assert.rejects(settleTransfer(ticket,{ read,write }), /reply lost/);
+    for (const f of [nursery,garden]) { f.store = f.create(); f.use(f.store); }
+    await settleTransfer(ticket,{read,write},true);
+    await settleTransfer(ticket,{read,write},true);
+    for (const id of ['nursery','client']) {
+        const state = await read(id);
+        assert.equal(state.value.seeds.items[0].seeds,id === 'nursery' ? 80 : 30);
+        assert.equal(state.transfers.length,1);
+        assert.equal(state.transfers[0].state,id === 'nursery' ? 'sent':'received');
+        assert.ok(!state.sourceXml.includes(ticket.id));
+    }
+    await assert.rejects(settleTransfer({...ticket,lines:[]},{read,write}), /different contents/);
+});
+
 async function command(f, command, id, base) { // CHANGE
     const current = base || await f.store.workspaceRead('inventory', 'a'); // CHANGE
     return f.store.workspaceCommand('inventory', 'a', { command, baseRevision: current.revision }, id, [await f.A.endpoint()]); // CHANGE
 } // CHANGE
+
+async function withCoordinator(f, submit) {
+    let stopped = false;
+    const pump = (async () => {
+        while (!stopped) {
+            await f.store.refresh();
+            await new Promise(resolve => setTimeout(resolve, 40));
+        }
+    })();
+    try { return await submit(); } finally { stopped = true; await pump; }
+}
+
+test('a gardener adjusts assigned mulch usage and the owner reconciles a discrepancy across reopening', async t => {
+    const f = await fixture(t,{shared:true});
+    const read = async () => (await f.store.workspaceRead('inventory','a')).value.supplies;
+    await command(f,{kind:'materials',action:'material.add',data:{name:'Wood chips',unit:'L',quantity:670}},'add-stock');
+    const ref = (await read()).materials[0].id;
+    await command(f,{kind:'materials',action:'material.requirement',data:{id:'bed',ref,year:2026,method:'manual',rate:1000}},'plan-bed');
+    const before = await f.store.snapshot(), parsed = inspectDiagram(before.xml);
+    const plan = [{id:'bed',name:'Wood chips',unit:'L',amount:1000}];
+    parsed.cells.find(c=>c.id === 'task-bob').node.setAttribute('trellis_material_plan_json',JSON.stringify(plan));
+    const linked = await f.store.action('editor','a',{kind:'save',proposalId:'link-material',baseXml:before.xml,xml:parsed.document.serialize()});
+    assert.equal(linked.ok,true,linked.reason);
+    const peer = createCollaborationStore({...f.parameters,deviceId:'B',keys:f.keys.B,profile:path.join(f.root,'private-B'),workspaceTransport:f.B});
+    await peer.refresh();
+    await assert.rejects(peer.workspaceRead('inventory','b'),/Project Owners/);
+    const save = async (proposalId,amount) => {
+        const prior = await peer.snapshot(), doc = inspectDiagram(prior.xml);
+        const task = doc.cells.find(c=>c.id === 'task-bob').node;
+        if (amount != null) {
+            task.setAttribute('completed','2026-06-02');
+            task.setAttribute('workflow_state','DONE');
+            task.setAttribute('trellis_material_usage_json',JSON.stringify([{id:'bed',unit:'L',amount}]));
+        } else {
+            task.removeAttribute('completed'); task.setAttribute('workflow_state','DOING'); task.removeAttribute('trellis_material_usage_json');
+        }
+        const input = {kind:'save',proposalId,baseXml:prior.xml,xml:doc.document.serialize()};
+        const outcome = await peer.action('editor','b',input);
+        assert.equal(outcome.ok,true,outcome.reason);
+        assert.equal((await peer.action('editor','b',input)).ok,true);
+        return (await read()).materials[0].quantity;
+    };
+    await withCoordinator(f,async () => {
+        assert.equal(await save('mulch-done',900),-230);
+        assert.equal(await save('mulch-correct',600),70);
+        assert.equal(await save('mulch-reopen',null),670);
+    });
+    assert.equal((await read()).history.at(-1).actor,'b');
+    assert.ok(!(await peer.snapshot()).xml.includes('670'));
+});
+
+test('a gardener completes and reopens an assigned sowing without accessing project accounts', async t => {
+    const f = await fixture(t, { shared: true });
+    const peer = createCollaborationStore({ ...f.parameters, deviceId: 'B', keys: f.keys.B, profile: path.join(f.root, 'private-B'), workspaceTransport: f.B });
+    await command(f, { kind: 'seeds.save', items: [{ cropRef, seeds: 100, unit: 'seed', seedsPerUnit: 1 }] }, 'project-stock');
+    await peer.refresh();
+    await assert.rejects(peer.workspaceRead('inventory', 'b'), /Project Owners/);
+    const save = async (id, complete) => {
+        const before = await peer.snapshot(), parsed = inspectDiagram(before.xml);
+        const task = parsed.cells.find(c => c.id === 'task-bob').node;
+        if (complete) { task.setAttribute('completed', '2026-06-01'); task.setAttribute('workflow_state', 'DONE'); }
+        else { task.removeAttribute('completed'); task.removeAttribute('workflow_state'); }
+        const input = { kind: 'save', proposalId: id, baseXml: before.xml, xml: parsed.document.serialize() };
+        const result = await peer.action('editor', 'b', input);
+        assert.equal(result.ok, true, result.reason);
+        assert.equal((await peer.action('editor', 'b', input)).ok, true);
+        return (await f.store.workspaceRead('inventory', 'a')).value.seeds;
+    };
+    await withCoordinator(f, async () => {
+        const deducted = await save('complete', true);
+        assert.equal(deducted.items[0].seeds, 90);
+        assert.equal(Object.keys(deducted.usage).length, 1);
+        assert.equal((await save('reopen', false)).items[0].seeds, 100);
+    });
+});
+
+test('concurrent completions by two devices deduct the same sowing once', async t => {
+    const f = await fixture(t, { shared: true });
+    await command(f, { kind: 'seeds.save', items: [{ cropRef, seeds: 100, unit: 'seed', seedsPerUnit: 1 }] }, 'stock');
+    const peer = createCollaborationStore({ ...f.parameters, deviceId: 'B', keys: f.keys.B, profile: path.join(f.root, 'private-B'), workspaceTransport: f.B });
+    await peer.refresh();
+    const { xml } = await f.store.snapshot(), parsed = inspectDiagram(xml);
+    const task = parsed.cells.find(row => row.id === 'task-bob').node;
+    task.setAttribute('workflow_state', 'DONE');
+    task.setAttribute('completed', '2026-06-01');
+    const save = { kind: 'save', baseXml: xml, xml: parsed.document.serialize() };
+    const results = await withCoordinator(f, () => Promise.all([
+        peer.action('editor', 'b', { ...save, proposalId: 'gardener-completes' }),
+        f.store.action('editor', 'a', { ...save, proposalId: 'owner-completes' })
+    ]));
+    assert.ok(results.some(result => result.ok));
+    const { seeds } = (await f.create().workspaceRead('inventory', 'a')).value;
+    assert.equal(seeds.items[0].seeds, 90);
+    assert.equal(Object.keys(seeds.usage).length, 1);
+});
+
+test('project roles protect the last owner, preserve personal plantings and reject old writers', async t => {
+    const f = await fixture(t, { shared: true });
+    const state = await f.store.snapshot(), policy = permissionSnapshot(inspectDiagram(state.xml));
+    const can = (id, action, target) => permissions.authorize(policy, id, action, JSON.stringify(['north', target]), Date.now()).allowed;
+    assert.equal(can('b', 'managePlanting', 'planting-bob'), true);
+    assert.equal(can('b', 'managePlanting', 'planting'), false);
+    assert.equal(can('b', 'manageAccess', 'garden'), false);
+    for (const action of ['manage_inventory', 'manage_seed_exchange', 'manage_csa', 'publish_csa', 'delete']) {
+        assert.equal(can('a', action, 'garden-bob'), true);
+        assert.equal(can('b', action, 'garden-bob'), false);
+    }
+    const invite = permissions.invitationOptions(policy, 'a', [JSON.stringify(['north', 'garden'])], Date.now());
+    assert.deepEqual(invite.roles, ['visitor', 'gardener', 'coordinator']);
+    assert.equal(invite.allowCoordination, false);
+    assert.equal(requiredCoordinatorExtensions(state).projectOwnership, 1);
+    assert.throws(() => applyWorkspaceEffects(state, state, { kind: 'save' }, [], f.canvas), /Update Trellis/);
+    for (const [id, change] of [['demote', store => store.users[0].admin = false], ['suspend', store => store.users[0].disabled = true], ['downgrade', store => delete store.projectOwnership]]) {
+        const parsed = inspectDiagram(state.xml);
+        change(parsed.store);
+        parsed.cells.find(c => c.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(parsed.store));
+        const result = await f.store.action('editor', 'a', { kind: 'save', proposalId: id, baseXml: state.xml, xml: parsed.document.serialize(), usersPolicyAction: true });
+        assert.equal(result.ok, false, id);
+    }
+    assert.equal((await f.store.snapshot()).xml, state.xml);
+});
+
+async function changeOwner(f, id, changes, proposalId) {
+    const { xml } = await f.store.snapshot(), parsed = inspectDiagram(xml);
+    Object.assign(parsed.store.users.find(user => user.id === id), changes);
+    parsed.cells.find(c => c.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(parsed.store));
+    return f.store.action('editor', 'a', { kind: 'save', proposalId, baseXml: xml, xml: parsed.document.serialize(), usersPolicyAction: true });
+}
+
+test('the serving owner cannot step down before a successor confirms the current project and keys', async t => {
+    let confirmed;
+    const f = await fixture(t, { shared: true, readySuccessors: position =>
+        confirmed && canonical(confirmed.parent) === canonical(position) ? [confirmed.deviceId] : [] });
+    const peer = createCollaborationStore({ ...f.parameters, deviceId: 'B', keys: f.keys.B, profile: path.join(f.root, 'private-B'),
+        workspaceTransport: f.B, beforeCoordinatorReady: state => createExchangeVault({ canvas: f.canvas, transport: f.B, writeImmutable }).assertReady(state) });
+    await f.B.publishExchangeEndpoint({ shareId: f.canvas.shareId });
+    await command(f, { kind: 'seeds.save', items: [{ cropRef, seeds: 15, unit: 'seed', seedsPerUnit: 1 }] }, 'initial');
+    assert.equal((await changeOwner(f, 'b', { admin: true }, 'promote')).ok, true);
+    await peer.refresh();
+    assert.equal((await peer.workspaceRead('inventory', 'b')).value.seeds.items[0].seeds, 15);
+    await assert.rejects(peer.coordinatorReadiness(), { code: 'EXCHANGE_KEYS_UNAVAILABLE' });
+    await assert.rejects(changeOwner(f, 'a', { admin: false }, 'too-soon'), /confirmed it is ready/);
+    assert.equal((await f.A.refreshExchangeKeys({ shareId: f.canvas.shareId })).changed, true);
+    await assert.rejects(changeOwner(f, 'a', { disabled: true }, 'offline'), /confirmed it is ready/);
+    await peer.refresh();
+    confirmed = (await peer.coordinatorReadiness()).payload;
+    const removed = await changeOwner(f, 'a', { admin: false }, 'ready');
+    assert.equal(removed.ok, true, removed.reason);
+    await peer.refresh();
+    assert.equal((await peer.coordinatorReadiness()).payload.deviceId, 'B');
+});
+
+test('demotion rotates keys even when the promoted device arrived after the last stock view', async t => {
+    const f = await fixture(t, { shared: true });
+    const stock = seeds => ({ kind: 'seeds.save', items: [{ cropRef, seeds, unit: 'seed', seedsPerUnit: 1 }] });
+    await command(f, stock(15), 'initial');
+    assert.equal((await changeOwner(f, 'b', { admin: true }, 'promote')).ok, true);
+    await f.B.publishExchangeEndpoint({ shareId: f.canvas.shareId });
+    await f.A.refreshExchangeKeys({ shareId: f.canvas.shareId });
+    const prior = (await f.store.snapshot()).exchangeVault;
+    assert.equal(prior.recipients.length, 2);
+    const peer = createCollaborationStore({ ...f.parameters, deviceId: 'B', keys: f.keys.B,
+        profile: path.join(f.root, 'private-B'), workspaceTransport: f.B });
+    await peer.refresh();
+    assert.equal((await peer.workspaceRead('inventory', 'b')).value.seeds.items[0].seeds, 15);
+    const result = await changeOwner(f, 'b', { admin: false }, 'demote');
+    assert.equal(result.ok, true, result.reason);
+    const vault = (await f.store.snapshot()).exchangeVault;
+    assert.equal(vault.generation, prior.generation + 1);
+    assert.deepEqual(vault.recipients.map(row => row.payload.deviceId), ['A']);
+    await command(f, stock(13), 'immediate-edit');
+    await peer.refresh();
+    await assert.rejects(peer.workspaceRead('inventory', 'b'), /Project Owners/);
+    assert.equal((await f.store.workspaceRead('inventory', 'a')).value.seeds.items[0].seeds, 13);
+});
+
+for (const shared of [true, false]) test('moving a completed sowing keeps its single effect through restore and reopen, shared=' + shared, async t => {
+    const f = await fixture(t, { shared });
+    await command(f, { kind: 'seeds.save', items: [{ cropRef, seeds: 100, unit: 'seed', seedsPerUnit: 1 }] }, 'initial');
+    const balance = async () => (await f.store.workspaceRead('inventory', 'a')).value.seeds.items[0].seeds;
+    async function edit(proposalId, change) {
+        const { xml } = await f.store.snapshot(), parsed = inspectDiagram(xml);
+        const byId = id => parsed.cells.find(cell => cell.id === id).node;
+        const modified = change(byId);
+        const result = await f.store.action('editor', 'a', { kind: 'save', proposalId, baseXml: xml,
+            xml: typeof modified === 'string' ? modified : parsed.document.serialize() });
+        assert.equal(result.ok, true, result.reason);
+    }
+    const move = parent => byId => {
+        for (const id of ['planting', 'task']) byId(id).getElementsByTagName('mxCell')[0].setAttribute('parent', parent);
+    };
+    await edit('done', get => get('task').setAttribute('completed', '2026-06-01'));
+    assert.equal(await balance(), 90);
+    const completed = (await f.store.snapshot()).xml;
+    await edit('move', move('garden-south'));
+    assert.equal(await balance(), 90);
+    await edit('undo', move('garden'));
+    assert.equal(await balance(), 90);
+    await edit('move-again', move('garden-south'));
+    await edit('retire', get => get('task').parentNode.removeChild(get('task')));
+    f.store = f.create();
+    f.use(f.store);
+    await edit('restore-in-original-garden', () => completed);
+    assert.equal(await balance(), 90);
+    await edit('complete-distinct-task', get => get('task-south').setAttribute('completed', '2026-06-01'));
+    assert.equal(await balance(), 80);
+    await edit('reopen', get => get('task').removeAttribute('completed'));
+    assert.equal(await balance(), 90);
+});
+
+test('project ownership shares one encrypted balance across devices and cuts off a demoted owner', async t => {
+    const part = { id: 'tee', name: 'Tee', category: 'fitting', specs: { nominalSize: '1/2' } };
+    const southDefinitions = R.putCatalog(definitions, 'irrigation_catalog_json', { version: 1, items: [part] });
+    const f = await fixture(t, { shared: true, southDefinitions });
+    const peer = createCollaborationStore({ ...f.parameters, deviceId: 'B', keys: f.keys.B, profile: path.join(f.root, 'private-B'), workspaceTransport: f.B });
+    const read = () => peer.workspaceRead('inventory', 'b');
+    await f.B.publishExchangeEndpoint({ shareId: f.canvas.shareId });
+    const set = seeds => ({ kind: 'seeds.save', items: [{ cropRef, seeds, unit: 'seed', seedsPerUnit: 1 }] });
+    await command(f, set(100), 'project-stock');
+    assert.equal((await f.store.snapshot()).ownerWorkspaceProtocol, 3);
+    await assert.rejects(read(), /Project Owners/);
+    const ownerRole = async admin => {
+        const { xml } = await f.store.snapshot(), parsed = inspectDiagram(xml);
+        parsed.store.users[1].admin = admin;
+        parsed.cells.find(c => c.node.hasAttribute('trellis_users_json')).node.setAttribute('trellis_users_json', JSON.stringify(parsed.store));
+        const reply = await f.store.action('editor', 'a', { kind: 'save', proposalId: admin ? 'promote' : 'demote', baseXml: xml, xml: parsed.document.serialize(), usersPolicyAction: true });
+        assert.equal(reply.ok, true, reply.reason);
+        await peer.refresh();
+    };
+    const catalogue = { id: 'farm-supplier', name: 'Seeds', section: 'seeds', supplier: 'Supplier', currency: 'USD', scope: 'project',
+        items: [{ id: 'tomato', name: 'Tomato', sku: 'TOM-100', ref: cropRef, unit: 'seed', packQuantity: 100, price: 5 }] };
+    const buy = (action, data) => command(f, { kind: 'procurement', action, data }, action.replace('.', '-'));
+    await buy('catalogue.save', catalogue);
+    await buy('order.create', { id: 'farm-order', supplier: 'Supplier', currency: 'USD', lines: [{ id: 'line', catalogueId: catalogue.id, section: 'seeds', product: catalogue.items[0], quantity: 1, allocations: [] }] });
+    await buy('starters.save', { items: [{ cropRef, name: 'Tomato', plants: 30 }] });
+    const material = globalThis.TrellisProcurementCore.irrigationMaterial(part);
+    await buy('stock.set', { ...material, quantity: 10 });
+    await command(f, { kind: 'plan.publish', year: 2026, plan: { year: 2026, crops: [{ plantId: '1', cropRef, seedsReq: 30, germRate: 1 }] } }, 'annual-plan');
+    await command(f, { kind: 'equipment.save', equipment: { version: 1, items: [{ id: 'hoe', status: 'owned', name: 'Hoe' }] } }, 'farm-equipment');
+    const farm = { ...globalThis.TrellisFulfillmentCore.empty(), revision: 1, pickup: true, area: 'Farm' };
+    await command(f, { kind: 'farm.settings', farm, address: 'Private gate' }, 'farm-settings');
+    assert.equal((await peer.workspaceRead('farm', 'b', () => {}, true)).address, undefined);
+    await ownerRole(true);
+    const shared = await read();
+    assert.equal(shared.value.procurement.orders[0].id, 'farm-order');
+    assert.equal(shared.value.procurement.starters.items[0].plants, 30);
+    assert.equal(shared.value.procurement.irrigation.items[0].quantity, 10);
+    assert.equal(shared.value.plans[2026].crops[0].seedsReq, 30);
+    assert.equal(shared.value.equipment.items[0].id, 'hoe');
+    assert.deepEqual(shared.value.scope, { projectId: 'diagram', projectOwnership: 1 });
+    assert.equal(shared.value.seeds.items[0].seeds, 100);
+    await f.A.refreshExchangeKeys({ shareId: f.canvas.shareId });
+    const vault = (await f.store.snapshot()).exchangeVault;
+    assert.equal(vault.recipients.length, 2);
+    await peer.refresh();
+    assert.equal((await peer.workspaceRead('farm', 'b', () => {}, true)).address, 'Private gate');
+    await withCoordinator(f, async () => peer.workspaceCommand('inventory', 'b', { command: set(85), baseRevision: shared.revision }, 'peer-stock', [await f.A.endpoint()]));
+    await assert.rejects(command(f, set(92), 'stale-stock', shared), /workspace changed/);
+    assert.equal((await f.store.workspaceRead('inventory', 'a')).value.seeds.items[0].seeds, 85);
+    await withCoordinator(f, async () => {
+        const updated = { kind: 'procurement', action: 'catalogue.save', data: { ...catalogue, name: 'Updated seeds' } };
+        await peer.workspaceCommand('inventory', 'b', { command: updated, baseRevision: (await read()).revision }, 'peer-purchase', [await f.A.endpoint()]);
+    });
+    const updated = await f.store.workspaceRead('inventory', 'a');
+    assert.equal(updated.value.procurement.catalogues[0].name, 'Updated seeds');
+    assert.equal(updated.value.procurement.catalogues[0].owner, 'alice');
+    await ownerRole(false);
+    assert.equal((await peer.workspaceRead('farm', 'b', () => {}, true)).address, undefined);
+    await assert.rejects(read(), /Project Owners/);
+    await command(f, set(81), 'private-again');
+    const state = await f.store.snapshot(), heads = Object.values(state.exchangeRecords).filter(row => row.type === 'owner-workspace');
+    assert.equal(state.exchangeVault.generation, vault.generation + 1);
+    assert.equal(state.exchangeVault.recipients.length, 1);
+    assert.equal(heads.length, 1);
+    assert.equal(await f.B.open(heads[0].ownerView, 'owner-workspace-' + heads[0].id), null);
+    assert.equal((await f.create().workspaceRead('inventory', 'a')).value.seeds.items[0].seeds, 81);
+});
 
 test('project fulfillment is accepted once across gardens and the pickup address survives private vault replay',async t=>{
     const f=await fixture(t), F=globalThis.TrellisFulfillmentCore;
@@ -294,8 +617,8 @@ test('standalone setup binds the single local account and copied workspaces omit
     workspace.seeds.items = [{ cropRef, seeds: 45, unit: 'seed', seedsPerUnit: 1 }]; workspace.equipment.items = [{ id: 'hoe', name: 'Hoe', status: 'owned' }]; workspace.plans[2026] = { year: 2026, crops: [{ cropRef, seedsReq: 20 }] }; // CHANGE
     parsed.cells[0].node.setAttribute('trellis_owner_workspaces_json', JSON.stringify(workspace)); // CHANGE
     const bound = bindLocalOwner(parsed, { userId: 'owner', identityId: 'verified-alice', name: 'Alice' }, 'new-project'); // CHANGE
-    assert.deepEqual(bound.workspace.scope, { projectId: 'new-project', ownerIdentityId: 'verified-alice' }); assert.equal(bound.workspace.seeds.items[0].seeds, 45); // CHANGE
-    assert.ok(parsed.cells.filter(cell => cell.node.getAttribute('garden_module') === '1').every(cell => cell.node.getAttribute('trellis_owner_user_id') === 'owner')); // CHANGE
+    assert.deepEqual(bound.workspace.scope, { projectId: 'new-project', projectOwnership: 1 }); assert.equal(bound.workspace.seeds.items[0].seeds, 45); // CHANGE
+    assert.ok(parsed.cells.filter(cell => cell.node.getAttribute('garden_module') === '1').every(cell => !cell.node.hasAttribute('trellis_owner_user_id'))); // CHANGE
     assert.equal(parsed.cells.some(cell => cell.node.hasAttribute('trellis_owner_workspaces_json')), false); // CHANGE
     const local = inspectDiagram(diagram(definitions)); workspace.historyRoot = 'a'.repeat(64); local.cells[0].node.setAttribute('trellis_owner_workspaces_json', JSON.stringify(workspace)); // CHANGE
     const copied = inspectDiagram(initializeCopiedSeedInventories(local.document.serialize())), copy = W.normalize(copied.cells.find(cell => cell.node.hasAttribute('trellis_owner_workspaces_json')).node.getAttribute('trellis_owner_workspaces_json')); // CHANGE

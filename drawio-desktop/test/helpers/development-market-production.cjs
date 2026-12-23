@@ -10,9 +10,54 @@ module.exports = async ({ window, until }) => {
     assert.equal(page.total, 1, JSON.stringify(page).slice(0, 500));
     const [row] = page.gardens;
     assert.ok(row.available && row.joined);
-    await run('smokeUi.hideDialog(); smokeUi.pickFile();void 0');
+    assert.equal(page.counts.all, 99);
+    assert.equal(page.counts.communities, 199);
+    const publicPage = await run("trellisGardenCommunities.browse({ view:'community:dev-community-0', search:'Sycamore Hill Garden' })");
+    assert.equal(publicPage.total, 1);
+    const [other] = publicPage.gardens;
+    assert.ok(other.catalogOnly && !other.joined && !other.available && !other.path);
+    assert.equal(await run("trellisGardenCommunities.browse({ view:'all', search:'Sycamore Hill Garden' }).then(p => p.total)"), 0);
+    await run('smokeUi.hideDialog(); window.gardenStarted = performance.now(); smokeUi.pickFile();void 0');
     await wait("!!smokeUi.__trellisGardenHome.projectsRoot?.__focused", 'Project library');
-    await run(`const searchProjects = smokeUi.__trellisGardenHome.projectsRoot.querySelector('[aria-label="Search garden projects"]');
+    await wait("!!smokeUi.__trellisGardenHome.allRows.querySelector('[data-direction=next]:enabled')", 'First garden page');
+    const initial = await run('performance.now() - gardenStarted');
+    await wait("!!smokeUi.__trellisGardenHome.directoryPaging?.next", 'Quietly prepared second page');
+    const turns = await run(`(() => {
+        const state = smokeUi.__trellisGardenHome, rows = state.allRows;
+        function turn(direction) {
+            const started = performance.now();
+            rows.querySelector('[data-direction=' + direction + ']').click();
+            return {
+                milliseconds: performance.now() - started,
+                first: rows.querySelector('[data-project-refresh]')?.dataset.projectRefresh,
+                ready: !!rows.querySelector('[data-project-refresh-state=updated]') &&
+                    !rows.querySelector('[data-project-refresh-state=last-known]') &&
+                    !state.projectLoadHeaders.all.status.textContent
+            };
+        }
+        const first = rows.querySelector('[data-project-refresh]').dataset.projectRefresh;
+        return { first, next: turn('next'), previous: turn('previous') };
+    })()`);
+    assert.ok(turns.next.ready && turns.previous.ready, JSON.stringify(turns));
+    assert.notEqual(turns.next.first, turns.first);
+    assert.equal(turns.previous.first, turns.first);
+    console.log('MARKET_TIMING', JSON.stringify({ firstPage: initial, next: turns.next.milliseconds, previous: turns.previous.milliseconds }));
+    await run(`const libraryHome = smokeUi.__trellisGardenHome;
+        const searchProjects = libraryHome.projectsRoot.querySelector('[aria-label="Search garden projects"]');
+        libraryHome.setProjectView('community:dev-community-0');
+        searchProjects.value = 'Sycamore Hill Garden';
+        searchProjects.dispatchEvent(new Event('input'));void 0`);
+    await wait(`libraryHome.communitiesRows.innerText.includes('Sycamore Hill Garden') &&
+        libraryHome.communitiesRows.innerText.includes('Request access')`, 'Unjoined garden in community search');
+    await run(`[...libraryHome.communitiesRows.querySelectorAll('button')].find(b => b.textContent === 'Request access').click()`);
+    await wait(`!!libraryHome.projectsRoot.querySelector('[aria-label="Access role"]')`, 'Project access form');
+    await run(`libraryHome.projectsRoot.querySelector('[aria-label="Access role"]').form.requestSubmit()`);
+    await wait(`libraryHome.communitiesRows.innerText.includes('Access request pending') &&
+        searchProjects.value === 'Sycamore Hill Garden'`, 'Pending access without losing the search');
+    await run(`libraryHome.setProjectView('requests');void 0`);
+    await wait(`libraryHome.requestsRows.innerText.includes('Sycamore Hill Garden') &&
+        libraryHome.requestsRows.innerText.includes('pending')`, 'Access request in Requests');
+    await run(`libraryHome.setProjectView('all');
         searchProjects.value = 'Willow Cottage';
         searchProjects.dispatchEvent(new Event('input'));void 0`);
     await wait(`!!document.querySelector('[data-project-focus="dev-plot-0-0:open"]:enabled')`, 'Project in the normal library');
@@ -55,7 +100,7 @@ module.exports = async ({ window, until }) => {
     const browse = Date.now();
     const found = await run(`(() => {
         const search = document.querySelector('[aria-label="Search public listings"]');
-        search.value = 'Foxglove Gate';
+        search.value = 'Sycamore Hill Garden';
         search.dispatchEvent(new Event('input'));
         return document.querySelectorAll('.exchange-offer').length;
     })()`);

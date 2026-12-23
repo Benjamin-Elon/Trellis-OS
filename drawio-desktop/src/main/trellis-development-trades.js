@@ -1,7 +1,7 @@
 /** Local parties and conversations. Only a confirmed transfer can call the owner inventory service. */
 import { randomUUID } from 'node:crypto';
 import { digest, canonical } from './trellis-share-protocol.js';
-import { gardenRef, referencesFor, projectsOf, requireThat } from './trellis-development-gardens.js';
+import { gardenRef, referencesFor, projectsOf, directoryProjects, requireThat } from './trellis-development-gardens.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Exchange_Core.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seed_Matching_Core.js';
 
@@ -25,16 +25,22 @@ export function held(state, diagramId, item, except) {
 
 export function listings(state, communityId) {
     const rows = [];
-    for (const p of projectsOf(state, communityId)) {
-        const availability = S.planningStatus(p.workspace.seeds, p.workspace.plans, referencesFor(state, p));
-        if (!availability.protectionKnown) continue;
-        const byCrop = new Map(availability.availability.map(row => [S.key(row), row]));
+    for (const p of directoryProjects(state, communityId)) {
+        let byCrop;
+        if (p.workspace) {
+            const availability = S.planningStatus(p.workspace.seeds, p.workspace.plans, referencesFor(state, p));
+            if (!availability.protectionKnown) continue;
+            byCrop = new Map(availability.availability.map(row => [S.key(row), row]));
+        }
         for (const ad of p.ads) {
-            const balance = byCrop.get(S.key(ad));
-            if (!balance) continue;
             const { id, type, name, terms, index } = ad;
-            const free = balance.available - held(state, p.diagramId, ad);
-            const seeds = type === 'want' ? balance.shortage : Math.min(free, 20 + (index % 5) * 15);
+            let seeds = ad.seeds;
+            if (byCrop) {
+                const balance = byCrop.get(S.key(ad));
+                if (!balance) continue;
+                const free = balance.available - held(state, p.diagramId, ad);
+                seeds = type === 'want' ? balance.shortage : Math.min(free, 20 + (index % 5) * 15);
+            }
             if (seeds <= 0) continue;
             const description = type === 'want' ? 'Looking for seed for our next planting at ' + p.name + '.' :
                 ['Hand sorted after the last harvest.', 'Open-pollinated seed, stored cool and dry.', 'Extra seed from our spring order.', 'Saved from our best plants.'][index % 4];
@@ -199,6 +205,7 @@ export async function transferStock(ctx, { key, tradeId, lineIndex, garden, item
         return;
     }
     const p = state.projects.find(p => p.diagramId === garden.diagramId);
+    requireThat(p || !garden.diagramId.startsWith('dev-plot-'), 'This garden is not joined.');
     if (!effect) {
         const current = p ? { ...S.planningStatus(p.workspace.seeds, p.workspace.plans, referencesFor(state, p)), seeds: p.workspace.seeds,
             references: referencesFor(state, p), revision: p.revision, canEdit: p.grower.id === state.identityId, canTrade: true } : await inventory.read({ garden });

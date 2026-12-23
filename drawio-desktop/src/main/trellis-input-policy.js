@@ -47,6 +47,16 @@ export async function readBounded(filename, maximum = LIMITS.metadata, encoding 
     await file.close(); // NEW
   } // NEW
 } // NEW
+/** Read a picker photo without applying the document reader's narrower JPEG signature check. */
+export async function readPhoto(filename, appBaseDir) {
+  const absolute = path.resolve(filename);
+  if (absolute.startsWith(appBaseDir)) fail('IMAGE_ACCESS', 'Cannot open a photo inside the application folder.');
+  if (!policy.photoExtensions.includes(path.extname(absolute).slice(1).toLowerCase())) fail('INVALID_IMAGE', 'Unsupported photo extension.');
+  const bytes = await readBounded(absolute, LIMITS.raster, null);
+  const mime = policy.photoMime(bytes);
+  return 'data:' + mime + ';base64,' + bytes.toString('base64');
+}
+
 export async function readJson(filename, maximum = LIMITS.metadata, budget = null) { // NEW
   return parseJson(await readBounded(filename, maximum, 'utf8', budget), maximum); // NEW
 } // NEW

@@ -27,6 +27,30 @@ function object(id, label, html = true, operation = 'modified') { // NEW
     return { key: JSON.stringify(['', id]), parent: '1', label: label || id, operation, presentation: { label, html, fallback: 'Unnamed shape (' + id + ')' } }; // NEW
 } // NEW
 
+test('switching review groups scopes the comparison and decision without selecting on the canvas', async t => {
+    const entries = [object('a', 'Alpha', false), object('b', 'Beta', false)];
+    const h = fixture(t, entries), baseline = h.xml(), doc = h.w.document;
+    h.review.groups = entries.map((item, i) => ({
+        id:'group' + i, keys:[item.key], objects:[item], authors:['Jordan'], reviewIds:['review' + i],
+        canKeep:true, canReject:!i, rejectionReason:i ? 'A later edit depends on this.' : ''
+    }));
+    await h.incoming.reviewAll();
+    const fields = () => doc.querySelector('.incoming-group-fields');
+    assert.match(fields().textContent, /Alpha/);
+    doc.querySelectorAll('.incoming-group-list button')[1].click();
+    assert.equal(doc.querySelector('.incoming-group-choice').selectedIndex, 1);
+    assert.deepEqual([...fields().querySelectorAll('td')].map(cell => cell.textContent), ['Name', 'Original', 'Beta']);
+    assert.doesNotMatch(fields().textContent, /Alpha/);
+    assert.match(fields().textContent, /A later edit depends on this/);
+    assert.ok([...fields().querySelectorAll('button')].find(b => b.textContent === 'Reject and revert').disabled);
+    const choice = doc.querySelector('.incoming-group-choice');
+    choice.selectedIndex = 0;
+    choice.dispatchEvent(new h.w.Event('change'));
+    assert.match(fields().textContent, /Alpha/);
+    assert.equal(h.graph.getSelectionCount(), 0);
+    assert.equal(h.xml(), baseline);
+});
+
 test('review shows readable compact captions, exact details, and accessible badges without diagram edits', async t => { // NEW
     const entries = [object('card', '<div>Barney</div><div>Project Admin</div>'), object('unicode', '<p>Jalapeño 🌱 &amp; soil</p><p>Team<br>North</p>'), object('literal', '  <b>literal</b>  2 < 3  ', false), object('empty', '  '), object('image', '<img src="https://invalid.test/photo.png">'), object('long', 'A very long readable name '.repeat(50))]; // NEW
     const h = fixture(t, entries), baseline = h.xml(); // NEW

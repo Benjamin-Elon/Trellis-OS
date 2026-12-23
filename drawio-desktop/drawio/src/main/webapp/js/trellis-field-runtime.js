@@ -131,7 +131,7 @@
                 const before = change.previous;
                 if (!before?.getAttribute) continue;
                 const fields = [];
-                if (['workflow_state', 'completed'].some(key => (before.getAttribute(key) || '') !== attr(cell, key))) fields.push('progress'); // CHANGE: use the existing Task Manager attribute contract.
+                if (['workflow_state', 'completed', 'trellis_material_usage_json','trellis_material_plan_json'].some(key => (before.getAttribute(key) || '') !== attr(cell, key))) fields.push('progress'); // CHANGE: use the existing Task Manager attribute contract.
                 if ((before.getAttribute('card_note') || '') !== attr(cell, 'card_note')) fields.push('annotation');
                 if (fields.length) targets.set(cell, { fields, previous: parse(before.getAttribute(VERSIONS), {}) }); // CHANGE: native reversal exposes its prior clock through the actual value change.
             }
@@ -206,7 +206,9 @@
                     if (state === 'STAGED') state = 'TODO';
                     const links = linkedPlantingGroups(cell); // CHANGE: highlight the actual linked planting groups, never substitute their beds.
                     const responsibilities = roles.get(cell).map(role => attr(role, 'role_title') || attr(role, 'label') || worker.name);
-                    return { assignedToMe: mine(cell), canProgress: !!users()?.canMoveTask(cell), canAnnotate: !!users()?.canEditTaskDetails(cell), id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), planningStartDay: attr(cell, 'start'), planningEndDay: attr(cell, 'end'), assignedDay: attr(cell, 'assigned_day') || null, schedule: scheduleValue(schedule?.tasks.get(cell)), responsibilities, progress: { state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
+                    const materials = parse(attr(cell,'trellis_material_plan_json'), []);
+                    const usage = parse(attr(cell,'trellis_material_usage_json'), null) || materials;
+                    return { ...(materials.length ? {materials} : {}), assignedToMe: mine(cell), canProgress: !!users()?.canMoveTask(cell), canAnnotate: !!users()?.canEditTaskDetails(cell), id: attr(cell, ID_ATTR), title: attr(cell, 'title') || attr(cell, 'label') || 'Task', instructions: attr(cell, 'notes'), plannedDay: attr(cell, 'start') || attr(cell, 'assigned_day'), plannedEnd: attr(cell, 'end'), planningStartDay: attr(cell, 'start'), planningEndDay: attr(cell, 'end'), assignedDay: attr(cell, 'assigned_day') || null, schedule: scheduleValue(schedule?.tasks.get(cell)), responsibilities, progress: { ...(state === 'DONE' && materials.length ? {usage} : {}), state: ['TODO', 'DOING', 'DONE'].includes(state) ? state : 'TODO', completedDay: state === 'DONE' ? attr(cell, 'completed') || localDay() : null }, annotation: p.normalizeAnnotation(attr(cell, 'card_note')), versions: parse(attr(cell, VERSIONS), {}), locations: links.map(target => attr(target, ID_ATTR)) }; // CHANGE
                 });
                 const breaks = (schedule?.breaks || []).filter(item => readable(item.cell) && readable(item.board)).map(item => ({ id: attr(item.cell, ID_ATTR), title: attr(item.cell, 'title') || 'Break', assignedDay: item.assignedDay, ...scheduleValue(item) })); // NEW
                 return { tasks, breaks }; // NEW
@@ -280,7 +282,9 @@
                         const original = base.tasks.find(t => t.id === task.id), cell = byId.get(task.id);
                         if (!cell || !original || JSON.stringify(original.versions) === JSON.stringify(task.versions)) continue;
                         const patch = { [VERSIONS]: JSON.stringify(task.versions) };
-                        if (p.compareVersions(task.versions.progress, original.versions.progress) > 0) { patch.workflow_state = task.progress.state; patch.completed = task.progress.completedDay || null; } // CHANGE
+                        if (p.compareVersions(task.versions.progress, original.versions.progress) > 0) { patch.workflow_state = task.progress.state; patch.completed = task.progress.completedDay || null;
+                            if (task.materials?.length) patch.trellis_material_usage_json = task.progress.usage ? JSON.stringify(task.progress.usage) : null;
+                        } // CHANGE
                         if (p.compareVersions(task.versions.annotation, original.versions.annotation) > 0) patch.card_note = task.annotation || null;
                         if (!commands().commitCardPatch(cell, patch, { reflow: true, skipAlertPrompt: true })) throw new Error('The task command could not apply this update. Its acknowledgment remains pending.'); // CHANGE: rejected commands must never become durable applied results.
                     }

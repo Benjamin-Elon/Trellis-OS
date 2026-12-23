@@ -18,7 +18,7 @@ Choose **Personal** for non-commercial projects or **Commercial** to include sal
 
 Choose **Create a new garden** on the dashboard or canvas. In Map or Aerial view, place the pin and choose **Continue** to bring its coordinates and bearing into setup.
 
-1. **Garden details** lets you name the garden and choose local defaults or a template. Diagram starts at the project location. A city without an exact address provides an approximate pin. Clear **Use project location** to choose a different address or adjust the coordinates for this garden.
+1. **Garden details** lets you name the garden and choose **Trellis defaults** or a garden template under **Start from**. With five or more gardens, you can search by garden, project or community name. Diagram starts at the project location. A city without an exact address provides an approximate pin. Clear **Use project location** to choose a different address or adjust the coordinates for this garden.
 2. **Layout defaults** lets you review the display units, external margin, bed dimensions and path widths. **Back** preserves your entries. Display units apply across your gardens on this device only after creation succeeds.
 
 **Create Garden** adds the garden and its team, task and roadmap workspaces in one undoable action. It keeps the project location and Personal or Commercial classification unchanged. **Cancel** or Escape discards the draft. To change a saved garden later, use **Edit Garden Settings**.

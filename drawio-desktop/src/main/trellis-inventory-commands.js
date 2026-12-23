@@ -182,7 +182,7 @@ export function inventoryMaintenanceState(previous, proposal, canvas, context) {
     requireThat(Object.keys(maintenance).every(key => ['kind', 'garden', 'reservationId', 'agreementId', 'termsDigest', 'approvalId', 'lineId', 'intentId', 'certificate', 'originAnchor', 'stage', 'plan'].includes(key)), 'Inventory maintenance cannot supply principals, quantities or accounting effects.'); // CHANGE
     let inventory = context.inventory; // NEW
     if (!['revalidate', 'amendment', 'settle'].includes(maintenance.kind)) safeId(maintenance.reservationId); // NEW
-    if (maintenance.kind === 'settle') { requireThat(previous.ownerWorkspaceProtocol === 2, 'Source settlement requires the private owner accounting archive.'); return settleAgreement(inventory, maintenance, proposal); } // CHANGE
+    if (maintenance.kind === 'settle') { requireThat(previous.ownerWorkspaceProtocol >= 2, 'Source settlement requires the private owner accounting archive.'); return settleAgreement(inventory, maintenance, proposal); } // CHANGE
     if (maintenance.kind === 'amendment') return maintainAmendment(previous, inventory, maintenance, context, proposal, canvas); // CHANGE
     if (maintenance.kind === 'release') inventory = releaseReservation(inventory, maintenance); // CHANGE: safe cleanup needs no missing planning definitions and cannot reverse a physical transfer.
     else { // NEW
@@ -365,7 +365,7 @@ export function inventoryCommandState(previous, proposal, canvas, context) { // 
             const incoming = receivedLines(previous, command, inventory); S.validateDefinitions(incoming.lines, context.references); // CHANGE
             for (const line of incoming.lines) if (!inventory.items.some(item => S.key(item) === S.key(line))) inventory.items.push({ cropRef: line.cropRef, varietyRef: line.varietyRef, seeds: 0, unit: 'seed', seedsPerUnit: 1 }); // NEW: an approved receipt may initialize a previously unstocked accepted variety.
             inventory = S.receive(inventory, incoming.receiptId, incoming.lines); // CHANGE
-            if (previous.ownerWorkspaceProtocol === 2) inventory.receipts[incoming.receiptId].agreementId = command.agreementId; // CHANGE: terminal settlement archives the receipt fence with its agreement.
+            if (previous.ownerWorkspaceProtocol >= 2) inventory.receipts[incoming.receiptId].agreementId = command.agreementId; // CHANGE: terminal settlement archives the receipt fence with its agreement.
         } // NEW
     } // NEW
     return inventory; // CHANGE

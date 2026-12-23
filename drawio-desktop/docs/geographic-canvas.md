@@ -49,6 +49,12 @@ When markers overlap, one marker shows the number of locations at the current le
 
 A city shows blue community groups and brown independent projects together. For example, **5** can mean **2 communities · 3 independent projects**. Choosing a community reveals its projects. Choosing an independent project goes directly to its gardens. If a community or project spans multiple cities, each city counts only the gardens mapped there.
 
+### Filter projects in Explore
+
+Choose **All projects** (the initial setting), **I can access**, **Project Owner**, **Coordinator**, **Gardener**, **Visitor** or **No access**. Explore and project pins show your highest verified role. The map remembers this choice for your account on this device across Map and Aerial. Changing it leaves the Garden Projects filter and the open document alone.
+
+The map filters before grouping locations and counting pins. A discoverable project can appear in Explore without a pin. If you lack access, the map shows only locations published for discovery, at the precision chosen by the project. A pending request does not unlock a private location. Offline, Trellis uses your last verified role until it can refresh. **Waiting for first sync** means no role has arrived yet.
+
 Opening or reopening a project in Map or Aerial fits the gardens you can see across all its pages. No garden is selected, even if you were working in one when you closed the project. Gardens without a location appear in Explore without a pin. If none have a location, the map opens on the world view.
 
 Map and Aerial show each garden as a read-only preview with its own pin. Zooming into a project leaves all gardens unselected. Beds and other physical features remain visible. Plantings and Occupancy stay hidden, including while you adjust a location. Select the garden name in Explore to focus the camera. Choose **Open garden** to work in Diagram.

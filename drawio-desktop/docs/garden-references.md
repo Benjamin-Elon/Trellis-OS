@@ -1,6 +1,12 @@
 # Garden reference data and review workflows <!-- CHANGE -->
 
-New garden modules embed their reusable definitions in the diagram. Garden Settings offers **Local defaults** and garden templates from the current diagram (including other pages) and readable, locally available Garden Library diagrams. A template creates an empty garden through the existing module factory, retaining fresh ownership and linked module identities. It copies definitions, units, dimensions, paths, city settings, and circle limits. Equipment starts on the wishlist. Templates carry no private irrigation counts. The new garden draws from its owner’s existing project stock. People, tasks, plantings, collaboration history, and pending proposals are omitted.
+In **Add Garden** and the first **Garden Settings** dialog, **Start from** offers **Trellis defaults** and eligible gardens from the current project and readable, locally available Garden Library projects. Find a community, then a project, and choose a garden. Projects outside a community appear under **Independent gardens**.
+
+Search appears at six choices, including **Trellis defaults**. Enter a community or project name to see its gardens, or a garden name to see matching gardens across projects. Filtering leaves your selection unchanged until you choose an option.
+
+In **Reference changes → Your unsent draft**, **Receiving gardens** starts with the current garden selected. Check additional gardens to include them in the proposal. The count and project names above the results show everyone selected, even while a search hides some gardens. Use **×** beside a garden to remove it. If only some deliveries succeed, retrying skips the gardens that already received the proposal.
+
+New garden modules embed their reusable definitions in the diagram. A template creates an empty garden through the existing module factory, retaining fresh ownership and linked module identities. Equipment starts on the wishlist. Templates carry no private irrigation counts. The new garden draws from its owner’s existing project stock. People, tasks, plantings, collaboration history, and pending proposals are omitted.
 
 The local SQLite database supplies creation defaults only. Restoring or editing that source does not replace a garden’s accepted definitions. Trellis garden workflows require document-owned reference definitions. Older gardens without them are unsupported and are rejected when opening, replacing, or publishing a document. There is no automatic conversion and saved files are not deleted. Unfinished new gardens remain supported through their required setup flow. <!-- CHANGE -->
 

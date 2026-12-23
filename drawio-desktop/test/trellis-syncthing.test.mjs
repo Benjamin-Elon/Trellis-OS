@@ -1,4 +1,5 @@
 import { readRegistrations } from './helpers/project-registry.mjs'; // NEW
+import { hostingFixture } from './helpers/hosting-fixture.mjs';
 // NEW: Behavioral coverage for the sharing service with isolated local profiles and a fake REST peer.
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite'; // NEW
@@ -163,6 +164,44 @@ test('coordination status and policy use the authenticated boundary and keep acc
     assert.equal((await f.service.collaborationAction(1, { shareId, kind: 'history-state' })).xml, before); // NEW
     await assert.rejects(f.service.collaborationAction(1, { shareId, kind: 'coordination', operation: 'policy', revision: saved.coordination.revision, policy: { community: false, hosted: true, preset: 'availability' } }), /Hosted backup/); // NEW
 }); // NEW
+
+test('Quit keeps the warning for a second computer belonging to the same user, even offline', async t => {
+    const owner = await fixture(t), other = await fixture(t, 'B');
+    const admin = { id: 'admin', name: 'Owner', admin: true, email: 'owner@example.org' };
+    const { result: { shareId } } = await setup(owner, xml({ store: { users: [admin], pendingUsers: [], invites: [] } }));
+    const invite = await owner.service.createDeviceInvite(1, { shareId, userId: 'admin' });
+    const { reply } = await other.service.joinCanvas({ block: invite.block });
+    await owner.service.requestMembership(1, { shareId, operation: 'approve', reply });
+    assert.equal((await owner.service.libraryDescriptor(shareId)).members.length, 2);
+    const quit = await owner.service.handoffCoordinators();
+    assert.equal(quit.complete, false);
+    assert.equal(quit.projects[0].reason, 'No eligible successor is available.');
+});
+
+test('Quit counts a hosted replica even when it cannot take over coordination', async t => {
+    const f = await fixture(t), { result: { shareId } } = await setup(f);
+    const command = (operation, input) => f.service.collaborationAction(1, { shareId, kind: 'coordination', operation, ...input });
+    const { enrollment } = await command('hosting-request');
+    const { hosting } = hostingFixture(enrollment.scope, { at: Date.now(), deviceId: device('B') });
+    const approved = await command('hosting', { hosting, revision: 0 });
+    assert.equal(approved.ok, true, approved.reason);
+    const disabled = await command('policy', { revision: approved.coordination.revision, policy: { community: false, hosted: false, preset: 'availability' } });
+    assert.equal(disabled.ok, true, disabled.reason);
+    assert.equal((await f.service.handoffCoordinators()).complete, false);
+    const withdrawn = await command('hosting', { revision: disabled.coordination.revision, hosting: { enabled: false } });
+    assert.equal(withdrawn.ok, true, withdrawn.reason);
+    assert.equal((await f.service.handoffCoordinators()).complete, true);
+});
+
+test('Quit cannot assume a single-device registration is local when verification fails', async t => {
+    const f = await fixture(t), { result } = await setup(f);
+    const head = path.join(result.folderPath, '.trellis', 'collaboration-v' + SYNC_PROTOCOL.garden, 'heads', device('A') + '.json');
+    await fs.writeFile(head, '{}');
+    const quit = await f.service.handoffCoordinators();
+    assert.equal(quit.complete, false);
+    assert.equal(quit.projects[0].shareId, result.shareId);
+    assert.match(quit.projects[0].reason, /signature|invalid/i);
+});
 
 test('malformed optional uptime telemetry leaves synchronization and accepted project content available', async t => { // NEW
     const diagnostics = [], f = await fixture(t, 'A', { onCoordinationDiagnostic: value => diagnostics.push(value) }), { result } = await setup(f); // NEW

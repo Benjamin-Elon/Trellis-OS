@@ -148,6 +148,12 @@ export function createFieldService({ identities, library }) {
             if (!node) throw new Error('Acknowledged task is absent from the saved diagram.'); // NEW
             const versions = JSON.parse(node.getAttribute('trellis_field_versions_json') || '{}'); // NEW
             for (const field of fields) if (p.compareVersions(versions[field], task.versions[field]) !== 0) throw new Error('Acknowledged field version is not durably saved.'); // NEW
+            if (fields.has('progress') && task.materials?.length && task.progress.state === 'DONE') {
+                const lines = p.materialLines(JSON.parse(node.getAttribute('trellis_material_usage_json') ||
+                    node.getAttribute('trellis_material_plan_json') || '[]'));
+                if (!p.matchesMaterials(task,task.progress) || canonical(lines) !== canonical(task.progress.usage))
+                    throw Error('Acknowledged material usage is not durably saved.');
+            }
             if (fields.has('progress') && (node.getAttribute('workflow_state') !== task.progress.state || (node.getAttribute('completed') || null) !== task.progress.completedDay)) throw new Error('Acknowledged progress is not durably saved.'); // NEW
             if (fields.has('annotation') && p.normalizeAnnotation(node.getAttribute('card_note')) !== task.annotation) throw new Error('Acknowledged annotation is not durably saved.'); // NEW
         } // NEW

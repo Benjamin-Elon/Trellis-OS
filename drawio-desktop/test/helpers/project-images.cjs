@@ -1,4 +1,5 @@
-/** Real bounded PNG fixtures shared by native and renderer image tests. */ // NEW
+/** Real image fixtures shared by native and renderer tests. */
+const { messageJpeg } = require('./message-photo.mjs');
 const { deflateSync } = require('node:zlib'); // NEW
 function png(width, height, color = [76, 128, 64]) { // NEW
     const crc = bytes => { let value = -1; for (const byte of bytes) { value ^= byte; for (let bit = 0; bit < 8; bit++) value = value >>> 1 ^ (value & 1 ? 0xedb88320 : 0); } return (value ^ -1) >>> 0; }; // NEW
@@ -11,4 +12,16 @@ function photo(target = 'full', color) { // NEW
     const dataUrl = png(target === 'full' ? 640 : 96, target === 'full' ? 360 : 96, color); // NEW
     return { version: '1', dataUrl, mimeType: 'image/png', updatedAt: '2026-11-26T00:00:00Z', editing: { sourceDataUrl: dataUrl, centerX: 0.5, centerY: 0.5, zoom: 1, shape: target === 'full' ? 'square' : 'rounded' } }; // NEW
 } // NEW
-module.exports = { png, photo, fullImage: photo(), thumbnailImage: photo('thumbnail') }; // NEW
+// Strip only the optional JFIF segment so the first marker is a quantization table.
+const baseline = Buffer.from(messageJpeg.split(',')[1], 'base64');
+const noMetadata = Buffer.concat([baseline.subarray(0, 2), baseline.subarray(4 + baseline.readUInt16BE(4))]);
+// A progressive grey 8x8 block with one DC and one AC scan, no APP markers.
+const progressive = Buffer.concat([
+    Buffer.from('ffd8ffdb004300', 'hex'), Buffer.alloc(64, 1),
+    Buffer.from('ffc2000b080008000801011100', 'hex'),
+    Buffer.from('ffc400140001', 'hex'), Buffer.alloc(16),
+    Buffer.from('ffda00080101000000007f', 'hex'),
+    Buffer.from('ffc400141001', 'hex'), Buffer.alloc(16),
+    Buffer.from('ffda0008010100013f007fffd9', 'hex')
+]);
+module.exports = { png, photo, fullImage: photo(), thumbnailImage: photo('thumbnail'), baseline, noMetadata, progressive };

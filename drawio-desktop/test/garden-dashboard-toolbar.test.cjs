@@ -530,7 +530,7 @@ test("garden dashboard toolbar controls use module scoped plugin contracts", () 
 
 test("selection-based sharing retains the setup and invitation workflow", () => {
     const text = viewportToolbarSource();
-    assert.match(text, /function shareSelectionState\(\)/);
+    assert.match(text, /function shareSelectionState\(cells = selectedCellsForShare\(\)\)/);
     assert.match(text, /users\.getEligibleShareScopes\(cells\)/); // CHANGE
     assert.match(text, /function openProjectSetupForShare\(\)/); // CHANGE: native project setup owns initial membership.
     assert.match(text, /window\.TrellisGardenHome\?\.showProjects\(ui\)/); // CHANGE
@@ -829,7 +829,7 @@ test("garden dashboard picker selection and no-garden create path select and zoo
     graph.__trellisGeographic = {active:()=>true, createModule:type=>calls.push(type)};
     create();
     assert.deepEqual(calls,[{x:35,y:50},'garden']);
-    assert.match(text, /entry\.createGardenBtn\.style\.display = candidates\.length \? "none" : "inline-block";/);
+    assert.match(text, /entry\.createGardenBtn\.style\.display = candidates\.length .*\? "none" : "inline-block";/);
     assert.ok(text.includes('createToolbarButton("Create a new garden", "Create a garden with companion team, task, and roadmap workspaces.", "add")')); // NEW
     assert.ok(text.includes('setButtonDisabled(entry.createGardenBtn, false, "Create a garden with companion team, task, and roadmap workspaces.")')); // NEW: refreshing the toolbar must preserve the creation tooltip.
 });
@@ -953,7 +953,7 @@ test("garden dashboard hides garden tools outside Garden workspace", () => { // 
     const text = viewportToolbarSource();
     const fullSource = source();
     assert.match(fullSource, /const WORKSPACE_DISABLED_TITLE = "Return to Garden workspace before using garden tools\.";/);
-    assert.match(text, /const gardenToolsDisabled = !!graph\.__trellisGeographic\?\.active\(\) \|\| activeWorkspace === "tasks" \|\| activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
+    assert.match(text, /const gardenToolsDisabled = ownerToolsUnavailable \|\| !!graph\.__trellisGeographic\?\.active\(\) \|\| activeWorkspace === "tasks" \|\| activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
     assert.match(text, /const yearControlsDisabled = !!graph\.__trellisGeographic\?\.active\(\) \|\| activeWorkspace === "team" \|\| activeWorkspace === "roadmap";/); // CHANGE
     assert.match(text, /setGardenActionControlsDisabled\(entry, gardenToolsDisabled, gardenToolsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
     assert.match(text, /setYearActionControlsDisabled\(entry, yearControlsDisabled, yearControlsDisabled \? WORKSPACE_DISABLED_TITLE : ""\);/);
@@ -1196,4 +1196,14 @@ test('contextual dashboard keeps Sync visible across workspaces and preserves fo
     w.exchangeDashboard.render('garden'); toolbar.planBtn.focus(); w.exchangeDashboard.render('blank'); assert.equal(w.document.activeElement, toolbar.createGardenBtn); assert.equal(toolbar.prev.style.display, 'none');
     assert.equal(toolbar.availabilityNote.hidden, true);
     assert.equal(toolbar.availabilityNote.textContent, '');
+    assert.equal(toolbar.inviteBtn.style.display, 'none');
+    w.Trellis.users = { usesProjectOwnership: () => true, isProjectOwner: () => true };
+    w.testGardens = [{ id: 'sole' }];
+    w.exchangeDashboard.render('blank');
+    assert.equal(toolbar.inviteBtn.style.display, 'inline-block');
+    w.Trellis.users.isProjectOwner = () => false;
+    w.exchangeDashboard.render('garden');
+    for (const button of tools) assert.equal(button.style.display, 'none');
+    assert.notEqual(toolbar.yearLabel.style.display, 'none');
+    assert.equal(toolbar.inviteBtn.style.display, 'none');
 });

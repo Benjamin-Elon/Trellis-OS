@@ -47,13 +47,13 @@ export function createMetadataChannels({ profile, initialize, start, api, writeA
     async function configure(input) { // NEW
         return enqueue(async () => {
             await initialize(); const entries = await load(), id = safeId(input.id), folderId = 'trellis-' + input.kind + '-' + id; // NEW
-            if (!['community', 'access-request', 'exchange', 'field', 'revocation'].includes(input.kind) || !Array.isArray(input.devices) || input.devices.length > 512 || input.devices.some(d => typeof d !== 'string' || !d)) throw new Error('Invalid metadata channel.');
+            if (!['community', 'access-request', 'exchange', 'field', 'revocation', 'project-role'].includes(input.kind) || !Array.isArray(input.devices) || input.devices.length > 512 || input.devices.some(d => typeof d !== 'string' || !d)) throw new Error('Invalid metadata channel.');
             const previous = entries.find(c => c.folderId === folderId), next = { folderId, directory: path.resolve(input.directory), label: input.kind === 'community' ? 'Trellis garden community' : input.kind === 'exchange' ? 'Trellis private agreement' : 'Trellis private access request', devices: [...new Set([...(input.kind === 'exchange' && input.mergeDevices === true ? previous?.devices || [] : []), ...input.devices])].sort(), disabled: !!input.disabled, paused: previous?.paused ?? !!isPaused?.() }; // CHANGE: newly registered channels inherit Pause All.
             if (previous && previous.directory !== next.directory) throw new Error('Metadata channel path cannot change.'); // NEW
-            if (input.kind === 'revocation') {
-                if (next.devices.length !== 1) throw Error('A revocation channel requires exactly one remote device.');
+            if (input.kind === 'revocation' || input.kind === 'project-role') {
+                if (next.devices.length !== 1) throw Error('A private project channel requires exactly one remote device.');
                 next.direction = input.outgoing ? 'sendonly' : 'receiveonly';
-                next.label = 'Trellis project access changes';
+                next.label = input.kind === 'revocation' ? 'Trellis project access changes' : 'Trellis project roles';
             }
             // CHANGE: retain an outgoing community connection until its final accepted files have arrived.
             const removed = previous && !previous.disabled ? previous.devices.filter(device => peerAllowed?.(device) !== false && (next.disabled || !next.devices.includes(device))) : []; // CHANGE

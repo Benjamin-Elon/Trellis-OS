@@ -1,6 +1,7 @@
 /** Retired sowings retain exact effects in the accepted archive and bounded protection totals for published years. */ // CHANGE
 import { digest } from './trellis-share-protocol.js'; // CHANGE
-const S = globalThis.TrellisSeedsCore; // CHANGE
+const S = globalThis.TrellisSeedsCore;
+const W = globalThis.TrellisOwnerWorkspaceCore; // CHANGE
 
 /** The caller owns the project's serialized acceptance queue and publishes the returned root with its workspace. */ // CHANGE
 export function createOwnerAccountingHistory({ archive, seal, open }) { // CHANGE
@@ -38,14 +39,20 @@ export function createOwnerAccountingHistory({ archive, seal, open }) { // CHANG
                 if (used) record.mixed[key] = used; else delete record.mixed[key];
             }
         } // CHANGE
+        W.alignUsage(before.seeds.usage, tasks);
         for (const task of tasks) if (!before.seeds.usage[task.id]) { // CHANGE
-            const saved = await entry(root, taskKey(task.id)); // CHANGE
+            const identity = W.sowingIdentity(task.id);
+            const saved = await entry(root, taskKey(identity)) ||
+                (identity !== task.id && await entry(root, taskKey(task.id))); // CHANGE
             if (!saved) continue; // CHANGE
-            if (saved.kind !== 'retired-sowing-effect' || saved.taskId !== task.id || saved.effect?.id !== task.id) throw new Error('The retained sowing effect changed its task.'); // CHANGE
-            await account(saved.effect, -1); before.seeds.usage[task.id] = saved.effect; changed = true; // CHANGE
+            if (saved.kind !== 'retired-sowing-effect' || W.sowingIdentity(saved.taskId) !== identity || saved.effect?.id !== saved.taskId) throw new Error('The retained sowing effect changed its task.'); // CHANGE
+            await account(saved.effect, -1);
+            before.seeds.usage[task.id] = saved.taskId === task.id ? saved.effect :
+                { ...saved.effect, id: task.id, gardenKey: task.gardenKey };
+            changed = true;
         } // CHANGE
         for (const [id, effect] of Object.entries(before.seeds.usage)) if (!active.has(id)) { // CHANGE
-            await account(effect, 1); root = await store(root, { id: taskKey(id), kind: 'retired-sowing-effect', taskId: id, effect }); // CHANGE
+            await account(effect, 1); root = await store(root, { id: taskKey(W.sowingIdentity(id)), kind: 'retired-sowing-effect', taskId: id, effect }); // CHANGE
             delete before.seeds.usage[id]; changed = true; // CHANGE
         } // CHANGE
         if (changed) for (const value of totals.values()) root = await store(root, value); // CHANGE

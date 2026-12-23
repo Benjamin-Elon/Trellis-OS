@@ -547,7 +547,7 @@
                     await root.Trellis?.sharing?.whenDocumentReady?.(); if (!current()) return;
                     const summary = users().getManagementSummary(); if (!summary.complete) return;
                     const confirmationSource = 'project:' + project, source = confirmationSource + (summary.summaryPageId != null ? ':page:' + summary.summaryPageId : ''), rows = []; // CHANGE
-                    if (summary.admin) rows.push({ key: 'admin:' + project, section: 'manage-access', label: 'Project administration', context: { projectId: project } });
+                    if (summary.admin) rows.push({ key: 'admin:' + project, section: 'manage-access', label: summary.projectOwner ? 'Project Owner' : 'Project administration', context: { projectId: project } });
                     for (const item of summary.scopes || []) {
                         rows.push({ key: 'access:' + item.key, coveredBy: ['admin:' + project, ...(item.ancestors || []).map(key => 'access:' + key)], selfCreated: item.selfCreated, section: 'manage-access', label: 'Manage access: ' + item.label, context: { projectId: project, pageId: item.pageId, objectId: item.id, label: item.label } }); // CHANGE: retaining scoped access after demotion is not an expansion.
                     }
@@ -1195,15 +1195,18 @@
                 }); // CHANGE
                 return wrapper; // NEW
             }); // NEW
-            const input = wrapper.firstElementChild; // NEW
+            const input = wrapper.querySelector('select');
             selectActions.set(input, change); // NEW
             const options = input.options; // NEW
-            if (options.length !== values.length || values.some(([key, text], index) => options[index].value !== key || options[index].textContent !== text)) { // NEW
+            const changed = options.length !== values.length || values.some(([key, text], index) => options[index].value !== key || options[index].textContent !== text);
+            if (changed) {
                 input.replaceChildren(...values.map(([key, text]) => { // NEW
                     const option = element('option', text); option.value = key; return option; // CHANGE
                 })); // NEW
             } // NEW
-            if (input.value !== String(value)) input.value = String(value); // NEW
+            const rebound = input.value !== String(value);
+            if (rebound) input.value = String(value);
+            if (label === 'Garden' && (changed || rebound)) root.TrellisGardenPicker?.enhance(input, { label });
         } // CHANGE
         async function openProjects(highlightName) { // NEW
             if (!root.TrellisGardenHome) { notice = 'Garden Projects is still loading. Use Open, or retry this step after the garden tools finish loading.'; return; }
@@ -1423,7 +1426,8 @@
             });
             let message = group; // NEW
             if (group === 'source-edit-details' && target('source-connector', scope)?.disabled) message = 'source-edit-locked'; // NEW
-            if (group === 'share-access' && target('share-coordination', scope) && !target('share-coordination', scope).disabled) message = 'share-access-coordination'; // NEW
+            if (group === 'share-access' && window.Trellis?.users?.isProjectOwner?.()) message = 'share-access-project';
+            else if (group === 'share-access' && target('share-coordination', scope) && !target('share-coordination', scope).disabled) message = 'share-access-coordination'; // NEW
             if (group === 'join-person' && !target('join-name', scope) && !scope.matches('dialog')) message = 'join-device-details'; // NEW
             if (group === 'community-project' && target('community-newName', scope)) message = 'community-new-project'; // NEW
             const project = target('community-garden', scope); // NEW
@@ -1535,7 +1539,7 @@
                 if (kind === 'crop-picker') return { mode: kind, text: narration.text('selectTheCropYouWantToGrow'), node: target('plan-crop-add', container) || target('plan-crop-apply', container) }; // CHANGE
                 return fieldInstruction(key, container); // CHANGE
             }
-            if (container && kind === 'projects' && container.dataset.quickstartIntent === 'create-project') return { mode: kind, text: narration.text('createAPrivateGardenProjectUsingThe'), node: target('create-project', container) }; // CHANGE
+            if (container && kind === 'projects' && container.dataset.quickstartIntent === 'create-project') return { mode: kind, text: narration.text('createGardenProject'), node: target('create-project', container) }; // CHANGE
             if (container && key === 'community' && guidedForm(key, container)) return fieldInstruction(key, container); // NEW
             if (container && kind === 'projects' && key === 'community') return { mode: kind, community: true, text: narration.text('chooseAddGardenInAnExistingCommunity'), node: target('community-sharing', container) }; // CHANGE
             if (container && kind === 'share' && key === 'people') { // NEW

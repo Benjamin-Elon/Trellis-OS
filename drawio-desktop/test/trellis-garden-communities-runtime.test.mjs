@@ -61,7 +61,7 @@ async function scenario(t, { trading = '', backupOnly = false, geographic = fals
                 cropRefs = Object.keys(references.bindings); pointer = await createReferenceSnapshots({ canvas: { folderPath: path.dirname(created.path) }, writeImmutable }).publish(references); // NEW
             } // NEW
             await edit(created, state => { // NEW
-                const doc = state.document.pages[0].doc, node = doc.createElement('object'), cell = doc.createElement('mxCell'); node.setAttribute('id', 'runtime-garden'); node.setAttribute('garden_module', '1'); node.setAttribute('trellis_owner_user_id', created.entry.workerId); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); node.appendChild(cell); doc.getElementsByTagName('root')[0].appendChild(node); // NEW
+                const doc = state.document.pages[0].doc, node = doc.createElement('object'), cell = doc.createElement('mxCell'); node.setAttribute('id', 'runtime-garden'); node.setAttribute('garden_module', '1'); cell.setAttribute('parent', '1'); cell.setAttribute('vertex', '1'); node.appendChild(cell); doc.getElementsByTagName('root')[0].appendChild(node); // NEW
                 if (geographic) { // NEW: a physical extent is needed for the regional imagery queue.
                     const bounds=doc.createElement('mxGeometry');
                     bounds.setAttribute('as','geometry');

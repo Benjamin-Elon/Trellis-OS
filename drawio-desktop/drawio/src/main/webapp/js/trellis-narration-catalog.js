@@ -45,6 +45,7 @@
         "bed-repairs": "Complete the highlighted required part or layout field and review the bed’s message.", // NEW
         "share-recipient": "Enter the intended recipient’s email address. A user invitation and approval of another computer have different access consequences.", // CHANGE: explain the native dependency or consequence.
         "share-access": "Choose an access role and review selected areas before creating the invitation. Editing scopes do not make downloaded project content confidential.", // CHANGE: explain the native dependency or consequence.
+        "share-access-project": "Choose Visitor, Gardener or Coordinator and review the areas you want to share. Invitations leave ownership unchanged.",
         "share-access-coordination": "Choose a role and review selected areas. Approved computers can support sharing. Garden ownership stays the same.", // CHANGE: explain the native dependency or consequence. // CHANGE: plain-language UI.
         "community-identity": "The community name and home city identify its directory. Community membership remains separate from access inside its gardens.", // CHANGE: explain the native dependency or consequence.
         "community-project": "Check the selected garden project and description before creating the community. This relationship does not replace project permissions.", // CHANGE: explain the native dependency or consequence.
@@ -111,7 +112,7 @@
         "closeTheActiveModeToShowThe": "Close the active mode to show the garden layout controls.", // NEW
         "thisDiagramIsReadOnlyAskIts": "This diagram is read only. Ask its owner for editing access, or switch to the invitee orientation.", // NEW
         "youDoNotHavePermissionToEdit": "You do not have permission to edit this garden. Use the invitee guide or ask the owner for access.", // NEW
-        "settings-source": "Under Start from, choose Local defaults or a garden template whose reference definitions suit this garden.", // CHANGE: explain the native dependency or consequence.
+        "settings-source": "Under Start from, choose Trellis defaults or a garden template. When search is available, enter a garden, project or community name.",
         "settings-city": "Choose its city so scheduling uses the right climate.", // NEW
         "settings-units": "Choose the units you use.", // NEW
         "settings-bed-width": "Choose the default bed width.", // NEW
@@ -148,7 +149,7 @@
         "finishOrCloseTheOpenWorkflowBefore": "Finish or close the open workflow before continuing this step, or switch to its guidance.", // NEW
         "chooseOneAvailableCropPackageUsingIts": "Choose Add beside a package, then Apply changes.", // CHANGE
         "selectTheCropYouWantToGrow": "Choose a crop, then select Apply changes.", // CHANGE
-        "createAPrivateGardenProjectUsingThe": "Choose Create New Private Garden Project and enter a name.", // CHANGE
+        "createGardenProject": "Choose Create Garden Project and enter a name.", // CHANGE
         "openTheInvitedProjectFromSharedGarden": "Open the invited project from Shared garden projects, or finish the access request if approval is pending. Then return to its diagram for orientation.", // NEW
         "chooseAddGardenInAnExistingCommunity": "Choose an existing community or create one, then submit this project.", // CHANGE
         "joinSharedCanvasUsingYourInvitationFinish": "Choose Join a garden project and open your invitation." /* CHANGE */, // CHANGE: project terminology.

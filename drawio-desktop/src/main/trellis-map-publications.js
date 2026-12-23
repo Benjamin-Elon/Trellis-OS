@@ -9,7 +9,7 @@ export function publishedGardenPoints(state,binding,members) {
         let grant;
         try { grant=JSON.parse(raw); } catch { continue; }
         if (grant?.v!==1 || grant.communityId!==binding.communityId || grant.generation!==binding.generation ||
-            grant.owner!==node.getAttribute('trellis_owner_user_id') || !members.some(member=>member.userId===grant.owner)) continue;
+            (state.store?.projectOwnership === 1 ? !state.store.users.some(user=>user.admin && !user.disabled && user.id===grant.owner) : grant.owner!==node.getAttribute('trellis_owner_user_id')) || !members.some(member=>member.userId===grant.owner)) continue;
         const point=S.preview(S.anchor(node.getAttribute(S.key)),grant.visibility);
         if (point) points.push(point);
     }

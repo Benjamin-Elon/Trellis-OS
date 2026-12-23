@@ -1556,10 +1556,10 @@ Draw.loadPlugin(function (ui) {
         return graph.getSelectionCells ? (graph.getSelectionCells() || []) : [];
     }
 
-    function shareSelectionState() {
+    function shareSelectionState(cells = selectedCellsForShare()) {
         const users = trellisUsersApi();
         if (!users || typeof users.getEligibleShareScopes !== "function") return { ok: false, reason: "Trellis Users is unavailable." };
-        const cells = selectedCellsForShare(), eligible = users.getEligibleShareScopes(cells); // CHANGE
+        const eligible = users.getEligibleShareScopes(cells); // CHANGE
         if (!eligible.ok || !users.isEnabled?.() || !users.isLoggedIn?.() || !users.canInviteScopes || ui.getCurrentFile?.()?.isModified?.()) return eligible; // CHANGE: setup and save-before-inviting remain reachable.
         const managed = window.Trellis?.sharing?.getInfo?.()?.managed; // CHANGE
         if (typeof managed !== 'boolean') return eligible; // CHANGE: opening Share still resolves registration before mutation.
@@ -1827,12 +1827,12 @@ Draw.loadPlugin(function (ui) {
         function updateCoordinationNotice(event) { // CHANGE
             if (event?.target === optIn) return; // CHANGE: keep the Gardener choice when the checkbox event bubbles.
             const role = roles.querySelector('input[type=radio]:checked')?.value; // CHANGE
-            const coordinatesAutomatically = role === 'coordinator' && choices.wholeGarden; // CHANGE
+            const coordinatesAutomatically = role === 'coordinator' && choices.wholeGarden && !trellisUsersApi()?.usesProjectOwnership?.(); // CHANGE
             const offersOptIn = role === 'gardener' && choices.allowCoordination; // CHANGE
             optInLabel.style.display = coordinatesAutomatically || offersOptIn ? 'block' : 'none'; // CHANGE
             optIn.disabled = !offersOptIn; // CHANGE
             optIn.checked = coordinatesAutomatically; // CHANGE
-            coordination.hidden = role !== 'coordinator' && !offersOptIn; // CHANGE
+            coordination.hidden = trellisUsersApi()?.usesProjectOwnership?.() || role !== 'coordinator' && !offersOptIn; // CHANGE
             coordinationNote.textContent = choices.wholeGarden // CHANGE
                 ? 'Approved computers can keep sharing available for the whole project.' // CHANGE // CHANGE: plain-language UI.
                 : 'Applies to the selected areas. Sharing support must be allowed from a whole garden.'; // CHANGE // CHANGE: plain-language UI.
@@ -1904,10 +1904,10 @@ Draw.loadPlugin(function (ui) {
         if (pendingShareAttempt && !pendingShareAttempt()) pendingShareAttempt = null; // NEW: navigating away and back must not revive a pending invitation.
     } // NEW
 
-    async function openShareGardenCanvasDialog() {
+    async function openShareGardenCanvasDialog(cells) {
         if (dashboardDisposed || graph.__trellisShareInvitation || pendingShareAttempt?.()) return; // CHANGE
         const users = trellisUsersApi();
-        const state = shareSelectionState();
+        const state = shareSelectionState(cells);
         if (!state.ok) { alertShareStatus(state.reason); return; }
         if (!users || typeof users.isEnabled !== "function" || !users.isEnabled()) {
             openProjectSetupForShare();
@@ -1956,9 +1956,9 @@ Draw.loadPlugin(function (ui) {
     }
     // Sharing uses the actual selection, including selections outside a Garden workspace.
     if (ui.actions?.addAction) {
-        const share = ui.actions.addAction('trellisShareGardenProject', openShareGardenCanvasDialog);
+        const share = ui.actions.addAction('trellisShareGardenProject', () => openShareGardenCanvasDialog());
         share.label = 'Share selected areas';
-        share.getAvailability = shareSelectionState;
+        share.getAvailability = () => shareSelectionState();
         share.isEnabled = () => shareSelectionState().ok;
 
         const messages = ui.actions.addAction('trellisAccessMessages', () => {
@@ -2191,6 +2191,8 @@ Draw.loadPlugin(function (ui) {
         const createGardenBtn = createToolbarButton("Create a new garden", "Create a garden with companion team, task, and roadmap workspaces.", "add"); // CHANGE
         createGardenBtn.classList.add("trellis-garden-dashboard-create-garden"); // CHANGE: retain shared semantic classes.
         createGardenBtn.style.display = "none";
+        const inviteBtn = createToolbarButton("Invite people", "Invite people to the active garden and choose their access.", "neutral");
+        inviteBtn.style.display = "none";
 
         gardenPickerWrap.appendChild(gardenPickerBtn);
 
@@ -2212,6 +2214,7 @@ Draw.loadPlugin(function (ui) {
         syncBtn.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); if (!event.repeat) syncBtn.click(); } }); // NEW: activation is isolated from canvas shortcuts and native repeat/default clicks.
         leftControls.appendChild(gardenPickerWrap); // CHANGE: one control identifies and selects the active garden.
         leftControls.appendChild(createGardenBtn);
+        leftControls.appendChild(inviteBtn);
         leftControls.appendChild(workspaceWrap);
         leftControls.appendChild(taskBoardSelect);
         const yearControls = document.createElement('span'); yearControls.style.cssText = 'display:inline-flex;align-items:center;gap:6px;white-space:nowrap;'; // CHANGE: year navigation stays together when the contextual toolbar wraps.
@@ -2236,12 +2239,12 @@ Draw.loadPlugin(function (ui) {
         host.appendChild(wrap);
 
         for (const [key, node] of Object.entries({ 'create-garden': createGardenBtn, plan: planBtn, allocation: allocateBtn, sync: syncBtn })) if (node) node.setAttribute('data-trellis-quickstart', key); // NEW
-        viewportToolbar = { wrap, panel, availabilityNote, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, yearControls, prev, next, yearLabel, planBtn, equipmentBtn, allocateBtn, taskBoardSelect, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
+        viewportToolbar = { wrap, panel, availabilityNote, controls, leftControls, rightActions, gardenPickerWrap, gardenPickerBtn, gardenPickerName, createGardenBtn, inviteBtn, gardenPickerPopover: null, workspaceWrap, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, yearControls, prev, next, yearLabel, planBtn, equipmentBtn, allocateBtn, taskBoardSelect, syncBtn }; // CHANGE: export now lives in File and the dashboard table was retired.
         window.TrellisQuickstartCatalog?.bindControls({ 'tasks-board': taskBoardSelect, 'roadmap-objects': workspaceRoadmapBtn }); // NEW: semantic guide targets retain native behavior.
         viewportToolbar.exchangeControl = window.TrellisInventories?.bindExchangeButton(exchangeBtn, () => ({ ui, garden: activeToolbarModule })); // CHANGE: read the active garden when opening, rather than capturing the initial selection.
         viewportToolbar.returnButton = returnButton; // NEW
         refreshSharingCount(); // NEW
-        [prev, next, planBtn, equipmentBtn, allocateBtn, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, gardenPickerBtn, createGardenBtn].forEach(function (button) { // CHANGE
+        [prev, next, planBtn, equipmentBtn, allocateBtn, workspaceGardenBtn, workspaceTasksBtn, workspaceTeamBtn, workspaceRoadmapBtn, gardenPickerBtn, createGardenBtn, inviteBtn].forEach(function (button) { // CHANGE
             button.__trellisDashboardDefaultTitle = button.title || "";
         });
 
@@ -2288,6 +2291,10 @@ Draw.loadPlugin(function (ui) {
             if (gardenPickerOpen) { gardenPickerSearchText = ""; gardenPickerPage = 0; } // CHANGE
             renderGardenPickerPopover(viewportToolbar, lastToolbarContext || resolveDashboardToolbarContext());
         });
+        inviteBtn.addEventListener("click", function () {
+            const garden = invitationGarden();
+            if (garden) openShareGardenCanvasDialog([garden]);
+        });
         createGardenBtn.addEventListener("click", function () { createGardenFromDashboard(); });
         return viewportToolbar;
     }
@@ -2331,6 +2338,14 @@ Draw.loadPlugin(function (ui) {
         entry.availabilityNote.hidden = !blocked.length; // CHANGE
     } // CHANGE
 
+    // Location setup can leave a single garden visible on the map with no selection.
+    function invitationGarden() {
+        if (!trellisUsersApi()?.isProjectOwner?.()) return null;
+        if (activeToolbarModule) return activeToolbarModule;
+        const gardens = collectGardenModules();
+        return gardens.length === 1 ? gardens[0] : null;
+    }
+
     function renderBlankViewportToolbar(context) {
         const entry = ensureViewportToolbar();
         if (!entry) return;
@@ -2348,7 +2363,8 @@ Draw.loadPlugin(function (ui) {
         const candidates = sortGardensForPicker(context && context.candidates || []);
         const hasClusters = graph.__trellisModules?.clusters?.hasModules() || false; // NEW
         entry.gardenPickerWrap.style.display = candidates.length || hasClusters ? "block" : "none"; // CHANGE
-        entry.createGardenBtn.style.display = candidates.length ? "none" : "inline-block";
+        entry.inviteBtn.style.display = invitationGarden() ? "inline-block" : "none";
+        entry.createGardenBtn.style.display = candidates.length || (trellisUsersApi()?.usesProjectOwnership?.() && !trellisUsersApi().isProjectOwner()) ? "none" : "inline-block";
         setButtonDisabled(entry.gardenPickerBtn, !candidates.length && !hasClusters, candidates.length || hasClusters ? "Select a garden" : "No garden modules found."); // CHANGE
         setButtonDisabled(entry.createGardenBtn, false, "Create a garden with companion team, task, and roadmap workspaces."); // CHANGE
         setGardenActionControlsDisabled(entry, true); // CHANGE
@@ -2369,9 +2385,11 @@ Draw.loadPlugin(function (ui) {
         setButtonDisabled(entry.gardenPickerBtn, false, 'Select garden: ' + name); // CHANGE: the tooltip preserves the full name when the visible label is truncated.
         if (gardenPickerOpen) renderGardenPickerPopover(entry, lastToolbarContext || {}); // NEW
         entry.createGardenBtn.style.display = "none";
+        entry.inviteBtn.style.display = trellisUsersApi()?.isProjectOwner?.() ? "inline-block" : "none";
         const year = getToolbarYear(moduleCell);
         const activeWorkspace = getActiveWorkspaceForSelection(moduleCell) || "garden"; // CHANGE: only this garden's selected companions determine its workspace.
-        const gardenToolsDisabled = !!graph.__trellisGeographic?.active() || activeWorkspace === "tasks" || activeWorkspace === "team" || activeWorkspace === "roadmap"; // CHANGE
+        const ownerToolsUnavailable = trellisUsersApi()?.usesProjectOwnership?.() && !trellisUsersApi().isProjectOwner();
+        const gardenToolsDisabled = ownerToolsUnavailable || !!graph.__trellisGeographic?.active() || activeWorkspace === "tasks" || activeWorkspace === "team" || activeWorkspace === "roadmap"; // CHANGE
         refreshCanvasViewControls(); // CHANGE: harvest visibility follows the active garden in every workspace.
         const yearControlsDisabled = !!graph.__trellisGeographic?.active() || activeWorkspace === "team" || activeWorkspace === "roadmap"; // CHANGE: linked Task workspace can still drive the garden year
         setGardenActionControlsDisabled(entry, gardenToolsDisabled, gardenToolsDisabled ? WORKSPACE_DISABLED_TITLE : "");

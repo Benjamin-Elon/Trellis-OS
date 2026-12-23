@@ -25,7 +25,7 @@
         const orbit=el(host,'div','trellis-orbit');
         const moon=el(orbit,'div','trellis-moon'), mars=el(orbit,'div','trellis-mars');
         const home=button(hud,'',()=>{if (origin && enabled()) onEarth(origin);});
-        home.className='trellis-return-earth';
+        home.classList.add('trellis-return-earth');
         home.setAttribute('aria-label','Return to Earth');
         home.setAttribute('aria-description','Zoom to your projects. Press Escape to return to the previous globe view.');
         const label=el(home,'span','trellis-earth-label','Earth');

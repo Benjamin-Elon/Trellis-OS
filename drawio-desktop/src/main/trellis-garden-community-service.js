@@ -809,7 +809,7 @@ export function createGardenCommunityService({ identities, library, capabilities
                 const registration = (await registrations(identityId)).find(e => e.id === fresh.proof.payload.binding?.communityId); // NEW
                 let community = null; // NEW
                 if (registration) { await daemon.communities.current({ entry: registration, operation: 'evidence', proof: fresh.proof }); await daemon.communities.current({ entry: registration, operation: 'read' }); const current = await daemon.communities.current({ entry: registration, operation: 'directoryHead', identityId }); community = { id: registration.id, genesisHash: registration.genesisHash, genesis: registration.genesis, anchor: registration.anchor, directoryDevices: [current.coordinator.deviceId] }; } // CHANGE: publish the accepted grant's source evidence before advertising its directory membership.
-                const receipt = await located.daemon.communities.sign({ schema: COMMUNITY_VERSION, kind: 'access-granted', requestId: subscription.id, status: 'approved', descriptor: fresh.proof.payload.descriptor, workerId: grant.workerId, community }); // CHANGE
+                const receipt = await located.daemon.communities.sign({ schema: COMMUNITY_VERSION, kind: 'access-granted', requestId: subscription.id, status: 'approved', descriptor: fresh.proof.payload.descriptor, workerId: grant.workerId, ...(grant.viewerRole ? { viewerRole: grant.viewerRole } : {}), community }); // CHANGE
                 await send(identityId, subscription, { kind: 'result', receipt, evidence: fresh.proof }); // CHANGE
             } catch (error) { onDiagnostic(error); errors.push('Access request: ' + error.message); } // NEW
         } // NEW
@@ -994,7 +994,7 @@ export function createGardenCommunityService({ identities, library, capabilities
             if (!member) continue; // CHANGE: public map names are handled exclusively by mapListing.
             const gardens = current.gardens.filter(g => scope !== 'accessible' || current.evidence.get(g.anchor.shareId)?.payload.members.some(m => m.identityId === session.identityId)).map(g => { // CHANGE // NEW
                 const proof = current.evidence.get(g.anchor.shareId)?.payload; // NEW
-                return { projectImages: proof?.projectImages || null, diagramId: g.anchor.diagramId, name: proof?.name || g.name, description: g.description, joined: !!proof?.members.some(m => m.identityId === session.identityId), canAdminister: !!proof?.members.some(m => m.identityId === session.identityId && m.admin), people: projectPeople(proof?.members, session.identityId, proof?.members.some(member => member.identityId === session.identityId) ? telemetry : null, proof?.userCount ?? proof?.members.length ?? null, tokens), moduleCities: proof?.moduleCities || [], gardenModuleCount: proof?.gardenModuleCount ?? null, locationsComplete: proof?.locationsComplete === true, distanceKm: nearestDistance(reference?.city, proof?.moduleCities) }; // NEW
+                return { ...(proof?.projectOwnership === 1 ? { projectOwnership: 1 } : {}), projectImages: proof?.projectImages || null, diagramId: g.anchor.diagramId, name: proof?.name || g.name, description: g.description, joined: !!proof?.members.some(m => m.identityId === session.identityId), canAdminister: !!proof?.members.some(m => m.identityId === session.identityId && m.admin), people: projectPeople(proof?.members, session.identityId, proof?.members.some(member => member.identityId === session.identityId) ? telemetry : null, proof?.userCount ?? proof?.members.length ?? null, tokens), moduleCities: proof?.moduleCities || [], gardenModuleCount: proof?.gardenModuleCount ?? null, locationsComplete: proof?.locationsComplete === true, distanceKm: nearestDistance(reference?.city, proof?.moduleCities) }; // NEW
             }); // NEW
             communities.push({ ...current.community, homeCity, distanceKm: nearestDistance(reference?.city, homeCity ? [homeCity] : []), canAdminister: current.administrators.includes(session.identityId), administrators: current.administrators, automaticSuccessor: current.automaticSuccessor, gardens, admissions: current.administrators.includes(session.identityId) ? current.admissions.filter(a => a.status === 'pending').map(a => ({ id: a.record.payload.id, name: a.record.payload.data.evidence.payload.name, description: a.record.payload.data.description })) : [], memberIds: current.administrators.includes(session.identityId) ? [...current.members] : undefined }); // CHANGE
         } // NEW
@@ -1016,8 +1016,20 @@ export function createGardenCommunityService({ identities, library, capabilities
         const Constructor = Database || (await import('node:sqlite')).DatabaseSync, index = createDirectoryMetadataIndex({ Database: Constructor, filename: path.join(privateArea(session.identityId), 'directory-index-v1.sqlite'), assertActive: () => assertLogin(session) }); directoryIndexes.set(key, index); return index; // NEW
     } // NEW
     /** Search and distance sorting cover all authenticated lightweight metadata before selecting one display page. */ // NEW
-    async function browse(input = {}, localCommunities = []) { return run(async () => { // NEW
+    async function browse(input = {}, localCommunities = []) {
+        const requestedBy = identities.session();
+        if (input.prefetch === true) {
+            // Don't take a place in the queue ahead of a user action while the service is busy.
+            const idle = queue;
+            await idle;
+            if (idle !== queue) return { ok: true, status: 'deferred' };
+        }
+        return run(() => browseDirectory(input, localCommunities, requestedBy));
+    }
+    async function browseDirectory(input, localCommunities, requestedBy) {
+        assertLogin(requestedBy);
         const session = await own(), daemon = await identities.transport(session.identityId), index = await displayIndex(session), sources = [], headers = [], errors = [], pending = []; // NEW
+        assertLogin(requestedBy);
         const reference = await library.getReferenceCity?.().catch(() => null), local = library.directoryMetadata ? await library.directoryMetadata() : { rows: [], errors: [] }; assertLogin(session); // NEW
         sources.push(index.replaceLibrary(local.rows));
         // Display-only sources supplied by main. They are never registrations or evidence of membership.
@@ -1033,11 +1045,22 @@ export function createGardenCommunityService({ identities, library, capabilities
             sources.push(source); headers.push({ ...community, canAdminister: head.canAdminister, administratorsPending: true, gardenCount: head.count, lastKnown: !!head.lastKnown, verification: failure ? failure.code || 'INVALID_PROOF' : 'independently-verified', gardens: [], indexing: !progress.complete }); // NEW
         } // NEW
         assertLogin(session); if (pending.length) return { ok: true, status: 'pending', pending, communities: headers, gardens: [], errors }; // NEW
-        const page = index.query(sources, { search: input.search || '', view: input.view || 'all', viewerIdentityId: session.identityId, accessibleOnly: input.scope === 'accessible' || (input.view || 'all') === 'all', ownedOnly: input.ownedOnly === true, referenceCity: reference?.city || null, cursor: input.cursor || null }); if (page.status !== 'ready') return { ok: true, ...page, communities: headers, errors }; // NEW
+        const options = { viewerIdentityId: session.identityId, removedIds: local.removedIds, accessibleOnly: input.scope === 'accessible',
+            ownedOnly: input.ownedOnly === true, referenceCity: reference?.city || null, accessFilter: input.accessFilter, sort: input.sort };
+        const page = index.query(sources, { ...options, search: input.search || '', view: input.view || 'all', reveal: input.reveal, cursor: input.cursor || null });
+        if (page.status !== 'ready') return { ok: true, ...page, communities: headers, errors }; // NEW
         const ownIds = new Set(local.rows.map(row => row.diagramId)), ids = page.gardens.filter(row => ownIds.has(row.diagramId)).map(row => row.diagramId), details = ids.length ? await library.list({ diagramIds: ids }) : { gardens: [], errors: [] }, ownRows = new Map([...details.gardens, ...localCommunities.flatMap(c => c.gardens)].map(row => [row.diagramId, row])), telemetry = daemon.memberConnections?.(); // NEW
-        const gardens = page.gardens.map((row, directoryOrder) => { const own = ownRows.get(row.diagramId), joined = row.communityId ? row.members.some(member => member.identityId === session.identityId) : true, base = own && joined ? own : { ...row, catalogOnly: !!row.communityId, available: false, source: 'directory' }, people = row.communityId ? projectPeople(row.members, session.identityId, joined ? telemetry : null, row.userCount) : own?.people; const { members, ...display } = row; return { ...base, ...display, joined, canAdminister: own && joined ? own.canAdminister : false, directoryOrder, people, metadataStale: !!row.metadataStale || headers.some(header => header.id === row.communityId && header.lastKnown) }; }); // NEW
-        for (const header of headers) header.gardens = gardens.filter(row => row.communityId === header.id); assertLogin(session); const counts = Object.fromEntries(['all', 'private', 'shared', 'communities'].map(view => [view, index.query(sources, { view, viewerIdentityId: session.identityId, accessibleOnly: view === 'all', referenceCity: reference?.city || null, countOnly: true }).total])); return { ok: true, ...page, counts, gardens, communities: headers, errors: [...errors, ...(details.errors || [])], accessNotices: details.accessNotices || [], lastKnown: headers.some(header => header.lastKnown) }; // NEW
-    }); } // NEW
+        const gardens = page.gardens.map((row, directoryOrder) => {
+            const own = ownRows.get(row.diagramId), { members, ...display } = row;
+            const joined = row.joined === true;
+            const base = own && joined ? own : { catalogOnly: !!row.communityId, available: false, source: 'directory' };
+            const people = row.communityId ? projectPeople(members, session.identityId, joined ? telemetry : null, row.userCount) : own?.people;
+            const { members: privateRoster, ...details } = base;
+            return { ...details, ...display, joined, canAdminister: own && joined ? own.canAdminister : false,
+                directoryOrder, people, metadataStale: !!(own && joined ? own.metadataStale : row.metadataStale) || headers.some(header => header.id === row.communityId && header.lastKnown) };
+        });
+        for (const header of headers) header.gardens = gardens.filter(row => row.communityId === header.id); assertLogin(session); const counts = Object.fromEntries(['all', 'private', 'shared', 'communities'].map(view => [view, index.query(sources, { ...options, view, countOnly: true }).total])); return { ok: true, ...page, counts, gardens, communities: headers, errors: [...errors, ...(details.errors || [])], accessNotices: details.accessNotices || [], lastKnown: headers.some(header => header.lastKnown) }; // NEW
+    }
     /** Internal identity worker discovery, also available while the UI identity is locked. */ // NEW
     async function memberContexts(identityId) { // NEW
         const daemon = await identities.transport(identityId), result = []; result.complete = true; // CHANGE

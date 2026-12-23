@@ -28,6 +28,16 @@ test('owner guide flags follow separate native decisions without changing the pr
     assert.equal(result.inventories[0].ownerIdentityId, 'alice'); assert.equal(await fs.readFile(f.filename, 'utf8'), f.xml);
 });
 
+test('garden picker names keep project and garden separators intact', async t => {
+    const f = await fixture(t);
+    f.listing.gardens[0].projectName = 'Cedar / Farm';
+    await fs.writeFile(f.filename, f.xml.replace('label="Garden"', 'garden_name="Green / House"'));
+    const { gardens: [garden] } = await f.service.list();
+    assert.equal(garden.projectName, 'Cedar / Farm');
+    assert.equal(garden.gardenName, 'Green / House');
+    assert.equal(garden.name, 'Project / Green / House');
+});
+
 test('project administrator rank does not grant another owner’s business authority', async t => { // NEW
     const f = await fixture(t, { admin: true, owner: 'another-owner' }), result = await f.service.list();
     assert.equal(result.authorityProjects[0].complete, true); assert.equal(result.gardens.length, 1);

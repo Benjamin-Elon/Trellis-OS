@@ -950,6 +950,23 @@ test("logged-in toolbar button toggles a user panel below the button", () => {
     assert.ok(harness.document.querySelector(".trellis-users-access-unavailable"));
 });
 
+for (const shared of [true, false]) test('a suspended owner can be demoted without reactivation, shared=' + shared, t => {
+    const h = loadUsersPlugin(), users = h.context.window.Trellis.users;
+    t.after(() => h.context.window.close());
+    identityFixture.seedProject(users, 'Alice');
+    const alice = users.getCurrentUser(), bob = identityFixture.addMember(users, 'Bob', true).user;
+    if (shared) {
+        const store = users._test.readStore();
+        store.projectOwnership = 1;
+        users._test.writeStore(store);
+    }
+    assert.equal(users.setUserDisabled(bob.id, true).ok, true);
+    assert.equal(users.setUserAdmin(bob.id, false).ok, true);
+    assert.equal(users.setUserAdmin(alice.id, false).ok, false);
+    assert.equal(users.setUserDisabled(bob.id, false, users.getReactivationReview(bob.id)).ok, true);
+    assert.equal(users._test.readStore().users.find(row => row.id === bob.id).admin, false);
+});
+
 test('identity-bound administrator controls retain suspension and last-administrator guards', () => { // CHANGE
     const h = loadUsersPlugin(), users = h.context.window.Trellis.users; identityFixture.seedProject(users, 'Alice'); const alice = users.getCurrentUser(), bob = identityFixture.addMember(users, 'Bob', false).user; // CHANGE
     assert.equal(users.setUserAdmin(alice.id, false).ok, false); assert.equal(users.setUserDisabled(alice.id, true).ok, false); // CHANGE

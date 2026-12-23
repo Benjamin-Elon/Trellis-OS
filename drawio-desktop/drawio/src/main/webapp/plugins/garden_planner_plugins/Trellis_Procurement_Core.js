@@ -11,8 +11,9 @@
     function list(value, maximum = 2000) { assert(Array.isArray(value) && value.length <= maximum, 'Invalid or oversized list.'); return value; } // NEW
     function unique(rows) { assert(new Set(rows.map(row => row.id)).size === rows.length, 'Duplicate identities.'); return rows; } // NEW
     function section(value) { assert(SECTIONS.includes(value), 'Choose irrigation, seeds or starters.'); return value; } // NEW
-    function resource(row) { return JSON.stringify([row.section, text(row.ref, 'material reference'), String(row.varietyRef || '')]); } // NEW
-    function stockKey(row) { return JSON.stringify([text(row.cropRef || row.ref, 'crop reference'), String(row.varietyRef || '')]); } // NEW
+    function variantKey(row) { return row.variant ? [text(row.variant, 'stock variant', 100)] : []; }
+    function resource(row) { return JSON.stringify([row.section, text(row.ref, 'material reference'), String(row.varietyRef || ''), ...variantKey(row)]); } // NEW
+    function stockKey(row) { return JSON.stringify([text(row.cropRef || row.ref, 'crop reference'), String(row.varietyRef || ''), ...variantKey(row)]); } // NEW
     /** Method identities are the scheduler's established material semantics, independent of translated labels. */ // NEW
     function material(method) { // NEW
         if (['direct_sow.field', 'direct_sow.pre_germinated', 'transplant.indoor'].includes(method)) return 'seeds'; // NEW
@@ -20,11 +21,15 @@
         return null; // NEW
     } // NEW
     function product(value) { // NEW
-        assert(value && Object.keys(value).every(key => ['id', 'name', 'sku', 'ref', 'varietyRef', 'unit', 'packQuantity', 'price', 'availableFrom', 'availableTo'].includes(key)), 'Unsupported supplier product field.'); // NEW
+        assert(value && Object.keys(value).every(key => ['id', 'name', 'sku', 'ref', 'varietyRef', 'variant', 'unit', 'packQuantity', 'price', 'availableFrom', 'availableTo'].includes(key)), 'Unsupported supplier product field.'); // NEW
         const result = { id: id(value.id), name: text(value.name, 'product name'), sku: text(value.sku, 'SKU'), ref: value.ref ? text(value.ref, 'material reference') : '', varietyRef: String(value.varietyRef || ''), unit: value.unit || 'each', packQuantity: value.packQuantity == null || value.packQuantity === '' ? null : number(value.packQuantity, 'pack conversion'), price: value.price == null || value.price === '' ? null : number(value.price, 'price') }; // NEW
         assert(['seed', 'plant', 'm', 'each'].includes(result.unit), 'Use seeds, plants, metres or each as the material unit.'); // NEW
         assert(result.packQuantity === null || result.packQuantity > 0, 'A pack conversion must be positive.'); // NEW
         if (['seed', 'plant', 'each'].includes(result.unit) && result.packQuantity !== null) number(result.packQuantity, 'pack count', true); // NEW
+        if (value.variant) {
+            assert(result.unit === 'plant', 'Only starter plants have a stock variant.');
+            result.variant = text(value.variant, 'stock variant', 100);
+        }
         if (value.availableFrom) result.availableFrom = date(value.availableFrom); // NEW
         if (value.availableTo) result.availableTo = date(value.availableTo); // NEW
         assert(!result.availableFrom || !result.availableTo || result.availableFrom <= result.availableTo, 'Availability dates are reversed.'); // NEW
@@ -41,7 +46,7 @@
     } // NEW
     function selections(value = {}) { return Object.fromEntries(SECTIONS.map(name => [name, [...new Set(list(value[name] || [], 100).map(id))]])); } // NEW
     function starterStock(value = {}) { // NEW
-        const items = unique(list(value.items || []).map(row => ({ id: stockKey(row), cropRef: text(row.cropRef, 'crop reference'), varietyRef: String(row.varietyRef || ''), name: text(row.name || row.cropRef, 'starter name'), plants: number(row.plants, 'starter balance', true), initialized: row.initialized === undefined ? value.initialized === true : row.initialized === true }))); // CHANGE: each newly introduced record baselines its own historical tasks.
+        const items = unique(list(value.items || []).map(row => ({ id: stockKey(row), ...(row.variant ? { variant: text(row.variant, 'stock variant', 100) } : {}), cropRef: text(row.cropRef, 'crop reference'), varietyRef: String(row.varietyRef || ''), name: text(row.name || row.cropRef, 'starter name'), plants: number(row.plants, 'starter balance', true), initialized: row.initialized === undefined ? value.initialized === true : row.initialized === true }))); // CHANGE: each newly introduced record baselines its own historical tasks.
         const usage = value.usage || {}, reservations = value.reservations || {}; // NEW
         for (const log of [usage, reservations]) { assert(log && typeof log === 'object' && !Array.isArray(log) && Object.keys(log).length <= 10000, 'Invalid starter accounting log.'); for (const key of Object.keys(log)) id(key); } // NEW
         return { version: 1, items, usage: clone(usage), reservations: clone(reservations), initialized: value.initialized === true }; // NEW
@@ -93,7 +98,7 @@
         for (const row of workspace.seeds.items) if (row.stockEntered !== false || row.seeds)
             result[resource({ section: 'seeds', ref: row.cropRef, varietyRef: row.varietyRef })] = row.seeds;
         for (const row of workspace.procurement.starters.items)
-            result[resource({ section: 'starters', ref: row.cropRef, varietyRef: row.varietyRef })] = row.plants;
+            result[resource({ section: 'starters', ref: row.cropRef, varietyRef: row.varietyRef, variant: row.variant })] = row.plants;
         for (const row of workspace.procurement.irrigation.items)
             result[resource({ section: 'irrigation', ref: row.ref })] = row.quantity;
         return result;
@@ -104,7 +109,7 @@
         const state = workspace.procurement, data = command.data || {}, set = command.action === 'stock.set';
         let target, change, selected, line;
         if (set) {
-            target = { section: section(data.section), ref: id(data.ref), varietyRef: data.varietyRef || '', unit: data.unit };
+            target = { section: section(data.section), ref: id(data.ref), varietyRef: data.varietyRef || '', unit: data.unit, variant: data.variant };
         } else {
             const correcting = command.action === 'order.correctReceipt';
             assert(correcting || command.action === 'order.receive', 'Unsupported receipt.');
@@ -138,7 +143,7 @@
             assert(!varietyRef && unit === row.unit, 'Review the irrigation material and unit.');
             row.quantity = quantity(row.quantity);
         } else {
-            const item = { cropRef: ref, varietyRef }, key = stockKey(item);
+            const item = { cropRef: ref, varietyRef, ...(target.section === 'starters' && target.variant ? { variant: target.variant } : {}) }, key = stockKey(item);
             S.validateDefinitions([item], references);
             if (target.section === 'seeds') {
                 assert(unit === 'seed', 'Enter the number of seeds.');
@@ -332,7 +337,7 @@
     function validatePublication(value, scope) { // NEW
         assert(value?.version === 1 && Object.keys(value).every(key => ['version', 'catalogues', 'defaults', 'defaultsSequence', 'selectedCatalogues'].includes(key)), 'Invalid public catalogue projection.'); // CHANGE
         const catalogues = unique(list(value.catalogues, 100).map(catalogue)); // NEW
-        assert(catalogues.every(row => row.owner === scope.ownerIdentityId && row.projectId === scope.projectId), 'Catalogue publisher changed.'); // NEW
+        assert(catalogues.every(row => (scope.projectOwnership === 1 || row.owner === scope.ownerIdentityId) && row.projectId === scope.projectId), 'Catalogue publisher changed.'); // NEW
         return { version: 1, catalogues, defaults: selections(value.defaults), defaultsSequence: number(value.defaultsSequence || 0, 'defaults position', true), selectedCatalogues: list(value.selectedCatalogues || [], 100).map(catalogue) }; // CHANGE
     } // NEW
     /** Only accepted clear-text catalogue projections are combined; encrypted owner data is never scanned. */ // NEW
@@ -346,7 +351,7 @@
         const state = normalize(input), data = command.data || {}; // NEW
         if (command.action === 'catalogue.save') { // NEW
             const old = state.catalogues.find(row => row.id === data.id); // NEW
-            const next = catalogue({ ...data, owner: ownerScope.ownerIdentityId, projectId: ownerScope.projectId, revision: (old?.revision || 0) + 1 }); // NEW
+            const next = catalogue({ ...data, owner: old?.owner || ownerScope.ownerIdentityId, projectId: ownerScope.projectId, revision: (old?.revision || 0) + 1 }); // NEW
             if (old) state.history.push(clone(old)); // NEW
             state.catalogues = state.catalogues.filter(row => row.id !== next.id).concat(next); // NEW
         } else if (command.action === 'catalogue.adopt') { // NEW
@@ -408,7 +413,7 @@
         let outstanding = 0; // NEW
         for (const pool of pools) { // NEW
             const line = pool.line; // NEW
-            if (line.section !== requirement.section || line.product.ref !== requirement.ref || line.product.varietyRef !== String(requirement.varietyRef || '') || line.product.unit !== requirement.unit) continue; // NEW
+            if (line.section !== requirement.section || line.product.ref !== requirement.ref || line.product.varietyRef !== String(requirement.varietyRef || '') || line.product.unit !== requirement.unit || (line.product.variant || '') !== (requirement.variant || '')) continue; // NEW
             const assigned = Math.min(pool.remaining, Math.max(0, shortage - outstanding)); // NEW
             outstanding = units(outstanding + assigned); pool.remaining = units(pool.remaining - assigned); // NEW
         } // NEW
@@ -421,7 +426,7 @@
         return [...all.values()]; // NEW
     } // NEW
     /** Project requirements retain their garden identity, but stock pools and supplier packs are consumed only once. */ // NEW
-    function purchaseId(supplier, currency, product, project='') { return JSON.stringify([...(project?[project]:[]),supplier, currency, product.sku, product.ref, product.varietyRef, product.unit, product.packQuantity, product.price]); } // NEW
+    function purchaseId(supplier, currency, product, project='') { return JSON.stringify([...(project?[project]:[]),supplier, currency, product.sku, product.ref, product.varietyRef, ...variantKey(product), product.unit, product.packQuantity, product.price]); } // NEW
     function bom(input, requirements, shared = [], stock = {}, projectDefaults, delivery) { // NEW
         const state = normalize(input), catalogues = availableCatalogues(state, shared), remainingStock = new Map(), rows = [], groups = new Map(); // NEW
         const pools = state.orders.filter(order => order.status === 'ordered').flatMap(order => order.lines.map(line => ({ line, remaining: units(ordered(line) - line.received) }))); // NEW
@@ -435,7 +440,7 @@
             if (known) remainingStock.set(pool, units(remainingStock.get(pool) - available)); // NEW
             const coverage = orderCoverage(pools, requirement, Math.max(0, required - assigned - available)), needed = Math.max(0, units(required - assigned - available - coverage.outstanding)); // CHANGE
             const selected = state.overrides[requirement.gardenKey] || projectDefaults || state.defaults; // NEW
-            const eligible = catalogues.filter(cat => cat.section === requirement.section && (selected[cat.section] || []).includes(cat.id)).flatMap(cat => cat.items.filter(item => item.ref === requirement.ref && item.varietyRef === String(requirement.varietyRef || '') && item.unit === requirement.unit && (!item.availableFrom || !requirement.needDate || item.availableFrom <= requirement.needDate) && (!item.availableTo || !requirement.needDate || item.availableTo >= requirement.needDate)).map(item => ({ catalogue: cat, product: item }))); // NEW
+            const eligible = catalogues.filter(cat => cat.section === requirement.section && (selected[cat.section] || []).includes(cat.id)).flatMap(cat => cat.items.filter(item => item.ref === requirement.ref && item.varietyRef === String(requirement.varietyRef || '') && (item.variant || '') === (requirement.variant || '') && item.unit === requirement.unit && (!item.availableFrom || !requirement.needDate || item.availableFrom <= requirement.needDate) && (!item.availableTo || !requirement.needDate || item.availableTo >= requirement.needDate)).map(item => ({ catalogue: cat, product: item }))); // NEW
             if (delivery) {
                 for (const option of eligible) {
                     const {product,catalogue}=option;

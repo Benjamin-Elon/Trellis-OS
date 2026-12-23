@@ -33,6 +33,31 @@ function edit(state,id,patch,attrs={}) {
 const allowed = (before,after,actor='helper',policy=before) => core.validateTransition(before,after,actor,100,{policy}).allowed;
 const can = (state,user,action,id) => core.authorize(state,user,action,key(id),100).allowed;
 
+test('project ownership leaves garden, bed and task grants scoped to the assigned area', () => {
+    const base = garden();
+    const shared = core.snapshot({
+        store: { ...store, projectOwnership: 1, users: [...store.users, { id: 'coord' }].map(user => ({ ...user, admin: user.id === 'owner', portableIdentityId: user.id })) },
+        plotAccess: true,
+        cells: Object.values(base.cells).map(cell => {
+            if (cell.id === 'garden') return { ...cell, attributes: { garden_module: '1', trellis_access_grants_json: JSON.stringify([{ userId: 'visitor', preset: 'visitor' }]) } };
+            if (cell.id !== 'one') return cell;
+            const grants = JSON.parse(cell.attributes.trellis_access_grants_json);
+            return { ...cell, attributes: { ...cell.attributes, trellis_access_grants_json: JSON.stringify([...grants, { userId: 'coord', preset: 'coordinator' }]) } };
+        })
+    });
+    assert.equal(can(shared, 'owner', 'managePlanting', 'B'), true);
+    assert.equal(can(shared, 'coord', 'manageScopeGrants', 'one'), true);
+    assert.equal(can(shared, 'coord', 'manageScopeGrants', 'two'), false);
+    assert.equal(can(shared, 'coord', 'manage_inventory', 'garden'), false);
+    assert.equal(can(shared, 'helper', 'managePlanting', 'A'), true);
+    assert.equal(can(shared, 'helper', 'managePlanting', 'B'), false);
+    assert.equal(can(shared, 'helper', 'moveTask', 'water'), true);
+    assert.equal(can(shared, 'helper', 'moveTask', 'mixed'), false);
+    assert.equal(can(shared, 'visitor', 'edit', 'garden'), false);
+    assert.equal(can(shared, 'visitor', 'managePlanting', 'A'), false);
+    assert.equal(allowed(shared, edit(shared, 'garden', {}, { trellis_owner_user_id: 'owner' }), 'owner'), false);
+});
+
 test('assigned partners cultivate every planting, with no control over structures, grants or neighbors', () => {
     const base = garden();
     for (const actor of ['east','helper']) {

@@ -32,6 +32,7 @@ app.whenReady().then(async () => { // NEW
     await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-garden-home.js'), 'utf8') + ';void 0;'); // NEW
     const capture = async name => fs.writeFileSync(path.join(output, name), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
     /** Exercise creation fields against the real CSS cascade, layouts, and crop editor. */ // NEW
+    await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-content-policy.js'), 'utf8') + ';void 0;');
     await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-splash.js'), 'utf8') + ';void 0;'); // NEW
     await run(`window.creationUi={...testUi,__trellisGardenHome:undefined};trellisGardenLibrary.list=async()=>({gardens:[{...shared,canRename:true}]});TrellisGardenHome.showProjects(creationUi);void 0;`); // NEW
     stage = 'library sections'; // NEW
@@ -41,7 +42,7 @@ app.whenReady().then(async () => { // NEW
         await run(`(()=>{ // NEW
             const state=creationUi.__trellisGardenHome,route=${JSON.stringify(route)};state.setProjectView(route.startsWith('community')?'communities':route); // NEW
             if(route==='community-admit')state.communitiesRows.querySelector('[data-quickstart-community-add]').click(); // NEW
-            else state.creationButtons.find(button=>button.dataset.quickstartProjectKind===(route==='community-create'?'communities':route)).click(); // NEW
+            else state.creationButtons.find(button=>button.dataset.quickstartProjectKind===(route==='community-create'?'communities':'project')).click();
             window.imageCreationForm=route.startsWith('community')?state.actionPanel.querySelector('form'):state.creationForm; // NEW
             window.imageCreationField=imageCreationForm.querySelector('.trellis-project-image-field'); // NEW
             const garden=imageCreationForm.querySelector('[aria-label="Garden project"]');if(garden){garden.value='__new';garden.dispatchEvent(new Event('change'));} // NEW
@@ -57,11 +58,29 @@ app.whenReady().then(async () => { // NEW
             assert.equal(conditional, true, 'existing-garden selection hides the creation picker'); // NEW
         } // NEW
         if (width === 1100 && route === 'private') { // NEW
-            await run(`(()=>{const canvas=document.createElement('canvas');canvas.width=800;canvas.height=600;canvas.getContext('2d').fillRect(0,0,800,600);window.electron={request(input,done){if(input.action==='getPicturesFolder')done('Pictures');if(input.action==='showOpenDialog')done(['Pictures/garden.png']);if(input.action==='readFile')done(canvas.toDataURL('image/png').split(',')[1]);}};imageCreationField.querySelector('.trellis-avatar-control').click();})()`); // NEW
+            const jpeg = require('./project-images.cjs').progressive.toString('base64');
+            await run(`window.electron={request(input,done){
+                if(input.action==='getPicturesFolder')done('Pictures');
+                if(input.action==='showOpenDialog')done(['Pictures/garden.JPE']);
+                if(input.action==='readPhoto')done('data:image/jpeg;base64,${jpeg}');
+            }};
+            imageCreationField.querySelector('.trellis-avatar-control').click();`);
             stage = 'optional crop decode'; // NEW
-            await run(`new Promise(resolve=>{const ready=()=>imageCreationField.querySelector('.trellis-avatar-control').trellisAvatarEdit?.image?resolve():setTimeout(ready,5);ready();})`); // NEW
+            const waitForCrop = () => run(`new Promise((resolve, reject) => {
+                const control = imageCreationField.querySelector('.trellis-avatar-control');
+                const check = () => {
+                    if (control.trellisAvatarError.textContent) reject(Error(control.trellisAvatarError.textContent));
+                    else if (control.trellisAvatarEdit?.image) resolve(control.trellisAvatarEdit.image.naturalWidth);
+                    else setTimeout(check, 5);
+                };
+                check();
+            })`);
+            assert.equal(await waitForCrop(), 8);
             await run(`imageCreationForm.querySelector('[data-avatar-action=save]').click();creationUi.__trellisGardenHome.layoutControls[0].click();creationUi.__trellisGardenHome.layoutControls[1].click();void 0;`); // CHANGE: finish the crop before a layout transition can hide its owner.
             assert.equal(await run(`!!imageCreationField.querySelector('.trellis-avatar-image')&&!imageCreationForm.querySelector('.trellis-avatar-editor')`), true, 'a crop can be saved after layout changes'); // NEW
+            await run("imageCreationField.querySelector('.trellis-avatar-edit').click()");
+            assert.equal(await waitForCrop(), 8, 'editing reopens the progressive JPEG source');
+            await run("imageCreationForm.querySelector('[data-avatar-action=cancel]').click()");
             await run('delete window.electron;void 0;'); // NEW
         } // NEW
         if (width === 500 && route === 'community-create') { await run(`imageCreationField.scrollIntoView({block:'nearest'});void 0;`); await capture('community-optional-image-list.png'); } // NEW
@@ -75,6 +94,6 @@ app.whenReady().then(async () => { // NEW
     await require('./photo-frame-assertions.cjs')(window, output); // NEW: exercise the shared frames with production controls, themes and image sources.
     console.log('CREATION_IMAGE_RENDER_OK', output); // NEW
     clearTimeout(deadline); window.destroy(); app.exit(0); // NEW
-}).catch(error => { console.error(error); clearTimeout(deadline); app.exit(1); }); // NEW
+}).catch(error => { console.error(stage, error); clearTimeout(deadline); app.exit(1); });
 
 // CHANGE: isolated renderers load the production preference dependency before shared surfaces.

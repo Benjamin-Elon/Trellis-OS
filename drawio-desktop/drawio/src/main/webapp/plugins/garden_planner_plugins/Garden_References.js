@@ -18,6 +18,7 @@
         function gardenFor(cell) { return root.TrellisSpatial.gardenAncestor(model, cell); }
         function owner(cell) { // CHANGE: accepted ownership can advance before the displayed XML refreshes.
             if (!users()?.isEnabled()) return true;
+            if (users().usesProjectOwnership?.()) return users().isProjectOwner();
             const access = users().getAccessSummary?.(cell), userId = actor();
             return !!userId && (access ? String(access.ownerCellId) === String(cell?.id) && access.ownerUserId === userId : attr(cell, 'trellis_owner_user_id') === userId);
         } // CHANGE
@@ -190,7 +191,7 @@
                     if (prepared.conflicts.length) throw new Error('Garden defaults changed while you were editing. Refresh and try again.');
                     if (prepared.store.current === current.current) return { value, manifestId: current.current };
                     try { C.validateDefaultSave(current, prepared.store, defaultAccess(garden)); saveKind = 'save-defaults'; } // CHANGE
-                    catch (error) { if (!recipeCopy) throw error; if (!owner(garden)) throw new Error('Only the garden owner can import missing definitions. Match existing definitions or ask the owner to copy this recipe.'); saveKind = 'recipe-copy'; } // CHANGE: use ordinary owner reference acceptance without broadening default-save authority.
+                    catch (error) { if (!recipeCopy) throw error; if (!owner(garden)) throw new Error(users()?.usesProjectOwnership?.() ? 'Match existing definitions or ask a Project Owner to import the missing definitions.' : 'Only the garden owner can import missing definitions. Match existing definitions or ask the owner to copy this recipe.'); saveKind = 'recipe-copy'; } // CHANGE: use ordinary owner reference acceptance without broadening default-save authority.
                     await request('validate', { store: prepared.store }); await options.beforeCommit?.(); guard(); // CHANGE: external recipe imports recheck their source immediately before acceptance.
                     if (read(garden) === current) break;
                 }
@@ -264,15 +265,26 @@
             const geometry = model.getGeometry(cell); if (geometry) result.geometry = { width: geometry.width, height: geometry.height }; return result;
         }
         function snapshot(cell, page = ui.currentPage) { return { name: attr(cell, 'garden_name') || attr(cell, 'label') || 'Garden', source: { gardenId: cell.id, diagramId: diagramId(), pageId: pageId(page) }, references: C.template(read(cell)), seeds: attr(cell, 'trellis_seeds_json') ? root.TrellisSeedsCore.reset(attr(cell, 'trellis_seeds_json')) : null, settings: settings(cell) }; } // CHANGE
+        function currentProjectName() {
+            return Object.values(model.cells || {}).map(cell => attr(cell, 'trellis_project_name')).find(Boolean)
+                || ui.getCurrentFile?.()?.getTitle?.()?.replace(/\.drawio$/i, '') || 'Current project';
+        }
         async function templates(target) {
-            const values = pageGardens().filter(({ cell }) => cell !== target && attr(cell, C.ATTR)).map(({ cell, page }) => { const entry = snapshot(cell, page); if (page && page !== ui.currentPage) entry.name = (page.getName?.() || page.node?.getAttribute('name') || pageId(page)) + ' / ' + entry.name; return entry; }); // CHANGE
+            const projectName = currentProjectName();
+            const values = pageGardens().filter(({ cell }) => cell !== target && attr(cell, C.ATTR)).map(({ cell, page }) => {
+                const entry = snapshot(cell, page);
+                entry.projectName = projectName;
+                entry.gardenName = entry.name;
+                if (page && page !== ui.currentPage) entry.name = (page.getName?.() || page.node?.getAttribute('name') || pageId(page)) + ' / ' + entry.name;
+                return entry;
+            });
             if (root.trellisGardenLibrary?.referenceTemplates) { // CHANGE: an unsigned-in library does not prevent local-default creation.
                 try { const result = await root.trellisGardenLibrary.referenceTemplates(); values.push(...result.templates.filter(item => item.source.diagramId !== diagramId())); } catch (error) { notify('Library templates unavailable: ' + error.message); } // NEW
             }
             return values;
         }
         async function initialize(cell, source = null) {
-            if (!owner(cell)) throw new Error('Only the new garden owner can initialize its definitions.');
+            if (!owner(cell)) throw new Error(users()?.usesProjectOwnership?.() ? 'Only Project Owners can initialize garden definitions.' : 'Only the new garden owner can initialize its definitions.');
             if (attr(cell, C.ATTR) || attr(cell, 'trellis_reference_pending') !== '1') throw new Error('Only a new garden awaiting its first settings can initialize definitions.'); // NEW
             users()?.getDiagramKey?.({ create: true }); // NEW: private draft keys use the existing stable diagram identity.
             return prepareDefinitions(cell, source);
@@ -284,7 +296,7 @@
                 // Each template export assigns a fresh manifest ID even when its definitions are unchanged.
                 const heads = store => store.manifests[store.current].heads;
                 if (!current?.source?.gardenId || !C.equal(heads(current.references), heads(source.references)))
-                    throw new Error('The selected template changed or is unavailable. Choose local defaults or reopen setup.');
+                    throw new Error('The selected template changed or is unavailable. Choose Trellis defaults or reopen setup.');
             }
             return prepareDefinitions(null, source);
         }
@@ -370,7 +382,7 @@
         } // NEW
         function selectedItems(log, requestId) { return new Set(log.decisions.filter(decision => decision.proposalId === requestId).flatMap(decision => decision.items)); }
         async function preview(cell, requestId, selected, resolutions = {}, mappings = {}, plantingIds = []) { // CHANGE
-            if (!owner(cell)) throw new Error('Only the receiving garden owner can accept definitions.');
+            if (!owner(cell)) throw new Error(users()?.usesProjectOwnership?.() ? 'Only Project Owners can accept definitions.' : 'Only the receiving garden owner can accept definitions.');
             const baseText = attr(cell, C.ATTR), logText = attr(cell, C.PROPOSALS), base = read(cell), log = messages(cell), proposal = log.requests.find(item => item.id === requestId);
             if (!proposal) throw new Error('Proposal is unavailable.');
             const decided = selectedItems(log, requestId); if (selected.some(item => decided.has(item))) throw new Error('A selected item already has an owner decision.');
@@ -435,7 +447,7 @@
         } // NEW
         function requireRecalculable(cell, candidate) { const result = plantingStatus(cell, candidate); if (!result.ok) throw new Error((attr(cell, 'label') || cell.id) + ': ' + result.reason); } // CHANGE
         function reject(cell, proposalId, items, note = '') {
-            if (!owner(cell)) throw new Error('Only the receiving garden owner can decline definitions.');
+            if (!owner(cell)) throw new Error(users()?.usesProjectOwnership?.() ? 'Only Project Owners can decline definitions.' : 'Only the receiving garden owner can decline definitions.');
             const log = messages(cell), proposal = log.requests.find(item => item.id === proposalId), decided = selectedItems(log, proposalId);
             if (!proposal || !items.length || items.some(entity => decided.has(entity) || !proposal.changes.some(item => item.entityId === entity))) throw new Error('Refresh the selected proposal items.');
             log.decisions.push({ id: C.uuid(), proposalId, actor: actor(), items, status: 'declined', note, at: new Date().toISOString() }); transact(() => set(cell, C.PROPOSALS, log));
@@ -451,19 +463,48 @@
             }; // CHANGE
         } // CHANGE
         /** Submission controls live beside the editor or inside Messages; accepted data never comes from this UI. */ // CHANGE
-        function renderDraft(parent, cell, draft, refresh, assertCurrent) { // CHANGE
+        function renderDraft(parent, cell, draft, refresh, assertCurrent, recipients) {
             const box = document.createElement('fieldset'), legend = document.createElement('legend'); legend.textContent = 'Your unsent draft — ' + (attr(cell, 'garden_name') || cell.id); box.appendChild(legend); parent.appendChild(box); // CHANGE
-            const target = document.createElement('select'), targets = new Map(); target.multiple = true; target.size = 4; target.setAttribute('aria-label', 'Receiving gardens'); box.appendChild(target); // CHANGE
-            function targetOption(value) { const key = String(targets.size), option = document.createElement('option'); targets.set(key, value); option.value = key; option.textContent = value.name; option.selected = value.local && value.gardenId === cell.id && value.pageId === pageId(); target.appendChild(option); } // CHANGE
-            pageGardens().filter(({cell}) => editor(cell) && attr(cell, C.ATTR)).forEach(({cell: garden, page}) => targetOption({local: true, diagramId: diagramId(), pageId: pageId(page), gardenId: garden.id, name: (page !== ui.currentPage ? (page.getName?.() || pageId(page)) + ' / ' : '') + (attr(garden, 'garden_name') || attr(garden, 'label') || garden.id)})); // CHANGE
-            if (root.trellisGardenLibrary?.referenceTemplates) root.trellisGardenLibrary.referenceTemplates().then(result => { assertCurrent(); if (box.isConnected) result.templates.filter(item => item.canPropose && item.source.diagramId !== diagramId()).forEach(item => targetOption({...item.source, name: item.name})); }).catch(error => { if (box.isConnected) text(box, 'Library recipients unavailable: ' + error.message); }); // CHANGE
+            const targets = new Map(), choices = new Map(), selectedKeys = new Set();
+            const update = root.TrellisGardenPicker.multiple(box, 'Receiving gardens', selectedKeys);
+            let communities = null;
+            function addTarget(target, projectName, name) {
+                const key = JSON.stringify([target.diagramId, target.pageId || '', target.gardenId]);
+                targets.set(key, target);
+                choices.set(key, { key, diagramId: target.diagramId, projectName, name });
+                if (target.local && target.gardenId === cell.id && target.pageId === pageId()) selectedKeys.add(key);
+            }
+            const projectName = currentProjectName();
+            for (const {cell: garden, page} of pageGardens()) {
+                if (!editor(garden) || !attr(garden, C.ATTR)) continue;
+                const name = attr(garden, 'garden_name') || attr(garden, 'label') || garden.id;
+                addTarget({local: true, diagramId: diagramId(), pageId: pageId(page), gardenId: garden.id, name}, projectName, name);
+            }
+            const showRecipients = () => update([...choices.values()], communities);
+            showRecipients();
+            recipients.communities.then(result => {
+                if (!box.isConnected) return;
+                assertCurrent();
+                communities = result;
+                showRecipients();
+            }).catch(() => {}); // An invalidated view cannot receive late results.
+            recipients.library.then(result => {
+                if (!box.isConnected) return;
+                assertCurrent();
+                for (const item of result.templates) {
+                    if (item.canPropose && item.source.diagramId !== diagramId()) {
+                        addTarget({...item.source, name: item.name}, item.projectName || item.source.diagramId, item.gardenName || item.name);
+                    }
+                }
+                showRecipients();
+            }).catch(error => { if (box.isConnected) text(box, 'Library recipients unavailable: ' + error.message); });
             const note = document.createElement('textarea'); note.placeholder = 'Reason and sources'; note.setAttribute('aria-label', 'Reason and sources'); box.appendChild(note); // CHANGE
             let busy = false; // CHANGE: delivery and discard must not race each other's receipt writes.
             async function run(operation) { // CHANGE
                 assertCurrent(); if (!box.isConnected || busy) return; if (model.getCell(cell.id) !== cell || !editor(cell) || drafts.get(draftKey(cell)) !== draft) throw new Error('This draft or your editing access changed. Refresh Reference changes.'); busy = true; send.disabled = discard.disabled = true; // CHANGE
                 try { await operation(); assertCurrent(); await refresh(); } finally { busy = false; send.disabled = discard.disabled = false; } // CHANGE
             } // CHANGE
-            const send = button('Send proposal to selected gardens', () => run(async () => { const selected = Array.from(target.selectedOptions).map(option => targets.get(option.value)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await persistDraft(cell); assertCurrent(); await sendDraft(cell, draft, selected, note.value, assertCurrent); }), box, 'add', "Save this draft and send its reference-data proposal to the selected receiving gardens."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
+            const send = button('Send proposal to selected gardens', () => run(async () => { const selected = Array.from(selectedKeys, key => targets.get(key)); if (!selected.length) throw new Error('Select at least one receiving garden.'); await persistDraft(cell); assertCurrent(); await sendDraft(cell, draft, selected, note.value, assertCurrent); }), box, 'add', "Save this draft and send its reference-data proposal to the selected receiving gardens.");
             const discard = button('Discard draft', () => run(async () => { const key = draftKey(cell); await persistDraft(cell, true, key); assertCurrent(); if (drafts.get(key) === draft) drafts.delete(key); }), box, 'danger', "Discard this garden’s saved reference-data draft."); // CHANGE // CHANGE: P2 tooltip scope and prerequisites.
         } // CHANGE
         /** Mount recoverable drafts and owner review without introducing another manager dialog. */ // CHANGE
@@ -486,9 +527,23 @@
                     }); // CHANGE
                 } // CHANGE
                 const candidates = (options.scopeCell ? [gardenFor(options.scopeCell) || options.scopeCell] : gardens()).filter(cell => model.getCell(cell.id) === cell && attr(cell, C.ATTR) && (!users()?.canReadCell || users().canReadCell(cell))); let count = 0; // CHANGE: reject stale or no-longer-readable scopes before restoring private work.
+                let recipients;
                 for (const cell of candidates) { // CHANGE
                     if (!editor(cell)) continue; // CHANGE: private work is never restored for an unauthorized editor.
-                    try { await restoreDraft(cell); assertCurrent(); if (token !== sequence) return 0; const draft = drafts.get(draftKey(cell)); if (draft) { renderDraft(parent, cell, draft, refresh, assertCurrent); count++; } } catch (error) { assertCurrent(); if (token !== sequence) return 0; text(parent, error.message); count++; } // CHANGE
+                    try {
+                        await restoreDraft(cell);
+                        assertCurrent();
+                        if (token !== sequence) return 0;
+                        const draft = drafts.get(draftKey(cell));
+                        if (draft) {
+                            recipients ||= {
+                                communities: root.TrellisGardenPicker.directory(),
+                                library: Promise.resolve().then(() => root.trellisGardenLibrary?.referenceTemplates?.() || { templates: [] })
+                            };
+                            renderDraft(parent, cell, draft, refresh, assertCurrent, recipients);
+                            count++;
+                        }
+                    } catch (error) { assertCurrent(); if (token !== sequence) return 0; text(parent, error.message); count++; }
                 } // CHANGE
                 assertCurrent(); if (token !== sequence) return 0; count += renderMessages(parent, {...options, assertCurrent, onChange: refresh}); // CHANGE
                 if (!count) text(parent, 'No reference changes for this page.'); // CHANGE

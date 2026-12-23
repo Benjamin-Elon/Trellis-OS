@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import '../drawio/src/main/webapp/js/trellis-spatial.js';
 import '../drawio/src/main/webapp/js/trellis-localities.js';
+import '../drawio/src/main/webapp/js/trellis-project-access.js';
 import '../drawio/src/main/webapp/js/trellis-map-hierarchy.js';
 
 const H=globalThis.TrellisMapHierarchy;
@@ -163,4 +164,29 @@ test('Earth ignores revoked or public-only projects and never chooses an unassig
     assert.equal(H.earthDestination(world({items:[{a:montreal}],locate:()=>({})}),paris),undefined);
     const incomplete=world({items:[{a:montreal}],locate:()=>({country:{id:'CAN',name:'Canada'}})});
     assert.equal(H.earthDestination(incomplete,paris).kind,'country');
+});
+
+test('one access choice filters Explore, the live project and published points before grouping',()=>{
+    const current={...local('open',[]),projectOwnership:1,accessRole:'owner'};
+    const saved={...local('saved',[point(1)]),projectOwnership:1,accessRole:'gardener'};
+    const preview={...published('other',{...point(1),visibility:'approximate'}),projectOwnership:1,joined:false};
+    const community=group('g',preview,{...published('empty'),projectOwnership:1,joined:false});
+    const state={items:[garden(1)],projects:[current,saved],communities:[community]};
+    assert.equal(hierarchy(state)[4].length,3);
+    state.accessFilter='gardener';
+    let levels=hierarchy(state);
+    assert.deepEqual(levels[4].map(p=>p.accessLabel),['Gardener']);
+    assert.equal(levels[0][0].points.length,1);
+    state.accessFilter='none';
+    levels=hierarchy(state);
+    assert.equal(globalThis.TrellisProjectAccess.mapView(state,'open').communities[0].gardens.length,2);
+    assert.deepEqual(levels[4].map(p=>p.accessLabel),['No access']);
+    assert.equal(levels[5][0].approximate,true);
+    assert.equal(levels[5][0].item,undefined);
+    state.accessFilter='accessible';
+    assert.equal(hierarchy(state)[4].length,2);
+    state.blocked=new Set(['saved']);
+    assert.deepEqual(hierarchy(state)[4].map(p=>p.accessLabel),['Project Owner']);
+    assert.equal(state.items.length,1);
+    assert.equal(state.projects.length,2);
 });

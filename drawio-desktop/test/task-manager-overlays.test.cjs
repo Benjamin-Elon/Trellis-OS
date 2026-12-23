@@ -3879,6 +3879,14 @@ test("task manager multi-card overlay applies note, date, reset, and clear actio
     noteInput.dispatchEvent(new h.document.defaultView.Event("input", { bubbles: true }));
     dateInput.value = "2026-08-01";
     dateInput.dispatchEvent(new h.document.defaultView.Event("input", { bubbles: true }));
+    const preview = h.lastDialog.querySelector('.trellis-task-review-list');
+    assert.equal(preview.children.length, 2);
+    assert.deepEqual([...preview.querySelectorAll('strong')].map(item => item.textContent), ['Irrigate', 'Mulch']);
+    assert.match(preview.textContent, /Ends 2026-08-05/);
+    assert.match(preview.textContent, /2026-07-01 → 2026-08-01/);
+    assert.match(preview.textContent, /→ shared note/);
+    assert.equal(attr(h.card1, 'start'), '2026-07-01');
+    assert.notEqual(attr(h.card1, 'card_note'), 'shared note');
     h.resetCounters();
     buttonByText(h.lastDialog, "Save").click();
     await nextTick();
@@ -3916,6 +3924,28 @@ test("task manager multi-card overlay applies note, date, reset, and clear actio
     buttonByText(overlay, "Clear Note").click();
     await nextTick();
     assert.equal(attr(h.card2, "card_note"), null);
+});
+
+test('bulk edit previews skipped dates separately from notes and Cancel preserves both cards', async t => {
+    const h = makeHarness({ initialNonDayLaneHeight:500 });
+    t.after(() => h.window.close());
+    const cards = [h.stagedCard, h.stagedInvalidCard];
+    cards.forEach((card, i) => h.setState(card, {x:30, y:60 + 70 * i, width:120, height:60}));
+    h.graph.setSelectionCells(cards);
+    await nextTick();
+    const before = cards.map(card => [attr(card, 'start'), attr(card, 'card_note')]);
+    buttonByText(h.document.querySelector('.trellis-task-selected-card-actions'), 'Edit').click();
+    for (const [type, value] of [['text','Bring tools'], ['date','2026-08-01']]) {
+        const input = h.lastDialog.querySelector('input[type=' + type + ']');
+        input.value = value;
+        input.dispatchEvent(new h.window.Event('input', {bubbles:true}));
+    }
+    const list = h.lastDialog.querySelector('.trellis-task-review-list');
+    assert.match(list.parentNode.textContent, /1 date skipped/);
+    assert.match(list.lastChild.textContent, /Date skipped.*Bring tools/);
+    buttonByText(h.lastDialog, 'Cancel').click();
+    await nextTick();
+    assert.deepEqual(cards.map(card => [attr(card, 'start'), attr(card, 'card_note')]), before);
 });
 
 test("task manager assignment control enforces Week-mode single-board task eligibility", async () => {
@@ -4478,6 +4508,37 @@ test('alert follow-up creates one ordinary linked task and preserves unassigned 
 }); // NEW
 
 /** Completion resumes through the wrapped task command after the alert decision. */ // NEW
+test('desktop task completion keeps both material amounts, supports cancel and clears usage on reopening', async t => {
+    const h = makeHarness(), card = h.weekLaneCard;
+    t.after(()=>h.window.close());
+    h.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    h.window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new h.window.Event('close')); };
+    const plan = [{id:'bed',name:'Mulch',unit:'L',amount:1000},{id:'end',name:'Posts',unit:'each',amount:4}];
+    setAttr(card,'trellis_material_plan_json',JSON.stringify(plan));
+    const select = async () => {
+        h.setState(card,{x:470,y:60,width:120,height:60});
+        h.graph.setSelectionCell(card);
+        await nextTick();
+        return h.document.querySelector('.trellis-task-selected-card-actions');
+    };
+    const before = attr(card,'workflow_state');
+    buttonByText(await select(),'DONE').click();
+    buttonByText(h.document.querySelector('dialog'),'Cancel').click();
+    assert.equal(attr(card,'workflow_state'),before);
+    assert.equal(attr(card,'trellis_material_usage_json'),null);
+    buttonByText(await select(),'DONE').click();
+    const form = h.document.querySelector('dialog form'), inputs = form.querySelectorAll('input');
+    assert.deepEqual(Array.from(inputs,field=>field.value),['1000','4']);
+    inputs[0].value = '850';
+    buttonByText(form,'Mark done').click();
+    assert.equal(attr(card,'workflow_state'),'DONE');
+    assert.deepEqual(JSON.parse(attr(card,'trellis_material_usage_json')),[{id:'bed',unit:'L',amount:850},{id:'end',unit:'each',amount:4}]);
+    buttonByText(await select(),'DOING').click();
+    assert.equal(attr(card,'workflow_state'),'DOING');
+    assert.equal(attr(card,'trellis_material_usage_json'),null);
+    assert.deepEqual(JSON.parse(attr(card,'trellis_material_plan_json')),plan);
+});
+
 test('alert follow-up completion prompts once and resumes the ordinary task command', async () => { // NEW
     const h = makeHarness(); let resume, prompts = 0; const card = h.weekLaneCard, before = attr(card, 'workflow_state'); // NEW
     h.graph.__trellisObservations = { confirmCompletion(cards, complete) { prompts++; assert.ok(cards.includes(card)); resume = complete; return true; } }; // NEW
@@ -4523,6 +4584,16 @@ test('team picker syncs overlapping members, searches, and resolves live badge d
     groups[1].querySelector('input').click();
     assert.match(groups[0].textContent, /via Field Crew, Planting/);
     assert.equal(attr(card, 'task_assignee_team_ids_json'), null);
+    filter('nobody');
+    const selected = picker.querySelector('.trellis-task-review-list');
+    assert.equal(selected.children.length, 4);
+    assert.match(selected.textContent, /AliceDirect · via Field Crew, Planting/);
+    selected.querySelector('[aria-label^="Remove Alice"]').click();
+    assert.ok([...checks].every(input => !input.checked));
+    assert.match(selected.textContent, /Alicevia Field Crew, Planting/);
+    assert.match(selected.textContent, /Bobvia Field Crew/);
+    filter('');
+    checks[0].click();
     h.resetCounters();
     buttonByText(picker, 'Apply').click();
     await nextTick();

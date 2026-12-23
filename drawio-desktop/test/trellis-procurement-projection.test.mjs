@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'; // NEW
 import { referenceCore as R } from '../src/main/trellis-reference-database.js'; // NEW
 import '../src/main/trellis-owner-workspace.js'; // NEW
 import { purchasingFacts, householdNeeds, householdProfile } from '../src/main/trellis-procurement-projection.js';
+import { selectSupplies, availableSupplies, applyTransfer, transferBill } from '../src/main/trellis-supply-transfers.js';
+import { editSupplies } from '../src/main/trellis-supplies.js';
 import { inspectDiagram } from '../src/main/trellis-share-protocol.js'; // NEW
 const P = globalThis.TrellisProcurementCore, W = globalThis.TrellisOwnerWorkspaceCore; // NEW
 const references = R.putCatalog(R.capture({ schema: { Plants: { columns: [{ name: 'plant_id', type: 'INTEGER', pk: 1 }, { name: 'plant_name', type: 'TEXT', pk: 0 }], pk: ['plant_id'], foreignKeys: [] } }, tables: { Plants: [{ plant_id: 1, plant_name: 'Tomato' }] } }), 'irrigation_catalog_json', { version: 1, items: [{ id: 'pipe', name: 'Tubing', category: 'pipe_tubing', stockState: 'unknown', stockQuantity: 0 }] }); // NEW
@@ -15,6 +17,88 @@ function xml(method = 'transplant.indoor', done = false) { // NEW
     return '<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/>' + cell('1', '0', { trellis_users_json: users }) + garden('north', 'a') + garden('south', 'a') + garden('other', 'b') + cell('bed-assembly', 'north', { irrigation_assembly: '1', irrigation_assembly_type: 'bed', irrigation_bed_template_json: { templateModel: 'bom', partState: 'planned', resolvedBomParts: [{ partId: 'pipe', quantity: 12, unit: 'm' }] } }) + '</root></mxGraphModel></diagram></mxfile>'; // NEW
 } // NEW
 function workspace() { const value = W.empty({ projectId: 'diagram', ownerIdentityId: 'alice' }); value.plans['2027'] = { year: 2027, crops: [{ id: 'tomato', plantId: '1', cropRef, germRate: 0.8, kgPerPlant: 1, method: 'transplant.indoor', packages: [] }], selfSufficiency: { enabled: false, lines: [] } }; return value; } // NEW
+test('mixed transfer keeps tool costs and private notes behind, rejects rented tools and conserves each unit', () => {
+    const nursery = W.empty({projectId:'nursery',projectOwnership:1}), garden = W.empty({projectId:'garden',projectOwnership:1});
+    nursery.seeds.items.push({cropRef, seeds:100, unit:'seed', seedsPerUnit:1});
+    nursery.equipment.items.push({id:'hoe',name:'Hoe',status:'owned',quantity:3,notes:'private detail',cost:350},
+        {id:'rented',name:'Auger',status:'rented',quantity:1});
+    nursery.procurement.starters = P.starterStock({items:[{cropRef,plants:5,variant:'25 L'}]});
+    const pipe = P.irrigationMaterial({id:'pipe', name:'Tubing',category:'pipe_tubing'});
+    nursery.procurement.irrigation.items.push({...pipe,quantity:80});
+    const source = editSupplies(nursery,{action:'material.add',data:{name:'Mulch',quantity:150,unit:'L'}},'alice',1,[]);
+    const sourceXml = xml('direct_sow.field');
+    const items = availableSupplies(source,sourceXml,2027,[references]);
+    assert.deepEqual(items.map(r=>r.section).sort(),['equipment','irrigation','materials','seeds','starters']);
+    const levels = {equipment:1,irrigation:40.5,materials:150,seeds:12,starters:3};
+    const lines = selectSupplies(items,items.map(row=>({id:row.id,quantity:levels[row.section]})));
+    assert.ok(!JSON.stringify(lines).includes('private detail'));
+    assert.ok(!JSON.stringify(lines).includes('cost'));
+    const ticket = {id:'transfer-'+'5'.repeat(64),year:2027,from:'nursery',to:'garden',actor:'alice',lines,bill:transferBill([],lines)};
+    const write = (workspace,action) => applyTransfer(workspace,{action,ticket},'alice',sourceXml,[references],2);
+    const staged = write(garden,'prepare'), sent = write(source,'send'), received = write(staged,'receive');
+    assert.equal(staged.equipment.items.length,0);
+    assert.equal(received.equipment.items[0].quantity,1);
+    assert.equal(sent.equipment.items[0].quantity,2);
+    assert.equal(sent.equipment.items[1].status,'rented');
+    assert.equal(received.seeds.items[0].seeds,12);
+    assert.equal(sent.seeds.items[0].seeds,88);
+    assert.equal(received.procurement.starters.items[0].variant,'25 L');
+    assert.equal(received.procurement.starters.items[0].plants,3);
+    assert.equal(sent.procurement.starters.items[0].plants,2);
+    assert.equal(received.procurement.irrigation.items[0].quantity,40.5);
+    assert.equal(sent.procurement.irrigation.items[0].quantity,39.5);
+    assert.equal(sent.supplies.materials[0].quantity,0);
+    assert.equal(received.supplies.materials[0].quantity,150);
+    assert.throws(()=>write(received,'receive'),/decided/);
+});
+
+test('established perennials reduce the target while an uncompleted future planting still needs stock', () => {
+    const w = W.empty({projectId:'diagram',projectOwnership:1});
+    w.plans[2027] = {year:2027,crops:[{cropRef,method:'transplant.purchased',plantsReq:12}]};
+    const parsed = inspectDiagram(xml('transplant.purchased'));
+    for (const {id,node} of parsed.cells) {
+        if (id === 'north-plant') {
+            node.setAttribute('life_cycle','perennial');
+            node.setAttribute('transplant_date','2025-05-01');
+        }
+        if (id === 'north-task') node.setAttribute('completed','2025-05-01');
+        if (id === 'south-plant' || id === 'other-plant') node.setAttribute('plant_count','0');
+    }
+    const remaining = () => purchasingFacts(parsed.document.serialize(),w,2027).requirements
+        .filter(r=>r.section === 'starters').reduce((n,r)=>n+r.quantity,0);
+    assert.equal(remaining(),2);
+    parsed.cells.find(c=>c.id === 'north-task').node.removeAttribute('completed');
+    parsed.cells.find(c=>c.id === 'north-plant').node.setAttribute('transplant_date','2027-07-01');
+    assert.equal(remaining(),12);
+});
+
+test('material estimates use saved bed dimensions and every segment of an open run', () => {
+    const w = W.empty({projectId:'diagram',projectOwnership:1});
+    const bed = '<object id="bed" bed_name="Rose bed"><mxCell vertex="1" parent="north"><mxGeometry width="500" height="400" as="geometry"/></mxCell></object>';
+    const edge = '<mxCell id="run" edge="1" parent="north"><mxGeometry as="geometry"><mxPoint as="sourcePoint"/><Array as="points"><mxPoint x="300"/></Array><mxPoint x="300" y="600" as="targetPoint"/></mxGeometry></mxCell>';
+    const {features} = purchasingFacts(xml().replace('</root>',bed+edge+'</root>'),w,2027);
+    assert.equal(features.find(r=>r.name === 'Rose bed').area,20);
+    assert.equal(features.find(r=>r.name === 'run').length,9);
+});
+
+test('a published starter variant covers scheduled work first and never spends another pot size', () => {
+    const w = W.empty({projectId:'diagram',projectOwnership:1});
+    w.plans[2027] = {year:2027,crops:[{cropRef,method:'transplant.purchased',plantsReq:35,variant:'10 L'}]};
+    w.procurement.starters = P.starterStock({items:[{cropRef,plants:33,variant:'10 L'},{cropRef,plants:6,variant:'25 L'}]});
+    const facts = purchasingFacts(xml('transplant.purchased'),w,2027);
+    const req = facts.requirements.filter(row => row.section === 'starters');
+    assert.deepEqual(req.map(r=>r.quantity),[10,10,10,5]);
+    assert.ok(req.every(r=>r.variant === '10 L'));
+    const bill = P.bom(w.procurement,req,[],facts.stock);
+    assert.equal(bill.rows.reduce((n,r)=>n+r.needed,0),2);
+    const stock = P.reconcileStarters(w.procurement.starters,facts.starterTasks);
+    const done = P.reconcileStarters(stock,facts.starterTasks.map((r,i)=>({...r,completed:i===0})));
+    assert.deepEqual(done.items.map(i=>i.plants),[23,6]);
+    assert.deepEqual(P.reconcileStarters(done,facts.starterTasks).items.map(i=>i.plants),[33,6]);
+    const xmlDone = xml('transplant.purchased',true);
+    assert.equal(purchasingFacts(xmlDone,w,2027).requirements.filter(r=>r.section==='starters')[0].quantity,5);
+});
+
 test('saved personal-use lines project real planner weeks, shortages and package prices', () => {
     const value = workspace(), garden = { pageId: 'page', gardenId: 'north' }, plan = value.plans['2027'];
     assert.match(householdProfile(xml(), value, garden, 2027).reason, /Self Sufficiency/);

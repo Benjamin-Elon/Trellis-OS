@@ -79,7 +79,7 @@ export function createExchangeVault({ canvas, transport, writeImmutable }) { // 
             if (head.type !== 'farm-settings' && head.type !== 'owner-workspace' && !(state.seedRequestProtocol === 1 && head.type === 'trade')) continue; // CHANGE
             const value = await openAcceptedHead(head, digest(canonical(head)), ring); // CHANGE
             if (head.type === 'farm-settings') continue;
-            if (head.type === 'owner-workspace') { await archive.assertRoot(value.historyRoot); workspaces.set(head.workspace.ownerIdentityId, value); } // CHANGE
+            if (head.type === 'owner-workspace') { await archive.assertRoot(value.historyRoot); workspaces.set(head.workspace.projectOwnership === 1 ? null : head.workspace.ownerIdentityId, value); } // CHANGE
             else { // CHANGE
                 const trade = value.state?.trades?.[head.id]; // CHANGE
                 for (const [line, transfer] of Object.entries(trade?.transferEvidence || {})) if (transfer.address && !trade.receipts.includes(Number(line))) { // CHANGE
@@ -88,7 +88,7 @@ export function createExchangeVault({ canvas, transport, writeImmutable }) { // 
             } // CHANGE
         } // CHANGE
         if (state.seedRequestProtocol === 1) for (const pending of Object.values(state.exchangeSubmissions || {})) { // CHANGE
-            const workspace = workspaces.get(pending.principalIdentityId), id = 'workspace-outcome-' + digest(seedRequestApprovalId(pending.agreementId)); // CHANGE
+            const workspace = workspaces.get(state.ownerWorkspaceProtocol === 3 ? null : pending.principalIdentityId), id = 'workspace-outcome-' + digest(seedRequestApprovalId(pending.agreementId)); // CHANGE
             const address = workspace?.historyRoot && (await archive.lookup(workspace.historyRoot, id)).value; // CHANGE
             if (!address) fail('Waiting for the pending request’s accepted owner intent.'); // CHANGE
             const head = await archive.readHead(address), original = await openAcceptedHead(head, address, ring); // CHANGE

@@ -313,7 +313,7 @@ Draw.loadPlugin(function (ui) {
         const invites = Array.isArray(source.invites) ? source.invites.map(normalizeInvite).filter(Boolean) : [];
         const accessRequests = Array.isArray(source.accessRequests) ? source.accessRequests.map(normalizeAccessRequest).filter(Boolean) : [];
         const accessMessages = Array.isArray(source.accessMessages) ? source.accessMessages.map(normalizeAccessMessage).filter(Boolean) : [];
-        return { schemaVersion: 1, usersEnabled: source.usersEnabled === true || source.usersEnabled === "1", users, pendingUsers, invites, accessRequests, accessMessages };
+        return { schemaVersion: 1, ...(source.projectOwnership === 1 ? { projectOwnership: 1 } : {}), usersEnabled: source.usersEnabled === true || source.usersEnabled === "1", users, pendingUsers, invites, accessRequests, accessMessages };
     }
 
     function readLocalStore() { // NEW: inspect the actual contents of the native draft.
@@ -734,6 +734,16 @@ Draw.loadPlugin(function (ui) {
         return !!currentUser();
     }
 
+    function usesProjectOwnership() { return readStore().projectOwnership === 1; }
+    function isProjectOwner() { return usesProjectOwnership() && isAdmin(); }
+    function managesGarden(garden) {
+        const actor = currentUser();
+        return !!actor && isGardenModule(garden) && (usesProjectOwnership() ? !!actor.admin : getAttr(garden, ATTR_OWNER) === actor.id);
+    }
+    function isProjectModule(cell) {
+        return (isGardenModule(cell) || !!getAttr(cell, 'trellis_garden_module_id', '') || !!getAttr(cell, 'roadmap_garden_module_id', '')) && usesProjectOwnership();
+    }
+
     function isAdmin() {
         const user = currentUser();
         return !!(user && user.admin);
@@ -769,11 +779,11 @@ Draw.loadPlugin(function (ui) {
     }
 
     function setUserAdmin(userId, admin) {
-        if (!isAdmin()) return { ok: false, reason: "Only admins can change admin status." };
+        if (!isAdmin()) return { ok: false, reason: usesProjectOwnership() ? "Only Project Owners can change ownership." : "Only admins can change admin status." };
         const store = readStore();
         const user = store.users.find(function (entry) { return entry.id === userId; });
         if (!user) return { ok: false, reason: "Unknown user." };
-        if (user.admin && !admin && activeAdmins(store).length <= 1) return { ok: false, reason: "At least one active admin is required." };
+        if (user.admin && !user.disabled && !admin && activeAdmins(store).length <= 1) return { ok: false, reason: usesProjectOwnership() ? "At least one active Project Owner is required." : "At least one active admin is required." };
         user.admin = !!admin;
         writeStore(store);
         return { ok: true };
@@ -787,11 +797,11 @@ Draw.loadPlugin(function (ui) {
     } // NEW
 
     function setUserDisabled(userId, disabled, review) { // CHANGE
-        if (!isAdmin()) return { ok: false, reason: "Only admins can disable users." };
+        if (!isAdmin()) return { ok: false, reason: usesProjectOwnership() ? "Only Project Owners can disable users." : "Only admins can disable users." };
         const store = readStore();
         const user = store.users.find(function (entry) { return entry.id === userId; });
         if (!user) return { ok: false, reason: "Unknown user." };
-        if (user.admin && disabled && activeAdmins(store).length <= 1) return { ok: false, reason: "At least one active admin is required." };
+        if (user.admin && disabled && activeAdmins(store).length <= 1) return { ok: false, reason: usesProjectOwnership() ? "At least one active Project Owner is required." : "At least one active admin is required." };
         if (user.disabled && !disabled) { // NEW
             if (!review || JSON.stringify(review) !== JSON.stringify(getReactivationReview(userId))) return { ok: false, reason: 'Review the current retained access before reactivating this member.' }; // NEW
             user.reactivationReview = review.proof; // NEW
@@ -803,12 +813,18 @@ Draw.loadPlugin(function (ui) {
     }
 
     /** Display the same immutable facts that native publication will revalidate. */ // NEW
+    function accessSourceText(source) {
+        return [source.label, source.preset ? presetLabel(source.preset) : '', source.kind === 'team' ? 'team' : ''].filter(Boolean).join(' · ') || source.kind;
+    }
+    function workActionLabel(action) {
+        return ({manageScopeGrants:'manage access',createPlanting:'create plantings',manage_inventory:'manage inventory'})[action] || action;
+    }
     function showReactivationReview(userId) { // NEW
-        const review = getReactivationReview(userId); if (!review) return { ok: false, reason: 'Only a project administrator can review a suspended member.' }; // NEW
+        const review = getReactivationReview(userId); if (!review) return { ok: false, reason: usesProjectOwnership() ? 'Only a Project Owner can review a suspended member.' : 'Only a project administrator can review a suspended member.' }; // NEW
         const authority = JSON.parse(review.proof.authority), shell = makeAccessDialogShell('Review restored access', 580); if (!shell) return { ok: false }; // NEW
         shell.box.setAttribute('role', 'dialog'); shell.box.setAttribute('aria-label', 'Review restored access'); shell.overlay.dataset.trellisReactivationReview = userId; // NEW
         const intro = document.createElement('p'); intro.textContent = 'Reactivating ' + authority.member.name + ' restores the retained access below. Their account, ownership and history are preserved.'; shell.box.appendChild(intro); // NEW
-        const privileges = document.createElement('p'); privileges.textContent = authority.member.admin ? 'Project administrator: yes. Administrator privileges will resume.' : 'Project administrator: no.'; shell.box.appendChild(privileges); // NEW
+        const privileges = document.createElement('p'); privileges.textContent = usesProjectOwnership() ? (authority.member.admin ? 'Project Owner privileges will resume.' : 'This member has no project ownership.') : authority.member.admin ? 'Project administrator: yes. Administrator privileges will resume.' : 'Project administrator: no.'; shell.box.appendChild(privileges); // NEW
         const list = document.createElement('div'); list.style.cssText = 'max-height:45vh;overflow:auto;line-height:1.5;'; // NEW
         for (const scope of authority.scopes) { const line = document.createElement('p'); line.textContent = scope.label + ': ' + scope.sources.map(accessSourceText).join('; ') + '. ' + (scope.canWork ? 'Permitted work: ' + scope.actions.map(workActionLabel).join(', ') + '.' : 'View only.'); list.appendChild(line); } // NEW
         if (!authority.scopes.length) list.textContent = 'No retained scope grants or ownership were found.'; // NEW
@@ -853,7 +869,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function isGardenModule(cell) {
-        return !!cell && getAttr(cell, "garden_module") === "1";
+        return !!cell && (getAttr(cell, "garden_module") === "1" || getAttr(cell, "trellis_garden_module") === "1");
     }
 
     function isTeamModule(cell) {
@@ -1313,9 +1329,9 @@ Draw.loadPlugin(function (ui) {
         if (editContext && editContext.current()?.kind !== 'generated-content') return editContext.scope('generated-content', () => seedStarterAdminRole(roleCard, gardenCell, teamCell, adminId)); // CHANGE: automatic creator binding retains normal authorization without requesting manual review.
         const admin = currentUser(); // NEW
         if (!isRoleCard(roleCard) || !admin?.admin || admin.id !== adminId) { // NEW
-            throw new Error('The project admin’s role card could not be initialized. Retry garden setup.'); // NEW
+            throw new Error(usesProjectOwnership() ? 'The Project Owner role card could not be initialized. Retry garden setup.' : 'The project admin’s role card could not be initialized. Retry garden setup.'); // NEW
         } // NEW
-        fillGardenRoleCard(roleCard, admin, gardenCell, teamCell, "Project Admin", true); // CHANGE
+        fillGardenRoleCard(roleCard, admin, gardenCell, teamCell, usesProjectOwnership() ? "Project Owner" : "Project Admin", true); // CHANGE
     } // NEW
 
     function taskBoardsInGarden(gardenCell) {
@@ -1766,7 +1782,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     function isUnownedModuleCell(cell) {
-        return isModuleCell(cell) && !getAttr(cell, ATTR_OWNER);
+        return isModuleCell(cell) && !getAttr(cell, ATTR_OWNER) && !isProjectModule(cell);
     }
 
     function canClaimUnownedModule(cell, userId) {
@@ -1881,11 +1897,11 @@ Draw.loadPlugin(function (ui) {
             function describe(fact) {
                 const ancestors = [], seen = new Set(); let parent = snapshot.cells[fact.parent];
                 while (parent && !seen.has(parent.key)) { seen.add(parent.key); ancestors.push(parent.key); parent = snapshot.cells[parent.parent]; }
-                return { key: fact.key, id: fact.id, pageId: fact.pageId, label: fact.attributes.garden_name || fact.attributes.label || fact.id, ancestors, selfCreated: fact.attributes.createdByUserId === actor.id && fact.attributes[ATTR_OWNER] === actor.id };
+                return { key: fact.key, id: fact.id, pageId: fact.pageId, label: fact.attributes.garden_name || fact.attributes.label || fact.id, ancestors, selfCreated: fact.attributes.createdByUserId === actor.id && (snapshot.store.projectOwnership === 1 || fact.attributes[ATTR_OWNER] === actor.id) };
             }
             const scopes = admin ? [] : facts.filter(fact => managed.has(fact.key)).map(describe).filter(item => !item.ancestors.some(key => managed.has(key)));
             const ownedGardens = facts.filter(fact => allowed('manage_inventory', fact)).map(describe);
-            return { complete: true, summaryPageId, admin, scopes, ownedGardens }; // CHANGE
+            return { complete: true, summaryPageId, admin, ...(snapshot.store.projectOwnership === 1 ? { projectOwner: admin } : {}), scopes, ownedGardens }; // CHANGE
         } catch (_) { return { complete: false, admin: false, scopes: [], ownedGardens: [] }; }
     }
 
@@ -1959,7 +1975,7 @@ Draw.loadPlugin(function (ui) {
     function coordinationGrantDecision(cell, prior, next) { // CHANGE
         const core = window.TrellisPermissionCore; // CHANGE
         if (getAttr(cell, 'garden_module') !== '1') return next?.capabilities?.includes(core.COORDINATE) ? { ok: false, reason: 'Collaboration coordination requires a whole garden.' } : { ok: true }; // CHANGE
-        if (core.coordinatingGrant(prior) !== core.coordinatingGrant(next) && !canManageGardenCoordination(cell)) return { ok: false, reason: 'Only the garden owner or a project admin may change collaboration coordination.' }; // CHANGE
+        if (core.coordinatingGrant(prior) !== core.coordinatingGrant(next) && !canManageGardenCoordination(cell)) return { ok: false, reason: usesProjectOwnership() ? 'Only Project Owners can change collaboration coordination.' : 'Only the garden owner or a project admin may change collaboration coordination.' }; // CHANGE
         return { ok: true }; // CHANGE
     } // CHANGE
 
@@ -2323,7 +2339,8 @@ Draw.loadPlugin(function (ui) {
 
     function stampCreatedOwner(cell, edit) {
         const targetEdit = edit || activeModelEdit();
-        const stamped = targetEdit ? stampActorIntoEdit(targetEdit, cell, "created", { owner: true }) : stampActorDirect(cell, "created", { owner: true });
+        const options = { owner: !isProjectModule(cell) };
+        const stamped = targetEdit ? stampActorIntoEdit(targetEdit, cell, "created", options) : stampActorDirect(cell, "created", options);
         if (stamped && graph.refresh) graph.refresh(cell);
         return stamped;
     }
@@ -2404,7 +2421,7 @@ Draw.loadPlugin(function (ui) {
     function setUserRoleCard(userId, roleCard) {
         const cleanUserId = String(userId || "").trim();
         if (!roleCard || !isRoleCard(roleCard) || model.getCell(cellId(roleCard)) !== roleCard) return { ok: false, reason: "Select a role card." }; // CHANGE
-        if (!canManageTeamMembership(roleCard)) return { ok: false, reason: 'Only project admins and this garden’s owners or managers may link users to role cards.' }; // CHANGE
+        if (!canManageTeamMembership(roleCard)) return { ok: false, reason: usesProjectOwnership() ? 'Only Project Owners and area coordinators may manage this team.' : 'Only project admins and this garden’s owners or managers may link users to role cards.' }; // CHANGE
         if (cleanUserId && !userById(cleanUserId)) return { ok: false, reason: "Unknown user." };
         const state = membershipSnapshots([]), key = permissionCellKey(roleCard), fact = state.after.cells[key], attributes = { ...fact.attributes, [ATTR_ROLE_USER]: cleanUserId }; // CHANGE
         const restoring = !!cleanUserId && attributes[ATTR_ROLE_ARCHIVED_USER] === cleanUserId; // CHANGE
@@ -2463,7 +2480,7 @@ Draw.loadPlugin(function (ui) {
         if (!scopeCheck.ok) return { ok: false, reason: scopeCheck.reason };
         const preset = normalizePreset(source.preset || "visitor");
         if (!scopeCheck.roles.includes(preset)) return { ok: false, reason: 'You can no longer grant this role to all selected areas.' }; // CHANGE
-        if (source.coordinateCollaboration === true && (preset !== 'gardener' || !scopeCheck.allowCoordination)) return { ok: false, reason: 'Only the garden owner or a project admin may grant collaboration coordination.' }; // CHANGE
+        if (source.coordinateCollaboration === true && (preset !== 'gardener' || !scopeCheck.allowCoordination)) return { ok: false, reason: usesProjectOwnership() ? 'Only Project Owners can grant collaboration coordination.' : 'Only the garden owner or a project admin may grant collaboration coordination.' }; // CHANGE
         const capabilities = normalizeCapabilities(source.coordinateCollaboration === true ? [window.TrellisPermissionCore.COORDINATE] : [], preset); // CHANGE
         const code = makeInviteCode();
         const codeSalt = makeId(INVITE_CODE_SALT_PREFIX);
@@ -3090,7 +3107,7 @@ Draw.loadPlugin(function (ui) {
         if (!commentChangeAllowed(change)) return false; // CHANGE: authorship and retention apply even to admins and combined metadata edits.
         if (change && change.__trellisUsersActorStamp) return true;
         if (graph.__trellisFieldMetadataChange && change?.constructor?.name === 'mxValueChange') { // NEW: validated field commands may update only their protocol metadata and existing task fields.
-            const allowed = new Set(['trellis_field_object_id', 'trellis_field_versions_json', 'trellis_field_acknowledgments_json', 'workflow_state', 'completed', 'card_note']); // CHANGE: mobile updates use the established Task Manager workflow field.
+            const allowed = new Set(['trellis_field_object_id', 'trellis_field_versions_json', 'trellis_field_acknowledgments_json', 'workflow_state', 'completed', 'card_note', 'trellis_material_usage_json']); // CHANGE: mobile updates use the established Task Manager workflow field.
             const current = change.cell?.value, previous = change.previous; // NEW
             if (current?.nodeType === 1 && previous?.nodeType === 1) { // NEW
                 const names = new Set([...Array.from(current.attributes).map(a => a.name), ...Array.from(previous.attributes).map(a => a.name)]); // NEW
@@ -3108,7 +3125,7 @@ Draw.loadPlugin(function (ui) {
         if (circlePolicyAttrs.length && !canConfigurePlantCircleLimits(cell) && !initializesCircleDefaults) return false; // NEW: policy changes are protected at the model boundary.
         if (changedAttrs.indexOf(ATTR_OWNER) >= 0) { // CHANGE: first creator binding is validated again against the original shared policy.
             const prior = permissionTransaction?.before.cells[permissionFacts(cell).key]; // CHANGE
-            return (!prior?.attributes[ATTR_OWNER] && getAttr(cell, ATTR_OWNER) === currentUserId) || canTransferOwnership(cell); // CHANGE
+            return (!isProjectModule(cell) && !prior?.attributes[ATTR_OWNER] && getAttr(cell, ATTR_OWNER) === currentUserId) || canTransferOwnership(cell); // CHANGE
         } // CHANGE
         if (changedAttrs.some(function (attr) { return SCOPE_GRANT_ATTRS.has(attr); })) return canManageScopeGrants(cell);
         if ((name === "mxCellAttributeChange" || name === "mxValueChange") && PROTECTED_ATTRS.has(String(change.key || "")) && !canManageAccess(cell)) return false;
@@ -3141,6 +3158,9 @@ Draw.loadPlugin(function (ui) {
         if (name === "mxValueChange" && protectedAttrsChanged(change)) return canManageAccess(cell);
         if ((name === "mxCellAttributeChange" || name === "mxValueChange") && isTaskCard(cell)) {
             if (changedAttributeNames(change).some(function (attr) { return TASK_ASSIGNMENT_ATTRS.has(attr); })) return hasCapability(cell, CAP_MANAGE_SCOPE_CONTENT);
+            if (changedAttributeNames(change).includes('trellis_material_plan_json')) return isProjectOwner();
+            if (changedAttributeNames(change).includes('trellis_material_usage_json') &&
+                changedAttributeNames(change).every(key => ['workflow_state','completed','trellis_material_usage_json','status','assigned_day','incomplete_day','manual_staged','scheduler_dates_locked'].includes(key))) return canMoveTask(cell);
             return isTaskDetailOnlyChange(change) ? canEditTaskDetails(cell) : hasCapability(cell, CAP_MANAGE_SCOPE_CONTENT);
         }
         if (isCreatedPlantingInitializationChange(change, context)) return true;
@@ -3888,18 +3908,35 @@ Draw.loadPlugin(function (ui) {
 
     function appendSessionSection(parent) { // CHANGE
         const text = document.createElement('div'), user = currentUser(); // CHANGE
-        text.textContent = user ? user.name + ' (' + (user.admin ? 'admin' : 'regular') + ')' : 'No active project membership'; // CHANGE
+        text.textContent = user ? user.name + ' (' + (user.admin ? usesProjectOwnership() ? 'Project Owner' : 'admin' : 'regular') + ')' : 'No active project membership'; // CHANGE
         parent.appendChild(text); // CHANGE
     } // CHANGE
+
+    function confirmProjectOwnership(user) {
+        const snapshot = acceptedPermissionSnapshot(() => permissionSnapshotFor([], false));
+        const review = window.TrellisPermissionCore.ownershipReview(snapshot,user.id,nowMs());
+        if (!review) { showStatus('Review the current project membership before changing ownership.'); return false; }
+        if (user.admin && !review.remainingOwners.length) { showStatus('Make another active member a Project Owner first.'); return false; }
+        const title = user.admin ? 'Remove ownership from ' + user.name + '?' : 'Make ' + user.name + ' a Project Owner?';
+        const note = user.admin ? 'They will lose owner access to inventory, orders, the Year Plan and Exchange. Separate grants remain in effect.' :
+            'They will have full access to members, every garden, inventory, orders, the Year Plan and Exchange. Other projects remain private.';
+        const rows = review.scopes.map(scope => scope.name + ' · ' + scope.role + ' (' +
+            [...new Set(scope.sources.map(source => source.preset || source.kind))].join(', ') + ')');
+        const owners = [...review.remainingOwners,...(user.admin ? [] : [user.name])].join(', ');
+        return window.confirm([title,note,'Project Owners after this change · ' + owners,
+            rows.length ? 'Separate access retained' : 'No separate area grants.', ...rows].join('\n'));
+    }
 
     function appendAdminUserRow(parent, user) {
         const row = document.createElement("div");
         row.style.cssText = "display:grid;grid-template-columns:minmax(80px,1fr) auto auto;gap:6px;align-items:center;padding:3px 0;";
-        row.appendChild(document.createTextNode(user.name + (user.admin ? " - admin" : "") + (user.disabled ? " - disabled" : "")));
-        const adminToggle = makeButton(user.admin ? "Regular" : "Admin", function () {
+        row.appendChild(document.createTextNode(user.name + (user.admin ? usesProjectOwnership() ? " - Project Owner" : " - admin" : "") + (user.disabled ? " - disabled" : "")));
+        const shared = usesProjectOwnership();
+        const adminToggle = makeButton(shared ? user.admin ? 'Remove ownership' : 'Make Project Owner' : user.admin ? "Regular" : "Admin", function () {
+            if (shared && !confirmProjectOwnership(user)) return;
             const result = setUserAdmin(user.id, !user.admin);
             if (!result.ok) showStatus(result.reason);
-        }, "neutral", (user.admin ? 'Remove administrator privileges from ' : 'Grant administrator privileges to ') + user.name + '.'); // CHANGE: explicit action tooltip.
+        }, "neutral", (shared ? user.admin ? 'Remove project ownership from ' : 'Give full project ownership to ' : user.admin ? 'Remove administrator privileges from ' : 'Grant administrator privileges to ') + user.name + '.'); // CHANGE: explicit action tooltip.
         const disableToggle = makeButton(user.disabled ? "Review & reactivate" : "Suspend", function () { // CHANGE
             const result = user.disabled ? showReactivationReview(user.id) : setUserDisabled(user.id, true); // CHANGE
             if (!result.ok) showStatus(result.reason);
@@ -3932,13 +3969,13 @@ Draw.loadPlugin(function (ui) {
 
     /** Inventory, Exchange and CSA management follow garden ownership; legacy grants confer no authority. */ // CHANGE
     function appendExchangeGrants(host, garden, userId) { // CHANGE
-        if (!isGardenModule(garden) || getAttr(garden, 'trellis_owner_user_id', '') !== userId) return; // CHANGE
+        if (!isGardenModule(garden) || usesProjectOwnership() || getAttr(garden, 'trellis_owner_user_id', '') !== userId) return; // CHANGE
         const note = document.createElement('div'); note.textContent = 'Garden owner · manages inventories, Exchange and CSA'; note.style.fontSize = '12px'; host.appendChild(note); // CHANGE
     } // CHANGE
 
     /** Keep the opt-in on a personal Gardener grant and preserve its other explicit permissions. */ // CHANGE
     function appendCoordinationGrant(host, garden, userId, grant) { // CHANGE
-        if (!grant || grant.derived || grant.preset !== 'gardener' || !canManageGardenCoordination(garden)) return; // CHANGE
+        if (usesProjectOwnership() || !grant || grant.derived || grant.preset !== 'gardener' || !canManageGardenCoordination(garden)) return; // CHANGE
         const capability = window.TrellisPermissionCore.COORDINATE; // CHANGE
         const label = document.createElement('label'), input = document.createElement('input'); // CHANGE
         label.style.cssText = 'display:block;padding:4px 0;font-size:12px;'; // CHANGE
@@ -4213,7 +4250,7 @@ Draw.loadPlugin(function (ui) {
 
     function setRoleCardSecondaryTeam(roleCard, teamCell, checked) {
         if (!isRoleCard(roleCard) || !isActiveTeamSection(teamCell) || isUnassignedTeamSection(teamCell)) return { ok: false, reason: "Select an active named team." }; // NEW
-        if (!canManageTeamMembership(roleCard)) return { ok: false, reason: 'Only project admins and this garden’s owners or managers may change team membership.' }; // CHANGE
+        if (!canManageTeamMembership(roleCard)) return { ok: false, reason: usesProjectOwnership() ? 'Only Project Owners and area coordinators may manage this team.' : 'Only project admins and this garden’s owners or managers may change team membership.' }; // CHANGE
         graph[INTERNAL_FLAG] = true; // NEW
         model.beginUpdate(); // NEW
         try { // NEW
@@ -4493,7 +4530,7 @@ Draw.loadPlugin(function (ui) {
         const owner = userById(summary.ownerUserId);
         const ownerText = document.createElement("div");
         ownerText.style.cssText = "color:var(--trellis-surface-muted,#4B5563);margin:4px 0;"; // CHANGE: shared dialog colors retain original fallbacks outside panels.
-        ownerText.textContent = "Owner: " + (owner ? owner.name : (summary.ownerUserId || "none"));
+        ownerText.textContent = isProjectModule(cell) ? "Managed by Project Owners" : "Owner: " + (owner ? owner.name : (summary.ownerUserId || "none"));
         box.appendChild(ownerText);
         if (!summary.canManageScopeGrants && !(isRoleCard(cell) && summary.canManageTeamMembership)) { // CHANGE
             const caps = document.createElement("div");
@@ -4526,7 +4563,7 @@ Draw.loadPlugin(function (ui) {
             listUsers().filter(function (user) { return !user.disabled; }).forEach(function (user) {
                 const option = document.createElement("option");
                 option.value = user.id;
-                option.textContent = user.name + (user.admin ? " (admin)" : "");
+                option.textContent = user.name + (user.admin ? usesProjectOwnership() ? " (Project Owner)" : " (admin)" : "");
                 ownerSelect.appendChild(option);
             });
             ownerSelect.value = summary.ownerUserId || "";
@@ -4552,7 +4589,7 @@ Draw.loadPlugin(function (ui) {
             listUsers().filter(function (user) { return !user.disabled; }).forEach(function (user) {
                 const option = document.createElement("option");
                 option.value = user.id;
-                option.textContent = user.name + (user.admin ? " (admin)" : "");
+                option.textContent = user.name + (user.admin ? usesProjectOwnership() ? " (Project Owner)" : " (admin)" : "");
                 select.appendChild(option);
             });
             select.value = getAttr(cell, ATTR_ROLE_USER) || "";
@@ -5126,7 +5163,7 @@ Draw.loadPlugin(function (ui) {
                     (source.key !== key ? ' via ' + source.label : '');
             }
             if (source.kind === 'inherited') return 'Inherited from ' + source.label;
-            return { administrator: 'Project administrator', ownership: 'Owner', open: 'Open access', individual: 'Individual' }[source.kind];
+            return { administrator: usesProjectOwnership() ? 'Project Owner' : 'Project administrator', ownership: 'Owner', open: 'Open access', individual: 'Individual' }[source.kind];
         });
         return access.label + (sources.length ? ' · ' + [...new Set(sources)].join(', ') : '');
     }
@@ -6142,7 +6179,7 @@ Draw.loadPlugin(function (ui) {
             if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent("trellisUsersSessionChanged"));
         },
         isLoggedIn,
-        isAdmin,
+        isAdmin, usesProjectOwnership, isProjectOwner, managesGarden,
         canEditCell, canReportObservation, // CHANGE
         canAddCell,
         canDeleteCell,

@@ -9,6 +9,7 @@ export function directoryRenderer(t) {
     Object.defineProperties(graph.container,{clientWidth:{value:1000},clientHeight:{value:700}});
     w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get:()=>()=>{}});
     w.eval(read('js/trellis-spatial.js'));
+    w.eval(read('js/trellis-project-access.js'));
     w.eval(read('js/trellis-map-hierarchy.js'));w.eval(read('js/trellis-geographic-core.js'));w.eval(read('js/trellis-geographic-renderer.js'));w.eval(read('js/trellis-geographic.js'));
     const events={};
     let zoom=26, response={communities:[]}, target;

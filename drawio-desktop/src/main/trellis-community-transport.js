@@ -13,6 +13,7 @@ import path from 'node:path'; // NEW
 import { SYNC_PROTOCOL, canonical, digest, makeId, safeId, signRecord, verifyRecord, activeAdmin, hasCanvasAccess, inspectDiagram, activeAccessTeams } from './trellis-share-protocol.js'; // CHANGE
 import { COMMUNITY_VERSION, COMMUNITY_PRESETS, verifyGardenEvidence, prepareGardenEvidence, evidenceSigner, communityHash } from './trellis-community-protocol.js'; // CHANGE
 import { projectName } from './trellis-project-naming.js'; // NEW
+import { acceptedRoles } from './trellis-project-roles.js';
 import { cityRecord, projectSummary } from './trellis-project-summary.js'; // NEW
 import { createCommunityCoordinator } from './trellis-community-coordinator.js'; // NEW
 import { createMemberMessageArchive, memberPrincipals, memberProjectGroup } from './trellis-member-messages.js'; // NEW
@@ -252,7 +253,7 @@ export function createCommunityTransport(context) { // NEW
         locations.locationsComplete=locations.moduleCities.length===locations.gardenModuleCount;
         const retiredSigners = []; // CHANGE: checkpoint-covered community acceptance removes the need for lifetime per-author journal IDs.
         const acceptedState = await collaborationStore(canvas).snapshot(), acceptedJournal = journalState(acceptedState); // CHANGE
-        const fields = { ...(acceptedState.exchangeRecords?.['farm-settings'] ? { fulfillment: acceptedState.exchangeRecords['farm-settings'].farm } : {}), journal: { journalProtocol: 1, journalPublishedRoot: acceptedJournal.journalPublishedRoot, journalPublishedCount: acceptedJournal.journalPublishedCount }, ...(acceptedState.eventsProtocol ? { events: eventsPublicState(acceptedState) } : {}), schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(mapPreviews.length ? {mapPreviews} : {}), ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, ...(locations.projectImages ? { projectImages: COMMUNITY_VERSION >= 3 ? await publicProjectImages(locations.projectImages, collaborationStore(canvas).proofRepository) : locations.projectImages } : {}), userCount: locations.userCount, plantingCount: locations.plantingCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, ...(coordinatorEndpointRef ? { coordinatorEndpointRef } : {}), deleted: false }; // CHANGE: publish only the event discovery root, never private manager or roster roots.
+        const fields = { ...(state.store.projectOwnership === 1 ? { projectOwnership: 1 } : {}), ...(acceptedState.exchangeRecords?.['farm-settings'] ? { fulfillment: acceptedState.exchangeRecords['farm-settings'].farm } : {}), journal: { journalProtocol: 1, journalPublishedRoot: acceptedJournal.journalPublishedRoot, journalPublishedCount: acceptedJournal.journalPublishedCount }, ...(acceptedState.eventsProtocol ? { events: eventsPublicState(acceptedState) } : {}), schema: COMMUNITY_VERSION, kind: 'garden-evidence', descriptor, binding: association, ...(mapPreviews.length ? {mapPreviews} : {}), ...(backupApproval ? { backupApproval } : {}), name: projectName(state) || canvas.projectName || canvas.label, members, exchangeScopes, coordination, retiredSigners, ...(locations.projectImages ? { projectImages: COMMUNITY_VERSION >= 3 ? await publicProjectImages(locations.projectImages, collaborationStore(canvas).proofRepository) : locations.projectImages } : {}), userCount: locations.userCount, plantingCount: locations.plantingCount, moduleCities: locations.moduleCities, gardenModuleCount: locations.gardenModuleCount, locationsComplete: locations.locationsComplete, ...(coordinatorEndpointRef ? { coordinatorEndpointRef } : {}), deleted: false }; // CHANGE: publish only the event discovery root, never private manager or roster roots.
         if (previous && canonical({ ...previous.payload, revision: 0 }) === canonical({ ...fields, revision: 0 })) { if (canonical(await optional(path.join(area(canvas), 'evidence.json')).catch(() => null)) !== canonical(previous)) await publishGardenRecord(canvas, 'evidence.json', previous); return previous; } // CHANGE: repair tampering without rewriting unchanged evidence on every poll.
         const record = signRecord({ ...fields, revision: (previous?.payload.revision || 0) + 1 }, context.keys().privateKey); // NEW
         await writeAtomic(evidencePath(canvas), JSON.stringify(record)); await publishGardenRecord(canvas, 'evidence.json', record); return record; // CHANGE
@@ -331,9 +332,9 @@ export function createCommunityTransport(context) { // NEW
     } // NEW
     /** Called inside accepted preparation: use the supplied snapshot rather than reentering the project queue. */ // CHANGE
     async function workspaceRecipients(canvas, snapshot, identityId) { // CHANGE
-        const parsed = inspectDiagram(snapshot.xml), own = await endpoint(), result = [], priorHeads = Object.values(snapshot.exchangeRecords || {}).filter(head => head.type === 'owner-workspace' && head.workspace.ownerIdentityId === identityId); // CHANGE
+        const parsed = inspectDiagram(snapshot.xml), shared = snapshot.ownerWorkspaceProtocol === 3, own = await endpoint(), result = [], priorHeads = Object.values(snapshot.exchangeRecords || {}).filter(head => head.type === 'owner-workspace' && (shared || head.workspace.ownerIdentityId === identityId)); // CHANGE
         for (const member of canvas.members) { // CHANGE
-            if (!parsed.store.users?.some(user => user.id === member.userId && user.portableIdentityId === identityId && !user.disabled && hasCanvasAccess(parsed, user.id))) continue; // CHANGE
+            if (!parsed.store.users?.some(user => user.id === member.userId && (shared ? user.admin && user.portableIdentityId : user.portableIdentityId === identityId) && !user.disabled && hasCanvasAccess(parsed, user.id))) continue; // CHANGE
             const prior = priorHeads.flatMap(head => head.ownerEndpoints).find(endpoint => endpoint.payload.deviceId === member.deviceId); // CHANGE
             const candidate = member.deviceId === own.payload.deviceId ? own : await optional(path.join(area(canvas), 'endpoints', safeId(member.deviceId) + '.json')) || prior; // CHANGE: a missing transport hint does not revoke an accepted, still-approved owner endpoint.
             if (!candidate || candidate.payload?.deviceId !== member.deviceId || candidate.payload?.publicKey !== member.publicKey || candidate.payload?.kind !== 'community-endpoint' || !verifyRecord(candidate, member.publicKey)) continue; // CHANGE
@@ -469,7 +470,7 @@ export function createCommunityTransport(context) { // NEW
             if (!verifyRecord(applied.receipt, applied.evidence.payload.descriptor.coordinatorPublicKey) || applied.receipt.payload.requestId !== request.payload.id) throw new Error('Invalid durable access receipt.'); // NEW
             const active = state.store.users.find(u => u.id === applied.receipt.payload.workerId && u.portableIdentityId === request.payload.actorIdentityId && !u.disabled); // NEW
             if (!active || !hasCanvasAccess(state, active.id)) throw new Error('This request was already applied and access later changed. Submit a fresh request.'); // NEW
-            await configureCanvas(canvas); return { ok: true, descriptor: await context.descriptor(canvas.shareId), workerId: active.id }; // NEW
+            await configureCanvas(canvas); return { ok: true, descriptor: await context.descriptor(canvas.shareId), workerId: active.id, viewerRole: acceptedRoles(canvas, await collaborationStore(canvas).snapshot(), Date.now())(active.id) }; // NEW
         } // NEW
         if (request.payload.schema !== COMMUNITY_VERSION || request.payload.kind !== 'access-request' || request.payload.data.shareId !== canvas.shareId || request.payload.data.diagramId !== canvas.diagramId || decision.payload.kind !== 'access-decision') throw new Error('Garden access request context does not match.'); // NEW
         const currentBootstrap = await optional(path.join(area(canvas), 'bootstrap.json')), pinnedHash = input.communityGenesisHash || input.communityProof?.genesisHash || currentBootstrap?.payload?.data?.entry?.genesisHash; // CHANGE: a retained request selects its original accepted association even after the garden moves.
@@ -505,7 +506,7 @@ export function createCommunityTransport(context) { // NEW
         await refresh(canvas); // NEW
         const descriptor = await context.descriptor(canvas.shareId), proof = await optional(path.join(area(canvas), 'evidence.json')); // NEW
         await writeImmutable(grantPath, { receipt: await sign({ schema: COMMUNITY_VERSION, kind: 'access-applied', requestId: request.payload.id, workerId: user.id }), evidence: proof }); // NEW
-        return { ok: true, descriptor, workerId: user.id }; // CHANGE
+        return { ok: true, descriptor, workerId: user.id, viewerRole: acceptedRoles(canvas, accepted, Date.now())(user.id) }; // CHANGE
     } // NEW
     /** Retain a signed tombstone outside folders that Trash or purge can move/remove. */ // NEW
     async function retire(canvas) { // CHANGE

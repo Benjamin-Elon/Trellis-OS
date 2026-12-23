@@ -10,7 +10,10 @@
         while(index>0 && zoom<thresholds[index-1]-(previous==null?0:.15)) index--;
         return index;
     }
-    function build({items,projects,communities,blocked,locate=()=>({})},id,title) {
+    function build(state,id,title) {
+        const {items,blocked,locate=()=>({})}=state;
+        const view=root.TrellisProjectAccess?.mapView(state,id) || state;
+        const {projects,communities}=view;
         const sources=new Map(), memberships=new Map();
         for (const c of communities) if (c.joined!==false) for (const p of c.gardens) {
             if (!memberships.has(p.diagramId) || p.joined) memberships.set(p.diagramId,c);
@@ -19,7 +22,7 @@
         }
         for (const p of projects) if (!blocked?.has(p.diagramId) && !p.departing && p.available && Array.isArray(p.mapGardens))
             sources.set(p.diagramId,{name:p.name,points:p.mapGardens});
-        if (!blocked?.has(id)) sources.set(id,{name:title,points:items.filter(i=>i.a).map(i=>({...i.a,name:i.name,item:i}))});
+        if (view.includeCurrent!==false && !blocked?.has(id)) sources.set(id,{name:title,points:items.filter(i=>i.a).map(i=>({...i.a,name:i.name,item:i}))});
         const tree={key:'',children:new Map()},levels=kinds.map(()=>[]);
         function child(parent,depth,key,name) {
             const part=JSON.stringify([depth,key]);
@@ -51,11 +54,20 @@
                 }
                 const project=child(parent,4,diagramId,source.name);
                 project.diagramId=diagramId;
+                const row=view.entries?.get(diagramId);
+                if (row && (row.projectOwnership===1 || row.accessRole)) {
+                    project.accessLabel=root.TrellisProjectAccess.label(row);
+                    project.verified=root.TrellisProjectAccess.verified(row);
+                }
                 project.independent=!community;
                 project.current=diagramId===id && !blocked?.has(diagramId);
                 const identity=item?.key ?? (item?.cell?.id!=null ?
                     [item.page?.getId?.()??item.page?.id??'',item.cell.id] : [source.published?'public':'saved',i,lng,lat]);
                 const garden=child(project,5,identity,point.name||source.name+' · Garden '+(i+1));
+                if (project.accessLabel) {
+                    garden.accessLabel=project.accessLabel;
+                    garden.verified=project.verified;
+                }
                 garden.item=item;
                 if (!source.published && !item && point.corners?.length===4) garden.corners=point.corners;
                 garden.published=!!source.published;

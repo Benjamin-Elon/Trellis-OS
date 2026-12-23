@@ -627,7 +627,8 @@ export function createAlertsUI({ // NEW
     const linked = current()?.work.observations?.tasks.find(item => item.id === task.id), // NEW
       object = linked && objectFor(linked.source.objectId), // NEW
       item = object?.comments.find(item => item.id === linked.source.alertId && item.isAlert && item.resolvedAt === null); // NEW
-    if (!item) return complete(); // NEW
+    const materials = task.materials || [];
+    if (!item && !materials.length) return complete(); // NEW
     const dialog = node('dialog'), // NEW
       resolve = node('input'), // NEW
       remove = node('input'), // NEW
@@ -639,19 +640,36 @@ export function createAlertsUI({ // NEW
       removal = node('label', 'Also remove this task'); // NEW
     resolution.prepend(resolve); // NEW
     removal.prepend(remove); // NEW
-    dialog.append(resolution, removal, node('small', 'Leave removal unchecked to keep its history.')); // NEW
+    const inputs = materials.map(line => {
+      const label = node('label', line.name + ' · Amount used (' + line.unit + ')'), input = node('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = line.unit === 'each' ? '1' : 'any';
+      input.required = true;
+      input.value = task.progress.usage?.find(r => r.id === line.id)?.amount ?? line.amount;
+      label.append(input, node('small', line.amount + ' ' + line.unit + ' planned'));
+      dialog.append(label);
+      return input;
+    });
+    if (item) dialog.append(resolution, removal, node('small', materials.length ?
+      'Sync material usage before removing this task.' : 'Leave removal unchecked to keep its history.')); // NEW
     resolve.onchange = () => { // NEW
-      remove.disabled = !resolve.checked || !linked.canDelete; // NEW
+      remove.disabled = !!materials.length || !resolve.checked || !linked.canDelete; // NEW
       if (remove.disabled) remove.checked = false; // NEW
     }; // NEW
     const accept = button('Complete task', async () => { // NEW
       accept.disabled = true; // NEW
       try { // NEW
-        const commands = [{ // NEW
+        const usage = materials.map(({id,unit},index) => {
+          if (!inputs[index].checkValidity()) throw Error('Check the amount used for ' + materials[index].name + '.');
+          return { id, unit, amount:inputs[index].valueAsNumber };
+        });
+        const commands = [{
           taskId: task.id, // NEW
           field: 'progress', // NEW
           value: { // NEW
-            state: 'DONE', // NEW
+            state: 'DONE',
+            ...(usage.length ? {usage} : {}),
             completedDay: context().day() // NEW
           } // NEW
         }]; // NEW

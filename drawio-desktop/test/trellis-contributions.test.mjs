@@ -61,6 +61,16 @@ test('tenths of a percentage point, minor units, half-up rounding and local mont
     assert.equal(period(Date.parse('2026-04-01T00:00Z'),'America/New_York'),'2026-03');
 });
 
+test('republishing a farm share does not transfer the original seller’s personal revenue', async () => {
+    const api = exchange('alice'), sources = contributionSources(api);
+    api.record.season.owner = 'alice';
+    api.record.season.operator = 'bob';
+    const target = { type: 'csa', seasonId: 'farm', enrollmentId: 'e' };
+    await assert.rejects(sources.current(target, 'bob'));
+    assert.deepEqual((await sources.list('bob')).items, []);
+    assert.equal((await sources.current(target, 'alice')).total, 50000);
+});
+
 test('the seller alone can record completed sales, CSA increases only affect future quoted pickups',async()=>{
     const api=exchange('alice'),sources=contributionSources(api);
     const target={type:'seeds',agreementId:'seed'};

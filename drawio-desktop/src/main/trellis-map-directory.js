@@ -13,6 +13,7 @@ function projectCommunity(entry, current, identityId, authorized) {
             proof.binding.generation !== garden.bindingGeneration) continue;
         const actor = proof.members.find(member => member.identityId === identityId);
         row.gardens.push({
+            ...(proof.projectOwnership === 1 ? { projectOwnership: 1, membershipVersion: proof.descriptor?.membershipVersion || 0 } : {}),
             diagramId: garden.anchor.diagramId, name: proof.name || garden.name,
             ...(actor && garden.description ? { description: garden.description } : {}),
             bindingGeneration: garden.bindingGeneration, joined: !!actor, canAdminister: !!actor?.admin,
@@ -25,6 +26,7 @@ function projectCommunity(entry, current, identityId, authorized) {
 /** A retained publication never grants access, even if the reader previously administered that project. */
 function retained(row) {
     return { ...row, gardens: row.gardens.filter(g => g.mapPreviews.length).map(g => ({
+        ...(g.projectOwnership === 1 ? { projectOwnership: 1, retained: true } : {}),
         diagramId: g.diagramId, name: g.name, bindingGeneration: g.bindingGeneration,
         mapPreviews: g.mapPreviews, joined: false, canAdminister: false
     })) };

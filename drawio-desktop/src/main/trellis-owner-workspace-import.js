@@ -14,12 +14,13 @@ export function bindLocalOwner(parsed, owner, diagramId) { // CHANGE
     const layer = parsed.cells.find(cell => cell.parentId === '0') || parsed.cells[0]; if (!layer) throw new Error('The file has no project layer.'); // CHANGE
     for (const cell of parsed.cells) { // CHANGE
         cell.node.removeAttribute(LOCAL_WORKSPACE_ATTR); cell.node.removeAttribute('trellis_users_json'); // CHANGE
-        if (cell.node.hasAttribute('trellis_owner_user_id') || cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1') cell.node.setAttribute('trellis_owner_user_id', user.id); // CHANGE
+        if (cell.node.getAttribute('garden_module') === '1' || cell.node.getAttribute('trellis_garden_module') === '1' || cell.node.getAttribute('trellis_garden_module_id')) cell.node.removeAttribute('trellis_owner_user_id');
+        else if (cell.node.hasAttribute('trellis_owner_user_id')) cell.node.setAttribute('trellis_owner_user_id', user.id); // CHANGE
         if (cell.node.hasAttribute('trellis_access_grants_json')) cell.node.setAttribute('trellis_access_grants_json', '[]'); // CHANGE: a local file cannot assert managed grants.
     } // CHANGE
-    layer.node.setAttribute('trellis_users_json', JSON.stringify({ schemaVersion: 1, usersEnabled: true, users: [user], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] })); // CHANGE
+    layer.node.setAttribute('trellis_users_json', JSON.stringify({ schemaVersion: 1, projectOwnership: 1, usersEnabled: true, users: [user], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] })); // CHANGE
     layer.node.setAttribute('trellis_history_id', diagramId); // CHANGE
-    workspace = { ...workspace, scope: { projectId: diagramId, ownerIdentityId: owner.identityId } }; // CHANGE
+    workspace = { ...workspace, scope: { projectId: diagramId, projectOwnership: 1 } }; // CHANGE
     workspace.procurement.catalogues = workspace.procurement.catalogues.map(catalogue => ({ ...catalogue, projectId: diagramId, owner: owner.identityId, scope: 'project' })); // NEW: standalone setup explicitly binds its own catalogue authorship to the verified project owner.
     return { user, workspace }; // CHANGE
 } // CHANGE

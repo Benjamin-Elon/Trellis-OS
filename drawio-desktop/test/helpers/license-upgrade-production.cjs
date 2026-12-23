@@ -101,7 +101,7 @@ async function run(window, until) {
         await evaluate("TrellisGardenHome.showProjects(smokeUi,{focus:'create'});void 0");
         await wait(`(()=>{
             const home = smokeUi.__trellisGardenHome;
-            if (!home.creationForm?.isConnected) home.projectsRoot?.querySelector('[data-quickstart-project-kind=private]:not(:disabled)')?.click();
+            if (!home.creationForm?.isConnected) home.projectsRoot?.querySelector('[data-quickstart-project-kind=project]:not(:disabled)')?.click();
             return !!home.creationForm?.isConnected;
         })()`, 'create garden');
         await evaluate(`(()=>{

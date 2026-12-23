@@ -13,7 +13,7 @@ function createFixture(t, users = {}, file = { __trellisDisplayName: "Benny’s 
     t.after(() => dom.window.close());
     const source = fs.readFileSync(dashboardPath, 'utf8');
     const start = source.indexOf('    function closeShareDialog(dialog,'); // CHANGE
-    const end = source.indexOf('    async function openShareGardenCanvasDialog()', start);
+    const end = source.indexOf('    async function openShareGardenCanvasDialog(', start);
     assert.ok(start >= 0 && end > start, 'Production share dialog builders must exist');
     const eventStart = source.indexOf('    function stopToolbarNativeControlEvent(evt)');
     const eventEnd = source.indexOf('    function taskManagerApi()', eventStart);

@@ -33,6 +33,10 @@ test('backup readiness requires a fresh matching nonce and expires independently
     for (let i = 0; i < 20; i++) { if (await fs.stat(path.join(root, 'availability-responses/A/B.json')).then(() => true, () => false)) break; await new Promise(resolve => setTimeout(resolve, 10)); } // NEW
     for (let i = 0; i < 80 && !owner.readyDevices().length; i++) { await owner.pulse(); if (!owner.readyDevices().length) await new Promise(resolve => setTimeout(resolve, 10)); } assert.deepEqual(owner.readyDevices(), ['B']); // NEW // NEW
     for (let i = 0; i < 80 && !observer.readyDevices().length; i++) { await observer.pulse(); if (!observer.readyDevices().length) await new Promise(resolve => setTimeout(resolve, 10)); } assert.deepEqual(observer.readyDevices(), ['B']); assert.equal(checks, 1, 'Observers share one readiness verification for the same accepted state.'); // NEW
+    const position = { epoch: f.state.epoch, sequence: f.state.sequence, hash: f.state.headHash };
+    assert.deepEqual(owner.readyDevices(position), ['B']);
+    assert.deepEqual(owner.readyDevices({ ...position, sequence: position.sequence + 1 }), []);
+    assert.deepEqual(owner.readyDevices({ ...position, hash: '0'.repeat(64) }), []);
     time += 10001; assert.deepEqual(owner.readyDevices(), []); // NEW
     await owner.probeAvailability(new Set(['B'])); await owner.pulse(f.state); assert.deepEqual(owner.readyDevices(), [], 'A previous signed reply cannot answer a fresh challenge.'); // NEW
     await backup.pulse(f.state); for (let i = 0; i < 80 && !owner.readyDevices().length; i++) { await new Promise(resolve => setTimeout(resolve, 10)); await owner.pulse(f.state); } assert.deepEqual(owner.readyDevices(), ['B']); // NEW

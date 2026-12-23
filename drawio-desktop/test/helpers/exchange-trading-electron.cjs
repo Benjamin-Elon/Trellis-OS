@@ -29,6 +29,7 @@ app.whenReady().then(async () => { // CHANGE
             window.button=text=>[...document.querySelectorAll('button')].find(node=>node.textContent===text); // CHANGE
             window.field=text=>[...document.querySelectorAll('label')].find(node=>node.querySelector('span')?.textContent===text)?.querySelector('select,input,textarea');void 0; // CHANGE
         `); // CHANGE
+        await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-garden-picker.js'), 'utf8'));
         for (const name of ['Trellis_Seeds_Core.js', 'Trellis_Exchange_Core.js', 'Trellis_Inventories.js']) await run(fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins', name), 'utf8')); // CHANGE
         await run('TrellisInventories.openExchange({seeds:true});void 0;'); await waitFor("!!field('Community')", 'community control'); // CHANGE
         await run("field('Community').value='community';field('Community').dispatchEvent(new Event('change'));void 0;"); await waitFor("!!button('Offer: Basil · 12 seeds · North district')", 'public listing'); // CHANGE

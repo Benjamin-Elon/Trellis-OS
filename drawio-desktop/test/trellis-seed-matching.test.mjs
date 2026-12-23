@@ -18,6 +18,23 @@ function workspace(){
     w.seeds=S.normalize({...w.seeds,initialized:true,items:[{...roma,seeds:200},{...alt,seeds:100},{...carrot,seeds:620}]});
     return w;
 }
+test('unified projected purchases include only the unscheduled published balance once',()=>{
+    const w=workspace();
+    w.plans[2027]={year:2027,crops:[{...roma,seedsReq:100,method:'direct_sow.field'}]};
+    w.seeds.items.find(r=>r.varietyRef==='roma').seeds=20;
+    const requirements=[{name:'Tomato',id:'scheduled',gardenKey:'bed',section:'seeds',unit:'seed',ref:'tomato',varietyRef:'roma',quantity:60}];
+    const rows=M.annual({workspace:w,year:2027,references:refs,requirements});
+    M.purchasing(rows,requirements,true);
+    M.purchasing(rows,requirements,true);
+    assert.deepEqual(requirements.map(r=>r.quantity),[60,40]);
+    const bill=P.bom(w.procurement,requirements,[],P.balances(w));
+    assert.equal(bill.rows.reduce((n,r)=>n+r.needed,0),80);
+    const empty=[];
+    M.purchasing(M.annual({workspace:w,year:2027,references:refs,requirements:empty}),empty,true);
+    assert.equal(empty[0].quantity,100);
+    assert.equal(empty[0].garden,'Published Year Plan');
+});
+
 const assigned=w=>W.edit(w,{kind:'seeds.allocate',year:2027,data:{target:roma,source:alt,seeds:100}},refs);
 const source={diagramId:'neighbor',gardenId:'g'}, garden={diagramId:'project',gardenId:'home'};
 const trade={id:'agreed',partyGardens:{alice:[garden]},status:'accepted',lines:[{...roma,from:source,to:garden,seeds:100}],handovers:[],receipts:[]};

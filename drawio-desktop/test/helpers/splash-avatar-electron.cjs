@@ -132,6 +132,7 @@ app.whenReady().then(async () => { // NEW
         for (const implementation of ['source', 'bundle']) { // NEW
             await win.loadURL(pathToFileURL(path.join(output, implementation + '.html')).href); // NEW
             await run('window.Draw={loadPlugin(){}};' + (fs.readFileSync(path.join(__dirname, '../../drawio/src/main/webapp/js/trellis-personal-preferences.js'), 'utf8') + '\n' + fs.readFileSync(path.join(project, 'drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_UI_Cleanup.js'), 'utf8'))); // NEW
+            await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-content-policy.js'), 'utf8'));
             await run(fs.readFileSync(path.join(project, 'drawio/src/main/webapp/js/trellis-splash.js'), 'utf8')); // NEW
             await run("(()=>{localStorage.clear();const canvas=document.createElement('canvas');canvas.width=400;canvas.height=200;const ctx=canvas.getContext('2d'),g=ctx.createLinearGradient(0,0,400,200);g.addColorStop(0,'#e13b19');g.addColorStop(.5,'#23ac66');g.addColorStop(1,'#244ac9');ctx.fillStyle=g;ctx.fillRect(0,0,400,200);localStorage.setItem('trellis.splash.avatar.v1',JSON.stringify({version:'1',dataUrl:canvas.toDataURL()}));document.querySelector('.trellis-avatar-wrap').remove();window.avatarSplash=TrellisSplashEnhancements.enhanceSplashDialog({container:document.querySelector('.trellis-splash-root')},{});TrellisSplashEnhancements.decorateOuterDialog({},avatarSplash,{container:document.querySelector('.geDialog'),bg:document.querySelector('.geBackground')});})()"); // NEW
             assert.equal((await rect('.trellis-avatar-control')).width, 58); // NEW
@@ -178,7 +179,7 @@ app.whenReady().then(async () => { // NEW
                 await run("document.querySelector('.trellis-avatar-edit').click()"); // NEW
                 await ready(); // NEW
             } // NEW
-            await run("(()=>{document.querySelector('[data-avatar-action=cancel]').click();const canvas=document.createElement('canvas');canvas.width=400;canvas.height=200;const ctx=canvas.getContext('2d');ctx.fillStyle='rgba(200,40,80,.5)';ctx.fillRect(0,0,400,200);const data=canvas.toDataURL().split(',')[1];window.electron={request(p,done){if(p.action==='getPicturesFolder')done('Pictures');if(p.action==='showOpenDialog')done(['Pictures/transparent.png']);if(p.action==='readFile')done(data);}};document.querySelector('.trellis-avatar-control').click();})()"); // CHANGE: choose a replacement through the resting photo control.
+            await run("(()=>{document.querySelector('[data-avatar-action=cancel]').click();const canvas=document.createElement('canvas');canvas.width=400;canvas.height=200;const ctx=canvas.getContext('2d');ctx.fillStyle='rgba(200,40,80,.5)';ctx.fillRect(0,0,400,200);const data=canvas.toDataURL();window.electron={request(p,done){if(p.action==='getPicturesFolder')done('Pictures');if(p.action==='showOpenDialog')done(['Pictures/transparent.png']);if(p.action==='readPhoto')done(data);}};document.querySelector('.trellis-avatar-control').click();})()");
             await ready(); // NEW
             await drag('[data-avatar-corner=se]', 18, 18); // CHANGE: a new source starts with a centered crop.
             await drag('.trellis-avatar-control', 15, 0); // CHANGE
@@ -224,6 +225,28 @@ app.whenReady().then(async () => { // NEW
             assert.equal(await run("getComputedStyle(document.querySelector('.trellis-avatar-more')).display"), 'none', 'an empty tile has no ellipsis'); // NEW
             assert.equal(await run("document.querySelector('.trellis-avatar-control').classList.contains('trellis-photo-visible')"), false, 'removing a photo also removes its decorative outline'); // NEW
             assert.equal(await run("[...document.querySelectorAll('.trellis-avatar-edit,.trellis-avatar-remove')].every(b=>getComputedStyle(b).display==='none')"), true); // NEW
+            // A real browser FileReader must handle both empty and nonstandard JPEG MIME labels.
+            const bytes = require('./project-images.cjs').noMetadata.toString('base64');
+            await run(`(() => {
+                delete window.electron;
+                const control = document.querySelector('.trellis-avatar-control');
+                const click = HTMLInputElement.prototype.click;
+                HTMLInputElement.prototype.click = function() {
+                    const transfer = new DataTransfer();
+                    transfer.items.add(new File([Uint8Array.fromBase64('${bytes}')], 'Profile.JFIF',
+                        {type: '${implementation === 'source' ? '' : 'image/jpg'}'}));
+                    this.files = transfer.files;
+                    this.dispatchEvent(new Event('change'));
+                };
+                try { control.click(); } finally { HTMLInputElement.prototype.click = click; }
+            })()`);
+            await ready();
+            await run("document.querySelector('[data-avatar-action=save]').click()");
+            assert.equal(await run("avatarProfile.value().avatar.editing.sourceDataUrl"), 'data:image/jpeg;base64,' + bytes);
+            await run("document.querySelector('.trellis-avatar-edit').click()");
+            await ready();
+            assert.equal(await run("document.querySelector('.trellis-avatar-control').trellisAvatarEdit.image.naturalWidth"), 1);
+            await run("document.querySelector('[data-avatar-action=cancel]').click()");
             win.setSize(1100, 900); // NEW
         } // NEW
         console.log('SPLASH_AVATAR_OK ' + output); // NEW

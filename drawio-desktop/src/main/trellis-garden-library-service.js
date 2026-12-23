@@ -22,6 +22,7 @@ import { initializeCopiedSeedInventories } from './trellis-seed-effects.js'; // 
 import { LOCAL_WORKSPACE_ATTR } from './trellis-owner-workspace-import.js'; // NEW: reuse the existing explicit owner-binding and copy/reset formats.
 import { projectLifecycle } from './trellis-project-trash.js'; // NEW
 import { linkedIdentityRevocations } from './trellis-linked-device-revocations.js'; // NEW
+import { currentRole, displayRole } from './trellis-project-roles.js';
 import { createAccessNoticeStore } from './trellis-access-notices.js'; // NEW
 import { currencyCodes, resolveCurrency } from './trellis-exchange-rates.js';
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Seeds_Core.js'; // NEW
@@ -73,11 +74,19 @@ export function createGardenLibraryService({ identities, legacyService, initiali
                     errors?.push('Unsupported project metadata: protocol ' + data.entry.protocolVersion + '. Only protocol 6 using the current contract is supported; existing files and registrations are preserved.'); // CHANGE
                 } // CHANGE
                 const previous = entries.get(data.entry.diagramId); // CHANGE
-                const entry = localOnly ? { ...data.entry, localOnly: true } : data.entry; // CHANGE
+                const entry = localOnly ? { ...data.entry, localOnly: true } : { ...data.entry };
+                // A late name/summary write from a paired device must not roll back a newer role.
+                const role = currentRole(entry, identityId, entry.viewerRole, previous?.viewerRole || null);
+                if (role) entry.viewerRole = role;
+                else delete entry.viewerRole; // CHANGE
                 entries.set(entry.diagramId, previous?.shareId === entry.shareId && previous.starterPending === false && entry.starterPending === true ? { ...entry, starterPending: false } : entry); // CHANGE: completion survives stale metadata publication.
             } catch (error) { if (!errors) throw error; errors.push('Unsupported project metadata: ' + record.payload.id); } // NEW
         }
         return [...entries.values()].filter(entry => includeLocalOnly || !entry.localOnly); // CHANGE
+    }
+    function localRole(entry, daemon, identityId) {
+        const verified = daemon?.libraryAccessEvidence?.({ shareId: entry.shareId, userId: entry.workerId });
+        return currentRole(entry, identityId, verified?.viewerRole);
     }
     async function publish(entry) {
         const session = own(), record = await identities.signAction('garden-record', { entry });
@@ -250,11 +259,18 @@ export function createGardenLibraryService({ identities, legacyService, initiali
             if (local?.retired || local?.fenced) { excludedNotices.add('garden:' + entry.diagramId); continue; } // NEW: explicit project retirement is not an access-revocation observation.
             if (source?.departing) excludedNotices.add('garden:' + entry.diagramId); // NEW
             const verified = !source?.departing && local && !local.localRemoved && (source?.legacy ? legacy : daemon).libraryAccessEvidence?.({ shareId: entry.shareId, userId: entry.workerId }); // CHANGE
+            const role = currentRole(entry, session.identityId, verified?.viewerRole);
             if (verified && typeof verified.accessible === 'boolean' && !local.retired && !local.fenced && !local.localRemoved) { // NEW
                 const displaySummary = verified.accessible ? summary : lastKnownSummary || summary; // NEW
                 noticeDeviceId = verified.deviceId; observations.push({ entityType: 'garden', entityId: entry.diagramId, deviceId: verified.deviceOnly ? verified.deviceId : '', accessible: verified.accessible, evidence: verified.evidence, display: { ...displaySummary, name: entry.name, classification: (verified.accessible ? summary : lastKnownSummary)?.classification || (entry.shared ? 'shared' : 'private'), distanceKm: nearestDistance(reference, displaySummary?.moduleCities) } }); // CHANGE
                 if (verified.accessible && verified.deviceId) observations.push({ ...observations.at(-1), deviceId: verified.deviceId }); // NEW: only verified device restoration clears a device-scoped notice.
             } // NEW
+            if (role?.role === 'none' && verified?.accessible !== false) {
+                observations.push({ entityType: 'garden', entityId: entry.diagramId, deviceId: '', accessible: false,
+                    evidence: role.evidence, display: { ...lastKnownSummary, name: entry.name } });
+                accessRemovedDiagramIds.push(entry.diagramId);
+                continue;
+            }
             if (!source?.departing && (summary?.accessible === false || local?.revoked || local?.state === 'revoked' || verified?.accessible === false)) { if (local?.revoked || local?.state === 'revoked' || verified?.accessible === false || !verified && diagram && !metadataError) accessRemovedDiagramIds.push(entry.diagramId); awaitingRestoration.push(entry); continue; } // CHANGE
             const classification = summary?.classification || (entry.shared ? 'shared' : 'private'); // NEW
             const transport = source?.legacy ? legacy : daemon; // CHANGE
@@ -263,7 +279,11 @@ export function createGardenLibraryService({ identities, legacyService, initiali
             const people = projectPeople(members, session.identityId, transport?.memberConnections?.(), summary?.userCount ?? null); // CHANGE
             const { members: privateMembers, ...publicSummary } = summary || {}; // NEW
             result.push({ ...entry, summary, people, classification, shared: classification === 'shared', starterPending: entry.starterPending === true, source: 'library', userCount: summary?.userCount ?? null, moduleCities: summary?.moduleCities || [], gardenModuleCount: summary?.gardenModuleCount ?? null, locationsComplete: summary?.locationsComplete === true, summaryUpdatedAt: summary?.updatedAt || null, metadataStale: stale, metadataError, distanceKm: nearestDistance(reference, summary?.moduleCities), seeds: local?.seeds ?? null, path: local?.path || null, folderPath: local?.folderPath || null, available: !!local?.available, state: local?.state || 'not-downloaded', reason: local?.reason || (!local?.available ? 'Download from another approved device.' : ''), keepOffline: !!source?.keepOffline }); // CHANGE
+            delete result.at(-1).viewerRole;
+            Object.assign(result.at(-1), summary?.projectOwnership === 1 ? { projectOwnership: 1 } : {}, displayRole(role,
+                !verified?.viewerRole || ['paused', 'unavailable'].includes(transport?.backgroundStatus?.().state)));
             result.at(-1).summary = summary ? publicSummary : null; result.at(-1).departing = !!source?.departing; // CHANGE
+            if (input.scope==='map' && role) result.at(-1).roleMembership = role.evidence.membershipVersion;
             if (input.scope==='map' && diagram && !metadataError && local?.available && !local.localRemoved &&
                 !source?.departing && !local.revoked && !local.pending && !local.pendingTransport &&
                 !['pending','revoked'].includes(local.state) && summary?.accessible &&
@@ -275,7 +295,8 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         if (identities.session()?.identityId !== session.identityId || identities.session()?.generation !== session.generation) throw new Error('The active identity changed while listing projects.'); // NEW
         const notices = await accessNotices.observe(session, observations, current); // NEW
         const noticeResults = accessNotices.publicNotices(notices, { deviceId: noticeDeviceId, exclude: excludedNotices, referenceCity: reference }).filter(n => n.entityType === 'garden'), blocked = new Set(noticeResults.filter(n => !n.restored && !n.inactive).map(n => n.entityId)); // NEW
-        for (const entry of awaitingRestoration.filter(entry => !blocked.has(entry.diagramId))) { // NEW
+        for (const restoredEntry of awaitingRestoration.filter(entry => !blocked.has(entry.diagramId))) { // NEW
+            const { viewerRole, ...entry } = restoredEntry;
             const restored = noticeResults.find(n => n.entityId === entry.diagramId && n.restored && !n.inactive); if (!restored) continue; // NEW
             const classification = restored.display.classification || (entry.shared ? 'shared' : 'private'); // NEW
             result.push({ ...entry, ...restored.display, classification, shared: classification === 'shared', source: 'library', summary: null, people: projectPeople(undefined, session.identityId, null, null), userCount: null, path: null, available: false, state: 'not-downloaded', metadataStale: true, reason: 'Access restored. Download the current garden before opening.' }); // NEW: restored entitlement remains usable while the revoked local projection catches up.
@@ -286,11 +307,18 @@ export function createGardenLibraryService({ identities, legacyService, initiali
     /** Browsing indexes use signed catalog summaries and current local flags; only a selected page opens project documents. */ // NEW
     async function directoryMetadata() { // NEW
         const session = own(), current = await identities.state(session.identityId), errors = [], entries = await catalog(session.identityId, errors, current), retirements = await lifecycle.lifecycleRecords(session.identityId, current), daemon = await identities.transport(session.identityId), registrations = await daemon.listCanvases(), result = []; // NEW
-        for (const entry of entries) { // NEW
+        const notices = accessNotices.publicNotices(await accessNotices.read(session, current), { deviceId: daemon.libraryDevice?.()?.deviceId });
+        const blocked = new Set(notices.filter(n => n.entityType === 'garden' && !n.restored && !n.inactive).map(n => n.entityId));
+        for (const entry of entries) {
             const retirement = projectLifecycle(retirements, entry.diagramId), local = registrations.find(row => row.shareId === entry.shareId), summary = summaries.get(session.identityId + ':' + entry.diagramId) || entry.summary || {}; // NEW
-            if (retirement.state !== 'active' || retirement.pending || local?.localOnly || local?.revoked || local?.retired || local?.fenced || summary.accessible === false) continue; // NEW
-            result.push({ diagramId: entry.diagramId, shareId: entry.shareId, name: summary.name || entry.name, description: summary.description || '', classification: summary.classification || (entry.shared ? 'shared' : 'private'), moduleCities: summary.moduleCities || [], gardenModuleCount: summary.gardenModuleCount ?? null, locationsComplete: summary.locationsComplete === true, userCount: summary.userCount ?? null, joined: true, metadataStale: true }); // NEW
-        } assertIdentitySession(session); return { rows: result, errors }; // NEW
+            if (local?.revoked || summary.accessible === false) blocked.add(entry.diagramId);
+            if (retirement.state !== 'active' || retirement.pending || local?.localOnly || local?.retired || local?.fenced) continue; // NEW
+            if (blocked.has(entry.diagramId)) continue;
+            const verified = local && !local.localRemoved && daemon.libraryAccessEvidence?.({ shareId: entry.shareId, userId: entry.workerId });
+            const role = currentRole(entry, session.identityId, verified?.viewerRole);
+            if (verified?.accessible === false || role?.role === 'none') { blocked.add(entry.diagramId); continue; }
+            result.push({ ...(summary.projectOwnership === 1 ? { projectOwnership: 1 } : {}), ...displayRole(role, !verified?.viewerRole || ['paused', 'unavailable'].includes(daemon.backgroundStatus?.().state)), ...(role ? { roleMembership: role.evidence.membershipVersion } : {}), diagramId: entry.diagramId, shareId: entry.shareId, name: summary.name || entry.name, description: summary.description || '', classification: summary.classification || (entry.shared ? 'shared' : 'private'), moduleCities: summary.moduleCities || [], gardenModuleCount: summary.gardenModuleCount ?? null, locationsComplete: summary.locationsComplete === true, userCount: summary.userCount ?? null, joined: true, metadataStale: true }); // NEW
+        } assertIdentitySession(session); return { rows: result, errors, removedIds: [...blocked].sort() }; // NEW
     } // NEW
     /** Prepare a registered selected garden before the renderer reads its mutable local projection. */ // NEW
     async function prepareOpen(input = {}, _callerId, observation = {}) { // NEW
@@ -394,6 +422,8 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         }
         assertCurrent(); const entry = { ...descriptor, workerId: user.id, shared: !!existing, ownerIdentityId: session.identityId }; // CHANGE
         await setLocalSource(session.identityId, entry.diagramId, { legacy: !!legacyExisting, keepOffline: true }); // CHANGE
+        const role = localRole(entry, daemon, session.identityId);
+        if (role) entry.viewerRole = role;
         await publish(entry);
         if (retirement.state === 'left') await lifecycle.completeRejoin(entry); // NEW
         return { ok: true, entry, path: managed?.diagramPath || input.path };
@@ -410,7 +440,7 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         const savedProfile = identities.getProfile ? await identities.getProfile(session) : { profile: input.projectProfile, revision: null }; assertIdentitySession(session); // NEW
         const projectProfile = globalThis.TrellisPersonalProfile.snapshot(savedProfile.profile || {}); // CHANGE
         timing('profile:ready'); // NEW
-        const store = { schemaVersion: 1, usersEnabled: true, users: [{ id: workerId, name: projectProfile?.displayName || session.username, portableIdentityId: session.identityId, projectProfile, projectProfileRevision: savedProfile.revision || null, admin: true, disabled: false, createdAt: Date.now() }], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] }; // CHANGE: project creators use their Trellis identity without a project credential.
+        const store = { schemaVersion: 1, projectOwnership: 1, usersEnabled: true, users: [{ id: workerId, name: projectProfile?.displayName || session.username, portableIdentityId: session.identityId, projectProfile, projectProfileRevision: savedProfile.revision || null, admin: true, disabled: false, createdAt: Date.now() }], pendingUsers: [], invites: [], accessRequests: [], accessMessages: [] }; // CHANGE: project creators use their Trellis identity without a project credential.
         const xml = '<mxfile><diagram id="' + uuid() + '" name="Page-1">' + '<mxGraphModel><root><mxCell id="0"/><object id="1" trellis_users_diagram_id="' + diagramId + '" trellis_history_id="' + diagramId + '" trellis_users_json="' + escape(JSON.stringify(store)) + '"><mxCell parent="0"/></object></root></mxGraphModel>' + '</diagram></mxfile>'; // CHANGE: stable page identity precedes accepted policy, editor loading and the first save.
         const daemon = await identities.transport(session.identityId);
         timing('transport:ready'); // NEW
@@ -420,6 +450,8 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: namedXml, protocolVersion: SYNC_PROTOCOL.garden, filename: naming.filename(name) }); // CHANGE
         timing('setup:ready'); // NEW
         const entry = { ...(await daemon.libraryDescriptor(managed.shareId)), name, projectName: name, workerId, shared: false, ownerIdentityId: session.identityId, starterPending: true, summary: projectSummary(namedXml, [], true) }; // CHANGE
+        const role = localRole(entry, daemon, session.identityId);
+        if (role) entry.viewerRole = role;
         timing('descriptor:ready'); // NEW
         await publish(entry); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
         await initializeMaps?.(session.identityId, diagramId);
@@ -462,13 +494,17 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         const daemon = await identities.transport(session.identityId), caller = virtualCaller(session.identityId); // NEW
         daemon.setContext(caller, { diagramPath: local.path, diagramId: entry.diagramId, userId: entry.workerId }); // NEW
         const account = await daemon.workspaceAction(caller, { shareId: entry.shareId }, assertCurrent), W = globalThis.TrellisOwnerWorkspaceCore; assertCurrent(); // CHANGE: recipient authority is checked again after private decryption.
-        const copiedWorkspace = W.normalize(account.value); copiedWorkspace.scope = { projectId: 'standalone-project', ownerIdentityId: W.LOCAL_OWNER }; // NEW
+        const copiedWorkspace = W.normalize(account.value);
+        delete copiedWorkspace.supplies;
+        copiedWorkspace.scope = { projectId: 'standalone-project', ownerIdentityId: W.LOCAL_OWNER }; // NEW
         const layer = parsedCopy.cells.find(cell => cell.parentId === '0')?.node; // CHANGE
         if (!layer) throw new Error('The project copy has no owner-workspace layer.'); layer.setAttribute(LOCAL_WORKSPACE_ATTR, JSON.stringify(copiedWorkspace)); // NEW: transient in-memory setup data is reset below, then accepted encrypted.
         for (const page of document.pages) {
             const objects = Array.from(page.doc.getElementsByTagName('*')), replacement = new Map(); // CHANGE: xmldom collections are array-like, not iterables.
             for (const node of objects) if (node.hasAttribute('id') && !['0', '1'].includes(node.getAttribute('id'))) replacement.set(node.getAttribute('id'), uuid());
             for (const node of objects) {
+                node.removeAttribute('trellis_material_plan_json');
+                node.removeAttribute('trellis_material_usage_json');
                 node.removeAttribute('equipment_inventory_json'); // CHANGE: portable export materializes this catalog; definitions remain in references and copied private status is reset.
                 if (node.hasAttribute('trellis_seeds_json')) node.setAttribute('trellis_seeds_json', JSON.stringify(globalThis.TrellisSeedsCore.reset(node.getAttribute('trellis_seeds_json')))); // NEW
                 for (const name of ['trellis_exchange_bindings_json', 'trellis_csa_program_json']) node.removeAttribute(name); // NEW: a copy cannot inherit agreement bindings.
@@ -492,6 +528,8 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         const managed = await daemon.setupCanvas(virtualCaller(session.identityId), { diagramId, xml: withProjectName(initializeCopiedSeedInventories(document.serialize()), copyName), protocolVersion: SYNC_PROTOCOL.garden, assetBasePath: path.dirname(local.path), filename: naming.filename(copyName) }, { localOwner: { userId: entry.workerId, identityId: session.identityId, name: session.username, ...(input.projectProfile === undefined ? {} : { projectProfile: globalThis.TrellisPersonalProfile.snapshot(input.projectProfile), ...(input.projectProfileRevision === undefined ? {} : { projectProfileRevision: input.projectProfileRevision }) }) }, assertCurrent }); // CHANGE: accepted setup strips the transient payload and binds a fresh independent account.
         assertCurrent(); // NEW: a late reply cannot publish another identity's private copy into the new session.
         const copy = { ...(await daemon.libraryDescriptor(managed.shareId)), name: copyName, projectName: copyName, workerId: entry.workerId, shared: false, ownerIdentityId: session.identityId }; // CHANGE
+        const role = localRole(copy, daemon, session.identityId);
+        if (role) copy.viewerRole = role;
         await publish(copy); await setLocalSource(session.identityId, diagramId, { keepOffline: true });
         await initializeMaps?.(session.identityId, diagramId);
         return { ok: true, entry: copy, path: managed.diagramPath };
@@ -564,8 +602,22 @@ export function createGardenLibraryService({ identities, legacyService, initiali
         const records = await lifecycle.lifecycleRecords(identityId), active = entries.filter(entry => { const state = projectLifecycle(records, entry.diagramId); return state.state === 'active' && !state.pending; }); // NEW
         await projectNaming.reconcile(identityId, active, registries); // CHANGE: batch naming once, outside the listing path.
         if (identities.session()?.identityId === identityId) for (const entry of active) { // NEW
-            const summary = summaries.get(identityId + ':' + entry.diagramId); // NEW
-            if (summary && JSON.stringify({ ...summary, updatedAt: 0 }) !== JSON.stringify({ ...entry.summary, updatedAt: 0 })) await publish({ ...entry, summary, shared: summary.classification === 'shared' }); // CHANGE: summaries cannot finish starter setup.
+            const transport = await sourceService(identityId, await localSource(identityId, entry.diagramId));
+            const registered = registries.get(transport)?.find(row => row.shareId === entry.shareId);
+            const observation = registered && !registered.localRemoved && !registered.revoked
+                ? localRole(entry, transport, identityId) : null;
+            const remote = await transport.receiveProjectRole?.(entry, identityId).catch(() => null);
+            const role = currentRole(entry, identityId, remote, observation || entry.viewerRole);
+            const summary = summaries.get(identityId + ':' + entry.diagramId);
+            const changed = summary && JSON.stringify({ ...summary, updatedAt: 0 }) !== JSON.stringify({ ...entry.summary, updatedAt: 0 });
+            // Persist a newer remote position even when two role changes cancel
+            // each other while this device is offline. A late intermediate result
+            // must not be able to supersede it.
+            const advance = role && (role.role !== entry.viewerRole?.role || role === remote ||
+                role.evidence.epoch !== entry.viewerRole?.evidence?.epoch ||
+                role.evidence.membershipVersion !== entry.viewerRole?.evidence?.membershipVersion);
+            if (advance || changed) await publish({ ...entry, ...(role ? { viewerRole: role } : {}),
+                ...(changed ? { summary, shared: summary.classification === 'shared' } : {}) });
         } // NEW
         return { pendingDeviceRevocations }; // NEW
     }
@@ -584,6 +636,10 @@ export function createGardenLibraryService({ identities, legacyService, initiali
             if (!['active', 'left'].includes(state.state)) throw new Error('Restore the garden before accepting new access.'); // NEW
             await (await identities.transport(session.identityId)).communities.prepareGrant({ ...input.descriptor, communityGrantId: input.requestId }); // NEW
             const entry = { ...existing, ...input.descriptor, name: input.descriptor.name, summary: null, workerId: input.workerId, ownerIdentityId: session.identityId, shared: true, communityGrantId: input.requestId, communityGrantIds: [...new Set([...(existing?.communityGrantIds || []), existing?.communityGrantId, input.requestId].filter(Boolean))] }; // CHANGE
+            const role = currentRole(entry, session.identityId, input.viewerRole);
+            if (role) entry.projectOwnership = 1;
+            if (role) entry.viewerRole = role;
+            summaries.delete(session.identityId + ':' + entry.diagramId);
             await publish(entry); if (state.state === 'left') await lifecycle.completeRejoin(entry); // NEW
             if (existing) await setLocalSource(session.identityId, entry.diagramId, { ...await localSource(session.identityId, entry.diagramId), departing: false, lifecycleStatus: '', lifecycleState: 'active' }); // NEW
         } // CHANGE
@@ -637,7 +693,11 @@ export function createGardenLibraryService({ identities, legacyService, initiali
                     const margin = /(?:^|;)module_external_margin=([^;]+)/.exec(cell.node.getElementsByTagName('mxCell')[0]?.getAttribute('style') || ''); if (margin) settings.module_external_margin = margin[1]; // NEW
                     const geometry = cell.node.getElementsByTagName('mxGeometry')[0]; if (geometry) settings.geometry = { width: Number(geometry.getAttribute('width')), height: Number(geometry.getAttribute('height')) }; // NEW
                     const pageId = state.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW
-                    templates.push({ name: entry.name + ' / ' + (cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id), source: { diagramId: entry.diagramId, gardenId: cell.id, pageId }, references: references.template(store), seeds: cell.node.hasAttribute('trellis_seeds_json') ? globalThis.TrellisSeedsCore.reset(cell.node.getAttribute('trellis_seeds_json')) : null, settings, canPropose: referenceEditor(state, cell, user.id) }); // CHANGE
+                    const gardenName = cell.node.getAttribute('garden_name') || cell.node.getAttribute('label') || cell.id;
+                    templates.push({ name: entry.name + ' / ' + gardenName, projectName: entry.projectName || entry.name, gardenName,
+                        source: { diagramId: entry.diagramId, gardenId: cell.id, pageId }, references: references.template(store),
+                        seeds: cell.node.hasAttribute('trellis_seeds_json') ? globalThis.TrellisSeedsCore.reset(cell.node.getAttribute('trellis_seeds_json')) : null,
+                        settings, canPropose: referenceEditor(state, cell, user.id) });
                     const log = JSON.parse(cell.node.getAttribute(references.PROPOSALS) || '{"version":1,"requests":[],"decisions":[]}'); // NEW
                     for (const proposal of log.requests.filter(item => item.author === user.id)) messages.push({ diagramId: entry.diagramId, gardenId: cell.id, gardenName: entry.name, proposalId: proposal.id, source: proposal.source, decisions: log.decisions.filter(item => item.proposalId === proposal.id), pending: proposal.changes.length - log.decisions.filter(item => item.proposalId === proposal.id).reduce((sum, item) => sum + item.items.length, 0) }); // NEW
                 } // NEW

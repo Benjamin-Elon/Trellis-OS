@@ -16473,7 +16473,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const actor = getCurrentTaskRecipeActor(); // NEW
         const now = new Date().toISOString(); // NEW
         const existingIndex = allowUpdateId ? recipes.findIndex(function (existing) { return existing.id === allowUpdateId; }) : -1; // NEW
-        if (existingIndex >= 0 && !canUpdateTaskRecipe(recipes[existingIndex], moduleCell)) throw new Error("Only the garden owner or a designated manager can update this task recipe."); // CHANGE
+        if (existingIndex >= 0 && !canUpdateTaskRecipe(recipes[existingIndex], moduleCell)) throw new Error('Only ' + gardenManagerLabel() + ' can update this task recipe.'); // CHANGE
         normalized.id = existingIndex >= 0 ? recipes[existingIndex].id : (normalized.id || generateTaskRecipeId(moduleCell)); // NEW
         normalized.ownerUserId = existingIndex >= 0 ? recipes[existingIndex].ownerUserId : actor.id; // NEW
         normalized.ownerName = existingIndex >= 0 ? recipes[existingIndex].ownerName : actor.name; // NEW
@@ -16492,7 +16492,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
         const originals = new Map(), recipes = readTaskRecipeLibrary(moduleCell, originals); // NEW
         const recipe = recipes.find(function (item) { return item.id === id; }); // NEW
         if (!recipe) return false; // NEW
-        if (!canUpdateTaskRecipe(recipe, moduleCell)) throw new Error("Only the garden owner or a designated manager can delete this task recipe."); // CHANGE
+        if (!canUpdateTaskRecipe(recipe, moduleCell)) throw new Error('Only ' + gardenManagerLabel() + ' can delete this task recipe.'); // CHANGE
         const remaining = recipes.filter(item => item.id !== id).map(value => originals.get(value) || value); // CHANGE
         if (referenceScope?.defaultsSave) referenceScope.saveCatalog(TASK_RECIPE_LIBRARY_ATTR, { version: TASK_RECIPE_LIBRARY_VERSION, items: remaining }); // CHANGE
         else writeTaskRecipeLibrary(moduleCell, remaining); // CHANGE
@@ -19984,12 +19984,17 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     const ALLOCATION_DEFAULT_LABELS = { method: 'Planting method', tasks: 'Task recipe', grownFor: 'Grown-for stage' }; // CHANGE
 
+    function gardenManagerLabel() {
+        return (graph.__trellisUsers || window.Trellis?.users)?.usesProjectOwnership?.()
+            ? 'a Project Owner or a designated manager' : 'the garden owner or a designated manager';
+    }
+
     function gardenDefaultAccess(garden) { // CHANGE
         const references = graph.__trellisReferences;
         if (references?.defaultAccess && garden) return references.defaultAccess(garden);
         const users = graph.__trellisUsers || window.Trellis?.users;
         if (!users?.isEnabled?.()) return { create: true, replace: true };
-        const user = users.getCurrentUser?.(), owner = user?.id && garden?.getAttribute?.('trellis_owner_user_id') === user.id;
+        const user = users.getCurrentUser?.(), owner = users.managesGarden?.(garden) ?? (user?.id && garden?.getAttribute?.('trellis_owner_user_id') === user.id);
         const grants = user && users.directCapabilitiesForCell?.(garden, user.id);
         return window.TrellisReferenceCore?.defaultAccess(owner, grants) || { create: !!owner, replace: !!owner };
     } // CHANGE
@@ -20004,7 +20009,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
 
     function requireGardenDefaultChange(access, before, after) { // CHANGE
         if (!access.create || !access.replace && before != null && before !== '' && JSON.stringify(before) !== JSON.stringify(after)) {
-            throw new Error('Only the garden owner or a designated manager can replace an existing default.');
+            throw new Error('Only ' + gardenManagerLabel() + ' can replace an existing default.');
         }
     } // CHANGE
 
@@ -20201,7 +20206,7 @@ function createScheduler(ui, referenceScope = null) { // NEW
                     const plant = await resolveEffectivePlant(plantId, varietyId);
                     for (const field of ['days_transplant', 'harvest_window_days']) if (plant?.[field] != null && plant[field] !== '') delete patch[field];
                     if (plant?.default_planting_method_category && normId(plant.default_planting_method_category) !== patch.default_planting_method_category) {
-                        throw new Error('The garden owner or a designated manager must change the existing planting method category.');
+                        throw new Error('Ask ' + gardenManagerLabel() + ' to change the existing planting method category.');
                     }
                 } // CHANGE
                 if (varietyId != null) { // CHANGE

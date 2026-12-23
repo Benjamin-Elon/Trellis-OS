@@ -44,7 +44,7 @@ function fixture(options = {}) { // NEW
     w.mxClient = { IS_POINTER: options.pointer !== false, IS_TOUCH: !!options.touch }; // NEW: exercise native gesture registration rather than a drag-specific mock.
     w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/mxgraph/src/util/mxEvent.js'), 'utf8')); // NEW
     w.Editor = { moveImage: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' }; // NEW
-    for (const name of ['trellis-popup.js', 'trellis-personal-preferences.js', 'trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // CHANGE: test the production popup lifecycle rather than a substitute.
+    for (const name of ['trellis-popup.js', 'trellis-garden-picker.js', 'trellis-personal-preferences.js', 'trellis-quickstart-catalog.js', 'trellis-narration-catalog.js', 'trellis-narration.js']) w.eval(fs.readFileSync(path.join(__dirname, '../drawio/src/main/webapp/js', name), 'utf8')); // CHANGE: test the production popup lifecycle rather than a substitute.
     w.eval(require('./helpers/fixture-source.cjs').pluginRuntime());
     w.eval(source);
     const api = graph.__trellisQuickstart; // CHANGE
@@ -1435,6 +1435,35 @@ test('live guidance updates retain focused controls and replace their actions ex
     assert.equal(f.state().progress.positions.planGroup, 'review'); // NEW
 }); // NEW
 
+test('Garden search excludes the prompt and preserves Quickstart progress until commit', async () => {
+    const f = fixture();
+    await start(f);
+    const d = f.w.document, trigger = () => d.querySelector('.trellis-garden-source');
+    const search = () => d.querySelector('.trellis-garden-sources input');
+    const key = key => d.activeElement.dispatchEvent(new f.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    for (const name of ['Tomatoes', 'East', 'Asparagus', 'West']) f.cell(name, { garden_module: '1', garden_name: name }, f.parent);
+    f.model.emit('change'); await f.flush();
+    const before = JSON.stringify(f.state().progress);
+    trigger().click();
+    assert.equal(search(), null);
+    key('Escape');
+    f.cell('other', { garden_module: '1', garden_name: 'Asparagus beds' }, f.parent);
+    f.model.emit('change'); await f.flush();
+    trigger().click();
+    search().value = 'aspar';
+    search().dispatchEvent(new f.w.Event('input', { bubbles: true }));
+    f.api.refresh(); await f.flush();
+    assert.equal(search().value, 'aspar');
+    key('ArrowDown'); key('Tab');
+    assert.equal(d.activeElement, trigger());
+    assert.equal(JSON.stringify(f.state().progress), before);
+    trigger().click();
+    search().value = 'asparagus beds';
+    search().dispatchEvent(new f.w.Event('input', { bubbles: true }));
+    key('Enter'); await f.flush();
+    assert.equal(f.state().progress.gardenId, 'other');
+    assert.equal(f.state().progress.year, JSON.parse(before).year);
+});
 test('changing the garden list keeps the mounted select and its valid binding', async () => { // NEW
     const f = fixture(); await start(f); // NEW
     const select = f.w.document.querySelector('[aria-label="Garden"]'); // NEW
@@ -1598,6 +1627,11 @@ test('person sharing groups recipient and access while optional coordination fol
     coordination.hidden = true; areas.hidden = true; await f.flush(); assert.ok(recipient.classList.contains('trellis-quickstart-target')); // NEW
     recipient.value = 'friend@example.test'; f.press('Next'); await f.flush(); assert.ok(role.classList.contains('trellis-quickstart-target') && submit.classList.contains('trellis-quickstart-target')); // NEW
     assert.doesNotMatch(f.text(), /Approved computers can support sharing/); // NEW
+    f.w.Trellis.users = { ...f.w.Trellis.users, isProjectOwner: () => true };
+    areas.hidden = false;
+    await f.flush();
+    assert.match(f.text(), /Invitations leave ownership unchanged/);
+    f.w.Trellis.users.isProjectOwner = () => false;
     coordination.hidden = false; areas.hidden = false; await f.flush(); assert.match(f.text(), /Approved computers can support sharing/); assert.ok(coordination.classList.contains('trellis-quickstart-target')); // NEW
     coordination.disabled = true; await f.flush(); assert.doesNotMatch(f.text(), /Approved computers can support sharing/); assert.equal(coordination.classList.contains('trellis-quickstart-target'), false); // NEW
     f.press('Back'); await f.flush(); assert.equal(recipient.value, 'friend@example.test'); assert.equal(f.state().completion.people, false); // NEW

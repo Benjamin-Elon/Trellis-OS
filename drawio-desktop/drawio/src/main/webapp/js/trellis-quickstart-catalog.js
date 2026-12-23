@@ -127,7 +127,7 @@
         ["Effective access combines direct, inherited and team grants. Select the exact area before deciding which grant needs to change."], // CHANGE: explain decisions and consequences.
         ["Removing a direct grant may leave inherited access in place. Review remaining effective permissions after changing user or team grants."], // CHANGE: explain decisions and consequences.
         ["Access requests arrive in Messages. Check the requested area and preset before approving or denying; a pending request grants no access."], // CHANGE: explain decisions and consequences.
-        ["Project administrators can manage accounts and administrator status. Those powers do not transfer fixed garden ownership or private owner inventories."] // CHANGE: explain decisions and consequences.
+        ["Project Owners manage every garden and the shared inventory. Use Make Project Owner to give a member the same authority. Older projects keep their separate administrator and garden owner roles."] // CHANGE: explain decisions and consequences.
     ]);
     section('manage-community', 'Manage a community', 'Management', [
         ["Community administrators manage community details and its directory, rather than permissions inside each garden."], // CHANGE: explain decisions and consequences.
@@ -135,18 +135,18 @@
         ["Changing administrators or detaching a garden affects the community relationship. Existing project permissions are managed separately."] // CHANGE: explain decisions and consequences.
     ]);
     section('inventory', 'Owner inventories', 'Management', [
-        ["Private stock belongs to its owner. Project administrators need separate permission to access it."], // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
+        ["New projects share one inventory across all gardens and Project Owners. Earlier projects keep each garden owner's stock separate."], // CHANGE: explain decisions and consequences. // CHANGE: plain-language UI.
         ["Use the intended crop, variety and stock unit for quantity. Protected and reserved amounts constrain stock available for other commitments."], // CHANGE: explain decisions and consequences.
         ["Check the accepted save result before making commitments against changed stock. A pending or rejected operation has not confirmed the new quantity."] // CHANGE: explain decisions and consequences.
     ]);
     section('exchange', 'Seed trading', 'Management', [
-        ["Only the current garden owner can trade for that garden. Public browsing and seed requests remain separate from owner listing controls."], // CHANGE: explain decisions and consequences.
+        ["Project Owners manage trades for all gardens in a new project. In earlier projects, the garden owner manages trades. Each approval records who made it."], // CHANGE: explain decisions and consequences.
         ["Choose Offer seeds or Ask for seeds. Check your garden and stock, then review the community and public listing preview before publishing."],
         ["My exchanges shows terms and the next required action. Check quantities before approval. Open Activity to see who needs to act."],
         ["Record handover and receipt only after they happen. Use amendment or cancellation when terms change, and inspect pending status before submitting again."] // CHANGE: explain decisions and consequences.
     ]);
     section('csa', 'CSA management', 'Management', [
-        ["Publishing uses a saved year plan for the owned garden. Pickup dates and dated capacity must support the season offered."], // CHANGE: explain decisions and consequences.
+        ["Publishing uses the saved year plan. Check the pickup dates and available quantities before offering a season."], // CHANGE: explain decisions and consequences.
         ["Pending enrollment requests do not reserve capacity. Compare remaining capacity for the requested dates before accepting a subscriber."], // CHANGE: explain decisions and consequences.
         ["Collection belongs to a specific pickup date and subscriber. Record it only after collection and check the accepted result rather than relying on an unread badge."], // CHANGE: explain decisions and consequences.
         ["Use revision and correction controls when commitments change. Published commitments and past pickups have their own validation; a pending operation still needs confirmation."] // CHANGE: explain decisions and consequences.

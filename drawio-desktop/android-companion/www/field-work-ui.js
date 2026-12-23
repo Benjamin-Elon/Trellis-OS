@@ -39,7 +39,7 @@ export function createWorkUI({ main, node, button, field, context, render, alert
             await (next === 'DONE' ? alerts.completeTask(task, save) : save());
         } finally {
             saving.delete(key);
-            if (control.isConnected) control.disabled = task.canProgress === false || task.progress.state === 'DONE';
+            if (control.isConnected) control.disabled = task.canProgress === false || task.progress.state === next;
         }
     }
 
@@ -215,6 +215,14 @@ export function createWorkUI({ main, node, button, field, context, render, alert
             progressControls.append(control);
         }
         main.append(progressControls);
+        if (task.materials?.length) {
+            for (const line of task.materials) {
+                const used = task.progress.usage?.find(r => r.id === line.id);
+                main.append(node('p', line.name + ' · ' + (used?.amount ?? line.amount) + ' ' + line.unit + (used ? ' used' : ' planned')));
+            }
+            if (task.progress.state === 'DONE' && task.canProgress !== false)
+                main.append(button('Correct amount used',() => alerts.completeTask(task, () => {})));
+        }
         if (task.progress.state !== 'DONE') { const done = button('Mark done', () => progress(task, 'DONE', done)); done.className = 'primary wide work-detail-done'; done.disabled = task.canProgress === false; main.append(done); }
         main.append(node('h3', 'Instructions'));
         const instructions = node('p', task.instructions || 'No instructions supplied.'); instructions.className = 'work-instructions'; main.append(instructions);

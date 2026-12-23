@@ -27,6 +27,7 @@ function loadPlantTilerMxGraph(options = {}) { // CHANGE
     window.eval(source(path.join(webapp, 'js/trellis-local-view.js'))); // NEW
     window.eval(source(path.join(webapp, 'js/trellis-edit-context.js'))); // NEW: exercise generator provenance on the native model.
     window.eval(source(path.join(webapp, 'js/trellis-popup.js'))); // NEW: match desktop popup presentation.
+    window.eval(source(path.join(webapp, 'js/trellis-garden-picker.js')));
     window.eval(source(path.join(webapp, 'js/trellis-settings.js'))); // NEW: Settings uses the same shell loaded by the desktop entry point.
     window.Draw = { loadPlugin(callback) { callback(ui); } }; // CHANGE
     options.beforePlugin?.({ window, graph, ui }); // NEW: observe plugin-owned resources before initialization.

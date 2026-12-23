@@ -24,8 +24,9 @@ function acceptedModel(parsed, garden, ownerIdentityId) { // CHANGE
     const module = cells.get(key(garden.pageId || '', garden.gardenId)); // CHANGE
     requireThat(module && (module.getAttribute('garden_module') === '1' || module.getAttribute('trellis_garden_module') === '1'), 'The source garden no longer exists.'); // CHANGE
     const owner = parsed.store.users?.find(user => user.id === module.getAttribute('trellis_owner_user_id')); // CHANGE
-    if (ownerIdentityId) requireThat(owner?.portableIdentityId === ownerIdentityId, 'The saved plan belongs to another owner.'); // CHANGE
-    const gardens = ownerIdentityId ? [...cells.values()].filter(cell => (cell.getAttribute('garden_module') === '1' || cell.getAttribute('trellis_garden_module') === '1') && cell.getAttribute('trellis_owner_user_id') === owner.id) : [module]; // CHANGE
+    const shared = parsed.store.projectOwnership === 1;
+    if (!shared && ownerIdentityId) requireThat(owner?.portableIdentityId === ownerIdentityId, 'The saved plan belongs to another owner.'); // CHANGE
+    const gardens = shared || ownerIdentityId ? [...cells.values()].filter(cell => (cell.getAttribute('garden_module') === '1' || cell.getAttribute('trellis_garden_module') === '1') && (shared || cell.getAttribute('trellis_owner_user_id') === owner.id)) : [module]; // CHANGE
     return { module, gardens, model: { getChildCount: cell => cell.children.length, getChildAt: (cell, index) => cell.children[index] } }; // CHANGE
 } // CHANGE
 

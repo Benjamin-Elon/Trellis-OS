@@ -23,15 +23,32 @@ export function createCsaService({ identities, communities, now = Date.now }) {
         const contacts = await load(session, 'active', []); if (!contacts.includes(contact.seasonId)) { contacts.push(contact.seasonId); await save(session, 'active', contacts); }
     }
     function remember(session, contact) { const task = catalogQueue.then(() => saveContact(session, contact)); catalogQueue = task.catch(() => {}); return task; } // NEW
-    async function contactFor(session, input) {
+    async function managedSeasons(session) {
+        const daemon = await identities.transport(session.identityId);
+        unchanged(session);
+        const discovered = await daemon.csa?.projectSeasons?.(session.identityId);
+        unchanged(session);
+        return discovered || { seasons: [], errors: [] };
+    }
+    async function contactFor(session, input, managed, directoryState) {
         const seasonId = safeId(input.seasonId || input.target);
         let contact = await load(session, 'contact-' + seasonId, null);
+        if (!contact) {
+            const source = managed || (await managedSeasons(session)).seasons.find(row => row.seasonId === seasonId);
+            if (source && (!input.communityId || source.communityId === input.communityId)) {
+                contact = await publicationContact(session, { target: seasonId, communityId: source.communityId,
+                    data: { garden: source.garden, name: '' } });
+                await remember(session, contact);
+                return contact;
+            }
+        }
         const communityId = input.communityId || contact?.communityId; // NEW
         if (communityId) { // CHANGE
             try {
                 const directory = await communities.exchangeDirectory({ communityId, listingIds: [seasonId], includeSources: true }); unchanged(session);
                 const state = directory.facts || communityProofFacts(directory.proof, directory.entry);
                 const listing = directory.listings.find(row => row.type === 'program' && row.id === seasonId && row.csaRoute);
+                if (directoryState) directoryState.listing = listing;
                 if (listing && state.member(session.identityId)) contact = { seasonId, communityId, route: { ...listing.csaRoute, entry: directory.entry, evidence: state.evidence(listing.csaRoute.anchor.shareId) }, garden: listing.garden, name: listing.name }; // CHANGE
             } catch (error) { if (!contact || !['PROOF_PENDING', 'COMMUNITY_PENDING', 'COMMUNITY_ACCESS_UNAVAILABLE', 'EXCHANGE_OFFLINE', 'CSA_PENDING', 'ENOENT', 'REPLAY_TIMEOUT'].includes(error.code)) throw error; } // CHANGE: a retained contact never hides invalid signatures, contradictions, or a changed identity.
         }
@@ -79,14 +96,28 @@ export function createCsaService({ identities, communities, now = Date.now }) {
     function command(input) {
         const captured = structuredClone(input), author = login(), task = queue.then(async () => { const session = await author; unchanged(session); return runCommand(captured, session); }); queue = task.catch(() => {}); return task;
     }
-    async function read(input) {
-        const session = await login(), contact = await contactFor(session, input), result = await send(session, contact, { method: input.method || 'read', ...(input.enrollmentId ? { enrollmentId: safeId(input.enrollmentId) } : {}), ...(input.before === undefined ? {} : { before: input.before }), ...(input.operationId ? { operationId: safeId(input.operationId) } : {}) });
-        unchanged(session); return result;
+    async function read(input, managed) {
+        const session = await login(), directory = {}, contact = await contactFor(session, input, managed, directory);
+        const result = await send(session, contact, { method: input.method || 'read', ...(input.enrollmentId ? { enrollmentId: safeId(input.enrollmentId) } : {}), ...(input.before === undefined ? {} : { before: input.before }), ...(input.operationId ? { operationId: safeId(input.operationId) } : {}) });
+        unchanged(session);
+        if (result.projectOwned && result.season && Object.hasOwn(directory, 'listing')) {
+            const listing = directory.listing;
+            result.publicationPending = listing ? listing.offerRevision !== result.season.offerRevision ||
+                listing.visible !== result.season.visible : result.season.visible;
+        }
+        return result;
     }
     async function list(input = {}) {
         const session = await login(), contacts = await load(session, 'active', []), enrollments = [], errors = [];
-        for (const seasonId of contacts) {
-            try { const result = await read({ seasonId }); if (result.season) enrollments.push({ ...result, seasonId }); else errors.push({ seasonId, reason: 'Waiting for the CSA coordinator.' }); }
+        const managed = new Map();
+        try {
+            const discovered = await managedSeasons(session);
+            for (const source of discovered.seasons) managed.set(source.seasonId, source);
+            errors.push(...discovered.errors);
+        } catch (error) { unchanged(session); errors.push({ reason: error.message }); }
+        for (const seasonId of new Set([...contacts, ...managed.keys()])) {
+            unchanged(session);
+            try { const result = await read({ seasonId }, managed.get(seasonId)); if (result.season) enrollments.push({ ...result, seasonId }); else errors.push({ seasonId, reason: 'Waiting for the CSA coordinator.' }); }
             catch (error) { errors.push({ seasonId, reason: error.message }); }
         }
         const result = new Map(), discoveryErrors = [];

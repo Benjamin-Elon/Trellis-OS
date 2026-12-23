@@ -12,7 +12,11 @@
         function positionPanel() { // NEW
             if (!panel) return; // NEW
             const viewportWidth = document.documentElement.clientWidth || root.innerWidth, anchor = panel.__anchor?.isConnected ? panel.__anchor : graph.container, bounds = anchor.getBoundingClientRect(); // NEW
-            panel.style.maxWidth = Math.max(0, viewportWidth - 16) + 'px'; panel.style.left = Math.max(8, Math.min(bounds.left, viewportWidth - 408)) + 'px'; panel.style.top = Math.max(8, Math.min(bounds.bottom + 4, root.innerHeight * .3)) + 'px'; // NEW
+            const width = panel.dataset.groupQueue ? 850 : 400;
+            panel.style.width = width + 'px';
+            panel.style.maxWidth = Math.max(0, viewportWidth - 16) + 'px';
+            panel.style.left = Math.max(8, Math.min(bounds.left, viewportWidth - width - 8)) + 'px';
+            panel.style.top = Math.max(8, Math.min(bounds.bottom + 4, root.innerHeight * .3)) + 'px';
         } // NEW
         /** Preserve literal labels; extract formatted captions only through the inert display policy. */ // NEW
         function caption(object) { // NEW
@@ -88,13 +92,99 @@
             if (cell) { graph.__trellisModules?.clusters?.revealCell(cell); graph.setSelectionCell(cell); graph.scrollCellToVisible(cell); }
             else options.status('This object is not in the displayed view. Refresh its related group to display it.');
         }
-        function appendDetails(section, detail) { // NEW: both structural and object reviews use the same accessible disclosure.
+        // A group change selects a comparison, never an object on the canvas.
+        function groupQueue(visible) {
+            const selected = visible.find(group => group.id === panel.__groupId) || visible[0];
+            panel.__groupId = selected.id;
+            const split = document.createElement('div'), list = document.createElement('div'), detail = document.createElement('div');
+            const choices = document.createElement('select');
+            list.className = 'incoming-group-list';
+            list.setAttribute('role', 'group');
+            list.setAttribute('aria-label', 'Related groups');
+            choices.setAttribute('aria-label', 'Related groups');
+            choices.className = 'incoming-group-choice';
+            detail.className = 'incoming-group-fields';
+            split.className = 'incoming-groups';
+            if (!document.getElementById('trellis-incoming-queue-styles')) {
+                const style = document.createElement('style');
+                style.id = 'trellis-incoming-queue-styles';
+                style.textContent = `
+                    .trellis-incoming-review[data-group-queue]{container-type:inline-size}
+                    .incoming-groups{display:grid;grid-template-columns:minmax(0,34%) minmax(0,1fr);gap:12px;margin:9px 0}
+                    .incoming-group-list,.incoming-group-fields{overflow:auto;max-height:50vh;scrollbar-width:thin;overscroll-behavior:contain}
+                    .incoming-group-list button{width:100%;text-align:left;margin-bottom:4px;white-space:normal;overflow-wrap:anywhere}
+                    .incoming-group-list button[aria-pressed=true]{box-shadow:inset 3px 0 var(--trellis-blue,#2563eb);font-weight:bold}
+                    .incoming-group-list small{display:block;font-size:12px;margin-top:3px}
+                    .incoming-group-choice{display:none}
+                    .incoming-group-fields table{table-layout:fixed;width:100%;font:inherit;text-align:left;border-collapse:collapse}
+                    .incoming-group-fields td,.incoming-group-fields th{padding:6px 4px;white-space:pre-wrap;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid var(--trellis-surface-border,#ccc)}
+                    .incoming-group-fields>details{padding:6px 8px}
+                    .incoming-group-fields>details>button{margin:4px 5px 4px 0}
+                    .trellis-incoming-review[data-group-queue]>button{margin-right:6px}
+                    .incoming-group-fields details{margin-bottom:8px}
+                    @container(max-width:620px){
+                        .incoming-groups{display:block}
+                        .incoming-group-list{display:none}
+                        .incoming-group-choice{display:block;width:100%;margin-bottom:8px}
+                    }`;
+                document.head.append(style);
+            }
+            function choose(group) {
+                if (busy || !panel || decision) return;
+                decisionRequest++;
+                panel.__groupId = group.id;
+                renderReview();
+                const target = panel.querySelector('.incoming-group-list [aria-pressed=true]');
+                (target?.offsetWidth ? target : panel.querySelector('.incoming-group-choice'))?.focus();
+            }
+            for (const [index, group] of visible.entries()) {
+                const label = group.structural ? 'Page / project structure' : group.objects.slice(0, 2).map(caption).join(', ') +
+                    (group.objects.length > 2 ? ' and ' + (group.objects.length - 2) + ' more' : '');
+                const meta = [...group.authors, group.objects.length + (group.objects.length === 1 ? ' object' : ' objects')].join(' · ');
+                const entry = button(list, label, () => choose(group), 'open');
+                const info = document.createElement('small');
+                info.textContent = meta + (group.rejectionReason && !group.canReject ? ' · Revert unavailable' : '');
+                entry.append(info);
+                entry.disabled = busy;
+                entry.setAttribute('aria-pressed', String(group === selected));
+                const option = document.createElement('option');
+                option.textContent = (index + 1) + ' of ' + visible.length + ' · ' + label + ' · ' + meta;
+                option.selected = group === selected;
+                choices.append(option);
+            }
+            choices.disabled = busy;
+            choices.addEventListener('change', () => choose(visible[choices.selectedIndex]));
+            split.append(list, choices, detail);
+            panel.append(split);
+            list.scrollTop = panel.__listScroll || 0;
+            return {selected, detail};
+        }
+        function appendDetails(section, detail) {
             if (!detail?.fields.length) return;
             const expanded = document.createElement('details'), title = document.createElement('summary'); title.textContent = 'Before / after'; expanded.appendChild(title);
             expanded.dataset.trellisSurface = 'inset'; title.dataset.trellisSurface = 'header'; // NEW: shared surface hierarchy.
+            const table = panel.dataset.groupQueue && document.createElement('table');
+            if (table) {
+                expanded.open = true;
+                const head = table.createTHead().insertRow();
+                for (const label of ['Field', 'Before', 'After']) {
+                    const column = document.createElement('th');
+                    column.scope = 'col';
+                    column.textContent = label;
+                    head.append(column);
+                }
+                table.createTBody();
+                expanded.append(table);
+            }
             for (const field of detail.fields) {
                 const name = ({ label: 'Name', geometry: 'Position and size', style: 'Appearance', trellis_comments_json: 'Comments and alerts', trellis_details_html: 'Details', trellis_users_json: 'People and permissions' })[field.name] || field.name.replace(/_/g, ' ');
-                note(expanded, name.charAt(0).toUpperCase() + name.slice(1)).style.fontWeight = '600';
+                const label = name.charAt(0).toUpperCase() + name.slice(1);
+                if (table) {
+                    const row = table.tBodies[0].insertRow();
+                    for (const v of [label, field.before, field.after]) row.insertCell().textContent = String(v ?? '');
+                    continue;
+                }
+                note(expanded, label).style.fontWeight = '600';
                 const values = document.createElement('pre'); values.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:11px monospace;';
                 values.textContent = 'Before: ' + field.before + '\nAfter: ' + field.after; expanded.appendChild(values);
             }
@@ -103,12 +193,18 @@
         function renderReview(message) {
             if (!panel) return;
             if (message !== undefined) panelMessage = message; // NEW
+            const list = panel.querySelector('.incoming-group-list');
+            if (list) panel.__listScroll = list.scrollTop;
             panel.replaceChildren();
+            const visible = (review?.groups || groups.filter(group => !selection || selection.includes(group.id))).filter(group => group.manual !== false);
+            if (!selection && !decision && visible.length > 1) panel.dataset.groupQueue = 'true';
+            else delete panel.dataset.groupQueue;
+            positionPanel();
             if (decision) { if (panelMessage) note(panel, panelMessage).setAttribute('role', 'status'); renderDecision(); return; } // NEW
             note(panel, selection ? 'Incoming changes' : 'All incoming changes').style.fontWeight = '700';
             if (panelMessage) note(panel, panelMessage).setAttribute('role', 'status'); // CHANGE
-            const visible = (review?.groups || groups.filter(group => !selection || selection.includes(group.id))).filter(group => group.manual !== false); // CHANGE: automatic scopes never generate review badges or interruption UI.
-            for (const group of visible) {
+            const queue = panel.dataset.groupQueue && groupQueue(visible);
+            for (const group of queue ? [queue.selected] : visible) {
                 const section = document.createElement('details'); section.open = true;
                 section.dataset.trellisSurface = 'section'; // NEW: shared surface hierarchy.
                 const heading = document.createElement('summary'); heading.textContent = (group.structural ? 'Page / project structure' : 'Related changes') + ' · ' + group.objects.length + (group.objects.length === 1 ? ' object' : ' objects'); section.appendChild(heading); // CHANGE
@@ -126,7 +222,8 @@
                     const detail = review?.details.find(item => item.key === object.key);
                     appendDetails(section, detail); // CHANGE
                 }
-                panel.appendChild(section);
+                (queue ? queue.detail : panel).appendChild(section);
+                if (queue && (group.canKeep || group.canReject)) note(section, 'Decision covers ' + group.objects.length + (group.objects.length === 1 ? ' object' : ' objects') + ' in this group.').style.fontWeight = '600';
                 if (group.canKeep) button(section, 'Keep changes', () => beginDecision('keep', { reviewIds: group.reviewIds }), 'open', busy ? 'Wait for the current review operation to finish.' : 'Preview keeping this group’s shared changes.').disabled = busy; // NEW // CHANGE: P2 tooltip scope and prerequisites.
                 if (group.canKeep || group.canReject) { const reject = button(section, 'Reject and revert', () => beginDecision('reject', { reviewIds: group.reviewIds }), 'danger', busy ? 'Wait for the current review operation to finish.' : !group.canReject ? group.rejectionReason || 'This group cannot be rejected.' : 'Preview rejecting and reverting this group’s eligible changes.'); reject.disabled = busy || !group.canReject; if (group.rejectionReason) note(section, group.rejectionReason); for (const id of group.authorUserIds || []) { const name = group.authorNames?.[id] || id, duplicate = (group.authorUserIds || []).some(other => other !== id && group.authorNames?.[other] === name); button(section, 'Reject unreviewed changes from ' + name + (duplicate ? ' (' + id + ')' : ''), () => beginDecision('reject', { authorUserId: id }), 'danger', busy ? 'Wait for the current review operation to finish.' : 'Preview rejection of unreviewed changes from ' + name + '.').disabled = busy; } } // CHANGE: button labels and selected author IDs stay aligned even when names repeat or attribution order differs. // CHANGE: P2 tooltip scope and prerequisites.
                 else if (group.rejectionReason) note(section, group.rejectionReason); // NEW
@@ -153,7 +250,10 @@
             const captured = generation, result = await options.coordinate({ kind: 'review', groups: ids || undefined });
             if (!panel || captured !== generation) return;
             review = result; renderReview(''); // CHANGE
-            if (pin) panel.querySelector('button')?.focus(); // NEW: keyboard activation enters the pinned review.
+            if (pin) {
+                const choice = panel.querySelector('.incoming-group-choice');
+                (choice?.offsetWidth ? choice : panel.querySelector('button'))?.focus();
+            }
         }
         function scheduleHide(event) {
             if (panel?.contains(event?.relatedTarget)) return;

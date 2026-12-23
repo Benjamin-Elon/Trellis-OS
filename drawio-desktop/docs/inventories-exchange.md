@@ -1,5 +1,40 @@
 # Inventories and The Grand Exchange
 
+## Choosing a garden
+
+Seed listings, seed requests and CSA seasons group eligible gardens by community and project. **Independent gardens** appears last. Search by garden, project or community name. The producer garden’s community and the community where you publish a season can differ.
+
+Quickstart, equipment definitions, supplier catalogues and purchasing list gardens alphabetically within the selected project. Search by garden name. **Project defaults / all gardens** keeps purchasing and catalogue work at project level.
+
+Search appears at six selectable choices. Project defaults count toward six. Headings and prompts do not count. Use the arrow keys to move through matches, Enter to select and Escape to cancel.
+
+## Project inventory
+
+In a new garden project all Project Owners use the same stock, equipment,
+annual plans, production targets, purchasing records, Exchange and farm
+shares across all gardens and pages. The project ID identifies the encrypted
+account. Each person still signs their own actions and remains responsible
+for commitments made in their name. Personal financial records stay separate.
+
+An authorized gardener can complete a sowing task without opening stock
+records. Its completion and stock deduction are one accepted change.
+Moving the same completed sowing between gardens on a page that share an
+inventory keeps the original deduction. A separate planting has its own
+usage. Reopening reverses the deduction. A stale owner edit must be refreshed
+before it can replace a more recent balance.
+
+All Project Owners can see order drafts and supplier orders. Place or cancel
+orders directly with the supplier. Trellis does not send them automatically.
+
+**Manage farm shares** lists active project seasons, including unpublished
+seasons, for current Project Owners on their approved devices. When a
+publisher loses ownership, another owner can withdraw the offer or republish
+it under their own name. The directory must confirm the new listing. The
+original seller keeps the existing sales history and financial attribution.
+
+Older projects keep one private account per verified garden owner.
+Changing membership never pools balances across projects.
+
 ## Offering and requesting seeds
 
 In **Seeds → Offer seeds**, choose **Offer for a price**. Leave the price at
@@ -16,8 +51,8 @@ uses the farm currency when all seeds are free.
 
 ## Shipping, pickup and local delivery
 
-Open **The Grand Exchange → Settings** and choose a project. A project
-administrator can edit **Farm settings** once for all the project's gardens.
+Open **The Grand Exchange → Settings** and choose a project. A Project Owner (an administrator in older projects)
+can edit **Farm settings** once for all the project's gardens.
 Other members can review the public options. Use the listing preview to try
 a destination and example price before saving.
 
@@ -87,7 +122,7 @@ offer or place an order automatically.
 ## Matching farm shares to personal use
 
 In **Farm shares → Find a farm share**, select a household project and year.
-Matching uses the saved Year Planner plan and the signed-in owner's gardens in
+Matching uses the saved Year Planner plan and all gardens in the account in
 that project. Save changes to personal-use targets before refreshing. The
 Self Sufficiency shortage view can open the same search directly. Exchange
 Home shows a shortcut when a subscription could improve coverage.
@@ -156,7 +191,7 @@ The historical Phase 3 starting-state.json in the retained Exchange checkout rec
 | --- | --- | --- | --- | <!-- CHANGE -->
 | C00 / 3 prerequisite | Validated — November 19, 2026: Phase 2 prerequisite accepted | Phase 2 implementation | Accumulated workflow evidence plus passing focused blocker repairs and confirmed normal owned-process exits; accepted basis in the current phase-status record | <!-- CHANGE -->
 | C01 / 3 | Calendar and private annual-plan integration implemented; targeted Node, Electron and native checks passed | C00 validated | Weekly, biweekly and ordinal-weekday monthly pickup dates; stable planned pickup IDs and recipes; existing weekly plans retain meaning; encrypted recurrence survives restart and acknowledged handoff | <!-- CHANGE -->
-| C02 / 3 | Implemented: accepted fixed publication, durable discovery and linked-plan locks | C01 | One active season per project and verified owner, across years. Prices, sizes, seasonal recipes and regular cadence are fixed. Unpublished pre-acceptance correction updates the linked plan atomically and supersedes pending requests. | <!-- CHANGE -->
+| C02 / 3 | Implemented: accepted fixed publication, durable discovery and linked-plan locks | C01 | One active season per project across years, or per verified owner for earlier projects. Prices, sizes, seasonal recipes and regular cadence are fixed. Unpublished pre-acceptance correction updates the linked plan atomically and supersedes pending requests. | <!-- CHANGE -->
 | C03 / 3 | Implemented: identity member enrollment and serialized dated capacity | C02 | Nongarden owners can join from a remaining pickup through season end; accepted dated claims serialize; pending requests hold nothing; approved increases only | <!-- CHANGE -->
 | C04 / 3 | Implemented: owner-only applied previews and archived owner-year consumption | C01, C03 | Trusted saved-plan forecasts and applied previews remain owner-only; retain past/frozen allocations across replacements without historical scans | <!-- CHANGE -->
 | C05 / 3 | Implemented: encrypted identity contacts and recipient-filtered reads | C02, C03 | Members see only fixed offer, own enrollment, pickup state and private messages; no source-canvas download or forecast/roster delivery | <!-- CHANGE -->
@@ -701,11 +736,10 @@ unmapped plan.
   ascending order and divides equal-level shortages proportionally. Summaries and
   exports use numeric levels. Explicit serialization removes obsolete demand-line
   priorities without mutating the live draft.
-- Only the current garden owner manages seed/equipment stock, seed trading and
-  CSA programs. Existing Exchange grants are retained as historical data and confer
-  no live management authority. Administrators may transfer ownership through the
-  existing ownership mechanism; a transfer cannot grant inventory editing within
-  that same transaction. <!-- CHANGE -->
+- In new projects, all Project Owners manage project stock, seed trading and
+  CSA programs. Earlier projects retain the garden owner's private inventory.
+  Historical Exchange grants alone confer no management authority. Membership
+  changes take effect after the project accepts them.
 - The rate service infers common currency defaults from the existing city country,
   caches Frankfurter pair rates with provider date and retrieval time, coalesces
   concurrent requests and retains stale dated estimates offline. It never sends

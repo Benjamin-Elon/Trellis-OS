@@ -48,7 +48,7 @@ export function initializeCopiedSeedInventories(xml) { // NEW
     const state = inspectDiagram(xml), cells = facts(state); // NEW
     for (const cell of state.cells) { // CHANGE
         const raw = attr(cell, 'trellis_owner_workspaces_json'); if (!raw) continue; // CHANGE
-        const workspace = globalThis.TrellisOwnerWorkspaceCore.normalize(raw); workspace.seeds = S.reset(workspace.seeds); workspace.equipment.items = []; delete workspace.historyRoot; // CHANGE: copied plans retain designs, never stock, owned equipment, commitments or transfer evidence.
+        const workspace = globalThis.TrellisOwnerWorkspaceCore.normalize(raw); workspace.seeds = S.reset(workspace.seeds); workspace.equipment.items = []; delete workspace.historyRoot; delete workspace.supplies; // CHANGE: copied plans retain designs, never stock, owned equipment, commitments or transfer evidence.
         const procurement = workspace.procurement, core = globalThis.TrellisProcurementCore; // NEW
         workspace.procurement = { ...procurement, catalogues: [], adopted: [...new Map(procurement.adopted.concat(procurement.catalogues).map(row => [row.id, row])).values()], history: [], orders: [], starters: core.empty().starters, irrigation: core.empty().irrigation }; // NEW: copied catalogue definitions are retained as snapshots; purchasing activity and starter balances are private operational data.
         cell.node.setAttribute('trellis_owner_workspaces_json', JSON.stringify(workspace)); // CHANGE

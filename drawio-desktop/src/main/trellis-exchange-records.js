@@ -1,6 +1,7 @@
 /** Encrypted Exchange heads are accepted by the existing garden state owner, never a second journal. */ // NEW
 import { canonical, digest, inspectDiagram, safeId, verifyRecord, hasCanvasAccess } from './trellis-share-protocol.js'; // CHANGE
 import { changeExchangeArchiveProof, verifyExchangeArchiveProof } from './trellis-exchange-archive.js'; // NEW
+import { workspaceId } from './trellis-project-ownership.js';
 import { coordinatorCandidates } from './trellis-coordinator-policy.js'; // NEW
 import { validateExchangeRoute } from './trellis-exchange-routing.js'; // NEW
 import '../../drawio/src/main/webapp/plugins/garden_planner_plugins/Trellis_Procurement_Core.js'; // NEW
@@ -140,15 +141,18 @@ export function applyExchangeRecord(previous, proposal, canvas) { // NEW
     if (record.previousDigest !== digest(canonical(prior || null)) || record.revision !== (prior?.revision || 0) + 1 || prior && (prior.type !== record.type || canonical(prior.garden || prior.workspace) !== canonical(record.garden || record.workspace))) throw new Error('Exchange state changed while this command was being prepared.'); // CHANGE
     if (prior?.route && (canonical(prior.route.originAnchor) !== canonical(record.route.originAnchor) || canonical(prior.route.originGarden) !== canonical(record.route.originGarden) || canonical(prior.route.localGardens) !== canonical(record.route.localGardens) || prior.route.agreementId !== record.route.agreementId)) throw new Error('Private contact routing cannot change its accepted agreement identity.'); // NEW
     if (archiveChange?.archived) delete records[record.id]; else records[record.id] = structuredClone(record); // CHANGE
-    return { ...previous, exchangeProtocol: 1, ...(record.csa ? { csaSeasonProtocol: 1 } : {}), ...(record.settlement ? { ownerSettlementProtocol: 1 } : {}), ...(record.intake ? { seedRequestWithdrawalProtocol: 1 } : {}), ...(workspace ? { ownerWorkspaceProtocol: 2 } : {}), ...(record.csaCalendar === 1 ? { csaCalendarProtocol: 1 } : {}), exchangeRecords: records, ...(archiveRoot ? { exchangeArchiveRoot: archiveRoot } : {}) }; // CHANGE: lifetime agreement heads occupy a bounded point index rather than every current checkpoint.
+    return { ...previous, exchangeProtocol: 1, ...(record.csa ? { csaSeasonProtocol: 1 } : {}), ...(record.settlement ? { ownerSettlementProtocol: 1 } : {}), ...(record.intake ? { seedRequestWithdrawalProtocol: 1 } : {}), ...(workspace ? { ownerWorkspaceProtocol: previous.ownerWorkspaceProtocol || 2 } : {}), ...(record.csaCalendar === 1 ? { csaCalendarProtocol: 1 } : {}), exchangeRecords: records, ...(archiveRoot ? { exchangeArchiveRoot: archiveRoot } : {}) }; // CHANGE: lifetime agreement heads occupy a bounded point index rather than every current checkpoint.
 } // NEW
 
 /** Only approved devices of the current linked owner receive the member view; coordinators use the existing trusted vault. */ // CHANGE
 function validateWorkspaceHead(record, previous, canvas, at) { // CHANGE
     const selected = record.workspace, parsed = inspectDiagram(previous.xml), users = parsed.store.users || []; // CHANGE
-    if (!selected || Object.keys(selected).sort().join(',') !== 'ownerIdentityId,projectId' || typeof selected.ownerIdentityId !== 'string' || !selected.ownerIdentityId || record.id !== 'owner-workspace-' + digest(canonical([selected.projectId, selected.ownerIdentityId])) || !Array.isArray(record.ownerEndpoints) || new Set(record.ownerEndpoints.map(endpoint => endpoint?.payload?.deviceId)).size !== record.ownerEndpoints.length) throw new Error('Invalid owner workspace identity.'); // CHANGE
+    const shared = previous.ownerWorkspaceProtocol === 3;
+    const validScope = shared ? selected?.projectOwnership === 1 && Object.keys(selected).length === 2 :
+        selected && Object.keys(selected).sort().join(',') === 'ownerIdentityId,projectId' && typeof selected.ownerIdentityId === 'string' && !!selected.ownerIdentityId;
+    if (!validScope || record.id !== workspaceId(selected) || !Array.isArray(record.ownerEndpoints) || new Set(record.ownerEndpoints.map(endpoint => endpoint?.payload?.deviceId)).size !== record.ownerEndpoints.length) throw new Error('Invalid owner workspace identity.'); // CHANGE
     for (const endpoint of record.ownerEndpoints) { // CHANGE
-        const value = endpoint?.payload, member = canvas.members.find(member => member.deviceId === value?.deviceId && member.publicKey === value?.publicKey) || canvas.retiredMembers?.find(member => member.deviceId === value?.deviceId && member.publicKey === value?.publicKey && member.epoch === previous.epoch && member.acceptedThrough >= previous.sequence + 1), user = member && users.find(user => user.id === member.userId && user.portableIdentityId === selected.ownerIdentityId && !user.disabled); // CHANGE
+        const value = endpoint?.payload, member = canvas.members.find(member => member.deviceId === value?.deviceId && member.publicKey === value?.publicKey) || canvas.retiredMembers?.find(member => member.deviceId === value?.deviceId && member.publicKey === value?.publicKey && member.epoch === previous.epoch && member.acceptedThrough >= previous.sequence + 1), user = member && users.find(user => user.id === member.userId && (shared ? user.admin && user.portableIdentityId : user.portableIdentityId === selected.ownerIdentityId) && !user.disabled); // CHANGE
         if (!user || !hasCanvasAccess(parsed, user.id, at) || value?.kind !== 'community-endpoint' || !verifyRecord(endpoint, member.publicKey)) throw new Error('Workspace delivery requires an approved owner device.'); // CHANGE
     } // CHANGE
     if (record.procurement !== undefined) { // CHANGE: public owner metadata never carries orders, stock or private mappings.

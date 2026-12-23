@@ -11,7 +11,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'; // NEW
 import { naming, withProjectName, validateProjectNameChange } from './trellis-project-naming.js'; // NEW
 import { images, projectImages, withProjectImages, imageVersion } from './trellis-project-images.js'; // NEW
 import { withMemberProfile } from './trellis-profile-publication.js'; // NEW
-import { SYNC_PROTOCOL, digest, makeId, safeId, signRecord, inspectDiagram, canonical, withDiagramInspectionCache } from './trellis-share-protocol.js'; // CHANGE: reuse bounded exact-input parsing within one serialized operation.
+import { SYNC_PROTOCOL, digest, makeId, safeId, signRecord, inspectDiagram, hasCanvasAccess, canonical, withDiagramInspectionCache } from './trellis-share-protocol.js'; // CHANGE: reuse bounded exact-input parsing within one serialized operation.
 import { diffObjects, applyChanges, revertDraftChanges, authorityFor, invitationPolicyAction, objects, logicalKey, targetsForObject, COLLABORATION_VERSION, PRESENCE_MS } from './trellis-collaboration-protocol.js'; // CHANGE
 import { cloneBackupConsents } from './trellis-backup-policy.js'; // NEW
 import { createCurrentStateStore } from './trellis-current-state.js'; // CHANGE: accepted state replaces historical arbitration.
@@ -44,7 +44,7 @@ function historyObjects(xml) { // NEW
     return result; // NEW
 } // NEW
 let nextPolicyRevision = 0; // CHANGE: local IPC policy ordering is independent of activity observations and signed protocol records.
-export function createCollaborationStore({ canvas, deviceId, keys, profile, workspaceTransport, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], inventoryAvailable = () => true, beforeAccept = () => {}, validateActor = () => {}, acceptMembership, beforeCoordinatorReady, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
+export function createCollaborationStore({ canvas, deviceId, keys, profile, workspaceTransport, readySuccessors, capabilities = SYNC_PROTOCOL.capabilities, now = Date.now, writeAtomic, writeImmutable, prepareXml = async xml => xml, beforeMaterialize = async () => {}, beforeCommit = () => [], inventoryAvailable = () => true, beforeAccept = () => {}, validateActor = () => {}, acceptMembership, beforeCoordinatorReady, onPublish = async () => {}, onTiming = () => {}, onVerified = () => {} }) { // CHANGE
     const operationOwner = new AsyncLocalStorage(); // NEW: private acceptance may recheck read-only local authority without reentering its own queue.
     let nextOperationId = 0, activeOperationId = 0; // NEW
     const timing = sample => { try { onTiming({ operationId: activeOperationId, ...sample }); } catch (_) {} }; // NEW: observers cannot fail a durable operation.
@@ -54,8 +54,8 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
         if (!snapshots || typeof snapshots !== 'object' || Array.isArray(snapshots)) throw new Error('Unsupported reference dependencies.'); // CHANGE
         for (const [hash, value] of Object.entries(snapshots)) { if (references.resolve(hash)) continue; if (!/^[a-f0-9]{64}$/.test(hash) || digest(globalThis.TrellisReferenceCore.canonical(value)) !== hash) throw new Error('Reference snapshot failed content verification.'); await references.publish(value); } // CHANGE: ignored retransmissions cannot replace previously verified immutable bytes.
     } // NEW
-    const ownerWorkspaces = workspaceTransport ? createOwnerWorkspaces({ canvas, transport: workspaceTransport, writeImmutable }) : null; // CHANGE
-    const current = createCurrentStateStore({ prepareWorkspaceEffects: async (previous, changed, proposal, acceptedAt) => { if (!ownerWorkspaces && (proposal.kind === 'workspace-command' || previous.ownerWorkspaceProtocol === 2 && proposal.kind === 'save')) throw new Error('Private owner accounting is unavailable.'); return ownerWorkspaces?.prepare(previous, changed, proposal, acceptedAt); }, canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities, acceptMembership, beforeCoordinatorReady, beforeAccept, onPublish, now, onTiming: timing, validateRemote: async (proposal, previous) => { if (!inventoryAvailable() && (proposal.kind === 'inventory-command' || proposal.kind === 'inventory-maintenance' || proposal.kind === 'save' && inventoryChanged(previous.xml, applyChanges(previous.xml, proposal.changes)))) throw Object.assign(new Error('Inventory changes await the active coordinator and community backup.'), { code: 'PEER_DEPENDENCY_PENDING' }); const targets = proposal.kind === 'change-review' && proposal.action === 'reject' ? previewReviews(previous, proposal.userId, { reviewIds: proposal.reviewIds }, now()).groups.flatMap(group => group.targets) : proposal.targets || []; const blocked = await beforeCommit({ deviceId: proposal.deviceId, userId: proposal.userId, sessionId: proposal.sessionId }, targets); if (blocked.length) throw Object.assign(new Error('Another connected editor still holds this group.'), { code: 'EDITING_BUSY' }); } }); // CHANGE: remote proposals respect the current activity lane; membership uses the same serialized owner.
+    const ownerWorkspaces = workspaceTransport ? createOwnerWorkspaces({ canvas, transport: workspaceTransport, writeImmutable, readySuccessors }) : null; // CHANGE
+    const current = createCurrentStateStore({ prepareWorkspaceEffects: async (previous, changed, proposal, acceptedAt) => { if (!ownerWorkspaces && (proposal.kind === 'workspace-command' || previous.ownerWorkspaceProtocol >= 2 && proposal.kind === 'save')) throw new Error('Private owner accounting is unavailable.'); return ownerWorkspaces?.prepare(previous, changed, proposal, acceptedAt); }, canvas, deviceId, keys, profile, writeAtomic, writeImmutable, references, capabilities, acceptMembership, beforeCoordinatorReady, beforeAccept, onPublish, now, onTiming: timing, validateRemote: async (proposal, previous) => { if (!inventoryAvailable() && (proposal.kind === 'inventory-command' || proposal.kind === 'inventory-maintenance' || proposal.kind === 'save' && inventoryChanged(previous.xml, applyChanges(previous.xml, proposal.changes)))) throw Object.assign(new Error('Inventory changes await the active coordinator and community backup.'), { code: 'PEER_DEPENDENCY_PENDING' }); const targets = proposal.kind === 'change-review' && proposal.action === 'reject' ? previewReviews(previous, proposal.userId, { reviewIds: proposal.reviewIds }, now()).groups.flatMap(group => group.targets) : proposal.targets || []; const blocked = await beforeCommit({ deviceId: proposal.deviceId, userId: proposal.userId, sessionId: proposal.sessionId }, targets); if (blocked.length) throw Object.assign(new Error('Another connected editor still holds this group.'), { code: 'EDITING_BUSY' }); } }); // CHANGE: remote proposals respect the current activity lane; membership uses the same serialized owner.
     let queue = Promise.resolve(), latest = null, recoveryPaths = []; // NEW
     const views = createObjectViews({ profile, canvas, writeAtomic, now }); // NEW: private, serialized by this store's existing journal queue.
     const checkpointRetries = new Map(); // NEW: a failed private write must not republish an already accepted local edit on retry.
@@ -488,7 +488,16 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
         const actor = { callerId, userId, sessionId: sessionFor(callerId, userId) }, generation = verificationGeneration; // CHANGE
         return serialized(async () => { // CHANGE
             if (!ownerWorkspaces) throw new Error('Private owner accounting is unavailable.'); // CHANGE
-            const state = await read(); assertActor(actor, generation); const principal = workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
+            const state = await read(); assertActor(actor, generation);
+            if (includeAddress && state.ownerWorkspaceProtocol === 3) {
+                const parsed = inspectDiagram(state.xml);
+                const member = parsed.store.users.find(user => user.id === userId && !user.disabled);
+                if (member && !member.admin && hasCanvasAccess(parsed, userId) && canvas.members.some(m => m.deviceId === deviceId && m.userId === userId)) {
+                    assertAvailable();
+                    return { farm: state.exchangeRecords?.['farm-settings']?.farm || null, sourceXml: state.xml };
+                }
+            }
+            const principal = workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
             assertAvailable(); const result = await ownerWorkspaces.read(state, principal.scope, canvas.coordinatorDeviceId !== deviceId); assertActor(actor, generation); assertAvailable(); workspacePrincipal(state, canvas, userId, deviceId); // CHANGE
             const address = includeAddress && principal.user.admin ? await ownerWorkspaces.farmAddress(state, principal, deviceId) : undefined;
             assertActor(actor, generation); assertAvailable();
@@ -599,7 +608,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
             } // NEW
         } // NEW
         const proposal = { ...(operationId ? { id: operationId } : {}), deviceId, userId: 'coordination', at: now(), maintenance }; let next; // CHANGE
-        if (previous.ownerWorkspaceProtocol === 2) { // CHANGE
+        if (previous.ownerWorkspaceProtocol >= 2) { // CHANGE
             if (!ownerWorkspaces) throw new Error('Private owner accounting is unavailable.'); // CHANGE
             const result = await ownerWorkspaces.maintained(previous, maintenance, { ...proposal, id: operationId }), changed = canonical(result.next) !== canonical(result.current.value); // CHANGE
             if (!changed && !operationId) return { changed: false, state: previous, receipt: null }; // CHANGE
@@ -628,10 +637,10 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
     /** Join public authority facts and private accounting inside the existing serialized project owner. */ // CHANGE
     async function acceptedInventoryContext(state, garden, at) { // CHANGE
         const context = inventoryContext(state.xml, garden, null, at); // CHANGE
-        if (state.ownerWorkspaceProtocol === 2) { // CHANGE
+        if (state.ownerWorkspaceProtocol >= 2) { // CHANGE
             const owner = context.parsed.store.users.find(user => user.id === context.cell.node.getAttribute('trellis_owner_user_id')); // CHANGE
-            if (!owner?.portableIdentityId) throw new Error('The private source owner is unavailable.'); // CHANGE
-            const account = await ownerWorkspaces.read(state, { projectId: canvas.diagramId, ownerIdentityId: owner.portableIdentityId }); context.inventory = account.value.seeds; context.plans = account.value.plans; context.references = ownerFacts(state.xml, owner.portableIdentityId).references; // CHANGE
+            if (!owner?.portableIdentityId && state.ownerWorkspaceProtocol !== 3) throw new Error('The private source owner is unavailable.'); // CHANGE
+            const account = await ownerWorkspaces.read(state, { projectId: canvas.diagramId, ownerIdentityId: owner?.portableIdentityId }); context.inventory = account.value.seeds; context.plans = account.value.plans; context.references = ownerFacts(state.xml, owner?.portableIdentityId).references; // CHANGE
         } // CHANGE
         return context; // CHANGE
     } // CHANGE
@@ -684,7 +693,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
             const pins = Object.values(context.inventory.receipts).filter(row => row.kind === 'agreement-authorization' && row.agreementId === agreementId); // CHANGE
             const terms = pins.map(pin => { // CHANGE
                 const approvals = Object.values(pin.approvals || {}).filter(approval => principalAuthorized(context, { ...approval, approvalDeviceId: approval.deviceId }, at, canvas)); // CHANGE
-                return { termsDigest: pin.termsDigest, ownerIdentityId: owner?.portableIdentityId || null, authorityValid: approvals.length > 0, approvalRevision: digest(canonical(approvals.map(row => [row.id, row.acceptedPosition]))), lines: Object.entries(context.inventory.reservations).filter(([, row]) => row.agreementId === agreementId && row.termsDigest === pin.termsDigest && row.status !== 'released' && !row.replacedBy).map(([reservationId, row]) => ({ reservationId, lineId: row.lineId, covered: row.status === 'handed-over' || !unavailable.has(canonical(garden)) && row.status === 'reserved' && principalAuthorized(context, row, at, canvas) })) }; // CHANGE
+                return { termsDigest: pin.termsDigest, ownerIdentityId: (state.ownerWorkspaceProtocol === 3 ? approvals.at(-1)?.principalIdentityId : owner?.portableIdentityId) || null, authorityValid: approvals.length > 0, approvalRevision: digest(canonical(approvals.map(row => [row.id, row.acceptedPosition]))), lines: Object.entries(context.inventory.reservations).filter(([, row]) => row.agreementId === agreementId && row.termsDigest === pin.termsDigest && row.status !== 'released' && !row.replacedBy).map(([reservationId, row]) => ({ reservationId, lineId: row.lineId, covered: row.status === 'handed-over' || !unavailable.has(canonical(garden)) && row.status === 'reserved' && principalAuthorized(context, row, at, canvas) })) }; // CHANGE
             }); // CHANGE
             sources.push({ garden, terms }); // CHANGE
         } // CHANGE
@@ -697,7 +706,7 @@ export function createCollaborationStore({ canvas, deviceId, keys, profile, work
             for (const cell of parsed.cells) { // NEW
                 if (cell.node.getAttribute('garden_module') !== '1' && cell.node.getAttribute('trellis_garden_module') !== '1') continue; // NEW
                 const owner = parsed.store.users?.find(user => user.id === cell.node.getAttribute('trellis_owner_user_id')); // CHANGE
-                const value = previous.ownerWorkspaceProtocol === 2 && owner?.portableIdentityId ? JSON.stringify((await ownerWorkspaces.read(previous, { projectId: canvas.diagramId, ownerIdentityId: owner.portableIdentityId })).value.seeds.reservations) : cell.node.getAttribute('trellis_seeds_json'); if (!value || !/"status"\s*:\s*"(?:reserved|paused)"/.test(value)) continue; // CHANGE
+                const value = previous.ownerWorkspaceProtocol >= 2 && (previous.ownerWorkspaceProtocol === 3 || owner?.portableIdentityId) ? JSON.stringify((await ownerWorkspaces.read(previous, { projectId: canvas.diagramId, ownerIdentityId: owner?.portableIdentityId })).value.seeds.reservations) : cell.node.getAttribute('trellis_seeds_json'); if (!value || !/"status"\s*:\s*"(?:reserved|paused)"/.test(value)) continue; // CHANGE
                 const pageId = parsed.document.pages.find(page => page.doc === cell.node.ownerDocument)?.container?.getAttribute('id') || ''; // NEW
                 results.push(await maintainInventory({ kind: 'revalidate', garden: { diagramId: canvas.diagramId, pageId, gardenId: cell.id } })); // NEW
             } // NEW

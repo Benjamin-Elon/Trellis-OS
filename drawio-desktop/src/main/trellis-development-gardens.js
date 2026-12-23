@@ -47,30 +47,69 @@ export const gardenRef = (p, index = 0) => ({ diagramId: p.diagramId, ...p.garde
 export const ownerScope = p => ({ ownerIdentityId: p.grower.id, projectId: p.diagramId });
 export const referencesFor = (state, p) => p.references || [state.references];
 export const projectsOf = (state, communityId) => state.projects.filter(p => !communityId || p.communityId === communityId);
+export const directoryProjects = (state, communityId) => [...projectsOf(state, communityId),
+    ...(state.publicGardens || []).filter(p => p.communityId === communityId)];
 export const requireThat = (ok, message) => { if (!ok) throw Error(message); };
+const first = 'Nora Ellis Mira Rafael Claire Theo Anika Robin Ben Sana Evelyn Daniel Hana Oliver Imani Rosa'.split(' ');
+const last = 'Bennett Ito Adams Martin Khan Miller Carter Patel Jones Santos Brooks Nguyen'.split(' ');
+const features = ['Orchard', 'Creek', 'Terrace', 'Hill', 'Meadow', 'Lane', 'Brook', 'Gate'];
+const trees = ['Maple', 'Alder', 'Pear', 'Foxglove', 'Pine', 'Chestnut', 'Birch', 'Cherry', 'Juniper', 'Hickory', 'Walnut', 'Oak',
+    'Elm', 'Hazel', 'Linden', 'Aspen', 'Spruce', 'Apple', 'Poplar', 'Plum', 'Beech', 'Rowan', 'Magnolia', 'Laurel', 'Sycamore'];
+const neighbors = 32;
+
+// Both kinds of grower advertise the same crops. Only joined projects get a private document and stock.
+function gardenProfile(state, c, i, n) {
+    const community = state.communities[c], { name: city, latitude, longitude } = community.homeLocation;
+    const surname = n >= first.length * last.length ? 'Reyes' : last[(Math.floor(n / first.length) + n * 7) % last.length];
+    const grower = i ? { id: 'dev-grower-' + n, name: first[n % first.length] + ' ' + surname } : { id: state.identityId, name: 'You' };
+    const name = i ? trees[Math.floor(n / 8)] + ' ' + features[n % 8] + [' Garden', ' Farm', ' Allotment'][c] : ['Willow Cottage', 'Cedar Kitchen Garden', 'Riverbank Plot'][c];
+    const center = { ...community.homeLocation, latitude: latitude + (i % 7) * .012, longitude: longitude - (i % 11) * .007 };
+    const farm = { ...F.empty(), revision: 1, pickup: true, area: city, center: { name: city, latitude: center.latitude, longitude: center.longitude, country: 'US' },
+        ship: i % 3 !== 0, groups: [{ codes: ['US'], rate: 'flat', fee: 3, over: 25 }], delivery: i % 4 === 0, fee: 4 };
+    const gardens = ['Kitchen garden', 'Market beds'].map((name, j) => ({ gardenId: 'garden-' + j, pageId: 'site', name }));
+    const offset = (i * 7 + c * 5) % state.crops.length;
+    const chosen = Array.from({ length: 15 }, (_, j) => state.crops[(offset + j * 11) % state.crops.length]);
+    // The original ten neighbors per community each leave one slot for the signed-in grower.
+    const ads = chosen.slice(0, i === 0 ? 10 : i <= 10 ? 14 : 15).map((crop, j) => {
+        const option = (i + j + c) % 3;
+        const terms = option === 1 ? { kind: 'barter' } : {
+            kind: 'sale', price: option === 0 ? { amount: 0 } : { amount: 2 + j % 4, currency: 'USD' }
+        };
+        return { id: 'dev-ad-' + c + '-' + i + '-' + j, cropRef: crop.cropRef, varietyRef: crop.varietyRef, name: label(crop),
+            type: j < 4 ? 'want' : 'offer', terms, index: j };
+    });
+    return { profile: { diagramId: 'dev-plot-' + c + '-' + i, communityId: community.id, name, grower, center, farm, gardens, ads }, chosen };
+}
+
+// Give old profiles the same stable IDs as a fresh population without rebuilding edited workspaces.
+export function addPublicGardens(state) {
+    if (state.publicGardens) return false;
+    state.publicGardens = [];
+    state.accessRequests = [];
+    const count = state.communities.length;
+    for (let k = 0; k < 100; k++) {
+        const c = k % count, i = neighbors + 1 + Math.floor(k / count);
+        const { profile } = gardenProfile(state, c, i, neighbors * count + k);
+        for (const ad of profile.ads) ad.seeds = ad.type === 'want' ? 25 + (k + ad.index) % 30 : 20 + (ad.index % 5) * 15;
+        state.publicGardens.push(profile);
+        state.communities[c].gardenCount++;
+    }
+    return true;
+}
+
 export function createGardens(identityId, now) {
     const state = { identityId, generation: randomUUID(), created: now, ...definitions(), communities: [], projects: [], catalogues: [], preferences: F.receiving() };
-    const first = 'Nora Ellis Mira Rafael Claire Theo Anika Robin Ben Sana Evelyn Daniel Hana Oliver Imani Rosa'.split(' ');
-    const last = 'Bennett Ito Adams Martin Khan Miller Carter Patel Jones Santos Brooks Nguyen'.split(' ');
-    const features = ['Orchard', 'Creek', 'Terrace', 'Hill', 'Meadow', 'Lane', 'Brook', 'Gate'];
-    const trees = ['Maple', 'Alder', 'Pear', 'Foxglove', 'Pine', 'Chestnut', 'Birch', 'Cherry', 'Juniper', 'Hickory', 'Walnut', 'Oak'];
     const year = new Date(now).getFullYear();
     for (const [c, [name, city, region, latitude, longitude, description]] of places.entries()) {
-        const community = { id: 'dev-community-' + c, name, description, gardenCount: 33, gardens: [], canAdminister: false,
+        const community = { id: 'dev-community-' + c, name, description, gardenCount: neighbors + 1, gardens: [], canAdminister: false,
             homeLocation: { name: city, region, country: 'US', latitude, longitude } };
         state.communities.push(community);
-        for (let i = 0; i <= 32; i++) {
-            const n = c * 32 + i - 1, diagramId = 'dev-plot-' + c + '-' + i;
-            const grower = i ? { id: 'dev-grower-' + n, name: first[n % 16] + ' ' + last[(Math.floor(n / 16) + n * 7) % 12] } : { id: identityId, name: 'You' };
-            const title = i ? trees[Math.floor(n / 8)] + ' ' + features[n % 8] + [' Garden', ' Farm', ' Allotment'][c] : ['Willow Cottage', 'Cedar Kitchen Garden', 'Riverbank Plot'][c];
-            const center = { ...community.homeLocation, latitude: latitude + (i % 7) * .012, longitude: longitude - (i % 11) * .007 };
-            const farm = { ...F.empty(), revision: 1, pickup: true, area: city, center: { name: city, latitude: center.latitude, longitude: center.longitude, country: 'US' },
-                ship: i % 3 !== 0, groups: [{ codes: ['US'], rate: 'flat', fee: 3, over: 25 }], delivery: i % 4 === 0, fee: 4 };
-            const p = { diagramId, communityId: community.id, name: title, grower, center, farm, address: (12 + i * 3) + ' Market Lane, ' + city,
-                revision: randomUUID(), gardens: ['Kitchen garden', 'Market beds'].map((name, j) => ({ gardenId: 'garden-' + j, pageId: 'site', name })),
-                workspace: W.empty(localScope), ads: [] };
-            const w = p.workspace, offset = (i * 7 + c * 5) % state.crops.length;
-            const chosen = Array.from({ length: 15 }, (_, j) => state.crops[(offset + j * 11) % state.crops.length]);
+        for (let i = 0; i <= neighbors; i++) {
+            const n = c * neighbors + i - 1;
+            const { profile, chosen } = gardenProfile(state, c, i, n);
+            const { diagramId, name: title, grower } = profile;
+            const p = { ...profile, address: (12 + i * 3) + ' Market Lane, ' + city, revision: randomUUID(), workspace: W.empty(localScope) };
+            const w = p.workspace;
             for (const season of [year, year + 1]) {
                 w.plans[season] = { year: season, crops: chosen.slice(0, 8).map((crop, k) => ({
                     ...crop, id: 'crop-' + k, plantName: crop.name, method: 'direct_sow.field', methodId: 'direct_sow.field',
@@ -80,15 +119,6 @@ export function createGardens(identityId, now) {
             }
             w.seeds.items = chosen.map(({ cropRef, varietyRef }, j) => ({ cropRef, varietyRef, unit: 'seed', seedsPerUnit: 1,
                 stockEntered: true, seeds: j < 4 ? 5 + i % 15 : 175 + (i * 13 + j * 29) % 155 }));
-            // 15 per grower, with one slot from ten growers assigned to the signed-in grower.
-            for (let j = 0; j < (i === 0 ? 10 : i <= 10 ? 14 : 15); j++) {
-                const crop = chosen[j], option = (i + j + c) % 3;
-                const terms = option === 1 ? { kind: 'barter' } : {
-                    kind: 'sale', price: option === 0 ? { amount: 0 } : { amount: 2 + j % 4, currency: 'USD' }
-                };
-                p.ads.push({ id: 'dev-ad-' + c + '-' + i + '-' + j, cropRef: crop.cropRef, varietyRef: crop.varietyRef, name: label(crop),
-                    type: j < 4 ? 'want' : 'offer', terms, index: j });
-            }
             state.projects.push(p);
             if (i && i <= 12) {
                 const section = ['seeds', 'starters', 'irrigation'][(i - 1) % 3];
@@ -110,14 +140,18 @@ export function createGardens(identityId, now) {
             ] }));
         home.workspace = W.normalize(home.workspace);
     }
+    addPublicGardens(state);
     return state;
 }
 
 export function metadata(state, p) {
-    const members = [...new Set([p.grower.id, state.identityId])].map(identityId => ({ identityId }));
+    const joined = !!p.workspace;
+    const members = [{ identityId: p.grower.id }];
+    if (joined && p.grower.id !== state.identityId) members.push({ identityId: state.identityId });
     return { diagramId: p.diagramId, name: p.name, description: p.grower.name + ' · ' + p.ads.slice(0, 2).map(a => a.name).join(', '),
         members, userCount: members.length, moduleCities: [p.center], locationsComplete: true, gardenModuleCount: p.gardens.length, classification: 'shared',
-        available: true, localOnly: true, source: 'library', path: p.diagramId + '.drawio', joined: true, communityId: p.communityId };
+        joined, available: joined, communityId: p.communityId,
+        ...(joined ? { localOnly: true, source: 'library', path: p.diagramId + '.drawio' } : { catalogOnly: true, source: 'directory' }) };
 }
 
 const escape = value => String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');

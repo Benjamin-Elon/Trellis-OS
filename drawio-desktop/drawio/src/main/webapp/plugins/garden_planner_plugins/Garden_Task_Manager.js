@@ -5097,6 +5097,8 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
 
     function applyCardPatchInsideUpdate(card, attributes) {
         if (!card || !attributes) return false;
+        if (attributes[TASK_WORKFLOW_STATE_ATTR] && attributes[TASK_WORKFLOW_STATE_ATTR] !== 'DONE' && getAttr(card,'trellis_material_usage_json'))
+            attributes = { ...attributes, trellis_material_usage_json:null };
         if (attributes[TASK_WORKFLOW_STATE_ATTR] && getAttr(card, TASK_BACKLOG_SOURCE_LANE_ATTR)) { // NEW
             attributes = Object.assign({}, attributes, { [TASK_BACKLOG_SOURCE_LANE_ATTR]: null }); // NEW: a real workflow edit supersedes temporary placement provenance within the existing undo transaction.
         } // NEW
@@ -6246,6 +6248,74 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         noteFeedback.style.fontSize = '12px';
         div.appendChild(noteFeedback);
 
+        const materialUsers = graph.__trellisUsers || window.Trellis?.users;
+        const materialOwner = materialUsers?.isProjectOwner?.() && window.trellisInventories?.procurementRead;
+        const materialPlan = JSON.parse(getAttr(card,'trellis_material_plan_json') || '[]');
+        const recordedUse = JSON.parse(getAttr(card,'trellis_material_usage_json') || '[]');
+        const wasDone = !!getAttr(card,'completed') || getAttr(card,'workflow_state') === 'DONE';
+        const changingMaterials = materialOwner && !wasDone;
+        const canAdjust = materialUsers?.canMoveTask?.(card);
+        const amountFields = new Map();
+        const materialBox = document.createElement('div');
+        materialBox.style.cssText = 'max-height:175px;overflow:auto;display:grid;gap:6px;margin-bottom:8px';
+        const lines = document.createElement('div');
+        function displayMaterials() {
+            lines.replaceChildren();
+            for (const line of materialPlan) {
+                const row = document.createElement('label');
+                row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:4px';
+                const title = document.createElement('span');
+                title.style.flex = '1';
+                title.textContent = line.name + ' · ' + line.amount + ' ' + line.unit + ' planned';
+                row.appendChild(title);
+                if (wasDone) {
+                    const amount = document.createElement('input');
+                    amount.type = 'number'; amount.min = '0'; amount.step = line.unit === 'each' ? '1' : 'any';
+                    amount.style.width = '85px'; amount.required = true; amount.disabled = !canAdjust;
+                    amount.value = recordedUse.find(r => r.id === line.id)?.amount ?? line.amount;
+                    amount.setAttribute('aria-label',line.name + ' amount used');
+                    amountFields.set(line.id, amount);
+                    row.append('Used',amount);
+                } else if (changingMaterials) {
+                    const remove = mxUtils.button('Remove',() => {
+                        materialPlan.splice(materialPlan.indexOf(line),1);
+                        displayMaterials();
+                    });
+                    row.append(applyTaskButtonStyle(remove,'close'));
+                }
+                lines.append(row);
+            }
+        }
+        if (materialPlan.length || changingMaterials) {
+            materialBox.append(lines); div.appendChild(materialBox); displayMaterials();
+        }
+        if (changingMaterials) {
+            const choose = mxUtils.button('Link material from Stock', async () => {
+                choose.disabled = true;
+                try {
+                    const diagramId = graph.__trellisSharing?.context?.().diagramId || ui.getCurrentFile?.()?.__trellisLibraryProject?.diagramId;
+                    const ownerIdentityId = materialUsers.getCurrentUser().portableIdentityId;
+                    const year = Number(String(getAttr(card,'start') || getAttr(card,'assigned_day') || '').slice(0,4)) || new Date().getFullYear();
+                    const result = await window.trellisInventories.procurementRead({garden:{diagramId,ownerIdentityId},year});
+                    if (!choose.isConnected || materialUsers.getCurrentUser()?.portableIdentityId !== ownerIdentityId || !materialUsers.isProjectOwner()) return;
+                    const options = document.createElement('select');
+                    options.setAttribute('aria-label','Material requirement');
+                    options.style.maxWidth = '100%';
+                    const available = (result.landscape || []).flatMap(item => item.requirements.filter(r => !r.issue).map(req =>
+                        ({ id:req.id, name:item.name, unit:item.unit, amount:req.amount, feature:result.features.find(f => f.key === req.feature)?.name })));
+                    options.add(new Option(available.length ? 'Choose a requirement · ' + year : 'Add requirements in Supplies → Stock for ' + year,''));
+                    available.forEach((r,index) => options.add(new Option([r.name, r.amount + ' ' + r.unit, r.feature].filter(Boolean).join(' · '), String(index))));
+                    options.onchange = () => {
+                        if (options.value === '') return;
+                        const { id,name,unit,amount } = available[Number(options.value)];
+                        if (!materialPlan.some(r => r.id === id)) materialPlan.push({id,name,unit,amount});
+                        options.value = ''; displayMaterials();
+                    };
+                    choose.replaceWith(options);
+                } catch (failure) { error.textContent = failure.message; choose.disabled = false; }
+            });
+            materialBox.appendChild(applyTaskButtonStyle(choose,'add'));
+        }
         let seedQuantityInput = null, seedMixInput = null, seedMixSource = null; // NEW
         if (['direct_sowing', 'seedling_starting'].includes(getAttr(card, 'task_type_id'))) { // NEW
             seedQuantityInput = document.createElement('input'); seedQuantityInput.type = 'number'; seedQuantityInput.min = '0'; seedQuantityInput.step = '1'; // NEW
@@ -6334,6 +6404,13 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         let cardEditor = null; // CHANGE
         async function applyCardEdit(saveOptions = {}) { // CHANGE
             const attributes = {};
+            if (changingMaterials && JSON.stringify(materialPlan) !== (getAttr(card,'trellis_material_plan_json') || '[]'))
+                attributes.trellis_material_plan_json = materialPlan.length ? JSON.stringify(materialPlan) : null;
+            if (amountFields.size && canAdjust) {
+                if ([...amountFields.values()].some(node => !node.checkValidity())) { error.textContent = 'Enter a valid amount for each material.'; return false; }
+                const usage = materialPlan.map(({id,unit}) => ({ id,unit,amount:amountFields.get(id).valueAsNumber }));
+                if (JSON.stringify(usage) !== JSON.stringify(recordedUse)) attributes.trellis_material_usage_json = JSON.stringify(usage);
+            }
             const notePatch = buildCardNotePatch(card.value, noteInput.value);
             if (notePatch && notePatch.changed) Object.assign(attributes, notePatch.attributes);
 
@@ -6400,7 +6477,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             if (evt.key === 'Escape') ui.hideDialog();
         });
 
-        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, (datesEditableAtOpen ? 310 : 230) + (seedMixInput ? 60 : 0), true, true, {  title: 'Task card', cells: [card], save: applyCardEdit }); // CHANGE
+        cardEditor = taskDialogs.showTaskManagerDialog(div, 420, (datesEditableAtOpen ? 310 : 230) + (seedMixInput ? 60 : 0) + (materialPlan.length || changingMaterials ? 180 : 0), true, true, {  title: 'Task card', cells: [card], save: applyCardEdit }); // CHANGE
         noteInput.focus();
     }
 
@@ -6885,9 +6962,50 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         });
     }
 
-    function applyCardWorkflowActions(cards, action, skipAlertPrompt = false, sowing = null) { // CHANGE
+    function confirmMaterialUsage(cards, commit) {
+        const dialog = document.createElement('dialog');
+        dialog.style.cssText = 'max-width:min(92vw,480px);border:1px solid var(--trellis-surface-border,#ddd);border-radius:8px;padding:20px;background:var(--trellis-surface-base,#fffdfa);color:var(--trellis-surface-ink,#332f28)';
+        const title = document.createElement('h3'); title.textContent = 'Complete work'; dialog.append(title);
+        const form = document.createElement('form'), fields = new Map();
+        for (const card of cards) {
+            if (getAttr(card,'completed') || getAttr(card,'workflow_state') === 'DONE') continue;
+            const plan = JSON.parse(getAttr(card,'trellis_material_plan_json') || '[]');
+            if (!plan.length) continue;
+            const group = document.createElement('fieldset'), legend = document.createElement('legend');
+            legend.textContent = getAttr(card,'title') || getAttr(card,'label') || 'Task';
+            group.appendChild(legend);
+            const entries = plan.map(({id,unit,name,amount}) => {
+                const label = document.createElement('label'), input = document.createElement('input');
+                label.style.cssText = 'display:grid;gap:4px;margin:8px 0';
+                label.textContent = name + ' · ' + amount + ' ' + unit + ' planned';
+                input.type = 'number'; input.min = '0'; input.step = unit === 'each' ? '1':'any';
+                input.required = true; input.value = amount;
+                label.append('Amount used (' + unit + ')',input); group.append(label);
+                return {id,unit,input};
+            });
+            fields.set(card,entries); form.append(group);
+        }
+        const cancel = document.createElement('button'), accept = document.createElement('button');
+        cancel.type = 'button'; cancel.textContent = 'Cancel'; cancel.onclick = () => dialog.close();
+        accept.type = 'submit'; accept.textContent = 'Mark done'; accept.className = 'geBtn gePrimaryBtn';
+        form.append(applyTaskButtonStyle(cancel,'close'),applyTaskButtonStyle(accept,'add'));
+        form.onsubmit = event => {
+            event.preventDefault();
+            const usage = new Map();
+            for (const [card,entries] of fields) usage.set(card,entries.map(({ id,unit,input }) => ({ id,unit,amount:input.valueAsNumber })));
+            dialog.close(); commit(usage);
+        };
+        dialog.append(form); dialog.addEventListener('close', () => dialog.remove());
+        document.body.append(dialog); dialog.showModal();
+    }
+
+    function applyCardWorkflowActions(cards, action, skipAlertPrompt = false, sowing = null, usage = null) { // CHANGE
         const selected = uniqueKanbanCards(cards);
-        if (action === 'DONE' && !skipAlertPrompt && graph.__trellisObservations?.confirmCompletion(selected, () => taskCommands.applyCardWorkflowActions(cards, action, true, sowing))) return 0; // NEW
+        if (action === 'DONE' && !usage && selected.some(card => getAttr(card,'trellis_material_plan_json') && !getAttr(card,'completed') && getAttr(card,'workflow_state') !== 'DONE')) {
+            confirmMaterialUsage(selected, values => taskCommands.applyCardWorkflowActions(cards, action, skipAlertPrompt, sowing, values));
+            return 0;
+        }
+        if (action === 'DONE' && !skipAlertPrompt && graph.__trellisObservations?.confirmCompletion(selected, () => taskCommands.applyCardWorkflowActions(cards, action, true, sowing, usage))) return 0; // NEW
         const affectedBoards = new Map();
         let changedCount = 0;
         if (!selected.length) return 0;
@@ -6898,6 +7016,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
                 if (!board) return;
                 const patch = buildWorkflowPatch(card.value, action, buildCardWorkflowContext(board));
                 if (!patch || !patch.attributes) return;
+                if (usage?.has(card)) patch.attributes.trellis_material_usage_json = JSON.stringify(usage.get(card));
                 if (sowing && selected.length === 1 && (action === 'DONE' || action === 'TODO')) {
                     patch.attributes.trellis_seed_quantity = sowing.trellis_seed_quantity;
                     patch.attributes.trellis_seed_mix_json = sowing.trellis_seed_mix_json;
@@ -8742,6 +8861,33 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         requestRefresh();
     }
 
+    function installTaskReviewStyles() {
+        if (document.getElementById('trellis-task-review-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'trellis-task-review-styles';
+        style.textContent = `
+            .trellis-task-assignee-picker,.trellis-bulk-edit{container-type:inline-size}
+            .trellis-task-review{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:12px;min-height:0;flex:1}
+            .trellis-task-review>div{display:flex;flex-direction:column;min-width:0;min-height:0;gap:7px}
+            .trellis-task-review>div+div{border-left:1px solid var(--trellis-surface-border,#ddd);padding-left:12px}
+            .trellis-task-review-list{overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+            .trellis-task-review-list>div{display:flex;align-items:center;gap:8px;padding:7px 3px;overflow-wrap:anywhere;border-bottom:1px solid var(--trellis-surface-border,#ddd)}
+            .trellis-task-review-list small{display:block;line-height:1.4;font-size:12px;color:var(--trellis-surface-muted,#555)}
+            .trellis-task-review-list .task-review-label{flex:1;min-width:0}
+            .trellis-bulk-edit .trellis-task-review{grid-template-columns:minmax(0,1fr) minmax(0,1.12fr)}
+            .trellis-bulk-edit .trellis-task-review>div:first-child{overflow:auto}
+            .trellis-bulk-edit .trellis-task-review-list>div{display:block}
+            @container(max-width:580px){
+                .trellis-task-review,.trellis-bulk-edit .trellis-task-review{display:flex;flex-direction:column;gap:8px}
+                .trellis-task-review>div+div{border:0;padding-left:0}
+                .trellis-task-assignee-picker .trellis-task-review>div+div{order:-1;max-height:38%}
+                .trellis-task-assignee-picker .trellis-task-review>div:first-child,.trellis-bulk-edit .trellis-task-review>div+div{flex:1}
+                .trellis-task-assignee-picker .trellis-task-review-list>div{padding-block:3px}
+                .trellis-bulk-edit .trellis-task-review>div:first-child{max-height:60%}
+            }`;
+        document.head.appendChild(style);
+    }
+
     function showBulkEditCardsDialogImpl(cards, transitionResolved = false) {
         if (!transitionResolved && graph.__trellisSharing?.transitionEditor) return graph.__trellisSharing.transitionEditor(() => showBulkEditCardsDialogImpl(cards, true)); // CHANGE
         const selected = uniqueKanbanCards(cards);
@@ -8749,7 +8895,10 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         if (selected.length === 1) { taskDialogs.showEditCardDialog(selected[0]); return; }
         const dateEditable = selected.filter(canEditCardDates);
         const firstRange = dateEditable.length ? getTaskDateRange(dateEditable[0].value) : null;
+        installTaskReviewStyles();
         const div = document.createElement('div');
+        div.className = 'trellis-bulk-edit';
+        div.style.cssText = 'display:flex;flex-direction:column;height:100%;max-height:calc(100vh - 80px);';
         div.style.padding = '12px';
         div.style.boxSizing = 'border-box';
         div.style.fontFamily = 'Arial, sans-serif';
@@ -8759,6 +8908,15 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         heading.style.fontWeight = 'bold';
         heading.style.marginBottom = '10px';
         div.appendChild(heading);
+
+        const layout = document.createElement('div'), fields = document.createElement('div'), preview = document.createElement('div');
+        layout.className = 'trellis-task-review';
+        const count = document.createElement('strong'), changes = document.createElement('div');
+        changes.className = 'trellis-task-review-list';
+        count.setAttribute('aria-live', 'polite');
+        preview.append(count, changes);
+        layout.append(fields, preview);
+        div.appendChild(layout);
 
         function addToggleRow(toggle, labelText, input) {
             const row = document.createElement('div');
@@ -8771,10 +8929,11 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             label.style.flex = '0 0 115px';
             label.appendChild(toggle);
             label.appendChild(document.createTextNode(' ' + labelText));
-            input.style.flex = '1';
+            input.style.cssText = 'flex:1;min-width:0';
+            input.setAttribute('aria-label', labelText);
             row.appendChild(label);
             row.appendChild(input);
-            div.appendChild(row);
+            fields.appendChild(row);
         }
 
         const noteCheck = document.createElement('input');
@@ -8784,9 +8943,9 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         noteInput.placeholder = 'Replace notes on selected cards';
         addToggleRow(noteCheck, 'Replace notes', noteInput);
         const noteFeedback = document.createElement('div');
-        noteFeedback.style.margin = '-6px 0 10px 123px';
+        noteFeedback.style.margin = '-6px 0 10px 0';
         noteFeedback.style.fontSize = '12px';
-        div.appendChild(noteFeedback);
+        fields.appendChild(noteFeedback);
 
         const dateCheck = document.createElement('input');
         dateCheck.type = 'checkbox';
@@ -8811,10 +8970,40 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             noteFeedback.style.color = length > CARD_NOTE_MAX_LENGTH ? 'var(--trellis-red,#b91c1c)' : 'var(--trellis-surface-muted,#6b7280)'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
         }
 
-        noteInput.addEventListener('input', updateNoteFeedback);
-        noteInput.addEventListener('input', function () { noteCheck.checked = true; });
-        startInput.addEventListener('input', function () { if (dateEditable.length) dateCheck.checked = true; });
-        updateNoteFeedback();
+        const previews = selected.map(card => {
+            const row = document.createElement('div'), name = document.createElement('strong');
+            const dates = document.createElement('small'), notes = document.createElement('small');
+            name.textContent = getAttr(card, 'title') || 'Task ' + card.id;
+            row.append(name, dates, notes);
+            changes.appendChild(row);
+            return {card, dates, notes};
+        });
+        function updatePreview() {
+            updateNoteFeedback();
+            const replacement = normalizeCardNote(noteInput.value) || 'No note';
+            let skipped = 0;
+            for (const {card, dates, notes} of previews) {
+                const range = getTaskDateRange(card.value);
+                const editable = canEditCardDates(card);
+                if (!editable) skipped++;
+                const currentNote = getCardNote(card) || 'No note';
+                notes.textContent = 'Note · ' + currentNote + (noteCheck.checked && replacement !== currentNote ? ' → ' + replacement : '');
+                dates.textContent = range ? 'Start · ' + range.startISO : 'No date';
+                const datePatch = editable && dateCheck.checked && buildCardDateOverridePatch(card.value, startInput.value);
+                if (!editable) dates.textContent += dateCheck.checked ? ' · Date skipped' : ' · Date locked';
+                else if (datePatch?.changed) {
+                    dates.textContent += ' → ' + datePatch.attributes.start;
+                    if (range.durationDays) dates.textContent += ' · Ends ' + datePatch.attributes.end;
+                }
+                dates.style.color = !editable && dateCheck.checked ? 'var(--trellis-warning,#92400e)' : '';
+            }
+            count.textContent = 'Affected cards · ' + selected.length + (dateCheck.checked && skipped ? ' · ' + skipped + (skipped === 1 ? ' date skipped' : ' dates skipped') : '');
+        }
+        noteCheck.addEventListener('change', updatePreview);
+        dateCheck.addEventListener('change', updatePreview);
+        noteInput.addEventListener('input', () => { noteCheck.checked = true; updatePreview(); });
+        startInput.addEventListener('input', () => { if (dateEditable.length) dateCheck.checked = true; updatePreview(); });
+        updatePreview();
 
         const buttons = document.createElement('div');
         buttons.style.display = 'flex';
@@ -8834,6 +9023,7 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             }
             const result = taskCommands.applyBulkCardEdit(selected, { replaceNote, note: noteInput.value, setStartDate, startDate: startInput.value });
             if (setStartDate && result.dateSkipped > 0) {
+                updatePreview();
                 error.style.color = 'var(--trellis-warning,#92400e)'; // CHANGE: a partial save warns about skipped cards.
                 error.textContent = 'Saved. Skipped ' + result.dateSkipped + ' card' + (result.dateSkipped === 1 ? '' : 's') + ' not eligible for date editing.';
                 return true;
@@ -8850,10 +9040,15 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
         div.appendChild(buttons);
 
         mxEvent.addListener(div, 'keydown', function (evt) {
-            if (evt.key === 'Enter') saveButton.click();
+            if (evt.key === 'Enter' && evt.target.tagName !== 'BUTTON') {
+                evt.preventDefault();
+                saveButton.click();
+            }
             if (evt.key === 'Escape') ui.hideDialog();
         });
-        bulkEditor = taskDialogs.showTaskManagerDialog(div, 460, dateEditable.length ? 260 : 230, true, true, {  title: 'Selected tasks', cells: selected, save: applyBulkEdit }); // CHANGE
+        const height = window.innerWidth < 680 ? 490 : Math.min(490, 190 + selected.length * 74);
+        bulkEditor = taskDialogs.showTaskManagerDialog(div, Math.min(820, window.innerWidth - 64), Math.min(height, window.innerHeight - 88),
+            true, true, { title: 'Selected tasks', cells: selected, save: applyBulkEdit });
         noteInput.focus();
     }
 
@@ -9452,17 +9647,26 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             picker.classList.add('trellis-surfaces'); // NEW: shared surface hierarchy.
             picker.setAttribute('role', 'dialog');
             picker.setAttribute('aria-label', 'Assign task cards');
-            picker.style.cssText = 'position:absolute;width:340px;max-width:calc(100vw - 16px);max-height:420px;display:flex;flex-direction:column;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.25);padding:6px;pointer-events:auto;font:12px Arial,sans-serif;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
+            installTaskReviewStyles();
+            picker.style.cssText = 'position:absolute;width:694px;box-sizing:border-box;max-width:calc(100vw - 16px);height:430px;max-height:430px;display:flex;flex-direction:column;background:var(--trellis-surface-base,#fff);border:1px solid var(--trellis-surface-ink,#111);border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.25);padding:12px;pointer-events:auto;font:12px Arial,sans-serif;z-index:' + GRAPH_OVERLAY_Z.CONTROL_TOP + ';'; // CHANGE: shared dialog colors retain original fallbacks outside panels.
             picker.addEventListener('mousedown', consumeDomEvent);
             const search = document.createElement('input');
             search.type = 'search';
             search.placeholder = 'Search people, teams or roles';
             search.setAttribute('aria-label', 'Search people, teams or roles');
             search.style.cssText = 'box-sizing:border-box;width:100%;margin-bottom:5px;padding:4px 6px;font:12px Arial,sans-serif;';
-            picker.appendChild(search);
-            const list = document.createElement('div');
-            list.style.cssText = 'overflow:auto;min-height:40px;';
-            picker.appendChild(list);
+            const layout = document.createElement('div'), roster = document.createElement('div'), assigned = document.createElement('div');
+            const list = document.createElement('div'), selection = document.createElement('div');
+            const rosterTitle = document.createElement('strong'), summary = document.createElement('strong');
+            rosterTitle.textContent = 'People and teams';
+            summary.setAttribute('aria-live', 'polite');
+            layout.className = 'trellis-task-review';
+            selection.className = 'trellis-task-review-list';
+            list.style.cssText = 'overflow:auto;min-height:0;scrollbar-width:thin;';
+            roster.append(rosterTitle, search, list);
+            assigned.append(summary, selection);
+            layout.append(roster, assigned);
+            picker.appendChild(layout);
             const users = graph.__trellisUsers || window.Trellis?.users;
             const single = context.cards.length === 1;
             const drafts = new Map(), rows = [], sections = [];
@@ -9592,7 +9796,67 @@ function createGardenTaskManagerRuntime({ ui, taskPolicy, schedulePolicy }) {
             const warning = document.createElement('div');
             warning.style.cssText = 'color:var(--trellis-warning,#a04714);padding:4px;max-height:70px;overflow:auto';
             picker.appendChild(warning);
+            // Project the same draft onto the summary, independent of search and collapsed groups.
+            function renderAssigned() {
+                const scroll = selection.scrollTop;
+                const entries = [];
+                let people = 0;
+                const active = draft => single ? draft.selected : draft.all || draft.existing;
+                for (const draft of drafts.values()) {
+                    const {item} = draft;
+                    const direct = active(draft);
+                    const via = item.team ? [] : (roleTeams.get(item.id) || []).filter(team => active(draftFor(team)));
+                    if (!direct && !via.length) continue;
+                    if (!item.team) people++;
+                    const labels = [];
+                    if (direct) labels.push(single ? (item.team ? 'Team' : 'Direct') :
+                        (draft.all ? 'All cards' : 'Existing · ' + draft.original.size + ' of ' + context.cards.length));
+                    if (!item.eligible) labels.push('Unavailable');
+                    if (via.length) labels.push('via ' + via.map(team => team.name).join(', '));
+                    entries.push({ draft, direct, via, labels });
+                }
+                summary.textContent = (single ? 'Assigned to this task' : 'Assigned across ' + context.cards.length + ' cards') +
+                    ' · ' + people + (people === 1 ? ' person' : ' people');
+                entries.sort((a,b) => Number(!!b.draft.item.team) - Number(!!a.draft.item.team) || a.draft.item.name.localeCompare(b.draft.item.name));
+                selection.replaceChildren();
+                if (!entries.length) selection.textContent = 'No assignments yet.';
+                for (const {draft, direct, via, labels} of entries) {
+                    const {item} = draft;
+                    const row = document.createElement('div'), label = document.createElement('div'), source = document.createElement('small');
+                    label.className = 'task-review-label';
+                    label.textContent = (item.team ? 'Team · ' : '') + item.name;
+                    source.textContent = labels.join(' · ');
+                    label.appendChild(source);
+                    if (!item.team) row.appendChild(makeRoleAvatarNode(item, 24, navigateToRoleProfile));
+                    row.appendChild(label);
+                    const action = document.createElement('button');
+                    action.type = 'button';
+                    action.textContent = direct ? 'Remove' : 'View team';
+                    action.title = direct ? 'Remove ' + item.name + (via.length ? ' directly. Team assignments remain.' : ' from the selected tasks.') : 'Show ' + via[0].name + ' in the roster.';
+                    action.setAttribute('aria-label', action.title);
+                    applyTaskButtonStyle(action, direct ? 'close' : 'open', {compact:true});
+                    action.addEventListener('click', () => {
+                        if (!direct) {
+                            const group = sections.find(g => g.team === via[0]);
+                            search.value = '';
+                            group.expanded = true;
+                            filterGroups();
+                            const controls = draftFor(group.team).controls[0];
+                            (controls.all || controls.control).input.focus();
+                            group.section.scrollIntoView?.({block:'nearest'});
+                            return;
+                        }
+                        draft.all = draft.existing = draft.selected = draft.savedExisting = false;
+                        refreshDraft();
+                        search.focus({preventScroll:true});
+                    });
+                    row.appendChild(action);
+                    selection.appendChild(row);
+                }
+                selection.scrollTop = scroll;
+            }
             function refreshDraft() {
+                renderAssigned();
                 for (const draft of drafts.values()) for (const { control, all } of draft.controls) {
                     control.input.checked = single ? draft.selected : draft.existing;
                     control.input.disabled = !single && (draft.all || !draft.original.size);

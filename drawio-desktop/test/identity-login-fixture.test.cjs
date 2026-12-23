@@ -1,6 +1,29 @@
 /** A visible file path can precede native opening completion; logout must start with settled fixture state. */ // CHANGE
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'); // CHANGE
 
+test('signed-out login waits for the splash to release an interactive password form', () => {
+    const { loginReady } = require('./helpers/identity-onboarding.cjs');
+    const { JSDOM } = require('jsdom');
+    const document = JSDOM.fragment(`
+        <div id="geInfo" class="trellis-startup-splash"></div>
+        <section class="trellis-identity-gate">
+            <form data-onboarding-screen="login"><input type="password"></form>
+        </section>
+    `);
+    const ready = () => vm.runInNewContext(loginReady, { document });
+    const gate = document.querySelector('section'), password = document.querySelector('input');
+    assert.equal(ready(), false);
+    document.querySelector('#geInfo').remove();
+    gate.setAttribute('inert', '');
+    assert.equal(ready(), false);
+    gate.removeAttribute('inert');
+    assert.equal(ready(), true);
+    password.disabled = true;
+    assert.equal(ready(), false);
+    password.remove();
+    assert.equal(ready(), false);
+});
+
 test('login sample waits for the opening promise before allowing draft and logout edits', async () => { // CHANGE
     const source = fs.readFileSync(path.join(__dirname, 'helpers/identity-login-production-electron.cjs'), 'utf8'), begin = source.indexOf('async function openSample()'), end = source.indexOf('\n    if (phase ===', begin); // CHANGE
     assert.ok(begin >= 0 && end > begin, 'Exercise the actual native login sample loader.'); // CHANGE

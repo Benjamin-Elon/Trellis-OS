@@ -2226,7 +2226,7 @@ mxStencilRegistry.allowEval = false;
 	
 	EditorUi.prototype.saveLocalFile = function(data, filename, mimeType, base64Encoded, format, allowBrowser)
 	{
-		this.saveData(filename, format, data, mimeType, base64Encoded);
+		return this.saveData(filename, format, data, mimeType, base64Encoded);
 	};
 	
 	EditorUi.prototype.saveRequest = function(filename, format, fn, data, base64Encoded, mimeType)
@@ -2385,7 +2385,8 @@ mxStencilRegistry.allowEval = false;
 		
 		// Spinner.stop is asynchronous so we must invoke save dialog asynchronously
 		// to give the spinner some time to stop spinning
-		window.setTimeout(mxUtils.bind(this, async function()
+		await new Promise(resolve => window.setTimeout(resolve, 50));
+		try
 		{
 			var dlgConfig = {
 				action: 'showSaveDialog',
@@ -2456,22 +2457,21 @@ mxStencilRegistry.allowEval = false;
 				{
 					resume();
 					
-					electron.request({
+					await requestSync({
 						action: 'writeFile',
 						path: path,
 						data: data,
 						enc: (base64Encoded) ? 'base64' : 'utf-8'
-					}, mxUtils.bind(this, function ()
-				    {
-						this.spinner.stop();
-		        	}), mxUtils.bind(this, function (e)
-				    {
-						this.spinner.stop();
-						this.handleError(e, mxResources.get('errorSavingFile'));
-		        	}));
+					});
+					this.spinner?.stop();
 				}
 			}
-		}), 50);
+		}
+		catch (error)
+		{
+			this.spinner?.stop();
+			this.handleError(error, mxResources.get('errorSavingFile'));
+		}
 	};
 
 	EditorUi.prototype.addBeforeUnloadListener = function() {};

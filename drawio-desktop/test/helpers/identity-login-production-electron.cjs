@@ -1,4 +1,5 @@
 const { prepareHiddenCapture, captureHiddenFrame } = require('./renderer-observation.cjs');
+const { loginReady } = require('./identity-onboarding.cjs');
 prepareHiddenCapture();
 require('../../src/main/trellis-asset-scheme.cjs'); // NEW: production protocol privileges must precede app readiness.
 /** Real main/preload/Home persistence checks; all files and credentials belong to an isolated test profile. */ // NEW
@@ -78,7 +79,8 @@ async function run() { // CHANGE
     } // CHANGE
     /** Exercise native Tab/Shift+Tab at the shell boundary without clicking an editor control. */ // NEW
     async function checkKeyboard() { // NEW
-        window.webContents.focus();
+        if (window.webContents.isOffscreen()) await require('./phase5-hidden-windows.cjs').focusOffscreen(window);
+        else window.webContents.focus();
         await window.webContents.executeJavaScript('(()=>{const gate=document.querySelector(".trellis-identity-gate"),items=[...gate.querySelectorAll("button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,a[href]")].filter(item=>item.getClientRects().length&&(!item.closest("details:not([open])")||item.tagName==="SUMMARY"));window.loginFirstControl=items[0];window.loginLastControl=items.at(-1);window.loginLastControl.focus();})()');
         assert.equal(await window.webContents.executeJavaScript('document.activeElement===loginLastControl'), true, 'last control receives focus before Tab');
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); await until('document.activeElement===loginFirstControl', 'keyboard forward wrap', 5000); // NEW
@@ -189,9 +191,9 @@ async function run() { // CHANGE
         const original = dialog.showMessageBox; dialog.showMessageBox = async () => ({ response: 2 }); // CHANGE: verify Save and Log Out for an ordinary local project.
         try { assert.deepEqual(await window.webContents.executeJavaScript('trellisIdentity.lock()'), { ok: true }); } finally { dialog.showMessageBox = original; } // CHANGE
         assert.match(fs.readFileSync(gardenPath, 'utf8'), /Saved by logout/); // NEW: the explicit save choice must persist the actual model edit.
-        await until(gate + '?.textContent.includes("Log in")', 'logout returns to the gate'); assert.equal(fs.existsSync(remembered), false); assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await captureMatrix('login-existing'); // CHANGE
+        await until(loginReady, 'logout returns to the gate'); assert.equal(fs.existsSync(remembered), false); assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await captureMatrix('login-existing'); // CHANGE
     } else { // CHANGE
-        await until(gate + '?.textContent.includes("Log in") && !document.querySelector(".trellis-identity-gate").inert', 'signed-out restart gate'); assert.equal(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), null); assert.equal(fs.existsSync(remembered), false); // CHANGE
+        await until(loginReady, 'signed-out restart gate'); assert.equal(await window.webContents.executeJavaScript('trellisIdentity.getSession()'), null); assert.equal(fs.existsSync(remembered), false); // CHANGE
         assert.deepEqual(await window.webContents.executeJavaScript('(()=>{const panel=document.querySelector(".trellis-identity-gate");return {general:panel.textContent.includes("License information & support"),private:panel.textContent.includes("login@example.test"),avatar:!!panel.querySelector(".trellis-avatar-image")};})()'), { general: true, private: false, avatar: false }); // NEW
         await window.webContents.executeJavaScript('void(window.loginRequestedOpen=TrellisGardenHome.openRequested(loginTestUi,{path:' + JSON.stringify(gardenPath) + '}));'); // CHANGE
         assert.equal(await window.webContents.executeJavaScript('loginTestUi.getCurrentFile()===null'), true); await capture('login-existing-restart', 480, 820); // CHANGE

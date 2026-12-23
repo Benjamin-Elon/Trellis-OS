@@ -15,4 +15,10 @@ async function resumeIdentity(run, until, ui) {
     await until(authenticated, 'authenticated editor callback');
 }
 
-module.exports = { gateButton, resumeIdentity };
+// A signed-out gate may exist while the startup splash still owns keyboard input.
+const loginReady = `(() => {
+    const password = document.querySelector('.trellis-identity-gate [data-onboarding-screen="login"] input[type="password"]:enabled');
+    return !!password && !password.closest('[inert]') && !document.querySelector('#geInfo.trellis-startup-splash');
+})()`;
+
+module.exports = { gateButton, loginReady, resumeIdentity };

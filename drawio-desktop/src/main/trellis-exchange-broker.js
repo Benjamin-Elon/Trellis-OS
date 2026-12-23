@@ -102,7 +102,7 @@ export async function createExchangeBroker({ root, now = Date.now, maxExchanges 
 } // NEW
 
 /** No account cookie or plaintext credential is accepted. Proxy identity is deliberately ignored for rate limits. */ // NEW
-export function createExchangeHttpServer({ broker, catalog, recovery, maxBodyBytes = 24 * 1024 * 1024, requestsPerMinute = 120, maxRateKeys = 4096, trustLoopbackProxy = false, now = Date.now, releasesUrl = 'https://github.com/Benjamin-Elon/trellis-studio/releases' }) { // CHANGE
+export function createExchangeHttpServer({ broker, catalog, recovery, maxBodyBytes = 24 * 1024 * 1024, requestsPerMinute = 120, maxRateKeys = 4096, trustLoopbackProxy = false, now = Date.now, releasesUrl = 'https://github.com/Benjamin-Elon/Trellis-OS/releases' }) { // CHANGE
     const buckets = new Map(); // NEW
     const send = (response, status, value) => { response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }); response.end(JSON.stringify(value)); }; // NEW
     async function body(request) { // NEW

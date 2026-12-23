@@ -74,7 +74,19 @@ app.whenReady().then(async () => { // NEW
         assert.match(covered.credit, /draw\.io and Syncthing/); assert.equal(covered.inert, true); assert.equal(covered.focusBlocked, true); assert.equal(covered.clicks, 0); assert.equal(covered.top, true); assert.equal(covered.overflow, false); // NEW
         assert.match(await evaluate(`document.querySelector('#geInfo .trellis-startup-credit + .trellis-startup-credit').textContent`), /Copernicus Sentinel-2, processed by ESA WorldCover/);
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A' }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A' }); // NEW
-        if (!scenario.hidden) fs.writeFileSync(path.join(output, scenario.name + '.png'), (await window.webContents.capturePage()).toPNG()); // NEW
+        if (!scenario.hidden) {
+            let frame;
+            await until(async () => {
+                try { frame = await window.webContents.capturePage(); }
+                catch (error) {
+                    if (!/Current display surface not available for capture|UnknownVizError/.test(error.message)) throw error;
+                    window.webContents.invalidate();
+                    return false;
+                }
+                return !frame.isEmpty();
+            }, scenario.name + ' display surface');
+            fs.writeFileSync(path.join(output, scenario.name + '.png'), frame.toPNG());
+        }
         if (!scenario.delay) await evaluate('window.fixtureHandoff()'); // NEW
         let returnedAt; if (scenario.hidden) { await pause(3200); returnedAt = Date.now(); window.show(); } // NEW: resuming a throttled browser must not restart the presentation minimum.
         await until(() => evaluate('Boolean(window.fixtureGone)'), 'splash reveal'); // NEW

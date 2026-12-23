@@ -1,4 +1,5 @@
 /** Exercise ordinary Settings persistence with production forms, editor commits and save presentation in Chromium. */ // NEW
+const { captureHiddenFrame } = require('./renderer-observation.cjs');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'); // NEW
 module.exports = async function settingsSaveFeedback({ run, win, output }) { // NEW
     async function wait(source) { for (let index = 0; index < 250; index++) { if (await run(source)) return; await new Promise(resolve => setTimeout(resolve, 40)); } throw Error('Settings save feedback did not reach: ' + source); } // NEW
@@ -21,7 +22,7 @@ module.exports = async function settingsSaveFeedback({ run, win, output }) { // 
     await wait('settingsFeedbackSaves===1'); // NEW
     assert.deepEqual(await run(`(()=>{const cover=document.querySelector('.trellis-garden-loading');return{visible:!!cover?.getClientRects().length,focus:cover.contains(document.activeElement),inert:settingsFeedbackForm.closest('.geDialog').inert,indeterminate:!cover.querySelector('progress').hasAttribute('value'),stage:cover.querySelector('[role=status]').textContent,applied:settingsFeedbackApplications,disabled:settingsFeedbackButton.disabled,retained:settingsFeedbackForm.isConnected};})()`), { visible: true, focus: true, inert: true, indeterminate: true, stage: 'Saving your garden project…', applied: 1, disabled: true, retained: true }); // NEW
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); // NEW
-    fs.writeFileSync(path.join(output, 'settings-native-saving.png'), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG()); // NEW
+    fs.writeFileSync(path.join(output, 'settings-native-saving.png'), (await captureHiddenFrame(win.webContents)).toPNG()); // NEW
     await run(`settingsSaveFail(new Error('Controlled Settings disk failure'));void 0;`); // NEW
     await wait(`!document.querySelector('.trellis-garden-loading')&&settingsFeedbackForm.textContent.includes('Controlled Settings disk failure')`); // NEW
     assert.equal(await run(`settingsFeedbackForm.textContent.includes('project has not been saved')&&settingsFeedbackName.value==='Ordinary saved garden'&&document.activeElement===settingsFeedbackButton&&settingsFeedbackButton.textContent==='Retry'&&!settingsFeedbackButton.disabled`), true); // NEW

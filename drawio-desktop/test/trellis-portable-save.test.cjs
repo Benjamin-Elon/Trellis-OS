@@ -5,6 +5,67 @@ function method(owner, name, context) { // NEW
     let expression; traverse(ast, { AssignmentExpression(entry) { const left = entry.node.left; if (left.type === 'MemberExpression' && left.property.name === name && left.object?.property?.name === 'prototype' && left.object.object?.name === owner) expression = entry.node.right; } }); // NEW
     assert.ok(expression, owner + '.' + name); return vm.runInNewContext('(' + source.slice(expression.start, expression.end) + ')', context); // NEW
 } // NEW
+
+for (const outcome of ['success', 'cancel', 'picker failure', 'write failure']) {
+    test('native portable export waits for completion and preserves the source on ' + outcome, async () => {
+        const picker = Promise.withResolvers(), write = Promise.withResolvers();
+        const writes = [], errors = [], spinner = [];
+        const source = { data: 'snapshot', modified: true };
+        const ui = {
+            editor: { graph: { __trellisProjectFormat: 2 } },
+            getCurrentFile: () => source,
+            spinner: { pause: () => () => spinner.push('resume'), stop: () => spinner.push('stop') },
+            handleError: error => errors.push(error.message)
+        };
+        const context = {
+            window: {
+                setTimeout: fn => fn(),
+                Trellis: { sharing: { portableXml: async xml => xml + '-portable' } },
+                TrellisPreferences: { global: () => ({ context: () => ({}) }), pathKey: key => key }
+            },
+            localStorage: { getItem: () => '/test', setItem() {} },
+            mxResources: { get: key => key },
+            mxUtils: { bind: (owner, fn) => fn.bind(owner) },
+            requestSync: async message => {
+                if (message.action === 'showSaveDialog') return picker.promise;
+                if (message.action === 'dirname') return '/test';
+                assert.equal(message.action, 'writeFile');
+                writes.push({ ...message });
+                return write.promise;
+            }
+        };
+        ui.saveData = method('EditorUi', 'saveData', context);
+        const save = method('EditorUi', 'saveLocalFile', context);
+        let finished = false;
+        const operation = Promise.resolve(save.call(ui, source.data, 'copy.drawio', 'application/xml', false, 'xml'))
+            .then(() => { finished = true; });
+        await new Promise(setImmediate);
+        assert.equal(finished, false, 'export must wait for the picker');
+        assert.deepEqual(writes, []);
+
+        if (outcome === 'picker failure') picker.reject(Error('picker failed'));
+        else picker.resolve(outcome === 'cancel' ? null : '/test/copy.drawio');
+        if (outcome === 'success' || outcome === 'write failure') {
+            await new Promise(setImmediate);
+            assert.equal(finished, false, 'export must wait for the native write');
+            assert.deepEqual(writes, [{ action: 'writeFile', path: '/test/copy.drawio', data: 'snapshot-portable', enc: 'utf-8' }]);
+            assert.deepEqual(spinner, ['resume']);
+            if (outcome === 'write failure') write.reject(Error('disk full'));
+            else write.resolve();
+        }
+        await operation;
+        if (outcome === 'cancel' || outcome === 'picker failure') {
+            assert.deepEqual(writes, []);
+            assert.deepEqual(spinner, outcome === 'cancel' ? [] : ['stop']);
+            assert.deepEqual(errors, outcome === 'cancel' ? [] : ['picker failed']);
+        } else {
+            assert.deepEqual(spinner, ['resume', 'stop']);
+            assert.deepEqual(errors, outcome === 'success' ? [] : ['disk full']);
+        }
+        assert.deepEqual(source, { data: 'snapshot', modified: true });
+    });
+}
+
 function fixture(options = {}) { // NEW
     const writes = [], errors = [], successes = [], dialogs = []; let canceled = 0, classificationReady = !options.delayedClassification; // NEW
     const context = { window: { Trellis: { sharing: { getInfo: () => classificationReady ? { managed: true } : null, whenDocumentReady: async () => { await Promise.resolve(); classificationReady = true; }, portableXml: async xml => { if (options.dependencyFailure) throw Error('Missing definitions'); return '<portable>' + xml + '</portable>'; } } } }, LocalLibrary: function () {}, mxClient: { IS_WIN: true }, localStorage: { getItem: () => null, setItem() {} }, requestSync: async request => { if (request.action === 'dirname') return 'C:/managed'; if (request.action === 'showSaveDialog') { dialogs.push(request); return options.cancel ? null : options.destination || 'C:/copies/Garden.drawio'; } if (request.action === 'writeFile') { if (options.writeFailure) throw Error('Disk full'); writes.push(request); } } }; // NEW

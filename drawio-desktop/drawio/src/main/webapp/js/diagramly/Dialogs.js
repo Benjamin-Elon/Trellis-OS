@@ -436,9 +436,9 @@ var SplashDialog = function(editorUi, trellisOptions) // CHANGE: the existing wi
 		phone: 'tel:+12368787411', // CHANGE
 		patreon: 'https://patreon.com/Benjamin980?utm_medium=unknown&utm_source=join_link&utm_campaign=creatorshare_creator&utm_content=copyLink', // CHANGE
 		website: 'https://mysterylawns.org', // NEW
-		issues: 'https://github.com/Benjamin-Elon/trellis-studio/issues', // CHANGE
-		releases: 'https://github.com/Benjamin-Elon/trellis-studio/releases', // CHANGE
-		repo: 'https://github.com/Benjamin-Elon/trellis-studio' // CHANGE
+		issues: 'https://github.com/Benjamin-Elon/Trellis-OS/issues', // CHANGE
+		releases: 'https://github.com/Benjamin-Elon/Trellis-OS/releases', // CHANGE
+		repo: 'https://github.com/Benjamin-Elon/Trellis-OS' // CHANGE
 	}; // NEW
 
 	var licensing = window.TrellisPersonalLicense;

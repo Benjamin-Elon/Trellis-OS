@@ -54,9 +54,9 @@ function loadPlugin(options = {}) {
             return Promise.resolve(Object.assign({
                 productName: "TrellisOS", // CHANGE: TrellisOS branding.
                 version: "1.1.2",
-                repoUrl: "https://github.com/Benjamin-Elon/trellis-studio",
-                releasesUrl: "https://github.com/Benjamin-Elon/trellis-studio/releases",
-                issuesUrl: "https://github.com/Benjamin-Elon/trellis-studio/issues",
+                repoUrl: "https://github.com/Benjamin-Elon/Trellis-OS",
+                releasesUrl: "https://github.com/Benjamin-Elon/Trellis-OS/releases",
+                issuesUrl: "https://github.com/Benjamin-Elon/Trellis-OS/issues",
                 isPackaged: true,
                 canCheckForUpdates: true
             }, options.appInfo || {}));
@@ -150,7 +150,7 @@ test("Trellis updates plugin registers Help action and opens dialog", async () =
         tag_name: "v1.1.3",
         name: "Trellis 1.1.3",
         published_at: "2026-06-27T00:00:00Z",
-        html_url: "https://github.com/Benjamin-Elon/trellis-studio/releases/tag/v1.1.3",
+        html_url: "https://github.com/Benjamin-Elon/Trellis-OS/releases/tag/v1.1.3",
         body: "One useful change for gardeners."
     }];
     const mxUtils = {
@@ -193,7 +193,7 @@ test("Trellis updates plugin registers Help action and opens dialog", async () =
     assert.deepEqual(releaseCalls, ["trellisApp.getReleases"]);
 });
 
-test("Trellis updates falls back to direct release fetch without bridge", async () => {
+for (const appInfo of [true, false]) test("Trellis updates fetches releases directly " + (appInfo ? "with only an app info bridge" : "without a bridge"), async () => {
     const fetchCalls = [];
     const fakeFetch = async url => {
         fetchCalls.push(String(url));
@@ -209,15 +209,26 @@ test("Trellis updates falls back to direct release fetch without bridge", async 
             success({ getText: () => JSON.stringify({ version: 1, entries: [] }) });
         }
     };
-    const { callbacks } = loadPlugin({ fetch: fakeFetch, mxUtils, includeGetReleases: false });
+    const { callbacks, context, openedLinks } = loadPlugin({ fetch: fakeFetch, mxUtils, includeGetReleases: false });
+    if (!appInfo) delete context.window.trellisApp;
     const { ui, actions, shown } = createUi();
+    ui.openLink = href => openedLinks.push(href);
 
     callbacks.forEach(callback => callback(ui));
     actions.trellisUpdatesLinks.funct();
     await settle();
 
     assert.match(shown[0].node.textContent, /Direct release/);
-    assert.ok(fetchCalls.some(url => url.includes("api.github.com") && url.includes("per_page=10")));
+    assert.ok(fetchCalls.includes("https://api.github.com/repos/Benjamin-Elon/Trellis-OS/releases?per_page=10"));
+    for (const label of ["GitHub issues", "GitHub releases"]) {
+        const row = [...shown[0].node.querySelectorAll(".trellis-link-row")]
+            .find(node => node.querySelector(".trellis-link-title").textContent === label);
+        findButton(row, "Open").click();
+    }
+    assert.deepEqual(openedLinks, [
+        "https://github.com/Benjamin-Elon/Trellis-OS/issues",
+        "https://github.com/Benjamin-Elon/Trellis-OS/releases"
+    ]);
 });
 
 test("Trellis updates dialog remains visible but disables update checks for developer builds", async () => {
@@ -295,7 +306,7 @@ test("Trellis updates integration is registered, default-loaded, and bridged", (
     assert.match(preloadSource, /action: 'getTrellisSyncthingShareInfo'/);
     assert.match(preloadSource, /action: 'openTrellisEmailDraft'/);
     assert.match(electronSource, /case 'getTrellisAppInfo':/);
-    assert.match(electronSource, /const trellisReleasesApiUrl = 'https:\/\/api\.github\.com\/repos\/Benjamin-Elon\/trellis-studio\/releases\?per_page=10';/);
+    assert.match(electronSource, /const trellisReleasesApiUrl = 'https:\/\/api\.github\.com\/repos\/Benjamin-Elon\/Trellis-OS\/releases\?per_page=10';/);
     assert.match(electronSource, /const trellisReleasesTimeoutMs = 15000;/);
     assert.match(electronSource, /async function getTrellisReleases\(\) \{/);
     assert.match(electronSource, /fetch\(trellisReleasesApiUrl/);

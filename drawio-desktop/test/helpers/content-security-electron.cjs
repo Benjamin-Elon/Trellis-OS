@@ -31,7 +31,16 @@ app.whenReady().then(async () => { // NEW
         await run(require('./fixture-source.cjs').pluginRuntime());
         const plugin = fs.readFileSync(path.join(webapp, 'plugins/garden_planner_plugins/Modules_Standalone.js'), 'utf8'), helper = plugin.slice(plugin.indexOf('    function getCellDisplayText(cell)'), plugin.indexOf('    function getCellRawLabel(cell)')); // NEW
         await run(helper + '\n;void 0;'); await run('window.probeURL=' + JSON.stringify(url) + ';window.assetURL=' + JSON.stringify(base + 'assets/0123456789abcdef.png') + ';'); // NEW
-        const icons = await run(fs.readFileSync(path.join(__dirname, 'content-security-icons-renderer.js'), 'utf8')); // NEW
+        // The CSS spinner is deliberately static on reduced-motion desktops.
+        // Exercise its animated state without changing the host preference.
+        let icons;
+        win.webContents.debugger.attach('1.3');
+        try {
+            await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+            icons = await run(fs.readFileSync(path.join(__dirname, 'content-security-icons-renderer.js'), 'utf8')); // NEW
+        } finally {
+            win.webContents.debugger.detach();
+        }
         win.webContents.sendInputEvent({ type: 'mouseMove', x: icons.x, y: icons.y }); // NEW
         win.webContents.sendInputEvent({ type: 'mouseDown', x: icons.x, y: icons.y, button: 'left', clickCount: 1 }); // NEW
         win.webContents.sendInputEvent({ type: 'mouseMove', x: icons.x + 40, y: icons.y + 30, button: 'left' }); // NEW

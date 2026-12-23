@@ -38,6 +38,19 @@ for failed or interrupted previews. A missing close confirmation means
 the parent could not verify cleanup. Successful runs discard the duplicate
 logs and disposable profile while leaving generated files intact.
 
+### Website demo rehearsals
+
+From a preview script in `mystery-lawns-website/work/demos/`, import
+`open` and `quit` from `../../../drawio-desktop/scripts/demos/desktop.cjs`
+and `direct` from `../../../drawio-desktop/scripts/demos/director.cjs`.
+`const demo = direct(await open())` prepares Willow Bend Garden and the
+Oakwood community. `await demo.take('garden')` saves a PNG and JSON metadata
+under `work/demos/references/` in the website. Close the fixture with
+`await demo.community.close()` and `quit()` when finished.
+
+For the three published clips, follow the
+[website capture and encoding instructions](../../mystery-lawns-website/scripts/demos/README.md).
+
 ## Adding a fixture
 
 Keep the Electron main entry under `test/helpers`. Give it a private profile
